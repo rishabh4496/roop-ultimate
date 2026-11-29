@@ -59,9 +59,10 @@ integrity, `/outputs` files), `e2e/fixtures.js` answers with the engine's shape 
 Set `ROOP_E2E_BROWSER=chrome` to use a system Chrome installation.
 
 `test:e2e:live` (`e2e/playwright.live.config.js`, `ROOP_V2_LIVE_URL`, default
-`http://127.0.0.1:42003`) needs an idle backend with a target, a target person and a source set
-up, and skips if any is missing. It renders a stopped partial and a complete 30-frame render (both
-kept, the second in History), adds and removes a queue job, and restores the target's In/Out.
+`http://127.0.0.1:42003`) needs an idle backend, no runnable queue jobs, output clearing disabled,
+a time-stamped output template, and a selected video, target person and source. It checks Pause,
+Resume and Stop, keeps a complete 30-frame render and any stopped output, adds and removes one
+queue job, and restores the target's In/Out. Use a disposable target and source.
 
 `app/tests/test_default_client_capability.py` walks this client's import graph. It fails if a route
 the workstation needs is unreachable, or if a 1.0 component or stylesheet is imported.

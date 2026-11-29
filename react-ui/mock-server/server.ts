@@ -1284,25 +1284,27 @@ async function startServer() {
   });
 
   app.post('/api/stop', (req, res) => {
+    if (!progressState.processing) return res.json({ status: 'idle' });
     progressState.processing = false;
     progressState.stop_requested = true;
     progressState.desc = 'Swap stopped by user';
     if (swapInterval) clearInterval(swapInterval);
-    res.json({ ok: true, message: 'Process stopped' });
+    res.json({ ok: true, message: 'Process stopped', status: 'stopping', stop_requested: true });
   });
 
   app.post('/api/pause', (req, res) => {
+    if (!progressState.processing) return res.json({ status: 'idle' });
     progressState.paused = true;
     progressState.pause_requested = true;
     progressState.desc = 'Swap paused';
-    res.json({ ok: true, paused: true });
+    res.json({ ok: true, paused: true, status: 'paused', pause: { requested: true, acknowledged: true } });
   });
 
   app.post('/api/resume', (req, res) => {
     progressState.paused = false;
     progressState.pause_requested = false;
     progressState.desc = 'Swap resumed';
-    res.json({ ok: true, paused: false });
+    res.json({ ok: true, paused: false, status: 'resumed', pause: { requested: false, acknowledged: false } });
   });
 
   app.post('/api/reveal', (req, res) => {

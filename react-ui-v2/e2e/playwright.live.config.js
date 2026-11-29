@@ -1,10 +1,8 @@
 // React UI 2.0 against the REAL engine: `npm run test:e2e:live` in react-ui-v2.
 //
-// Not part of `npm run test:e2e`. It needs a running, IDLE backend (no render, no queue) that
-// serves the built 2.0 at /v2/, with a target selected, a target person picked and a source in the
-// cast. It renders twice on the GPU (a stopped partial and a complete 30-frame render, both kept in
-// the output folder and the second in History), adds a queue job and removes it again, and puts the
-// target's In/Out back as it found them.
+// Not part of `npm run test:e2e`. Use an idle backend serving /v2/ with no runnable queue jobs,
+// output clearing off, a time-stamped output template, and a disposable video, person and source.
+// It renders twice on the GPU, keeps any output, adds and removes a queue job, and restores In/Out.
 //
 //   ROOP_V2_LIVE_URL   the backend (default http://127.0.0.1:42003)
 import { defineConfig, devices } from '@playwright/test';

@@ -79,30 +79,33 @@ export const useRun = create((set, get) => ({
     } catch (e) { notify(e.message, 'error'); return false; } finally { set({ busy: '' }); }
   },
   control: async (action) => {
-    if (get().busy || !CONTROL_PATH[action]) return;
+    const { busy, progress: before } = get();
+    const path = CONTROL_PATH[action];
+    if (busy || !before.processing || !path) return;
     set({ busy: action });
-    const optimistic = {
-      pause: { pause_requested: true, desc: 'Pause requested…' },
-      resume: { pause_requested: false, paused: false, desc: 'Resuming…' },
-      stop: { stop_requested: true, desc: 'Stopping…' },
-    }[action];
-    get().merge(optimistic);
     try {
-      const path = CONTROL_PATH[action];
       const res = await postJSON(path, {}, { timeout: timeoutFor('POST', path) });
-      if (action === 'pause') {
-        const p = res?.pause || {};
-        get().merge({ pause_requested: p.requested !== undefined ? !!p.requested : true, paused: !!p.acknowledged, desc: p.acknowledged ? 'Paused' : 'Pause requested…' });
-        notify('Pause requested - the engine holds at the next safe checkpoint', 'info');
-      } else if (action === 'resume') {
+      const current = get().progress;
+      if (!current.processing || (before.started_at && current.started_at && before.started_at !== current.started_at)) return;
+      // Pause/Stop can legitimately return idle if the render just finished.
+      // Let telemetry report the outcome and output rather than inventing a completion here.
+      if (res?.status === 'idle') return;
+      if (action === 'pause' && res?.pause?.requested) {
+        const paused = current.paused || !!res.pause.acknowledged;
+        get().merge({ pause_requested: true, paused, desc: paused ? 'Paused' : 'Pause requested…' });
+        notify(paused ? 'Render paused' : 'Pause requested - the engine holds at the next safe checkpoint', 'info');
+      } else if (action === 'resume' && res?.status === 'resumed') {
+        get().merge({ pause_requested: false, paused: false, desc: 'Resuming…' });
         notify('Resumed');
-      } else if (action === 'stop') {
+      } else if (action === 'stop' && res?.stop_requested) {
+        get().merge({ stop_requested: true, pause_requested: false, paused: false, desc: 'Stopping…' });
         notify('Stopping - the output is finalized as a playable video', 'info');
+      } else {
+        return;
       }
       termLog(`${action} requested`, 'info', 'run');
     } catch (e) {
       notify(e.message, 'error');
-      get().merge({ stop_requested: false, pause_requested: false });
     } finally { set({ busy: '' }); }
   },
 }));

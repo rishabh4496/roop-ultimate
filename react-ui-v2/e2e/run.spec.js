@@ -29,6 +29,37 @@ test('Start renders; Pause, Resume and Stop reach the engine from the deck and t
   expect(v2.errors).toEqual([]);
 });
 
+test('Pause waits for the engine and accepts an already-finished render without claiming success', async ({ page, v2 }) => {
+  const active = { processing: true, paused: false, pause_requested: false, started_at: Date.now() / 1000 };
+  let state = active;
+  let releasePause;
+  const pending = new Promise((resolve) => { releasePause = resolve; });
+  let firstPoll = true;
+  await page.route('**/api/progress', async (route) => {
+    if (firstPoll) firstPoll = false;
+    else await pending;
+    return route.fulfill({ json: state });
+  });
+  await page.routeWebSocket('**/ws/telemetry', (ws) => ws.send(JSON.stringify({ event: 'hello', ...state })));
+  await page.route('**/api/pause', async (route) => {
+    await pending;
+    return route.fulfill({ json: { status: 'idle' } });
+  });
+  await openScreen(page);
+  const controls = page.getByTestId('run-controls-compact');
+  try {
+    await controls.getByTestId('run-pause').click();
+    await expect.poll(() => v2.posted('/api/pause')).toBe(true);
+    await expect(controls.getByTestId('run-resume')).toHaveCount(0, { timeout: 1000 });
+    await expect(controls.getByTestId('run-pause')).toBeDisabled();
+  } finally {
+    state = { ...active, processing: false, desc: 'Done' };
+    releasePause();
+  }
+  await expect(controls).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: 'Pause requested' })).toHaveCount(0);
+});
+
 test('a range cut by a scene override is queued as pieces and the queue is started', async ({ page, v2 }) => {
   await readyStudio(page, v2);
   const total = await page.evaluate(async () => {

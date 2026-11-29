@@ -8,6 +8,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 ## 2026-11-29
 
 - **React UI 2.0 audit:** Studio resumes preview inference after a render finishes. Space activates a focused preview button without starting timeline playback, and a snapshot at the 0% compare wipe captures the visible swap. The command palette keeps keyboard focus and returns it when closed; all dock destinations fit at phone widths.
+- **Studio render controls:** Resume no longer appears before the engine accepts Pause. If the render has already ended when Pause or Stop reaches the engine, Studio shows the actual render outcome instead of claiming the control succeeded.
 - **Settings and Live:** A rejected save keeps your edits for retry and does not show a success message. Settings tabs follow browser history. Live confirms the engine stopped the camera before reporting success.
 - **Outputs, Batch and Library:** Outputs open and delete the exact file, including names with Unicode or punctuation; a stale compare link no longer switches to a later render's original. Batch bulk actions respect the active filter. Editing a faceset name no longer invokes bulk shortcuts.
 
