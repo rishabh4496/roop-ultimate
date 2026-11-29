@@ -518,9 +518,22 @@ class TrackingMixin:
         rescue_backoff = RescueBackoff(every=_every)
         if small_card_scan:
             print(f'[Track] small-card scan: ROI crops skip the rescue ladder '
-                  f'(full-frame fallback covers a miss); a futile full-frame rescue '
-                  f'backs off to every {rescue_backoff.every} frames. '
+                  f'(a ROI that finds fewer faces than people selected, or none, falls back to a '
+                  f'full-frame detect); a futile full-frame rescue '
+                  f'backs off to every {rescue_backoff.every} frames, and the fallback with it. '
                   f'ROOP_SMALL_CARD_PREPASS=full restores the exhaustive scan.')
+
+        def _people_expected():
+            """How many distinct selected people the run is looking for (None: unknown)."""
+            groups = getattr(roop.globals, 'TARGET_FACE_GROUP', None)
+            if groups:
+                return len(set(groups))
+            facesets = getattr(roop.globals, 'INPUT_FACESETS', None)
+            return len(facesets) if facesets else None
+
+        def _roi_came_up_short(faces):
+            expected = _people_expected()
+            return bool(expected) and len(faces) < expected
 
         def _run_detect(fr, crop_bbox, expected_count=None, rescue_ok=True,
                         rotation_action=None):
@@ -550,14 +563,35 @@ class TrackingMixin:
             # Fresh slate per frame: the score recorded is the best ANY attempt on
             # this frame rejected, not a leftover from the previous one.
             audit_detect_frame_begin()
+            roi_faces = None
             if crop_bbox is not None:
                 # Only a track last seen rolled carries a hint; for everyone else the
                 # call is exactly what it always was. ROI crops skip the rescue ladder
-                # across all tiers; full-frame fallback below covers a miss.
+                # across all tiers; the full-frame path below covers a miss (no face, or
+                # fewer faces than the people selected).
                 _hint = {'rotation_action': rotation_action} if rotation_action else {}
                 faces = get_all_faces_in_roi(fr, crop_bbox, rescue=False, **_hint)
-                if faces:
+                # A ROI is drawn around the tracks that are LIVE. It cannot see a
+                # person nobody is tracking any more - and a person whose head is
+                # turned away from the camera, or whose face is lying sideways in
+                # a kiss, is exactly the one whose track is lost. With one live
+                # track and two people selected, the ROI "succeeds" on that one
+                # face every frame, the full-frame partial-miss rescue (the only
+                # thing that finds the sideways face) runs only on the periodic
+                # recovery pass, and the person goes unswapped in between. Short
+                # of the people selected, the ROI answer is incomplete: fall
+                # through to the full-frame path, which REPLACES it rather than
+                # merging (a merge is what grew phantom duplicates, see ROI_CROP).
+                #
+                # Bounded by the same RescueBackoff as the ladder (`rescue_ok`): a
+                # person who is simply not in shot makes the full-frame rescue
+                # futile, two futile frames in a row stand the fallback down, and
+                # it is retried once per `every` frames. A person the rescue DOES
+                # find (the kiss) keeps the backoff open, so they are detected on
+                # every frame.
+                if faces and not (rescue_ok and _roi_came_up_short(faces)):
                     return _DetectionResult(_cache_identity_embeddings(faces), mode='roi')
+                roi_faces = faces or None
             _stamp = None
             if rescue_backoff is not None:
                 faces = get_all_faces(fr, expected_count=expected_count,
@@ -581,6 +615,16 @@ class TrackingMixin:
                     if any(self._bbox_iou(hf.bbox, f.bbox) >= 0.3 for f in faces):
                         continue
                     faces.append(hf)
+            if roi_faces:
+                # The ROI carried the face's roll hint and the full-frame call may have
+                # no rescue ladder (backed off), so it can miss a face the ROI found, or
+                # find a DIFFERENT one in its place. Never trade a found face for a miss:
+                # add back every ROI face the full frame did not also report. Same IoU
+                # gate as the hi-res merge above, so the same face is never appended
+                # twice (the ROI_CROP phantom-duplicate failure).
+                full_faces = list(faces)
+                faces = full_faces + [rf for rf in roi_faces
+                                      if not any(self._bbox_iou(rf.bbox, f.bbox) >= 0.3 for f in full_faces)]
             _cache_identity_embeddings(faces)
             if not faces:
                 # Every attempt on this frame came back empty. How close the best
@@ -1342,12 +1386,7 @@ class TrackingMixin:
                     crop_bbox = (_predict_bbox(active[0], idx)
                                  if ROI_CROP and len(active) == 1 else None)
                     skip_detection = False
-                target_expected = (
-                    len(set(getattr(roop.globals, 'TARGET_FACE_GROUP', [])))
-                    if getattr(roop.globals, 'TARGET_FACE_GROUP', None)
-                    else (len(getattr(roop.globals, 'INPUT_FACESETS', []))
-                          if getattr(roop.globals, 'INPUT_FACESETS', None) else None)
-                )
+                target_expected = _people_expected()
                 expected_count = len(active) if (len(active) > 1) else target_expected
 
                 if det_executor is not None:

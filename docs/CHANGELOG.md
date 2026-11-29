@@ -5,6 +5,18 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-11-29
+
+- **The second person of a kiss is detected on every frame instead of one in four (d1.mp4).**
+  - Cause: the temporal pre-pass draws its ROI around the tracks that are *live*. The woman lying sideways in `d1.mp4` is found only by the full-frame partial-miss rescue, so once her track was lost the ROI "succeeded" on the other face every frame and she was looked for only on the periodic full pass. Standalone `get_all_faces(expected_count=2)` finds both faces on 209 of 209 sampled frames.
+  - Fix (`procmgr_tracking.py`, `_run_detect`): a ROI that finds fewer faces than people selected falls through to the full-frame path, bounded by the existing `RescueBackoff` (a person who is simply not in shot stands it down). ROI faces the full frame did not also report are kept (IoU < 0.3), so a found face is never traded for a miss.
+  - Measured on d1.mp4, 418 frames, RTX 4070, hyperswap + Restore Ultra + RealityUX, `ROOP_STAB_CHUNK_MB` pinned, baseline vs fix: temporal faces 737 → 853; gap-filled 214 → 1; refused as unbridgeable 126 → 21; left-person frames whose output equals the source (mean abs diff < 7 over the central third of the face box) 115 → 3 (158, 372, 407); right person 0 → 0; wrong faceset applied 0 of 404 / 0 of 390; pre-pass 48 s.
+  - d2.mp4 (two interacting people) is unchanged: both 100% swapped, 0 transitions, 0 wrong faceset, 5 ROI-fallback frames.
+  - Not fixed: frame 407 still shows a pale wedge below the chin, over the other woman's hair, and frame 372 reverts to the source face. Neither bleeds the other person's face; the other woman's lips, chin, hand and hair are the source pixels (or her own swap) throughout.
+  - Not measured: the RTX 3060 end to end. Worst case is about one extra full-frame detector call per frame while a second person is detectable only by the rescue ladder, as in d1; a person simply out of shot costs about one ladder per 8 frames.
+  - Tests: `app/tests/test_prepass_second_person_recall.py` (red at HEAD: the second person held a real detection on 8 of 40 frames). Removing the backoff gate fails two of its five tests; replacing the ROI-face merge with a face-count comparison fails one.
+  - Unrelated, already failing at HEAD: `test_small_card_prepass.py::RescueSwitch::test_roi_default_is_untouched`.
+
 ## 2026-11-28
 
 - **React UI 2.0 gains the rest of 1.0's served features, plus three of its own. The storage review is 40x faster.**
