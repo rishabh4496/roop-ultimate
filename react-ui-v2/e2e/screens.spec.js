@@ -44,11 +44,24 @@ test('library: search filters by name', async ({ page }) => {
 
 test('models: every family /api/meta lists, and the integrity of each file on disk', async ({ page, v2 }) => {
   await openScreen(page, 'models');
-  expect(await page.locator('[data-testid^="family-"]').count()).toBeGreaterThanOrEqual(6);
+  const meta = await (await page.request.get('/api/meta')).json();
+  for (const [key, list] of Object.entries({
+    swap_model: 'swap_models', selected_enhancer: 'enhancers', mask_engine: 'mask_engines', mask_engine_2: 'mask_engines',
+    detector_engine: 'detector_engines', recognizer: 'recognizers', restoration_mode: 'restoration_modes',
+    color_transfer_mode: 'color_transfer_modes', subsample_upscale: 'upscale', sam2_model_size: 'sam2_model_sizes',
+    lipsync_model: 'lipsync_models',
+  })) {
+    const shown = await page.getByTestId(`family-${key}`).locator('button span[title]').evaluateAll((spans) => spans.map((span) => span.title));
+    expect(shown, key).toEqual(meta[list]);
+  }
+  await page.getByTestId('family-lipsync_model').getByRole('button', { name: 'musetalk' }).click();
+  await expect.poll(() => v2.bodiesOf('/api/settings')).toContainEqual({ lipsync_model: 'musetalk' });
   const integrity = page.getByTestId('integrity');
   const okCount = ENGINE_SHAPES.integrity.files.filter((f) => f.status === 'ok').length;
   await expect(integrity).toContainText(`${okCount}/${ENGINE_SHAPES.integrity.files.length} verified`);
   for (const f of ENGINE_SHAPES.integrity.files) await expect(integrity).toContainText(f.file);
+  await page.getByRole('searchbox', { name: 'Filter model files' }).fill('no-matching-model');
+  await expect(integrity).toContainText('No model files match.');
   expect(v2.errors).toEqual([]);
 });
 

@@ -57,6 +57,6 @@
     "react-ui/package.json": "67143ee4696a870b4104e8e3211e5ac89de39f00282f4704885274bdb219ca90",
     "scripts/fix_tensorrt.js": "1084ea447a5076b65469ca2b4824142245946908620c0c11d960531f5a0721ac",
     "torch.js": "fc11d982a64ed659e0fe8f40e46bb11d163afb5262ed8a6784dc9d2e4c534006",
-    "update.js": "d6aa05ecfd23b4cda947121b657058b942d9491f30bba43e259cac451c29a84f"
+    "update.js": "ee01bd40affcbd06b6d8cacd9aa772cbeb403dcf385713aee651776afba74acb"
   }
 }

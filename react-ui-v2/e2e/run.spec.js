@@ -1,7 +1,10 @@
 // Start, Pause, Resume and Stop, and the path that queues a render in pieces.
-import { test, expect, readyStudio, stopEverything } from './fixtures.js';
+import { test, expect, openScreen, readyStudio, stopEverything } from './fixtures.js';
 
-test.afterEach(async ({ page }) => { await stopEverything(page); });
+test.afterEach(async ({ page }) => {
+  await stopEverything(page);
+  await page.request.post('/api/queue/clear', { data: {} });
+});
 
 test('Start renders; Pause, Resume and Stop reach the engine from the deck and the top bar', async ({ page, v2 }) => {
   await readyStudio(page, v2);
@@ -59,4 +62,53 @@ test('a range cut by a scene override is queued as pieces and the queue is start
   expect(jobs.map((j) => [j.frame_start, j.frame_end]), 'three pieces that tile the clip, 1-based inclusive').toEqual([[1, 49], [50, 80], [81, total]]);
   expect(new Set(jobs.map((j) => j.segment?.group)).size, 'one segment group').toBe(1);
   expect(v2.errors).toEqual([]);
+});
+
+test('Studio starts a waiting batch from its primary run button', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  await page.getByTestId('run-queue').click();
+  const start = page.getByTestId('run-start');
+  await expect(start).toHaveText(/Start batch/);
+  await start.click();
+  await expect.poll(() => v2.posted('/api/queue/start')).toBe(true);
+  expect(v2.posted('/api/swap')).toBe(false);
+});
+
+test('a delayed poll keeps the newest render phase from the socket', async ({ page }) => {
+  const running = { processing: true, paused: false, started_at: Date.now() / 1000,
+    progress: 0.2, desc: 'Processing frame 20 / 100', current_frame: 20, total_frames: 100 };
+  let snapshot = running;
+  let socket;
+  let holdNext = false;
+  let receivedPoll;
+  let releasePoll;
+  const pending = new Promise((resolve) => { receivedPoll = resolve; });
+  const release = new Promise((resolve) => { releasePoll = resolve; });
+  await page.route('**/api/progress', async (route) => {
+    const data = snapshot;
+    if (holdNext) {
+      holdNext = false;
+      receivedPoll();
+      await release;
+    }
+    await route.fulfill({ json: data });
+  });
+  await page.routeWebSocket('**/ws/telemetry', (ws) => {
+    socket = ws;
+    ws.send(JSON.stringify({ event: 'hello', ...running }));
+  });
+  await openScreen(page);
+  const bar = page.getByRole('progressbar', { name: 'Render progress' });
+  await expect(bar).toHaveAttribute('aria-valuenow', '20');
+  holdNext = true;
+  await pending;
+  snapshot = { ...running, progress: 1, desc: 'Combining video.' };
+  socket.send(JSON.stringify({ event: 'progress', ...snapshot }));
+  await expect(bar).toHaveAttribute('aria-valuetext', 'Finalizing');
+  const oldPoll = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/progress');
+  releasePoll();
+  await oldPoll;
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(bar).toHaveAttribute('aria-valuetext', 'Finalizing');
+  await expect(bar).not.toHaveAttribute('aria-valuenow');
 });

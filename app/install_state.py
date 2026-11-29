@@ -220,7 +220,7 @@ def commit(manifest_path: str, require_react_build: bool = False) -> None:
     # Pinokio keeps running a script after a shell command fails, so the
     # launcher cannot rely on an earlier step having stopped it. The marker is
     # what unlocks Start; it must not be published without the UI Start serves.
-    react_build = ROOT / "react-ui" / "dist" / "index.html"
+    react_build = ROOT / "react-ui-v2" / "dist" / "index.html"
     if require_react_build and (not react_build.is_file() or react_build.stat().st_size == 0):
         fail("react_build", f"{react_build.relative_to(ROOT)} is missing or empty")
         raise InstallationStateError(
@@ -237,7 +237,7 @@ def commit(manifest_path: str, require_react_build: bool = False) -> None:
         "schema": SCHEMA,
         "state": "complete",
         "installer_version": INSTALLER_VERSION,
-        "react_build": "react-ui/dist/index.html",
+        "react_build": react_build.relative_to(ROOT).as_posix(),
         "python_environment": "app/env",
         "repository_commit": manifest.get("repository_commit") or state.get("repository_commit") or repository_commit(),
         "committed_at": now(),

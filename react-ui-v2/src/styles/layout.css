@@ -1,0 +1,139 @@
+/* React UI 2.0 - layout styles. Owned by one workstream; do not edit from another. */
+
+/* ── The studio workspace ───────────────────────────────────────────────
+   Stacked (< 1280px): one flex column, the viewport first, then the cast and the render columns.
+   Wide: a grid  [left] [gutter] [centre] [gutter] [right]  whose track sizes are the CSS variables
+   --lay-l / --lay-r (px), written by Studio from state and by <Gutter> while it is dragged. */
+.lay-root { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lay-centre { order: -1; display: flex; flex-direction: column; min-width: 0; }
+.lay-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+.lay-col[hidden], .lay-tl-body-inner[hidden] { display: none !important; }
+
+/* The viewport slot: a positioned box with a definite size. Viewport fills .lay-view-fill. */
+.lay-view { position: relative; flex: none; height: var(--lay-sh, 56vh); min-height: 200px; min-width: 0; }
+.lay-view-fill { position: absolute; inset: 0; min-width: 0; min-height: 0; }
+
+.lay-gap-y { flex: none; height: 12px; }
+.lay-g1, .lay-g2, .lay-rail, .lay-bar { display: none; }
+
+/* ── Gutters ──────────────────────────────────────────────────────────── */
+.lay-gwrap { position: relative; min-width: 0; }
+.lay-gutter { touch-action: none; outline: none; z-index: 6; }
+.lay-gutter-x { position: absolute; inset: 0; cursor: col-resize; }
+.lay-gutter-y { position: relative; flex: none; height: 16px; cursor: row-resize; }
+.lay-gutter::before {
+  content: ''; position: absolute; border-radius: 2px; background: rgba(255, 255, 255, 0.07);
+  transition: background 0.15s var(--ease), box-shadow 0.15s var(--ease), width 0.15s var(--ease), height 0.15s var(--ease);
+}
+.lay-gutter-x::before { left: 50%; top: 0; bottom: 0; width: 2px; transform: translateX(-50%); }
+.lay-gutter-y::before { top: 50%; left: 0; right: 0; height: 2px; transform: translateY(-50%); }
+/* A wider invisible hit area: 24px across. */
+.lay-gutter::after { content: ''; position: absolute; }
+.lay-gutter-x::after { inset: 0 -4px; }
+.lay-gutter-y::after { inset: -4px 0; }
+.lay-gutter:hover::before, .lay-gutter:focus-visible::before, .lay-gutter.is-active::before {
+  background: var(--accent); box-shadow: 0 0 12px color-mix(in oklab, var(--accent) 70%, transparent);
+}
+.lay-gutter-x:hover::before, .lay-gutter-x:focus-visible::before, .lay-gutter-x.is-active::before { width: 3px; }
+.lay-gutter-y:hover::before, .lay-gutter-y:focus-visible::before, .lay-gutter-y.is-active::before { height: 3px; }
+.lay-gutter:focus-visible { outline: 1.5px solid color-mix(in oklab, var(--accent) 80%, transparent); outline-offset: -2px; border-radius: 6px; }
+
+/* While a gutter is dragged: one cursor everywhere, no text selection, and nothing under the pointer
+   (iframes, video, canvas) swallows the move events. */
+html[data-lay-drag] { user-select: none; -webkit-user-select: none; }
+html[data-lay-drag] iframe, html[data-lay-drag] video, html[data-lay-drag] canvas, html[data-lay-drag] img { pointer-events: none; }
+html[data-lay-drag="x"], html[data-lay-drag="x"] * { cursor: col-resize !important; }
+html[data-lay-drag="y"], html[data-lay-drag="y"] * { cursor: row-resize !important; }
+
+/* A small fold button riding the gutter: shown on hover or keyboard focus. */
+.lay-fold {
+  position: absolute; z-index: 7; top: 14px; left: 50%; transform: translateX(-50%);
+  display: grid; place-items: center; width: 24px; height: 28px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--rule-strong); background: rgba(12, 12, 16, 0.92); color: var(--fg-dim);
+  opacity: 0; pointer-events: none; transition: opacity 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.lay-gwrap:hover .lay-fold, .lay-fold:focus-visible { opacity: 1; pointer-events: auto; }
+.lay-fold:hover, .lay-fold:focus-visible { color: var(--fg); border-color: var(--accent); outline: none; }
+
+/* ── Folded side column: a slim rail ──────────────────────────────────── */
+.lay-rail {
+  flex-direction: column; align-items: center; gap: 10px; padding: 8px 0; min-height: 0; position: relative; z-index: 4;
+  border-radius: 14px; border: 1px solid var(--rule);
+  background: linear-gradient(180deg, rgba(18, 18, 22, 0.78), rgba(8, 8, 10, 0.82));
+}
+.lay-rail-btn {
+  position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; cursor: pointer;
+  color: var(--fg-dim); border: 1px solid transparent; background: transparent;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.lay-rail-btn:hover, .lay-rail-btn:focus-visible { color: var(--fg); background: rgba(255, 255, 255, 0.08); border-color: var(--rule-strong); outline: none; }
+.lay-rail-btn:focus-visible { border-color: var(--accent); }
+.lay-rail-btn::after {
+  content: attr(data-tip); position: absolute; top: 50%; transform: translateY(-50%); z-index: 20; white-space: nowrap; pointer-events: none;
+  padding: 4px 8px; border-radius: 7px; font-size: 11.5px; color: var(--fg); opacity: 0;
+  border: 1px solid var(--rule-strong); background: rgba(10, 10, 14, 0.96); box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.9);
+  transition: opacity 0.12s var(--ease);
+}
+.lay-rail-left .lay-rail-btn::after { left: calc(100% + 8px); }
+.lay-rail-right .lay-rail-btn::after { right: calc(100% + 8px); }
+.lay-rail-btn:hover::after, .lay-rail-btn:focus-visible::after { opacity: 1; }
+.lay-rail-label {
+  writing-mode: vertical-rl; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--fg-faint); user-select: none; white-space: nowrap;
+}
+.lay-rail-left .lay-rail-label { transform: rotate(180deg); }
+
+/* ── Layout bar (presets and folds) ───────────────────────────────────── */
+.lay-bar { container-type: inline-size; align-items: center; gap: 8px; height: 28px; margin-bottom: 8px; flex: none; min-width: 0; }
+.lay-bar-title { margin-right: auto; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fg-faint); }
+.lay-seg { display: inline-flex; gap: 2px; padding: 1px; border-radius: 10px; border: 1px solid var(--rule); background: rgba(255, 255, 255, 0.03); }
+.lay-tool {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; min-width: 24px; padding: 0 9px; border-radius: 8px; cursor: pointer;
+  font-size: 11.5px; font-weight: 500; color: var(--fg-dim); border: 1px solid transparent; background: transparent; white-space: nowrap;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.lay-tool-icon { padding: 0; width: 26px; }
+.lay-tool:hover { color: var(--fg); background: rgba(255, 255, 255, 0.07); }
+.lay-tool:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+.lay-tool.is-on { color: var(--fg); background: color-mix(in oklab, var(--accent) 16%, transparent); border-color: color-mix(in oklab, var(--accent) 40%, transparent); }
+.lay-bar > .lay-tool-icon { border-color: var(--rule); }
+@container (max-width: 470px) { .lay-tool:not(.lay-tool-icon) span { display: none; } .lay-tool:not(.lay-tool-icon) { padding: 0 7px; } }
+@container (max-width: 330px) { .lay-bar-title { display: none; } }
+
+/* ── The timeline panel ───────────────────────────────────────────────── */
+.lay-tl { display: flex; flex-direction: column; flex: none; min-height: 0; }
+.lay-tl-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.lay-tl.is-folded .lay-tl-body { padding-bottom: 0.5rem; }
+.lay-tl-root { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.lay-tl-body-inner { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.lay-tl-transport { flex: none; }
+/* The filmstrip takes whatever height is left (58px at least where there is room); the lanes below it
+   scroll when the panel is squeezed, so the transport and the strip never clip. */
+.lay-tl-root .tl-strip { height: auto; flex: 1 1 58px; min-height: 30px; max-height: 180px; }
+.lay-tl-root .tl-ruler { flex: none; }
+.lay-tl-lower { flex: 0 3 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
+
+/* ── Wide: three columns ──────────────────────────────────────────────── */
+@media (min-width: 1280px) {
+  .lay-root {
+    display: grid; gap: 0; height: 100%; min-height: 0;
+    grid-template-columns: var(--lay-l, 280px) 16px minmax(0, 1fr) 16px var(--lay-r, 340px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .lay-g1, .lay-g2 { display: block; grid-row: 1; }
+  .lay-rail { display: flex; grid-row: 1; }
+  .lay-bar { display: flex; }
+  .lay-col-left, .lay-rail-left { grid-column: 1; grid-row: 1; }
+  .lay-g1 { grid-column: 2; }
+  .lay-centre { order: 0; grid-column: 3; grid-row: 1; min-height: 0; }
+  .lay-g2 { grid-column: 4; }
+  .lay-col-right, .lay-rail-right { grid-column: 5; grid-row: 1; }
+  .lay-col { overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; padding-right: 4px; }
+  .lay-view { flex: 1 1 0; height: auto; min-height: 180px; }
+  .lay-tl { height: var(--lay-t, 232px); }
+  .lay-tl.is-folded { height: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lay-gutter::before, .lay-fold, .lay-rail-btn, .lay-rail-btn::after, .lay-tool { transition: none; }
+}

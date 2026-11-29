@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { flatten, newZone, addPoint, closeZone, MODE_COLOR, activeAt } from '@engine/components/faceswap/rotoModel.js';
 import { useStudio } from '../engine/studio';
-import { clipFxOf } from '../engine/payload';
+import { clipFxOf, maskOf } from '../engine/payload';
 
 // Viewport overlays for the tools. Both sit inside the viewport's stage (the box the frame is drawn
 // in, zoom and pan included), so a pointer maps to FRAME PIXELS as
@@ -31,7 +31,7 @@ export function exportMask() {
 export function MaskCanvas({ nat, editing }) {
   const visible = useRef(null);
   const brush = useStudio((s) => s.brush);
-  const mask = useStudio((s) => s.mask);
+  const mask = useStudio(maskOf);
   const last = useRef(null);
 
   // (Re)size to the frame and repaint the committed mask into both canvases.
@@ -55,6 +55,7 @@ export function MaskCanvas({ nat, editing }) {
       vx.globalCompositeOperation = 'source-over';
     };
     img.src = mask.dataUrl;
+    return () => { img.onload = null; };
   }, [nat.w, nat.h, mask.version, mask.dataUrl]);
 
   const stroke = (from, to, radius) => {
@@ -76,17 +77,33 @@ export function MaskCanvas({ nat, editing }) {
     last.current = { p, radius };
     stroke(p, p, radius);
   };
+  const ring = useRef(null);
+  // The brush outline follows the pointer at its true on-screen size (frame px = stage px here).
+  const track = (e) => {
+    const r = ring.current;
+    if (!r) return;
+    const k = nat.w / e.currentTarget.getBoundingClientRect().width;
+    const [x, y] = toFrame(e, e.currentTarget, nat);
+    r.style.display = 'block';
+    r.style.left = `${x}px`; r.style.top = `${y}px`;
+    r.style.width = r.style.height = `${brush.size * k}px`;
+  };
   const move = (e) => {
+    if (editing) track(e);
     if (!last.current) return;
     const p = toFrame(e, e.currentTarget, nat);
     stroke(last.current.p, p, last.current.radius);
     last.current.p = p;
   };
   const up = () => { last.current = null; };
+  const leave = () => { if (ring.current) ring.current.style.display = 'none'; };
   return (
-    <canvas ref={visible} data-face className="absolute inset-0 h-full w-full" aria-label="Mask brush"
-      style={{ opacity: editing ? 0.55 : 0.28, cursor: editing ? 'crosshair' : 'default', pointerEvents: editing ? 'auto' : 'none', zIndex: 4 }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} data-testid="mask-canvas" />
+    <>
+      <canvas ref={visible} data-face className="absolute inset-0 h-full w-full" aria-label="Mask brush"
+        style={{ opacity: editing ? 0.55 : 0.28, cursor: editing ? 'none' : 'default', pointerEvents: editing ? 'auto' : 'none', zIndex: 4 }}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={leave} data-testid="mask-canvas" />
+      {editing && <i ref={ring} className="pv-brush-ring" aria-hidden="true" />}
+    </>
   );
 }
 
@@ -131,12 +148,12 @@ export function RotoLayer({ nat, editing, frame }) {
           <g key={z.id} opacity={live ? 1 : 0.3}>
             {d && <path d={d} fill={z.closed ? color : 'none'} fillOpacity={0.18} stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeDasharray={z.closed ? undefined : '6 4'} />}
             {(editing || !z.closed) && z.points.map((p, i) => (
-              <circle key={i} cx={p.x} cy={p.y} r={Math.max(3, nat.w / 260)} fill={i === 0 && !z.closed ? '#fff' : color} stroke="#000" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              <circle key={i} cx={p.x} cy={p.y} fill={i === 0 && !z.closed ? '#fff' : color} stroke="#000" strokeWidth={1} vectorEffect="non-scaling-stroke" style={{ r: 'calc(5px * var(--pv-inv, 1))' }} />
             ))}
           </g>
         );
       })}
-      {editing && open && <text x={12} y={nat.h - 14} fontSize={Math.max(12, nat.w / 70)} fill="#fff" opacity="0.8">click the first point (or double-click) to close the zone</text>}
+      {editing && open && <text x={12} y={nat.h - 14} fill="#fff" opacity="0.8" style={{ fontSize: 'calc(13px * var(--pv-inv, 1))' }}>click the first point (or double-click) to close the zone</text>}
     </svg>
   );
 }

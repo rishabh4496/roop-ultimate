@@ -18,12 +18,13 @@
  * (vite.cmd), macOS and Linux (vite).
  */
 import { existsSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(here, '..');
+const ROOT = process.argv[2] === 'build' ? process.cwd() : resolve(here, '..');
 const BIN = join(ROOT, 'node_modules', '.bin');
 
 const fail = (why) => {
@@ -49,6 +50,18 @@ const checks = {
       fail('dist/index.html is missing or empty; the build did not produce a UI');
     }
     console.log('[build-verify] dist/index.html present');
+  },
+  build() {
+    checks.vite();
+    // Pinokio can continue after a non-zero shell exit. Emit the marker even
+    // if a previous successful build left dist/index.html behind.
+    const result = spawnSync('npm run build', {
+      cwd: ROOT,
+      stdio: 'inherit',
+      shell: true,
+    });
+    if (result.status !== 0) fail(`npm run build failed in ${ROOT}`);
+    checks.dist();
   },
 };
 

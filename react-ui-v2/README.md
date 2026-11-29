@@ -13,8 +13,8 @@ The full record, including what was and was not verified, is in
 
 ## Run it
 
-The backend serves the build at **`/v2/`**, next to 1.0 at `/`. `start_react.js` builds 2.0 after 1.0;
-a 2.0 build failure never stops 1.0 from launching. Pinokio shows "Open React UI 2.0" once the build exists.
+Pinokio opens React UI 2.0 by default. The backend serves it at **`/`** and **`/v2/`**.
+Open **`/v1/`** for React UI 1.0. Pinokio builds both clients and checks the 2.0 build before starting.
 
 ```bash
 npm ci
@@ -29,15 +29,18 @@ ROOP_API_PORT=<backend port> npm run dev   # dev server proxying /api, /ws and /
 | Path | What |
 |---|---|
 | `src/engine/` | `payload.js` (pure: swap, preview and queue bodies; readiness), `studio.js` (state and every engine action), `run.js` (render state, Start/Pause/Resume/Stop, socket and poll) |
-| `src/studio/` | Studio: `Viewport.jsx`, `Timeline.jsx`, `Panels.jsx` (cast, media, people, pipeline, look), `RunDeck.jsx` |
-| `src/screens/` | Batch, Library, Face Manager (builder, pose radar, Morph Lab), Models, Editor, Outputs, History, Settings |
+| `src/studio/` | Studio: `Studio.jsx` (resizable three-column workspace), `Viewport.jsx` + `preview/` (zoom, pan, minimap, guides, loupe, snapshot, fullscreen), `Timeline.jsx`, `Panels.jsx` + `panels/` (accordion cast, media, people, pipeline, look; presets; undo/redo; A/B setups), `RunDeck.jsx` |
+| `src/screens/` | Batch, Library, Face Manager (builder, pose radar, Morph Lab), Models, Editor, Outputs, History, Settings, System, Live; shared helpers in `screens/a/` and `screens/b/` |
+| `src/shell/` | Status bar, notification centre, shortcuts sheet, command-palette data, appearance and performance prefs, global drop zone, side rail |
 | `src/fx/` | Horizon, terminal, boot sequence, FX panel, transitions, and `effects.jsx` (panel, ticker, split text, meteors, marquee, dock, pipeline beams) |
-| `src/ui/` | Form primitives, toasts, `FrameImg` (a frame that retries while the engine is busy) |
-| `src/styles/app.css` | The design system |
+| `src/ui/` | Form primitives, `Split.jsx` (the splitter), toasts, `FrameImg` (a frame that retries while the engine is busy) |
+| `src/styles/` | `app.css` is the design system; `layout`, `preview`, `studio`, `shell`, `screens-a`, `screens-b` hold each area's own classes (prefixes `lay-`, `pv-`, `st-`, `sh-`, `sa-`, `sb-`) |
 
-Keys:
-- Alt+1-9: switch screens.
-- Ctrl+\`: terminal.
+Keys (press `?` for the full sheet):
+- Alt+1-9, Alt+0: switch screens. Ctrl+K: command palette. Ctrl+\`: terminal.
+- Studio: F focus layout, T theater layout, Ctrl+Z / Ctrl+Shift+Z undo and redo a setting.
+- Viewport (pointer over it): 0 fit, 1 / 2 / 4 zoom, +/- zoom, Space-drag pan, hold \ to peek the original, L loupe, G guides, Shift+F full screen.
+- Gutters: drag, or focus and use the arrow keys (Shift for 10x), Home/End, Enter or double-click to reset. Layout is saved per browser (`roop.v2.layout.*`).
 - On the timeline: ←/→ (Shift for ±10 frames), Home/End, I/O, Space.
 
 ## Checks
@@ -53,6 +56,7 @@ npm run test:e2e:live        # the same actions on the REAL engine (opt-in, rend
 `react-ui/mock-server`, and refuses to run on a build older than `src/`, `react-ui/src` or the
 settings schema. Where the mock's answer differs from the engine's (the faceset library, model
 integrity, `/outputs` files), `e2e/fixtures.js` answers with the engine's shape instead.
+Set `ROOP_E2E_BROWSER=chrome` to use a system Chrome installation.
 
 `test:e2e:live` (`e2e/playwright.live.config.js`, `ROOP_V2_LIVE_URL`, default
 `http://127.0.0.1:42003`) needs an idle backend with a target, a target person and a source set

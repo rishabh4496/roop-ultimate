@@ -1,6 +1,24 @@
 // The studio: cast, media bin, viewport modes, timeline and the In/Out range.
 import { test, expect, openScreen, readyStudio, PNG_1X1 } from './fixtures.js';
 
+test('Studio applies the chosen lip-sync model and external track to the clip', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  const audio = page.getByTestId('studio-audio');
+  await audio.getByLabel('Mouth mode').selectOption('audio_driven_sync');
+  await audio.getByLabel('Lip-sync model').selectOption('musetalk');
+  await audio.getByLabel('External audio file').setInputFiles({
+    name: 'voice-over.wav', mimeType: 'audio/wav', buffer: Buffer.from('RIFF WAV fixture'),
+  });
+  await expect.poll(() => v2.bodiesOf('/api/preview').at(-1)).toEqual(expect.objectContaining({
+    mouth_custody_mode: 'audio_driven_sync', lipsync_model: 'musetalk', override_audio_path: expect.any(String),
+  }));
+  await audio.getByRole('button', { name: 'Use original audio' }).click();
+  await audio.getByLabel('Mouth mode').selectOption('off');
+  await expect.poll(() => v2.bodiesOf('/api/preview').at(-1)).toEqual(expect.objectContaining({
+    mouth_custody_mode: 'off', override_audio_path: null,
+  }));
+});
+
 test('adding a source image grows the cast', async ({ page, v2 }) => {
   await openScreen(page, 'studio');
   const before = await page.locator('[data-testid="cast"] .tile').count();

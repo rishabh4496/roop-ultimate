@@ -116,7 +116,7 @@ class TestInstallState(unittest.TestCase):
         self.assertFalse(self.paths["READY"].exists())
 
     def test_commit_refuses_an_empty_react_build(self):
-        dist = self.paths["ROOT"] / "react-ui" / "dist"
+        dist = self.paths["ROOT"] / "react-ui-v2" / "dist"
         dist.mkdir(parents=True)
         (dist / "index.html").write_text("", encoding="utf-8")
         install_state.begin("runtime_verification")
@@ -125,7 +125,7 @@ class TestInstallState(unittest.TestCase):
         self.assertFalse(self.paths["COMPLETE"].exists())
 
     def test_commit_succeeds_with_react_build_when_required(self):
-        dist = self.paths["ROOT"] / "react-ui" / "dist"
+        dist = self.paths["ROOT"] / "react-ui-v2" / "dist"
         dist.mkdir(parents=True)
         (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
         install_state.begin("runtime_verification")

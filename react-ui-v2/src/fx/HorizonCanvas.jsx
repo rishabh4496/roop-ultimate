@@ -164,9 +164,12 @@ function compile(gl, type, src) {
   return s;
 }
 
-export default function HorizonCanvas({ busy = false }) {
+export default function HorizonCanvas({ busy = false, lite = false }) {
   const ref = useRef(null);
-  const ambient = useFxStore((s) => s.ambient);
+  const ambientPref = useFxStore((s) => s.ambient);
+  // Performance mode (and auto-lite while a render runs) removes the canvas altogether: the effect
+  // below is cleaned up, which cancels its animation frame, and no WebGL context stays allocated.
+  const ambient = ambientPref && !lite;
   const quality = useFxStore((s) => s.ambientQuality);
   const duringRender = useFxStore((s) => s.ambientDuringRender);
   const parallax = useFxStore((s) => s.parallax);
@@ -249,9 +252,11 @@ export default function HorizonCanvas({ busy = false }) {
     let raf = 0;
     let last = 0;
     const frameMs = 1000 / q.fps;
+    // A hidden page does not schedule frames at all (visibilitychange restarts the loop), so the
+    // loop is stopped, not merely skipping its draw.
     const loop = (now) => {
+      if (document.hidden) { raf = 0; return; }
       raf = requestAnimationFrame(loop);
-      if (document.hidden) return;
       if (now - last < frameMs) return;
       last = now;
       draw(now);
@@ -259,15 +264,19 @@ export default function HorizonCanvas({ busy = false }) {
     const onResize = () => { resize(); if (stillOnly) draw(lastT || performance.now()); };
     window.addEventListener('resize', onResize, { passive: true });
 
+    const onVisible = () => { if (!document.hidden && !raf && !stillOnly) raf = requestAnimationFrame(loop); };
+    document.addEventListener('visibilitychange', onVisible);
     if (stillOnly) draw(performance.now());
     else raf = requestAnimationFrame(loop);
     canvas.dataset.state = stillOnly ? 'still' : 'live';
 
-    const onLost = (e) => { e.preventDefault(); cancelAnimationFrame(raf); };
+    const onLost = (e) => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; };
     canvas.addEventListener('webglcontextlost', onLost);
 
     return () => {
       cancelAnimationFrame(raf);
+      raf = 0;
+      document.removeEventListener('visibilitychange', onVisible);
       mo.disconnect();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('resize', onResize);

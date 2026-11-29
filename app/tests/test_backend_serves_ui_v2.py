@@ -1,15 +1,16 @@
-"""React UI 2.0 is served at /v2/ by the same backend, without disturbing 1.0 or the API.
+"""React UI 2.0 is the default, with both builds served by the same backend.
 
 2.0 (react-ui-v2/) is 1.0's client with a new visual layer, built with Vite `base: '/v2/'`. It is
 served from the same 404 fallback as 1.0 (see test_backend_serves_ui.py for why nothing is
 mounted), so these drive the real ASGI app through Starlette's TestClient and check the four ways
-a second SPA can go quietly wrong: it shadows 1.0 at "/", it turns a missing asset into 200 HTML,
+a second SPA can go quietly wrong: it displaces the 1.0 fallback, it turns a missing asset into 200 HTML,
 it lets `..` out of its dist/, or it makes an unknown /api path answer with HTML.
 """
 
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)
@@ -34,6 +35,7 @@ class StatusReportsBothClients(unittest.TestCase):
         self.assertEqual(os.path.normcase(body['v2']['dist']), os.path.normcase(DIST2))
         self.assertEqual(body['v2']['built'], BUILT2)
         self.assertEqual(body['v2']['path'], '/v2/')
+        self.assertEqual(body['default'], 'v2' if BUILT2 else 'v1')
         # 1.0's fields are unchanged in shape.
         self.assertIn('dist', body)
         self.assertIsInstance(body['built'], bool)
@@ -97,12 +99,19 @@ class V2IsServedUnderItsPrefix(unittest.TestCase):
 
 
 @unittest.skipUnless(BUILT1 and BUILT2, 'both builds are needed to tell them apart')
-class V1StaysAtTheRoot(unittest.TestCase):
-    def test_root_is_still_1_0(self):
+class DefaultClient(unittest.TestCase):
+    def test_root_serves_v2_and_v1_has_an_explicit_url(self):
         with TestClient(api.app) as client:
             response = client.get('/')
+            v1 = client.get('/v1/')
+        self.assertIn('/v2/assets/', response.text)
+        self.assertEqual(v1.status_code, 200)
+        self.assertNotIn('/v2/assets/', v1.text)
+
+    def test_root_falls_back_when_only_v1_has_been_built(self):
+        with patch.object(api, 'ui2_dist_ready', return_value=False), TestClient(api.app) as client:
+            response = client.get('/')
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn('Roop Ultimate 2.0', response.text)
         self.assertNotIn('/v2/assets/', response.text)
 
 

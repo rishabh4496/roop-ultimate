@@ -1,50 +1,113 @@
-import React, { useRef, useState } from 'react';
-import { Download, Trash2, Pencil, Upload, Save, Search, Library as LibraryIcon, Users, Check, X } from 'lucide-react';
-import { postFile } from '@engine/api';
-import { useFacesetLibrary } from '../studio/Panels';
+import React, { useMemo, useRef, useState } from 'react';
+import { Check, Download, Library as LibraryIcon, PanelRight, Pencil, Save, Tag, Trash2, Upload, Users, X } from 'lucide-react';
 import { useStudio } from '../engine/studio';
 import { sourceNameAt } from '../engine/payload';
-import { Panel, Meteors, SplitText } from '../fx/effects';
+import { Panel, SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { BulkBar, CheckBox, Empty, SearchBox, SizeSlider, ViewToggle } from './a/Controls';
+import FacesetDrawer from './a/FacesetDrawer';
+import SplitPane from './a/SplitPane';
+import { ago, bytes } from './a/format';
+import { numIn, oneOf, usePref } from './a/prefs';
+import { useSelection } from './a/selection';
+import { useFacesetTags, useLibrary } from './a/useLibrary';
 
-const kb = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`);
-const ago = (t) => {
-  if (!t) return '';
-  const s = Date.now() / 1000 - t;
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
+// ── Library: saved identities ───────────────────────────────────────────────
+// /api/faceset/library lists the .fsz files; load / save / rename / delete / import are the engine's.
+// The rest is client-side: search (name and tags), tags (kept in this browser), sort, grid or list,
+// a thumbnail-size slider, multi-select with bulk delete, and a resizable detail drawer that reads the
+// archive's own faces and quality scores. A card's click opens the drawer; its checkbox (or Ctrl/Shift
+// click) selects. "Load" puts a faceset into the Studio's cast.
+
+const SORTS = [['name', 'Name A–Z'], ['new', 'Newest first'], ['size', 'Largest first'], ['faces', 'Most faces']];
+const SORTERS = {
+  name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }),
+  new: (a, b) => (b.mtime || 0) - (a.mtime || 0),
+  size: (a, b) => (b.size || 0) - (a.size || 0),
+  faces: (a, b) => (b.faces || 0) - (a.faces || 0),
 };
 
 export default function Library() {
-  const lib = useFacesetLibrary();
+  const lib = useLibrary();
   const studio = useStudio();
+  const tags = useFacesetTags(lib.entries, !lib.error);
   const [q, setQ] = useState('');
+  const [tagFilter, setTagFilter] = useState('');
+  const [view, setView] = usePref('library.view', 'grid', oneOf('grid', 'list'));
+  const [size, setSize] = usePref('library.size', 190, numIn(120, 320));
+  const [sort, setSort] = usePref('library.sort', 'name', oneOf(...SORTS.map((s) => s[0])));
+  const [focus, setFocus] = useState('');                 // filename shown in the drawer
   const [renaming, setRenaming] = useState(null);
   const [newName, setNewName] = useState('');
   const [saveName, setSaveName] = useState('');
+  const [bulkTag, setBulkTag] = useState('');
   const importInput = useRef(null);
-  const entries = (lib.entries || []).filter((e) => !q || String(e.name).toLowerCase().includes(q.toLowerCase()));
   const selName = sourceNameAt(studio, studio.selectedSource);
 
+  const entries = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (lib.entries || [])
+      .filter((e) => (!tagFilter || tags.of(e.filename).includes(tagFilter))
+        && (!needle || String(e.name).toLowerCase().includes(needle) || tags.of(e.filename).some((t) => t.includes(needle))))
+      .sort(SORTERS[sort]);
+  }, [lib.entries, q, tagFilter, sort, tags]);
+  const keys = useMemo(() => entries.map((e) => e.filename), [entries]);
+  const sel = useSelection(keys);
+  const focused = (lib.entries || []).find((e) => e.filename === focus) || null;
+
+  const removeMany = async (list) => {
+    if (!list.length) return;
+    const what = list.length === 1 ? `“${list[0].name}”` : `${list.length} facesets`;
+    if (!window.confirm(`Delete ${what} from the library? This removes the file${list.length === 1 ? '' : 's'} on disk.`)) return;
+    for (const e of list) await lib.remove(e, list.length > 1);
+    if (list.length > 1) notify(`Deleted ${list.length} facesets`);
+    if (list.some((e) => e.filename === focus)) setFocus('');
+    sel.clear();
+  };
+  const renameTo = async (e, name) => {
+    const before = new Set((lib.entries || []).map((x) => x.filename));
+    const r = await lib.rename(e, name);
+    const added = r?.entries?.find((x) => !before.has(x.filename));
+    if (added) { tags.move(e.filename, added.filename); if (focus === e.filename) setFocus(added.filename); }
+    return r;
+  };
+  const activate = (e, ev) => {
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey || sel.count > 0) { sel.toggle(e.filename, { shift: ev.shiftKey }); return; }
+    setFocus((f) => (f === e.filename ? '' : e.filename));
+  };
+  const onGridKey = (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') { ev.preventDefault(); sel.all(); }
+    else if (ev.key === 'Escape' && sel.count) { sel.clear(); }
+    else if (ev.key === 'Delete' && sel.count) { ev.preventDefault(); removeMany(entries.filter((e) => sel.has(e.filename))); }
+  };
+
+  const renameForm = (e) => (
+    <form className="flex gap-1" onSubmit={async (ev) => { ev.preventDefault(); if (newName.trim()) await renameTo(e, newName.trim()); setRenaming(null); }}>
+      <input className="input !h-7 text-[12px]" value={newName} autoFocus onChange={(ev) => setNewName(ev.target.value)} aria-label="New name" />
+      <button type="submit" className="btn btn-sm btn-icon !h-7" aria-label="Save name"><Check size={13} /></button>
+      <button type="button" className="btn btn-ghost btn-sm btn-icon !h-7" aria-label="Cancel" onClick={() => setRenaming(null)}><X size={13} /></button>
+    </form>
+  );
+  const beginRename = (e) => { setRenaming(e.filename); setNewName(e.name); };
+  const chips = (e) => tags.of(e.filename).map((t) => (
+    <button key={t} type="button" className="chip !h-5 !px-1.5 text-[10px]" onClick={() => setTagFilter(t)} title={`Show only “${t}”`}>{t}</button>
+  ));
+
+  const grid = view === 'grid';
   return (
-    <div className="mx-auto max-w-[1500px] space-y-3" data-testid="library">
+    <div className="mx-auto max-w-[1600px] space-y-3" data-testid="library">
+      <datalist id="sa-tag-list">{tags.all.map((t) => <option key={t} value={t} />)}</datalist>
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Faceset library" className="gradient-text" /></h1>
           <p className="text-[13px] text-[var(--fg-dim)]">Saved identities. Load one into the cast in a click — embeddings and geometry are cached, so it is ready to swap at once.</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <label className="relative">
-            <span className="sr-only">Search the library</span>
-            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-faint)]" />
-            <input className="input !h-9 w-56 pl-8" placeholder="Search facesets" value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
+          <SearchBox value={q} onChange={setQ} label="Search the library" placeholder="Search facesets" />
           <button type="button" className="btn" onClick={() => importInput.current?.click()}><Upload size={15} /> Import .fsz</button>
-          <input ref={importInput} type="file" accept=".fsz" className="hidden" onChange={async (e) => {
+          <input ref={importInput} type="file" accept=".fsz" className="hidden" onChange={(e) => {
             const f = e.target.files?.[0]; e.target.value = '';
-            if (!f) return;
-            try { await postFile('/api/faceset/library/import', f, undefined, { timeout: 0 }); await lib.reload(); notify(`Imported “${f.name}”`); } catch (err) { notify(err.message, 'error'); }
+            if (f) lib.importFile(f);
           }} />
         </div>
       </div>
@@ -59,46 +122,96 @@ export default function Library() {
         </form>
       </Panel>
 
+      {(lib.entries || []).length > 0 && (
+        <div className="sa-toolbar" role="toolbar" aria-label="Library controls">
+          <CheckBox checked={sel.allSelected} mixed={sel.count > 0 && !sel.allSelected} label="Select all shown" onToggle={() => (sel.allSelected ? sel.clear() : sel.all())} className="sa-show" />
+          <label className="flex items-center gap-1.5 text-[12px] text-[var(--fg-faint)]">
+            <span>Sort</span>
+            <select className="select !h-8 !py-0 text-[12px]" style={{ width: 'auto' }} value={sort} aria-label="Sort facesets" onChange={(e) => setSort(e.target.value)}>
+              {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          {tags.all.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by tag">
+              <Tag size={13} className="text-[var(--fg-faint)]" aria-hidden="true" />
+              <button type="button" className={`chip !h-7 ${!tagFilter ? 'on' : ''}`} aria-pressed={!tagFilter} onClick={() => setTagFilter('')}>All</button>
+              {tags.all.map((t) => <button key={t} type="button" className={`chip !h-7 ${tagFilter === t ? 'on' : ''}`} aria-pressed={tagFilter === t} onClick={() => setTagFilter(tagFilter === t ? '' : t)}>{t}</button>)}
+            </div>
+          )}
+          <div className="ml-auto flex items-center gap-3">
+            {grid && <SizeSlider value={size} onChange={setSize} min={120} max={320} step={10} label="Thumbnail size" />}
+            <ViewToggle value={view} onChange={setView} />
+          </div>
+        </div>
+      )}
+
+      <BulkBar count={sel.count} onClear={sel.clear}>
+        <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); tags.add([...sel.selected], bulkTag); setBulkTag(''); }}>
+          <input className="input !h-8 !w-32 text-[12px]" list="sa-tag-list" placeholder="Tag selected" aria-label="Tag the selected facesets" value={bulkTag} onChange={(e) => setBulkTag(e.target.value)} maxLength={24} />
+          <button type="submit" className="btn btn-sm" disabled={!bulkTag.trim()}><Tag size={12} /> Tag</button>
+        </form>
+        <button type="button" className="btn btn-danger btn-sm" onClick={() => removeMany(entries.filter((e) => sel.has(e.filename)))} data-testid="library-bulk-delete"><Trash2 size={13} /> Delete</button>
+      </BulkBar>
+
       {lib.entries === null ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6">
           {Array.from({ length: 6 }, (_, i) => <div key={i} className="tile aspect-[4/5] animate-pulse" />)}
         </div>
       ) : entries.length === 0 ? (
-        <div className="panel relative flex min-h-[280px] flex-col items-center justify-center gap-2 overflow-hidden text-center">
-          <Meteors count={12} />
-          <LibraryIcon size={30} strokeWidth={1.5} className="relative text-[var(--accent-2)]" />
-          <div className="relative text-[15px] font-semibold">{q ? 'Nothing matches' : 'No saved facesets yet'}</div>
-          <div className="relative text-[12.5px] text-[var(--fg-dim)]">{lib.error || 'Save a cast face above, or import a .fsz file.'}</div>
-        </div>
+        <Empty icon={LibraryIcon} title={q || tagFilter ? 'Nothing matches' : 'No saved facesets yet'}>
+          {lib.error || (q || tagFilter ? 'Try another search or tag.' : 'Save a cast face above, or import a .fsz file.')}
+        </Empty>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6" data-testid="library-grid">
-          {entries.map((e) => (
-            <article key={e.filename} className="tile group flex flex-col">
-              <div className="relative aspect-square overflow-hidden bg-black">
-                {e.thumb ? <img src={e.thumb} alt="" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" /> : <Users size={32} className="m-auto mt-[40%] text-[var(--fg-faint)]" />}
-                <span className="absolute left-2 top-2 badge badge-dim bg-black/60">{e.faces ?? '?'} face{e.faces === 1 ? '' : 's'}</span>
-                <div className="absolute inset-x-2 bottom-2 flex translate-y-2 gap-1.5 opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100 focus-within:translate-y-0 focus-within:opacity-100">
-                  <button type="button" className="btn btn-primary btn-sm flex-1" onClick={() => lib.loadInto(e)} data-testid="library-load"><Download size={13} /> Load</button>
-                  <button type="button" className="btn btn-sm btn-icon bg-black/70" aria-label={`Rename ${e.name}`} onClick={() => { setRenaming(e.filename); setNewName(e.name); }}><Pencil size={13} /></button>
-                  <button type="button" className="btn btn-danger btn-sm btn-icon" aria-label={`Delete ${e.name}`}
-                    onClick={() => { if (window.confirm(`Delete “${e.name}” from the library? This removes the file on disk.`)) lib.remove(e); }}><Trash2 size={13} /></button>
-                </div>
-              </div>
-              <div className="p-2.5">
-                {renaming === e.filename ? (
-                  <form className="flex gap-1" onSubmit={async (ev) => { ev.preventDefault(); await lib.rename(e, newName.trim()); setRenaming(null); }}>
-                    <input className="input !h-7 text-[12px]" value={newName} autoFocus onChange={(ev) => setNewName(ev.target.value)} aria-label="New name" />
-                    <button type="submit" className="btn btn-sm btn-icon !h-7" aria-label="Save name"><Check size={13} /></button>
-                    <button type="button" className="btn btn-ghost btn-sm btn-icon !h-7" aria-label="Cancel" onClick={() => setRenaming(null)}><X size={13} /></button>
-                  </form>
-                ) : (
-                  <div className="truncate text-[13px] font-semibold text-white" title={e.name}>{e.name}</div>
-                )}
-                <div className="mt-0.5 font-mono text-[10.5px] text-[var(--fg-faint)]">{kb(e.size)} · {ago(e.mtime)}</div>
-              </div>
-            </article>
-          ))}
-        </div>
+        <SplitPane id="library" open={!!focused} defaultSize={380} min={300} max={640} minMain={480} label="Resize the faceset details" sideLabel="Faceset details"
+          side={focused ? <FacesetDrawer entry={focused} tags={tags} onClose={() => setFocus('')} onLoad={lib.loadInto} onRename={renameTo} onDelete={removeMany} onRebuild={lib.rebuildThumb} /> : null}>
+          <div className={grid ? 'sa-fgrid' : 'sa-flist'} style={grid ? { '--sa-cell': `${size}px` } : undefined} data-testid="library-grid" onKeyDown={onGridKey}>
+            {entries.map((e) => {
+              const selected = sel.has(e.filename);
+              const active = focus === e.filename;
+              return grid ? (
+                <article key={e.filename} className={`tile group flex flex-col ${selected ? 'selected' : ''} ${active ? 'sa-focus' : ''}`}>
+                  <div className="relative aspect-square overflow-hidden bg-black">
+                    <button type="button" className="sa-card-media !absolute inset-0 !aspect-auto h-full" aria-pressed={active} aria-label={`Details of ${e.name}`} onClick={(ev) => activate(e, ev)}>
+                      {e.thumb ? <img src={e.thumb} alt="" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" /> : <Users size={32} className="m-auto text-[var(--fg-faint)]" />}
+                    </button>
+                    <span className="pointer-events-none absolute left-2 top-2 badge badge-dim bg-black/60">{e.faces ?? '?'} face{e.faces === 1 ? '' : 's'}</span>
+                    <CheckBox className={`sa-card-check !left-auto !right-2 ${sel.count || selected ? 'sa-show' : ''}`} checked={selected} label={`Select ${e.name}`} onToggle={(ev) => sel.toggle(e.filename, { shift: ev.shiftKey })} />
+                    <div className="absolute inset-x-2 bottom-2 flex translate-y-2 gap-1.5 opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100 focus-within:translate-y-0 focus-within:opacity-100">
+                      <button type="button" className="btn btn-primary btn-sm flex-1" onClick={() => lib.loadInto(e)} data-testid="library-load"><Download size={13} /> Load</button>
+                      <button type="button" className="btn btn-sm btn-icon bg-black/70" aria-label={`Rename ${e.name}`} onClick={() => beginRename(e)}><Pencil size={13} /></button>
+                      <button type="button" className="btn btn-danger btn-sm btn-icon" aria-label={`Delete ${e.name}`} onClick={() => removeMany([e])}><Trash2 size={13} /></button>
+                    </div>
+                  </div>
+                  <div className="p-2.5">
+                    {renaming === e.filename ? renameForm(e) : <div className="truncate text-[13px] font-semibold text-white" title={e.name}>{e.name}</div>}
+                    <div className="mt-0.5 font-mono text-[10.5px] text-[var(--fg-faint)]">{bytes(e.size)} · {ago(e.mtime)}</div>
+                    {tags.of(e.filename).length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{chips(e)}</div>}
+                  </div>
+                </article>
+              ) : (
+                <article key={e.filename} className={`sa-frow ${selected ? 'selected' : ''} ${active ? 'sa-focus' : ''}`}>
+                  <CheckBox className="sa-show" checked={selected} label={`Select ${e.name}`} onToggle={(ev) => sel.toggle(e.filename, { shift: ev.shiftKey })} />
+                  <button type="button" className="sa-lthumb" aria-label={`Details of ${e.name}`} tabIndex={-1} onClick={(ev) => activate(e, ev)}>
+                    {e.thumb ? <img src={e.thumb} alt="" /> : <Users size={16} className="text-[var(--fg-faint)]" />}
+                  </button>
+                  <div className="min-w-0">
+                    {renaming === e.filename ? renameForm(e) : <button type="button" className="sa-lname" onClick={(ev) => activate(e, ev)} title={e.name}>{e.name}</button>}
+                    {tags.of(e.filename).length > 0 && <div className="mt-0.5 flex flex-wrap gap-1">{chips(e)}</div>}
+                  </div>
+                  <span className="sa-lcell">{e.faces ?? '?'} face{e.faces === 1 ? '' : 's'}</span>
+                  <span className="sa-lcell hidden md:block">{bytes(e.size)}</span>
+                  <span className="sa-lcell hidden lg:block">{ago(e.mtime)}</span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button type="button" className="btn btn-sm" onClick={() => lib.loadInto(e)} data-testid="library-load"><Download size={13} /> Load</button>
+                    <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Details of ${e.name}`} aria-pressed={active} title="Details" onClick={() => setFocus(active ? '' : e.filename)}><PanelRight size={13} /></button>
+                    <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Rename ${e.name}`} onClick={() => beginRename(e)}><Pencil size={13} /></button>
+                    <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete ${e.name}`} onClick={() => removeMany([e])}><Trash2 size={13} /></button>
+                  </span>
+                </article>
+              );
+            })}
+          </div>
+        </SplitPane>
       )}
     </div>
   );

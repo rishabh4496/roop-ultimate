@@ -5,6 +5,9 @@ import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { Spark } from './b/Chart';
+import { useHardware, deviceLabel } from './b/hardware';
+import TelemetryPanel from './b/TelemetryPanel';
 
 // Settings → Tuning: the engine's own measuring tools. Every panel is a thin view of a route that does
 // real work; nothing here invents a number. Deliberately NOT here: UltraMax "compile"
@@ -13,6 +16,8 @@ import { notify } from '../ui/controls';
 
 // Routes spelled out, never interpolated: test_default_client_capability.py reads them as text.
 const BENCH_ROUTE = { apply: '/api/benchmark/apply', decline: '/api/benchmark/decline', revert: '/api/benchmark/revert' };
+// Benchmark history: GET /api/benchmark/profiles?limit=20 lists past runs; /api/benchmark/profiles/apply re-applies one.
+const PROFILES_ROUTE = { list: '/api/benchmark/profiles?limit=20', apply: '/api/benchmark/profiles/apply' };
 const TUNE_ROUTE = { start: '/api/autotune/start', cancel: '/api/autotune/cancel', revert: '/api/autotune/revert' };
 
 const usePoll = (fn, ms, on) => {
@@ -32,6 +37,52 @@ const Stat = ({ k, v, tone }) => (
   </div>
 );
 
+// A benchmark number belongs to the device that produced it: label it, never present it as universal.
+function BenchHistory({ revision, onApplied }) {
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState('');
+  const { hw } = useHardware();
+  useEffect(() => {
+    let alive = true;
+    getJSON(PROFILES_ROUTE.list, { timeout: 15000 }).then((d) => { if (alive) setRows(Array.isArray(d?.profiles) ? d.profiles : []); }).catch(() => { if (alive) setRows([]); });
+    return () => { alive = false; };
+  }, [revision]);
+  if (!rows?.length) return null;
+  const oldestFirst = [...rows].reverse();
+  const apply = async (row) => {
+    if (!window.confirm(`Apply the settings recommended by run ${row.run_id}?\n\nThis changes engine settings (threads, temp format, provider options).`)) return;
+    setBusy(row.run_id);
+    try {
+      const r = await postJSON(PROFILES_ROUTE.apply, { run_id: row.run_id, recommended_settings: row.recommended_settings });
+      notify(r?.message || `Applied the profile from run ${row.run_id}`);
+      useStudio.getState().boot().catch(() => {});
+      onApplied?.();
+    } catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
+  };
+  return (
+    <details className="mt-3 rounded-xl border border-[var(--rule)] bg-black/20 p-2.5" data-testid="bench-history">
+      <summary className="cursor-pointer text-[12px] font-semibold text-white">History · {rows.length} run{rows.length === 1 ? '' : 's'}</summary>
+      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <Spark label="Average fps by run" data={oldestFirst.map((r) => Number(r.avg_fps) || null)} autoHi hi={10} unit=" fps" decimals={1} height={44} color="var(--ok)" />
+        <Spark label="Score by run" data={oldestFirst.map((r) => Number(r.score) || null)} autoHi hi={100} unit="" height={44} color="var(--accent-2)" />
+      </div>
+      <p className="mt-1 text-[11px] text-[var(--fg-faint)]">Scores are for {deviceLabel(hw) || 'the device they were measured on'} and are not comparable with another GPU.</p>
+      <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto">
+        {rows.map((r) => (
+          <li key={r.run_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--rule)] px-2 py-1 font-mono text-[11px]">
+            <span className="text-[var(--fg-dim)]">{String(r.timestamp || '').replace('T', ' ').slice(0, 16)}</span>
+            <span className="text-white">{r.workload || 'run'}</span>
+            <span>score <b className="text-[var(--accent-2)]">{r.score}</b></span>
+            <span>{Number(r.avg_fps || 0).toFixed(1)} fps{r.p1_low_fps ? ` · 1% low ${Number(r.p1_low_fps).toFixed(1)}` : ''}</span>
+            {r.applied && <span className="badge badge-ok">applied</span>}
+            <button type="button" className="btn btn-ghost btn-sm ml-auto" disabled={!!busy} onClick={() => apply(r)} aria-label={`Apply the settings from run ${r.run_id}`}>{busy === r.run_id ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Apply</button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 // ── Benchmark: a standardized clip through the user's pipeline, then a recommendation ──────────
 export function BenchmarkPanel() {
   const processing = useRun((r) => r.progress.processing);
@@ -41,6 +92,8 @@ export function BenchmarkPanel() {
   const [prog, setProg] = useState(null);
   const [report, setReport] = useState(null);
   const [busy, setBusy] = useState('');
+  const [revision, setRevision] = useState(0);
+  const { hw } = useHardware();
   const load = useCallback(async () => {
     try {
       const [p, r] = await Promise.all([getJSON('/api/benchmark/prompt'), getJSON('/api/benchmark/result')]);
@@ -55,7 +108,7 @@ export function BenchmarkPanel() {
     const p = await getJSON('/api/benchmark/progress').catch(() => null);
     if (!p) return;
     setProg(p);
-    if (!p.running) { const r = await getJSON('/api/benchmark/result').catch(() => null); if (r?.ready) setReport(r); }
+    if (!p.running) { const r = await getJSON('/api/benchmark/result').catch(() => null); if (r?.ready) { setReport(r); setRevision((n) => n + 1); } }
   }, 1000, running);
 
   const start = async () => {
@@ -70,6 +123,7 @@ export function BenchmarkPanel() {
       notify(r?.message || label);
       if (verb === 'apply' || verb === 'revert') useStudio.getState().boot().catch(() => {});
       if (verb === 'apply') setReport((x) => (x ? { ...x, applied: true } : x));
+      if (verb === 'apply' || verb === 'revert') setRevision((n) => n + 1);
     } catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
   };
   const changed = (report?.comparison || []).filter((r) => r.changed);
@@ -116,6 +170,14 @@ export function BenchmarkPanel() {
             <Stat k="peak VRAM" v={`${Math.round((report.peak_vram_mb || 0) / 1024 * 10) / 10} GB`} />
             <Stat k="bottleneck" v={report.bottleneck || '—'} tone="var(--warn)" />
           </div>
+          <div className="text-[11px] text-[var(--fg-faint)]" data-testid="bench-device">
+            Measured on <b className="text-[var(--fg-dim)]">{report.device?.gpu_name ? `${report.device.gpu_name}${report.device.vram_total_mb ? ` (${(report.device.vram_total_mb / 1024).toFixed(1)} GB)` : ''}` : deviceLabel(hw) || 'this machine'}</b>. These numbers describe that device, not every GPU.
+          </div>
+          {report.bottleneck === 'GPU compute bound' && (
+            <div className="rounded-xl border border-[color-mix(in_oklab,var(--ok)_40%,transparent)] p-2 text-[12px] text-[var(--ok)]" data-testid="bench-gpu-bound">
+              GPU-bound on this device: the GPU, not the CPU or disk, set the pace. Removing work per face (a lighter restorer, mask or swap resolution) is what speeds renders; more threads will not.
+            </div>
+          )}
           {report.badge && <div className="text-[12px] text-[var(--fg-dim)]"><b className="text-white">{report.badge}</b>{report.badge_detail ? ` · ${report.badge_detail}` : ''}</div>}
           {changed.length > 0 ? (
             <table className="w-full text-left font-mono text-[11px]">
@@ -127,6 +189,9 @@ export function BenchmarkPanel() {
               ))}</tbody>
             </table>
           ) : <div className="text-[12px] text-[var(--fg-dim)]">Your current settings are already what the benchmark recommends.</div>}
+          {(report.bottleneck_evidence || []).length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 text-[11.5px] text-[var(--fg-dim)]" data-testid="bench-evidence">{report.bottleneck_evidence.map((e, i) => <li key={i}>{e}</li>)}</ul>
+          )}
           {(report.warnings || []).map((w) => <div key={w} className="text-[11.5px] text-[var(--warn)]">{w}</div>)}
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-primary btn-sm" disabled={!!busy || report.applied || !changed.length} onClick={() => act('apply', 'Recommended settings applied')} data-testid="bench-apply"><Check size={13} /> {report.applied ? 'Applied' : 'Apply'}</button>
@@ -135,6 +200,7 @@ export function BenchmarkPanel() {
           </div>
         </div>
       )}
+      <BenchHistory revision={revision} onApplied={() => setRevision((n) => n + 1)} />
     </Panel>
   );
 }
@@ -143,6 +209,7 @@ export function BenchmarkPanel() {
 export function AutotunePanel() {
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState('');
+  const { hw } = useHardware();
   const load = useCallback(async () => { try { setSt(await getJSON('/api/autotune')); } catch (e) { notify(`Auto-tune: ${e.message}`, 'error'); } }, []);
   useEffect(() => { load(); }, [load]);
   const running = !!st?.progress?.running;
@@ -181,6 +248,7 @@ export function AutotunePanel() {
           <div>Last run: <b style={{ color: res.status === 'complete' ? 'var(--ok)' : 'var(--warn)' }}>{res.status}</b>{res.target ? ` on ${res.target}` : ''}{res.finished ? ` · ${String(res.finished).replace('T', ' ')}` : ''}</div>
           {res.winner && <div className="mt-0.5 text-[var(--fg-dim)]">Fastest: <b className="text-white">{res.winner.arm}</b> at {res.winner.fps} fps{res.winner.changed ? ' (applied)' : ' (already your setting)'}</div>}
           {res.error && <div className="mt-0.5 text-[var(--danger)]">{res.error}</div>}
+          {deviceLabel(hw) && <div className="mt-0.5 text-[11px] text-[var(--fg-faint)]">Tuned on {deviceLabel(hw)}: the winner is specific to this device.</div>}
         </div>
       )}
     </Panel>
@@ -301,6 +369,7 @@ export function TrtCachePanel() {
           {busy === 'all' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear all
         </button>
       </div>
+      <div className="mt-1 text-[11px] text-[var(--fg-faint)]">There is no separate rebuild step: engines rebuild on the next preview or render that uses TensorRT.</div>
       {!d.active_namespace && d.status !== 'not_tensorrt' && <div className="mt-1 text-[11px] text-[var(--fg-faint)]">"Clear stale" unlocks after a TensorRT preview or render, once the engine knows which namespace is live.</div>}
     </Panel>
   );
@@ -308,7 +377,8 @@ export function TrtCachePanel() {
 
 export default function TuningPanels() {
   return (
-    <div className="grid gap-3 lg:grid-cols-2" data-testid="tuning">
+    <div className="grid gap-3 min-[1280px]:grid-cols-2" data-testid="tuning">
+      <div className="min-[1280px]:col-span-2"><TelemetryPanel /></div>
       <BenchmarkPanel />
       <AutotunePanel />
       <TrtCachePanel />

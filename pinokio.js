@@ -9,11 +9,10 @@ module.exports = {
     // build steps finish. Treating it as the install sentinel exposed Start
     // after a partial install, which opened an empty/missing React client on a
     // fresh machine. The marker is written only by the final install/update
-    // step, and the dist check catches manual deletion of the generated UI.
+    // step. Start rebuilds the clients even after the generated files are cleaned.
     let installed = info.exists(".pinokio-install-complete.json")
       && info.exists(".pinokio-install-ready.json")
       && !info.exists(".pinokio-install-incomplete.json")
-      && info.exists("react-ui/dist/index.html")
     // start.js is a thin re-export of start_react.js, so EITHER path can be
     // the one actually running. Resolve which, and use that same path for both
     // info.local() and the Terminal href — a Terminal button pointing at the
@@ -53,23 +52,24 @@ module.exports = {
           // needs this launch's token. Show it here (the console has it too)
           // and open the UI through the URL that hands the browser the cookie.
           let share_token = (local && typeof local.share_token === "string") ? local.share_token : ""
-          let open_url = share_token ? `${local.url}/?token=${share_token}` : local.url
+          let has_v2 = info.exists("react-ui-v2/dist/index.html")
+          let default_path = has_v2 ? "/v2/" : "/"
+          let open_ui = (path) => `${local.url}${path}${share_token ? `?token=${share_token}` : ""}`
+          let ui_name = has_v2 ? "React UI 2.0" : "React UI 1.0"
           let open_text = share_token
-            ? `<div><strong>Open React UI 1.0</strong><div>SHARE MODE ON — token for other machines: <code>${share_token}</code></div></div>`
-            : "Open React UI 1.0"
-          // React UI 2.0 (react-ui-v2/, served at /v2/ by the same backend): 1.0's screens with a
-          // new visual layer. Offered only once its build exists; 1.0 stays the default.
-          let v2_items = info.exists("react-ui-v2/dist/index.html") ? [{
-            icon: "fa-solid fa-wand-magic-sparkles",
-            text: "<div><strong>Open React UI 2.0</strong><div>New studio: viewport, timeline, batch, library, models</div></div>",
-            href: share_token ? `${local.url}/v2/?token=${share_token}` : `${local.url}/v2/`,
+            ? `<div><strong>Open ${ui_name}</strong><div>SHARE MODE ON - token for other machines: <code>${share_token}</code></div></div>`
+            : `Open ${ui_name}`
+          let v1_items = has_v2 && info.exists("react-ui/dist/index.html") ? [{
+            icon: "fa-solid fa-window-restore",
+            text: "Open React UI 1.0",
+            href: open_ui("/v1/"),
           }] : []
           return [{
             default: true,
             icon: "fa-solid fa-rocket",
             text: open_text,
-            href: open_url,
-          }, ...v2_items, {
+            href: open_ui(default_path),
+          }, ...v1_items, {
             icon: "fa-solid fa-circle-stop",
             text: "<div><strong>Stop Swap</strong><div>Abort the current job and finalize a playable video</div></div>",
             href: "stop.js",
@@ -86,14 +86,14 @@ module.exports = {
             params: { api_url: local.api_url, share_token: share_token },
           }, {
             icon: 'fa-solid fa-terminal',
-            text: "Terminal — React UI 1.0",
+            text: "Terminal - React UI",
             href: start_react_script,
           }]
         } else {
           return [{
             default: true,
             icon: 'fa-solid fa-terminal',
-            text: "Terminal — React UI 1.0",
+            text: "Terminal - React UI",
             href: start_react_script,
           }]
         }

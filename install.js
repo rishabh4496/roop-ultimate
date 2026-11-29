@@ -38,12 +38,33 @@ module.exports = {
     // Install the React UI's Node dependencies and produce the production
     // build that the backend serves.
     //
-    // Node is a BUILD-time dependency only. app/api.py serves react-ui/dist
+    // Node is a BUILD-time dependency only. app/api.py serves the builds
     // itself, so nothing started here needs to keep running afterwards.
     // Building at install time means a failing build is reported during
     // install instead of at first launch. start_react.js builds again on every
     // start so a `git pull` that changes the UI is picked up without a
     // reinstall; that rebuild is ~1s once node_modules is warm.
+    {
+      method: "shell.run",
+      params: {
+        env: {
+          PATH: [
+            "{{path.resolve(cwd, '../../bin/miniforge')}}",
+            "{{path.resolve(cwd, '../../bin/miniconda')}}",
+            "{{(envs.PATH || envs.Path || '')}}"
+          ]
+        },
+        path: "react-ui-v2",
+        message: [
+          "npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps",
+          "node ../react-ui/scripts/verify-build.mjs build"
+        ],
+        on: [{
+          event: "/\\[build-verify\\] FAIL/",
+          break: true
+        }]
+      }
+    },
     {
       method: "shell.run",
       params: {

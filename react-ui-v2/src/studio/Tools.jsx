@@ -9,8 +9,9 @@ import { OVERRIDE_FIELDS, addOverride, updateOverride, removeOverride, describeO
 import { DIRECT_PARAMS, INTERPS, INTERP_LABELS, addKey, removeKey, setInterp, setValue, evaluate, clampValue, curveIneffective } from '@engine/components/faceswap/curves/curveModel.js';
 import { swapperOptions } from '@engine/components/faceswap/pipelineRules.js';
 import { useStudio, currentTarget } from '../engine/studio';
-import { clipFxOf, renderPlan, sourceIdAt, sourceNameAt, inOutOf } from '../engine/payload';
-import { Panel } from '../fx/effects';
+import { clipFxOf, renderPlan, sourceIdAt, sourceNameAt, inOutOf, maskOf } from '../engine/payload';
+import { Section } from './panels/ui';
+import { useStudioUi, sectionHits } from './panels/uiStore';
 import { Slider, Switch, Select, notify } from '../ui/controls';
 import { exportMask } from './Overlays';
 import { peopleOf, mappedSource, asCorners } from './people';
@@ -35,7 +36,7 @@ const TOOL_OF_TAB = { mask: 'mask', roto: 'roto', pins: 'pin' };
 
 function MaskTab() {
   const brush = useStudio((s) => s.brush);
-  const mask = useStudio((s) => s.mask);
+  const mask = useStudio(maskOf);
   const { setBrush, applyMask } = useStudio.getState();
   return (
     <div className="space-y-2.5" data-testid="tool-mask">
@@ -296,11 +297,16 @@ export default function ToolsPanel() {
   const s = useStudio();
   const plan = useMemo(() => (s.targets.length ? renderPlan(s) : null),
     [s.targets, s.selectedTarget, s.clipFx, s.settings, s.targetMediaId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { useStudio.getState().setTool(TOOL_OF_TAB[tab] || 'pick'); }, [tab]);
+  // A folded or filtered-away Tools section must not leave the viewport in the mask / roto / pin tool.
+  const stored = useStudioUi((u) => u.open.tools !== false);
+  const query = useStudioUi((u) => u.filter);
+  const hits = sectionHits(query, 'tools');
+  const onScreen = hits ? hits.any : stored;
+  useEffect(() => { useStudio.getState().setTool(onScreen ? TOOL_OF_TAB[tab] || 'pick' : 'pick'); }, [tab, onScreen]);
   useEffect(() => () => useStudio.getState().setTool('pick'), []);
   const Body = { mask: MaskTab, roto: RotoTab, pins: PinsTab, blend: BlendTab, scenes: ScenesTab, curves: CurvesTab, reference: ReferenceTab }[tab];
   return (
-    <Panel title="Tools" accent={plan?.has ? `renders in ${plan.pieces.length} pieces` : undefined} data-testid="tools">
+    <Section id="tools" title="Tools" accent={plan?.has ? `renders in ${plan.pieces.length} pieces` : undefined} data-testid="tools">
       <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Tools">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`chip !h-7 ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)} data-testid={`tool-tab-${t.id}`}>
@@ -310,6 +316,6 @@ export default function ToolsPanel() {
       </div>
       <Body />
       {plan?.has && <div className="mt-3 flex items-center gap-1.5 text-[11.5px] text-[var(--accent-2)]"><Layers size={12} /> Start renders {plan.pieces.length} queued piece{plan.pieces.length === 1 ? '' : 's'} ({plan.lo}–{plan.hi}).</div>}
-    </Panel>
+    </Section>
   );
 }

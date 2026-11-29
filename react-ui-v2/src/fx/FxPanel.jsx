@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useFxStore, TRANSITIONS, AMBIENT_QUALITY, PALETTES } from './fxStore';
 import { termLog } from './termFeed';
+import { useShellPrefs, DENSITIES, NAV_MODES, SCALE_MIN, SCALE_MAX, SCALE_STEP } from '../shell/prefs';
 
 // The header's FX button and its popover: every 2.0 effect, switchable, per browser. Nothing in
 // here is an engine setting (see fxStore.js).
@@ -21,6 +22,21 @@ function Toggle({ k, label, hint }) {
   );
 }
 
+function PrefToggle({ k, label, hint, testid }) {
+  const on = useShellPrefs((s) => s[k]);
+  const togglePref = useShellPrefs((s) => s.togglePref);
+  return (
+    <button type="button" role="switch" aria-checked={!!on} className="v2-fx-row" data-testid={testid}
+      onClick={() => { togglePref(k); termLog(`${k} ${on ? 'off' : 'on'}`, 'ok', 'fx'); }}>
+      <span className="min-w-0">
+        <span className="v2-fx-label">{label}</span>
+        {hint && <span className="v2-fx-hint">{hint}</span>}
+      </span>
+      <span className={`v2-switch ${on ? 'is-on' : ''}`} aria-hidden="true"><i /></span>
+    </button>
+  );
+}
+
 export default function FxPanel() {
   const [open, setOpen] = useState(false);
   const transition = useFxStore((s) => s.transition);
@@ -28,6 +44,11 @@ export default function FxPanel() {
   const palette = useFxStore((s) => s.palette);
   const setFx = useFxStore((s) => s.setFx);
   const resetFx = useFxStore((s) => s.resetFx);
+  const density = useShellPrefs((s) => s.density);
+  const uiScale = useShellPrefs((s) => s.uiScale);
+  const nav = useShellPrefs((s) => s.nav);
+  const setPref = useShellPrefs((s) => s.setPref);
+  const resetPrefs = useShellPrefs((s) => s.resetPrefs);
   const wrap = useRef(null);
 
   useEffect(() => {
@@ -60,8 +81,12 @@ export default function FxPanel() {
           >
             <div className="v2-fx-title">
               <span className="v2-sunray">visual effects</span>
-              <button type="button" className="v2-chip" onClick={() => { resetFx(); termLog('fx reset to defaults', 'ok', 'fx'); }}>reset</button>
+              <button type="button" className="v2-chip" onClick={() => { resetFx(); resetPrefs(); termLog('fx and appearance reset to defaults', 'ok', 'fx'); }}>reset</button>
             </div>
+
+            <div className="v2-fx-section">Performance</div>
+            <PrefToggle k="performance" label="Performance mode" hint="No horizon, grain, title sweep, blur, transitions or animation" testid="fx-performance" />
+            <PrefToggle k="autoLite" label="Auto-lite while rendering" hint="Performance mode only while a render runs, so it keeps the GPU" testid="fx-autolite" />
 
             <div className="v2-fx-section">3D ambient</div>
             <Toggle k="ambient" label="Horizon" hint="WebGL planet limb, stars and atmosphere" />
@@ -108,6 +133,26 @@ export default function FxPanel() {
             <div className="v2-fx-section">Surfaces</div>
             <Toggle k="sunray" label="Title light sweep" />
             <Toggle k="grain" label="Film grain" />
+
+            <div className="v2-fx-section">Appearance</div>
+            <div className="v2-fx-seg" role="radiogroup" aria-label="UI density">
+              {DENSITIES.map((d) => (
+                <button key={d.id} type="button" role="radio" aria-checked={density === d.id}
+                  className={`v2-chip ${density === d.id ? 'is-on' : ''}`} onClick={() => setPref({ density: d.id })}>{d.label.toLowerCase()}</button>
+              ))}
+            </div>
+            <label className="v2-fx-scale">
+              <span className="v2-fx-label">UI scale <b className="tnum">{uiScale}%</b></span>
+              <input type="range" className="range" min={SCALE_MIN} max={SCALE_MAX} step={SCALE_STEP} value={uiScale} aria-label="UI scale"
+                style={{ '--fill': `${((uiScale - SCALE_MIN) / (SCALE_MAX - SCALE_MIN)) * 100}%` }} onChange={(e) => setPref({ uiScale: Number(e.target.value) })} data-testid="fx-ui-scale" />
+            </label>
+            <div className="v2-fx-seg" role="radiogroup" aria-label="Navigation">
+              {NAV_MODES.map((m) => (
+                <button key={m.id} type="button" role="radio" aria-checked={nav === m.id}
+                  className={`v2-chip ${nav === m.id ? 'is-on' : ''}`} onClick={() => setPref({ nav: m.id })} data-testid={`fx-nav-${m.id}`}>{m.label.toLowerCase()}</button>
+              ))}
+            </div>
+            <PrefToggle k="statusbar" label="Status bar" hint="Engine, render fps, GPU, queue" />
           </motion.div>
         )}
       </AnimatePresence>

@@ -10,9 +10,11 @@ import { getJSON, postJSON, timeoutFor } from '@engine/api';
 import useTelemetrySocket from '@engine/useTelemetrySocket';
 import { setRunTelemetry, setPipelineTelemetry, setDashboardTelemetry, clearEngineTelemetry } from '@engine/store/telemetryStore';
 import { usePipelineStatusSocket } from '@engine/usePipelineStatus';
+import { jobState, RUNNABLE_STATES } from '@engine/components/faceswap/useQueue';
 import { useStudio } from './studio';
 import { buildEnginePayload, readiness, renderPlan, planJobs, planBlocked } from './payload';
 import { notify } from '../ui/controls';
+import { announceRunEnd } from './runStats';
 import { termLog } from '../fx/termFeed';
 
 // Spelled out (not `/api/${action}`) so every endpoint this client calls can be found by name.
@@ -46,11 +48,18 @@ export const useRun = create((set, get) => ({
   merge: (patch) => set((s) => ({ progress: { ...s.progress, ...patch } })),
 
   start: async () => {
+    if (get().busy || get().progress.processing) return false;
     const st = useStudio.getState();
-    const why = readiness(st);
-    if (why) { notify(why, 'warn'); return false; }
     set({ busy: 'start' });
     try {
+      const queue = await getJSON('/api/queue');
+      if (queue.running) return false;
+      if (queue.jobs?.some((job) => RUNNABLE_STATES.includes(jobState(job)))) {
+        await postJSON('/api/queue/start', {});
+        return true;
+      }
+      const why = readiness(st);
+      if (why) { notify(why, 'warn'); return false; }
       // Scene overrides / parameter curves that change something inside In/Out: the range goes out as
       // one queued job per piece (each with its own patched payload) and the queue runs them in order.
       const plan = renderPlan(st);
@@ -101,8 +110,10 @@ export const useRun = create((set, get) => ({
 /** Mount once (App): socket + poll. */
 export function useRunSync() {
   const structural = useRef('');
+  const telemetryRevision = useRef(0);
   const onFrame = useCallback((frame) => {
     if (!frame || !['progress', 'hello', 'heartbeat'].includes(frame.event)) return;
+    telemetryRevision.current += 1;
     setRunTelemetry(frame);
     setPipelineTelemetry(frame);
     setDashboardTelemetry(frame);
@@ -128,17 +139,36 @@ export function useRunSync() {
   useEffect(() => {
     let alive = true;
     let fails = 0;
+    let polling = false;
     const tick = async () => {
+      if (polling) return;
+      polling = true;
+      const revision = telemetryRevision.current;
       try {
         const pr = await getJSON('/api/progress', { timeout: 8000 });
         if (!alive) return;
         fails = 0;
         useRun.setState({ online: true });
-        setRunTelemetry(pr.processing ? pr : { ...pr, current_frame: 0, total_frames: 0, fps: 0, fps_now: null });
+        const current = useRun.getState().progress;
+        if (revision !== telemetryRevision.current && pr.started_at === current.started_at && pr.processing === current.processing) {
+          const { log, parts, runtime, output, duration_s } = pr;
+          useRun.getState().merge({ log, parts, runtime, output, duration_s });
+          return;
+        }
+        if (revision !== telemetryRevision.current) return;
+        const counts = pr.runtime?.frame_progress;
+        setRunTelemetry(pr.processing ? {
+          ...pr,
+          current_frame: pr.current_frame ?? counts?.done ?? 0,
+          total_frames: pr.total_frames ?? counts?.total ?? 0,
+        } : { ...pr, current_frame: 0, total_frames: 0, fps: 0, fps_now: null });
         useRun.getState().merge(pr);
       } catch {
+        if (!alive) return;
         fails += 1;
         if (fails >= 3) useRun.setState({ online: false });
+      } finally {
+        polling = false;
       }
     };
     tick();
@@ -148,15 +178,31 @@ export function useRunSync() {
     return () => { alive = false; clearInterval(h); document.removeEventListener('visibilitychange', onVis); };
   }, [processing]);
 
-  // Edges, for the terminal and a toast when a render ends.
+  // Edges, for the terminal, a toast, and (opt-in) a browser notification when a render ends.
   const was = useRef(false);
+  const startedLocal = useRef(0);
   const err = useRun((s) => s.progress.error);
   const output = useRun((s) => outputLabel(s.progress.output));
   useEffect(() => {
-    if (processing && !was.current) termLog('render running — ambient animation held while the engine has the GPU', 'ok', 'run');
+    if (processing && !was.current) {
+      startedLocal.current = Date.now();
+      termLog('render running — ambient animation held while the engine has the GPU', 'ok', 'run');
+    }
     if (!processing && was.current) {
-      if (err) { termLog(`render ended: ${err}`, 'error', 'run'); notify(`Render ended: ${err}`, 'error'); }
-      else { termLog(`render finished${output ? ` → ${output}` : ''}`, 'ok', 'run'); notify('Render finished'); }
+      const secs = startedLocal.current ? Math.round((Date.now() - startedLocal.current) / 1000) : 0;
+      const took = secs > 0 ? (secs >= 60 ? `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, '0')}s` : `${secs}s`) : '';
+      const stopped = /^stopped/i.test(useRun.getState().progress.desc || '');
+      if (err) {
+        termLog(`render ended: ${err}`, 'error', 'run'); notify(`Render ended: ${err}`, 'error');
+        announceRunEnd({ title: 'Render failed', body: String(err) });
+      } else if (stopped) {
+        termLog(`render stopped${took ? ` after ${took}` : ''}`, 'info', 'run'); notify(`Render stopped${took ? ` after ${took}` : ''}`, 'info');
+        announceRunEnd({ title: 'Render stopped', body: took ? `Stopped after ${took}` : 'Stopped' });
+      } else {
+        termLog(`render finished${output ? ` → ${output}` : ''}`, 'ok', 'run');
+        notify(`Render finished${took ? ` in ${took}` : ''}`);
+        announceRunEnd({ title: 'Render finished', body: `${output || 'Your output is ready'}${took ? ` · ${took}` : ''}` });
+      }
     }
     was.current = !!processing;
   }, [processing, err, output]);

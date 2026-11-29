@@ -1,50 +1,101 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { History as HistoryIcon, RotateCcw, Trash2, FolderOpen, GitCompare, Film, Timer, Gauge, Clock } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileJson, FileSpreadsheet, GitCompare, History as HistoryIcon, X } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
 import { useStudio } from '../engine/studio';
-import { Panel, SplitText, Meteors, NumberTicker } from '../fx/effects';
+import { buildQueueJob, readiness } from '../engine/payload';
+import { NumberTicker, Panel, SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
+import CompareDrawer from './a/CompareDrawer';
+import { Empty, SearchBox } from './a/Controls';
+import HistoryRow from './a/HistoryRow';
+import LineChart from './a/LineChart';
+import SplitPane from './a/SplitPane';
+import { downloadText, dur } from './a/format';
+import { distinct, filterRuns, METRICS, runName, sortRuns, timeOf, toCsv } from './a/historyModel';
+import { isArray, isObject, oneOf, usePref } from './a/prefs';
 import Projects from './Projects';
 
-// ── History: every finished run, its settings, and what changed between two ──
-// /api/history (run_history.json). "Apply settings" merges a run's settings into the current ones
-// (saved like any other change). Pick two runs to see exactly which settings differ.
+// ── History: every finished run, its numbers over time, its settings, and what changed between two ──
+// /api/history (run_history.json, newest first, at most 200). Charts are plain SVG. Filters, sort, pins
+// (roop.v2.sa.history.pins) and the compare selection are client-side. "Apply settings" merges a run's
+// settings into the Studio's; "Queue a re-render" adds a job to the batch queue (POST /api/queue/add)
+// built from the Studio's current target and source with the run's settings, leaving the Studio untouched.
 
-const dur = (s) => (s == null ? '—' : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.round(s)}s`);
-const when = (t) => {
-  if (!t) return '';
-  const d = typeof t === 'number' ? new Date(t * (t < 1e12 ? 1000 : 1)) : new Date(t);
-  return Number.isNaN(d.getTime()) ? String(t) : d.toLocaleString();
-};
-const KEY_SETTINGS = ['swap_model', 'selected_enhancer', 'mask_engine', 'detector_engine', 'face_detection_mode', 'subsample_upscale'];
-const show = (v) => (v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+const SORT_KEYS = ['time', 'frames', 'fps', 'duration', 'faces', 'model'];
+const HEADS = [['time', 'Run'], ['model', 'Model'], ['frames', 'Frames'], ['fps', 'FPS'], ['duration', 'Took'], ['faces', 'Faces/s']];
+const SORT_OPTIONS = [
+  ['time:desc', 'Newest first'], ['time:asc', 'Oldest first'], ['fps:desc', 'Fastest'], ['fps:asc', 'Slowest'], ['duration:desc', 'Longest render'],
+  ['duration:asc', 'Shortest render'], ['frames:desc', 'Most frames'], ['faces:desc', 'Most faces/s'], ['model:asc', 'Model A–Z'],
+];
+const RANGES = [['', 'All time'], ['1', '24 h'], ['7', '7 days'], ['30', '30 days']];
+const isoDay = (d) => { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const validSort = (v) => isObject(v) && SORT_KEYS.includes(v.key) && (v.dir === 'asc' || v.dir === 'desc');
 
 export default function History() {
   const [entries, setEntries] = useState(null);
   const [outputPath, setOutputPath] = useState('');
+  const [existing, setExisting] = useState(() => new Map());
   const [presets, setPresets] = useState([]);
   const [compare, setCompare] = useState([]);
-  const load = async () => {
+  const [hot, setHot] = useState(null);
+  const [filter, setFilter] = useState({ query: '', from: '', to: '', model: '', enhancer: '', status: '' });
+  const [range, setRange] = useState('');
+  const [sort, setSort] = usePref('history.sort', { key: 'time', dir: 'desc' }, validSort);
+  const [chartsOpen, setChartsOpen] = usePref('history.charts', true, oneOf(true, false));
+  const [pinList, setPinList] = usePref('history.pins', [], (v) => isArray(v) && v.length <= 1000 && v.every(Number.isFinite));
+  const pins = useMemo(() => new Set(pinList), [pinList]);
+
+  const load = useCallback(async () => {
     try { setEntries((await getJSON('/api/history')).entries || []); } catch (e) { notify(e.message, 'error'); setEntries([]); }
-    try { setOutputPath((await getJSON('/api/output')).output_path || ''); } catch { /* reveal just stays off */ }
-  };
+    try {
+      const o = await getJSON('/api/output');
+      setOutputPath(o.output_path || '');
+      setExisting(new Map((o.files || []).map((f) => [f.name, f.kind])));
+    } catch { /* reveal and thumbnails just stay off */ }
+  }, []);
   useEffect(() => {
     load();
     getJSON('/api/export/presets').then((r) => setPresets(r.presets || [])).catch(() => setPresets([]));
-  }, []);
-  const list = (entries || []).slice().reverse();
-  const pair = compare.map((id) => list.find((e) => e.id === id)).filter(Boolean);
-  const diff = useMemo(() => {
-    if (pair.length !== 2) return [];
-    const [a, b] = pair.map((e) => e.settings || {});
-    return Array.from(new Set([...Object.keys(a), ...Object.keys(b)]))
-      .filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
-  }, [compare, entries]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [load]);
+
+  const all = useMemo(() => entries || [], [entries]);
+  const models = useMemo(() => distinct(all, 'swap_model'), [all]);
+  const enhancers = useMemo(() => distinct(all, 'selected_enhancer'), [all]);
+  const rows = useMemo(() => sortRuns(filterRuns(all, filter, pins), sort), [all, filter, pins, sort]);
+  const filtered = Object.entries(filter).some(([, v]) => v);
+
+  const byId = useMemo(() => new Map(all.map((e) => [e.id, e])), [all]);
+  const pair = compare.map((id) => byId.get(id)).filter(Boolean);
+  const totals = useMemo(() => rows.reduce((a, e) => ({ frames: a.frames + (e.frames || 0), time: a.time + (e.duration_s || 0) }), { frames: 0, time: 0 }), [rows]);
+
+  const points = (key) => rows.map((e) => ({ id: e.id, t: timeOf(e), v: METRICS[key](e), label: runName(e) })).filter((p) => p.v != null && p.t > 0);
+
+  const setF = (k, v) => setFilter((f) => ({ ...f, [k]: v }));
+  const quickRange = (days) => {
+    setRange(days);
+    setFilter((f) => ({ ...f, from: days ? isoDay(new Date(Date.now() - Number(days) * 86400000)) : '', to: '' }));
+  };
+  const clearFilters = () => { setFilter({ query: '', from: '', to: '', model: '', enhancer: '', status: '' }); setRange(''); };
 
   const apply = (e) => { useStudio.getState().setSettings(e.settings || {}); notify('Settings from that run applied'); };
+  const rerender = async (e) => {
+    const st = useStudio.getState();
+    const merged = { ...st, settings: { ...st.settings, ...e.settings } };
+    const why = readiness(merged);
+    if (why) { notify(`Cannot queue a re-render: ${why}`, 'error'); return; }
+    try {
+      const job = buildQueueJob(merged, { label: `Re-render of ${runName(e)}` });
+      await postJSON('/api/queue/add', job);
+      notify(`Queued “${job.target_name}” with that run's settings — see Batch`);
+    } catch (err) { notify(err.message, 'error'); }
+  };
   const remove = async (e) => {
-    try { await postJSON('/api/history/delete', { id: e.id }); setEntries((x) => x.filter((y) => y.id !== e.id)); setCompare((c) => c.filter((id) => id !== e.id)); }
-    catch (err) { notify(err.message, 'error'); }
+    try {
+      const r = await postJSON('/api/history/delete', { id: e.id });
+      setEntries(Array.isArray(r?.entries) ? r.entries : (x) => x.filter((y) => y.id !== e.id));
+      setCompare((c) => c.filter((id) => id !== e.id));
+      setPinList((p) => p.filter((id) => id !== e.id));
+    } catch (err) { notify(err.message, 'error'); }
   };
   const reveal = async (name) => { try { await postJSON('/api/reveal', { path: `${outputPath}/${name}` }); } catch (err) { notify(err.message, 'error'); } };
   const exportAs = async (name, preset) => {
@@ -52,97 +103,100 @@ export default function History() {
     catch (err) { notify(err.message, 'error'); }
   };
   const toggleCompare = (id) => setCompare((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id].slice(-2)));
-  const totals = list.reduce((a, e) => ({ frames: a.frames + (e.frames || 0), time: a.time + (e.duration_s || 0) }), { frames: 0, time: 0 });
+  const togglePin = (id) => setPinList((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const focusRun = (id) => {
+    setHot(id);
+    const el = document.getElementById(`run-${id}`);
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+    setTimeout(() => setHot((h) => (h === id ? null : h)), 2200);
+  };
+  const headClick = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'model' ? 'asc' : 'desc' }));
 
+  const drawerOpen = pair.length > 0;
   return (
-    <div className="mx-auto max-w-[1400px] space-y-3" data-testid="history">
+    <div className="mx-auto max-w-[1500px] space-y-3" data-testid="history">
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="History" className="gradient-text" /></h1>
-          <p className="text-[13px] text-[var(--fg-dim)]">{list.length} run{list.length === 1 ? '' : 's'} · <NumberTicker value={totals.frames} /> frames · {dur(totals.time)} rendering. Tick two runs to compare their settings.</p>
+          <p className="text-[13px] text-[var(--fg-dim)]">{rows.length} run{rows.length === 1 ? '' : 's'}{filtered ? ` of ${all.length}` : ''} · <NumberTicker value={totals.frames} /> frames · {dur(totals.time)} rendering. Tick a run to compare its settings.</p>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" className="btn" disabled={!rows.length} onClick={() => downloadText('roop-history.csv', toCsv(rows, pins), 'text/csv')} data-testid="history-export-csv"><FileSpreadsheet size={14} /> CSV</button>
+          <button type="button" className="btn" disabled={!rows.length} onClick={() => downloadText('roop-history.json', JSON.stringify(rows, null, 1), 'application/json')} data-testid="history-export-json"><FileJson size={14} /> JSON</button>
         </div>
       </div>
 
       <Projects />
 
-      {pair.length === 2 && (
-        <Panel title="Compare" accent={`${diff.length} setting${diff.length === 1 ? '' : 's'} differ`} beam data-testid="history-compare"
-          actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => setCompare([])}>Clear</button>}>
-          {diff.length === 0 ? <div className="text-[12.5px] text-[var(--fg-dim)]">Identical settings.</div> : (
-            <div className="max-h-[300px] overflow-y-auto">
-              <table className="w-full text-left font-mono text-[11.5px]">
-                <thead><tr className="text-[var(--fg-faint)]"><th className="py-1 pr-3 font-medium">setting</th><th className="py-1 pr-3 font-medium">{when(pair[0].time)}</th><th className="py-1 font-medium">{when(pair[1].time)}</th></tr></thead>
-                <tbody>{diff.map((k) => (
-                  <tr key={k} className="border-t border-[var(--rule)]">
-                    <td className="py-1 pr-3 text-[var(--fg-dim)]">{k}</td>
-                    <td className="max-w-[260px] truncate py-1 pr-3 text-[var(--accent)]" title={show(pair[0].settings?.[k])}>{show(pair[0].settings?.[k])}</td>
-                    <td className="max-w-[260px] truncate py-1 text-[var(--accent-2)]" title={show(pair[1].settings?.[k])}>{show(pair[1].settings?.[k])}</td>
-                  </tr>))}
-                </tbody>
-              </table>
+      {all.length > 0 && (
+        <Panel title="Trends" accent={`${rows.length} run${rows.length === 1 ? '' : 's'}`} data-testid="history-charts"
+          actions={<button type="button" className="btn btn-ghost btn-sm" aria-expanded={chartsOpen} onClick={() => setChartsOpen((o) => !o)}>{chartsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {chartsOpen ? 'Hide' : 'Show'}</button>}>
+          {chartsOpen ? (
+            <div className="grid gap-4 lg:grid-cols-3">
+              <LineChart id="fps" title="Speed per run" unit="fps" points={points('fps')} color="var(--accent-2)" onPick={focusRun} activeId={hot} />
+              <LineChart id="duration" title="Render time per run" unit="s" points={points('duration')} color="var(--accent)" digits={0} onPick={focusRun} activeId={hot} format={(v) => dur(v)} />
+              <LineChart id="faces" title="Faces swapped per second" unit="faces/s" points={points('faces')} color="var(--ok)" digits={2} onPick={focusRun} activeId={hot} />
             </div>
-          )}
+          ) : <p className="text-[12px] text-[var(--fg-faint)]">Charts hidden. They plot the visible runs; click a point to jump to its row.</p>}
         </Panel>
+      )}
+
+      {all.length > 0 && (
+        <div className="sa-toolbar" role="search" aria-label="Filter the runs">
+          <SearchBox value={filter.query} onChange={(v) => setF('query', v)} label="Search runs" placeholder="Search runs" className="w-52" />
+          <div className="flex gap-1" role="group" aria-label="Time range">
+            {RANGES.map(([v, l]) => <button key={v} type="button" className={`chip !h-8 ${range === v && !filter.to ? 'on' : ''}`} aria-pressed={range === v && !filter.to} onClick={() => quickRange(v)}>{l}</button>)}
+          </div>
+          <label className="flex items-center gap-1 text-[12px] text-[var(--fg-faint)]"><span>From</span>
+            <input type="date" className="input !h-8 !w-[9.5rem] text-[12px]" value={filter.from} max={filter.to || undefined} onChange={(e) => { setRange('x'); setF('from', e.target.value); }} aria-label="From date" /></label>
+          <label className="flex items-center gap-1 text-[12px] text-[var(--fg-faint)]"><span>To</span>
+            <input type="date" className="input !h-8 !w-[9.5rem] text-[12px]" value={filter.to} min={filter.from || undefined} onChange={(e) => { setRange('x'); setF('to', e.target.value); }} aria-label="To date" /></label>
+          <select className="select !h-8 !py-0 text-[12px]" style={{ width: 'auto' }} value={filter.model} onChange={(e) => setF('model', e.target.value)} aria-label="Swap model">
+            <option value="">Any model</option>{models.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+          <select className="select !h-8 !py-0 text-[12px]" style={{ width: 'auto' }} value={filter.enhancer} onChange={(e) => setF('enhancer', e.target.value)} aria-label="Enhancer">
+            <option value="">Any enhancer</option>{enhancers.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+          <select className="select !h-8 !py-0 text-[12px]" style={{ width: 'auto' }} value={filter.status} onChange={(e) => setF('status', e.target.value)} aria-label="Run status">
+            <option value="">Any status</option><option value="pinned">Pinned</option><option value="verified">Verified</option><option value="problems">Has problems</option><option value="unverified">No report</option>
+          </select>
+          <select className="select !h-8 !py-0 text-[12px]" style={{ width: 'auto' }} value={`${sort.key}:${sort.dir}`} aria-label="Sort runs by"
+            onChange={(e) => { const [key, dir] = e.target.value.split(':'); setSort({ key, dir }); }}>
+            {!SORT_OPTIONS.some(([v]) => v === `${sort.key}:${sort.dir}`) && <option value={`${sort.key}:${sort.dir}`}>Custom order</option>}
+            {SORT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          {filtered && <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}><X size={13} /> Clear</button>}
+        </div>
       )}
 
       {entries === null ? (
         <div className="space-y-2">{Array.from({ length: 4 }, (_, i) => <div key={i} className="tile h-24 animate-pulse" />)}</div>
-      ) : list.length === 0 ? (
-        <Panel bodyClass="relative flex min-h-[260px] flex-col items-center justify-center gap-2 overflow-hidden text-center">
-          <Meteors count={10} />
-          <HistoryIcon size={30} strokeWidth={1.5} className="relative text-[var(--accent-2)]" />
-          <div className="relative text-[15px] font-semibold">No runs yet</div>
-          <div className="relative text-[12.5px] text-[var(--fg-dim)]">Every finished render is recorded here with its settings.</div>
-        </Panel>
+      ) : all.length === 0 ? (
+        <Empty icon={HistoryIcon} title="No runs yet">Every finished render is recorded here with its settings.</Empty>
+      ) : rows.length === 0 ? (
+        <Empty icon={HistoryIcon} title="No run matches">Nothing in the history fits these filters. <button type="button" className="underline" onClick={clearFilters}>Clear the filters</button></Empty>
       ) : (
-        <ol className="space-y-2" data-testid="history-list">
-          {list.map((e) => {
-            const picked = compare.includes(e.id);
-            return (
-              <li key={e.id} className={`tile p-3 ${picked ? 'selected' : ''}`}>
-                <div className="flex flex-wrap items-start gap-3">
-                  <label className="mt-0.5 flex cursor-pointer items-center gap-2" title="Compare">
-                    <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={picked} onChange={() => toggleCompare(e.id)} aria-label="Compare this run" />
-                  </label>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-[13.5px] font-semibold text-white">{e.target || (e.outputs || [])[0] || `run ${e.id}`}</span>
-                      <span className="font-mono text-[11px] text-[var(--fg-faint)]"><Clock size={11} className="mr-1 inline" />{when(e.time)}</span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      <span className="chip"><Film size={11} /> <b>{e.frames ?? '—'}</b> frames</span>
-                      <span className="chip"><Gauge size={11} /> <b>{e.fps ? Number(e.fps).toFixed(1) : '—'}</b> fps</span>
-                      <span className="chip"><Timer size={11} /> {dur(e.duration_s)}</span>
-                      {KEY_SETTINGS.filter((k) => e.settings?.[k] != null).map((k) => <span key={k} className="chip" title={k}>{String(e.settings[k])}</span>)}
-                    </div>
-                    {(e.outputs || []).length > 0 && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        {e.outputs.map((name) => (
-                          <span key={name} className="flex items-center gap-1 rounded-lg border border-[var(--rule)] bg-black/40 py-0.5 pl-2 pr-0.5 font-mono text-[11px]">
-                            <a className="max-w-[260px] truncate text-[var(--accent-2)] hover:underline" href={`/outputs/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">{name}</a>
-                            {outputPath && <button type="button" className="btn btn-ghost btn-sm btn-icon !h-6 !w-6" aria-label={`Reveal ${name}`} title="Show in folder" onClick={() => reveal(name)}><FolderOpen size={12} /></button>}
-                            {presets.length > 0 && (
-                              <select className="select !h-6 !py-0 !pl-1.5 !pr-6 text-[11px]" style={{ width: 'auto' }} value="" aria-label={`Export ${name}`} onChange={(ev) => { if (ev.target.value) exportAs(name, ev.target.value); }}>
-                                <option value="">export…</option>
-                                {presets.map((p) => <option key={p.key || p.id || p.name} value={p.key || p.id || p.name}>{p.label || p.name || p.key}</option>)}
-                              </select>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {e.settings && <button type="button" className="btn btn-sm" onClick={() => apply(e)} title="Use these settings again"><RotateCcw size={13} /> Apply settings</button>}
-                    <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Delete from history" title="Delete from history" onClick={() => remove(e)}><Trash2 size={14} /></button>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
+        <SplitPane id="history" open={drawerOpen} defaultSize={420} min={320} max={780} minMain={560} label="Resize the comparison" sideLabel="Run comparison" testid="history-split" className="sa-hist-split"
+          side={pair.length ? <CompareDrawer a={pair[0]} b={pair[1] || null} onClear={() => setCompare([])} onSwap={() => setCompare((c) => [...c].reverse())} /> : null}>
+          <div className="sa-hhead" role="group" aria-label="Sort the runs">
+            <span className="sa-hhead-lead" />
+            {HEADS.map(([k, l]) => (
+              <button key={k} type="button" className={`sa-hsort sa-hsort-${k} ${sort.key === k ? 'on' : ''}`} onClick={() => headClick(k)} aria-label={`Sort by ${l}${sort.key === k ? (sort.dir === 'desc' ? ', descending' : ', ascending') : ''}`}>
+                {l}{sort.key === k && (sort.dir === 'desc' ? <ArrowDown size={11} /> : <ArrowUp size={11} />)}
+              </button>
+            ))}
+            <span className="sa-hhead-tail" />
+          </div>
+          <ol className="space-y-2" data-testid="history-list">
+            {rows.map((e) => (
+              <HistoryRow key={e.id} e={e} picked={compare.includes(e.id)} pinned={pins.has(e.id)} hot={hot === e.id} existing={existing} outputPath={outputPath} presets={presets}
+                onPick={toggleCompare} onPin={togglePin} onApply={apply} onRerender={rerender} onDelete={remove} onReveal={reveal} onExport={exportAs} />
+            ))}
+          </ol>
+          {compare.length === 1 && <div className="mt-2 text-center text-[12px] text-[var(--fg-faint)]"><GitCompare size={12} className="mr-1 inline" />Tick one more run to compare two; the drawer shows this run against the Studio's settings until then.</div>}
+        </SplitPane>
       )}
-      {compare.length === 1 && <div className="text-center text-[12px] text-[var(--fg-faint)]"><GitCompare size={12} className="mr-1 inline" />Tick one more run to compare.</div>}
     </div>
   );
 }

@@ -239,6 +239,39 @@ class InstallAndUpdateProduceABuild(unittest.TestCase):
         start = self._read('start_react.js')
         self.assertIn('uv pip install numpy==1.26.4', start)
 
+    @unittest.skipUnless(NODE, 'node is not on PATH')
+    def test_all_launcher_paths_verify_the_v2_build(self):
+        for name in ('start_react.js', 'install.js', 'update.js'):
+            with self.subTest(script=name):
+                script = f"""
+                  const cfg = (await import('./{name}')).default;
+                  console.log(JSON.stringify(typeof cfg === 'function'
+                    ? await cfg({{ port: async () => 42003 }}) : cfg));
+                """
+                steps = _node(script, ROOT)['run']
+                build, = [s['params'] for s in steps if
+                          s.get('params', {}).get('path') == 'react-ui-v2'
+                          and any('verify-build.mjs build' in m for m in s['params']['message'])]
+                self.assertTrue(any(o.get('break') and 'build-verify' in o.get('event', '')
+                                    for o in build['on']))
+
+    @unittest.skipUnless(NODE, 'node is not on PATH')
+    def test_pinokio_opens_v2_first_and_preserves_shared_access(self):
+        script = """
+          const menu = (await import('./pinokio.js')).default.menu;
+          const items = await menu(null, {
+            exists: (p) => !p.includes('incomplete'),
+            running: (p) => p === 'start.js',
+            local: () => ({ url: 'http://127.0.0.1:42003', share_token: 'share-test' }),
+          });
+          console.log(JSON.stringify(items));
+        """
+        items = _node(script, ROOT)
+        default, = [item for item in items if item.get('default')]
+        self.assertEqual(default['href'], 'http://127.0.0.1:42003/v2/?token=share-test')
+        self.assertIn('http://127.0.0.1:42003/v1/?token=share-test', [item['href'] for item in items])
+        self.assertIn('start.js', [item['href'] for item in items])
+
 
 if __name__ == '__main__':
     unittest.main()

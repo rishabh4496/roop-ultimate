@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { RotateCcw, Merge, Loader2, Film, Download, Puzzle } from 'lucide-react';
 import useSegmentGroups from '@engine/components/segments/useSegmentGroups';
-import { canRerender, groupSummary, joinDisabledReason, verifyLabel, wornPill } from '@engine/components/segments/segmentModel';
+import { canRerender, groupSummary, joinDisabledReason, pillCounts, verifyLabel, wornPill } from '@engine/components/segments/segmentModel';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
 
@@ -18,6 +18,7 @@ function Group({ g, busy, rerender, join }) {
   const joining = busy === `join:${g.group}`;
   const blocked = joinDisabledReason(g, joining);
   const verify = verifyLabel(g.joined?.result?.verify);
+  const counts = pillCounts(g);
   return (
     <div className="rounded-xl border border-[var(--rule)] bg-black/25 p-2.5" data-testid="seg-group">
       <div className="flex items-start gap-2">
@@ -27,7 +28,19 @@ function Group({ g, busy, rerender, join }) {
           <div className="font-mono text-[10.5px] text-[var(--fg-dim)]" data-testid="seg-summary">{groupSummary(g)}</div>
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Slices">
+      <div className="sa-seg-bar mt-2" role="img" aria-label={`${counts.completed} of ${g.count} slices rendered`}>
+        {['completed', 'rendering', 'queued', 'failed'].map((k) => (counts[k] ? <i key={k} style={{ flex: counts[k], background: PILL_TONE[k] }} /> : null))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Slices"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && sel != null) { setSel(null); return; }
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          const pills = [...e.currentTarget.querySelectorAll('button')];
+          const at = pills.indexOf(document.activeElement);
+          if (at < 0) return;
+          e.preventDefault();
+          pills[(at + (e.key === 'ArrowRight' ? 1 : -1) + pills.length) % pills.length].focus();
+        }}>
         {g.segments.map((s) => {
           const worn = wornPill(s);
           return (

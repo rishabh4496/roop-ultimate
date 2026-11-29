@@ -233,6 +233,24 @@ type and sunray keyframe, and the dithered horizon.
 - **RTX 3060:** not run. It needs the laptop.
 - **GPU cost:** measured with a scratch script (`gpu_measure`), not a committed test.
 
+## 2026-11-29 default-client audit
+
+React UI 2.0 opens by default in Pinokio and at the backend root. The explicit
+URLs are `/v2/` and `/v1/`. Install and Update now produce the required v2
+build. Start reports a failed build even when an older v2 bundle is on disk.
+
+- The Models screen enumerates the backend's choices, includes Wav2Lip and
+  MuseTalk, links the choice to Studio's Audio & mouth controls, and exposes
+  the separately configured identity-embedding API. Model-file status has
+  search and refresh.
+- "Queue every target" now uses First found for either captured-person mode.
+  Jobs freeze stable target IDs, source identity and frame ranges. The primary
+  Studio run button starts waiting jobs. Brush masks follow the target and source,
+  and external audio tracks and offsets follow the clip.
+- The render deck retains a newer telemetry phase when a slower poll returns.
+- The four-strategy Batch Matrix and the original canvas and diagnostics views
+  remain available in React UI 1.0.
+
 ## Browser tests
 
 - **`react-ui-v2/e2e/`, `npm run test:e2e`:** 26 tests against the built app and 1.0's mock server,

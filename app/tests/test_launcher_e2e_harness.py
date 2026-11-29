@@ -339,9 +339,8 @@ console.log(JSON.stringify(cfg.run));
                     json.dumps({"state": "in_progress", "last_stage": stage_name}), encoding="utf-8"
                 )
 
-            elif "npm run build" in msg:
-                # Simulates producing react-ui/dist/index.html
-                dist = self.workspace / "react-ui" / "dist"
+            elif "npm run build" in msg or "verify-build.mjs build" in msg:
+                dist = self.workspace / params["path"] / "dist"
                 dist.mkdir(parents=True, exist_ok=True)
                 (dist / "index.html").write_text("<!DOCTYPE html><html></html>", encoding="utf-8")
 
@@ -406,7 +405,7 @@ console.log(JSON.stringify(cfg.run));
                             "schema": 3,
                             "state": "complete",
                             "manifest": manifest_data,
-                            "react_build": "react-ui/dist/index.html",
+                            "react_build": "react-ui-v2/dist/index.html",
                             "python_environment": "app/env"
                         }),
                         encoding="utf-8"

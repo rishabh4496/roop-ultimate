@@ -1,81 +1,197 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Trash2, ExternalLink, Film, Image as ImageIcon, RefreshCw, FolderOpen } from 'lucide-react';
-import { getJSON, postJSON } from '@engine/api';
-import { Panel, Marquee, SplitText, Meteors } from '../fx/effects';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, ExternalLink, FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
+import { getJSON } from '@engine/api';
+import { useRun } from '../engine/run';
+import { SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
-import QualityReport from '../ui/QualityReport';
+import { BulkBar, CheckBox, Empty, SearchBox, SizeSlider, ViewToggle } from './a/Controls';
+import Lightbox from './a/Lightbox';
+import { GridCard, ListRow } from './a/OutputCard';
+import VirtualGrid from './a/VirtualGrid';
+import { getDuration, probeDurations, useDurations } from './a/durations';
+import { isVideoFile } from './a/format';
+import { deleteOutputs, listOutputs, listPresets, reveal } from './a/outputActions';
+import { numIn, oneOf, usePref } from './a/prefs';
+import { useSelection } from './a/selection';
 
-const isVideo = (f) => f.kind === 'video' || /\.(mp4|mkv|webm|avi|mov)$/i.test(f.name || '');
-const mb = (n) => `${((n || 0) / 1048576).toFixed(1)} MB`;
-const when = (t) => (t ? new Date(t * 1000).toLocaleString() : '');
+// ── Outputs: the render folder as a media gallery ───────────────────────────
+// /api/output lists the folder (the engine caps it at the newest 50). Everything else is client-side:
+// search, type filter, five sorts, grid or list, a size slider, multi-select (click, Shift-range,
+// Ctrl-toggle, Ctrl+A) with bulk open/download/delete, and a viewer with a resizable details sidebar.
+// /api/history says which run made a file; the latest render's source (/api/progress output.source)
+// powers the viewer's compare.
 
-function Card({ f, onDelete }) {
-  const vid = useRef(null);
-  const video = isVideo(f);
-  return (
-    <article className="tile group flex flex-col" onPointerEnter={() => vid.current?.play().catch(() => {})}
-      onPointerLeave={() => { if (vid.current) { vid.current.pause(); vid.current.currentTime = 0; } }}>
-      <div className="relative aspect-video overflow-hidden bg-black">
-        {video
-          ? <video ref={vid} src={f.url} muted loop playsInline preload="metadata" className="h-full w-full object-cover" />
-          : <img src={f.url} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />}
-        <span className="absolute left-2 top-2 badge badge-dim bg-black/60">{video ? <Film size={11} /> : <ImageIcon size={11} />} {video ? 'video' : 'image'}</span>
-        <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-          <a className="btn btn-sm btn-icon bg-black/70" href={f.url} target="_blank" rel="noreferrer" aria-label={`Open ${f.name}`}><ExternalLink size={13} /></a>
-          <button type="button" className="btn btn-danger btn-sm btn-icon" aria-label={`Delete ${f.name}`} onClick={() => onDelete(f)}><Trash2 size={13} /></button>
-        </div>
-      </div>
-      <div className="p-2.5">
-        <div className="truncate text-[12.5px] font-semibold text-white" title={f.name}>{f.name}</div>
-        <div className="font-mono text-[10.5px] text-[var(--fg-faint)]">{mb(f.size)} · {when(f.mtime)}</div>
-        {f.absolute_path && <div className="mt-1.5"><QualityReport path={f.absolute_path} /></div>}
-      </div>
-    </article>
-  );
-}
+const SORTS = [
+  ['new', 'Newest first'], ['old', 'Oldest first'], ['name', 'Name A–Z'], ['size', 'Largest first'], ['dur', 'Longest first'],
+];
+const TYPES = [['all', 'All'], ['video', 'Videos'], ['image', 'Images']];
+
+const kindOf = (f) => (f.kind === 'video' || isVideoFile(f) ? 'video' : f.kind === 'image' || /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i.test(f.name || '') ? 'image' : 'file');
+
+const SORTERS = {
+  new: (a, b) => (b.mtime || 0) - (a.mtime || 0),
+  old: (a, b) => (a.mtime || 0) - (b.mtime || 0),
+  name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+  size: (a, b) => (b.size || 0) - (a.size || 0),
+  dur: (a, b) => (getDuration(b) ?? -1) - (getDuration(a) ?? -1),
+};
 
 export default function Outputs() {
   const [data, setData] = useState(null);
-  const load = async () => {
-    try { setData(await getJSON('/api/output')); } catch (e) { setData({ files: [], error: e.message }); }
+  const [runs, setRuns] = useState([]);
+  const [presets, setPresets] = useState([]);
+  const [query, setQuery] = useState('');
+  const [view, setView] = usePref('outputs.view', 'grid', oneOf('grid', 'list'));
+  const [size, setSize] = usePref('outputs.size', 240, numIn(140, 420));
+  const [sort, setSort] = usePref('outputs.sort', 'new', oneOf(...SORTS.map((s) => s[0])));
+  const [type, setType] = usePref('outputs.type', 'all', oneOf(...TYPES.map((t) => t[0])));
+  const [open, setOpen] = useState(null);          // { name, only: Set | null }
+  const gridApi = useRef(null);
+  const latest = useRun((s) => s.progress.output);
+  const durations = useDurations();
+
+  const load = useCallback(async () => {
+    try { setData(await listOutputs()); } catch (e) { setData({ files: [], error: e.message }); }
+  }, []);
+  useEffect(() => {
+    load();
+    getJSON('/api/history').then((r) => setRuns(r.entries || [])).catch(() => setRuns([]));
+    listPresets().then(setPresets);
+  }, [load]);
+
+  const files = useMemo(() => (data?.files || []).map((f) => ({ ...f, kind: kindOf(f) })), [data]);
+  const counts = useMemo(() => ({ all: files.length, video: files.filter((f) => f.kind === 'video').length, image: files.filter((f) => f.kind === 'image').length }), [files]);
+  const runByName = useMemo(() => {
+    const m = new Map();
+    runs.forEach((r) => (r.outputs || []).forEach((n) => { if (!m.has(n)) m.set(n, r); }));
+    return m;
+  }, [runs]);
+
+  useEffect(() => { if (sort === 'dur') probeDurations(files); }, [sort, files]);
+
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return files
+      .filter((f) => (type === 'all' || f.kind === type) && (!q || f.name.toLowerCase().includes(q)))
+      .sort(SORTERS[sort]);
+  }, [files, query, type, sort, durations]);
+  const keys = useMemo(() => list.map((f) => f.name), [list]);
+  const sel = useSelection(keys);
+
+  const removeFiles = useCallback(async (names) => {
+    if (!names.length) return;
+    const what = names.length === 1 ? `“${names[0]}”` : `${names.length} files`;
+    if (!window.confirm(`Delete ${what}? This removes ${names.length === 1 ? 'the file' : 'them'} from the output folder on disk.`)) return;
+    const failed = await deleteOutputs(names);
+    if (failed.length) notify(`${failed.length} could not be deleted: ${failed.slice(0, 2).join(', ')}${failed.length > 2 ? '…' : ''}`, 'error');
+    else notify(names.length === 1 ? `Deleted ${what}` : `Deleted ${names.length} files`);
+    await load();
+  }, [load]);
+
+  const activate = (f, e) => {
+    if (e.shiftKey || e.ctrlKey || e.metaKey || sel.count > 0) { sel.toggle(f.name, { shift: e.shiftKey }); return; }
+    setOpen({ name: f.name, only: null });
   };
-  useEffect(() => { load(); }, []);
-  const files = (data?.files || []).slice().sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
-  const remove = async (f) => {
-    if (!window.confirm(`Delete “${f.name}”? This removes the file on disk.`)) return;
-    try { await postJSON('/api/output/delete', { name: f.name }); notify(`Deleted “${f.name}”`); load(); } catch (e) { notify(e.message, 'error'); }
+  const openSelected = () => {
+    const only = new Set(sel.selected);
+    const first = list.find((f) => only.has(f.name));
+    if (first) setOpen({ name: first.name, only });
   };
+  const downloadSelected = async () => {
+    for (const f of list.filter((x) => sel.has(x.name))) {
+      const a = document.createElement('a');
+      a.href = f.url; a.download = f.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  };
+
+  const onPaneKey = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); sel.all(); }
+    else if (e.key === 'Escape' && sel.count) { e.stopPropagation(); sel.clear(); }
+    else if (e.key === 'Delete' && sel.count) { e.preventDefault(); removeFiles([...sel.selected]); }
+  };
+
+  const lightboxItems = useMemo(() => (open?.only ? list.filter((f) => open.only.has(f.name)) : list), [open, list]);
+  const sourceOf = useCallback((f) => {
+    const o = latest;
+    return o && typeof o === 'object' && o.name === f.name && o.source && typeof o.source === 'object' ? o.source : null;
+  }, [latest]);
+  const runOf = useCallback((f) => runByName.get(f.name) || null, [runByName]);
+  const closeViewer = useCallback(() => setOpen(null), []);
+  const openName = useCallback((name) => setOpen((o) => (o ? { ...o, name } : o)), []);
+  useEffect(() => { if (open && gridApi.current) gridApi.current.scrollToIndex(Math.max(0, list.findIndex((f) => f.name === open.name))); }, [open, list]);
+
+  const cardFor = (f) => {
+    const common = { f, selected: sel.has(f.name), duration: getDuration(f), run: runByName.get(f.name), onActivate: activate, onDelete: removeFiles, onToggle: (file, e) => sel.toggle(file.name, { shift: e.shiftKey }) };
+    return view === 'grid' ? <GridCard {...common} anySelected={sel.count > 0} /> : <ListRow {...common} />;
+  };
+
   return (
-    <div className="mx-auto max-w-[1600px] space-y-3" data-testid="outputs">
+    <div className="mx-auto max-w-[1700px] space-y-3" data-testid="outputs">
       <div className="flex flex-wrap items-end gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Outputs" className="gradient-text" /></h1>
-          <p className="text-[13px] text-[var(--fg-dim)]">{files.length} file{files.length === 1 ? '' : 's'}{data?.output_path ? <> in <span className="font-mono">{data.output_path}</span></> : ''}. Hover a video to play it.</p>
+          <p className="text-[13px] text-[var(--fg-dim)]" aria-live="polite">
+            {files.length} file{files.length === 1 ? '' : 's'}{data?.output_path ? <> in <span className="selectable font-mono">{data.output_path}</span></> : ''}.
+            {list.length !== files.length ? ` ${list.length} shown.` : ''} Hover a video to play it; click to open the viewer.
+          </p>
         </div>
-        <button type="button" className="btn ml-auto" onClick={load}><RefreshCw size={14} /> Refresh</button>
+        <div className="ml-auto flex items-center gap-2">
+          {data?.output_path && <button type="button" className="btn" onClick={() => reveal(data.output_path)}><FolderOpen size={14} /> Open folder</button>}
+          <button type="button" className="btn" onClick={load} data-testid="outputs-refresh"><RefreshCw size={14} /> Refresh</button>
+        </div>
       </div>
-      {files.length > 3 && (
-        <Marquee seconds={Math.max(25, files.length * 4)}>
-          {files.slice(0, 12).map((f) => (
-            <a key={`m-${f.name}`} href={f.url} target="_blank" rel="noreferrer" className="tile block h-20 w-36 shrink-0 overflow-hidden">
-              {isVideo(f) ? <video src={`${f.url}#t=0.5`} muted preload="metadata" className="h-full w-full object-cover" /> : <img src={f.url} alt="" className="h-full w-full object-cover" />}
-            </a>
-          ))}
-        </Marquee>
+
+      {data !== null && files.length > 0 && (
+        <div className="sa-toolbar" role="toolbar" aria-label="Gallery controls">
+          <CheckBox checked={sel.allSelected} mixed={sel.count > 0 && !sel.allSelected} label="Select all shown" onToggle={() => (sel.allSelected ? sel.clear() : sel.all())} className="sa-show" testid="outputs-select-all" />
+          <SearchBox value={query} onChange={setQuery} label="Search outputs" placeholder="Search outputs" className="w-52" />
+          <div className="flex gap-1" role="group" aria-label="File type">
+            {TYPES.map(([v, l]) => (
+              <button key={v} type="button" className={`chip !h-8 ${type === v ? 'on' : ''}`} aria-pressed={type === v} onClick={() => setType(v)} data-testid={`outputs-type-${v}`}>{l} <b>{counts[v]}</b></button>
+            ))}
+          </div>
+          <label className="flex items-center gap-1.5 text-[12px] text-[var(--fg-faint)]">
+            <span>Sort</span>
+            <select className="select !h-8 !py-0 text-[12px]" style={{ width: 'auto' }} value={sort} aria-label="Sort outputs" onChange={(e) => setSort(e.target.value)} data-testid="outputs-sort">
+              {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <div className="ml-auto flex items-center gap-3">
+            {view === 'grid' && <SizeSlider value={size} onChange={setSize} min={140} max={420} step={10} label="Thumbnail size" />}
+            <ViewToggle value={view} onChange={setView} />
+          </div>
+        </div>
       )}
+
+      <BulkBar count={sel.count} onClear={sel.clear}>
+        <button type="button" className="btn btn-sm" onClick={openSelected}><ExternalLink size={13} /> Open</button>
+        <button type="button" className="btn btn-sm" onClick={downloadSelected}><Download size={13} /> Download</button>
+        <button type="button" className="btn btn-danger btn-sm" onClick={() => removeFiles([...sel.selected])} data-testid="outputs-bulk-delete"><Trash2 size={13} /> Delete</button>
+      </BulkBar>
+
       {data === null ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="tile aspect-video animate-pulse" />)}</div>
       ) : files.length === 0 ? (
-        <Panel bodyClass="relative flex min-h-[280px] flex-col items-center justify-center gap-2 overflow-hidden text-center">
-          <Meteors count={12} />
-          <FolderOpen size={30} strokeWidth={1.5} className="relative text-[var(--accent-2)]" />
-          <div className="relative text-[15px] font-semibold">No outputs yet</div>
-          <div className="relative text-[12.5px] text-[var(--fg-dim)]">{data.error || 'Finished renders land here.'}</div>
-        </Panel>
+        <Empty icon={FolderOpen} title="No outputs yet" testid="outputs-empty">{data.error || 'Finished renders land here. Start one in the Studio.'}</Empty>
+      ) : list.length === 0 ? (
+        <Empty icon={FolderOpen} title="Nothing matches">No file matches “{query}”{type !== 'all' ? ` among ${type}s` : ''}. <button type="button" className="underline" onClick={() => { setQuery(''); setType('all'); }}>Clear the filters</button></Empty>
       ) : (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 3xl:grid-cols-5" data-testid="outputs-grid">
-          {files.map((f) => <Card key={f.name} f={f} onDelete={remove} />)}
-        </div>
+        <>
+          {view === 'list' && (
+            <div className="sa-lhead" aria-hidden="true">
+              <span /><span /><span>Name</span><span className="hidden md:block">Type</span><span>Size</span><span className="hidden md:block">Length</span><span className="hidden lg:block">Modified</span><span className="hidden xl:block">Render fps</span><span className="w-[60px]" />
+            </div>
+          )}
+          <VirtualGrid items={list} getKey={(f) => f.name} mode={view} cell={size} gap={12} ratio={16 / 9} caption={130} listRow={56}
+            apiRef={gridApi} testid="outputs-grid" label="Output files" onKeyDown={onPaneKey} renderItem={cardFor} />
+        </>
+      )}
+
+      {open && (
+        <Lightbox items={lightboxItems} name={open.name} onName={openName} onClose={closeViewer} onDelete={(f) => removeFiles([f.name])}
+          sourceOf={sourceOf} runOf={runOf} presets={presets} onChanged={load} />
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, Loader2 } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
 
@@ -38,9 +38,13 @@ export function useTerms(enabled) {
 
 export default function TermsGate({ terms, accept, busy, error }) {
   const [ticked, setTicked] = useState(false);
+  const gate = useRef(null);
+  const shown = !!terms && !terms.acknowledged;
+  // Keyboard focus starts inside the dialog (the rest of the app is inert behind it).
+  useEffect(() => { if (shown) gate.current?.querySelector('[data-testid="terms-tick"]')?.focus(); }, [shown]);
   if (!terms || terms.acknowledged) return null;
   return (
-    <div className="fixed inset-0 z-[200] grid place-items-center bg-black/85 p-4 backdrop-blur-sm"
+    <div ref={gate} className="fixed inset-0 z-[200] grid place-items-center bg-black/85 p-4 backdrop-blur-sm"
       role="dialog" aria-modal="true" aria-labelledby="terms-title" data-testid="terms-gate">
       <div className="panel w-full max-w-2xl p-6">
         <div className="flex items-center gap-2.5">

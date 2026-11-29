@@ -43,6 +43,7 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${PREVIEW_PORT}/v2/`,
     ...devices['Desktop Chrome'],
+    channel: process.env.ROOP_E2E_BROWSER || undefined,
     viewport: { width: 1600, height: 960 },
     reducedMotion: 'reduce',
     trace: 'retain-on-failure',

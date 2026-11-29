@@ -203,9 +203,8 @@ class DefaultClientCapabilityTests(unittest.TestCase):
     # read routes only from modules REACHABLE from its entry point, so code that
     # nothing imports cannot satisfy them.
 
-    def test_1_0_is_still_what_start_js_promotes(self):
-        """2.0 is opt-in at /v2/. The default client is unchanged."""
-        self.assertEqual(_client_dir_of_default(), "react-ui")
+    def test_start_js_promotes_v2(self):
+        self.assertEqual(_client_dir_of_default(), "react-ui-v2")
         self.assertFalse(os.path.exists(os.path.join(_ROOT, "start_react_v2.js")))
         self.assertNotIn("react-ui-v2", _read("start.js"))
 

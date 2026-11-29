@@ -1,0 +1,178 @@
+/* React UI 2.0 - shell styles. Owned by one workstream; do not edit from another.
+   Classes are prefixed sh-. Preferences set by shell/applyPrefs.js land on <html>:
+   font-size (UI scale), [data-density], .sh-lite (Performance mode), .sh-has-status. */
+
+/* ── Bottom layers: status bar, then the terminal above it, then the dock ───────────────── */
+:root { --sh-status-h: 0px; }
+html.sh-has-status { --sh-status-h: 26px; }
+.v2-term { bottom: var(--sh-status-h, 0px); }
+.dock-wrap { bottom: calc(var(--sh-status-h, 0px) + var(--term-reserve, 0px) + 12px); }
+
+/* ── Shared bits ───────────────────────────────────────────────────────────────────────── */
+.sh-kbd {
+  display: inline-block; padding: 0.05rem 0.4rem; border-radius: 6px; border: 1px solid var(--rule-strong);
+  background: rgba(255, 255, 255, 0.04); font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; color: var(--fg-dim); white-space: nowrap;
+}
+.sh-hit { background: none; color: var(--accent-2); font-weight: 700; }
+.sh-scrim {
+  position: fixed; inset: 0; z-index: 155; display: grid; place-items: center; padding: 1rem;
+  background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+}
+.sh-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 80; padding: 0.7rem; border-radius: 0.85rem;
+  background: rgba(6, 6, 8, 0.96); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--rule-strong); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.9);
+}
+.sh-pop-title { font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* ── Command palette ───────────────────────────────────────────────────────────────────── */
+.sh-pal-list { max-height: min(56vh, 520px); overflow-y: auto; padding: 0.375rem; }
+.sh-pal-group {
+  padding: 0.6rem 0.6rem 0.2rem; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fx-sky);
+}
+.sh-pal-item { display: flex; align-items: center; gap: 0.75rem; min-height: 32px; padding: 0.35rem 0.6rem; border-radius: 0.5rem; font-size: 13px; cursor: pointer; }
+.sh-pal-item.is-active { background: rgba(255, 255, 255, 0.07); }
+.sh-pal-item.is-disabled { opacity: 0.5; }
+.sh-pal-state { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent-2); }
+.sh-pal-note { max-width: 45%; font-size: 11px; color: var(--fg-faint); }
+.sh-pal-foot {
+  display: flex; align-items: center; gap: 1rem; padding: 0.4rem 0.8rem; border-top: 1px solid var(--rule);
+  font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-faint);
+}
+
+/* ── Keyboard cheat-sheet ──────────────────────────────────────────────────────────────── */
+.sh-keys { width: min(880px, 94vw); max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; }
+.sh-keys-head { display: flex; align-items: center; gap: 0.6rem; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--rule); }
+.sh-keys-search {
+  display: flex; align-items: center; gap: 0.4rem; margin-left: auto; height: 1.85rem; width: min(240px, 40vw); padding: 0 0.6rem; border-radius: 8px;
+  border: 1px solid var(--rule-strong); background: rgba(0, 0, 0, 0.5); color: var(--fg-faint);
+}
+.sh-keys-search:focus-within { border-color: var(--accent-2); }
+.sh-keys-search input { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 12.5px; color: #fff; }
+.sh-keys-body { overflow-y: auto; padding: 0.9rem 1rem 1.1rem; columns: 2 320px; column-gap: 2rem; }
+.sh-keys-group { break-inside: avoid; margin-bottom: 1.1rem; }
+.sh-keys-title { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fx-sky); margin-bottom: 0.3rem; }
+.sh-keys-note { font-size: 11.5px; color: var(--fg-faint); margin-bottom: 0.3rem; }
+.sh-keys-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.28rem 0; border-bottom: 1px solid var(--rule); font-size: 12.5px; }
+.sh-keys-label { min-width: 0; color: var(--fg-dim); }
+.sh-keys-itemnote { display: block; font-size: 11px; color: var(--fg-faint); }
+.sh-keys-caps { display: inline-flex; align-items: center; gap: 0.35rem; flex: none; }
+.sh-keys-caps > i { font-style: normal; color: var(--fg-faint); font-size: 11px; }
+
+/* ── Notification center ───────────────────────────────────────────────────────────────── */
+.sh-bell { position: relative; }
+.sh-bell.is-on { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.sh-bell-count {
+  position: absolute; top: -3px; right: -3px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 99px;
+  background: var(--accent); color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center;
+}
+.sh-notes { width: min(400px, calc(100vw - 2rem)); }
+.sh-notes-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 0.45rem; }
+.sh-notes-filter { display: flex; flex-wrap: wrap; gap: 0.3rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule); }
+.sh-notes-list { max-height: min(52vh, 440px); overflow-y: auto; margin-top: 0.3rem; }
+.sh-note { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.5rem 0.2rem; border-bottom: 1px solid var(--rule); font-size: 12.5px; }
+.sh-note-count { font-family: var(--font-mono); font-size: 11px; color: var(--accent-2); }
+.sh-note-time { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-faint); }
+.sh-note-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--fg-faint); }
+.sh-note-x:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.sh-notes-empty { padding: 1.4rem 0.4rem; text-align: center; font-size: 12.5px; color: var(--fg-faint); }
+
+/* ── Status bar ────────────────────────────────────────────────────────────────────────── */
+.sh-sb {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 46; display: flex; align-items: center; gap: 2px; height: 26px; padding: 0 0.4rem;
+  font-family: var(--font-mono); font-size: 11px; color: var(--fg-dim); white-space: nowrap;
+  background: rgba(6, 6, 8, 0.94); border-top: 1px solid var(--rule); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.sh-sb-seg { display: inline-flex; align-items: center; gap: 0.35rem; height: 100%; padding: 0 0.55rem; color: inherit; }
+.sh-sb-seg:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.sh-sb-run b { color: var(--accent-2); font-weight: 600; }
+.sh-sb-idle { padding: 0 0.55rem; color: var(--fg-faint); }
+.sh-sb-gap { flex: 1; }
+.sh-sb-lite { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.5rem; color: var(--warn); }
+.sh-dot-warn { width: 7px; height: 7px; border-radius: 99px; background: var(--warn); }
+.sh-sb-bar { position: absolute; left: 0; right: 0; top: -1px; height: 2px; overflow: hidden; background: rgba(255, 255, 255, 0.08); }
+.sh-sb-bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 0.4s var(--ease); }
+.sh-sb-bar.is-paused > i { background: var(--warn); }
+.sh-sb-bar.is-indeterminate > i { width: 30%; animation: sh-slide 1.4s linear infinite; }
+@keyframes sh-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (max-width: 1100px) { .sh-sb-opt { display: none; } }
+@media (max-width: 820px) { .sh-sb-opt2 { display: none; } }
+
+/* ── Engine offline banner ─────────────────────────────────────────────────────────────── */
+.sh-offline {
+  position: relative; z-index: 39; display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 1rem; font-size: 12.5px; color: #fff;
+  background: color-mix(in oklab, var(--danger) 18%, rgba(0, 0, 0, 0.85)); border-bottom: 1px solid color-mix(in oklab, var(--danger) 45%, transparent);
+}
+.sh-offline-eta { color: var(--fg-dim); }
+
+/* ── Drag and drop ─────────────────────────────────────────────────────────────────────── */
+.sh-drop-cue {
+  position: fixed; inset: 10px; z-index: 140; display: grid; place-items: center; pointer-events: none; border-radius: 18px;
+  border: 2px dashed var(--accent-2); background: color-mix(in oklab, var(--accent) 10%, rgba(0, 0, 0, 0.6));
+}
+.sh-drop-cue-card { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; color: #fff; text-align: center; font-size: 12.5px; }
+.sh-drop-cue-card b { font-size: 17px; }
+.sh-drop-cue-card span { color: var(--fg-dim); }
+.sh-drop-card { width: min(460px, 92vw); padding: 1.1rem; }
+
+/* ── Side rail ─────────────────────────────────────────────────────────────────────────── */
+.sh-rail {
+  flex: none; width: 176px; display: flex; flex-direction: column; justify-content: space-between; gap: 0.5rem; overflow-y: auto;
+  padding: 0.75rem 0.5rem calc(var(--sh-status-h, 0px) + var(--term-reserve, 0px) + 0.75rem);
+  border-right: 1px solid var(--rule); background: rgba(0, 0, 0, 0.35); transition: width 0.2s var(--ease);
+}
+.sh-rail.is-collapsed { width: 58px; }
+.sh-rail-list { display: flex; flex-direction: column; gap: 2px; }
+.sh-rail-item {
+  position: relative; display: flex; align-items: center; gap: 0.65rem; width: 100%; height: 2.1rem; padding: 0 0.65rem; border-radius: 0.6rem;
+  border: 1px solid transparent; font-size: 13px; font-weight: 500; text-align: left; color: var(--fg-dim);
+}
+.sh-rail-item:hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
+.sh-rail-item.is-active { color: #fff; background: color-mix(in oklab, var(--accent) 18%, rgba(0, 0, 0, 0.5)); border-color: color-mix(in oklab, var(--accent) 45%, transparent); }
+.sh-rail.is-collapsed .sh-rail-item { justify-content: center; padding: 0; }
+.sh-rail-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-rail-kbd { font-family: var(--font-mono); font-size: 10px; color: var(--fg-faint); }
+.sh-rail-badge {
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+}
+.sh-rail.is-collapsed .sh-rail-badge { position: absolute; top: 2px; right: 2px; }
+.sh-rail-sep { display: block; height: 1px; margin: 6px 4px; background: var(--rule-strong); }
+.sh-rail-toggle { color: var(--fg-faint); }
+
+/* ── Route trail ───────────────────────────────────────────────────────────────────────── */
+.sh-crumbs { display: flex; align-items: center; gap: 0.3rem; min-width: 0; margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-faint); white-space: nowrap; }
+.sh-crumbs li { display: flex; align-items: center; }
+.sh-crumb { color: inherit; padding: 5px 1px; margin: -5px 0; }
+button.sh-crumb:hover { color: var(--accent-2); }
+.sh-crumb.is-here { color: var(--fg-dim); }
+.sh-crumb.is-context { display: block; max-width: min(36vw, 420px); overflow: hidden; text-overflow: ellipsis; color: var(--accent-2); }
+
+.sh-palette-btn { gap: 0.4rem; }
+.v2-fx-scale { display: block; padding: 0.35rem 0.45rem 0.2rem; }
+.v2-fx-scale b { margin-left: 0.4rem; color: var(--accent-2); font-family: var(--font-mono); font-size: 11.5px; }
+
+/* ── UI density: compact tightens the controls every screen shares ─────────────────────── */
+html[data-density="compact"] .btn { height: 2rem; padding: 0 0.75rem; font-size: 12.5px; }
+html[data-density="compact"] .btn-sm { height: 1.6rem; padding: 0 0.5rem; font-size: 11.5px; }
+html[data-density="compact"] .btn-lg { height: 2.4rem; padding: 0 1.1rem; }
+html[data-density="compact"] .btn-icon { width: 2rem; padding: 0; }
+html[data-density="compact"] .btn-sm.btn-icon { width: 1.6rem; }
+html[data-density="compact"] .input, html[data-density="compact"] .select { height: 1.9rem; font-size: 12.5px; }
+html[data-density="compact"] .chip { height: 1.3rem; }
+html[data-density="compact"] .panel-head { padding: 0.5rem 0.7rem 0.4rem; }
+html[data-density="compact"] .field-label { margin-bottom: 0.2rem; }
+html[data-density="compact"] .topbar { height: 3rem; }
+
+/* ── Performance mode: the effects that compete with a render for the GPU stop ─────────── */
+html.sh-lite *, html.sh-lite *::before, html.sh-lite *::after {
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  animation-duration: 0.001ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important; transition-delay: 0s !important;
+}
+html.sh-lite .v2-grain, html.sh-lite .v2-horizon { display: none; }
+html.sh-lite .split-char { opacity: 1; transform: none; filter: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-sb-bar.is-indeterminate > i { animation: none; width: 100%; opacity: 0.4; }
+  .sh-rail, .sh-sb-bar > i { transition: none; }
+}

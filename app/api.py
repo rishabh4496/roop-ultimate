@@ -1939,6 +1939,7 @@ def get_meta():
         # panel for the same reason every other list is: the dropdown and the
         # backend that has to accept the value stay defined in one place.
         "recognizers": ["default", "adaface"],
+        "lipsync_models": ["wav2lip", "musetalk"],
         # Exactly the keys keep_awake._PRIORITY_CLASSES accepts. It falls back
         # to 'high' for anything it does not recognise, so an option outside
         # this list would look like a working choice and do nothing.
@@ -7327,7 +7328,7 @@ _UI_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
                         "react-ui", "dist")
 
 
-# React UI 2.0 (react-ui-v2/): 1.0's screens with a new visual layer, served at /v2/ beside 1.0.
+# React UI 2.0 is the default and also has an explicit /v2/ URL.
 # It is built with Vite `base: '/v2/'`, so every asset URL it emits starts with /v2/ and is served
 # from the 404 handler below exactly like 1.0's - nothing is mounted, nothing can shadow a route.
 _UI2_PREFIX = "/v2"
@@ -7350,6 +7351,7 @@ def ui2_dist_ready():
 def ui_status():
     """Lets the launcher and support tooling tell 'not built' from 'not running'."""
     return {"dist": _UI_DIST, "built": ui_dist_ready(),
+            "default": "v2" if ui2_dist_ready() else "v1",
             "v2": {"dist": _UI2_DIST, "built": ui2_dist_ready(), "path": _UI2_PREFIX + "/"}}
 
 
@@ -7561,6 +7563,10 @@ async def _spa_fallback(request, exc):
         return JSONResponse(status_code=404, content={"detail": getattr(exc, "detail", "Not Found")})
     if path == _UI2_PREFIX or path.startswith(_UI2_PREFIX + "/"):
         return _serve_ui2(request, path)
+    if path in ("/v1", "/v1/") and ui_dist_ready():
+        return _serve_index(request)
+    if path in ("/", "/index.html") and ui2_dist_ready():
+        return _serve_index(request, _UI2_INDEX)
     if ui_dist_ready():
         found = _ui_file(path)
         if found is not None:
@@ -7577,8 +7583,8 @@ async def _spa_fallback(request, exc):
             ".card{background:#222;padding:32px;border-radius:12px;border:1px solid #333;max-width:560px;text-align:center;}"
             "h1{color:#e94560;margin-top:0;}code{background:#333;padding:2px 6px;border-radius:4px;color:#50a070;}</style></head>"
             "<body><div class='card'><h1>React UI Build Missing</h1>"
-            "<p>The production React UI build was not found at <code>react-ui/dist/index.html</code>.</p>"
-            "<p>To build the UI, run: <code>cd react-ui &amp;&amp; npm run build</code> or launch via Pinokio (<code>start.js</code>).</p>"
+            "<p>The production React UI build was not found at <code>react-ui-v2/dist/index.html</code>.</p>"
+            "<p>To build the UI, run: <code>cd react-ui-v2 &amp;&amp; npm run build</code> or launch via Pinokio (<code>start.js</code>).</p>"
             "</div></body></html>"
         )
     )

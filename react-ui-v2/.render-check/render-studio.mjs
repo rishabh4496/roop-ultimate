@@ -17,7 +17,7 @@ const ok = (name, cond, detail = '') => {
   console.log(`  FAIL  ${name}${detail ? `\n          ${detail}` : ''}`);
 };
 
-const { buildEnginePayload, buildPreviewPayload, buildQueueJob, readiness, sourceIdAt, settingsAtFrame, renderPlan, planJobs, planBlocked, maskJsonOf, inOutOf, engineFrameFor } = await import('../src/engine/payload.js');
+const { buildAutomaticQueueJobs, buildEnginePayload, buildPreviewPayload, buildQueueJob, readiness, sourceIdAt, settingsAtFrame, renderPlan, planJobs, planBlocked, maskJsonOf, maskKeyOf, inOutOf, engineFrameFor } = await import('../src/engine/payload.js');
 
 const settings = {
   face_detection_mode: 'Selected face', selected_enhancer: 'GPEN', max_face_distance: 0.65, blend_ratio: 0.9,
@@ -89,6 +89,21 @@ console.log('── preview + queue bodies ────────────�
   ok('the job carries names for the queue list', job.target_name === 'clip.mp4' && job.source_name === 'Ben' && job.source_id === 'src-ben');
   ok('the job carries the frozen selection + its request id', job.processing_selection === job.payload.processing_selection
     && job.request_id === job.payload.processing_selection.request_id);
+  const automatic = buildAutomaticQueueJobs({
+    ...base,
+    settings: { ...base.settings, face_detection_mode: 'Selected people' },
+    selectedReferenceFaceId: 'reference-from-active-clip',
+    targets: [
+      { media_id: 'm1', name: 'same.mp4', frames: 300, start_frame: 5, end_frame: 22 },
+      { media_id: 'm2', name: 'same.mp4', frames: 60, start_frame: 10, end_frame: 30 },
+    ],
+  });
+  ok('automatic jobs resolve by media ID, freeze each trim range and clear captured-person selection',
+    automatic.every((j, index) => j.target_media_id === `m${index + 1}`
+      && j.payload.detection === 'First found' && j.source_id === 'src-ben'
+      && !j.processing_selection.target_person_id && !j.processing_selection.target_reference_face_id
+      && j.payload.target_person_ids.length === 0)
+    && JSON.stringify(automatic.map((j) => [j.frame_start, j.frame_end])) === '[[5,22],[10,30]]');
 }
 
 console.log('── readiness (refuse a render that would swap nobody) ──────');
@@ -109,14 +124,17 @@ console.log('── tools in the render ─────────────�
   const pin = { id: 'p1', frame: 12, bbox: [1, 2, 30, 40], source_index: 1, person_id: 'tp_b', track_id: null };
   const s = {
     ...base,
-    mask: { dataUrl: 'data:image/png;base64,AAA', refKps: [[1, 2], [3, 4]], version: 3 },
-    clipFx: { m1: { roto: [zone], pins: [pin], overrides: [], curves: {} }, other: { roto: [{ ...zone, id: 'leak' }] } },
+    masks: { [maskKeyOf(base)]: { dataUrl: 'data:image/png;base64,AAA', refKps: [[1, 2], [3, 4]], version: 3 } },
+    clipFx: { m1: { roto: [zone], pins: [pin], audio: { override_audio_path: 'dub.wav', audio_offset_ms: 37 } }, other: { roto: [{ ...zone, id: 'leak' }] } },
     identityBlend: { enabled: true, components: [{ source_id: 'src-anna', weight: 1 }, { source_id: 'src-ben', weight: 0.5 }], mode: 'slerp' },
   };
   const p = buildEnginePayload(s);
   const mask = JSON.parse(p.imagemask);
   ok('imagemask is {"<selected source>": {exclude, canonical:false, ref_kps}}', mask['1']?.exclude === 'data:image/png;base64,AAA' && mask['1'].canonical === false && mask['1'].ref_kps?.length === 2, p.imagemask.slice(0, 90));
-  ok('no mask -> empty imagemask', maskJsonOf({ ...s, mask: { dataUrl: null } }) === '');
+  ok('no mask -> empty imagemask', maskJsonOf({ ...s, masks: {} }) === '');
+  ok('a mask is scoped to the clip and source', maskJsonOf({ ...s, targetMediaId: 'other' }) === '' && maskJsonOf({ ...s, selectedSource: 0 }) === '');
+  ok('the audio track and slip are scoped to the clip', p.override_audio_path === 'dub.wav' && p.audio_offset_ms === 37
+    && buildEnginePayload({ ...s, targetMediaId: 'other' }).override_audio_path === null);
   ok('roto zones belong to this clip only', p.roto_polygons.length === 1 && p.roto_polygons[0].id === 'z1' && p.roto_polygons[0].points.length === 3);
   ok('an open zone is not sent', buildEnginePayload({ ...s, clipFx: { m1: { roto: [{ ...zone, closed: false }] } } }).roto_polygons.length === 0);
   ok('pins serialize with frame, bbox and source', p.identity_pins.length === 1 && p.identity_pins[0].frame === 12 && p.identity_pins[0].source_index === 1);

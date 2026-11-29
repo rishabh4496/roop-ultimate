@@ -1,15 +1,21 @@
-import React from 'react';
-import { Play, Pause, Square, ListPlus, Loader2, AlertTriangle, Timer, Gauge, Film } from 'lucide-react';
+import React, { useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { Play, Pause, Square, ListPlus, Loader2, AlertTriangle, Timer, Gauge, Film, Check, Scissors, Clapperboard } from 'lucide-react';
 import { useTelemetryStore, selectRenderProgress } from '@engine/store/telemetryStore';
-import { postJSON } from '@engine/api';
-import { useStudio } from '../engine/studio';
+import useQueue from '@engine/components/faceswap/useQueue';
+import { useStudio, currentTarget } from '../engine/studio';
 import { useRun, outputLabel, outputPath } from '../engine/run';
+import { useRunPrefs, setNotifyOptIn } from '../engine/runStats';
 import QualityReport from '../ui/QualityReport';
-import { readiness, buildQueueJob } from '../engine/payload';
-import { Panel, NumberTicker } from '../fx/effects';
-import { notify } from '../ui/controls';
+import { readiness, buildQueueJob, inOutOf, sourceNameAt } from '../engine/payload';
+import { NumberTicker } from '../fx/effects';
+import { notify, Switch } from '../ui/controls';
 import Preflight from './Preflight';
 import { RunEstimate, ClipAdvisor } from './Estimate';
+import { peopleOf, mappedSource } from './people';
+import { Section, Ctl } from './panels/ui';
+import OutputControls from './panels/OutputControls';
+import { LiveStats, LastRun } from './panels/RunLive';
 
 const fmtEta = (ms) => {
   if (!ms || ms < 0) return '—';
@@ -64,8 +70,100 @@ export function RunControls({ compact = false }) {
   );
 }
 
+// ── What gets rendered: the In/Out range or the whole clip ──────────────────
+// Both are real engine writes (POST /api/target/set_frame, the same call the timeline's In / Out make).
+// Choosing "Whole clip" remembers the range it replaced, so "Current range" can put it back.
+const rangeBefore = new Map();    // media id -> { a, b }
+
+function RangePicker() {
+  const target = useStudio(currentTarget);
+  const mediaId = useStudio((s) => s.targetMediaId);
+  const [working, setWorking] = useState(false);
+  if (!target || (target.frames || 0) <= 1) return null;
+  const { a, b, total } = inOutOf(target);
+  const whole = a === 1 && b === total;
+  const remembered = rangeBefore.get(mediaId);
+  const fps = Number(target.fps) > 0 ? Number(target.fps) : 30;
+  const frames = b - a + 1;
+  const seconds = frames / fps;
+  const write = async (from, to) => {
+    setWorking(true);
+    try { await useStudio.getState().setRange('start', from); await useStudio.getState().setRange('end', to); } finally { setWorking(false); }
+  };
+  const chooseWhole = () => { if (!whole) { rangeBefore.set(mediaId, { a, b }); write(1, total); } };
+  const chooseRange = () => { if (whole && remembered) write(remembered.a, remembered.b); };
+  return (
+    <Ctl label="Range In Out whole clip">
+      <div className="st-range" data-testid="run-range">
+        <div className="st-seg" role="radiogroup" aria-label="What to render">
+          <button type="button" role="radio" aria-checked={!whole} disabled={working || (whole && !remembered)} onClick={chooseRange}
+            title={whole && !remembered ? 'Set In and Out on the timeline (I and O keys) to render only a part' : 'Render only between In and Out'} data-testid="run-range-current"><Scissors size={12} aria-hidden="true" /> Current range</button>
+          <button type="button" role="radio" aria-checked={whole} disabled={working} onClick={chooseWhole} title="Render every frame of the clip" data-testid="run-range-whole"><Clapperboard size={12} aria-hidden="true" /> Whole clip</button>
+        </div>
+        <div className="st-range-text" data-testid="run-range-text">
+          Frames <b>{a}–{b}</b> · {frames.toLocaleString()} of {total.toLocaleString()}{whole ? '' : ` (${Math.round((frames / total) * 100)}%)`} · {seconds >= 60 ? `${Math.floor(seconds / 60)}m ${String(Math.round(seconds % 60)).padStart(2, '0')}s` : `${seconds.toFixed(1)}s`} of video
+        </div>
+      </div>
+    </Ctl>
+  );
+}
+
+// ── The checklist before Start ───────────────────────────────────────────────
+function Checklist({ view, target }) {
+  const people = peopleOf(view);
+  const mode = view.settings?.face_detection_mode;
+  const mapped = people.filter((p) => { const m = mappedSource(view, p.id); return m != null && m >= 0; }).length;
+  const left = people.filter((p) => mappedSource(view, p.id) === -1).length;
+  const { a, b } = inOutOf(target);
+  const video = (target?.frames || 0) > 1;
+  const st = view.settings || {};
+  const swap = mode === 'Selected face' || mode === 'Selected people'
+    ? `${mode}${people.length ? ` · ${people.length} ${people.length === 1 ? 'person' : 'people'}${mapped ? `, ${mapped} mapped` : ''}${left ? `, ${left} left` : ''}` : ''}`
+    : mode;
+  const rows = [
+    ['Source', sourceNameAt(view, view.selectedSource), !!view.sources.length],
+    ['Target', target?.name, !!target],
+    ['Faces', swap, !!mode],
+    ['Range', video ? `frames ${a}–${b} (${(b - a + 1).toLocaleString()})` : 'still image', true],
+    ['Pipeline', `${st.swap_model || '—'} · ${st.selected_enhancer || 'no restorer'}`, true],
+    ['Output', video ? `${st.output_video_format || 'mp4'} · ${st.output_video_codec || '—'} · CRF ${st.video_quality ?? '—'}` : (st.output_image_format || 'png'), true],
+  ];
+  return (
+    <dl className="st-check" aria-label="Before you start" data-testid="run-summary">
+      {rows.map(([k, v, ok]) => (
+        <div key={k} data-ok={ok ? 'true' : 'false'}>
+          <dt>{ok ? <Check size={11} aria-hidden="true" /> : <AlertTriangle size={11} aria-hidden="true" />}{k}</dt>
+          <dd title={v || undefined}>{v || 'missing'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function NotifyToggle() {
+  const on = useRunPrefs((s) => s.notifyDone);
+  return (
+    <Ctl label="Notify when done">
+      <div className="st-notify" data-testid="run-notify">
+        <Switch label="Notify when done" hint="A desktop notification when a render ends while this tab is in the background" checked={on}
+          onChange={async (v) => {
+            const r = await setNotifyOptIn(v);
+            if (v && !r.on) notify(r.reason, 'warn');
+            else notify(v ? 'You will get a notification when a render ends' : 'Notifications are off', 'info');
+          }} />
+      </div>
+    </Ctl>
+  );
+}
+
 export default function RunDeck() {
-  const studio = useStudio();
+  const view = useStudio(useShallow((s) => ({
+    sources: s.sources, sourcesInfo: s.sourcesInfo, selectedSource: s.selectedSource, targets: s.targets, selectedTarget: s.selectedTarget,
+    settings: s.settings, targetGroups: s.targetGroups, targetPersonIds: s.targetPersonIds, targetNames: s.targetNames, targetFaces: s.targetFaces,
+    targetFacesInfo: s.targetFacesInfo, faceMapping: s.faceMapping, selTargetFace: s.selTargetFace, selectedTargetPersonId: s.selectedTargetPersonId,
+    targetMediaId: s.targetMediaId, selectedReferenceFaceId: s.selectedReferenceFaceId,
+  })));
+  const queue = useQueue({ notify });
   const p = useRun((r) => r.progress);
   const busy = useRun((r) => r.busy);
   const start = useRun((r) => r.start);
@@ -75,22 +173,22 @@ export default function RunDeck() {
   const total = useTelemetryStore((s) => selectRenderProgress(s).total);
   const fps = useTelemetryStore((s) => selectRenderProgress(s).fpsNow);
   const etaMs = useTelemetryStore((s) => selectRenderProgress(s).etaMs);
-  const why = readiness(studio);
+  const why = readiness(view);
+  const target = view.targets[view.selectedTarget] || null;
 
   const addToBatch = async () => {
     if (why) { notify(why, 'warn'); return; }
-    const job = buildQueueJob(studio);
-    try {
-      await postJSON('/api/queue/add', job);
+    const job = buildQueueJob(useStudio.getState());
+    if (await queue.add(job)) {
       notify(`Queued “${job.target_name}” — open Batch to run the queue`);
-    } catch (e) { notify(e.message, 'error'); }
+    }
   };
 
   if (p.processing) {
     const paused = p.paused || p.pause_requested;
     return (
-      <Panel title="Render" accent={p.stop_requested ? 'stopping' : paused ? 'paused' : 'live'} beam={!paused} data-testid="run-deck">
-        <div className="flex items-center gap-4">
+      <Section id="run" title="Render" pinned accent={`${p.stop_requested ? 'stopping' : paused ? 'paused' : 'live'}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ''}`} beam={!paused} data-testid="run-deck">
+        <div className="st-run-head">
           <div className="relative grid place-items-center">
             <Ring fraction={fraction} />
             <span className="absolute font-mono text-[15px] font-semibold text-white">
@@ -101,39 +199,53 @@ export default function RunDeck() {
             <div className="truncate text-[15px] font-semibold text-white">{paused ? (p.paused ? 'Paused' : 'Pause requested…') : label || 'Rendering'}</div>
             <div className="mt-0.5 truncate text-[12px] text-[var(--fg-dim)]" title={p.desc}>{p.desc || '…'}</div>
             <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[11px]">
-              <span className="flex items-center gap-1 text-[var(--fg-dim)]"><Film size={12} /> {done != null ? <><NumberTicker value={done} />/{total}</> : '—'}</span>
-              <span className="flex items-center gap-1 text-[var(--fg-dim)]"><Gauge size={12} /> {fps ? <NumberTicker value={fps} decimals={1} suffix=" fps" /> : '—'}</span>
-              <span className="flex items-center gap-1 text-[var(--fg-dim)]"><Timer size={12} /> {fmtEta(etaMs)}</span>
+              <span className="flex items-center gap-1 text-[var(--fg-dim)]" title="Frames done"><Film size={12} /> {done != null ? <><NumberTicker value={done} />/{total}</> : '—'}</span>
+              <span className="flex items-center gap-1 text-[var(--fg-dim)]" title="Frames per second right now"><Gauge size={12} /> {fps ? <NumberTicker value={fps} decimals={1} suffix=" fps" /> : '—'}</span>
+              <span className="flex items-center gap-1 text-[var(--fg-dim)]" title="Time left"><Timer size={12} /> {fmtEta(etaMs)}</span>
             </div>
           </div>
         </div>
-        <div className={`bar mt-3 ${fraction == null ? 'indeterminate' : ''}`}><i style={{ width: `${(fraction || 0) * 100}%` }} /></div>
-        <div className="mt-3 flex justify-end"><RunControls /></div>
-      </Panel>
+        <div className={`bar mt-3 ${fraction == null ? 'indeterminate' : ''}`} role="progressbar" aria-label="Render progress"
+          aria-valuenow={fraction == null ? undefined : Math.round(fraction * 100)} aria-valuetext={label}>
+          <i style={{ width: `${(fraction || 0) * 100}%` }} />
+        </div>
+        <LiveStats />
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><NotifyToggle /><RunControls /></div>
+      </Section>
     );
   }
 
+  const range = target && (target.frames || 0) > 1 ? inOutOf(target) : null;
   return (
-    <Panel title="Render" data-testid="run-deck">
-      {why && (
+    <Section id="run" title="Render" data-testid="run-deck">
+      {why && !queue.pending.length && (
         <div className="mb-3 flex items-start gap-2 rounded-xl border border-[color-mix(in_oklab,var(--warn)_35%,transparent)] bg-[color-mix(in_oklab,var(--warn)_8%,transparent)] p-2.5 text-[12px] text-[var(--warn)]" data-testid="readiness">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {why}
         </div>
       )}
+      {(view.sources.length > 0 || target) && <Checklist view={view} target={target} />}
+      <RangePicker />
       {!why && <RunEstimate />}
       {!why && <Preflight />}
       {p.error && !why && <div className="mb-3 rounded-xl border border-[var(--rule-strong)] p-2 text-[12px] text-[var(--danger)]">Last render: {p.error}</div>}
-      <div className="flex gap-2">
-        <button type="button" className="btn btn-primary btn-lg flex-1" onClick={start} disabled={!!busy || !!why} data-testid="run-start">
-          {busy === 'start' ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />} Start render
-        </button>
-        <button type="button" className="btn btn-lg" onClick={addToBatch} disabled={!!why} title="Add this setup to the batch queue" data-testid="run-queue">
-          <ListPlus size={16} /> Batch
-        </button>
-      </div>
+      <Ctl label="Start render">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-primary btn-lg flex-1" onClick={start} disabled={!!busy || queue.busy || queue.running || (!!why && !queue.pending.length)} data-testid="run-start"
+            title={range ? `Renders frames ${range.a}–${range.b}` : undefined}>
+            {busy === 'start' ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
+            {queue.running ? 'Batch running' : queue.pending.length ? `Start batch (${queue.pending.length})` : 'Start render'}
+          </button>
+          <button type="button" className="btn btn-lg" onClick={addToBatch} disabled={!!why || queue.busy} title="Add this setup to the batch queue" data-testid="run-queue">
+            <ListPlus size={16} /> Batch
+          </button>
+        </div>
+      </Ctl>
+      <OutputControls />
+      <NotifyToggle />
+      <LastRun />
       {outputLabel(p.output) && <div className="mt-2 truncate font-mono text-[11px] text-[var(--fg-faint)]" title={outputLabel(p.output)}>last output · {outputLabel(p.output)}</div>}
       {outputPath(p.output) && <div className="mt-2"><QualityReport path={outputPath(p.output)} /></div>}
-      <ClipAdvisor />
-    </Panel>
+      <Ctl label="Suggest settings"><ClipAdvisor /></Ctl>
+    </Section>
   );
 }

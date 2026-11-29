@@ -1,29 +1,55 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Upload, Wand2, Crop, RotateCw, Music, Download, Film, Image as ImageIcon, Scissors, PackageCheck, Loader2 } from 'lucide-react';
+import { Upload, Wand2, Crop, RotateCw, Music, Download, Film, Image as ImageIcon, Scissors, PackageCheck, Loader2, SplitSquareHorizontal } from 'lucide-react';
 import { getJSON, postFile, postFiles, postJSON, fileUrl } from '@engine/api';
 import { Panel, SplitText } from '../fx/effects';
 import { Select, Slider, notify } from '../ui/controls';
+import { SplitPane } from './b/Splitter';
+import WipeCompare from './b/WipeCompare';
 
 // ── Editor: media tools that run no swap ─────────────────────────────────────
 //   Transform  - resize / rotate / crop / fps, and replace + slip the audio (/api/extras/apply)
 //   Enhance    - the engine's frame post-processors, whatever /api/extras/frame_ops lists
 //   Video -> faceset - cut faces from frames of a clip into a .fsz (/api/facemgr/add|cut|build)
+// Transform and Enhance results land in the Before / after stage: the original against the result with a
+// draggable wipe, shared zoom/pan, and (for video) one transport for both clips.
 
 const RESOLUTIONS = ['Original', '3840x', '2560x', '1920x', '1280x', '1024x', '640x'];
 const ROTATIONS = ['None', '90° Clockwise', '90° Counter-Clockwise', '180°'];
 const DEFAULTS = { resolution: 'Original', rotation: 'None', fps: 30, crop_left: 0, crop_right: 0, crop_top: 0, crop_bottom: 0, override_audio_path: '', audio_offset_ms: 0 };
 const isVideoFile = (f) => !!f && (f.type?.startsWith('video') || /\.(mp4|mkv|mov|avi|webm|gif)$/i.test(f.name));
 
-function Result({ res }) {
-  if (!res?.path) return null;
-  const url = fileUrl(res.path);
+// The stage keeps its own copy of the source (an object URL of the file that was processed), so picking a
+// different file in a tool does not change what is being compared until that tool runs again.
+function Stage({ shown }) {
+  const [url, setUrl] = useState('');
+  const source = shown?.source;
+  useEffect(() => {
+    if (!source) { setUrl(''); return undefined; }
+    const u = URL.createObjectURL(source);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [source]);
+  const res = shown?.res;
+  const after = res?.path ? fileUrl(res.path) : '';
   return (
-    <div className="mt-3 space-y-2" data-testid="editor-result">
-      {res.kind === 'video'
-        ? <video src={url} controls className="w-full rounded-xl border border-[var(--rule-strong)] bg-black" />
-        : <img src={url} alt="Result" className="max-h-[420px] w-full rounded-xl border border-[var(--rule-strong)] bg-black object-contain" />}
-      <a className="btn btn-sm" href={url} download><Download size={13} /> Download {res.name || ''}</a>
-    </div>
+    <Panel title="Before / after" accent={shown?.title} data-testid="editor-stage" className="sb-sticky">
+      {!shown?.res?.path && (
+        <div className="grid min-h-[240px] place-items-center text-center text-[13px] text-[var(--fg-dim)]" role="status">
+          <div><SplitSquareHorizontal size={28} className="mx-auto mb-2 opacity-60" />Run Transform or Enhance and the result appears here against the original, with a wipe you can drag.</div>
+        </div>
+      )}
+      {url && after && (
+        <div data-testid="editor-result">
+          <WipeCompare resetKey={`${after}|${url}`} boxId="editor-compare"
+            before={{ url, kind: isVideoFile(source) ? 'video' : 'image', label: 'Original' }}
+            after={{ url: after, kind: res.kind === 'video' ? 'video' : 'image', label: 'Result' }} />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--fg-dim)]" title={res.name || res.path}>{res.name || res.path}</span>
+            <a className="btn btn-sm" href={after} download><Download size={13} /> Download {res.name || ''}</a>
+          </div>
+        </div>
+      )}
+    </Panel>
   );
 }
 
@@ -53,23 +79,22 @@ function Picker({ file, onFile, accept = 'video/*,image/*' }) {
   );
 }
 
-function Transform() {
+function Transform({ onResult }) {
   const [file, setFile] = useState(null);
   const [o, setO] = useState(DEFAULTS);
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState(null);
   const [audioBusy, setAudioBusy] = useState(false);
   const audioInput = useRef(null);
   const set = (k, v) => setO((x) => ({ ...x, [k]: v }));
   const apply = async () => {
     if (!file) { notify('Pick a file first', 'warn'); return; }
-    setBusy(true); setRes(null);
-    try { setRes(await postFile('/api/extras/apply', file, o, { timeout: 0 })); notify('Transform done'); }
+    setBusy(true);
+    try { onResult({ source: file, res: await postFile('/api/extras/apply', file, o, { timeout: 0 }), title: 'Transform' }); notify('Transform done'); }
     catch (e) { notify(e.message, 'error'); } finally { setBusy(false); }
   };
   return (
     <Panel title="Transform" accent="resize · rotate · crop · audio" data-testid="editor-transform">
-      <Picker file={file} onFile={(f) => { setFile(f); setRes(null); }} />
+      <Picker file={file} onFile={setFile} />
       <div className="mt-3 grid grid-cols-2 gap-2.5">
         <Select label="Resolution" value={o.resolution} options={RESOLUTIONS} onChange={(v) => set('resolution', v)} />
         <Select label="Rotation" value={o.rotation} options={ROTATIONS} onChange={(v) => set('rotation', v)} />
@@ -101,29 +126,27 @@ function Transform() {
         <button type="button" className="btn btn-primary flex-1" onClick={apply} disabled={busy || !file} data-testid="editor-apply">{busy ? <Loader2 size={15} className="animate-spin" /> : <Crop size={15} />} Apply</button>
         <button type="button" className="btn btn-ghost" onClick={() => setO(DEFAULTS)}><RotateCw size={14} /> Reset</button>
       </div>
-      <Result res={res} />
     </Panel>
   );
 }
 
-function Enhance() {
+function Enhance({ onResult }) {
   const [ops, setOps] = useState(null);
   const [file, setFile] = useState(null);
   const [op, setOp] = useState('upscale');
   const [sub, setSub] = useState('');
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState(null);
   useEffect(() => { getJSON('/api/extras/frame_ops').then(setOps).catch((e) => notify(e.message, 'error')); }, []);
   useEffect(() => { const list = ops?.[op] || []; if (!list.includes(sub)) setSub(list[0] || ''); }, [op, ops]); // eslint-disable-line react-hooks/exhaustive-deps
   const run = async () => {
     if (!file) { notify('Pick a file first', 'warn'); return; }
-    setBusy(true); setRes(null);
-    try { setRes(await postFile('/api/extras/enhance', file, { operation: op, subtype: sub }, { timeout: 0 })); notify('Done'); }
+    setBusy(true);
+    try { onResult({ source: file, res: await postFile('/api/extras/enhance', file, { operation: op, subtype: sub }, { timeout: 0 }), title: `Enhance · ${op}` }); notify('Done'); }
     catch (e) { notify(e.message, 'error'); } finally { setBusy(false); }
   };
   return (
     <Panel title="Enhance" accent="frame post-processing" data-testid="editor-enhance">
-      <Picker file={file} onFile={(f) => { setFile(f); setRes(null); }} />
+      <Picker file={file} onFile={setFile} />
       <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Operation">
         {(ops ? Object.keys(ops) : ['upscale', 'colorize', 'filter']).map((k) => (
           <button key={k} type="button" role="radio" aria-checked={op === k} className={`chip !h-7 ${op === k ? 'on' : ''}`} onClick={() => setOp(k)}>{k}</button>
@@ -137,7 +160,6 @@ function Enhance() {
         </div>
       )}
       <button type="button" className="btn btn-primary mt-3 w-full" onClick={run} disabled={busy || !file}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Wand2 size={15} />} Run {op}{sub ? ` · ${sub}` : ''}</button>
-      <Result res={res} />
     </Panel>
   );
 }
@@ -186,17 +208,21 @@ function VideoToFaceset({ detectors }) {
 }
 
 export default function Editor({ meta }) {
+  const [shown, setShown] = useState(null);
   return (
-    <div className="mx-auto max-w-[1500px] space-y-3" data-testid="editor">
+    <div className="mx-auto max-w-[1700px] space-y-3" data-testid="editor">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Editor" className="gradient-text" /></h1>
         <p className="text-[13px] text-[var(--fg-dim)]">Media tools that run no swap. Results are written to the output folder.</p>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-        <Transform />
-        <Enhance />
-        <VideoToFaceset detectors={meta?.detector_engines} />
-      </div>
+      <SplitPane id="editor" initial={560} min={380} max={900} label="Resize the tools and the before / after stage">
+        <div className="min-w-0 space-y-3">
+          <Transform onResult={setShown} />
+          <Enhance onResult={setShown} />
+          <VideoToFaceset detectors={meta?.detector_engines} />
+        </div>
+        <Stage shown={shown} />
+      </SplitPane>
     </div>
   );
 }

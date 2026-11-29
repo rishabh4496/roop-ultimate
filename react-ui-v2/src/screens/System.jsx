@@ -3,6 +3,9 @@ import { RefreshCw, Trash2, Loader2, Cpu, CloudDownload, ShieldAlert } from 'luc
 import { getJSON, postJSON } from '@engine/api';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { useHardware } from './b/hardware';
+import TelemetryPanel from './b/TelemetryPanel';
+import { ProfilePanel, HealthPanel } from './b/HardwareCards';
 
 // Settings' Storage and System tabs: what the engine keeps on disk (and what is safe to remove),
 // the machine it runs on, and whether an update is available. All read-only except one explicit,
@@ -132,9 +135,7 @@ const Row = ({ k, v }) => (
 const gb = (v) => (Number.isFinite(Number(v)) ? `${Number(v).toFixed(1)} GB` : null);
 
 export function HardwarePanel() {
-  const [hw, setHw] = useState(null);
-  const [error, setError] = useState('');
-  useEffect(() => { getJSON('/api/system/hardware', { timeout: 30000 }).then(setHw).catch((e) => setError(e.message)); }, []);
+  const { hw, error, reload } = useHardware();
   // The engine and the mock name a few fields differently (gpu_name / gpu, *_available_gb / *_free_gb).
   const rows = hw ? [
     ['GPU', hw.gpu_name || hw.gpu],
@@ -152,7 +153,8 @@ export function HardwarePanel() {
     ['Platform', hw.platform],
   ] : [];
   return (
-    <Panel title="This machine" data-testid="hardware">
+    <Panel title="This machine" data-testid="hardware"
+      actions={<button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Detect the hardware again" title="Detect again" onClick={reload}><RefreshCw size={13} /></button>}>
       {error && <div className="text-[12.5px] text-[var(--danger)]" role="alert">{error}</div>}
       {!hw && !error && <div className="bar indeterminate"><i /></div>}
       {hw && <div className="flex items-center gap-2 pb-1 text-[var(--accent-2)]"><Cpu size={15} /><span className="text-[13px] font-semibold text-white">{hw.gpu_name || hw.gpu || 'GPU'}</span></div>}
@@ -204,10 +206,14 @@ export function UpdatePanel() {
 
 export function SystemPanels() {
   return (
-    <div className="grid gap-3 lg:grid-cols-2" data-testid="system">
-      <HardwarePanel />
-      <UpdatePanel />
+    <div className="space-y-3" data-testid="system">
+      <TelemetryPanel />
+      <div className="grid gap-3 min-[1280px]:grid-cols-2 min-[1800px]:grid-cols-4">
+        <ProfilePanel />
+        <HealthPanel />
+        <HardwarePanel />
+        <UpdatePanel />
+      </div>
     </div>
   );
 }
-

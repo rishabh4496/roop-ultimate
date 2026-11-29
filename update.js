@@ -63,12 +63,31 @@ module.exports = {
       message: "uv pip install numpy==1.26.4"
     }
   }, {
-    // Rebuild the UI, not just its dependencies. The backend serves
-    // react-ui/dist, so a pull that changes the UI is not live until this runs.
+    // Rebuild both clients before publishing the installation manifest.
     method: "shell.run",
     params: {
       path: "app",
       message: ["python install_state.py stage --stage react_build"]
+    }
+  }, {
+    method: "shell.run",
+    params: {
+      env: {
+        PATH: [
+          "{{path.resolve(cwd, '../../bin/miniforge')}}",
+          "{{path.resolve(cwd, '../../bin/miniconda')}}",
+          "{{(envs.PATH || envs.Path || '')}}"
+        ]
+      },
+      path: "react-ui-v2",
+      message: [
+        "npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps",
+        "node ../react-ui/scripts/verify-build.mjs build"
+      ],
+      on: [{
+        event: "/\\[build-verify\\] FAIL/",
+        break: true
+      }]
     }
   }, {
     method: "shell.run",

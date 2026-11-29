@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Search, RotateCcw, SlidersHorizontal, HardDrive, Cpu, Loader2, Gauge } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Search, RotateCcw, SlidersHorizontal, HardDrive, Cpu, Loader2, Gauge, GitCompare, Download, Upload, PanelLeftClose, PanelLeftOpen, Save, Undo2, X, Filter } from 'lucide-react';
 import { getJSON } from '@engine/api';
 import schema from '@schema';
 import { useStudio } from '../engine/studio';
@@ -7,11 +7,17 @@ import { Panel, SplitText } from '../fx/effects';
 import { Switch, notify } from '../ui/controls';
 import { StoragePanel, SystemPanels } from './System';
 import TuningPanels from './Tuning';
+import { SplitPane } from './b/Splitter';
+import { boolPref, writePref } from './b/prefs';
+import { useDraft } from './b/draft';
+import { Hi, RestartBadge, DiffTable, ImportPreview } from './b/SettingsExtras';
+import { currentOf, differsFromDefault, diffRows, exportDoc, matches, needsRestart, parseImport, sameValue, showValue } from './b/settingsModel';
 
 // ── Settings: every setting the engine exposes, rendered from its own schema ──
 // app/settings.schema.json is generated from app/settings.py (the single source for a setting), so a
 // setting added there appears here with its label, section and type. Choices come from /api/meta.
-// Saving is the store's debounced partial patch to /api/settings.
+// Edits are STAGED here (the sticky bar says how many) and saved with one patch to /api/settings through
+// the store's debounced setSettings; "Apply as I change" restores the old save-as-you-go behaviour.
 
 const CHOICES = {
   swap_model: 'swap_models', selected_enhancer: 'enhancers', mask_engine: 'mask_engines', mask_engine_2: 'mask_engines',
@@ -38,11 +44,15 @@ export const UI_SETTINGS = (() => {
   return order.filter((k) => all[k]?.ui).map((k) => ({ key: k, ...all[k], label: all[k].ui.label, section: all[k].ui.section }));
 })();
 
-function Control({ item, value, meta, onChange }) {
+const SCHEMA_DEFAULTS = Object.fromEntries(UI_SETTINGS.filter((i) => i.default !== undefined).map((i) => [i.key, i.default]));
+const SECTIONS = Array.from(new Set(UI_SETTINGS.map((i) => i.section)));
+
+function Control({ item, value, meta, onChange, q }) {
   const id = `set-${item.key}`;
   const choices = choicesFor(item, meta);
-  if (item.type === 'bool') return <Switch label={item.label} checked={!!value} onChange={onChange} />;
-  const label = <label className="field-label" htmlFor={id}>{item.label}</label>;
+  const text = <Hi text={item.label} q={q} />;
+  if (item.type === 'bool') return <Switch label={text} checked={!!value} onChange={onChange} />;
+  const label = <label className="field-label" htmlFor={id}>{text}</label>;
   if (choices) {
     return (
       <div>{label}
@@ -82,71 +92,271 @@ function Control({ item, value, meta, onChange }) {
 // max_threads, are derived from the hardware). One confirmed patch; nothing else is touched.
 async function resetAll(settings, setSettings) {
   let defaults;
-  try { defaults = await getJSON('/api/settings/defaults'); } catch (e) { notify(e.message, 'error'); return; }
+  try { defaults = await getJSON('/api/settings/defaults'); } catch (e) { notify(e.message, 'error'); return false; }
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const patch = {};
   UI_SETTINGS.forEach((i) => { if (Object.prototype.hasOwnProperty.call(defaults || {}, i.key) && !same(settings[i.key], defaults[i.key])) patch[i.key] = defaults[i.key]; });
   const n = Object.keys(patch).length;
-  if (!n) { notify('Every setting is already at its default', 'info'); return; }
+  if (!n) { notify('Every setting is already at its default', 'info'); return false; }
   const names = UI_SETTINGS.filter((i) => i.key in patch).slice(0, 12).map((i) => `  ${i.label}`).join('\n');
   const more = n > 12 ? `\n  ...and ${n - 12} more` : '';
-  if (!window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} to the defaults for this machine?\n\n${names}${more}`)) return;
+  if (!window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} to the defaults for this machine?\n\n${names}${more}`)) return false;
   setSettings(patch);
   notify(`Reset ${n} setting${n === 1 ? '' : 's'} to default`);
+  return true;
 }
 
-function EngineSettings() {
-  const settings = useStudio((s) => s.settings) || {};
+const isTyping = (t) => !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+
+function EngineSettings({ focus }) {
+  const settings = useStudio((s) => s.settings);
+  const saved = settings || {};
   const meta = useStudio((s) => s.meta);
   const set = useStudio((s) => s.setSetting);
   const setMany = useStudio((s) => s.setSettings);
-  const [q, setQ] = useState('');
+  const draft = useDraft((s) => s.draft);
+  const [q, setQ] = useState(focus.q);
   const [section, setSection] = useState('All');
+  const [changedOnly, setChangedOnly] = useState(false);
+  const [view, setView] = useState('edit');
+  const [rail, setRail] = useState(() => boolPref('settings.rail', true));
+  const [auto, setAuto] = useState(() => boolPref('settings.auto', false));
+  const [defaults, setDefaults] = useState(null);
   const [resetting, setResetting] = useState(false);
-  const sections = useMemo(() => ['All', ...Array.from(new Set(UI_SETTINGS.map((i) => i.section)))], []);
-  const items = UI_SETTINGS.filter((i) => (section === 'All' || i.section === section)
-    && (!q || `${i.label} ${i.key} ${i.section}`.toLowerCase().includes(q.toLowerCase())));
+  const [imp, setImp] = useState(null);
+  const search = useRef(null);
+  const fileInput = useRef(null);
+
+  useEffect(() => { getJSON('/api/settings/defaults').then((d) => setDefaults(d && Object.keys(d).length ? d : null)).catch(() => setDefaults(null)); }, []);
+  // The machine's own defaults where the engine gave them, the schema's static ones otherwise.
+  const defMap = useMemo(() => ({ ...SCHEMA_DEFAULTS, ...defaults }), [defaults]);
+
+  const cur = (k) => currentOf(k, saved, draft);
+  const isStaged = (k) => Object.prototype.hasOwnProperty.call(draft, k) && !sameValue(draft[k], saved[k]);
+  const dirtyKeys = Object.keys(draft).filter(isStaged);
+  const isChanged = (i) => differsFromDefault(i, cur(i.key), defMap) || isStaged(i.key);
+
+  const items = UI_SETTINGS.filter((i) => (section === 'All' || i.section === section) && matches(i, q) && (!changedOnly || isChanged(i)));
   const grouped = items.reduce((acc, i) => { (acc[i.section] ||= []).push(i); return acc; }, {});
+  const stats = useMemo(() => {
+    const out = {};
+    UI_SETTINGS.forEach((i) => {
+      const o = (out[i.section] ||= { count: 0, changed: 0 });
+      o.count += 1;
+      if (isChanged(i)) o.changed += 1;
+    });
+    return out;
+  }, [saved, draft, defMap]); // eslint-disable-line react-hooks/exhaustive-deps
+  const totalChanged = Object.values(stats).reduce((n, s) => n + s.changed, 0);
+
+  // Stage a patch (or apply it at once under "Apply as I change").
+  const apply = (patch) => {
+    const keys = Object.keys(patch);
+    if (!keys.length) return;
+    if (auto) { setMany(patch); useDraft.getState().drop(keys); } else useDraft.getState().stage(patch, saved);
+  };
+  const edit = (key, v) => { if (auto) { set(key, v); useDraft.getState().drop(key); } else useDraft.getState().stage({ [key]: v }, saved); };
+  const toDefault = (item) => apply({ [item.key]: defMap[item.key] });
+  const revert = (item) => useDraft.getState().drop(item.key);
+  const resetSection = (sec) => {
+    const patch = {};
+    UI_SETTINGS.filter((i) => i.section === sec && differsFromDefault(i, cur(i.key), defMap)).forEach((i) => { patch[i.key] = defMap[i.key]; });
+    const n = Object.keys(patch).length;
+    if (auto && !window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} in “${sec}” to the default for this machine?`)) return;
+    apply(patch);
+    notify(auto ? `Reset ${n} setting${n === 1 ? '' : 's'} in ${sec}` : `Staged ${n} reset${n === 1 ? '' : 's'} in ${sec}: press Save to keep them`, 'info');
+  };
+
+  const save = () => {
+    const patch = Object.fromEntries(dirtyKeys.map((k) => [k, draft[k]]));
+    if (!dirtyKeys.length) return;
+    setMany(patch);
+    useDraft.getState().clear();
+    const restart = UI_SETTINGS.filter((i) => i.key in patch && needsRestart(i));
+    notify(`Saved ${dirtyKeys.length} setting${dirtyKeys.length === 1 ? '' : 's'}${restart.length ? `; restart the app to apply ${restart.map((i) => i.label).slice(0, 3).join(', ')}${restart.length > 3 ? '…' : ''}` : ''}`, restart.length ? 'info' : 'success');
+  };
+  const discard = () => { useDraft.getState().clear(); notify('Discarded the unsaved changes', 'info'); };
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  // `#/settings?q=blend` (or a palette link while Settings is open): fill the search, jump to the first match.
+  useEffect(() => {
+    if (!focus.n) return undefined;
+    setQ(focus.q); setSection('All'); setChangedOnly(false); setView('edit');
+    const t = setTimeout(() => {
+      const row = document.querySelector('[data-testid="settings-engine"] [data-sb-row]');
+      if (!row) return;
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      row.classList.add('sb-flash');
+      setTimeout(() => row.classList.remove('sb-flash'), 1900);
+    }, 120);
+    return () => clearTimeout(t);
+  }, [focus.n, focus.q]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) { e.preventDefault(); search.current?.focus(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveRef.current(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const toggleRail = () => { writePref('settings.rail', !rail); setRail(!rail); };
+  const toggleAuto = () => {
+    writePref('settings.auto', !auto);
+    // Switching to save-as-you-go with edits staged: send them now rather than strand them.
+    if (!auto && dirtyKeys.length) { setMany(Object.fromEntries(dirtyKeys.map((k) => [k, draft[k]]))); useDraft.getState().clear(); }
+    setAuto(!auto);
+  };
+
+  const onFile = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    if (f.size > 2 * 1048576) { setImp({ filename: f.name, result: { error: 'That file is too large to be a settings export.' } }); return; }
+    const text = await f.text();
+    setImp({ filename: f.name, result: parseImport(text, UI_SETTINGS, cur, (i) => choicesFor(i, meta), schema.schema_version) });
+  };
+  const applyImport = () => {
+    const patch = {};
+    imp.result.changes.forEach((c) => { patch[c.item.key] = c.to; });
+    apply(patch);
+    notify(auto ? `Applied ${imp.result.changes.length} imported settings` : `Staged ${imp.result.changes.length} imported settings: review them, then Save`, 'info');
+    setImp(null);
+  };
+  const exportJson = () => {
+    const doc = exportDoc(UI_SETTINGS, Object.fromEntries(UI_SETTINGS.map((i) => [i.key, cur(i.key)])), schema.schema_version);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `roop-settings-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify(`Exported ${UI_SETTINGS.length} settings`);
+  };
+
+  const onRailKey = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const tabs = Array.from(e.currentTarget.querySelectorAll('[role=tab]'));
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    tabs[(i + (e.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length].focus();
+  };
+  const railTabs = ['All', ...SECTIONS];
+  const rowsForDiff = view === 'diff' ? diffRows(items, defMap, saved, draft) : [];
+  const restartDirty = dirtyKeys.filter((k) => UI_SETTINGS.some((i) => i.key === k && needsRestart(i))).length;
 
   return (
     <div className="space-y-3" data-testid="settings-engine">
-      <div className="flex flex-wrap items-end gap-3">
-        <p className="text-[13px] text-[var(--fg-dim)]">{UI_SETTINGS.length} engine settings, from the engine's own schema. Changes save as you make them.</p>
-        <label className="relative ml-auto">
+      {!settings && <div className="rounded-xl border border-[color-mix(in_oklab,var(--warn)_35%,transparent)] px-3 py-2 text-[12.5px] text-[var(--warn)]" role="status">The engine has not sent its settings yet. The values below are the schema defaults, and nothing can be saved until it answers.</div>}
+      <div className="flex flex-wrap items-end gap-2">
+        <p className="min-w-[200px] flex-1 text-[13px] text-[var(--fg-dim)]">{UI_SETTINGS.length} engine settings, from the engine's own schema. {auto ? 'Changes save as you make them.' : 'Edits are staged until you press Save.'}</p>
+        <label className="relative">
           <span className="sr-only">Search settings</span>
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-faint)]" />
-          <input className="input !h-9 w-72 pl-8" placeholder="Search settings (e.g. thread, nvenc)" value={q} onChange={(e) => setQ(e.target.value)} data-testid="settings-search" />
+          <input ref={search} className="input !h-9 w-72 max-w-full pl-8 pr-8" placeholder="Search settings (e.g. thread, nvenc)  ·  /" value={q}
+            onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); e.currentTarget.blur(); } }} data-testid="settings-search" />
+          {q && <button type="button" className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-[var(--fg-faint)] hover:text-white" aria-label="Clear search" onClick={() => { setQ(''); search.current?.focus(); }}><X size={13} /></button>}
         </label>
+        <button type="button" className={`chip !h-9 px-3 ${changedOnly ? 'on' : ''}`} aria-pressed={changedOnly} onClick={() => setChangedOnly((v) => !v)} data-testid="settings-changed-filter" title="Only settings that differ from this machine's default, or are staged">
+          <Filter size={12} /> Changed{totalChanged ? <b>{totalChanged}</b> : null}
+        </button>
+        <div className="flex gap-1" role="radiogroup" aria-label="View">
+          <button type="button" role="radio" aria-checked={view === 'edit'} className={`chip !h-9 px-3 ${view === 'edit' ? 'on' : ''}`} onClick={() => setView('edit')}><SlidersHorizontal size={12} /> Edit</button>
+          <button type="button" role="radio" aria-checked={view === 'diff'} className={`chip !h-9 px-3 ${view === 'diff' ? 'on' : ''}`} onClick={() => setView('diff')} data-testid="settings-view-diff"><GitCompare size={12} /> Diff</button>
+        </div>
+        <button type="button" className={`chip !h-9 px-3 ${auto ? 'on' : ''}`} aria-pressed={auto} onClick={toggleAuto} data-testid="settings-auto" title="Save each change straight away instead of staging it behind the Save bar">Apply as I change</button>
+        <button type="button" className="btn !h-9" onClick={() => fileInput.current?.click()} data-testid="settings-import-btn"><Upload size={14} /> Import</button>
+        <button type="button" className="btn !h-9" onClick={exportJson} data-testid="settings-export"><Download size={14} /> Export</button>
+        <input ref={fileInput} type="file" accept="application/json,.json" className="hidden" onChange={onFile} aria-label="Import settings file" />
         <button type="button" className="btn !h-9" disabled={resetting} data-testid="settings-reset-all"
-          onClick={async () => { setResetting(true); try { await resetAll(settings, setMany); } finally { setResetting(false); } }}>
+          onClick={async () => { setResetting(true); try { if (await resetAll(saved, setMany)) useDraft.getState().clear(); } finally { setResetting(false); } }}>
           {resetting ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} Reset all
         </button>
       </div>
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Sections">
-        {sections.map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={section === s} className={`chip !h-7 ${section === s ? 'on' : ''}`} onClick={() => setSection(s)}>{s}</button>
-        ))}
-      </div>
-      <div className="columns-1 gap-3 lg:columns-2 2xl:columns-3">
-        {Object.entries(grouped).map(([sec, list]) => (
-          <Panel key={sec} title={sec} accent={`${list.length}`} className="mb-3 break-inside-avoid">
-            <div className="space-y-3">
-              {list.map((item) => (
-                <div key={item.key} className="group relative">
-                  <Control item={item} value={settings[item.key]} meta={meta} onChange={(v) => set(item.key, v)} />
-                  {item.default !== undefined && item.type !== 'bool' && settings[item.key] !== item.default && (
-                    <button type="button" className="absolute right-0 top-0 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 text-[var(--fg-faint)] hover:text-white"
-                      title={`Reset to default (${JSON.stringify(item.default)})`} aria-label={`Reset ${item.label}`} onClick={() => set(item.key, item.default)}>
-                      <RotateCcw size={12} />
-                    </button>
-                  )}
-                </div>
-              ))}
+      {imp && <ImportPreview result={imp.result} filename={imp.filename} onApply={applyImport} onCancel={() => setImp(null)} />}
+
+      <SplitPane id="settings-rail" initial={216} min={150} max={340} collapsed={!rail} label="Resize the section list">
+        <nav className="sb-rail" aria-label="Setting sections">
+          <button type="button" className="btn btn-ghost btn-sm mb-1 w-full justify-start" onClick={toggleRail} aria-expanded={rail} aria-label={rail ? 'Collapse the section list' : 'Expand the section list'} data-testid="settings-rail-toggle">
+            {rail ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}{rail && ' Sections'}
+          </button>
+          <div role="tablist" aria-label="Sections" aria-orientation="vertical" className="sb-rail-list" onKeyDown={onRailKey}>
+            {railTabs.map((s) => {
+              const st = s === 'All' ? { count: UI_SETTINGS.length, changed: totalChanged } : stats[s];
+              return (
+                <button key={s} type="button" role="tab" aria-selected={section === s} tabIndex={section === s ? 0 : -1} title={s}
+                  className={`sb-rail-item ${section === s ? 'on' : ''}`} onClick={() => setSection(s)}>
+                  <span className="sb-rail-name">{rail ? s : s.slice(0, 2)}</span>
+                  {rail && <span className="sb-rail-count">{st?.changed ? <b>{st.changed}</b> : null}{st?.count}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        <div className="min-w-0 space-y-3">
+          {view === 'diff' ? (
+            <Panel title="Default · saved · current" accent={`${rowsForDiff.length} differ`} data-testid="settings-diff-panel">
+              {!defaults && <p className="mb-2 text-[11.5px] text-[var(--warn)]">This machine's defaults did not load; the schema's static defaults are used, so derived settings (such as threads) may read as changed.</p>}
+              <DiffTable rows={rowsForDiff} q={q} onToDefault={toDefault} onRevert={revert} />
+            </Panel>
+          ) : (
+            <div className="columns-1 gap-3 min-[1500px]:columns-2 min-[2300px]:columns-3">
+              {Object.entries(grouped).map(([sec, list]) => {
+                const changedHere = list.filter(isChanged).length;
+                return (
+                  <Panel key={sec} title={sec} accent={`${list.length}`} className="mb-3 break-inside-avoid"
+                    actions={changedHere > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => resetSection(sec)} aria-label={`Reset section ${sec}`} data-testid="settings-reset-section"><RotateCcw size={12} /> Reset section</button>}>
+                    <div className="space-y-3">
+                      {list.map((item) => {
+                        const value = cur(item.key);
+                        const off = differsFromDefault(item, value, defMap);
+                        const staged = dirtyKeys.includes(item.key);
+                        return (
+                          <div key={item.key} data-sb-row={item.key} className={`sb-row ${off || staged ? 'sb-changed' : ''}`}>
+                            <Control item={item} value={value} meta={meta} q={q} onChange={(v) => edit(item.key, v)} />
+                            {(off || staged || needsRestart(item)) && (
+                              <div className="sb-flags">
+                                {staged && <span className="badge badge-accent !text-[10px]">unsaved</span>}
+                                {needsRestart(item) && <RestartBadge />}
+                                {off && (
+                                  <button type="button" className="sb-reset" title={`Reset to default (${showValue(defMap[item.key])})`} aria-label={`Reset ${item.label}`} onClick={() => toDefault(item)}>
+                                    <RotateCcw size={11} /> default {showValue(defMap[item.key])}
+                                  </button>
+                                )}
+                                {staged && <button type="button" className="sb-reset" aria-label={`Revert ${item.label} to the saved value`} onClick={() => revert(item)}><Undo2 size={11} /> saved {showValue(saved[item.key])}</button>}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </Panel>
+                );
+              })}
             </div>
-          </Panel>
-        ))}
-      </div>
-      {!items.length && <div className="py-10 text-center text-[var(--fg-dim)]">No setting matches “{q}”.</div>}
+          )}
+          {view === 'edit' && !items.length && (
+            <div className="py-10 text-center text-[var(--fg-dim)]" role="status">
+              {changedOnly && !q ? 'No setting differs from this machine’s default.' : <>No setting matches “{q}”.</>}
+              {(q || changedOnly) && <div className="mt-2"><button type="button" className="btn btn-sm" onClick={() => { setQ(''); setChangedOnly(false); setSection('All'); }}>Clear filters</button></div>}
+            </div>
+          )}
+        </div>
+      </SplitPane>
+
+      {dirtyKeys.length > 0 && (
+        <div className="sb-savebar" role="region" aria-label="Unsaved settings" data-testid="settings-savebar">
+          <span className="font-semibold text-white" aria-live="polite"><b className="tnum text-[var(--accent)]">{dirtyKeys.length}</b> unsaved change{dirtyKeys.length === 1 ? '' : 's'}</span>
+          {restartDirty > 0 && <span className="badge badge-warn !text-[10.5px]">{restartDirty} need an app restart</span>}
+          <span className="ml-auto flex flex-wrap items-center gap-2">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setView('diff')}><GitCompare size={13} /> Review</button>
+            <button type="button" className="btn btn-sm" onClick={discard} data-testid="settings-discard"><Undo2 size={13} /> Discard</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={save} data-testid="settings-save" title="Ctrl+S"><Save size={13} /> Save</button>
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -158,30 +368,50 @@ const TABS = [
   { id: 'system', label: 'System', icon: Cpu },
 ];
 
+// #/settings?tab=tuning&q=blend
+const hashParams = () => {
+  const h = String(window.location.hash || '');
+  const i = h.indexOf('?');
+  return new URLSearchParams(i >= 0 ? h.slice(i + 1) : '');
+};
+
 export default function Settings() {
   const tabFromHash = () => {
-    const t = String(window.location.hash || '').split('?')[1]?.match(/tab=(\w+)/)?.[1];
+    const t = hashParams().get('tab');
     return TABS.some((x) => x.id === t) ? t : null;
   };
   const [tab, setTab] = useState(() => tabFromHash() || 'engine');
-  // A link (or the command palette) to #/settings?tab=x while Settings is already open.
+  const [focus, setFocus] = useState(() => ({ q: hashParams().get('q') || '', n: hashParams().get('q') ? 1 : 0 }));
+  // A link (or the command palette) to #/settings?tab=x or ?q=x while Settings is already open.
   useEffect(() => {
-    const onHash = () => { const t = tabFromHash(); if (t) setTab(t); };
+    const onHash = () => {
+      const t = tabFromHash();
+      const q = hashParams().get('q');
+      if (q) { setTab('engine'); setFocus((f) => ({ q, n: f.n + 1 })); } else if (t) setTab(t);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+  const onTabKey = (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
+    e.preventDefault();
+    setTab(next.id);
+    requestAnimationFrame(() => document.querySelector(`[data-testid="settings-tab-${next.id}"]`)?.focus());
+  };
   return (
-    <div className="mx-auto max-w-[1500px] space-y-3" data-testid="settings">
+    <div className="mx-auto max-w-[1700px] space-y-3" data-testid="settings">
       <div className="flex flex-wrap items-end gap-3">
         <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Settings" className="gradient-text" /></h1>
-        <div className="ml-auto flex gap-1.5" role="tablist" aria-label="Settings pages">
+        <div className="ml-auto flex gap-1.5" role="tablist" aria-label="Settings pages" onKeyDown={onTabKey}>
           {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`chip !h-8 ${tab === t.id ? 'on' : ''}`}
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} className={`chip !h-8 ${tab === t.id ? 'on' : ''}`}
               onClick={() => setTab(t.id)} data-testid={`settings-tab-${t.id}`}><t.icon size={13} /> {t.label}</button>
           ))}
         </div>
       </div>
-      {tab === 'engine' && <EngineSettings />}
+      {tab === 'engine' && <EngineSettings focus={focus} />}
       {tab === 'storage' && <StoragePanel />}
       {tab === 'tuning' && <TuningPanels />}
       {tab === 'system' && <SystemPanels />}

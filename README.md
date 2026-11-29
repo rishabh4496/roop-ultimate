@@ -34,7 +34,7 @@ renders the result locally on your GPU; nothing leaves the machine.
 - **Queue:** the backend owns it, so it survives closing the tab and restarting. Ten job states, per-job progress, per-job cancel, drag reorder, duplicate, retry and clip joining.
 - **Distributed video render (CLI):** GOP-aligned stream-copy slices are dispatched to isolated NVIDIA GPU workers; timestamped chunks are concat-copied and source audio is remuxed without a second video encode.
 - **Diagnostics:** a live GPU/VRAM/CPU HUD, a structured runtime report with 14 named sections, a thread/pool benchmark runner, a standing environment-health card and a read-only update compatibility check.
-- **Screens:** Home (`#/home`), Face Swap (`#/faceswap`), Batch Matrix (`#/batch`), Processing (`#/processing`), Face Manager (`#/facemgr`), Editor (`#/extras`), Outputs (`#/gallery`), History (`#/history`), Settings (`#/settings`). Each is a deep link, so a Pinokio tab switch returns you where you were.
+- **React UI 2.0 screens:** Studio, Batch, Library, Face Manager, Models, Editor, Outputs, History, Settings and Live. Each screen has a hash link. React UI 1.0 provides the four-strategy Batch Matrix and its original canvas and diagnostics views.
 
 ### Offline
 
@@ -75,7 +75,7 @@ some of which prohibit commercial use. See [`NOTICE.md`](NOTICE.md).
 
 Pinokio detects the GPU and installs the matching PyTorch and ONNX Runtime
 build. `install.js` is self-contained: it installs `app/requirements.txt`, the
-React UI's lockfile dependencies with `npm ci`, builds the production UI,
+React clients' lockfile dependencies with `npm ci`, builds both clients,
 installs PyTorch via `torch.js`, reasserts the InsightFace-compatible NumPy
 version, and installs SAM 2. It does not clone or
 download from any other project's repository. The installer writes its
@@ -96,11 +96,8 @@ a failed NVIDIA runtime check -- are covered in
 Toolchain: **Python 3.10**, **Node `^20.19 || >=22.12`** (declared in both
 `package.json` files under `engines`; Vite 8 refuses older), and **npm** -- the
 one JavaScript package manager this repository uses. Installs are reproducible
-because both lockfiles are committed and every install path uses them:
-`react-ui/package-lock.json` (the UI, what `install.js`, `update.js` and
-`start_react.js` run `npm ci` against) and `package-lock.json` at the root (the
-dev-only mock server and typecheck). Do not use bun or yarn here; they would
-write a second, competing lockfile.
+because both client lockfiles are committed. The root `package-lock.json`
+covers the development mock server and typecheck.
 
 Windows (PowerShell):
 
@@ -109,7 +106,7 @@ git clone https://github.com/rishabh4496/roop-ultimate.git
 cd roop-ultimate\app
 python -m venv env; .\env\Scripts\Activate.ps1
 uv pip install -r requirements.txt
-cd ..\react-ui; npm ci --no-audit --no-fund; npm run build
+cd ..\react-ui-v2; npm ci --no-audit --no-fund; npm run build
 cd ..\app; python run.py
 ```
 
@@ -120,7 +117,7 @@ git clone https://github.com/rishabh4496/roop-ultimate.git
 cd roop-ultimate/app
 python3 -m venv env && source env/bin/activate
 uv pip install -r requirements.txt
-cd ../react-ui && npm ci --no-audit --no-fund && npm run build
+cd ../react-ui-v2 && npm ci --no-audit --no-fund && npm run build
 cd ../app && python run.py
 ```
 
@@ -142,13 +139,13 @@ the rules for adding a setting are in
 
 ## Run
 
-`start.js` launches the **React UI**, the production media workstation and the
-only client. The legacy Gradio interface is preserved under `app/ui/` and can
-be started with `start_legacy.js`.
+`start.js` opens **React UI 2.0**. The backend serves it at `/` and `/v2/`.
+Pinokio also offers **Open React UI 1.0**, served at `/v1/`. The legacy Gradio
+interface can be started with `start_legacy.js`.
 
 ### One server, one port
 
-The launcher builds the React client (`npm run build`) and then starts the
+The launcher builds the React clients and then starts the
 backend, which serves that build itself. There is no Vite process at runtime:
 the UI and the API share a single origin, so `/api` and the `/ws/telemetry`
 socket need no proxy.

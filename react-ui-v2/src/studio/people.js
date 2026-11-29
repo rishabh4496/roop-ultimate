@@ -65,3 +65,42 @@ export const asCorners = (b) => {
 };
 
 export const frameUrl = (index, frame, width = 0) => `/api/target/preview?index=${index}&frame=${frame}${width ? `&width=${width}` : ''}`;
+
+/**
+ * Cast faces that repeat an earlier one: { [index]: 'image' | 'name' }. `image` = the same thumbnail
+ * (byte-identical), `name` = the same display name with a different thumbnail (likely the same file
+ * added twice after a re-crop). The first of each kind is never flagged.
+ */
+export function duplicateSources(sources, info) {
+  const seenImage = new Map();
+  const seenName = new Map();
+  const out = {};
+  (sources || []).forEach((src, i) => {
+    const name = String(info?.[i]?.name || '').trim().toLowerCase();
+    if (src && seenImage.has(src)) out[i] = 'image';
+    else {
+      if (src) seenImage.set(src, i);
+      if (name && seenName.has(name)) out[i] = 'name';
+    }
+    if (name && !seenName.has(name)) seenName.set(name, i);
+  });
+  return out;
+}
+
+/** Targets that repeat an earlier one (same name, frame count and fps): indices. */
+export function duplicateTargets(targets) {
+  const seen = new Set();
+  const out = [];
+  (targets || []).forEach((t, i) => {
+    const key = `${String(t?.name || '').toLowerCase()}|${t?.frames || 0}|${t?.fps || 0}`;
+    if (seen.has(key)) out.push(i); else seen.add(key);
+  });
+  return out;
+}
+
+/** Inclusive range of indices between `a` and `b` (either order). */
+export const rangeBetween = (a, b) => {
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  return Array.from({ length: hi - lo + 1 }, (_, k) => lo + k);
+};

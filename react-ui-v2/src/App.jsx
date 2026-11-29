@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { Clapperboard, Layers, Library as LibraryIcon, Boxes, FolderOpen, Settings2, TerminalSquare, Zap, WifiOff, RefreshCw, ScanFace, SlidersHorizontal, History as HistoryIcon, Video } from 'lucide-react';
+import { Clapperboard, Layers, Library as LibraryIcon, Boxes, FolderOpen, Settings2, TerminalSquare, Zap, WifiOff, RefreshCw, ScanFace, SlidersHorizontal, History as HistoryIcon, Video, Search, PanelLeftOpen, Loader2 } from 'lucide-react';
 import { setFailureToast } from '@engine/failureLog';
 import { useStudio } from './engine/studio';
 import { useRun, useRunSync } from './engine/run';
@@ -25,10 +25,25 @@ import { variantsFor } from './fx/transitions';
 import { termLog } from './fx/termFeed';
 import { Toasts, notify } from './ui/controls';
 import TermsGate, { useTerms } from './ui/TermsGate';
-import CommandPalette, { useCommands } from './ui/CommandPalette';
+import CommandPalette from './ui/CommandPalette';
+import ScreenBoundary from './shell/ScreenBoundary';
+import StatusBar from './shell/StatusBar';
+import NotificationCenter from './shell/NotificationCenter';
+import ShortcutsOverlay from './shell/ShortcutsOverlay';
+import DropOverlay from './shell/DropOverlay';
+import OfflineBanner, { useAutoRetry } from './shell/OfflineBanner';
+import NavRail from './shell/NavRail';
+import Breadcrumb from './shell/Breadcrumb';
+import RunLifecycle from './shell/RunLifecycle';
+import { useShellPrefs, useLite } from './shell/prefs';
+import { useApplyPrefs } from './shell/applyPrefs';
+import { useStatusPolls, useShellStatus } from './shell/status';
+import { emitShell } from './shell/events';
+import { HINTS } from './shell/shortcuts';
 
-// React UI 2.0 - the shell. Hash routes, the boot sequence, the top bar (engine state + the render's
-// Pause/Stop, reachable from every screen), the magnifying dock, the terminal and the transitions.
+// React UI 2.0 - the shell. Hash routes, the boot sequence, the top bar (route trail, engine state,
+// the render's Pause/Stop, palette, notifications, effects), the dock or side rail, the status
+// bar, the terminal and the transitions. Preferences that change how it looks live in shell/prefs.
 
 const SCREENS = [
   { id: 'studio', label: 'Studio', icon: Clapperboard, kbd: 'Alt 1', render: (p) => <Studio {...p} /> },
@@ -48,23 +63,6 @@ const fromHash = () => {
   return ids.includes(id) ? id : 'studio';
 };
 
-// One screen's render error must not blank the shell (the top bar's Pause/Stop stay reachable).
-class ScreenBoundary extends React.Component {
-  constructor(props) { super(props); this.state = { error: null }; }
-  static getDerivedStateFromError(error) { return { error }; }
-  componentDidCatch(error) { termLog(`screen ${this.props.name} crashed: ${error?.message || error}`, 'error', 'ui'); }
-  render() {
-    if (!this.state.error) return this.props.children;
-    return (
-      <div className="mx-auto mt-16 max-w-lg panel p-6 text-center" role="alert" data-testid="screen-error">
-        <div className="text-lg font-semibold">This screen hit an error</div>
-        <div className="mt-1 font-mono text-[12px] text-[var(--fg-dim)] selectable">{String(this.state.error?.message || this.state.error)}</div>
-        <button type="button" className="btn btn-primary mt-4" onClick={() => this.setState({ error: null })}><RefreshCw size={15} /> Reload screen</button>
-      </div>
-    );
-  }
-}
-
 function EngineChip() {
   const online = useRun((r) => r.online);
   const socket = useRun((r) => r.socket);
@@ -80,6 +78,7 @@ function EngineChip() {
 
 export default function App() {
   const [screen, setScreen] = useState(fromHash);
+  const [hash, setHash] = useState(() => window.location.hash);
   const [error, setError] = useState(null);
   const booted = useStudio((s) => s.booted);
   const meta = useStudio((s) => s.meta);
@@ -92,29 +91,45 @@ export default function App() {
   const sunray = useFxStore((s) => s.sunray);
   const terminal = useFxStore((s) => s.terminal);
   const toggleFx = useFxStore((s) => s.toggleFx);
+  const nav = useShellPrefs((s) => s.nav);
+  const railCollapsed = useShellPrefs((s) => s.railCollapsed);
+  const statusbar = useShellPrefs((s) => s.statusbar);
+  const setPref = useShellPrefs((s) => s.setPref);
+  const queuePending = useShellStatus((s) => s.queue.pending);
+
+  const lite = useLite(!!processing);
+  useApplyPrefs(lite);
 
   const termsState = useTerms(booted);
   const gated = !!termsState.terms && !termsState.terms.acknowledged;
 
   useRunSync();
+  useStatusPolls({ enabled: booted && !gated, processing: !!processing, telemetry: statusbar });
   useEffect(() => setFailureToast((msg, type) => notify(msg, type === 'warning' ? 'warn' : type)), []);
   useEffect(() => { document.documentElement.dataset.palette = palette; }, [palette]);
-  useEffect(() => { document.documentElement.classList.toggle('no-sunray', !sunray); }, [sunray]);
+  useEffect(() => { document.documentElement.classList.toggle('no-sunray', !sunray || lite); }, [sunray, lite]);
 
   const boot = useCallback(async () => {
     setError(null);
     try { await useStudio.getState().boot(); } catch (e) { setError(e.message || String(e)); }
   }, []);
   useEffect(() => { boot(); }, [boot]);
+  // The first boot failed: keep trying, with a countdown, until the engine answers.
+  const bootAttempt = useCallback(async () => {
+    try { await useStudio.getState().boot(); setError(null); return true; } catch (e) { setError(e.message || String(e)); return false; }
+  }, []);
+  const retry = useAutoRetry(!!error && !booted, bootAttempt);
 
-  const go = useCallback((id) => {
+  /** go('settings', 'q=key') -> #/settings?q=key */
+  const go = useCallback((id, query) => {
     if (!ids.includes(id)) return;
-    if (window.location.hash !== `#/${id}`) window.location.hash = `#/${id}`;
+    const next = `#/${id}${query ? `?${query}` : ''}`;
+    if (window.location.hash !== next) window.location.hash = next;
     setScreen(id);
   }, []);
   useEffect(() => {
     if (!window.location.hash) window.history.replaceState(null, '', `#/${screen}`);
-    const onHash = () => setScreen(fromHash());
+    const onHash = () => { setScreen(fromHash()); setHash(window.location.hash); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -131,28 +146,35 @@ export default function App() {
   }, [go]);
 
   const toggleTerminal = useCallback(() => { if (!useFxStore.getState().terminal) toggleFx('terminal'); toggleFx('terminalOpen'); }, [toggleFx]);
-  const commands = useCommands({ screens: SCREENS, go, toggleTerminal });
 
   const current = SCREENS.find((s) => s.id === screen) || SCREENS[0];
-  const dockItems = [
-    ...SCREENS.map((s) => ({ id: s.id, label: s.label, icon: s.icon, kbd: s.kbd })),
+  const navItems = [
+    ...SCREENS.map((s) => ({ id: s.id, label: s.label, icon: s.icon, kbd: s.kbd, badge: s.id === 'batch' ? queuePending : 0 })),
     { sep: true, key: 'sep' },
     { id: 'terminal', label: 'Terminal', icon: TerminalSquare, kbd: 'Ctrl `' },
   ];
-  const onDock = (id) => {
-    if (id === 'terminal') { if (!useFxStore.getState().terminal) toggleFx('terminal'); toggleFx('terminalOpen'); return; }
+  const onNav = (id) => {
+    if (id === 'terminal') { toggleTerminal(); return; }
     go(id);
   };
 
+  // The fixed bottom layers (status bar, then the terminal, then the dock) must never cover content.
+  const reserve = `var(--sh-status-h, 0px) + ${terminal && !gated ? 'var(--term-reserve, 33px)' : '0px'}`;
+  const bottomPad = `calc(${reserve} + ${nav === 'dock' ? '86px' : '12px'})`;
+
   return (
-    <MotionConfig reducedMotion="user">
-      <HorizonCanvas busy={!!processing} />
-      {grain && <div className="v2-grain" aria-hidden="true" />}
+    <MotionConfig reducedMotion={lite ? 'always' : 'user'}>
+      <HorizonCanvas busy={!!processing} lite={lite} />
+      {grain && !lite && <div className="v2-grain" aria-hidden="true" />}
       <BootSequence meta={meta} settings={settings} error={error} />
 
       <TermsGate {...termsState} />
+      <RunLifecycle />
       <div className="relative z-10 flex h-full flex-col" inert={gated || undefined} aria-hidden={gated || undefined}>
         <header className="topbar">
+          {nav === 'hidden' && (
+            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Show navigation" title="Show navigation" onClick={() => setPref({ nav: 'dock' })} data-testid="show-nav"><PanelLeftOpen size={16} /></button>
+          )}
           <a href="#/studio" className="flex items-center gap-2.5" aria-label="Roop Ultimate 2.0, Studio">
             <span className="brand-mark"><Zap size={15} /></span>
             <span className="hidden leading-tight sm:block">
@@ -162,41 +184,57 @@ export default function App() {
           </a>
           <span className="mx-1 hidden h-6 w-px bg-white/10 md:block" aria-hidden="true" />
           <div className="min-w-0">
-            <div className="font-mono text-[10.5px] text-[var(--fg-faint)]">~/workstation/{screen}</div>
+            <Breadcrumb screen={screen} label={current.label} hash={hash} go={go} />
             <h1 className="truncate text-[15px] font-semibold leading-tight"><SplitText key={screen} text={current.label} /></h1>
           </div>
           <div className="ml-auto flex items-center gap-2">
             <EngineChip />
             <RunControls compact />
+            <button type="button" className="btn btn-sm sh-palette-btn" onClick={() => emitShell('palette')} aria-label="Open the command palette" title={`Command palette (${HINTS.palette()})`} data-testid="open-palette">
+              <Search size={14} /> <span className="max-lg:hidden">Search</span> <kbd className="sh-kbd max-lg:hidden">{HINTS.palette()}</kbd>
+            </button>
+            <NotificationCenter />
             <FxPanel />
           </div>
         </header>
 
-        <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3"
-          style={{ paddingBottom: 'calc(var(--term-reserve, 33px) + 86px)' }}>
-          {error && !booted ? (
-            <div className="mx-auto mt-16 max-w-lg panel p-6 text-center" role="alert">
-              <WifiOff size={28} className="mx-auto text-[var(--danger)]" />
-              <div className="mt-2 text-lg font-semibold">Can't reach the engine</div>
-              <div className="mt-1 text-[13px] text-[var(--fg-dim)] selectable">{error}</div>
-              <button type="button" className="btn btn-primary mt-4" onClick={boot}><RefreshCw size={15} /> Retry</button>
-            </div>
-          ) : !booted ? (
-            <div className="grid h-[60vh] place-items-center"><div className="bar indeterminate w-64"><i /></div></div>
-          ) : (
-            <AnimatePresence mode="wait">
-              <motion.div key={screen} variants={variantsFor(transition)} initial="initial" animate="animate" exit="exit"
-                data-transition={transition} className={screen === 'studio' ? 'xl:h-full xl:min-h-[640px]' : ''}>
-                <ScreenBoundary key={screen} name={screen}>{current.render({ onOpenLibrary: () => go('library'), meta })}</ScreenBoundary>
-              </motion.div>
-            </AnimatePresence>
+        {booted && <OfflineBanner />}
+
+        <div className="flex min-h-0 flex-1">
+          {nav === 'rail' && !gated && (
+            <NavRail items={navItems} active={screen} onSelect={onNav} collapsed={railCollapsed} onToggle={() => setPref({ railCollapsed: !railCollapsed })} />
           )}
-        </main>
+          <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3" style={{ paddingBottom: bottomPad }}>
+            {error && !booted ? (
+              <div className="mx-auto mt-16 max-w-lg panel p-6 text-center" role="alert">
+                <WifiOff size={28} className="mx-auto text-[var(--danger)]" />
+                <div className="mt-2 text-lg font-semibold">Can't reach the engine</div>
+                <div className="mt-1 text-[13px] text-[var(--fg-dim)] selectable">{error}</div>
+                <div className="mt-2 text-[12px] text-[var(--fg-faint)] tnum" data-testid="boot-retry-eta">{retry.checking ? 'Checking…' : `Retrying in ${retry.secs}s`}</div>
+                <button type="button" className="btn btn-primary mt-4" onClick={retry.retryNow} disabled={retry.checking}>
+                  {retry.checking ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Retry now
+                </button>
+              </div>
+            ) : !booted ? (
+              <div className="grid h-[60vh] place-items-center"><div className="bar indeterminate w-64"><i /></div></div>
+            ) : (
+              <AnimatePresence mode="wait">
+                <motion.div key={screen} variants={variantsFor(lite ? 'none' : transition)} initial="initial" animate="animate" exit="exit"
+                  data-transition={lite ? 'none' : transition} className={screen === 'studio' ? 'xl:h-full xl:min-h-[640px]' : ''}>
+                  <ScreenBoundary key={screen} name={screen} onHome={() => go('studio')}>{current.render({ onOpenLibrary: () => go('library'), meta })}</ScreenBoundary>
+                </motion.div>
+              </AnimatePresence>
+            )}
+          </main>
+        </div>
       </div>
 
-      {!gated && <Dock items={dockItems} active={screen} onSelect={onDock} />}
-      {!gated && booted && <CommandPalette commands={commands} />}
-      {terminal && !gated && <TerminalDock progress={progress} tabs={SCREENS} onNavigate={go} />}
+      {!gated && nav === 'dock' && <Dock items={navItems} active={screen} onSelect={onNav} />}
+      {!gated && booted && <CommandPalette screens={SCREENS} screen={screen} go={go} toggleTerminal={toggleTerminal} />}
+      {!gated && <ShortcutsOverlay screens={SCREENS} />}
+      {!gated && booted && <DropOverlay />}
+      {terminal && !gated && <TerminalDock progress={progress} tabs={SCREENS} onNavigate={go} onOpenPalette={() => emitShell('palette')} />}
+      {statusbar && !gated && booted && <StatusBar go={go} lite={lite} />}
       <Toasts />
     </MotionConfig>
   );

@@ -8,8 +8,22 @@
 import { create } from 'zustand';
 import { getJSON, postJSON, postFiles } from '@engine/api';
 import { nextSelectionVersion } from '@engine/components/faceswap/processingSelection.js';
-import { buildPreviewPayload, clipKeyOf, inOutOf, engineFrameFor } from './payload';
+import { buildPreviewPayload, clipKeyOf, inOutOf, engineFrameFor, maskKeyOf, maskOf } from './payload';
 import { normalizeBlend, EMPTY_BLEND } from '@engine/components/faceswap/identityBlend.js';
+import { remapSourceMappingAfterMove, remapSourceMappingAfterRemoval } from '@engine/components/faceswap/faceMapping.js';
+import { recordChange, stepBack, stepForward, EMPTY_HISTORY, snapshotOf, otherSlot, isHistoryKey, pick } from './presets';
+
+// Setup slots A / B (a snapshot of the pipeline + look settings each): kept per browser.
+const SLOTS_KEY = 'roop.v2.studio.slots';
+const loadSlots = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SLOTS_KEY) || '{}') || {};
+    const slot = (v) => (v && typeof v.settings === 'object' && v.settings && !Array.isArray(v.settings) ? { settings: pick(v.settings), ts: Number(v.ts) || 0 } : null);
+    return { slots: { A: slot(raw.A), B: slot(raw.B) }, active: raw.active === 'A' || raw.active === 'B' ? raw.active : null };
+  } catch { return { slots: { A: null, B: null }, active: null }; }
+};
+const saveSlots = (slots, active) => { try { localStorage.setItem(SLOTS_KEY, JSON.stringify({ ...slots, active })); } catch { /* storage unavailable: in-memory only */ } };
+const initialSlots = loadSlots();
 
 // Per-clip tool state (roto zones, pins, scene overrides, curves), kept per browser and keyed by the
 // target's media id, so a zone drawn round a microphone in one clip never rides into another's render.
@@ -64,11 +78,15 @@ export const useStudio = create((set, get) => ({
   busy: '',                     // the action in flight, for spinners
   tool: 'pick',                 // viewport tool: pick | mask | roto | pin
   brush: { size: 28, erase: false },
-  mask: { dataUrl: null, refKps: null, version: 0 },
+  masks: {},
   clipFx: loadClipFx(),
   identityBlend: EMPTY_BLEND,
   blendDiag: null,
   reference: null,              // { url, name, kind } - an output to A/B against
+  settingsDefaults: null,       // GET /api/settings/defaults: what a fresh install on this machine starts with
+  hist: EMPTY_HISTORY,          // undo / redo of pipeline, look and output settings
+  slots: initialSlots.slots,    // { A, B }: { settings, ts } | null
+  activeSlot: initialSlots.active,
 
   // ── boot / refresh ─────────────────────────────────────────────────────────
   boot: async () => {
@@ -105,11 +123,68 @@ export const useStudio = create((set, get) => ({
   // ── settings ───────────────────────────────────────────────────────────────
   // Applied locally at once; saved as a debounced partial patch (POST /api/settings accepts one).
   setSetting: (key, value) => get().setSettings({ [key]: value }),
-  setSettings: (patch) => {
-    set((s) => ({ settings: { ...(s.settings || {}), ...patch } }));
+  /** `opts.history: false` keeps the change out of the undo history (undo / redo / slot swaps do that themselves). */
+  setSettings: (patch, opts = {}) => {
+    set((s) => {
+      const next = { settings: { ...s.settings, ...patch } };
+      if (opts.history !== false) {
+        const tracked = Object.fromEntries(Object.entries(patch).filter(([k]) => isHistoryKey(k)));
+        const hist = recordChange(s.hist, s.settings, tracked);
+        if (hist !== s.hist) next.hist = hist;
+      }
+      return next;
+    });
     pendingPatch = { ...pendingPatch, ...patch };
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flushSettings, 450);
+  },
+  /** Fetch the machine's defaults once (for the "changed" markers and per-control reset). */
+  loadDefaults: async () => {
+    if (get().settingsDefaults || defaultsPending) return get().settingsDefaults;
+    defaultsPending = true;
+    try {
+      const d = await getJSON('/api/settings/defaults');
+      if (d && typeof d === 'object') set({ settingsDefaults: d });
+    } catch { /* offline: the markers stay hidden rather than guess */ } finally { defaultsPending = false; }
+    return get().settingsDefaults;
+  },
+  undoSettings: () => {
+    const r = stepBack(get().hist);
+    if (!r) return null;
+    get().setSettings(r.patch, { history: false });
+    set({ hist: r.hist });
+    return r.entry;
+  },
+  redoSettings: () => {
+    const r = stepForward(get().hist);
+    if (!r) return null;
+    get().setSettings(r.patch, { history: false });
+    set({ hist: r.hist });
+    return r.entry;
+  },
+  /** Store the current setup in slot `id` ('A' | 'B') and make it the active one. */
+  storeSlot: (id) => {
+    const slots = { ...get().slots, [id]: snapshotOf(get().settings) };
+    set({ slots, activeSlot: id });
+    saveSlots(slots, id);
+  },
+  /** Apply slot `id`'s setup (one undo step) and make it the active one. */
+  recallSlot: (id) => {
+    const slot = get().slots[id];
+    if (!slot) return false;
+    get().setSettings(slot.settings);
+    set({ activeSlot: id });
+    saveSlots(get().slots, id);
+    return true;
+  },
+  /** A/B: keep the setup being left in the active slot, then load the other one. */
+  swapSlots: () => {
+    const from = get().activeSlot;
+    const to = from ? otherSlot(from) : null;
+    if (!from || !get().slots[to]) return false;
+    const slots = { ...get().slots, [from]: snapshotOf(get().settings) };
+    set({ slots });
+    return get().recallSlot(to);
   },
 
   // ── sources (the cast) ─────────────────────────────────────────────────────
@@ -122,8 +197,48 @@ export const useStudio = create((set, get) => ({
       notify(`Added ${files.length} source image${files.length > 1 ? 's' : ''} to the cast`);
     } catch (e) { notify(e.message, 'error'); } finally { set({ busy: '' }); }
   },
-  removeSource: async (index) => {
-    try { await postJSON('/api/source/remove', { index }); await get().refresh(); } catch (e) { notify(e.message, 'error'); }
+  removeSource: (index) => get().removeSources([index]),
+  /** Remove several cast faces (highest index first so the rest keep theirs); explicit person mappings follow. */
+  removeSources: async (indices) => {
+    const list = Array.from(new Set(indices)).filter((i) => Number.isInteger(i) && i >= 0).sort((a, b) => b - a);
+    if (!list.length) return false;
+    try {
+      const mapping = { ...get().faceMapping };
+      let sel = get().selectedSource;
+      for (const index of list) {
+        await postJSON('/api/source/remove', { index });
+        Object.keys(mapping).forEach((k) => {
+          const n = Number(Array.isArray(mapping[k]) ? mapping[k][0] : mapping[k]);
+          if (Number.isInteger(n) && n >= 0) mapping[k] = remapSourceMappingAfterRemoval([n], index)[0];
+        });
+        sel = sel === index ? 0 : sel > index ? sel - 1 : sel;
+      }
+      set({ faceMapping: mapping, selectedSource: sel });
+      await postJSON('/api/source/select', { index: sel }).catch(() => {});
+      get().commitContext({ face_mapping: mapping, target_person_source_mapping: mapping });
+      await get().refresh();
+      return true;
+    } catch (e) { notify(e.message, 'error'); await get().refresh().catch(() => {}); return false; }
+  },
+  /** Drag-reorder: move cast face `from` to position `to` (the engine moves one step per call). */
+  moveSource: async (from, to) => {
+    const n = get().sources.length;
+    if (from === to || from < 0 || to < 0 || from >= n || to >= n) return false;
+    try {
+      const direction = to > from ? 'right' : 'left';
+      for (let i = from; i !== to; i += direction === 'right' ? 1 : -1) await postJSON('/api/source/move', { index: i, direction });
+      const mapping = { ...get().faceMapping };
+      Object.keys(mapping).forEach((k) => {
+        const v = Number(Array.isArray(mapping[k]) ? mapping[k][0] : mapping[k]);
+        if (Number.isInteger(v) && v >= 0) mapping[k] = remapSourceMappingAfterMove([v], from, to)[0];
+      });
+      const sel = remapSourceMappingAfterMove([get().selectedSource], from, to)[0];
+      set({ faceMapping: mapping, selectedSource: Math.max(0, sel) });
+      await postJSON('/api/source/select', { index: Math.max(0, sel) }).catch(() => {});
+      get().commitContext({ face_mapping: mapping, target_person_source_mapping: mapping });
+      await get().refresh();
+      return true;
+    } catch (e) { notify(e.message, 'error'); await get().refresh().catch(() => {}); return false; }
   },
   selectSource: async (index) => {
     set({ selectedSource: index });
@@ -166,6 +281,9 @@ export const useStudio = create((set, get) => ({
       const sel = res.selected_target_index ?? index;
       set({ targets, selectedTarget: sel, frame: inOutOf(targets[sel]).a, preview: EMPTY_PREVIEW, ...contextPatch(res) });
       if (!res.target_media_id) set({ targetMediaId: targets[sel]?.media_id || targets[sel]?.id || null });
+      // Re-selecting the target on screen changes none of the viewport's preview inputs, so its debounced
+      // effect would not fire again: ask for the picture the reset just removed.
+      get().requestPreview();
     } catch (e) { notify(e.message, 'error'); }
   },
   removeTarget: async (index) => {
@@ -176,6 +294,19 @@ export const useStudio = create((set, get) => ({
       set({ preview: EMPTY_PREVIEW });
     } catch (e) { notify(e.message, 'error'); }
   },
+  /** Remove several targets (highest index first). */
+  removeTargets: async (indices) => {
+    const list = Array.from(new Set(indices)).filter((i) => Number.isInteger(i) && i >= 0).sort((a, b) => b - a);
+    try {
+      for (const index of list) {
+        const t = get().targets[index];
+        await postJSON('/api/target/remove', { index, target_media_id: t?.media_id || t?.id });
+      }
+      await get().refresh();
+      set({ preview: EMPTY_PREVIEW });
+      return true;
+    } catch (e) { notify(e.message, 'error'); await get().refresh().catch(() => {}); return false; }
+  },
   /** `frame` is the UI's frame (1-based, inclusive), which is what set_frame takes. */
   setRange: async (which, frame) => {
     try {
@@ -183,6 +314,18 @@ export const useStudio = create((set, get) => ({
       if (res.targets) set({ targets: res.targets });
       termLog(`${which === 'start' ? 'in' : 'out'} = frame ${Math.round(frame)}`, 'info', 'range');
     } catch (e) { notify(e.message, 'error'); }
+  },
+
+  /**
+   * Map several people at once, in one engine write: `assign` is { [personId]: source index | -1 | null }
+   * (null = back to automatic). `mode` also sets who gets swapped (a bulk map is only honoured by 'Selected people').
+   */
+  mapPeople: (assign, { mode } = {}) => {
+    const next = { ...get().faceMapping };
+    Object.entries(assign).forEach(([id, v]) => { if (v === null || v === undefined) delete next[id]; else next[id] = v; });
+    set({ faceMapping: next });
+    if (mode) get().setSetting('face_detection_mode', mode);
+    get().commitContext({ face_mapping: next, target_person_source_mapping: next });
   },
 
   // ── target people ──────────────────────────────────────────────────────────
@@ -359,12 +502,11 @@ export const useStudio = create((set, get) => ({
   applyMask: (dataUrl) => {
     const x = get();
     const kps = x.preview.kps?.[x.selTargetFace] || x.preview.kps?.[0] || null;
-    set({ mask: { dataUrl: dataUrl || null, refKps: dataUrl ? kps : null, version: x.mask.version + 1 } });
+    set({ masks: { ...x.masks, [maskKeyOf(x)]: { dataUrl: dataUrl || null, refKps: dataUrl ? kps : null, version: maskOf(x).version + 1 } } });
   },
   /** Patch the selected clip's tool state: fn(fx) -> partial fx. */
-  updateClipFx: (fn) => {
+  updateClipFx: (fn, key = clipKeyOf(get())) => {
     const x = get();
-    const key = clipKeyOf(x);
     const cur = { roto: [], pins: [], overrides: [], curves: {}, ...(x.clipFx[key] || {}) };
     const next = { ...x.clipFx, [key]: { ...cur, ...fn(cur) } };
     set({ clipFx: next });
@@ -424,6 +566,7 @@ let previewCtrl = null;
 let blendTimer = null;
 let saveTimer = null;
 let pendingPatch = {};
+let defaultsPending = false;
 async function flushSettings() {
   const patch = pendingPatch;
   pendingPatch = {};

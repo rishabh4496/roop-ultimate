@@ -26,10 +26,13 @@ import { bakeCurvePieces, piecesHaveCurves } from '@engine/components/faceswap/c
 /** The per-clip tool state (roto zones, pins, scene overrides, curves) of the selected target. */
 export const clipKeyOf = (s) => s.targetMediaId || `legacy-index-${s.selectedTarget ?? 0}`;
 export const clipFxOf = (s) => ({ roto: [], pins: [], overrides: [], curves: {}, ...((s.clipFx || {})[clipKeyOf(s)] || {}) });
+const EMPTY_MASK = { dataUrl: null, refKps: null, version: 0 };
+export const maskKeyOf = (s) => JSON.stringify([clipKeyOf(s), sourceIdAt(s, s.selectedSource || 0)]);
+export const maskOf = (s) => s.masks?.[maskKeyOf(s)] || EMPTY_MASK;
 
 /** The brush mask as ProcessMgr reads it: {"<faceset>": {exclude: dataUrl, canonical, ref_kps}}; '' when none. */
 export function maskJsonOf(s) {
-  const m = s.mask;
+  const m = maskOf(s);
   if (!m?.dataUrl) return '';
   const entry = { exclude: m.dataUrl, canonical: false };
   if (m.refKps) entry.ref_kps = m.refKps;
@@ -96,7 +99,7 @@ export function buildEnginePayload(s, { requestId = null } = {}) {
   const sel = inputs.selectedSource;
   return {
     ...settings,
-    ...requestFields(settings),
+    ...requestFields({ ...settings, ...clipFxOf(s).audio }),
     face_mapping: faceMappingArray,
     target_person_source_mapping: stableTargetSourceMapping(inputs),
     target_person_ids: inputs.targetPersonIds,
@@ -210,8 +213,10 @@ export function buildPreviewPayload(s, { frame = 1, swap = true } = {}) {
 export function buildQueueJob(s, extra = {}) {
   const payload = extra.payload || buildEnginePayload(s);
   const sel = s.selectedSource || 0;
+  const target = s.targets?.[s.selectedTarget ?? 0];
+  const { a, b } = inOutOf(target);
   return {
-    target_name: s.targets?.[s.selectedTarget ?? 0]?.name || '',
+    target_name: target?.name || '',
     target_media_id: s.targetMediaId || null,
     source_index: sel,
     source_name: sourceNameAt(s, sel) || 'Selected face',
@@ -220,8 +225,29 @@ export function buildQueueJob(s, extra = {}) {
     processing_selection: payload.processing_selection,
     selection_version: payload.selection_version,
     request_id: payload.processing_selection?.request_id,
+    ...(target?.frames > 1 ? { frame_start: a, frame_end: b } : {}),
     ...extra,
   };
+}
+
+export function buildAutomaticQueueJobs(s) {
+  const mode = s.settings?.face_detection_mode;
+  return s.targets.map((target, index) => buildQueueJob({
+    ...s,
+    selectedTarget: index,
+    targetMediaId: target.media_id || target.id || null,
+    targetPersonIds: [],
+    targetGroups: [],
+    faceMapping: {},
+    selTargetFace: 0,
+    selectedTargetPersonId: null,
+    selectedReferenceFaceId: null,
+    masks: {},
+    settings: {
+      ...s.settings,
+      face_detection_mode: ['Selected face', 'Selected people'].includes(mode) ? 'First found' : mode,
+    },
+  }));
 }
 
 /**

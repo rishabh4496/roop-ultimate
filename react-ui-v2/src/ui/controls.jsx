@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
 import { termLog, levelOfToast } from '../fx/termFeed';
+import { useNotifications } from '../shell/notifications';
 
 export function Field({ label, hint, children, htmlFor, className = '' }) {
   return (
@@ -83,6 +84,7 @@ export function notify(message, type = 'success') {
   const id = `${Date.now()}-${Math.random()}`;
   useToasts.getState().push({ id, message: String(message), type });
   termLog(message, levelOfToast(type), 'toast');
+  useNotifications.getState().push(message, type);
   setTimeout(() => useToasts.getState().drop(id), type === 'error' ? 7000 : 4200);
 }
 

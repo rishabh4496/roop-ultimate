@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, Play, Pause, Flag, FlagOff, Scissors, RotateCcw, FileDown } from 'lucide-react';
+import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, Play, Pause, Flag, FlagOff, Scissors, RotateCcw, FileDown, PanelBottomClose, PanelBottomOpen } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
 import { cutListDocument, downloadText } from '../engine/interchange';
 import { notify } from '../ui/controls';
@@ -25,7 +25,7 @@ function niceStep(frames, fps, px) {
   return steps.find((s) => s >= raw) || Math.ceil(raw);
 }
 
-export default function Timeline({ onScrub }) {
+export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed }) {
   const target = useStudio(currentTarget);
   const frame = useStudio((s) => s.frame);
   const sel = useStudio((s) => s.selectedTarget);
@@ -125,7 +125,7 @@ export default function Timeline({ onScrub }) {
   // Keys (ignored while typing)
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (e.target.closest('input, textarea, select, [contenteditable], [role="separator"]')) return;
       const f = useStudio.getState().frame;
       const step = e.shiftKey ? 10 : 1;
       if (e.key === 'ArrowRight') { setFrame(f + step); e.preventDefault(); }
@@ -149,9 +149,9 @@ export default function Timeline({ onScrub }) {
   const cuts = Array.isArray(tracks?.scene_cuts) ? tracks.scene_cuts : [];
 
   return (
-    <div className="tl" data-testid="timeline">
-      {/* Transport */}
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+    <div className="tl lay-tl-root" data-testid="timeline">
+      {/* Transport: always visible, even when the panel is folded or squeezed. */}
+      <div className={`lay-tl-transport flex flex-wrap items-center gap-1.5 ${collapsed ? '' : 'mb-2'}`}>
         <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="To in point" onClick={() => setFrame(range.a || 1)}><ChevronsLeft size={16} /></button>
         <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Previous frame" onClick={() => setFrame(frame - 1)}><ChevronLeft size={16} /></button>
         <button type="button" className={`btn btn-sm btn-icon ${playing ? 'btn-primary' : ''}`} aria-label={playing ? 'Pause playback' : 'Play'} disabled={!video} onClick={() => setPlaying((p) => !p)}>
@@ -178,7 +178,16 @@ export default function Timeline({ onScrub }) {
               onClick={async () => { await setRange('start', 1); await setRange('end', total); }}><RotateCcw size={14} /></button>
           </div>
         )}
+        {onToggleCollapsed && (
+          <button type="button" className={`btn btn-ghost btn-sm btn-icon ${video ? '' : 'ml-auto'}`} aria-label={collapsed ? 'Expand timeline' : 'Collapse timeline to its transport'}
+            aria-expanded={!collapsed} title={collapsed ? 'Expand the timeline' : 'Fold the timeline to its transport'} onClick={onToggleCollapsed} data-testid="timeline-collapse">
+            {collapsed ? <PanelBottomOpen size={15} /> : <PanelBottomClose size={15} />}
+          </button>
+        )}
       </div>
+
+      {/* Everything below flexes with the panel's height; the lanes scroll when there is not enough room. */}
+      <div className="lay-tl-body-inner" hidden={collapsed}>
 
       {/* Ruler */}
       <div className="tl-ruler" aria-hidden="true">
@@ -215,6 +224,7 @@ export default function Timeline({ onScrub }) {
         )}
       </div>
 
+      <div className="lay-tl-lower">
       {/* Tool lanes: scene overrides, curve keys, pins (what will render differently, and where). */}
       {video && (fx.overrides.length > 0 || DIRECT_PARAMS.some((p) => (fx.curves[p.id] || []).length) || fx.pins.length > 0) && (
         <div className="mt-2 space-y-1" aria-label="Tool lanes" data-testid="tool-lanes">
@@ -286,6 +296,8 @@ export default function Timeline({ onScrub }) {
           ))}
         </div>
       )}
+      </div>
+      </div>
     </div>
   );
 }
