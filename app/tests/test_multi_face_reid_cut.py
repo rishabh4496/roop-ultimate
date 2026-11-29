@@ -4,6 +4,7 @@ Face Bank, Multi-Target Mapping, and Identity Confidence Threshold.
 """
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 import numpy as np
 
@@ -242,6 +243,37 @@ class TestFaceBankAndMultiTargetMapping(unittest.TestCase):
                 self.target_face_groups = [0]
 
         self.assertEqual(DummyMgr()._resolve_target_person_source(0, 0), 0)
+
+    def test_selected_person_resolves_the_second_gallery_source_in_a_single_render_slot(self):
+        class RenderMgr(TrackingMixin):
+            options = SimpleNamespace(sources_in_person_order=True)
+            processing_request = {
+                'target_person_ids': ['tp_a'],
+                'target_person_source_mapping': {'tp_a': 'gallery-source-b'},
+                'source_index_mapping': [1],
+            }
+            input_face_datas = ['gallery-source-b']
+
+        mgr = RenderMgr()
+        slot = mgr._resolve_target_person_source(0, 0)
+        self.assertEqual(mgr.input_face_datas[slot], 'gallery-source-b')
+
+    def test_person_ordered_render_preserves_skips_and_source_identity_after_reordering(self):
+        class RenderMgr(TrackingMixin):
+            options = SimpleNamespace(sources_in_person_order=True)
+            processing_request = {
+                'target_person_ids': ['tp_a', 'tp_b', 'tp_c'],
+                'target_person_source_mapping': {
+                    'tp_a': 'gallery-source-c', 'tp_b': '-1', 'tp_c': 'gallery-source-a',
+                },
+                'source_index_mapping': [2, -1, 0],
+            }
+            input_face_datas = ['gallery-source-c', None, 'gallery-source-a']
+
+        mgr = RenderMgr()
+        self.assertEqual(mgr.input_face_datas[mgr._resolve_target_person_source(0, 0)], 'gallery-source-c')
+        self.assertEqual(mgr._resolve_target_person_source(1, 1), -1)
+        self.assertEqual(mgr.input_face_datas[mgr._resolve_target_person_source(2, 2)], 'gallery-source-a')
 
     def test_resolve_target_person_source_source_index_mapping_array(self):
         class DummyMgr(TrackingMixin):

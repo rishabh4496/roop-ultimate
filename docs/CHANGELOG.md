@@ -5,6 +5,10 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-11-30
+
+- **Selected-person renders:** The render now uses the source assigned to the person, even when its position in the Cast differs from its slot in the render. Previously the preview could swap while the whole video came out unchanged.
+
 ## 2026-11-29
 
 - **React UI 2.0 audit:** Studio resumes preview inference after a render finishes. Space activates a focused preview button without starting timeline playback, and a snapshot at the 0% compare wipe captures the visible swap. The command palette keeps keyboard focus and returns it when closed; all dock destinations fit at phone widths.

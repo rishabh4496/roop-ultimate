@@ -1524,6 +1524,8 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
                                   stabilize_hf_texture_weight=stabilize_hf_texture_weight,
                                   selection_state=selection_state,
                                   processing_request=processing_request)
+        # An API override stores sources in target-person order, not gallery order.
+        options.sources_in_person_order = input_facesets is not None
         process_mgr.initialize(facesets, roop.globals.TARGET_FACES, options)
 
         # Stash per-frame mask map and batch options on globals so batch_process can access them

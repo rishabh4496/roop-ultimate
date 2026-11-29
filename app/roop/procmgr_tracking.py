@@ -1922,6 +1922,14 @@ class TrackingMixin:
         if not isinstance(req, dict):
             req = {}
 
+        src_mapping = req.get('source_index_mapping')
+        if getattr(getattr(self, 'options', None), 'sources_in_person_order', False):
+            # Each API slot is at its person's rank. The mapping is in gallery
+            # coordinates; its negative entries still mean Skip.
+            if isinstance(src_mapping, list) and 0 <= rank_idx < len(src_mapping):
+                return rank_idx if src_mapping[rank_idx] >= 0 else -1
+            return None
+
         # 1. Check target_person_source_mapping by stable target_person_id
         stable_ids = getattr(self, 'target_person_ids', None) or req.get('target_person_ids') or []
         person_id = None
@@ -1930,7 +1938,6 @@ class TrackingMixin:
         elif hasattr(roop.globals, 'TARGET_FACE_PERSON_IDS') and 0 <= rank_idx < len(roop.globals.TARGET_FACE_PERSON_IDS):
             person_id = str(roop.globals.TARGET_FACE_PERSON_IDS[rank_idx])
 
-        src_mapping = req.get('source_index_mapping')
         person_mapping = req.get('target_person_source_mapping') or {}
         if person_id and person_id in person_mapping:
             val = person_mapping[person_id]
