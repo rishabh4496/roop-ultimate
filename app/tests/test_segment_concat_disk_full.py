@@ -32,6 +32,9 @@ def _writer(directory, sizes):
     w._cur_seg_file = None
     w._cur_frames = 0
     w._checkpoint_callback = None
+    # close() reads the trim range from the writer's resume identity; a
+    # whole-clip identity (frame_end == frame_start) skips the frame-count parity check.
+    w._identity = {"frame_start": 0, "frame_end": 0}
     import threading
     w._write_lock = threading.RLock()
     w.segments = []

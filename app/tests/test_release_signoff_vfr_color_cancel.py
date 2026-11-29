@@ -546,10 +546,16 @@ class CooperativeCancel(unittest.TestCase):
         self.assertLessEqual(res['cuda_allocated_mb'], 16.0)
 
     def test_stop_with_swap_batches_in_flight_exits_without_an_access_violation(self):
-        """Stage 3 running its GPU workers (TensorRT batches in flight, whether or not a frame was written yet)."""
-        rc, res, tail = _scenario(os.path.join(self.tmp, 'inflight'), 'inflight', 15, 'faces')
+        """Stage 3 running its GPU workers (TensorRT batches in flight, whether or not a frame was written yet).
+
+        The stop is requested once Stage 3 has been RUNNING for 5 s. It used to be 15 s, which is longer than the whole
+        180-frame Stage 3 takes on a warm TensorRT cache (about 14 s here): the render then finished first, nothing was
+        ever cancelled, and the test failed on its own premise. 5 s is still inside the engine-warmup / first-batch
+        window (nothing retired yet) on any machine that renders this clip slower than ~36 fps.
+        """
+        rc, res, tail = _scenario(os.path.join(self.tmp, 'inflight'), 'inflight', 5, 'faces')
         self._ok_exit(rc, tail)
-        self.assertTrue(res['asked'], 'Stage 3 never ran for 15 s')
+        self.assertTrue(res['asked'], 'Stage 3 never ran for 5 s (the 180-frame render finished first)')
         self.assertFalse(res['alive_after_join'], 'the render thread did not stop')
         self.assertIsNone(res['error'])
         self.assertLessEqual(res['cuda_allocated_mb'], 16.0)

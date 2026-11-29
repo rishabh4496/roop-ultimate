@@ -154,6 +154,24 @@ class UploadsTest(_Launcher):
         self.assertEqual(self.names(), set())
 
     def test_the_backend_is_not_imported_and_sys_modules_is_restored(self):
+        # Other tests in the session hold the real `api` / `routes_queue`. Whatever
+        # this test does to those entries is undone afterwards: popping them for
+        # good made the NEXT `import api` build a second app with its own empty
+        # target list, and every later test that imports api inside a function
+        # (test_target_exclusion_mapping, test_frames_ws, ...) then saw a
+        # different backend from the one it had set up.
+        absent = object()
+        names = ("api", "routes_queue")
+        saved = {name: sys.modules.get(name, absent) for name in names}
+
+        def restore():
+            for name, module in saved.items():
+                if module is absent:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
+        self.addCleanup(restore)
+
         sentinel = object()
         sys.modules["api"] = sentinel
         try:

@@ -386,6 +386,7 @@ def scene():
         if not f.is_file():
             pytest.skip(f"{f.name} absent")
     pytest.importorskip("insightface")
+    prev_iob = os.environ.get("ROOP_ORT_IO_BINDING")
     os.environ["ROOP_ORT_IO_BINDING"] = "0"
     import cv2
     from insightface.app import FaceAnalysis
@@ -399,8 +400,12 @@ def scene():
     sw.initialize_session(None, "cpu", occluder_path=str(MODELS / "face_occluder.onnx"))
     crop, M = sw.align(img, faces[0].kps)
     out = sw.infer(sw.pre_process(crop, faces[1].embedding))
-    return dict(img=img, tgt=faces[0], src=faces[1], sw=sw, M=M, out=out, model_mask=sw.last_mask,
-                lm=faces[0].landmark_3d_68[:, :2])
+    yield dict(img=img, tgt=faces[0], src=faces[1], sw=sw, M=M, out=out, model_mask=sw.last_mask,
+               lm=faces[0].landmark_3d_68[:, :2])
+    if prev_iob is None:
+        os.environ.pop("ROOP_ORT_IO_BINDING", None)
+    else:
+        os.environ["ROOP_ORT_IO_BINDING"] = prev_iob
 
 
 class TestPasteRoi:

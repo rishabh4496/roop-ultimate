@@ -70,6 +70,13 @@ class TestSmartRestorerBypass(unittest.TestCase):
         large_face = SimpleNamespace(bbox=[100, 100, 500, 600])  # height = 500 > 320
         codeformer_proc = SimpleNamespace(processorname="CodeFormer")
         gpen_proc = SimpleNamespace(processorname="GPEN-BFR-512")
+        # enabled=False falls back to the env var settings.apply exports from this machine's config.yaml; the test owns
+        # the toggle, so unset it for the duration (patch.dict restores the environment on exit).
+        from unittest import mock
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("ROOP_AUTO_BYPASS_RESTORER_NATIVE_SWAP", None)
 
         # Disabled toggle
         self.assertFalse(should_bypass_restorer(small_face, "alpha_256", codeformer_proc, enabled=False))

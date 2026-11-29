@@ -250,6 +250,15 @@ class ThreeStageSyncAndFps(unittest.TestCase):
             raise
         except Exception as exc:
             raise unittest.SkipTest(f'UNVERIFIED - the GPU stack is not importable: {exc!r}')
+        import roop.globals as g
+        keep = dict(vars(g))
+
+        def restore_globals():                      # the renders write dozens of roop.globals attributes (sparse_auto_range, ...)
+            for n in [n for n in vars(g) if n not in keep]:
+                delattr(g, n)
+            for n, v in keep.items():
+                setattr(g, n, v)
+        cls.addClassCleanup(restore_globals)
         cls.workdir = tempfile.mkdtemp(prefix='e2e3stage_')
         cls.rig = Rig(cls.workdir)
         try:

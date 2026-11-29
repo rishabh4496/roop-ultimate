@@ -39,7 +39,7 @@ class _Base(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         st._vram.stop()
-        st._vram._probe = lambda: None
+        mock.patch.object(st._vram, "_probe", lambda: None).start()          # undone by stopall below: a bare assignment kept real VRAM sampling off for every later test
         mock.patch.object(st._vram, "start", lambda: st._vram.reset()).start()
         self.addCleanup(mock.patch.stopall)
         self.addCleanup(st.reset)

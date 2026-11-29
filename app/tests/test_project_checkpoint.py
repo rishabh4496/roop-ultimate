@@ -31,7 +31,8 @@ class _Config:
 
 class ProjectCheckpointTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="project_checkpoint_")
+        # A Windows indexer / antivirus can briefly hold a just-closed file (WinError 145 at cleanup).
+        self.tmp = tempfile.TemporaryDirectory(prefix="project_checkpoint_", ignore_cleanup_errors=True)
         self.old_dir = pc.PROJECTS_DIR
         pc.PROJECTS_DIR = self.tmp.name
         self.source = os.path.join(self.tmp.name, "source.png")

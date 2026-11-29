@@ -188,7 +188,13 @@ class TestFrontendReachesBackend(unittest.TestCase):
     def test_merger_knobs_default_to_neutral(self):
         """Every merger op is a no-op at 0, so a fresh install must start there
         — a non-zero default would silently change everyone's output."""
-        import roop.globals as g
+        # Read the SHIPPED defaults from a pristine copy of the module: the live `roop.globals` is process-wide state that
+        # any test (or an apply of this machine's config.yaml, `merger_clarity: 1`) may already have changed.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "_pristine_roop_globals", REPO / "app" / "roop" / "globals.py")
+        g = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(g)
         # `merger_match_sharpness` / `merger_sharpness_headroom` are MODIFIERS of sharpen + clarity (a plate-adaptive
         # limit, procmgr_merger.plate_sharpness_gate), not operations: they default on because they only ever turn
         # those two ops DOWN, which is a no-op while both are 0. test_merger_postops.PlateSharpnessLimit pins that

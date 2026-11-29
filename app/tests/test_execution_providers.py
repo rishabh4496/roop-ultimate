@@ -124,11 +124,15 @@ class ShapeProfiles(unittest.TestCase):
         path = _model('retinaface_r50.onnx')
         if path is None:
             self.skipTest('retinaface_r50.onnx not installed')
-        profile = resolve_profile('face_detection:r50', path)
+        # The band is what a graph with free axes gets when the per-model static override is off; the shipped
+        # default pins r50 to 1x3x640x640 (StaticOverride below), so name the switch rather than inherit it.
+        with mock.patch.dict(os.environ, {'ROOP_TRT_STATIC_PROFILE': '0'}):
+            profile = resolve_profile('face_detection:r50', path)
         self.assertIsNotNone(profile, 'r50 input is [b,3,h,w] and must be profiled')
+        # Batch band is (1, 8, 16) since dynamic TRT batching (f95b5fd); spatial band is the detector's 320/512/1280.
         self.assertEqual(profile.min_shapes, 'input:1x3x320x320')
-        self.assertEqual(profile.opt_shapes, 'input:1x3x512x512')
-        self.assertEqual(profile.max_shapes, 'input:8x3x1280x1280')
+        self.assertEqual(profile.opt_shapes, 'input:8x3x512x512')
+        self.assertEqual(profile.max_shapes, 'input:16x3x1280x1280')
 
     def test_static_models_get_no_profile(self):
         """The live swapper and every shipped restorer are fully static."""
@@ -152,7 +156,7 @@ class ShapeProfiles(unittest.TestCase):
         for shapes in (profile.min_shapes, profile.opt_shapes, profile.max_shapes):
             self.assertIn('target:', shapes)
             self.assertTrue(shapes.split('target:')[1].startswith(
-                tuple(f'{b}x3x256x256' for b in (1, 8))), shapes)
+                tuple(f'{b}x3x256x256' for b in (1, 8, 16))), shapes)
 
     def test_colon_in_an_input_name_disables_profiling(self):
         """ORT splits these options on the FIRST colon, so 'xseg_input:0' cannot
@@ -197,7 +201,7 @@ class StaticOverride(unittest.TestCase):
         path = self._r50()
         with mock.patch.dict(os.environ, {'ROOP_TRT_STATIC_PROFILE': '0'}):
             profile = resolve_profile('face_detection:r50', path)
-        self.assertEqual(profile.max_shapes, 'input:8x3x1280x1280')
+        self.assertEqual(profile.max_shapes, 'input:16x3x1280x1280')
         self.assertIsNone(profile.static_shape)
 
     def test_cache_namespace_changes(self):
@@ -593,10 +597,28 @@ class PrecisionCapabilityGate(unittest.TestCase):
         self.assertEqual(bool(getattr(g, 'trt_fp8_eligible', False)),
                          capability >= (8, 9))
 
-    def test_policy_still_refuses_fp8_on_an_eligible_card(self):
-        """Being new enough is not the same as being calibrated."""
+    def test_policy_selects_fp8_only_for_a_validated_candidate_on_an_eligible_card(self):
+        """FP8 needs all three: SM 8.9+ hardware, a policy row marked a candidate, and a provider implementation.
+
+        face_swap became an FP8 candidate with the modern-swapper registry (f95b5fd); a model whose row carries no FP8
+        evidence, or a card without FP8, still falls back to FP32 and says so.
+        """
+        from types import SimpleNamespace
         from roop.precision_policy import resolve
-        decision = resolve('face_swap', 'fp8', _trt(), device_id=0)
+
+        def card(fp8):
+            return SimpleNamespace(cuda_available=True, tensorrt_available=True, fp16_supported=True,
+                                   bf16_supported=False, int8_supported=False, fp8_supported=fp8)
+
+        decision = resolve('face_swap', 'fp8', _trt(), device_id=0, hardware=card(True))
+        self.assertEqual(decision.effective, 'fp8')
+        self.assertFalse(decision.fallback)
+
+        decision = resolve('face_swap', 'fp8', _trt(), device_id=0, hardware=card(False))
+        self.assertEqual(decision.effective, 'fp32')
+        self.assertTrue(decision.fallback)
+
+        decision = resolve('masking', 'fp8', _trt(), device_id=0, hardware=card(True))
         self.assertEqual(decision.effective, 'fp32')
         self.assertTrue(decision.fallback)
 

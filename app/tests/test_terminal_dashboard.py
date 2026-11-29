@@ -55,7 +55,9 @@ class _Env(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         st._vram.stop()
-        st._vram._probe = lambda: None
+        probe_patch = mock.patch.object(st._vram, "_probe", lambda: None)    # restored, not assigned: a bare assignment kept real VRAM sampling off for every later test
+        probe_patch.start()
+        self.addCleanup(probe_patch.stop)
         self.addCleanup(st.reset)
         self.addCleanup(td.reset)
         self.mgr = td.TerminalProgressManager(clock=self.clock, wall=self.clock)
@@ -559,7 +561,10 @@ class SwapProfile(unittest.TestCase):
         self.assertIn("monica.fsz", t)
 
     def test_the_collector_survives_having_nothing_to_read(self):
-        p = td.collect_swap_profile(None, {"job_id": "j"}, None, None, None)
+        import roop.globals as g
+        # "nothing to read" must not depend on facesets an earlier test left in the process-wide globals.
+        with mock.patch.object(g, "INPUT_FACESETS", [], create=True):
+            p = td.collect_swap_profile(None, {"job_id": "j"}, None, None, None)
         self.assertEqual(p["job"]["mode"], "image")
         self.assertEqual(p["identity"]["sources"], [])
         json.dumps(p)
@@ -767,6 +772,7 @@ class Facade(_Env):
     def test_a_live_job_end_to_end_on_a_screen(self):
         scr = VtScreen()
         self.mgr.TICK_S = 0.05
+        os.environ.pop("NO_COLOR", None)      # NO_COLOR drops the boxed profile; _Env's patch.dict restores the environment at cleanup
         with mock.patch.dict(os.environ, {"ROOP_DASHBOARD": "live"}), mock.patch.object(td, "_enable_windows_vt", return_value=True), \
                 mock.patch.object(td.shutil, "get_terminal_size", return_value=os_size(160, 40)), \
                 mock.patch.object(sys, "stdout", scr), mock.patch.object(sys, "stderr", VtScreen()):

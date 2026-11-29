@@ -100,10 +100,16 @@ class TestMaskJsonShape(unittest.TestCase):
 class TestMaskWiring(unittest.TestCase):
     def test_api_reads_imagemask_from_both_payloads(self):
         src = API_PY.read_text(encoding="utf-8")
+        # preview() and _run_swap() read `payload`; the tiled render (tile_payload)
+        # forwards it too. Count the suffix match (3), and pin the two named
+        # endpoints separately so a literal None in any one of them is caught.
         self.assertEqual(
-            src.count('payload.get("imagemask") or None'), 2,
-            "preview() and _run_swap() must both forward the brush mask; a "
-            "literal None in either one silently discards it")
+            src.count('payload.get("imagemask") or None'), 3,
+            "preview(), _run_swap() and the tile render must all forward the brush "
+            "mask; a literal None in any one silently discards it")
+        self.assertEqual(
+            len(re.findall(r'(?<![\w.])payload\.get\("imagemask"\) or None', src)), 2,
+            "preview() and _run_swap() must both forward the brush mask")
 
     def test_preview_returns_keypoints(self):
         """ref_kps is what maps a frame-space mask onto the aligned crop."""
@@ -133,10 +139,15 @@ class TestMaskWiring(unittest.TestCase):
                           f"an /api/swap call bypasses the shared builder: {body[:120]}")
 
     def test_export_canvas_is_white(self):
-        src = PREVIEW_JSX.read_text(encoding="utf-8")
-        self.assertIn("'#ffffff'", src,
+        # The white-on-transparent export painting lives in maskStrokes.paintDab; the
+        # preview stage owns the export canvas (maskExportRef) and paints through it.
+        strokes = (PREVIEW_JSX.parent / "maskStrokes.js").read_text(encoding="utf-8")
+        self.assertIn("isExport || erase ? '#ffffff'", strokes,
                       "the exported twin canvas must paint solid white")
+        src = PREVIEW_JSX.read_text(encoding="utf-8")
         self.assertIn("maskExportRef", src)
+        self.assertIn("paintDab(canvas, exportCanvas", src,
+                      "the stage must paint the export canvas through paintDab")
 
     def test_brush_size_is_converted_to_canvas_space(self):
         """brushSize is a screen measurement; the canvas is at native res."""

@@ -18,7 +18,34 @@ from roop.face_detector import should_trigger_pyramid
 from roop import face_util
 
 
+_ABSENT = object()
+
+# Module state these tests overwrite. They used to leave it behind, and the worst
+# of it was `roop.globals.g_desired_face_analysis = 'all'`: every later test that
+# built a real FaceAnalysis (test_gpu_filmstrip_and_scene_cuts, ...) passed that
+# string to insightface as allowed_modules, which then ignored every model and
+# asserted 'detection' was missing.
+_GLOBALS_TOUCHED = ("g_current_face_analysis", "g_desired_face_analysis", "face_detector_threshold",
+                    "detector_engine", "detector_scale_pyramid", "codeformer_fidelity")
+_FACE_UTIL_TOUCHED = ("FACE_ANALYSER_POOL", "FACE_ANALYSER", "_ANALYSER_Q", "_ANALYSER_DET_SIZE",
+                      "_ANALYSER_DET_THRESH", "_ANALYSER_ENGINE", "_ANALYSER_LM68_LAZY")
+
+
 class TestBoostFixes(unittest.TestCase):
+
+    def setUp(self):
+        saved = [(module, name, getattr(module, name, _ABSENT))
+                 for module, names in ((roop.globals, _GLOBALS_TOUCHED), (face_util, _FACE_UTIL_TOUCHED))
+                 for name in names]
+
+        def restore():
+            for module, name, value in saved:
+                if value is _ABSENT:
+                    if hasattr(module, name):
+                        delattr(module, name)
+                else:
+                    setattr(module, name, value)
+        self.addCleanup(restore)
 
     def test_fix1_unique_identities_calculation_in_batch(self):
         """Fix 1: Correct faces_per_frame & face_count calculation using unique person groups."""

@@ -15,6 +15,7 @@ Pinned here:
 """
 import ast
 import glob
+import importlib.util
 import io
 import os
 import re
@@ -92,11 +93,22 @@ class ResolveTargetTest(unittest.TestCase):
 class BenchmarkPipelineWiringTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Loaded from BENCH_DIR by PATH, not `import benchmark_pipeline`: the repo-root tests/ directory holds a
+        # different harness with the same name. Under a whole-suite run its collection puts tests/ ahead of
+        # BENCH_DIR on sys.path (and may already have cached it in sys.modules), so a bare import returned that
+        # one and the DEFAULT_CLIP patches below failed with "does not have the attribute".
+        name = "scripts_benchmarks_benchmark_pipeline"
+        spec = importlib.util.spec_from_file_location(name, os.path.join(BENCH_DIR, "benchmark_pipeline.py"))
+        bp = importlib.util.module_from_spec(spec)
+        sys.modules[name] = bp
         try:
-            import benchmark_pipeline as bp
+            spec.loader.exec_module(bp)
         except Exception as exc:                                       # torch / face_engine unavailable (light CI profile)
+            sys.modules.pop(name, None)
             raise unittest.SkipTest("benchmark_pipeline needs the GPU stack to import: %s" % exc)
+        cls.addClassCleanup(sys.modules.pop, name, None)
         cls.bp = bp
+        cls.shipped_default_clip = bp.DEFAULT_CLIP                     # read before setUp patches it
 
     def setUp(self):
         self.root = tempfile.TemporaryDirectory()
@@ -107,9 +119,8 @@ class BenchmarkPipelineWiringTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def test_the_default_is_a_name_not_a_path(self):
-        import benchmark_pipeline as real
-        self.assertFalse(os.path.isabs(real.DEFAULT_CLIP))
-        self.assertFalse(re.match(r"^[A-Za-z]:", real.DEFAULT_CLIP))
+        self.assertFalse(os.path.isabs(self.shipped_default_clip))
+        self.assertFalse(re.match(r"^[A-Za-z]:", self.shipped_default_clip))
 
     def test_the_clip_is_resolved_before_any_model_registry_is_built(self):
         boom = mock.Mock(side_effect=AssertionError("the model registry was built before the clip was found"))

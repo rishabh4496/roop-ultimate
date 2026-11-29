@@ -40,6 +40,10 @@ class TestProviderInitializationMatrix(unittest.TestCase):
         settings._DEFAULT_PROVIDER_CACHE = None
         self._saved_cfg = roop_globals.CFG
         self._saved_provs = roop_globals.execution_providers
+        # get_meta() reports the LIVE provider chain first. An earlier render in the same process (the 3-stage
+        # pipeline tests run a real one) leaves a TensorRT chain published there, which turned every "TensorRT is
+        # not active" arm into a TensorRT-active one. Start each arm from roop.globals' own default instead.
+        roop_globals.execution_providers = ['CUDAExecutionProvider', 'CPUExecutionProvider']
         self.addCleanup(self._restore)
 
     def _restore(self):

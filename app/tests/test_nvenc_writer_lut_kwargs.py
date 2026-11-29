@@ -2,21 +2,13 @@
 import inspect
 import os
 import sys
-
-import pytest
+import tempfile
+import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 from roop.video_stream import NVHardwareVideoWriter  # noqa: E402
-
-
-def test_nvenc_writer_accepts_every_segment_writer_option():
-    # The exact keys SegmentedVideoWriter._writer_options splats into the constructor.
-    options = ("preset", "bitrate", "threads", "ffmpeg_params", "colorspace", "sar", "dar", "color",
-               "lut_path", "lut_bake")
-    params = inspect.signature(NVHardwareVideoWriter.__init__).parameters
-    assert [o for o in options if o not in params] == []
 
 
 def _cmd(lut_path, lut_bake):
@@ -28,12 +20,29 @@ def _cmd(lut_path, lut_bake):
     return w._command("hevc_nvenc")
 
 
-@pytest.mark.parametrize("bake,expect", [(True, True), (False, False)])
-def test_lut_filter_only_when_baking(tmp_path, bake, expect):
-    cube = tmp_path / "grade.cube"
-    cube.write_text("LUT_3D_SIZE 2\n")
-    vf = _cmd(str(cube), bake)
-    joined = " ".join(vf)
-    assert ("lut3d=" in joined) is expect
-    if expect:
-        assert "interp=tetrahedral" in joined
+class NvencWriterLutKwargs(unittest.TestCase):
+    # A TestCase rather than bare pytest functions: the lut-filter check is
+    # parametrized, which the unittest shim cannot run (it would skip it), and
+    # test_phase_harness_contracts requires every module to be collectable by
+    # `unittest discover`.
+    def test_nvenc_writer_accepts_every_segment_writer_option(self):
+        # The exact keys SegmentedVideoWriter._writer_options splats into the constructor.
+        options = ("preset", "bitrate", "threads", "ffmpeg_params", "colorspace", "sar", "dar", "color",
+                   "lut_path", "lut_bake")
+        params = inspect.signature(NVHardwareVideoWriter.__init__).parameters
+        self.assertEqual([o for o in options if o not in params], [])
+
+    def test_lut_filter_only_when_baking(self):
+        for bake, expect in ((True, True), (False, False)):
+            with self.subTest(bake=bake), tempfile.TemporaryDirectory() as tmp:
+                cube = os.path.join(tmp, "grade.cube")
+                with open(cube, "w") as fh:
+                    fh.write("LUT_3D_SIZE 2\n")
+                joined = " ".join(_cmd(cube, bake))
+                self.assertIs("lut3d=" in joined, expect)
+                if expect:
+                    self.assertIn("interp=tetrahedral", joined)
+
+
+if __name__ == "__main__":
+    unittest.main()

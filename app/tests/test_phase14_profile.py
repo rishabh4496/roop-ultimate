@@ -15,6 +15,7 @@ stdlib equivalents; the assertions themselves are unchanged.
 
 import os
 import sys
+import threading
 import unittest
 from types import SimpleNamespace
 
@@ -92,6 +93,8 @@ class BlendRoiWarpEquivalenceTest(unittest.TestCase):
     def test_blend_roi_warp_matches_legacy_full_frame(self):
         class Bench(self.MaskingMixin):
             def __init__(self):
+                # ProcessMgr owns the per-thread state; the matte-ROI gate reads frame_faces from it.
+                self._tls = threading.local()
                 self.options = SimpleNamespace(
                     show_face_area_overlay=False, blend_ratio=1.0)
 

@@ -155,7 +155,7 @@ class TelemetryHook(unittest.TestCase):
         self.addCleanup(st.reset)
         self.addCleanup(lambda: get.register(None))
         st._vram.stop()
-        st._vram._probe = lambda: None
+        mock.patch.object(st._vram, "_probe", lambda: None).start()          # undone by stopall below: a bare assignment kept real VRAM sampling off for every later test
         mock.patch.object(st._vram, "start", lambda: st._vram.reset()).start()
         self.addCleanup(mock.patch.stopall)
 

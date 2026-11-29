@@ -137,7 +137,12 @@ class RuntimeStateContractTest(unittest.TestCase):
         self.assertEqual(value["sections"]["PROVIDER"]["values"]["downgrades"], [])
 
     def test_missing_facts_use_contract_sentinels(self):
-        with patch.object(runtime_state, "_manager", return_value=None), \
+        # "Missing facts" means no configured model or quality profile: a CFG another test (or this machine's
+        # config.yaml) left on the process-wide globals is a fact, so take it away for the duration.
+        import roop.globals as roop_globals
+        with patch.object(roop_globals, "CFG", None, create=True), \
+             patch.object(roop_globals, "adaptive_enhancer_profile", None, create=True), \
+             patch.object(runtime_state, "_manager", return_value=None), \
              patch.object(runtime_state, "_active_provider", return_value=runtime_state.UNKNOWN), \
              patch.object(runtime_state, "_resource_snapshot", return_value={
                  "gpu": runtime_state.UNKNOWN,

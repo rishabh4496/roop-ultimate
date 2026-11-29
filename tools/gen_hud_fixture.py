@@ -44,12 +44,12 @@ def build():
                               create=True), \
             mock.patch.object(g, "video_encoder", "h264_nvenc", create=True), \
             mock.patch.object(st._vram, "start", lambda: st._vram.reset()), \
+            mock.patch.object(st._vram, "_probe", lambda: None), \
             mock.patch.object(st, "_video_io_snapshot", return_value=None), \
             mock.patch.object(st, "_aux_offload", return_value=None):
         # video I/O and the OpenVINO block depend on which optional modules the process happened to load; the
         # fixture pins them off so its shape does not depend on what ran before it.
         st._vram.stop()
-        st._vram._probe = lambda: None
         st.reset()
         st.begin_run(600)
         st.enter(S1)

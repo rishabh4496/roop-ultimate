@@ -1961,18 +1961,18 @@ class CudaAffineBatch:
             torch.arange(output_width, device=matrices.device, dtype=matrices.dtype),
             indexing="ij",
         )
-        homogeneous = torch.stack(
-            (x.reshape(-1), y.reshape(-1), torch.ones_like(x).reshape(-1)), dim=0
-        )
-        points = torch.bmm(
-            matrices,
-            homogeneous.unsqueeze(0).expand(int(matrices.shape[0]), -1, -1),
-        ).transpose(1, 2)
-        normalized_x = ((points[..., 0] + 0.5) / float(input_width)) * 2.0 - 1.0
-        normalized_y = ((points[..., 1] + 0.5) / float(input_height)) * 2.0 - 1.0
-        return torch.stack((normalized_x, normalized_y), dim=-1).reshape(
-            int(matrices.shape[0]), output_height, output_width, 2
-        )
+        # Elementwise fp32, NOT ``torch.bmm``: a matmul runs on TF32 tensor cores once ``roop/core.py`` enables
+        # ``allow_tf32`` (10-bit mantissa), which put the sampled coordinate up to ~0.3 px off at frame scale and made
+        # the full-frame and ROI pastes disagree by up to 0.08 of full scale. ``roop/processors/frame/onnx_swappers.py``
+        # builds its grid the same way for the same reason.
+        def coefficient(row: int, column: int) -> Any:
+            return matrices[:, row, column].reshape(-1, 1, 1)
+
+        points_x = coefficient(0, 0) * x + coefficient(0, 1) * y + coefficient(0, 2)
+        points_y = coefficient(1, 0) * x + coefficient(1, 1) * y + coefficient(1, 2)
+        normalized_x = ((points_x + 0.5) / float(input_width)) * 2.0 - 1.0
+        normalized_y = ((points_y + 0.5) / float(input_height)) * 2.0 - 1.0
+        return torch.stack((normalized_x, normalized_y), dim=-1)
 
     @classmethod
     def warp_frames(cls, frames: Any, matrices: Any, output_size: int) -> Any:
@@ -2141,7 +2141,10 @@ class CudaAffineBatch:
         corners = torch.tensor(
             [[0.0, 0.0, 1.0], [float(crop_size), 0.0, 1.0], [float(crop_size), float(crop_size), 1.0],
              [0.0, float(crop_size), 1.0]], dtype=mats.dtype, device=mats.device).t()
-        projected = torch.bmm(inverse, corners.unsqueeze(0).expand(count, -1, -1))        # N x 2 x 4
+        # Elementwise for the same TF32 reason as ``_grid``; the box is only a bound, but keep it exact.
+        projected = (inverse[:, :, 0:1] * corners[0].reshape(1, 1, 4)
+                     + inverse[:, :, 1:2] * corners[1].reshape(1, 1, 4)
+                     + inverse[:, :, 2:3])                                 # N x 2 x 4
         lo = projected.min(dim=2).values.floor().to(torch.int64) - int(pad)
         hi = projected.max(dim=2).values.ceil().to(torch.int64) + int(pad)
         boxes = torch.stack((lo[:, 0], lo[:, 1], hi[:, 0], hi[:, 1]), dim=1).cpu().tolist()   # one sync for the batch

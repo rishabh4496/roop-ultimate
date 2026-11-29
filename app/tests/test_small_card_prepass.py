@@ -82,10 +82,20 @@ class RescueSwitch(_TwoTargets):
         self.assertEqual(raw.call_count, 1)
         self.assertEqual(len(faces), 1)
 
-    def test_roi_default_is_untouched(self):
+    def test_roi_default_expects_one_face_not_the_global_count(self):
+        """A crop is around ONE tracked face (c2e5f51): the two selected people
+        must not make a crop that found its one face run the partial-miss turns."""
         with patch('roop.face_util._detect_faces_raw', return_value=[_Face()]) as raw:
-            face_util.get_all_faces_in_roi(_frame(), (100, 60, 180, 180))
-        self.assertEqual(raw.call_count, 4)
+            faces = face_util.get_all_faces_in_roi(_frame(), (100, 60, 180, 180))
+        self.assertEqual(raw.call_count, 1)
+        self.assertEqual(len(faces), 1)
+
+    def test_roi_default_still_rescues_a_crop_that_finds_nothing(self):
+        """rescue stays ON by default: an empty crop still climbs the ladder."""
+        with patch('roop.face_util._detect_faces_raw', return_value=[]) as raw:
+            faces = face_util.get_all_faces_in_roi(_frame(), (100, 60, 180, 180))
+        self.assertEqual(faces, [])
+        self.assertGreater(raw.call_count, 1)
 
     def test_empty_frame_ladder_is_skipped_when_rescue_is_off(self):
         with patch('roop.face_util._detect_faces_raw', return_value=[]) as raw:

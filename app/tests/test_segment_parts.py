@@ -16,6 +16,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -109,7 +110,10 @@ class PartsRegistryTest(unittest.TestCase):
         with open(sw.manifest_path(w.target_video), "w", encoding="utf-8") as fh:
             json.dump(manifest, fh)
 
-        w2 = _writer(self.tmp)                        # same identity → resumes
+        # Resume now verifies each inherited part with ffprobe (roop.journal); the
+        # fake bytes written above are not a real MP4, so stand in for a healthy probe.
+        with mock.patch("roop.journal.probe_segment_with_ffprobe", return_value=(True, 1000)):
+            w2 = _writer(self.tmp)                    # same identity → resumes
         self.assertEqual(w2.resume_frames, 2000)
         inherited = sw.parts_snapshot()
         self.assertEqual([(p["index"], p["first"], p["last"]) for p in inherited],

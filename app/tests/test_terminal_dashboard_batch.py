@@ -238,7 +238,9 @@ class ManagerBatch(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         st._vram.stop()
-        st._vram._probe = lambda: None
+        probe_patch = mock.patch.object(st._vram, "_probe", lambda: None)    # restored, not assigned: a bare assignment kept real VRAM sampling off for every later test
+        probe_patch.start()
+        self.addCleanup(probe_patch.stop)
         self.addCleanup(st.reset)
         self.mgr = td.TerminalProgressManager(clock=self.clock, wall=self.clock)
         self.mgr.TICK_S = 3600

@@ -23,7 +23,12 @@ def _write_pe(path: Path, machine: int = 0x8664) -> None:
 
 class WindowsRuntimeCompatibilityTests(unittest.TestCase):
     def _fixture(self):
-        tmp = tempfile.TemporaryDirectory()
+        # The fixture is full of files that start with "MZ". Windows Defender / the indexer scan those
+        # right after they are written and can still hold one open (delete-pending) when the scratch
+        # tree is removed, which made TemporaryDirectory.cleanup() raise WinError 145 ("directory is not
+        # empty") on one test of one full run and on none of six isolated runs. Nothing under test
+        # reads this tree after the assertions, so a stray scratch dir is the only thing that can leak.
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         root = Path(tmp.name)
         ort = root / "site-packages" / "onnxruntime"
         capi = ort / "capi"

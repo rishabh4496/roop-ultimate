@@ -585,7 +585,14 @@ class SparseRangeScanSettingsWiringTest(unittest.TestCase):
         self.assertTrue(s.sparse_auto_range)
 
     def test_sparse_auto_range_default_in_globals(self):
-        self.assertFalse(getattr(roop.globals, 'sparse_auto_range', True))
+        # The SHIPPED default, read from a pristine copy of the module: the live `roop.globals` is process-wide
+        # state that a render test (batch_process_with_options writes it) may already have changed.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "_pristine_roop_globals", os.path.join(os.path.dirname(roop.globals.__file__), "globals.py"))
+        g = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(g)
+        self.assertFalse(getattr(g, 'sparse_auto_range', True))
 
 
 if __name__ == '__main__':
