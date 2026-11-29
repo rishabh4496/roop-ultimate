@@ -20,6 +20,7 @@ import unittest
 import wave
 
 import numpy as np
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)
@@ -46,6 +47,8 @@ def _speechlike_wav(path, quiet_s=1.0, vowel_s=1.0):
     return path
 
 
+# Both WAV decoding and mel extraction need librosa or SciPy, which light CI blocks.
+@pytest.mark.gpu
 class AcousticForTimeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -76,6 +79,8 @@ class AcousticForTimeTest(unittest.TestCase):
         self.assertIsNotNone(self.cache.acoustic_for_time(-3.0))
         self.assertIsNotNone(self.cache.acoustic_for_time(999.0))
 
+
+class AcousticCacheWithoutAudioTest(unittest.TestCase):
     def test_a_cache_with_no_mel_curves_answers_none(self):
         from roop.lipsync_audio import AudioFeatureCache
         self.assertIsNone(AudioFeatureCache(features=np.zeros((4, 8), dtype=np.float32)).acoustic_for_time(0.1))
