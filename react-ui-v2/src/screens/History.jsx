@@ -11,7 +11,7 @@ import HistoryRow from './a/HistoryRow';
 import LineChart from './a/LineChart';
 import SplitPane from './a/SplitPane';
 import { downloadText, dur } from './a/format';
-import { distinct, filterRuns, METRICS, runName, sortRuns, timeOf, toCsv } from './a/historyModel';
+import { distinct, filterRuns, METRICS, runName, runSettings, sortRuns, timeOf, toCsv } from './a/historyModel';
 import { isArray, isObject, oneOf, usePref } from './a/prefs';
 import Projects from './Projects';
 
@@ -28,7 +28,7 @@ const SORT_OPTIONS = [
   ['duration:asc', 'Shortest render'], ['frames:desc', 'Most frames'], ['faces:desc', 'Most faces/s'], ['model:asc', 'Model A–Z'],
 ];
 const RANGES = [['', 'All time'], ['1', '24 h'], ['7', '7 days'], ['30', '30 days']];
-const isoDay = (d) => { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const EMPTY_FILTER = { query: '', from: '', to: '', since: 0, model: '', enhancer: '', status: '' };
 const validSort = (v) => isObject(v) && SORT_KEYS.includes(v.key) && (v.dir === 'asc' || v.dir === 'desc');
 
 export default function History() {
@@ -38,7 +38,7 @@ export default function History() {
   const [presets, setPresets] = useState([]);
   const [compare, setCompare] = useState([]);
   const [hot, setHot] = useState(null);
-  const [filter, setFilter] = useState({ query: '', from: '', to: '', model: '', enhancer: '', status: '' });
+  const [filter, setFilter] = useState(EMPTY_FILTER);
   const [range, setRange] = useState('');
   const [sort, setSort] = usePref('history.sort', { key: 'time', dir: 'desc' }, validSort);
   const [chartsOpen, setChartsOpen] = usePref('history.charts', true, oneOf(true, false));
@@ -73,14 +73,23 @@ export default function History() {
   const setF = (k, v) => setFilter((f) => ({ ...f, [k]: v }));
   const quickRange = (days) => {
     setRange(days);
-    setFilter((f) => ({ ...f, from: days ? isoDay(new Date(Date.now() - Number(days) * 86400000)) : '', to: '' }));
+    setFilter((f) => ({ ...f, since: days ? Date.now() / 1000 - Number(days) * 86400 : 0, from: '', to: '' }));
   };
-  const clearFilters = () => { setFilter({ query: '', from: '', to: '', model: '', enhancer: '', status: '' }); setRange(''); };
+  const manualDate = (key, value) => {
+    setRange('x');
+    setFilter((f) => ({ ...f, [key]: value, since: 0 }));
+  };
+  const clearFilters = () => { setFilter(EMPTY_FILTER); setRange(''); };
 
-  const apply = (e) => { useStudio.getState().setSettings(e.settings || {}); notify('Settings from that run applied'); };
+  const apply = (e) => {
+    const patch = runSettings(e.settings);
+    if (!Object.keys(patch).length) { notify('This run has no saved Studio settings', 'warn'); return; }
+    useStudio.getState().setSettings(patch);
+    notify('Settings from that run applied');
+  };
   const rerender = async (e) => {
     const st = useStudio.getState();
-    const merged = { ...st, settings: { ...st.settings, ...e.settings } };
+    const merged = { ...st, settings: { ...st.settings, ...runSettings(e.settings) } };
     const why = readiness(merged);
     if (why) { notify(`Cannot queue a re-render: ${why}`, 'error'); return; }
     try {
@@ -91,8 +100,8 @@ export default function History() {
   };
   const remove = async (e) => {
     try {
-      const r = await postJSON('/api/history/delete', { id: e.id });
-      setEntries(Array.isArray(r?.entries) ? r.entries : (x) => x.filter((y) => y.id !== e.id));
+      await postJSON('/api/history/delete', { id: e.id });
+      setEntries((x) => x.filter((y) => y.id !== e.id));
       setCompare((c) => c.filter((id) => id !== e.id));
       setPinList((p) => p.filter((id) => id !== e.id));
     } catch (err) { notify(err.message, 'error'); }
@@ -149,9 +158,9 @@ export default function History() {
             {RANGES.map(([v, l]) => <button key={v} type="button" className={`chip !h-8 ${range === v && !filter.to ? 'on' : ''}`} aria-pressed={range === v && !filter.to} onClick={() => quickRange(v)}>{l}</button>)}
           </div>
           <label className="flex items-center gap-1 text-[12px] text-[var(--fg-faint)]"><span>From</span>
-            <input type="date" className="input !h-8 !w-[9.5rem] text-[12px]" value={filter.from} max={filter.to || undefined} onChange={(e) => { setRange('x'); setF('from', e.target.value); }} aria-label="From date" /></label>
+            <input type="date" className="input !h-8 !w-[9.5rem] text-[12px]" value={filter.from} max={filter.to || undefined} onChange={(e) => manualDate('from', e.target.value)} aria-label="From date" /></label>
           <label className="flex items-center gap-1 text-[12px] text-[var(--fg-faint)]"><span>To</span>
-            <input type="date" className="input !h-8 !w-[9.5rem] text-[12px]" value={filter.to} min={filter.from || undefined} onChange={(e) => { setRange('x'); setF('to', e.target.value); }} aria-label="To date" /></label>
+            <input type="date" className="input !h-8 !w-[9.5rem] text-[12px]" value={filter.to} min={filter.from || undefined} onChange={(e) => manualDate('to', e.target.value)} aria-label="To date" /></label>
           <select className="select !h-8 !py-0 text-[12px]" style={{ width: 'auto' }} value={filter.model} onChange={(e) => setF('model', e.target.value)} aria-label="Swap model">
             <option value="">Any model</option>{models.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>

@@ -9,7 +9,7 @@ import { notify } from '../ui/controls';
 import { BulkBar, CheckBox, Empty } from './a/Controls';
 import JobDrawer from './a/JobDrawer';
 import SplitPane from './a/SplitPane';
-import { CANCELLABLE, estimateJob, FILTERS, jobFrames, jobStats, queueEta, queueFraction } from './a/batchModel';
+import { CANCELLABLE, FILTERS, jobFrames, jobStats, queueEta, queueFraction } from './a/batchModel';
 import { clock, dur } from './a/format';
 import { oneOf, usePref } from './a/prefs';
 import { useSelection } from './a/selection';
@@ -38,6 +38,7 @@ export default function Batch() {
   const [over, setOver] = useState(null);                 // { id, after }
   const [filter, setFilter] = usePref('batch.filter', 'all', oneOf(...FILTER_LABELS.map((f) => f[0])));
   const [drawerId, setDrawerId] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
   const jobs = useMemo(() => q.jobs || [], [q.jobs]);
   const why = readiness(studio);
 
@@ -50,10 +51,12 @@ export default function Batch() {
   const eta = queueEta(jobs, studio.targets || []);
   const fraction = queueFraction(jobs);
   const drawerJob = jobs.find((j) => j.id === drawerId) || null;
-  const canReorder = filter === 'all' && !q.busy;
+  const busy = bulkBusy || q.busy;
+  const canReorder = filter === 'all' && !busy;
 
   const reorder = (fromId, toId, after) => {
-    if (!fromId || fromId === toId) return;
+    if (!canReorder || !states.has(fromId) || !states.has(toId) || fromId === toId) return;
+    if (ACTIVE_STATES.includes(states.get(fromId)) || ACTIVE_STATES.includes(states.get(toId))) return;
     const ids = jobs.map((j) => j.id).filter((id) => id !== fromId);
     ids.splice(ids.indexOf(toId) + (after ? 1 : 0), 0, fromId);
     q.reorder(ids);
@@ -63,12 +66,16 @@ export default function Batch() {
     return null;
   };
 
-  // A bulk action runs one request per job, in order, and reports once.
   const each = async (list, fn, verb) => {
-    for (const j of list) await fn(j.id);
-    notify(`${verb} ${list.length} job${list.length === 1 ? '' : 's'}`);
+    setBulkBusy(true);
+    try {
+      let succeeded = 0;
+      for (const { id } of list) if (await fn(id)) succeeded += 1;
+      if (succeeded === list.length) notify(`${verb} ${succeeded} job${succeeded === 1 ? '' : 's'}`);
+      else if (succeeded) notify(`${verb} ${succeeded} of ${list.length} jobs`, 'warn');
+    } finally { setBulkBusy(false); }
   };
-  const picked = jobs.filter((j) => sel.has(j.id));
+  const picked = shown.filter((j) => sel.has(j.id));
   const pickedBy = (pred) => picked.filter((j) => pred(states.get(j.id)));
   const cancellable = pickedBy((s) => CANCELLABLE.includes(s));
   const retryable = pickedBy((s) => FILTERS.failed(s));
@@ -77,25 +84,27 @@ export default function Batch() {
   return (
     <SplitPane id="batch" testid="batch" className="mx-auto max-w-[1500px]" open={!!drawerJob} defaultSize={380} min={300} max={620} minMain={680}
       label="Resize the job details" sideLabel="Job details"
-      side={drawerJob ? <JobDrawer job={drawerJob} index={jobs.indexOf(drawerJob)} targets={studio.targets || []} current={q.current} busy={q.busy} onClose={() => setDrawerId('')}
-        onCancel={(id) => q.cancel(id)} onRetry={(id) => q.retry(id)} onRemove={(id) => { q.remove(id); setDrawerId(''); }} onRename={(id, label) => q.update(id, { label })} /> : null}>
+      side={drawerJob ? <JobDrawer job={drawerJob} index={jobs.indexOf(drawerJob)} targets={studio.targets || []} current={q.current} busy={busy} onClose={() => setDrawerId('')}
+        onCancel={(id) => q.cancel(id)} onRetry={(id) => q.retry(id)}
+        onRemove={async (id) => { if (await q.remove(id)) setDrawerId((open) => open === id ? '' : open); }}
+        onRename={(id, label) => q.update(id, { label })} /> : null}>
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
         <Panel title="Queue" accent={`${jobs.length} job${jobs.length === 1 ? '' : 's'}`} beam={q.running && !q.paused}
           actions={<>
-            {!q.running && <button type="button" className="btn btn-primary btn-sm" onClick={() => q.start()} disabled={!q.pending?.length || q.busy} data-testid="queue-start"><Play size={14} /> Run queue</button>}
-            {q.running && !q.paused && <button type="button" className="btn btn-sm" onClick={() => q.pause()} data-testid="queue-pause"><Pause size={14} /> Pause</button>}
-            {q.running && q.paused && <button type="button" className="btn btn-warn btn-sm" onClick={() => q.resume()} data-testid="queue-resume"><Play size={14} /> Resume</button>}
-            {q.running && <button type="button" className="btn btn-danger btn-sm" onClick={() => q.stop()} data-testid="queue-stop"><Square size={13} /> Stop</button>}
-            {q.retryable?.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => q.retry()}><RotateCcw size={14} /> Retry failed</button>}
-            {jobs.length > 0 && !q.running && <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Clear the queue" title="Clear the queue" onClick={() => { if (window.confirm(`Remove all ${jobs.length} jobs from the queue?`)) q.clear(); }}><Eraser size={14} /></button>}
+            {!q.running && <button type="button" className="btn btn-primary btn-sm" onClick={() => q.start()} disabled={!q.pending?.length || busy} data-testid="queue-start"><Play size={14} /> Run queue</button>}
+            {q.running && !q.paused && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => q.pause()} data-testid="queue-pause"><Pause size={14} /> Pause</button>}
+            {q.running && q.paused && <button type="button" className="btn btn-warn btn-sm" disabled={busy} onClick={() => q.resume()} data-testid="queue-resume"><Play size={14} /> Resume</button>}
+            {q.running && <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => q.stop()} data-testid="queue-stop"><Square size={13} /> Stop</button>}
+            {q.retryable?.length > 0 && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => q.retry()}><RotateCcw size={14} /> Retry failed</button>}
+            {jobs.length > 0 && !q.running && <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy} aria-label="Clear the queue" title="Clear the queue" onClick={() => { if (window.confirm(`Remove all ${jobs.length} jobs from the queue?`)) q.clear(); }}><Eraser size={14} /></button>}
           </>}>
           {jobs.length === 0 ? (
             <Empty icon={Layers} title="The queue is empty" testid="queue-empty">
               Set up a swap in the Studio and press <b>Batch</b>, or add it from here. Each job freezes its settings and people when it is queued.
               <span className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <button type="button" className="btn btn-primary btn-sm" disabled={!!why || q.busy} title={why || undefined} data-testid="batch-empty-add"
+                <button type="button" className="btn btn-primary btn-sm" disabled={!!why || busy} title={why || undefined} data-testid="batch-empty-add"
                   onClick={async () => { const job = buildQueueJob(studio); if (await q.add(job)) notify(`Queued “${job.target_name}”`); }}><ListPlus size={14} /> Add current setup</button>
-                <button type="button" className="btn btn-sm" disabled={q.busy || !studio.sources.length || studio.targets.length < 2} data-testid="batch-empty-all"
+                <button type="button" className="btn btn-sm" disabled={busy || !studio.sources.length || studio.targets.length < 2} data-testid="batch-empty-all"
                   title="One job per target in the media bin, each with the selected source and the automatic person choice"
                   onClick={async () => { const list = buildAutomaticQueueJobs(studio); if (await q.addMany(list)) notify(`Queued ${list.length} targets`); }}><Layers size={14} /> Queue every target ({studio.targets.length})</button>
               </span>
@@ -117,10 +126,10 @@ export default function Batch() {
                 )}
               </div>
               <BulkBar count={sel.count} onClear={sel.clear}>
-                <button type="button" className="btn btn-sm" disabled={!cancellable.length || q.busy} onClick={() => each(cancellable, q.cancel, 'Cancelled')}><Ban size={13} /> Cancel ({cancellable.length})</button>
-                <button type="button" className="btn btn-sm" disabled={!retryable.length || q.busy} onClick={() => each(retryable, q.retry, 'Retried')}><RotateCcw size={13} /> Retry ({retryable.length})</button>
-                <button type="button" className="btn btn-sm" disabled={!picked.length || q.busy} onClick={() => each(picked, q.duplicate, 'Duplicated')}><Copy size={13} /> Duplicate ({picked.length})</button>
-                <button type="button" className="btn btn-danger btn-sm" disabled={!removable.length || q.busy} onClick={() => each(removable, q.remove, 'Removed')} data-testid="queue-bulk-remove"><Trash2 size={13} /> Remove ({removable.length})</button>
+                <button type="button" className="btn btn-sm" disabled={!cancellable.length || busy} onClick={() => each(cancellable, q.cancel, 'Requested cancellation for')}><Ban size={13} /> Cancel ({cancellable.length})</button>
+                <button type="button" className="btn btn-sm" disabled={!retryable.length || busy} onClick={() => each(retryable, q.retry, 'Retried')}><RotateCcw size={13} /> Retry ({retryable.length})</button>
+                <button type="button" className="btn btn-sm" disabled={!picked.length || busy} onClick={() => each(picked, q.duplicate, 'Duplicated')}><Copy size={13} /> Duplicate ({picked.length})</button>
+                <button type="button" className="btn btn-danger btn-sm" disabled={!removable.length || busy} onClick={() => each(removable, q.remove, 'Removed')} data-testid="queue-bulk-remove"><Trash2 size={13} /> Remove ({removable.length})</button>
               </BulkBar>
               {shown.length === 0 && <div className="py-8 text-center text-[12.5px] text-[var(--fg-faint)]">No {filter} jobs. <button type="button" className="underline" onClick={() => setFilter('all')}>Show all</button></div>}
               <ol className="space-y-2">
@@ -132,19 +141,25 @@ export default function Batch() {
                   const Ico = ICON[st] || Clock;
                   const up = canReorder && !active ? neighbour(i, -1) : null;
                   const down = canReorder && !active ? neighbour(i, 1) : null;
-                  const guess = st === 'QUEUED' || st === 'RECOVERABLE' ? estimateJob(job, studio.targets || [], null, null) : null;
+                  const guess = eta.estimates.get(job.id);
                   const frames = jobFrames(job, studio.targets || []);
                   return (
                     <li key={job.id} draggable={canReorder && !active}
                       onDragStart={(e) => { setDrag(job.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', job.id); }} onDragEnd={() => { setDrag(null); setOver(null); }}
                       onDragOver={(e) => {
-                        if (!drag) return;
+                        if (!drag || !canReorder || active || drag === job.id) return;
                         e.preventDefault();
                         const r = e.currentTarget.getBoundingClientRect();
                         const after = e.clientY > r.top + r.height / 2;
                         setOver((o) => (o && o.id === job.id && o.after === after ? o : { id: job.id, after }));
                       }}
-                      onDrop={(e) => { e.preventDefault(); if (over) reorder(drag, over.id, over.after); setDrag(null); setOver(null); }}
+                      onDrop={(e) => {
+                        if (!drag || !canReorder || active) return;
+                        e.preventDefault();
+                        const r = e.currentTarget.getBoundingClientRect();
+                        reorder(drag, job.id, e.clientY > r.top + r.height / 2);
+                        setDrag(null); setOver(null);
+                      }}
                       className={`tile sa-job p-3 ${active ? 'beam selected' : ''} ${sel.has(job.id) ? 'selected' : ''} ${drag === job.id ? 'opacity-50' : ''} ${over?.id === job.id && drag !== job.id ? (over.after ? 'sa-drop-after' : 'sa-drop-before') : ''}`}
                       data-testid="queue-job" data-state={st}>
                       <div className="flex items-center gap-2.5">
@@ -167,10 +182,10 @@ export default function Batch() {
                         <div className="flex shrink-0 items-center gap-0.5">
                           <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Move up" title={canReorder ? 'Move up' : 'Show all jobs to reorder'} disabled={!up} onClick={() => reorder(job.id, up.id, false)}><ArrowUp size={14} /></button>
                           <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Move down" title={canReorder ? 'Move down' : 'Show all jobs to reorder'} disabled={!down} onClick={() => reorder(job.id, down.id, true)}><ArrowDown size={14} /></button>
-                          {CANCELLABLE.includes(st) && active && <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Cancel this job" title="Cancel this job (the rest continue)" onClick={() => q.cancel(job.id)}><Ban size={14} /></button>}
-                          {!active && <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Duplicate" title="Duplicate" onClick={() => q.duplicate(job.id)}><Copy size={14} /></button>}
-                          {['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(st) && <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Retry" title="Retry" onClick={() => q.retry(job.id)}><RotateCcw size={14} /></button>}
-                          {!active && <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Remove" title="Remove" onClick={() => q.remove(job.id)}><Trash2 size={14} /></button>}
+                          {CANCELLABLE.includes(st) && active && <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy} aria-label="Cancel this job" title="Cancel this job (the rest continue)" onClick={() => q.cancel(job.id)}><Ban size={14} /></button>}
+                          {!active && <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy} aria-label="Duplicate" title="Duplicate" onClick={() => q.duplicate(job.id)}><Copy size={14} /></button>}
+                          {FILTERS.failed(st) && <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy} aria-label="Retry" title="Retry" onClick={() => q.retry(job.id)}><RotateCcw size={14} /></button>}
+                          {!active && <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy} aria-label="Remove" title="Remove" onClick={() => q.remove(job.id)}><Trash2 size={14} /></button>}
                           <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Job details" aria-pressed={drawerId === job.id} title="Details" onClick={() => setDrawerId((d) => (d === job.id ? '' : job.id))} data-testid="queue-job-details"><PanelRight size={14} /></button>
                         </div>
                       </div>
@@ -199,11 +214,11 @@ export default function Batch() {
               Queues what the Studio is set up to do now: <b className="text-white">{studio.sources[studio.selectedSource] ? (studio.sourcesInfo[studio.selectedSource]?.name || `Face ${studio.selectedSource + 1}`) : 'no source'}</b> → <b className="text-white">{studio.targets[studio.selectedTarget]?.name || 'no target'}</b>
             </div>
             {why && <div className="mt-2 text-[12px] text-[var(--warn)]">{why}</div>}
-            <button type="button" className="btn mt-3 w-full" disabled={!!why} data-testid="batch-add-current"
+            <button type="button" className="btn mt-3 w-full" disabled={!!why || busy} data-testid="batch-add-current"
               onClick={async () => { const job = buildQueueJob(studio); if (await q.add(job)) notify(`Queued “${job.target_name}”`); }}>
               <ListPlus size={15} /> Add current setup
             </button>
-            <button type="button" className="btn btn-ghost mt-2 w-full" disabled={q.busy || !studio.sources.length || studio.targets.length < 2}
+            <button type="button" className="btn btn-ghost mt-2 w-full" disabled={busy || !studio.sources.length || studio.targets.length < 2}
               title="One job per target in the media bin, each with the selected source and the automatic person choice"
               onClick={async () => {
                 const list = buildAutomaticQueueJobs(studio);

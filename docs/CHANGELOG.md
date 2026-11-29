@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-11-29
 
+- **React UI 2.0 audit:** Studio resumes preview inference after a render finishes. Space activates a focused preview button without starting timeline playback, and a snapshot at the 0% compare wipe captures the visible swap. The command palette keeps keyboard focus and returns it when closed; all dock destinations fit at phone widths.
+- **Settings and Live:** A rejected save keeps your edits for retry and does not show a success message. Settings tabs follow browser history. Live confirms the engine stopped the camera before reporting success.
+- **Outputs, Batch and Library:** Outputs open and delete the exact file, including names with Unicode or punctuation; a stale compare link no longer switches to a later render's original. Batch bulk actions respect the active filter. Editing a faceset name no longer invokes bulk shortcuts.
+
 - **The second person of a kiss is detected on every frame instead of one in four (d1.mp4).**
   - Cause: the temporal pre-pass draws its ROI around the tracks that are *live*. The woman lying sideways in `d1.mp4` is found only by the full-frame partial-miss rescue, so once her track was lost the ROI "succeeded" on the other face every frame and she was looked for only on the periodic full pass. Standalone `get_all_faces(expected_count=2)` finds both faces on 209 of 209 sampled frames.
   - Fix (`procmgr_tracking.py`, `_run_detect`): a ROI that finds fewer faces than people selected falls through to the full-frame path, bounded by the existing `RescueBackoff` (a person who is simply not in shot stands it down). ROI faces the full frame did not also report are kept (IoU < 0.3), so a found face is never traded for a miss.

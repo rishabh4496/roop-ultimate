@@ -5799,7 +5799,7 @@ def _run_swap(payload):
         _video_io_reset()            # ...and its decode/encode backends and PCIe counters
         _last_output.update({"path": "", "kind": ""})
         _last_output.update({"version": "", "source": None})
-        _routes_output._output_source["path"] = ""
+        _routes_output._output_source.update({"path": "", "url": ""})
         _push_log("▶ Starting job…", force=True)
         try:
             from roop import watchdog
@@ -6322,7 +6322,7 @@ def _record_last_output(source_entry=None):
     # the same name is re-rendered, stays put across remounts and tab switches.
     version = _routes_output.file_version(latest)
     source = _output_source_record(source_entry, version)
-    _routes_output._output_source["path"] = source[0] if source else ""
+    _routes_output._output_source.update({"path": source[0], "url": source[1]["url"]} if source else {"path": "", "url": ""})
     _last_output.update({
         "path": web_url,
         "url": web_url,

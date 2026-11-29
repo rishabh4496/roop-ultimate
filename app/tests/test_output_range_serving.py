@@ -162,6 +162,15 @@ class OutputSourceTests(unittest.TestCase):
         self.assertTrue(rec["source"]["url"].startswith("/api/output/source?v="))
         self.assertNotIn(src, str(rec["source"]), "the absolute source path leaked to the client")
         self.assertEqual(routes_output._output_source["path"], src)
+        old_url = rec["source"]["url"]
+        self.assertEqual(self.client.get(old_url).content, b"source")
+        with tempfile.TemporaryDirectory() as other_dir:
+            other = os.path.join(other_dir, "other.mp4")
+            with open(other, "wb") as f:
+                f.write(b"different source")
+            api._record_last_output(source_entry=ProcessEntry(other, 0, 0, 24.0))
+            self.assertEqual(self.client.get(old_url, headers={"Range": "bytes=0-2"}).status_code, 404)
+            self.assertEqual(self.client.get(rec["source"]["url"]).content, b"different source")
         # A multi-target run records no source rather than guessing.
         api._record_last_output(source_entry=None)
         self.assertIsNone(api._last_output["source"])

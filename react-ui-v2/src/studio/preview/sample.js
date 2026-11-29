@@ -18,8 +18,9 @@ export function pickSource(scope, x, y) {
   const r = stage.getBoundingClientRect();
   const horizontal = stage.dataset.pvOrient === 'h';
   const f = x == null || !r.width ? 1 : horizontal ? (y - r.top) / r.height : (x - r.left) / r.width;
-  const wipe = parseFloat(stage.style.getPropertyValue('--pv-wipe')) || 50;
-  return { el: f * 100 >= wipe ? swap : other, stage };
+  const value = parseFloat(stage.style.getPropertyValue('--pv-wipe'));
+  const wipe = Number.isFinite(value) ? value : 50;
+  return { el: wipe < 100 && f * 100 >= wipe ? swap : other, stage };
 }
 
 let probe = null;

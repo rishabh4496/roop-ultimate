@@ -10,7 +10,8 @@ export const listOutputs = () => getJSON('/api/output');
 export async function deleteOutputs(names) {
   const failed = [];
   for (const name of names) {
-    try { await postJSON('/api/output/delete', { name }); } catch { failed.push(name); }
+    try { await postJSON('/api/output/delete', { name }); }
+    catch (err) { failed.push(`Could not delete “${name}”: ${err.message}`); }
   }
   return failed;
 }
@@ -41,9 +42,13 @@ export async function reuseAsTarget(f) {
 /** Extracts the faces of an output into the cast. */
 export async function reuseAsSource(f) {
   try {
+    const before = (await getJSON('/api/state')).source_faces?.length || 0;
     const r = await postFiles('/api/source/add', [await asFile(f)], undefined, { timeout: 0 });
+    const added = (r?.source_faces?.length || 0) - before;
     await useStudio.getState().refresh();
-    if (r?.source_faces?.length) notify(`Added ${r.source_faces.length} face${r.source_faces.length === 1 ? '' : 's'} from “${f.name}” to the cast`);
+    if (r?.errors?.length) notify(r.errors[0].message, 'error');
+    else if (r?.unsupported?.length) notify('That file cannot be used as a source', 'error');
+    else if (added > 0) notify(`Added ${added} face${added === 1 ? '' : 's'} from “${f.name}” to the cast`);
     else notify('No face was found in that file', 'error');
   } catch (e) { notify(`Could not use it as a source: ${e.message}`, 'error'); }
 }

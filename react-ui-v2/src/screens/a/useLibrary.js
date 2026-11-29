@@ -24,7 +24,7 @@ export function useLibrary() {
   const act = useCallback(async (path, body, msg) => {
     try {
       const r = await postJSON(path, body, { timeout: 0 });
-      if (r?.entries) { setEntries(r.entries); if (r.dir) setDir(r.dir); } else await reload();
+      if (Array.isArray(r?.entries)) { setEntries(r.entries); if (r.dir) setDir(r.dir); setError(null); } else await reload();
       if (msg) notify(typeof msg === 'function' ? msg(r) : msg);
       return r || {};
     } catch (e) { notify(e.message, 'error'); return null; }
@@ -34,11 +34,23 @@ export function useLibrary() {
     entries, dir, error, reload,
     loadInto: async (e) => {
       const r = await act('/api/faceset/library/load', { filename: e.filename }, `Loaded “${e.name}” into the cast`);
-      if (r) await useStudio.getState().refresh();
+      if (r) {
+        try { await useStudio.getState().refresh(); }
+        catch (err) { notify(`Could not refresh the cast: ${err.message}`, 'warn'); }
+      }
       return r;
     },
-    save: (name) => act('/api/faceset/library/save', { name }, (r) => `Saved “${r?.saved || name}” to the library`),
-    remove: (e, quiet = false) => act('/api/faceset/library/delete', { filename: e.filename }, quiet ? null : `Deleted “${e.name}”`),
+    save: (name, index) => act('/api/faceset/library/save', { name, index }, (r) => `Saved “${r?.saved || name}” to the library`),
+    remove: async (e, quiet = false) => {
+      const r = await act('/api/faceset/library/delete', { filename: e.filename });
+      if (!r) return false;
+      if (!Array.isArray(r.entries) || r.entries.some((entry) => entry.filename === e.filename)) {
+        notify(`Could not delete “${e.name}” from the library`, 'error');
+        return false;
+      }
+      if (!quiet) notify(`Deleted “${e.name}”`);
+      return true;
+    },
     rename: (e, name) => act('/api/faceset/library/rename', { filename: e.filename, name }, `Renamed to “${name}”`),
     rebuildThumb: (e) => act('/api/faceset/library/rebuild_thumbs', { filename: e.filename }, `Rebuilt the thumbnail of “${e.name}”`),
     importFile: async (file) => {

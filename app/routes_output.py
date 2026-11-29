@@ -31,7 +31,7 @@ _last_output = {"path": "", "kind": ""}
 # Absolute path of the target the latest output was rendered from. Kept apart
 # from _last_output because that dict is published verbatim in /api/progress;
 # the client only ever gets the /api/output/source URL, never this path.
-_output_source = {"path": ""}
+_output_source = {"path": "", "url": ""}
 
 # Bookkeeping the render path writes into the output folder, which is not a render. The resume
 # journal (roop/journal.py: journal.json, written via journal.json.tmp) was listed as an output on
@@ -64,26 +64,32 @@ def list_output():
 def delete_output(payload: dict = Body(...)):
     filename = payload.get("name")
     out = getattr(roop_globals, "output_path", None)
-    if not filename or not out or not os.path.isdir(out):
+    if not isinstance(filename, str) or not filename or not out:
         return JSONResponse(status_code=400, content={"message": "invalid parameters"})
-    # A basename only, and the real file must be inside the output folder: a
-    # symlink there pointing elsewhere is refused rather than followed.
-    filename = safe_paths.sanitize_filename(filename)
-    candidate = os.path.join(out, filename)
-    full_path = safe_paths.confine_file(candidate, roots=[out])
-    if full_path and os.path.islink(candidate):
-        full_path = None
-    if full_path:
-        try:
-            os.remove(full_path)
-            global _last_output
-            if _last_output.get("path") == full_path:
-                _last_output.update({"path": "", "kind": ""})
-            return {"status": "success"}
-        except Exception as e:
-            _swallowed("api.py:3636", e, "fallback continued")
-            return JSONResponse(status_code=500, content={"message": f"failed to delete file: {e}"})
-    return JSONResponse(status_code=404, content={"message": "file not found"})
+    root = safe_paths.confine(out, roots=[out])
+    if not root or not os.path.isdir(root):
+        return JSONResponse(status_code=400, content={"message": "invalid parameters"})
+    if filename in {".", ".."} or any(c in filename for c in ("/", "\\", "\x00")):
+        return JSONResponse(status_code=404, content={"message": "file not found"})
+    try:
+        # Unlike an upload, this name identifies an existing directory entry.
+        # Do not sanitize it or let the filesystem resolve aliases for it.
+        with os.scandir(root) as entries:
+            entry = next((e for e in entries if e.name == filename and e.is_file(follow_symlinks=False)), None)
+        if entry is None:
+            return JSONResponse(status_code=404, content={"message": "file not found"})
+        os.remove(entry.path)
+        latest = _last_output.get("absolute_path")
+        if latest and safe_paths.canonical(latest) == os.path.normcase(entry.path):
+            _last_output.clear()
+            _last_output.update({"path": "", "kind": ""})
+            _output_source.update({"path": "", "url": ""})
+        return {"status": "success"}
+    except FileNotFoundError:
+        return JSONResponse(status_code=404, content={"message": "file not found"})
+    except OSError as e:
+        _swallowed("routes_output.py:delete_output", e, "output could not be deleted")
+        return JSONResponse(status_code=500, content={"message": f"failed to delete file: {e}"})
 
 
 @router.post("/api/reveal")
@@ -336,10 +342,14 @@ def get_output_source(request: Request):
     pointed anywhere else. That file is the target the user loaded -- the same
     one /api/target/preview already decodes frames from -- and may live outside
     the output roots, which is why it cannot go through /api/file.
-    404 when the last run had no single source (a multi-target batch) or the
-    source has since been moved.
+    404 when there is no source, the source has moved, or a versioned URL
+    no longer belongs to the latest output.
     """
-    src = _output_source.get("path") or ""
+    source = _output_source.copy()
+    src = source["path"]
+    version = request.query_params.get("v")
+    if version is not None and source["url"] != f"/api/output/source?v={version}":
+        return JSONResponse(status_code=404, content={"message": "this output's original is no longer available"})
     if not src or not os.path.isfile(src):
         return JSONResponse(status_code=404, content={"message": "no source for the latest output"})
     return _stream_file_response(src, request)

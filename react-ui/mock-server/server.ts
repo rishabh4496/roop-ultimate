@@ -2442,6 +2442,7 @@ async function startServer() {
   app.get('/api/livecam/status', (req, res) => res.json({
     active: livecamActive,
     fps: 30,
+    stats: { frames: livecamActive ? 1 : 0 },
     source_type: livecamConfig.source_type,
     target_id: livecamConfig.target_id,
     crop: livecamConfig.crop,

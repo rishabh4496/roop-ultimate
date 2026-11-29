@@ -99,14 +99,17 @@ function Loaded({ scrubbing, target }) {
 
   useEffect(() => () => view.dispose(), [view]);
 
-  // Ask for the swap preview when what it depends on settles (debounced; scrubbing shows raw frames).
-  const deps = JSON.stringify([frame, selectedTarget, previewMode, s.targetMediaId, s.faceMapping, s.selectedTargetPersonId, s.selTargetFace,
+  // One scheduler for target changes, scrubbing and the end of a render.
+  const deps = JSON.stringify([s.previewRevision, frame, selectedTarget, previewMode, s.targetMediaId, s.faceMapping, s.selectedTargetPersonId, s.selTargetFace,
     s.selectedSource, s.sources.length, s.targetPersonIds, s.settings, mask.version, clipFxOf(s), s.identityBlend]);
   useEffect(() => {
-    if (scrubbing) return undefined;
-    const h = setTimeout(() => useStudio.getState().requestPreview(), 220);
-    return () => clearTimeout(h);
-  }, [deps, scrubbing]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (scrubbing || processing) return undefined;
+    const studio = useStudio.getState();
+    const h = setTimeout(() => {
+      if (!useRun.getState().progress.processing) studio.requestPreview();
+    }, 220);
+    return () => { clearTimeout(h); studio.cancelPreview(); };
+  }, [deps, scrubbing, processing]);
 
   // A different target starts at Fit.
   const lastTarget = useRef(selectedTarget);

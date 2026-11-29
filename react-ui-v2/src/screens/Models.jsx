@@ -57,6 +57,7 @@ function compatRows(meta) {
   const stage = pick(meta.degradation_stage, ps.degradation_stage);
   const yn = (v) => (v === undefined || v === null ? '—' : v ? 'yes' : 'no');
   return {
+    active,
     degraded: ps.degraded ?? (!!reason || (requested === 'tensorrt' && active !== 'tensorrt')),
     reason: reason ? `${reason}${stage ? ` (${stage})` : ''}` : '',
     rows: [
@@ -72,11 +73,12 @@ function compatRows(meta) {
 function CompatPanel({ meta }) {
   const c = useMemo(() => compatRows(meta), [meta]);
   if (!c.rows.length && !c.reason) return null;
+  const tone = c.degraded ? 'degraded' : c.active ? 'as requested' : 'running provider unknown';
   return (
-    <Panel title="Compatibility" accent={c.degraded ? 'degraded' : 'as requested'} data-testid="models-compat">
+    <Panel title="Compatibility" accent={tone} data-testid="models-compat">
       {c.degraded
         ? <div className="mb-2 flex items-start gap-2 text-[12.5px] text-[var(--warn)]" role="status"><TriangleAlert size={14} className="mt-0.5 shrink-0" /> {c.reason || 'The running provider is not the one requested.'}</div>
-        : <div className="mb-2 flex items-center gap-2 text-[12.5px] text-[var(--ok)]"><CircleCheck size={14} /> The engine is running the provider it was asked for.</div>}
+        : c.active && <div className="mb-2 flex items-center gap-2 text-[12.5px] text-[var(--ok)]"><CircleCheck size={14} /> No provider fallback reported.</div>}
       {c.rows.map(([k, v]) => (
         <div key={k} className="flex items-baseline justify-between gap-3 border-b border-[var(--rule)] py-1.5 last:border-0">
           <span className="text-[12px] text-[var(--fg-dim)]">{k}</span><span className="font-mono text-[11.5px] text-white">{v}</span>
@@ -119,7 +121,8 @@ function HealthStrip({ integrity, files }) {
 export default function Models() {
   const meta = useStudio((s) => s.meta) || {};
   const settings = useStudio((s) => s.settings) || {};
-  const set = useStudio((s) => s.setSetting);
+  const setSettings = useStudio((s) => s.setSettings);
+  const [saving, setSaving] = useState(false);
   const [integrity, setIntegrity] = useState(null);
   const [revision, setRevision] = useState(0);
   const [fileQuery, setFileQuery] = useState('');
@@ -156,6 +159,20 @@ export default function Models() {
   const mq = modelQuery.trim().toLowerCase();
   const shown = FAMILIES.filter((f) => Array.isArray(meta[f.list]) && meta[f.list].length);
 
+  const select = async (key, value, message) => {
+    if (saving || value === settings[key]) return;
+    setSaving(true);
+    try {
+      await setSettings({ [key]: value }, { confirm: true });
+      if (message) notify(message, 'info');
+      if (key === 'provider') {
+        try { useStudio.setState({ meta: await getJSON('/api/meta') }); }
+        catch (e) { notify(`Could not refresh provider status: ${e.message}`, 'warn'); }
+      }
+    } catch (e) { notify(`Saving settings failed: ${e.message}`, 'error'); }
+    finally { setSaving(false); }
+  };
+
   const copy = async (file) => { notify((await copyText(modelPath(file))) ? `Copied ${modelPath(file)}` : 'Could not copy: select the path and copy it', 'info'); };
 
   return (
@@ -166,8 +183,8 @@ export default function Models() {
           <p className="text-[13px] text-[var(--fg-dim)]">Choose the models used by the engine. Some weights download on first use.</p>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
-          <span className="chip"><Cpu size={12} /> provider <b>{meta.active_provider || settings.provider || '—'}</b></span>
-          <span className="chip"><Zap size={12} /> TensorRT <b>{meta.tensorrt_active ? 'active' : meta.tensorrt_available ? 'available' : 'off'}</b></span>
+          <span className="chip"><Cpu size={12} /> running provider <b>{meta.active_provider || meta.provider_status?.active || '—'}</b></span>
+          <span className="chip"><Zap size={12} /> TensorRT <b>{meta.tensorrt_active ? 'active' : meta.tensorrt_available ? 'available' : meta.tensorrt_available === false ? 'off' : '—'}</b></span>
           {meta.degradation_reason && <span className="badge badge-warn">{meta.degradation_reason}</span>}
         </div>
       </div>
@@ -194,7 +211,7 @@ export default function Models() {
                     {list.map((m) => {
                       const on = String(settings[f.key]) === String(m);
                       return (
-                        <button key={m} type="button" aria-pressed={on} onClick={() => { set(f.key, m); notify(`${f.title}: ${label(m)}`, 'info'); }}
+                        <button key={m} type="button" aria-pressed={on} disabled={saving} onClick={() => select(f.key, m, `${f.title}: ${label(m)}`)}
                           className={`tile flex items-center gap-2 px-2.5 py-2 text-left ${on ? 'selected beam' : ''}`}>
                           <f.icon size={14} className={on ? 'text-[var(--accent)]' : 'text-[var(--fg-faint)]'} />
                           <span className="min-w-0 truncate text-[12px] font-medium" title={String(m)}>{label(m)}</span>
@@ -210,7 +227,7 @@ export default function Models() {
             <Panel title="Execution" accent="restart to apply provider">
               <div className="grid grid-cols-2 gap-2">
                 {(meta.providers || []).map((pv) => (
-                  <button key={pv} type="button" aria-pressed={settings.provider === pv} onClick={() => { set('provider', pv); notify(`Provider set to ${pv}; restart the app to build sessions on it`, 'info'); }}
+                  <button key={pv} type="button" aria-pressed={settings.provider === pv} disabled={saving} onClick={() => select('provider', pv, `Provider saved as ${pv}; restart the app to build sessions on it`)}
                     className={`tile px-3 py-2.5 text-left ${settings.provider === pv ? 'selected beam' : ''}`}>
                     <div className="text-[13px] font-semibold uppercase">{pv}</div>
                     <div className="font-mono text-[10.5px] text-[var(--fg-faint)]">{meta.active_provider === pv ? 'active now' : (meta.available_providers || []).includes(pv) ? 'available' : 'not available'}</div>
@@ -220,7 +237,7 @@ export default function Models() {
               {Array.isArray(meta.trt_precisions) && (
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   <span className="text-[12px] text-[var(--fg-dim)]">TensorRT precision</span>
-                  {meta.trt_precisions.map((pr) => <button key={pr} type="button" aria-pressed={settings.trt_precision === pr} className={`chip ${settings.trt_precision === pr ? 'on' : ''}`} onClick={() => set('trt_precision', pr)}>{pr}</button>)}
+                  {meta.trt_precisions.map((pr) => <button key={pr} type="button" aria-pressed={settings.trt_precision === pr} disabled={saving} className={`chip ${settings.trt_precision === pr ? 'on' : ''}`} onClick={() => select('trt_precision', pr, `TensorRT precision saved as ${pr}; restart the app to apply it`)}>{pr}</button>)}
                 </div>
               )}
             </Panel>

@@ -23,6 +23,12 @@ export const formatBytes = (n) => {
 const CLASS_TONE = { SAFE_TO_DELETE: 'var(--ok)', REVIEW_BEFORE_DELETE: 'var(--warn)', PROTECTED: 'var(--accent-2)' };
 const CLASS_LABEL = { SAFE_TO_DELETE: 'safe to delete', REVIEW_BEFORE_DELETE: 'review first', PROTECTED: 'protected' };
 
+let storageScan;
+function scanStorage() {
+  storageScan ||= getJSON('/api/storage', { timeout: 0 }).finally(() => { storageScan = null; });
+  return storageScan;
+}
+
 export function StoragePanel() {
   const [review, setReview] = useState(null);
   const [error, setError] = useState('');
@@ -34,7 +40,7 @@ export function StoragePanel() {
     // The review walks the model, cache, output and project trees under one lock. Measured 11-28 on
     // the 4070 install (~58 GB of models + caches, 739 logs): minutes, not seconds, and requests queue
     // behind each other. So no client timeout (1.0's 45 s fails there); the bar says it is working.
-    try { setReview(await getJSON('/api/storage', { timeout: 0 })); } catch (e) { setError(e.message); } finally { setLoading(false); }
+    try { setReview(await scanStorage()); } catch (e) { setError(e.message); } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -53,7 +59,7 @@ export function StoragePanel() {
 
   return (
     <Panel title="Storage" accent={review ? `${items.length} items` : undefined} data-testid="storage"
-      actions={<button type="button" className="btn btn-ghost btn-sm" onClick={load} disabled={loading} data-testid="storage-refresh">
+      actions={<button type="button" className="btn btn-ghost btn-sm" onClick={load} disabled={loading || !!busy} data-testid="storage-refresh">
         {loading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Rescan</button>}>
       {error && <div className="rounded-xl border border-[var(--rule-strong)] p-2.5 text-[12.5px] text-[var(--danger)]" role="alert">{error}</div>}
       {loading && (
@@ -111,7 +117,7 @@ export function StoragePanel() {
                 </div>
                 {item.reason && <p className="mt-1.5 text-[12px] text-[var(--fg-dim)]">{item.reason}</p>}
                 {item.classification === 'SAFE_TO_DELETE' && (
-                  <button type="button" className="btn btn-danger btn-sm mt-2" disabled={!!busy} onClick={() => remove(item)} data-testid="storage-delete">
+                  <button type="button" className="btn btn-danger btn-sm mt-2" disabled={loading || !!busy} onClick={() => remove(item)} data-testid="storage-delete">
                     {busy === item.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Delete this item
                   </button>
                 )}
@@ -186,7 +192,7 @@ export function UpdatePanel() {
         <>
           <div className="flex items-center gap-2">
             <CloudDownload size={16} style={{ color: u.available ? 'var(--accent-2)' : 'var(--fg-faint)' }} />
-            <span className="text-[13.5px] font-semibold text-white" data-testid="update-status">{u.available ? 'An update is available' : 'Up to date'}</span>
+            <span className="text-[13.5px] font-semibold text-white" data-testid="update-status">{u.available ? 'An update is available' : u.classification === 'SAFE' ? 'Up to date' : 'Could not verify update availability'}</span>
             <span className="badge ml-auto" style={{ color: UPDATE_TONE[u.classification] || 'var(--fg-dim)' }}>{u.classification}</span>
           </div>
           <Row k="Installed" v={`${short(u.current?.sha)}${u.current?.branch ? ` · ${u.current.branch}` : ''}`} />

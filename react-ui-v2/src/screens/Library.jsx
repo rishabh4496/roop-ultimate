@@ -4,6 +4,7 @@ import { useStudio } from '../engine/studio';
 import { sourceNameAt } from '../engine/payload';
 import { Panel, SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { isTyping } from '../shell/shortcuts';
 import { BulkBar, CheckBox, Empty, SearchBox, SizeSlider, ViewToggle } from './a/Controls';
 import FacesetDrawer from './a/FacesetDrawer';
 import SplitPane from './a/SplitPane';
@@ -59,16 +60,22 @@ export default function Library() {
     if (!list.length) return;
     const what = list.length === 1 ? `“${list[0].name}”` : `${list.length} facesets`;
     if (!window.confirm(`Delete ${what} from the library? This removes the file${list.length === 1 ? '' : 's'} on disk.`)) return;
-    for (const e of list) await lib.remove(e, list.length > 1);
-    if (list.length > 1) notify(`Deleted ${list.length} facesets`);
-    if (list.some((e) => e.filename === focus)) setFocus('');
-    sel.clear();
+    let deleted = 0;
+    for (const e of list) {
+      if (!await lib.remove(e, list.length > 1)) continue;
+      deleted += 1;
+      setFocus((open) => open === e.filename ? '' : open);
+    }
+    if (list.length > 1 && deleted) notify(`Deleted ${deleted}${deleted < list.length ? ` of ${list.length}` : ''} facesets`, deleted < list.length ? 'warn' : undefined);
   };
   const renameTo = async (e, name) => {
     const before = new Set((lib.entries || []).map((x) => x.filename));
     const r = await lib.rename(e, name);
-    const added = r?.entries?.find((x) => !before.has(x.filename));
-    if (added) { tags.move(e.filename, added.filename); if (focus === e.filename) setFocus(added.filename); }
+    const added = (r?.entries || []).filter((x) => !before.has(x.filename) && x.mtime === e.mtime && x.size === e.size);
+    if (added.length === 1 && !r.entries.some((x) => x.filename === e.filename)) {
+      tags.move(e.filename, added[0].filename);
+      setFocus((open) => open === e.filename ? added[0].filename : open);
+    }
     return r;
   };
   const activate = (e, ev) => {
@@ -76,15 +83,20 @@ export default function Library() {
     setFocus((f) => (f === e.filename ? '' : e.filename));
   };
   const onGridKey = (ev) => {
+    if (ev.defaultPrevented || isTyping(ev.target)) return;
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') { ev.preventDefault(); sel.all(); }
-    else if (ev.key === 'Escape' && sel.count) { sel.clear(); }
-    else if (ev.key === 'Delete' && sel.count) { ev.preventDefault(); removeMany(entries.filter((e) => sel.has(e.filename))); }
+    else if (ev.key === 'Escape' && sel.count) { ev.stopPropagation(); sel.clear(); }
+    else if (ev.key === 'Delete' && sel.count && !ev.repeat) { ev.preventDefault(); removeMany(entries.filter((e) => sel.has(e.filename))); }
   };
 
   const renameForm = (e) => (
-    <form className="flex gap-1" onSubmit={async (ev) => { ev.preventDefault(); if (newName.trim()) await renameTo(e, newName.trim()); setRenaming(null); }}>
-      <input className="input !h-7 text-[12px]" value={newName} autoFocus onChange={(ev) => setNewName(ev.target.value)} aria-label="New name" />
-      <button type="submit" className="btn btn-sm btn-icon !h-7" aria-label="Save name"><Check size={13} /></button>
+    <form className="flex gap-1" onSubmit={async (ev) => {
+      ev.preventDefault();
+      if (newName.trim() && await renameTo(e, newName.trim())) setRenaming((current) => current === e.filename ? null : current);
+    }}>
+      <input className="input !h-7 text-[12px]" value={newName} autoFocus onChange={(ev) => setNewName(ev.target.value)} aria-label="New name"
+        onKeyDown={(ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); setRenaming(null); } }} />
+      <button type="submit" className="btn btn-sm btn-icon !h-7" aria-label="Save name" disabled={!newName.trim()}><Check size={13} /></button>
       <button type="button" className="btn btn-ghost btn-sm btn-icon !h-7" aria-label="Cancel" onClick={() => setRenaming(null)}><X size={13} /></button>
     </form>
   );
@@ -113,12 +125,15 @@ export default function Library() {
       </div>
 
       <Panel title="Save from the cast" bodyClass="p-3">
-        <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => { e.preventDefault(); if (await lib.save(saveName.trim() || selName || 'faceset')) setSaveName(''); }}>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+          e.preventDefault();
+          if (selName && await lib.save(saveName.trim() || selName, studio.selectedSource)) setSaveName('');
+        }}>
           <div className="min-w-[200px] flex-1">
             <label className="field-label" htmlFor="save-name">Name</label>
             <input id="save-name" className="input" placeholder={selName || 'Add a face to the cast first'} value={saveName} onChange={(e) => setSaveName(e.target.value)} />
           </div>
-          <button type="submit" className="btn btn-primary" disabled={!studio.sources.length}><Save size={15} /> Save “{selName || '—'}”</button>
+          <button type="submit" className="btn btn-primary" disabled={!selName}><Save size={15} /> Save “{selName || '—'}”</button>
         </form>
       </Panel>
 

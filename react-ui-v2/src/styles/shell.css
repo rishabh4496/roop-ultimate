@@ -8,6 +8,15 @@ html.sh-has-status { --sh-status-h: 26px; }
 .v2-term { bottom: var(--sh-status-h, 0px); }
 .dock-wrap { bottom: calc(var(--sh-status-h, 0px) + var(--term-reserve, 0px) + 12px); }
 
+/* Keep every navigation destination tappable on a phone; magnification is desktop-only. */
+@media (max-width: 640px) {
+  .dock-wrap { width: min(540px, calc(100% - 12px)); }
+  .dock { gap: 2px; padding: 6px; }
+  .dock-item { flex: 1 1 0; min-width: 0; height: 36px !important; transition: none !important; }
+  .dock-item > svg { width: min(16px, 100%); }
+  .dock-sep { flex: none; margin-inline: 1px; }
+}
+
 /* ── Shared bits ───────────────────────────────────────────────────────────────────────── */
 .sh-kbd {
   display: inline-block; padding: 0.05rem 0.4rem; border-radius: 6px; border: 1px solid var(--rule-strong);

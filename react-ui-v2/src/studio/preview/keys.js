@@ -4,7 +4,8 @@ import { useEffect, useRef } from 'react';
 // while typing. Space is the timeline's play/pause, so over the viewport it is held back: a tap still
 // plays/pauses (replayed on release), holding it turns a drag into a pan.
 
-const TYPING = 'input,textarea,select,[contenteditable="true"],[role="slider"]';
+const TYPING = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="slider"],[role="separator"],[role="dialog"]';
+const ACTIVATES = 'button,[role="button"],a[href],summary';
 let replaying = false;
 
 const KEYS = {
@@ -36,7 +37,7 @@ export function useViewportKeys(rootRef, space, onAction, onPeek) {
 
     const spaceDown = (e) => {
       if (replaying || e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target.closest?.(TYPING) || !active()) return;
+      if (e.target.closest?.(`${TYPING},${ACTIVATES}`) || !active()) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (!e.repeat && !space.current.held) space.current = { held: true, used: false };

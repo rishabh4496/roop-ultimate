@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Search, CornerDownLeft } from 'lucide-react';
 import { notify } from './controls';
 import { rank, segments } from '../shell/fuzzy';
@@ -67,15 +67,25 @@ function buildSections(commands, q) {
 function Palette({ onClose, ...ctx }) {
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
+  const id = useId();
   const input = useRef(null);
   const list = useRef(null);
   const commands = useCommands(ctx);
   const sections = useMemo(() => buildSections(commands, q), [commands, q]);
-  const flat = useMemo(() => sections.flatMap((s) => s.items.map((it) => ({ ...it, section: s.title }))), [sections]);
-  const active = flat[Math.min(at, flat.length - 1)];
+  const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
+  const activeIndex = Math.min(at, flat.length - 1);
+  const active = flat[activeIndex];
 
-  useEffect(() => { input.current?.focus(); }, []);
-  useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [at, q]);
+  useLayoutEffect(() => {
+    const opener = document.activeElement;
+    const field = input.current;
+    field?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected &&
+          (document.activeElement === field || document.activeElement === document.body)) opener.focus();
+    };
+  }, []);
+  useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [activeIndex, q]);
 
   const run = (it) => {
     const c = it?.c;
@@ -92,20 +102,21 @@ function Palette({ onClose, ...ctx }) {
         <div className="flex items-center gap-2 border-b border-[var(--rule)] px-3">
           <Search size={15} className="text-[var(--fg-faint)]" aria-hidden="true" />
           <input ref={input} className="h-12 flex-1 bg-transparent text-[14px] text-white outline-none" placeholder="Type a screen, an action or a setting…" value={q}
-            role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"
-            aria-activedescendant={active ? `cmd-${active.section}-${active.c.id}` : undefined}
+            role="combobox" aria-label="Search commands" aria-expanded="true" aria-controls={id} aria-autocomplete="list"
+            aria-activedescendant={active ? `${id}-${activeIndex}` : undefined}
             onChange={(e) => { setQ(e.target.value); setAt(0); }} data-testid="palette-input"
             onKeyDown={(e) => {
               if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-              else if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.min(flat.length - 1, i + 1)); }
-              else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
-              else if (e.key === 'PageDown') { e.preventDefault(); setAt((i) => Math.min(flat.length - 1, i + 8)); }
-              else if (e.key === 'PageUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 8)); }
+              else if (e.key === 'Tab') e.preventDefault(); // The combobox is the dialog's only tab stop.
+              else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.max(0, Math.min(flat.length - 1, activeIndex + 1))); }
+              else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(0, activeIndex - 1)); }
+              else if (e.key === 'PageDown') { e.preventDefault(); setAt(Math.max(0, Math.min(flat.length - 1, activeIndex + 8))); }
+              else if (e.key === 'PageUp') { e.preventDefault(); setAt(Math.max(0, activeIndex - 8)); }
               else if (e.key === 'Enter') { e.preventDefault(); run(active); }
             }} />
           <kbd className="sh-kbd">Esc</kbd>
         </div>
-        <ul id="palette-list" ref={list} role="listbox" aria-label="Commands" className="sh-pal-list">
+        <ul id={id} ref={list} role="listbox" aria-label="Commands" className="sh-pal-list">
           {sections.map((s) => (
             <React.Fragment key={s.title}>
               <li role="presentation" className="sh-pal-group">{s.title}</li>
@@ -114,14 +125,14 @@ function Palette({ onClose, ...ctx }) {
                 const i = n;
                 const c = it.c;
                 return (
-                  <li key={`${s.title}-${c.id}`} id={`cmd-${s.title}-${c.id}`} role="option" aria-selected={i === at} aria-disabled={!!c.disabled || undefined}
-                    onMouseMove={() => { if (at !== i) setAt(i); }} onMouseDown={(e) => { e.preventDefault(); run(it); }} data-testid="palette-item"
-                    className={`sh-pal-item ${i === at ? 'is-active' : ''} ${c.disabled ? 'is-disabled' : ''}`}>
+                  <li key={`${s.title}-${c.id}`} id={`${id}-${i}`} role="option" aria-selected={i === activeIndex} aria-disabled={!!c.disabled || undefined}
+                    onMouseMove={() => { if (activeIndex !== i) setAt(i); }} onClick={() => run(it)} data-testid="palette-item"
+                    className={`sh-pal-item ${i === activeIndex ? 'is-active' : ''} ${c.disabled ? 'is-disabled' : ''}`}>
                     <span className="min-w-0 flex-1 truncate text-white"><Highlight text={c.label} ranges={it.ranges} /></span>
                     {c.disabled && <span className="sh-pal-note truncate">{c.disabled}</span>}
                     {!c.disabled && c.state && <span className="sh-pal-state">{c.state}</span>}
                     {!c.disabled && c.hint && <kbd className="sh-kbd">{c.hint}</kbd>}
-                    {i === at && !c.disabled && <CornerDownLeft size={12} className="shrink-0 text-[var(--fg-faint)]" aria-hidden="true" />}
+                    {i === activeIndex && !c.disabled && <CornerDownLeft size={12} className="shrink-0 text-[var(--fg-faint)]" aria-hidden="true" />}
                   </li>
                 );
               })}

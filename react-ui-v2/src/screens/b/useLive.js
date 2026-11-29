@@ -48,19 +48,25 @@ export default function useLive() {
   const [target, setTarget] = useState('');
   const alive = useRef(true);
   const activeRef = useRef(false);
+  const action = useRef(null);
+  const statusEpoch = useRef(0);
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const setForm = useCallback((patch) => setFormState((f) => { const next = { ...f, ...patch }; writePref('live.form', next); return next; }), []);
 
   const ingest = useCallback((st) => {
+    const wasActive = activeRef.current;
+    const active = st?.active === true;
     setStatus(st);
     setOnline(true);
-    activeRef.current = !!st?.active;
+    activeRef.current = active;
     const stats = st?.stats;
-    if (st?.active && stats) {
-      setSamples((s) => [...s, { t: Date.now(), fps: num(stats.processing_fps), lat: num(stats.last_latency_ms), avg: num(stats.average_latency_ms) }].slice(-HISTORY));
+    if (active && stats) {
+      const sample = { t: Date.now(), fps: num(stats.processing_fps), lat: num(stats.last_latency_ms), avg: num(stats.average_latency_ms) };
+      setSamples((s) => wasActive ? [...s, sample].slice(-HISTORY) : [sample]);
     }
+    if (active) setStartError('');
   }, []);
 
   // Status poll: 2/s while a session is up (it carries the numbers), every 4 s otherwise so a session started
@@ -69,8 +75,14 @@ export default function useLive() {
     let timer;
     let stop = false;
     const tick = async () => {
-      if (!document.hidden) {
-        try { const st = await getJSON('/api/livecam/status', { timeout: 4000 }); if (!stop) ingest(st); } catch { if (!stop) setOnline(false); }
+      if (!document.hidden && !action.current) {
+        const epoch = statusEpoch.current;
+        try {
+          const st = await getJSON('/api/livecam/status', { timeout: 4000 });
+          if (!stop && epoch === statusEpoch.current) ingest(st);
+        } catch {
+          if (!stop && epoch === statusEpoch.current) setOnline(false);
+        }
       }
       if (!stop) timer = setTimeout(tick, activeRef.current ? 500 : 4000);
     };
@@ -91,8 +103,21 @@ export default function useLive() {
   }, []);
   useEffect(() => { loadDevices(); }, [loadDevices]);
 
+  const begin = useCallback((kind) => {
+    if (action.current) return false;
+    action.current = kind;
+    statusEpoch.current += 1;
+    setPending(kind);
+    return true;
+  }, []);
+  const end = useCallback(() => {
+    action.current = null;
+    if (alive.current) setPending('');
+  }, []);
+
   const start = useCallback(async () => {
-    setPending('start'); setStartError(''); setSamples([]);
+    if (!begin('start')) return;
+    setStartError('');
     try {
       const body = {
         cam_number: form.cam,
@@ -100,8 +125,8 @@ export default function useLive() {
         fps: form.fps,
         detector_interval: form.interval,
         stream_obs: form.obs,
-        audio_input_device: form.audio ? (audioIn || null) : null,
-        audio_output_device: form.audio ? (audioOut || null) : null,
+        audio_input_device: form.audio && audioIn !== '' ? Number(audioIn) : null,
+        audio_output_device: form.audio && audioOut !== '' ? Number(audioOut) : null,
         source_type: form.source,
       };
       if (form.source !== 'webcam') body.target_id = target || null;
@@ -109,31 +134,46 @@ export default function useLive() {
       // 200 only means the session was created: the device opens in the engine's capture thread. Ask until it
       // reports itself active, or says why it is not.
       let st = null;
-      for (let waited = 0; waited < 10000 && alive.current; waited += 400) {
-        await sleep(400);
-        st = await getJSON('/api/livecam/status', { timeout: 4000 }).catch(() => null);
-        if (st) ingest(st);
+      const deadline = Date.now() + 10000;
+      while (alive.current && Date.now() < deadline) {
+        st = await getJSON('/api/livecam/status', { timeout: Math.max(1, Math.min(4000, deadline - Date.now())) }).catch(() => null);
+        if (!alive.current) return;
+        if (st) ingest(st); else setOnline(false);
         if (st?.active || st?.error) break;
+        await sleep(400);
       }
       if (!alive.current) return;
-      if (st?.active) notify(`Live ${form.source === 'webcam' ? `camera ${form.cam}` : form.source} running${form.obs ? ' → streaming to the virtual camera' : ''}`);
-      else {
-        const why = st?.error || (form.source === 'webcam' ? `Camera ${form.cam} could not be opened: check the index and close other apps using it` : `The ${form.source} could not be captured`);
+      if (!st?.active) {
+        const why = st?.error || (st ? 'The engine did not start the live session' : 'Could not verify that the live session started');
         setStartError(why); notify(why, 'error');
       }
-    } catch (e) { setStartError(e.message); notify(e.message, 'error'); } finally { if (alive.current) setPending(''); }
-  }, [form, audioIn, audioOut, target, ingest]);
+    } catch (e) {
+      if (alive.current) { setStartError(e.message); notify(e.message, 'error'); }
+    } finally { end(); }
+  }, [form, audioIn, audioOut, target, ingest, begin, end]);
 
   const stop = useCallback(async () => {
-    setPending('stop');
-    try { await postJSON('/api/livecam/stop', {}); } catch (e) { notify(e.message, 'error'); }
-    try { ingest(await getJSON('/api/livecam/status', { timeout: 4000 })); } catch { /* the next poll reports it */ }
-    if (alive.current) { setPending(''); notify('Live camera stopped', 'info'); }
-  }, [ingest]);
+    if (!begin('stop')) return;
+    try {
+      await postJSON('/api/livecam/stop', {});
+      let st;
+      try { st = await getJSON('/api/livecam/status', { timeout: 4000 }); }
+      catch {
+        if (alive.current) setOnline(false);
+        throw new Error('Could not verify that the live session stopped');
+      }
+      if (!alive.current) return;
+      ingest(st);
+      if (st?.active === false && !st.error) notify('Live camera stopped', 'info');
+      else notify(st?.error || 'The engine still reports a live session', 'error');
+    } catch (e) {
+      if (alive.current) notify(e.message, 'error');
+    } finally { end(); }
+  }, [ingest, begin, end]);
 
-  const active = !!status?.active;
+  const active = status?.active === true;
   const frames = num(status?.stats?.frames) || 0;
   // starting: asked, or the engine is up but has delivered no frame yet. live: it has. The engine ended it: error set, not active.
-  const phase = pending === 'start' ? 'starting' : pending === 'stop' ? 'stopping' : active ? (frames > 0 ? 'live' : 'warming') : status?.error ? 'failed' : 'idle';
+  const phase = pending === 'start' ? 'starting' : pending === 'stop' ? 'stopping' : online !== true ? 'unknown' : active ? (frames > 0 ? 'live' : 'warming') : status?.error ? 'failed' : 'idle';
   return { form, setForm, status, online, phase, active, pending, startError, samples, devices, loadDevices, audioIn, setAudioIn, audioOut, setAudioOut, target, setTarget, start, stop };
 }

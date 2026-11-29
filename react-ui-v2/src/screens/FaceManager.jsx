@@ -342,7 +342,11 @@ function MorphLab() {
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <button type="button" className="btn btn-sm" disabled={!usable || !!busy} onClick={async () => {
           setBusy('preview');
-          try { await postJSON('/api/facemgr/morph/preview', body, { timeout: 0 }); notify('Blend set as the live identity - open the Studio to see it', 'info'); useStudio.getState().requestPreview(); }
+          try {
+            await postJSON('/api/facemgr/morph/preview', body, { timeout: 0 });
+            await useStudio.getState().refresh();
+            notify('Blend set as the live identity - open the Studio to see it', 'info');
+          }
           catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
         }}><Eye size={13} /> Preview in Studio</button>
         <input className="input !h-8 flex-1 text-[12px]" placeholder="blend name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Blend name" />

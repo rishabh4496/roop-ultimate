@@ -5,6 +5,7 @@ import { sameValue } from './settingsModel';
 // back keeps them (the save bar is still there); Save sends them to the engine, Discard drops them.
 export const useDraft = create((set) => ({
   draft: {},
+  saving: false,
   /** Stage `patch` against the saved values: a value equal to what is saved is not an edit. */
   stage: (patch, saved) => set((s) => {
     const draft = { ...s.draft };

@@ -321,6 +321,16 @@ class Endpoints(unittest.TestCase):
         self.assertEqual(self.client.post("/api/output/delete", json={"name": "result.png"}).status_code, 200)
         self.assertFalse(os.path.exists(self.result))
 
+    def test_delete_uses_the_exact_listed_name(self):
+        chosen = _write(os.path.join(self.out, "tést #1.PNG"))
+        other = _write(os.path.join(self.out, "t_st _1.png"))
+        listed = self.client.get("/api/output").json()["files"]
+        self.assertIn("tést #1.PNG", [file["name"] for file in listed])
+        self.assertEqual(
+            self.client.post("/api/output/delete", json={"name": "tést #1.PNG"}).status_code, 200)
+        self.assertFalse(os.path.exists(chosen))
+        self.assertTrue(os.path.isfile(other))
+
     # /api/storage/delete --------------------------------------------------
     def test_storage_delete_takes_ids_not_paths(self):
         # item_id is looked up in a fresh server-side inventory; a path is not

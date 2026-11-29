@@ -73,11 +73,11 @@ export default function JobDrawer({ job, index, targets, current, busy, onClose,
       </div>
 
       {editable && (
-        <form className="mt-3" onSubmit={(e) => { e.preventDefault(); if (label.trim() !== (job.label || '')) onRename(job.id, label.trim()); }}>
+        <form className="mt-3" onSubmit={(e) => { e.preventDefault(); if (!busy && label.trim() !== (job.label || '')) onRename(job.id, label.trim()); }}>
           <label className="field-label" htmlFor="job-label">Label</label>
           <div className="flex gap-1.5">
             <input id="job-label" className="input !h-8 text-[12.5px]" value={label} placeholder={job.target_name} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
-            <button type="submit" className="btn btn-sm btn-icon" aria-label="Save the label" disabled={label.trim() === (job.label || '')}><Check size={13} /></button>
+            <button type="submit" className="btn btn-sm btn-icon" aria-label="Save the label" disabled={busy || label.trim() === (job.label || '')}><Check size={13} /></button>
           </div>
         </form>
       )}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, ExternalLink, FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 import { getJSON } from '@engine/api';
+import { outputSource } from '@engine/components/outputUrl';
 import { useRun } from '../engine/run';
 import { SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
@@ -26,6 +27,14 @@ const SORTS = [
 ];
 const TYPES = [['all', 'All'], ['video', 'Videos'], ['image', 'Images']];
 
+// The listing's mtime is a floating-point timestamp; the progress version uses stat's nanoseconds.
+function matchesOutput(file, output) {
+  if (!output?.path || output.absolute_path !== file.absolute_path || output.name !== file.name) return false;
+  const fields = /^([0-9a-f]+)-([0-9a-f]+)$/i.exec(output.version);
+  return fields != null && parseInt(fields[1], 16) === file.size
+    && Math.abs(parseInt(fields[2], 16) / 1e9 - file.mtime) < 1e-6;
+}
+
 const kindOf = (f) => (f.kind === 'video' || isVideoFile(f) ? 'video' : f.kind === 'image' || /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i.test(f.name || '') ? 'image' : 'file');
 
 const SORTERS = {
@@ -48,18 +57,24 @@ export default function Outputs() {
   const [open, setOpen] = useState(null);          // { name, only: Set | null }
   const gridApi = useRef(null);
   const latest = useRun((s) => s.progress.output);
+  const processing = useRun((s) => s.progress.processing);
   const durations = useDurations();
 
   const load = useCallback(async () => {
-    try { setData(await listOutputs()); } catch (e) { setData({ files: [], error: e.message }); }
+    await Promise.all([
+      listOutputs().then(setData).catch((e) => setData((prev) => ({ ...prev, error: e.message }))),
+      getJSON('/api/history').then((r) => setRuns(r.entries || [])).catch(() => setRuns([])),
+    ]);
   }, []);
   useEffect(() => {
     load();
-    getJSON('/api/history').then((r) => setRuns(r.entries || [])).catch(() => setRuns([]));
     listPresets().then(setPresets);
   }, [load]);
 
-  const files = useMemo(() => (data?.files || []).map((f) => ({ ...f, kind: kindOf(f) })), [data]);
+  const files = useMemo(() => (data?.files || []).map((f) => ({
+    ...f, kind: kindOf(f),
+    url: f.url === `/outputs/${f.name}` ? `/outputs/${encodeURIComponent(f.name)}` : f.url,
+  })), [data]);
   const counts = useMemo(() => ({ all: files.length, video: files.filter((f) => f.kind === 'video').length, image: files.filter((f) => f.kind === 'image').length }), [files]);
   const runByName = useMemo(() => {
     const m = new Map();
@@ -83,8 +98,9 @@ export default function Outputs() {
     const what = names.length === 1 ? `“${names[0]}”` : `${names.length} files`;
     if (!window.confirm(`Delete ${what}? This removes ${names.length === 1 ? 'the file' : 'them'} from the output folder on disk.`)) return;
     const failed = await deleteOutputs(names);
-    if (failed.length) notify(`${failed.length} could not be deleted: ${failed.slice(0, 2).join(', ')}${failed.length > 2 ? '…' : ''}`, 'error');
-    else notify(names.length === 1 ? `Deleted ${what}` : `Deleted ${names.length} files`);
+    const deleted = names.length - failed.length;
+    if (failed.length) notify(`${deleted ? `Deleted ${deleted} of ${names.length}. ` : ''}${failed.slice(0, 2).join('; ')}${failed.length > 2 ? '…' : ''}`, 'error');
+    else notify(`Deleted ${what}`);
     await load();
   }, [load]);
 
@@ -107,16 +123,17 @@ export default function Outputs() {
   };
 
   const onPaneKey = (e) => {
+    if (e.defaultPrevented) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); sel.all(); }
     else if (e.key === 'Escape' && sel.count) { e.stopPropagation(); sel.clear(); }
-    else if (e.key === 'Delete' && sel.count) { e.preventDefault(); removeFiles([...sel.selected]); }
+    else if (e.key === 'Delete' && sel.count && !e.repeat) { e.preventDefault(); removeFiles([...sel.selected]); }
   };
 
   const lightboxItems = useMemo(() => (open?.only ? list.filter((f) => open.only.has(f.name)) : list), [open, list]);
   const sourceOf = useCallback((f) => {
-    const o = latest;
-    return o && typeof o === 'object' && o.name === f.name && o.source && typeof o.source === 'object' ? o.source : null;
-  }, [latest]);
+    const source = !processing && matchesOutput(f, latest) ? outputSource(latest) : null;
+    return source ? { ...source, fps: latest.source.fps } : null;
+  }, [latest, processing]);
   const runOf = useCallback((f) => runByName.get(f.name) || null, [runByName]);
   const closeViewer = useCallback(() => setOpen(null), []);
   const openName = useCallback((name) => setOpen((o) => (o ? { ...o, name } : o)), []);
@@ -165,6 +182,8 @@ export default function Outputs() {
         </div>
       )}
 
+      {data?.error && files.length > 0 && <p className="text-[13px] text-[var(--warn)]" role="alert">Could not refresh outputs: {data.error}</p>}
+
       <BulkBar count={sel.count} onClear={sel.clear}>
         <button type="button" className="btn btn-sm" onClick={openSelected}><ExternalLink size={13} /> Open</button>
         <button type="button" className="btn btn-sm" onClick={downloadSelected}><Download size={13} /> Download</button>
@@ -174,7 +193,7 @@ export default function Outputs() {
       {data === null ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="tile aspect-video animate-pulse" />)}</div>
       ) : files.length === 0 ? (
-        <Empty icon={FolderOpen} title="No outputs yet" testid="outputs-empty">{data.error || 'Finished renders land here. Start one in the Studio.'}</Empty>
+        <Empty icon={FolderOpen} title={data.error ? 'Could not load outputs' : 'No outputs yet'} testid="outputs-empty">{data.error || 'Finished renders land here. Start one in the Studio.'}</Empty>
       ) : list.length === 0 ? (
         <Empty icon={FolderOpen} title="Nothing matches">No file matches “{query}”{type !== 'all' ? ` among ${type}s` : ''}. <button type="button" className="underline" onClick={() => { setQuery(''); setType('all'); }}>Clear the filters</button></Empty>
       ) : (

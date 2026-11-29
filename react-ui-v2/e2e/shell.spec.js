@@ -44,6 +44,43 @@ test('the terminal opens and closes with Ctrl+`', async ({ page }) => {
   await expect(page.locator('.v2-term.is-open')).toHaveCount(0);
 });
 
+test('the command palette keeps keyboard focus and exposes a valid active option', async ({ page }) => {
+  await openScreen(page);
+  const opener = page.getByTestId('open-palette');
+  await opener.click();
+  const input = page.getByTestId('palette-input');
+  await input.fill('Layout: focus');
+  const option = page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { selected: true });
+  await expect(option).toContainText('Layout: focus');
+  const id = await option.getAttribute('id');
+  expect(id).toMatch(/^\S+$/);
+  await expect(input).toHaveAttribute('aria-activedescendant', id);
+
+  await page.keyboard.press('Tab');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+});
+
+test('all dock actions remain on screen at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openScreen(page);
+  const bounds = await page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('button').evaluateAll(
+    (buttons) => buttons.map((button) => {
+      const { left, right, width } = button.getBoundingClientRect();
+      return { id: button.dataset.testid, left, right, width };
+    }),
+  );
+  expect(bounds.map((b) => b.id)).toEqual([...SCREENS.map(({ route }) => `dock-${route}`), 'dock-terminal']);
+  for (const { id, left, right, width } of bounds) {
+    expect(left, `${id} left`).toBeGreaterThanOrEqual(0);
+    expect(right, `${id} right`).toBeLessThanOrEqual(390);
+    expect(width, `${id} target width`).toBeGreaterThanOrEqual(24);
+  }
+  await page.getByTestId('dock-live').click();
+  await expect(page.getByTestId('live')).toBeVisible();
+});
+
 for (const width of [1280, 420]) {
   test(`no horizontal page scroll at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 860 });

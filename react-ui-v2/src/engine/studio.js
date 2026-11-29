@@ -61,6 +61,7 @@ function contextPatch(res) {
 }
 
 const EMPTY_PREVIEW = { image: null, faces: [], personIds: [], frame: null, loading: false, error: null, audit: null, diagnostic: null, message: null, size: null };
+const resetPreview = (s) => ({ preview: EMPTY_PREVIEW, previewRevision: s.previewRevision + 1 });
 
 export const useStudio = create((set, get) => ({
   booted: false,
@@ -74,6 +75,7 @@ export const useStudio = create((set, get) => ({
   selectionVersion: nextSelectionVersion(0),
   frame: 1,
   preview: EMPTY_PREVIEW,
+  previewRevision: 0,           // refresh even when re-selecting the same target and frame
   previewMode: 'swap',          // swap | original | compare
   busy: '',                     // the action in flight, for spinners
   tool: 'pick',                 // viewport tool: pick | mask | roto | pin
@@ -123,17 +125,31 @@ export const useStudio = create((set, get) => ({
   // ── settings ───────────────────────────────────────────────────────────────
   // Applied locally at once; saved as a debounced partial patch (POST /api/settings accepts one).
   setSetting: (key, value) => get().setSettings({ [key]: value }),
-  /** `opts.history: false` keeps the change out of the undo history (undo / redo / slot swaps do that themselves). */
+  /** `confirm` commits only after the engine accepts the patch; `history: false` skips undo history. */
   setSettings: (patch, opts = {}) => {
-    set((s) => {
-      const next = { settings: { ...s.settings, ...patch } };
-      if (opts.history !== false) {
-        const tracked = Object.fromEntries(Object.entries(patch).filter(([k]) => isHistoryKey(k)));
-        const hist = recordChange(s.hist, s.settings, tracked);
-        if (hist !== s.hist) next.hist = hist;
-      }
-      return next;
-    });
+    const apply = (values) => {
+      if (!Object.keys(values).length) return;
+      set((s) => {
+        const next = { settings: { ...s.settings, ...values } };
+        if (opts.history !== false) {
+          const tracked = Object.fromEntries(Object.entries(values).filter(([k]) => isHistoryKey(k)));
+          const hist = recordChange(s.hist, s.settings, tracked);
+          if (hist !== s.hist) next.hist = hist;
+        }
+        return next;
+      });
+    };
+    if (opts.confirm) {
+      flushSettings();
+      const versions = Object.keys(patch).map((k) => [k, optimisticVersions.get(k)]);
+      return writeSettings(patch).then(() => {
+        // Do not repaint a Studio control that got another local edit while this request was pending.
+        apply(Object.fromEntries(versions.filter(([k, v]) => optimisticVersions.get(k) === v).map(([k]) => [k, patch[k]])));
+      });
+    }
+    const version = ++settingsVersion;
+    Object.keys(patch).forEach((k) => optimisticVersions.set(k, version));
+    apply(patch);
     pendingPatch = { ...pendingPatch, ...patch };
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flushSettings, 450);
@@ -257,7 +273,7 @@ export const useStudio = create((set, get) => ({
       await get().refresh();
       if (res?.errors?.length) notify(`${res.errors.length} file(s) were refused: ${res.errors.map((e) => e.file).join(', ')}`, 'warn');
       else notify(`Added ${files.length} target${files.length > 1 ? 's' : ''}`);
-      set({ frame: 1, preview: EMPTY_PREVIEW });
+      set((s) => ({ frame: 1, ...resetPreview(s) }));
     } catch (e) { notify(e.message, 'error'); } finally { set({ busy: '' }); }
   },
   addTargetPaths: async (paths) => {
@@ -279,11 +295,10 @@ export const useStudio = create((set, get) => ({
       });
       const targets = res.targets || get().targets;
       const sel = res.selected_target_index ?? index;
-      set({ targets, selectedTarget: sel, frame: inOutOf(targets[sel]).a, preview: EMPTY_PREVIEW, ...contextPatch(res) });
-      if (!res.target_media_id) set({ targetMediaId: targets[sel]?.media_id || targets[sel]?.id || null });
-      // Re-selecting the target on screen changes none of the viewport's preview inputs, so its debounced
-      // effect would not fire again: ask for the picture the reset just removed.
-      get().requestPreview();
+      set((s) => ({
+        targets, selectedTarget: sel, frame: inOutOf(targets[sel]).a, ...resetPreview(s), ...contextPatch(res),
+        targetMediaId: res.target_media_id || targets[sel]?.media_id || targets[sel]?.id || null,
+      }));
     } catch (e) { notify(e.message, 'error'); }
   },
   removeTarget: async (index) => {
@@ -291,7 +306,7 @@ export const useStudio = create((set, get) => ({
     try {
       await postJSON('/api/target/remove', { index, target_media_id: t?.media_id || t?.id });
       await get().refresh();
-      set({ preview: EMPTY_PREVIEW });
+      set(resetPreview);
     } catch (e) { notify(e.message, 'error'); }
   },
   /** Remove several targets (highest index first). */
@@ -303,7 +318,7 @@ export const useStudio = create((set, get) => ({
         await postJSON('/api/target/remove', { index, target_media_id: t?.media_id || t?.id });
       }
       await get().refresh();
-      set({ preview: EMPTY_PREVIEW });
+      set(resetPreview);
       return true;
     } catch (e) { notify(e.message, 'error'); await get().refresh().catch(() => {}); return false; }
   },
@@ -530,6 +545,12 @@ export const useStudio = create((set, get) => ({
     set({ frame: Math.min(max, Math.max(1, Math.round(frame))) });
   },
   setPreviewMode: (previewMode) => set({ previewMode }),
+  cancelPreview: () => {
+    const ctrl = previewCtrl;
+    previewCtrl = null;
+    ctrl?.abort();
+    if (get().preview.loading) set((s) => ({ preview: { ...s.preview, loading: false } }));
+  },
   requestPreview: async () => {
     const s = get();
     if (!s.targets.length || !s.settings) return;
@@ -541,7 +562,7 @@ export const useStudio = create((set, get) => ({
     set((x) => ({ preview: { ...x.preview, loading: true, error: null } }));
     try {
       const res = await postJSON('/api/preview', buildPreviewPayload(s, { frame, swap }), { timeout: 0, signal: ctrl.signal });
-      if (previewCtrl !== ctrl) return;
+      if (previewCtrl !== ctrl || get().previewRevision !== s.previewRevision) return;
       set({
         preview: {
           image: res?.image || null, faces: res?.faces || [], personIds: res?.person_ids || [], kps: res?.kps || [], frame,
@@ -551,13 +572,15 @@ export const useStudio = create((set, get) => ({
         },
       });
     } catch (e) {
-      if (e?.name === 'AbortError' || previewCtrl !== ctrl) return;
+      if (e?.name === 'AbortError' || previewCtrl !== ctrl || get().previewRevision !== s.previewRevision) return;
       // 409 render_active: the engine refuses a preview beside a running render (it would share the GPU).
       if (e?.status === 409 && e?.body?.render_active) {
         set((x) => ({ preview: { ...x.preview, loading: false, error: null, message: 'Render in progress - the swap preview resumes when it ends' } }));
         return;
       }
       set((x) => ({ preview: { ...x.preview, loading: false, error: e.message } }));
+    } finally {
+      if (previewCtrl === ctrl) previewCtrl = null;
     }
   },
 }));
@@ -567,14 +590,24 @@ let blendTimer = null;
 let saveTimer = null;
 let pendingPatch = {};
 let defaultsPending = false;
-async function flushSettings() {
-  const patch = pendingPatch;
-  pendingPatch = {};
-  if (!Object.keys(patch).length) return;
-  try {
+let settingsVersion = 0;
+const optimisticVersions = new Map();
+let settingsWrites = Promise.resolve();
+
+function writeSettings(patch) {
+  const write = settingsWrites.then(async () => {
     await postJSON('/api/settings', patch);
     termLog(`saved ${Object.keys(patch).join(', ')}`, 'info', 'settings');
-  } catch (e) { notify(`Saving settings failed: ${e.message}`, 'error'); }
+  });
+  settingsWrites = write.catch(() => {});
+  return write;
+}
+
+function flushSettings() {
+  clearTimeout(saveTimer);
+  const patch = pendingPatch;
+  pendingPatch = {};
+  if (Object.keys(patch).length) writeSettings(patch).catch((e) => notify(`Saving settings failed: ${e.message}`, 'error'));
 }
 
 /** Selectors */

@@ -42,6 +42,20 @@ test('library: search filters by name', async ({ page }) => {
   await expect(page.locator('[data-testid="library-grid"] article')).toContainText('rhythm');
 });
 
+test('library: editing a name does not invoke the grid’s bulk shortcuts', async ({ page, v2 }) => {
+  await openScreen(page, 'library');
+  const grid = page.getByTestId('library-grid');
+  await grid.getByRole('checkbox', { name: 'Select ava', exact: true }).click();
+  await grid.getByRole('button', { name: 'Rename rhythm', exact: true }).click();
+  const name = grid.getByRole('textbox', { name: 'New name' });
+  await name.press('Control+a');
+  await name.press('Delete');
+  await expect(name).toHaveValue('');
+  await expect(grid.getByRole('checkbox', { name: 'Select ava', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(grid.getByRole('checkbox', { name: 'Select rhythm', exact: true })).toHaveAttribute('aria-checked', 'false');
+  expect(v2.posted('/api/faceset/library/delete')).toBe(false);
+});
+
 test('models: every family /api/meta lists, and the integrity of each file on disk', async ({ page, v2 }) => {
   await openScreen(page, 'models');
   const meta = await (await page.request.get('/api/meta')).json();
@@ -69,6 +83,32 @@ test('outputs renders without an error', async ({ page, v2 }) => {
   await openScreen(page, 'outputs');
   await expect(page.getByTestId('screen-error')).toHaveCount(0);
   expect(v2.errors).toEqual([]);
+});
+
+test('outputs: a filename with a hash opens the exact listed image', async ({ page }) => {
+  const name = 'tést #1.PNG';
+  await page.route('**/api/output', (route) => route.fulfill({
+    json: { files: [{ name, kind: 'image', url: `/outputs/${name}`, size: 100 }] },
+  }));
+  await openScreen(page, 'outputs');
+  const card = page.getByTestId('output-card').filter({ hasText: name });
+  await expect(card.locator('img')).toHaveAttribute('src', `/outputs/${encodeURIComponent(name)}`);
+});
+
+test('live: a rejected stop leaves the active session visible', async ({ page }) => {
+  await page.route('**/api/livecam/status', (route) => route.fulfill({
+    json: { active: true, stats: { frames: 10, budget_exceeded: 0, keyframes: 1 } },
+  }));
+  await page.route('**/api/livecam/stop', (route) => route.fulfill({
+    status: 409, json: { message: 'Camera stop was refused' },
+  }));
+  await openScreen(page, 'live');
+  const phase = page.getByTestId('live-phase');
+  await expect(phase).toHaveText('LIVE');
+  await page.getByTestId('live-stop').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Camera stop was refused' })).toBeVisible();
+  await expect(phase).toHaveText('LIVE');
+  await expect(page.locator('.toast').filter({ hasText: 'Live camera stopped' })).toHaveCount(0);
 });
 
 test('face manager: builder, radar and morph lab; two picks blend two identities', async ({ page, v2 }) => {
@@ -109,4 +149,58 @@ test('settings: renders every UI setting from the schema, and search filters the
   await expect.poll(() => panels.count()).toBeLessThan(all);
   expect(await panels.count()).toBeGreaterThanOrEqual(1);
   expect(v2.errors).toEqual([]);
+});
+
+test('settings: a rejected save preserves the draft and a retry waits for confirmation', async ({ page }) => {
+  let reply;
+  const pending = new Promise((resolve) => { reply = resolve; });
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    if (route.request().postDataJSON().max_threads === 0) {
+      return route.fulfill({ status: 400, json: { message: 'Max threads must be positive' } });
+    }
+    await pending;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await openScreen(page, 'settings');
+  const threads = page.getByLabel('Max threads', { exact: true });
+  const original = await threads.inputValue();
+  const corrected = original === '17' ? '18' : '17';
+  const save = page.getByTestId('settings-save');
+  const bar = page.getByTestId('settings-savebar');
+  await threads.fill('0');
+  await save.click();
+  await expect(page.locator('.toast').filter({ hasText: 'Max threads must be positive' })).toBeVisible();
+  await expect(threads).toHaveValue('0');
+  await expect(bar).toContainText('1 unsaved change');
+  await expect(page.locator('.toast').filter({ hasText: /^Saved 1 setting/ })).toHaveCount(0);
+
+  await threads.fill(corrected);
+  try {
+    await save.click();
+    await expect(save).toHaveText('Saving…');
+    await expect(bar).toBeVisible();
+    await expect(page.locator('.toast').filter({ hasText: /^Saved 1 setting/ })).toHaveCount(0);
+  } finally {
+    reply();
+  }
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: /^Saved 1 setting/ })).toBeVisible();
+  await openScreen(page, 'models');
+  await openScreen(page, 'settings');
+  await expect(threads).toHaveValue(corrected);
+});
+
+test('settings tabs follow browser history and a bare Settings URL opens Engine', async ({ page }) => {
+  await openScreen(page, 'settings');
+  const tuning = page.getByTestId('settings-tab-tuning');
+  const system = page.getByTestId('settings-tab-system');
+  await tuning.click();
+  await expect(page).toHaveURL(/#\/settings\?tab=tuning$/);
+  await system.click();
+  await expect(system).toHaveAttribute('aria-selected', 'true');
+  await page.goBack();
+  await expect(tuning).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('dock-settings').click();
+  await expect(page.getByTestId('settings-tab-engine')).toHaveAttribute('aria-selected', 'true');
 });

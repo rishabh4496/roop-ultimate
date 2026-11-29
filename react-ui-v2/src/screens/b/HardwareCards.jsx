@@ -69,9 +69,14 @@ export function buildChecks({ hw, tele, meta, runtime }) {
   add('gpu', 'GPU detected', hw ? (hwKnown ? 'ok' : 'warn') : 'unknown', hw ? (hwKnown ? deviceLabel(hw) : (hw.message || 'No GPU: the engine runs on CPU')) : 'hardware probe has not answered');
   if (hw && hw.cuda_available !== undefined) add('cuda', 'CUDA runtime', hw.cuda_available ? 'ok' : 'warn', hw.cuda_available ? `CUDA ${hw.cuda_version || ''} · driver ${hw.driver_version || '?'}` : 'CUDA is not available to the engine');
   if (hw && (hw.tensorrt_available !== undefined || hw.tensorrt_version)) add('trt', 'TensorRT', hw.tensorrt_available || hw.tensorrt_version ? 'ok' : 'warn', hw.tensorrt_available || hw.tensorrt_version ? `TensorRT ${hw.tensorrt_version || ''}` : 'not available: the engine uses CUDA or CPU providers');
-  if (meta?.requested_provider || meta?.active_provider) {
-    const same = !meta.requested_provider || !meta.active_provider || String(meta.requested_provider).toLowerCase() === String(meta.active_provider).toLowerCase();
-    add('provider', 'Execution provider', same ? 'ok' : 'warn', same ? `${meta.active_provider || meta.requested_provider}` : `${meta.requested_provider} requested, ${meta.active_provider} running${meta.degradation_reason ? `: ${meta.degradation_reason}` : ''}`);
+  if (meta?.requested_provider || meta?.active_provider || meta?.provider_status) {
+    const status = meta.provider_status;
+    const requested = meta.requested_provider || status?.requested;
+    const active = meta.active_provider || status?.active;
+    const reason = meta.degradation_reason || status?.degradation_reason;
+    const degraded = status?.degraded ?? (!!reason || (!!requested && requested !== 'auto' && !!active && requested.toLowerCase() !== active.toLowerCase()));
+    add('provider', 'Execution provider', degraded ? 'warn' : active ? 'ok' : 'unknown',
+      [requested && `${requested} requested`, active ? `${active} running` : 'running provider unknown', reason].filter(Boolean).join(' · '));
   }
   if (hw && (hw.nvdec_available !== undefined || hw.nvenc_available !== undefined)) add('video', 'Hardware video (NVDEC / NVENC)', hw.nvdec_available && hw.nvenc_available ? 'ok' : 'warn', `decode ${hw.nvdec_available ? 'yes' : 'no'} · encode ${hw.nvenc_available ? 'yes' : 'no'}`);
   if (tele) {
@@ -107,11 +112,12 @@ export function HealthPanel() {
     try { setRuntime(await getJSON('/api/runtime/state', { timeout: 15000 })); } catch { setRuntime(null); } finally { setBusy(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
-  const checks = buildChecks({ hw, tele, meta, runtime });
+  const checks = buildChecks({ hw, tele: online === false ? null : tele, meta, runtime });
   const bad = checks.filter((c) => c.status === 'bad').length;
   const warn = checks.filter((c) => c.status === 'warn').length;
+  const complete = online === true && checks.length > 0 && checks.every((c) => c.status === 'ok');
   return (
-    <Panel title="Environment health" accent={checks.length ? (bad ? `${bad} failing` : warn ? `${warn} to review` : 'all clear') : undefined} data-testid="env-health"
+    <Panel title="Environment health" accent={bad ? `${bad} failing` : warn ? `${warn} to review` : complete ? 'all clear' : undefined} data-testid="env-health"
       actions={<button type="button" className="btn btn-ghost btn-sm" onClick={load} disabled={busy} aria-label="Re-check the environment">{busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Re-check</button>}>
       {online === false && <div className="mb-2 text-[12px] text-[var(--danger)]" role="alert">The engine did not answer, so live checks are unknown.</div>}
       {!checks.length && <div className="bar indeterminate"><i /></div>}
@@ -127,7 +133,7 @@ export function HealthPanel() {
           );
         })}
       </ul>
-      {checks.length > 0 && !bad && !warn && <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[var(--ok)]"><ShieldCheck size={13} /> Every check the engine can measure passed.</div>}
+      {complete && <div className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[var(--ok)]"><ShieldCheck size={13} /> Every check the engine can measure passed.</div>}
     </Panel>
   );
 }

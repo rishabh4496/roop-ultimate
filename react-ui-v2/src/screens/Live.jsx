@@ -16,6 +16,7 @@ import useLive, { RESOLUTIONS, SOURCE_KINDS } from './b/useLive';
 // the Studio's cast and settings.
 
 const PHASE = {
+  unknown: ['badge-dim', 'camera status unknown'],
   idle: ['badge-dim', 'camera off'],
   starting: ['badge-accent', 'opening…'],
   warming: ['badge-accent', 'warming up'],
@@ -57,6 +58,7 @@ export default function Live() {
   }, [form.source, list, live.target]); // eslint-disable-line react-hooks/exhaustive-deps
   const needsTarget = form.source !== 'webcam';
   const noTarget = needsTarget && !list.some((d) => d.id === live.target);
+  const noAudioSelection = form.audio && live.audioIn === '' && live.audioOut === '';
 
   const budget = stats?.latency_budget_ms;
   const lat = live.samples.map((s) => s.lat);
@@ -97,12 +99,12 @@ export default function Live() {
           <Panel title="Live camera" accent={phase === 'live' ? 'live' : undefined} beam={phase === 'live'}>
             <ResizeBox id="live-preview" initial={460} min={220} max={1100} label="Resize the live preview" data-testid="live-preview">
               <div ref={stage} className="sb-stage">
-                {active
+                {active && online && phase !== 'warming'
                   ? <LiveFrame imgRef={imgRef} mirror={form.mirror} onMeasure={onMeasure} />
-                  : <div className="grid h-full place-items-center text-center text-[var(--fg-dim)]"><div><VideoOff size={30} className="mx-auto mb-2 opacity-60" /><div className="text-[13px]">{phase === 'starting' ? 'Opening the camera…' : phase === 'failed' ? 'The session ended' : 'Camera off'}</div></div></div>}
+                  : <div className="grid h-full place-items-center text-center text-[var(--fg-dim)]"><div><VideoOff size={30} className="mx-auto mb-2 opacity-60" /><div className="text-[13px]">{phase === 'starting' ? 'Opening the camera…' : phase === 'failed' ? 'The session ended' : phase === 'unknown' ? 'Waiting for camera status…' : phase === 'warming' ? 'Waiting for the first frame…' : 'Camera off'}</div></div></div>}
                 {phase === 'live' && <span className="absolute left-3 top-3 badge badge-danger"><Radio size={11} /> LIVE</span>}
                 {phase === 'warming' && <span className="absolute left-3 top-3 badge badge-accent"><Loader2 size={11} className="animate-spin" /> loading the swap model</span>}
-                {active && (
+                {phase === 'live' && (
                   <div className="sb-hud">
                     <button type="button" className={`sb-hud-btn ${form.mirror ? 'on' : ''}`} aria-pressed={form.mirror} aria-label="Mirror the preview" title="Mirror the preview (display only)" onClick={() => setForm({ mirror: !form.mirror })}><FlipHorizontal2 size={14} /></button>
                     <button type="button" className="sb-hud-btn" aria-label="Save the current frame" title="Save the current frame" onClick={saveFrame}><Camera size={14} /></button>
@@ -111,7 +113,7 @@ export default function Live() {
                 )}
               </div>
             </ResizeBox>
-            {active && stats && (
+            {online && active && stats && (
               <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px] sm:grid-cols-3 xl:grid-cols-6" data-testid="live-stats">
                 <Stat k="processing fps" v={f1(stats.processing_fps)} title="Frames the swap finishes per second, from the engine" />
                 <Stat k="latency avg" v={Number.isFinite(stats.average_latency_ms) ? `${f1(stats.average_latency_ms)} ms` : '—'} tone={budget && stats.average_latency_ms > budget ? 'var(--warn)' : 'var(--ok)'} title={budget ? `The engine's budget is ${budget} ms per frame` : undefined} />
@@ -121,14 +123,14 @@ export default function Live() {
                 <Stat k="preview" v={measure.fps ? `${f1(measure.fps)} fps · ${Math.round(measure.rtt)} ms` : '—'} title="What this browser receives: frames/s and the fetch time of one frame" />
               </div>
             )}
-            {active && (
+            {online && active && (
               <div className="mt-3 grid gap-4 sm:grid-cols-2" data-testid="live-charts">
                 <Spark label="Latency per frame" data={lat} autoHi hi={Number(budget) > 0 ? Math.ceil(budget * 1.5) : 60} unit=" ms" decimals={1} height={56} color="var(--accent)" refLine={budget ? { value: budget, label: `budget ${budget} ms` } : undefined}
                   note={budget ? `budget ${budget} ms: a runtime target, not a guarantee` : undefined} emptyText="waiting for frames" />
                 <Spark label="Processing fps" data={fps} autoHi hi={30} unit=" fps" decimals={1} height={56} color="var(--ok)" emptyText="waiting for frames" />
               </div>
             )}
-            {st.error && (
+            {online && st.error && (
               <div className={`mt-2 flex items-start gap-2 text-[12px] ${active ? 'text-[var(--warn)]' : 'text-[var(--danger)]'}`} role="alert"><TriangleAlert size={14} className="mt-0.5 shrink-0" /> {active ? `Running, with a warning: ${st.error}` : `The engine stopped the session: ${st.error}`}</div>
             )}
             {live.startError && !st.error && <div className="mt-2 text-[12px] text-[var(--danger)]" role="alert">{live.startError}</div>}
@@ -137,6 +139,7 @@ export default function Live() {
 
         <div className="min-w-0 space-y-3">
           <Panel title="Source">
+            <fieldset disabled={locked} className="min-w-0 border-0 p-0">
             <div className="flex gap-1.5" role="radiogroup" aria-label="Capture source">
               {SOURCE_KINDS.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={form.source === k} disabled={locked} className={`chip !h-8 flex-1 justify-center ${form.source === k ? 'on' : ''}`} onClick={() => setForm({ source: k })}>{l}</button>)}
             </div>
@@ -158,9 +161,10 @@ export default function Live() {
               <Slider label="Target fps" value={form.fps} min={10} max={60} step={1} onChange={(v) => setForm({ fps: v })} />
               <Slider label="Detect every N frames" hint="Higher is faster; lower follows quick head moves better" value={form.interval} min={1} max={30} step={1} onChange={(v) => setForm({ interval: v })} />
             </div>
+            </fieldset>
           </Panel>
           <Panel title="Output">
-            <div className="space-y-2.5">
+            <fieldset disabled={locked} className="min-w-0 space-y-2.5 border-0 p-0">
               <Switch label="Stream to a virtual camera" hint="Needs the OBS virtual camera installed" checked={form.obs} onChange={(v) => setForm({ obs: v })} />
               <Switch label="Pass audio through" hint="Delays audio to match the swapped video" checked={form.audio} onChange={(v) => setForm({ audio: v })} />
               {form.audio && (
@@ -168,14 +172,15 @@ export default function Live() {
                   <Select label={<span className="inline-flex items-center gap-1"><Mic size={11} /> Microphone</span>} value={live.audioIn} options={[{ value: '', label: 'Default' }, ...inputs.map((d) => ({ value: String(d.index), label: d.name }))]} onChange={live.setAudioIn} disabled={locked} />
                   <Select label={<span className="inline-flex items-center gap-1"><Cast size={11} /> Output</span>} value={live.audioOut} options={[{ value: '', label: 'Default' }, ...outputs.map((d) => ({ value: String(d.index), label: d.name }))]} onChange={live.setAudioOut} disabled={locked} />
                   {!devices.audio.length && <div className="text-[11.5px] text-[var(--warn)]">{devices.audioError || 'No audio devices reported (sounddevice not installed?).'}</div>}
+                  {devices.audio.length > 0 && noAudioSelection && <div className="text-[11.5px] text-[var(--warn)]">Select a microphone or output device to enable audio. The other device can use its system default.</div>}
                 </div>
               )}
-            </div>
+            </fieldset>
             {!sources.length && <div className="mt-2 text-[12px] text-[var(--warn)]">Add a face to the Studio's cast first: that is who you become.</div>}
             {processing && <div className="mt-2 text-[12px] text-[var(--warn)]">A render is running: the live camera needs the GPU, so it cannot start until the render ends.</div>}
             <div className="mt-3 flex gap-2">
               {!active ? (
-                <button type="button" className="btn btn-primary flex-1" disabled={!!pending || processing || !sources.length || online === false || noTarget} onClick={live.start} data-testid="live-start"
+                <button type="button" className="btn btn-primary flex-1" disabled={!!pending || processing || !sources.length || online !== true || noTarget || noAudioSelection} onClick={live.start} data-testid="live-start"
                   title={processing ? 'A render is running: the live camera needs the GPU' : undefined}>
                   {pending === 'start' ? <Loader2 size={15} className="animate-spin" /> : <Video size={15} />} {pending === 'start' ? 'Opening…' : 'Start'}
                 </button>
@@ -185,9 +190,9 @@ export default function Live() {
                 </button>
               )}
             </div>
-            {active && st.detector_interval && (
+            {online && active && st.detector_interval && (
               <div className="mt-2 flex items-center gap-1.5 font-mono text-[11px] text-[var(--fg-faint)]" data-testid="live-session">
-                <Gauge size={11} /> {st.source_type || 'webcam'} · {st.resolution} · detect every {st.detector_interval}{st.fps_target ? ` · ${st.fps_target} fps target` : ''}{keyShare != null ? ` · ${keyShare.toFixed(0)}% keyframes` : ''}{st.virtual_camera ? ` · ${st.virtual_camera}` : ''}
+                <Gauge size={11} /> {st.source_type || 'webcam'}{st.source_type === 'webcam' && st.camera_index != null ? ` ${st.camera_index}` : st.target_id ? ` ${st.target_id}` : ''} · {st.resolution} · detect every {st.detector_interval}{st.fps_target ? ` · ${st.fps_target} fps target` : ''}{keyShare != null ? ` · ${keyShare.toFixed(0)}% keyframes` : ''}{st.virtual_camera ? ` · ${st.virtual_camera}` : ''}{st.audio?.active ? ' · audio passthrough active' : ''}
               </div>
             )}
           </Panel>

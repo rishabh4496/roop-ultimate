@@ -25,8 +25,14 @@ const usePoll = (fn, ms, on) => {
   ref.current = fn;
   useEffect(() => {
     if (!on) return undefined;
-    const id = setInterval(() => { if (!document.hidden) ref.current(); }, ms);
-    return () => clearInterval(id);
+    let cancelled = false;
+    let id;
+    const tick = async () => {
+      if (!document.hidden) await ref.current();
+      if (!cancelled) id = setTimeout(tick, ms);
+    };
+    id = setTimeout(tick, ms);
+    return () => { cancelled = true; clearTimeout(id); };
   }, [ms, on]);
 };
 
@@ -96,10 +102,10 @@ export function BenchmarkPanel() {
   const { hw } = useHardware();
   const load = useCallback(async () => {
     try {
-      const [p, r] = await Promise.all([getJSON('/api/benchmark/prompt'), getJSON('/api/benchmark/result')]);
+      const [p, r, progress] = await Promise.all([getJSON('/api/benchmark/prompt'), getJSON('/api/benchmark/result'), getJSON('/api/benchmark/progress')]);
       setPrompt(p); setFaces(p.default_faces || '1'); setMode(p.default_mode || 'quick');
       setReport(r?.ready ? r : null);
-      if (r?.running) setProg(await getJSON('/api/benchmark/progress'));
+      setProg(progress);
     } catch (e) { notify(`Benchmark: ${e.message}`, 'error'); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -108,12 +114,16 @@ export function BenchmarkPanel() {
     const p = await getJSON('/api/benchmark/progress').catch(() => null);
     if (!p) return;
     setProg(p);
-    if (!p.running) { const r = await getJSON('/api/benchmark/result').catch(() => null); if (r?.ready) { setReport(r); setRevision((n) => n + 1); } }
+    if (!p.running && !p.error && !p.cancelled) { const r = await getJSON('/api/benchmark/result').catch(() => null); if (r?.ready) { setReport(r); setRevision((n) => n + 1); } }
   }, 1000, running);
 
   const start = async () => {
     setBusy('start');
-    try { await postJSON('/api/benchmark/start', { faces, mode, persist: true }); setReport(null); setProg(await getJSON('/api/benchmark/progress')); }
+    try {
+      const r = await postJSON('/api/benchmark/start', { faces, mode, persist: true });
+      setReport(null);
+      setProg({ running: true, status: 'Starting…', total_frames: r.frames });
+    }
     catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
   };
   const act = async (verb, label) => {
@@ -122,14 +132,17 @@ export function BenchmarkPanel() {
       const r = await postJSON(BENCH_ROUTE[verb], verb === 'apply' ? { run_id: report?.run_id, recommended_settings: report?.recommended_settings } : { run_id: report?.run_id });
       notify(r?.message || label);
       if (verb === 'apply' || verb === 'revert') useStudio.getState().boot().catch(() => {});
-      if (verb === 'apply') setReport((x) => (x ? { ...x, applied: true } : x));
+      if (verb === 'apply' || verb === 'revert') setReport((x) => (x ? { ...x, applied: verb === 'apply' && (Object.keys(r.applied || {}).length > 0 || Object.keys(r.pending || {}).length > 0) } : x));
       if (verb === 'apply' || verb === 'revert') setRevision((n) => n + 1);
     } catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
   };
   const changed = (report?.comparison || []).filter((r) => r.changed);
+  const hasChanges = changed.some((r) => r.key !== 'expected_fps');
   return (
     <Panel title="Benchmark" accent={running ? 'running' : report ? `score ${report.score}` : undefined} beam={running} data-testid="benchmark">
       <p className="mb-2 text-[11.5px] text-[var(--fg-dim)]">Runs a standardized clip through your current pipeline, finds the bottleneck, and recommends settings. Nothing changes until you apply.</p>
+      {!running && prog?.error && <p className="mb-2 text-[12px] text-[var(--danger)]" role="alert">{prog.error}</p>}
+      {!running && prog?.cancelled && <p className="mb-2 text-[12px] text-[var(--fg-dim)]" role="status">Benchmark cancelled.</p>}
       {prompt && !running && (
         <div className="grid grid-cols-2 gap-2">
           <label className="text-[11.5px] text-[var(--fg-dim)]">Faces per frame
@@ -159,7 +172,11 @@ export function BenchmarkPanel() {
             <Stat k="frame" v={`${prog.frame || 0}/${prog.total_frames || 0}`} />
             <Stat k="VRAM" v={`${Math.round(prog.vram_pct || 0)}%`} />
           </div>
-          <button type="button" className="btn btn-danger btn-sm mt-2" onClick={() => postJSON('/api/benchmark/cancel', {}).then(() => notify('Benchmark cancelled', 'info')).catch((e) => notify(e.message, 'error'))} data-testid="bench-cancel"><Square size={12} /> Cancel</button>
+          <button type="button" className="btn btn-danger btn-sm mt-2" disabled={!!busy} onClick={async () => {
+            setBusy('cancel');
+            try { await postJSON('/api/benchmark/cancel', {}); notify('Benchmark cancellation requested', 'info'); }
+            catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
+          }} data-testid="bench-cancel"><Square size={12} /> Cancel</button>
         </div>
       )}
       {report && !running && (
@@ -194,8 +211,8 @@ export function BenchmarkPanel() {
           )}
           {(report.warnings || []).map((w) => <div key={w} className="text-[11.5px] text-[var(--warn)]">{w}</div>)}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn-primary btn-sm" disabled={!!busy || report.applied || !changed.length} onClick={() => act('apply', 'Recommended settings applied')} data-testid="bench-apply"><Check size={13} /> {report.applied ? 'Applied' : 'Apply'}</button>
-            <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => act('decline', 'Kept your settings')} data-testid="bench-decline"><X size={13} /> Keep mine</button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={!!busy || report.applied || !hasChanges} onClick={() => act('apply', 'Recommended settings applied')} data-testid="bench-apply"><Check size={13} /> {report.applied ? 'Applied' : 'Apply'}</button>
+            <button type="button" className="btn btn-sm" disabled={!!busy || report.applied} onClick={() => act('decline', 'Kept your settings')} data-testid="bench-decline"><X size={13} /> Keep mine</button>
             <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => { if (window.confirm('Undo every setting a benchmark has changed, back to the shipped defaults for those settings?')) act('revert', 'Benchmark changes reverted'); }} data-testid="bench-revert"><Undo2 size={13} /> Revert benchmark changes</button>
           </div>
         </div>
@@ -210,13 +227,28 @@ export function AutotunePanel() {
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState('');
   const { hw } = useHardware();
-  const load = useCallback(async () => { try { setSt(await getJSON('/api/autotune')); } catch (e) { notify(`Auto-tune: ${e.message}`, 'error'); } }, []);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try { setSt(await getJSON('/api/autotune')); setError(''); }
+    catch (e) { setError(e.message); }
+  }, []);
   useEffect(() => { load(); }, [load]);
   const running = !!st?.progress?.running;
-  usePoll(load, 1500, running);
+  const finishing = !!st?.progress && !running && !st.ready && !st.reason;
+  usePoll(load, 1500, running || finishing);
+  const finished = st?.result?.finished;
+  const applied = Object.keys(st?.result?.applied || {}).length > 0;
+  useEffect(() => {
+    if (finished && applied) useStudio.getState().boot().catch(() => {});
+  }, [finished, applied]);
   const post = async (verb, ok) => {
     setBusy(verb);
-    try { const r = await postJSON(TUNE_ROUTE[verb], {}); notify(r?.status === 'nothing_to_revert' ? 'Nothing to revert' : ok); await load(); if (verb === 'revert') useStudio.getState().boot().catch(() => {}); }
+    try {
+      const r = await postJSON(TUNE_ROUTE[verb], {});
+      notify(r?.status === 'nothing_to_revert' ? 'Nothing to revert' : r?.status === 'idle' ? 'Auto-tune is not running' : ok);
+      await load();
+      if (verb === 'revert' && r?.status === 'reverted') useStudio.getState().boot().catch(() => {});
+    }
     catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
   };
   const res = st?.result;
@@ -224,13 +256,14 @@ export function AutotunePanel() {
   return (
     <Panel title="Auto-tune" accent={running ? 'running' : undefined} beam={running} data-testid="autotune">
       <p className="mb-2 text-[11.5px] text-[var(--fg-dim)]">Replays your last render on a short stretch of it with each provider and batch size, confirms the fastest that still swaps every face, and applies it.</p>
-      {!st && <div className="bar indeterminate"><i /></div>}
+      {error && <p className="mb-2 text-[12px] text-[var(--danger)]" role="alert">{error}</p>}
+      {!st && !error && <div className="bar indeterminate"><i /></div>}
       {st && !running && (
         <div className="space-y-2">
           <div className="text-[12px] text-[var(--fg-dim)]">{st.ready ? <>Ready on <b className="text-white">{st.target}</b> ({st.available_frames} frames)</> : <span className="text-[var(--warn)]">{st.reason || 'Not ready'}</span>}</div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-primary btn-sm" disabled={!st.ready || !!busy} onClick={() => post('start', 'Auto-tune started')} data-testid="autotune-start"><Wand2 size={13} /> Start auto-tune</button>
-            {res?.applied && Object.keys(res.applied).length > 0 && (
+            {applied && (
               <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => post('revert', 'Auto-tune changes reverted')} data-testid="autotune-revert"><Undo2 size={13} /> Revert</button>
             )}
           </div>
@@ -240,13 +273,13 @@ export function AutotunePanel() {
         <div data-testid="autotune-progress">
           <div className="text-[12px] text-white">{p.status || p.phase}{p.arm || p.current_arm ? ` · ${p.arm || p.current_arm}` : ''}</div>
           {p.arms_total ? <div className="bar mt-1.5"><i style={{ width: `${(p.arms_done / p.arms_total) * 100}%` }} /></div> : <div className="bar indeterminate mt-1.5"><i /></div>}
-          <button type="button" className="btn btn-danger btn-sm mt-2" onClick={() => post('cancel', 'Auto-tune cancelled')} data-testid="autotune-cancel"><Square size={12} /> Cancel</button>
+          <button type="button" className="btn btn-danger btn-sm mt-2" disabled={!!busy} onClick={() => post('cancel', 'Auto-tune cancellation requested')} data-testid="autotune-cancel"><Square size={12} /> Cancel</button>
         </div>
       )}
       {res && !running && (
         <div className="mt-2 rounded-xl border border-[var(--rule)] p-2 text-[12px]" data-testid="autotune-result">
           <div>Last run: <b style={{ color: res.status === 'complete' ? 'var(--ok)' : 'var(--warn)' }}>{res.status}</b>{res.target ? ` on ${res.target}` : ''}{res.finished ? ` · ${String(res.finished).replace('T', ' ')}` : ''}</div>
-          {res.winner && <div className="mt-0.5 text-[var(--fg-dim)]">Fastest: <b className="text-white">{res.winner.arm}</b> at {res.winner.fps} fps{res.winner.changed ? ' (applied)' : ' (already your setting)'}</div>}
+          {res.winner && <div className="mt-0.5 text-[var(--fg-dim)]">Fastest: <b className="text-white">{res.winner.arm}</b> at {res.winner.fps} fps{Object.keys(res.reverted || {}).length ? ' (reverted)' : res.restart_required && applied ? ' (restart required)' : applied ? ' (changes applied)' : ''}</div>}
           {res.error && <div className="mt-0.5 text-[var(--danger)]">{res.error}</div>}
           {deviceLabel(hw) && <div className="mt-0.5 text-[11px] text-[var(--fg-faint)]">Tuned on {deviceLabel(hw)}: the winner is specific to this device.</div>}
         </div>

@@ -4,7 +4,7 @@ import { useStudio } from '../../engine/studio';
 import { Panel } from '../../fx/effects';
 import { notify } from '../../ui/controls';
 import { dur, when } from './format';
-import { delta, diffSettings, facesPerSec, METRICS, runName, runStatus, show, timeOf } from './historyModel';
+import { delta, diffSettings, facesPerSec, METRICS, runName, runSettings, runStatus, show, timeOf } from './historyModel';
 
 // The History compare drawer: two runs (or one run against the settings the Studio has now), their
 // numbers side by side, and every setting that differs. Click a value to put it into the Studio's
@@ -30,8 +30,9 @@ const apply = (settings) => { useStudio.getState().setSettings(settings || {}); 
 export default function CompareDrawer({ a, b, onClear, onSwap }) {
   const current = useStudio((s) => s.settings);
   const [q, setQ] = useState('');
-  const bSettings = b ? b.settings || {} : current || {};
-  const keys = useMemo(() => diffSettings(a.settings || {}, bSettings), [a, bSettings]);
+  const aSettings = useMemo(() => runSettings(a.settings), [a.settings]);
+  const bSettings = useMemo(() => runSettings(b ? b.settings : current), [b, current]);
+  const keys = useMemo(() => diffSettings(aSettings, bSettings), [aSettings, bSettings]);
   const shown = keys.filter((k) => !q || k.toLowerCase().includes(q.toLowerCase()));
   const nameB = b ? when(timeOf(b)) : 'Current settings';
   return (
@@ -45,13 +46,13 @@ export default function CompareDrawer({ a, b, onClear, onSwap }) {
           <div className="font-mono text-[10px] text-[var(--accent)]">A</div>
           <div className="truncate font-semibold text-white" title={runName(a)}>{runName(a)}</div>
           <div className="text-[var(--fg-faint)]">{when(timeOf(a))}</div>
-          {a.settings && <button type="button" className="btn btn-sm mt-1.5" onClick={() => apply(a.settings)}><RotateCcw size={12} /> Apply A</button>}
+          {Object.keys(aSettings).length > 0 && <button type="button" className="btn btn-sm mt-1.5" onClick={() => apply(aSettings)}><RotateCcw size={12} /> Apply A</button>}
         </div>
         <div className="rounded-lg border border-[var(--rule)] bg-black/30 p-2">
           <div className="font-mono text-[10px] text-[var(--accent-2)]">B</div>
           <div className="truncate font-semibold text-white">{b ? runName(b) : 'Studio settings'}</div>
           <div className="text-[var(--fg-faint)]">{nameB}</div>
-          {b?.settings && <button type="button" className="btn btn-sm mt-1.5" onClick={() => apply(b.settings)}><RotateCcw size={12} /> Apply B</button>}
+          {b && Object.keys(bSettings).length > 0 && <button type="button" className="btn btn-sm mt-1.5" onClick={() => apply(bSettings)}><RotateCcw size={12} /> Apply B</button>}
         </div>
       </div>
       {!b && <p className="mt-2 text-[11.5px] text-[var(--fg-faint)]">Tick a second run to compare two runs; until then A is compared with the settings the Studio has now.</p>}
@@ -91,7 +92,7 @@ export default function CompareDrawer({ a, b, onClear, onSwap }) {
               {shown.map((k) => (
                 <tr key={k} className="border-t border-[var(--rule)]">
                   <td className="py-1 pr-3 align-top text-[var(--fg-dim)]">{k}</td>
-                  {[a.settings?.[k], bSettings[k]].map((v, i) => (
+                  {[aSettings[k], bSettings[k]].map((v, i) => (
                     <td key={i} className={`max-w-[180px] py-1 align-top ${i === 0 ? 'pr-3' : ''}`}>
                       {v === undefined
                         ? <span className="text-[var(--fg-faint)]">—</span>

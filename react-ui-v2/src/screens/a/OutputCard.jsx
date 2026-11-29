@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Film, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { ExternalLink, File, Film, Image as ImageIcon, Trash2 } from 'lucide-react';
 import QualityReport from '../../ui/QualityReport';
 import { CheckBox } from './Controls';
-import { setDuration } from './durations';
+import { probeDurations, setDuration } from './durations';
 import { bytes, clock, when } from './format';
 
 // One output file as a grid card or a list row. A video is only mounted while its card is near the
@@ -39,7 +39,7 @@ function Thumb({ f, hover }) {
     <span ref={ref} className="sa-thumb">
       {!seen ? null : video
         ? <video ref={vid} src={`${f.url}#t=0.001`} muted loop playsInline preload="metadata" onLoadedMetadata={(e) => setDuration(f, e.currentTarget.duration)} />
-        : <img src={f.url} alt="" loading="lazy" decoding="async" />}
+        : f.kind === 'image' ? <img src={f.url} alt="" loading="lazy" decoding="async" /> : null}
     </span>
   );
 }
@@ -52,7 +52,7 @@ export function GridCard({ f, selected, anySelected, duration, run, onActivate, 
       onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <button type="button" className="sa-card-media" aria-label={`View ${f.name}`} onClick={(e) => onActivate(f, e)}>
         <Thumb f={f} hover={hover} />
-        <span className="absolute bottom-2 left-2 badge badge-dim bg-black/65">{video ? <Film size={11} /> : <ImageIcon size={11} />} {video ? 'video' : 'image'}</span>
+        <span className="absolute bottom-2 left-2 badge badge-dim bg-black/65">{video ? <Film size={11} /> : f.kind === 'image' ? <ImageIcon size={11} /> : <File size={11} />} {f.kind}</span>
         {video && duration ? <span className="absolute bottom-2 right-2 badge badge-dim bg-black/65 tnum">{clock(duration)}</span> : null}
       </button>
       <CheckBox className={`sa-card-check ${anySelected || selected ? 'sa-show' : ''}`} checked={selected} label={`Select ${f.name}`} onToggle={(e) => onToggle(f, e)} />
@@ -71,11 +71,12 @@ export function GridCard({ f, selected, anySelected, duration, run, onActivate, 
 
 export function ListRow({ f, selected, duration, run, onActivate, onToggle, onDelete }) {
   const video = f.kind === 'video';
+  useEffect(() => { if (video) probeDurations([f]); }, [f, video]);
   return (
     <article className={`sa-lrow ${selected ? 'selected' : ''}`} data-testid="output-row" data-selected={selected ? 'true' : 'false'}>
       <CheckBox checked={selected} label={`Select ${f.name}`} onToggle={(e) => onToggle(f, e)} className="sa-show" />
       <button type="button" className="sa-lthumb" aria-label={`View ${f.name}`} onClick={(e) => onActivate(f, e)} tabIndex={-1}>
-        {video ? <Film size={16} className="text-[var(--fg-faint)]" /> : <img src={f.url} alt="" loading="lazy" decoding="async" />}
+        {video ? <Film size={16} className="text-[var(--fg-faint)]" /> : f.kind === 'image' ? <img src={f.url} alt="" loading="lazy" decoding="async" /> : <File size={16} className="text-[var(--fg-faint)]" />}
       </button>
       <button type="button" className="sa-lname" onClick={(e) => onActivate(f, e)} title={f.name}>{f.name}</button>
       <span className="sa-lcell hidden md:block">{video ? 'Video' : f.kind === 'image' ? 'Image' : 'File'}</span>

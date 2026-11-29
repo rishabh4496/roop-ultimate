@@ -10,6 +10,7 @@ import QualityReport from '../../ui/QualityReport';
 import SplitPane from './SplitPane';
 import { oneOf, usePref } from './prefs';
 import { bytes, clock, dur, when } from './format';
+import { runSettings } from './historyModel';
 import { copyText, exportPreset, reuseAsSource, reuseAsTarget, reveal } from './outputActions';
 
 // ── The output viewer ────────────────────────────────────────────────────────
@@ -35,7 +36,7 @@ function IconBtn({ label, onClick, disabled, pressed, children, testid }) {
 }
 
 // ── Image: wheel / pinch-free zoom about the cursor, drag to pan, optional wipe against the original ──
-function ImageStage({ file, original, wipe, onWipe, apiRef, onMeta }) {
+function ImageStage({ file, original, wipe, onWipe, apiRef, onMeta, onOriginalError }) {
   const stage = useRef(null);
   const layer = useRef(null);
   const img = useRef(null);
@@ -43,6 +44,7 @@ function ImageStage({ file, original, wipe, onWipe, apiRef, onMeta }) {
   const raf = useRef(0);
   const pan = useRef(null);
   const [zoom, setZoom] = useState(1);
+  const [failed, setFailed] = useState(false);
 
   const paint = useCallback(() => {
     cancelAnimationFrame(raf.current);
@@ -126,16 +128,18 @@ function ImageStage({ file, original, wipe, onWipe, apiRef, onMeta }) {
       onDoubleClick={(e) => { if (!e.target.closest('.sa-stage-bar')) zoomTo(view.current.s > 1 ? 1 : 2.5, e.clientX, e.clientY); }}
       data-testid="lightbox-image-stage" style={{ cursor: zoom > 1 ? 'grab' : 'default' }}>
       <div ref={layer} className="sa-zlayer">
-        <img ref={img} src={file.url} alt={file.name} draggable={false} onLoad={(e) => onMeta({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
+        <img ref={img} src={file.url} alt={file.name} draggable={false} onError={() => setFailed(true)}
+          onLoad={(e) => { setFailed(false); onMeta({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }); }} />
         {original && (
           <>
-            <img src={original.url} alt="Original" draggable={false} className="sa-zover" style={{ clipPath: `inset(0 ${100 - wipe}% 0 0)` }} />
+            <img src={original.url} alt="Original" draggable={false} className="sa-zover" style={{ clipPath: `inset(0 ${100 - wipe}% 0 0)` }} onError={onOriginalError} />
             <span className="sa-wipe-line" style={{ left: `${wipe}%` }} aria-hidden="true" />
           </>
         )}
       </div>
       {original && <span className="sa-tag sa-tag-l">Original</span>}
       {original && <span className="sa-tag sa-tag-r">Result</span>}
+      {failed && <span className="sa-tag sa-tag-l" role="alert">The image could not be loaded.</span>}
       <div className="sa-stage-bar">
         {original && (
           <input type="range" className="range sa-wipe" min={0} max={100} value={wipe} aria-label="Comparison position" onChange={(e) => onWipe(Number(e.target.value))} />
@@ -151,7 +155,7 @@ function ImageStage({ file, original, wipe, onWipe, apiRef, onMeta }) {
 }
 
 // ── Video: frame step, speed, loop, and a second video kept in step for the comparison ──
-function VideoStage({ file, original, offset, apiRef, onMeta, startFps }) {
+function VideoStage({ file, original, offset, apiRef, onMeta, startFps, onOriginalError }) {
   const v = useRef(null);
   const o = useRef(null);
   const seek = useRef(null);
@@ -163,6 +167,8 @@ function VideoStage({ file, original, offset, apiRef, onMeta, startFps }) {
   const [muted, setMuted] = useState(false);
   const [duration, setDuration] = useState(0);
   const [shownFps, setShownFps] = useState(startFps || null);
+  const [failed, setFailed] = useState(false);
+  const originalUrl = original?.url;
 
   const sync = useCallback(() => {
     const el = v.current;
@@ -200,8 +206,10 @@ function VideoStage({ file, original, offset, apiRef, onMeta, startFps }) {
     const deltas = [];
     const cb = (_now, md) => {
       if (stopped) return;
-      if (last != null) { const d = md.mediaTime - last; if (d > 0.002 && d < 0.2) deltas.push(d); }
-      last = md.mediaTime;
+      if (!el.paused && !el.seeking && el.playbackRate === 1) {
+        if (last != null) { const d = md.mediaTime - last; if (d > 0.002 && d < 0.2) deltas.push(d); }
+        last = md.mediaTime;
+      } else last = null;
       if (deltas.length >= 8) {
         deltas.sort((a, b) => a - b);
         fps.current = snapFps(1 / deltas[deltas.length >> 1]);
@@ -218,18 +226,30 @@ function VideoStage({ file, original, offset, apiRef, onMeta, startFps }) {
   useEffect(() => {
     const a = v.current; const b = o.current;
     if (!a || !b) return undefined;
-    const align = () => { const want = Math.max(0, a.currentTime + offset); if (Math.abs(b.currentTime - want) > 0.12) b.currentTime = want; };
-    const onPlay = () => { align(); b.play().catch(() => {}); };
-    const onPause = () => { b.pause(); align(); };
-    const onRate = () => { b.playbackRate = a.playbackRate; };
-    a.addEventListener('play', onPlay); a.addEventListener('pause', onPause); a.addEventListener('seeked', align);
-    a.addEventListener('timeupdate', align); a.addEventListener('ratechange', onRate);
-    b.muted = true; onRate(); align(); if (!a.paused) onPlay();
-    return () => {
-      a.removeEventListener('play', onPlay); a.removeEventListener('pause', onPause); a.removeEventListener('seeked', align);
-      a.removeEventListener('timeupdate', align); a.removeEventListener('ratechange', onRate);
+    const align = (tolerance) => {
+      if (a.readyState < 1 || b.readyState < 1) return;
+      const want = clamp(a.currentTime + offset, 0, Number.isFinite(b.duration) ? b.duration : Infinity);
+      if (Math.abs(b.currentTime - want) > tolerance) b.currentTime = want;
     };
-  }, [original, offset]);
+    const alignNow = () => align(0.002);
+    const onPlay = () => { alignNow(); if (b.paused) b.play().catch(() => {}); };
+    const onPause = () => { b.pause(); alignNow(); };
+    const onRate = () => { b.playbackRate = a.playbackRate; };
+    const onTime = () => align(a.paused ? 0.002 : 0.12);
+    const onReady = () => { if (!a.paused && !a.seeking && a.readyState >= 3) onPlay(); else alignNow(); };
+    const events = {
+      loadedmetadata: alignNow, playing: onPlay, pause: onPause, waiting: onPause, ended: onPause,
+      seeking: alignNow, seeked: onReady, timeupdate: onTime, ratechange: onRate,
+    };
+    Object.entries(events).forEach(([event, fn]) => a.addEventListener(event, fn));
+    b.addEventListener('loadedmetadata', onReady);
+    onRate();
+    onReady();
+    return () => {
+      Object.entries(events).forEach(([event, fn]) => a.removeEventListener(event, fn));
+      b.removeEventListener('loadedmetadata', onReady);
+    };
+  }, [originalUrl, offset]);
 
   const toggle = useCallback(() => { const el = v.current; if (!el) return; if (el.paused) el.play().catch(() => {}); else el.pause(); }, []);
   const step = useCallback((dir) => {
@@ -255,12 +275,13 @@ function VideoStage({ file, original, offset, apiRef, onMeta, startFps }) {
       <div className={`sa-vwrap ${original ? 'sa-vwrap-2' : ''}`}>
         {original && (
           <figure className="sa-vfig">
-            <video ref={o} src={original.url} muted playsInline preload="auto" aria-label="Original video" />
+            <video key={originalUrl} ref={o} src={originalUrl} muted playsInline preload="auto" aria-label="Original video" onError={onOriginalError} />
             <figcaption className="sa-tag sa-tag-l">Original</figcaption>
           </figure>
         )}
         <figure className="sa-vfig">
-          <video ref={v} src={src} playsInline preload="auto" loop={loop} muted={muted} onClick={toggle} aria-label={file.name} data-testid="lightbox-video" />
+          <video ref={v} src={src} playsInline preload="auto" loop={loop} muted={muted} onClick={toggle} aria-label={file.name} data-testid="lightbox-video" onError={() => setFailed(true)} />
+          {failed && <figcaption className="sa-tag sa-tag-l" role="alert">The video could not be loaded.</figcaption>}
           {original && <figcaption className="sa-tag sa-tag-r">Result</figcaption>}
         </figure>
       </div>
@@ -326,7 +347,12 @@ function Details({ file, run, meta, presets, onDelete, onChanged }) {
             {run.settings?.selected_enhancer && <span className="chip" title="selected_enhancer">{String(run.settings.selected_enhancer)}</span>}
           </div>
           {run.settings && (
-            <button type="button" className="btn btn-sm mt-2" onClick={() => { useStudio.getState().setSettings(run.settings); notify('Settings from that run applied'); }}>
+            <button type="button" className="btn btn-sm mt-2" onClick={() => {
+              const patch = runSettings(run.settings);
+              if (!Object.keys(patch).length) { notify('This run has no saved Studio settings', 'warn'); return; }
+              useStudio.getState().setSettings(patch);
+              notify('Settings from that run applied');
+            }}>
               <RotateCcw size={13} /> Apply this run's settings
             </button>
           )}
@@ -337,8 +363,8 @@ function Details({ file, run, meta, presets, onDelete, onChanged }) {
         <a className="btn btn-sm" href={file.url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open</a>
         <a className="btn btn-sm" href={file.url} download={file.name}><Download size={13} /> Download</a>
         {file.absolute_path && <button type="button" className="btn btn-sm" onClick={() => reveal(file.absolute_path)}><FolderOpen size={13} /> Show in folder</button>}
-        <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => withBusy('target', () => reuseAsTarget(file))}>{video ? <Film size={13} /> : <ImageIcon size={13} />} Use as target</button>
-        {!video && <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => withBusy('source', () => reuseAsSource(file))}>Use as source</button>}
+        {file.kind !== 'file' && <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => withBusy('target', () => reuseAsTarget(file))}>{video ? <Film size={13} /> : <ImageIcon size={13} />} Use as target</button>}
+        {file.kind === 'image' && <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => withBusy('source', () => reuseAsSource(file))}>Use as source</button>}
         <button type="button" className="btn btn-danger btn-sm" onClick={() => onDelete(file)} data-testid="lightbox-delete"><Trash2 size={13} /> Delete</button>
       </section>
 
@@ -385,12 +411,22 @@ function LightboxBody({ items, file, index, onName, onClose, onDelete, sourceOf,
   const [meta, setMeta] = useState({});
   const video = file.kind === 'video';
   const src = sourceOf(file);
-  const canCompare = !!src?.url && (!src.kind || src.kind === file.kind);
+  const canCompare = file.kind !== 'file' && !!src?.url && src.kind === file.kind;
   const comparing = compare && canCompare;
-  const offset = src?.fps > 0 && src?.start_frame > 0 ? src.start_frame / src.fps : 0;
+  const offset = src?.offsetS || 0;
 
   const onMeta = useCallback((m) => setMeta((p) => ({ ...p, ...m })), []);
   useEffect(() => { setMeta({}); }, [file.name]);
+
+  useEffect(() => {
+    const el = root.current;
+    if (el && !el.contains(document.activeElement)) el.focus();
+  }, [file.name, comparing, side]);
+
+  const originalError = () => {
+    setCompare(false);
+    notify('The original could not be loaded for comparison', 'error');
+  };
 
   const go = useCallback((d) => {
     const next = items[clamp(index + d, 0, items.length - 1)];
@@ -408,6 +444,7 @@ function LightboxBody({ items, file, index, onName, onClose, onDelete, sourceOf,
   }, [items, index]);
 
   const onKeyDown = (e) => {
+    if (e.defaultPrevented) return;
     const t = e.target;
     const tag = t.tagName;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); return; }
@@ -462,8 +499,12 @@ function LightboxBody({ items, file, index, onName, onClose, onDelete, sourceOf,
         label="Resize the details sidebar" sideLabel="File details"
         side={<Details file={file} run={runOf(file)} meta={meta} presets={presets} onDelete={onDelete} onChanged={onChanged} />}>
         {video
-          ? <VideoStage key={file.name} file={file} original={comparing ? src : null} offset={offset} apiRef={stageApi} onMeta={onMeta} startFps={src?.fps > 0 ? src.fps : 0} />
-          : <ImageStage key={file.name} file={file} original={comparing ? src : null} wipe={wipe} onWipe={setWipe} apiRef={stageApi} onMeta={onMeta} />}
+          ? <VideoStage key={file.name} file={file} original={comparing ? src : null} offset={offset} apiRef={stageApi} onMeta={onMeta}
+            startFps={src?.fps > 0 ? src.fps : 0} onOriginalError={originalError} />
+          : file.kind === 'image'
+            ? <ImageStage key={file.name} file={file} original={comparing ? src : null} wipe={wipe} onWipe={setWipe}
+              apiRef={stageApi} onMeta={onMeta} onOriginalError={originalError} />
+            : <div className="sa-stage grid place-items-center text-[13px] text-[var(--fg-dim)]">No preview is available for this file.</div>}
       </SplitPane>
     </div>,
     document.body,

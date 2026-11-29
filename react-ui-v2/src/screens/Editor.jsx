@@ -16,7 +16,8 @@ import WipeCompare from './b/WipeCompare';
 const RESOLUTIONS = ['Original', '3840x', '2560x', '1920x', '1280x', '1024x', '640x'];
 const ROTATIONS = ['None', '90° Clockwise', '90° Counter-Clockwise', '180°'];
 const DEFAULTS = { resolution: 'Original', rotation: 'None', fps: 30, crop_left: 0, crop_right: 0, crop_top: 0, crop_bottom: 0, override_audio_path: '', audio_offset_ms: 0 };
-const isVideoFile = (f) => !!f && (f.type?.startsWith('video') || /\.(mp4|mkv|mov|avi|webm|gif)$/i.test(f.name));
+const isGifFile = (f) => !!f && (f.type === 'image/gif' || /\.gif$/i.test(f.name));
+const isVideoFile = (f) => !!f && (f.type?.startsWith('video') || /\.(mp4|m4v|mkv|mov|avi|webm|ts|mts|m2ts|mxf|mpg|mpeg|wmv|flv|3gp|ogv)$/i.test(f.name));
 
 // The stage keeps its own copy of the source (an object URL of the file that was processed), so picking a
 // different file in a tool does not change what is being compared until that tool runs again.
@@ -101,10 +102,10 @@ function Transform({ onResult }) {
       </div>
       <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
         {[['crop_left', 'Crop left'], ['crop_right', 'Crop right'], ['crop_top', 'Crop top'], ['crop_bottom', 'Crop bottom']].map(([k, l]) => (
-          <Slider key={k} label={l} value={o[k]} min={0} max={1000} step={2} format={(v) => `${v}px`} onChange={(v) => set(k, v)} />
+          <Slider key={k} label={l} value={o[k]} min={0} max={49} step={1} format={(v) => `${v}%`} onChange={(v) => set(k, v)} />
         ))}
       </div>
-      {isVideoFile(file) && (
+      {(isVideoFile(file) || isGifFile(file)) && (
         <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--rule)] bg-black/30 p-2.5">
           <Slider label="Output fps" value={o.fps} min={1} max={120} step={1} onChange={(v) => set('fps', v)} />
           <div className="flex flex-wrap items-center gap-2">
@@ -123,8 +124,8 @@ function Transform({ onResult }) {
         </div>
       )}
       <div className="mt-3 flex gap-2">
-        <button type="button" className="btn btn-primary flex-1" onClick={apply} disabled={busy || !file} data-testid="editor-apply">{busy ? <Loader2 size={15} className="animate-spin" /> : <Crop size={15} />} Apply</button>
-        <button type="button" className="btn btn-ghost" onClick={() => setO(DEFAULTS)}><RotateCw size={14} /> Reset</button>
+        <button type="button" className="btn btn-primary flex-1" onClick={apply} disabled={busy || audioBusy || !file} data-testid="editor-apply">{busy ? <Loader2 size={15} className="animate-spin" /> : <Crop size={15} />} Apply</button>
+        <button type="button" className="btn btn-ghost" disabled={audioBusy} onClick={() => setO(DEFAULTS)}><RotateCw size={14} /> Reset</button>
       </div>
     </Panel>
   );
@@ -200,7 +201,7 @@ function VideoToFaceset({ detectors }) {
               {busy === 'build' ? <Loader2 size={14} className="animate-spin" /> : <PackageCheck size={14} />} Build .fsz
             </button>
           </div>
-          {built?.path && <a className="btn btn-sm" href={fileUrl(built.path)} download><Download size={13} /> {built.name || 'faceset.fsz'}</a>}
+          {built?.name && <a className="btn btn-sm" href={fileUrl(built.name)} download={built.name}><Download size={13} /> {built.name}</a>}
         </div>
       )}
     </Panel>

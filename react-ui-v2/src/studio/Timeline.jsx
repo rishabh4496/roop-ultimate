@@ -125,7 +125,9 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
   // Keys (ignored while typing)
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.closest('input, textarea, select, [contenteditable], [role="separator"]')) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey ||
+          e.target.closest?.('input, textarea, select, [contenteditable], [role="separator"], [role="slider"], [role="dialog"]')) return;
+      if (e.key === ' ' && e.target.closest?.('button, [role="button"], a[href], summary')) return;
       const f = useStudio.getState().frame;
       const step = e.shiftKey ? 10 : 1;
       if (e.key === 'ArrowRight') { setFrame(f + step); e.preventDefault(); }

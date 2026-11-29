@@ -16,8 +16,8 @@ import { currentOf, differsFromDefault, diffRows, exportDoc, matches, needsResta
 // ── Settings: every setting the engine exposes, rendered from its own schema ──
 // app/settings.schema.json is generated from app/settings.py (the single source for a setting), so a
 // setting added there appears here with its label, section and type. Choices come from /api/meta.
-// Edits are STAGED here (the sticky bar says how many) and saved with one patch to /api/settings through
-// the store's debounced setSettings; "Apply as I change" restores the old save-as-you-go behaviour.
+// Edits are staged until the engine accepts a patch to /api/settings. "Apply as I change" sends
+// the same patch after a short pause instead of waiting for Save.
 
 const CHOICES = {
   swap_model: 'swap_models', selected_enhancer: 'enhancers', mask_engine: 'mask_engines', mask_engine_2: 'mask_engines',
@@ -90,21 +90,52 @@ function Control({ item, value, meta, onChange, q }) {
 // Reset every setting this screen shows to what a fresh install on THIS machine would start with
 // (GET /api/settings/defaults loads a throwaway Settings from a missing file; some defaults, such as
 // max_threads, are derived from the hardware). One confirmed patch; nothing else is touched.
-async function resetAll(settings, setSettings) {
-  let defaults;
-  try { defaults = await getJSON('/api/settings/defaults'); } catch (e) { notify(e.message, 'error'); return false; }
-  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+async function resetAll() {
+  const defaults = await getJSON('/api/settings/defaults');
+  if (!defaults || !Object.keys(defaults).length) throw new Error('The engine did not send this machine’s defaults');
+  const { settings: saved, setSettings } = useStudio.getState();
+  const { draft, drop } = useDraft.getState();
   const patch = {};
-  UI_SETTINGS.forEach((i) => { if (Object.prototype.hasOwnProperty.call(defaults || {}, i.key) && !same(settings[i.key], defaults[i.key])) patch[i.key] = defaults[i.key]; });
-  const n = Object.keys(patch).length;
-  if (!n) { notify('Every setting is already at its default', 'info'); return false; }
-  const names = UI_SETTINGS.filter((i) => i.key in patch).slice(0, 12).map((i) => `  ${i.label}`).join('\n');
+  const affected = UI_SETTINGS.filter((i) => {
+    if (!Object.prototype.hasOwnProperty.call(defaults, i.key)) return false;
+    if (!sameValue(saved[i.key], defaults[i.key])) patch[i.key] = defaults[i.key];
+    return i.key in patch || !sameValue(currentOf(i.key, saved, draft), defaults[i.key]);
+  });
+  const n = affected.length;
+  if (!n) { notify('Every setting is already at its default', 'info'); return; }
+  const names = affected.slice(0, 12).map((i) => `  ${i.label}`).join('\n');
   const more = n > 12 ? `\n  ...and ${n - 12} more` : '';
-  if (!window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} to the defaults for this machine?\n\n${names}${more}`)) return false;
-  setSettings(patch);
+  if (!window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} to the defaults for this machine?\n\n${names}${more}`)) return;
+  if (Object.keys(patch).length) await setSettings(patch, { confirm: true });
+  drop(affected.map((i) => i.key));
   notify(`Reset ${n} setting${n === 1 ? '' : 's'} to default`);
-  return true;
 }
+
+let autoSaveTimer;
+
+async function whileSaving(fn) {
+  const { saving } = useDraft.getState();
+  if (saving || !useStudio.getState().settings) return;
+  clearTimeout(autoSaveTimer);
+  useDraft.setState({ saving: true });
+  try { await fn(); }
+  catch (e) { notify(`Saving settings failed: ${e.message}`, 'error'); }
+  finally { useDraft.setState({ saving: false }); }
+}
+
+const saveDraft = (announce = true) => whileSaving(async () => {
+  const { settings: saved, setSettings } = useStudio.getState();
+  const { draft, clear } = useDraft.getState();
+  const patch = Object.fromEntries(Object.entries(draft).filter(([k, v]) => !sameValue(v, saved[k])));
+  const n = Object.keys(patch).length;
+  if (!n) return;
+  await setSettings(patch, { confirm: true });
+  clear();
+  const restart = UI_SETTINGS.filter((i) => i.key in patch && needsRestart(i));
+  if (announce || restart.length) {
+    notify(`Saved ${n} setting${n === 1 ? '' : 's'}${restart.length ? `; restart the app to apply ${restart.map((i) => i.label).slice(0, 3).join(', ')}${restart.length > 3 ? '…' : ''}` : ''}`, restart.length ? 'info' : 'success');
+  }
+});
 
 const isTyping = (t) => !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
@@ -112,8 +143,7 @@ function EngineSettings({ focus }) {
   const settings = useStudio((s) => s.settings);
   const saved = settings || {};
   const meta = useStudio((s) => s.meta);
-  const set = useStudio((s) => s.setSetting);
-  const setMany = useStudio((s) => s.setSettings);
+  const saving = useDraft((s) => s.saving);
   const draft = useDraft((s) => s.draft);
   const [q, setQ] = useState(focus.q);
   const [section, setSection] = useState('All');
@@ -122,7 +152,6 @@ function EngineSettings({ focus }) {
   const [rail, setRail] = useState(() => boolPref('settings.rail', true));
   const [auto, setAuto] = useState(() => boolPref('settings.auto', false));
   const [defaults, setDefaults] = useState(null);
-  const [resetting, setResetting] = useState(false);
   const [imp, setImp] = useState(null);
   const search = useRef(null);
   const fileInput = useRef(null);
@@ -149,40 +178,37 @@ function EngineSettings({ focus }) {
   }, [saved, draft, defMap]); // eslint-disable-line react-hooks/exhaustive-deps
   const totalChanged = Object.values(stats).reduce((n, s) => n + s.changed, 0);
 
-  // Stage a patch (or apply it at once under "Apply as I change").
   const apply = (patch) => {
-    const keys = Object.keys(patch);
-    if (!keys.length) return;
-    if (auto) { setMany(patch); useDraft.getState().drop(keys); } else useDraft.getState().stage(patch, saved);
+    if (!Object.keys(patch).length) return;
+    useDraft.getState().stage(patch, saved);
+    if (auto) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = setTimeout(() => saveDraft(false), 450);
+    }
   };
-  const edit = (key, v) => { if (auto) { set(key, v); useDraft.getState().drop(key); } else useDraft.getState().stage({ [key]: v }, saved); };
+  const edit = (key, v) => apply({ [key]: v });
   const toDefault = (item) => apply({ [item.key]: defMap[item.key] });
   const revert = (item) => useDraft.getState().drop(item.key);
   const resetSection = (sec) => {
     const patch = {};
     UI_SETTINGS.filter((i) => i.section === sec && differsFromDefault(i, cur(i.key), defMap)).forEach((i) => { patch[i.key] = defMap[i.key]; });
     const n = Object.keys(patch).length;
-    if (auto && !window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} in “${sec}” to the default for this machine?`)) return;
+    if (!n || (auto && !window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} in “${sec}” to the default for this machine?`))) return;
     apply(patch);
-    notify(auto ? `Reset ${n} setting${n === 1 ? '' : 's'} in ${sec}` : `Staged ${n} reset${n === 1 ? '' : 's'} in ${sec}: press Save to keep them`, 'info');
+    if (!auto) notify(`Staged ${n} reset${n === 1 ? '' : 's'} in ${sec}: press Save to keep them`, 'info');
   };
 
-  const save = () => {
-    const patch = Object.fromEntries(dirtyKeys.map((k) => [k, draft[k]]));
-    if (!dirtyKeys.length) return;
-    setMany(patch);
+  const discard = () => {
+    clearTimeout(autoSaveTimer);
     useDraft.getState().clear();
-    const restart = UI_SETTINGS.filter((i) => i.key in patch && needsRestart(i));
-    notify(`Saved ${dirtyKeys.length} setting${dirtyKeys.length === 1 ? '' : 's'}${restart.length ? `; restart the app to apply ${restart.map((i) => i.label).slice(0, 3).join(', ')}${restart.length > 3 ? '…' : ''}` : ''}`, restart.length ? 'info' : 'success');
+    notify('Discarded the unsaved changes', 'info');
   };
-  const discard = () => { useDraft.getState().clear(); notify('Discarded the unsaved changes', 'info'); };
-  const saveRef = useRef(save);
-  saveRef.current = save;
 
   // `#/settings?q=blend` (or a palette link while Settings is open): fill the search, jump to the first match.
   useEffect(() => {
     if (!focus.n) return undefined;
     setQ(focus.q); setSection('All'); setChangedOnly(false); setView('edit');
+    if (!focus.q) return undefined;
     const t = setTimeout(() => {
       const row = document.querySelector('[data-testid="settings-engine"] [data-sb-row]');
       if (!row) return;
@@ -196,7 +222,7 @@ function EngineSettings({ focus }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) { e.preventDefault(); search.current?.focus(); }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveRef.current(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveDraft(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -206,7 +232,8 @@ function EngineSettings({ focus }) {
   const toggleAuto = () => {
     writePref('settings.auto', !auto);
     // Switching to save-as-you-go with edits staged: send them now rather than strand them.
-    if (!auto && dirtyKeys.length) { setMany(Object.fromEntries(dirtyKeys.map((k) => [k, draft[k]]))); useDraft.getState().clear(); }
+    if (auto) clearTimeout(autoSaveTimer);
+    else if (dirtyKeys.length) saveDraft();
     setAuto(!auto);
   };
 
@@ -221,7 +248,7 @@ function EngineSettings({ focus }) {
     const patch = {};
     imp.result.changes.forEach((c) => { patch[c.item.key] = c.to; });
     apply(patch);
-    notify(auto ? `Applied ${imp.result.changes.length} imported settings` : `Staged ${imp.result.changes.length} imported settings: review them, then Save`, 'info');
+    if (!auto) notify(`Staged ${imp.result.changes.length} imported settings: review them, then Save`, 'info');
     setImp(null);
   };
   const exportJson = () => {
@@ -247,8 +274,8 @@ function EngineSettings({ focus }) {
   const restartDirty = dirtyKeys.filter((k) => UI_SETTINGS.some((i) => i.key === k && needsRestart(i))).length;
 
   return (
-    <div className="space-y-3" data-testid="settings-engine">
-      {!settings && <div className="rounded-xl border border-[color-mix(in_oklab,var(--warn)_35%,transparent)] px-3 py-2 text-[12.5px] text-[var(--warn)]" role="status">The engine has not sent its settings yet. The values below are the schema defaults, and nothing can be saved until it answers.</div>}
+    <fieldset className="min-w-0 space-y-3 border-0 p-0" disabled={saving || !settings} data-testid="settings-engine">
+      {!settings && <div className="rounded-xl border border-[color-mix(in_oklab,var(--warn)_35%,transparent)] px-3 py-2 text-[12.5px] text-[var(--warn)]" role="status">The engine has not sent its settings yet. Nothing can be saved until it answers.</div>}
       <div className="flex flex-wrap items-end gap-2">
         <p className="min-w-[200px] flex-1 text-[13px] text-[var(--fg-dim)]">{UI_SETTINGS.length} engine settings, from the engine's own schema. {auto ? 'Changes save as you make them.' : 'Edits are staged until you press Save.'}</p>
         <label className="relative">
@@ -269,9 +296,8 @@ function EngineSettings({ focus }) {
         <button type="button" className="btn !h-9" onClick={() => fileInput.current?.click()} data-testid="settings-import-btn"><Upload size={14} /> Import</button>
         <button type="button" className="btn !h-9" onClick={exportJson} data-testid="settings-export"><Download size={14} /> Export</button>
         <input ref={fileInput} type="file" accept="application/json,.json" className="hidden" onChange={onFile} aria-label="Import settings file" />
-        <button type="button" className="btn !h-9" disabled={resetting} data-testid="settings-reset-all"
-          onClick={async () => { setResetting(true); try { if (await resetAll(saved, setMany)) useDraft.getState().clear(); } finally { setResetting(false); } }}>
-          {resetting ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />} Reset all
+        <button type="button" className="btn !h-9" data-testid="settings-reset-all" onClick={() => whileSaving(resetAll)}>
+          <RotateCcw size={14} /> Reset all
         </button>
       </div>
       {imp && <ImportPreview result={imp.result} filename={imp.filename} onApply={applyImport} onCancel={() => setImp(null)} />}
@@ -353,11 +379,11 @@ function EngineSettings({ focus }) {
           <span className="ml-auto flex flex-wrap items-center gap-2">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setView('diff')}><GitCompare size={13} /> Review</button>
             <button type="button" className="btn btn-sm" onClick={discard} data-testid="settings-discard"><Undo2 size={13} /> Discard</button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={save} data-testid="settings-save" title="Ctrl+S"><Save size={13} /> Save</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => saveDraft()} data-testid="settings-save" title="Ctrl+S">{saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} {saving ? 'Saving…' : 'Save'}</button>
           </span>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }
 
@@ -369,35 +395,34 @@ const TABS = [
 ];
 
 // #/settings?tab=tuning&q=blend
-const hashParams = () => {
-  const h = String(window.location.hash || '');
-  const i = h.indexOf('?');
-  return new URLSearchParams(i >= 0 ? h.slice(i + 1) : '');
-};
+function settingsLocation() {
+  const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  const q = params.get('q') || '';
+  const requested = params.get('tab');
+  return { tab: !q && TABS.some((t) => t.id === requested) ? requested : 'engine', q };
+}
 
 export default function Settings() {
-  const tabFromHash = () => {
-    const t = hashParams().get('tab');
-    return TABS.some((x) => x.id === t) ? t : null;
-  };
-  const [tab, setTab] = useState(() => tabFromHash() || 'engine');
-  const [focus, setFocus] = useState(() => ({ q: hashParams().get('q') || '', n: hashParams().get('q') ? 1 : 0 }));
-  // A link (or the command palette) to #/settings?tab=x or ?q=x while Settings is already open.
+  const [location, setLocation] = useState(() => {
+    const { tab, q } = settingsLocation();
+    return { tab, q, n: q ? 1 : 0 };
+  });
+  const { tab } = location;
   useEffect(() => {
-    const onHash = () => {
-      const t = tabFromHash();
-      const q = hashParams().get('q');
-      if (q) { setTab('engine'); setFocus((f) => ({ q, n: f.n + 1 })); } else if (t) setTab(t);
-    };
+    const onHash = () => setLocation((prev) => ({ ...settingsLocation(), n: prev.n + 1 }));
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+  const selectTab = (id) => {
+    const hash = id === 'engine' ? '#/settings' : `#/settings?tab=${id}`;
+    if (window.location.hash !== hash) window.location.hash = hash;
+  };
   const onTabKey = (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const i = TABS.findIndex((t) => t.id === tab);
     const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
     e.preventDefault();
-    setTab(next.id);
+    selectTab(next.id);
     requestAnimationFrame(() => document.querySelector(`[data-testid="settings-tab-${next.id}"]`)?.focus());
   };
   return (
@@ -407,11 +432,11 @@ export default function Settings() {
         <div className="ml-auto flex gap-1.5" role="tablist" aria-label="Settings pages" onKeyDown={onTabKey}>
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} className={`chip !h-8 ${tab === t.id ? 'on' : ''}`}
-              onClick={() => setTab(t.id)} data-testid={`settings-tab-${t.id}`}><t.icon size={13} /> {t.label}</button>
+              onClick={() => selectTab(t.id)} data-testid={`settings-tab-${t.id}`}><t.icon size={13} /> {t.label}</button>
           ))}
         </div>
       </div>
-      {tab === 'engine' && <EngineSettings focus={focus} />}
+      {tab === 'engine' && <EngineSettings focus={location} />}
       {tab === 'storage' && <StoragePanel />}
       {tab === 'tuning' && <TuningPanels />}
       {tab === 'system' && <SystemPanels />}

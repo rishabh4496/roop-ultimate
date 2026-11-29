@@ -46,7 +46,9 @@ export function jobFrames(job, targets = []) {
   if (a != null && b != null && b >= a) return b - a + 1;
   const t = num(job.progress?.frames_total);
   if (t > 0) return t;
-  const n = num(targets.find((x) => x.name === job.target_name)?.frames);
+  const id = job.target_media_id;
+  const matches = targets.filter((x) => id ? (x.media_id || x.id) === id : x.name === job.target_name);
+  const n = matches.length === 1 ? num(matches[0].frames) : null;
   return n > 0 ? n : null;
 }
 
@@ -56,18 +58,19 @@ export function jobFrames(job, targets = []) {
  * job duration. `unknown` counts the jobs nothing could be estimated for.
  */
 export function queueEta(jobs, targets = [], now = Date.now() / 1000) {
-  let doneSecs = 0; let doneFrames = 0; let doneCount = 0; let liveFps = null;
+  let doneSecs = 0; let doneFrames = 0; let doneCount = 0; let measuredSecs = 0; let liveFps = null;
   for (const j of jobs) {
     const s = jobStats(j, now);
     if (s.st === 'COMPLETED' && s.elapsed > 0) {
       doneSecs += s.elapsed; doneCount += 1;
       const f = jobFrames(j, targets);
-      if (f) doneFrames += f;
+      if (f) { doneFrames += f; measuredSecs += s.elapsed; }
     } else if (ACTIVE_STATES.includes(s.st) && s.fps) liveFps = s.fps;
   }
-  const perFrame = liveFps ? 1 / liveFps : doneFrames > 0 ? doneSecs / doneFrames : null;
+  const perFrame = liveFps ? 1 / liveFps : doneFrames > 0 ? measuredSecs / doneFrames : null;
   const meanJob = doneCount ? doneSecs / doneCount : null;
   let seconds = 0; let unknown = 0; let waiting = 0;
+  const estimates = new Map();
   for (const j of jobs) {
     const s = jobStats(j, now);
     if (ACTIVE_STATES.includes(s.st)) {
@@ -76,13 +79,13 @@ export function queueEta(jobs, targets = [], now = Date.now() / 1000) {
     } else if (RUNNABLE_STATES.includes(s.st)) {
       waiting += 1;
       const e = estimateJob(j, targets, perFrame, meanJob);
-      if (e != null) seconds += e; else unknown += 1;
+      if (e != null) { seconds += e; estimates.set(j.id, e); } else unknown += 1;
     }
   }
-  return { seconds, unknown, waiting };
+  return { seconds, unknown, waiting, estimates };
 }
 
-export function estimateJob(job, targets, perFrame, meanJob) {
+function estimateJob(job, targets, perFrame, meanJob) {
   const f = jobFrames(job, targets);
   if (f && perFrame) return f * perFrame;
   return meanJob ?? null;

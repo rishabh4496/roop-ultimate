@@ -3,6 +3,13 @@
 // {id, time (epoch s), outputs[], settings{}, duration_s, frames, fps, report?}; `report` is the stage
 // telemetry summary and is absent on older runs, so anything read from it may be unknown (null).
 
+import schema from '@schema';
+
+/** History snapshots also contain request-specific media, selections and tool state. */
+export function runSettings(settings) {
+  return Object.fromEntries(Object.entries(settings || {}).filter(([key]) => Object.hasOwn(schema.settings, key)));
+}
+
 export const SWAP_STAGE = 'STAGE_3_MAIN_SWAP';
 
 export const timeOf = (e) => { const t = Number(e?.time); return Number.isFinite(t) ? (t > 1e12 ? t / 1000 : t) : 0; };
@@ -36,7 +43,7 @@ const endOfDay = (s) => { const d = new Date(`${s}T23:59:59.999`); return Number
 
 export function filterRuns(entries, f, pins) {
   const q = (f.query || '').trim().toLowerCase();
-  const from = f.from ? startOfDay(f.from) : null;
+  const from = f.from ? startOfDay(f.from) : (f.since || null);
   const to = f.to ? endOfDay(f.to) : null;
   return entries.filter((e) => {
     const t = timeOf(e);
