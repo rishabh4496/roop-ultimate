@@ -165,7 +165,11 @@ export default function Projects() {
           side={selected ? <Drawer p={selected} why={whyOf(selected)} busy={busy} processing={processing} act={act} onClose={() => setOpen('')} /> : null}>
           <div className="max-h-[420px] space-y-1.5 overflow-y-auto pr-1" onKeyDown={onListKey}>
             {shown.map((p) => {
-              const why = reasons[p.id] || '';
+              // RECOVERABLE is the state the engine gives every run it found unfinished at startup; whether it
+              // can actually resume is `recoverable` (its checkpoint files may be gone). The badge said
+              // "recoverable" on records the server refuses, with the reason hidden until Check.
+              const blocked = RESUMABLE.includes(p.state) && !p.recoverable;
+              const why = reasons[p.id] || (blocked ? whyOf(p) : '');
               const isOpen = open === p.id;
               return (
                 <div key={p.id} className={`rounded-xl border bg-black/25 p-2 ${isOpen ? 'border-[color-mix(in_oklab,var(--accent)_55%,transparent)]' : 'border-[var(--rule)]'}`} data-testid="project">
@@ -175,7 +179,7 @@ export default function Projects() {
                     </button>
                     <FolderClock size={14} className="shrink-0 text-[var(--fg-faint)]" />
                     <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-white" title={p.name || p.id}>{p.name || p.id}</span>
-                    <span className="badge shrink-0" style={{ color: TONE[p.state] || 'var(--fg-dim)' }} data-testid="project-state">{String(p.state || '').toLowerCase()}</span>
+                    <span className="badge shrink-0" style={{ color: blocked ? 'var(--warn)' : (TONE[p.state] || 'var(--fg-dim)') }} data-testid="project-state">{String(p.state || '').toLowerCase()}{blocked ? ' · can’t resume' : ''}</span>
                     <span className="hidden shrink-0 font-mono text-[10.5px] text-[var(--fg-faint)] sm:inline">{ago(p.updated_at)}</span>
                   </div>
                   <div className="mt-1 pl-8 font-mono text-[10.5px] text-[var(--fg-dim)]">{p.segments ?? 0} segment(s) saved{p.safe_frame != null ? ` · safe to frame ${p.safe_frame}` : ''}</div>
@@ -186,7 +190,9 @@ export default function Projects() {
             })}
             {!shown.length && (
               <div className="py-5 text-center text-[12px] text-[var(--fg-faint)]">
-                {filter === 'resumable' ? 'Nothing to resume: no render was interrupted.' : 'No projects yet: one is recorded for every render.'}
+                {filter !== 'resumable' ? 'No projects yet: one is recorded for every render.'
+                  : projects.some((p) => RESUMABLE.includes(p.state)) ? 'Nothing to resume: the interrupted renders can’t be continued (see All for why).'
+                    : 'Nothing to resume: no render was interrupted.'}
                 {filter === 'resumable' && projects.length > 0 && <> <button type="button" className="underline" onClick={() => setFilter('all')}>Show all {projects.length}</button></>}
               </div>
             )}

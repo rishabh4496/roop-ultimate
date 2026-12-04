@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { Clapperboard, Layers, Library as LibraryIcon, Boxes, FolderOpen, Settings2, TerminalSquare, Zap, WifiOff, RefreshCw, ScanFace, SlidersHorizontal, History as HistoryIcon, Video, Search, PanelLeftOpen, Loader2 } from 'lucide-react';
 import { setFailureToast } from '@engine/failureLog';
@@ -69,7 +69,9 @@ function EngineChip() {
   const meta = useStudio((s) => s.meta);
   if (!online) return <span className="badge badge-danger"><WifiOff size={12} /> engine unreachable</span>;
   return (
-    <span className="chip hidden md:inline-flex" title={socket ? 'Live telemetry socket connected' : 'Polling (socket not connected)'}>
+    // `.chip` is unlayered CSS, so it beat Tailwind's layered `hidden`: the chip showed on a phone and
+    // covered the screen title. The important variant wins over it.
+    <span className="chip max-md:!hidden" title={socket ? 'Live telemetry socket connected' : 'Polling (socket not connected)'}>
       <span className={socket ? 'live-dot' : 'h-[7px] w-[7px] rounded-full bg-[var(--warn)]'} />
       <Zap size={12} /> {meta?.active_provider || '…'}{meta?.tensorrt_active ? ' · trt' : ''}
     </span>
@@ -96,6 +98,7 @@ export default function App() {
   const statusbar = useShellPrefs((s) => s.statusbar);
   const setPref = useShellPrefs((s) => s.setPref);
   const queuePending = useShellStatus((s) => s.queue.pending);
+  const mainRef = useRef(null);
 
   const lite = useLite(!!processing);
   useApplyPrefs(lite);
@@ -204,7 +207,7 @@ export default function App() {
           {nav === 'rail' && !gated && (
             <NavRail items={navItems} active={screen} onSelect={onNav} collapsed={railCollapsed} onToggle={() => setPref({ railCollapsed: !railCollapsed })} />
           )}
-          <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3" style={{ paddingBottom: bottomPad }}>
+          <main ref={mainRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3" style={{ paddingBottom: bottomPad }}>
             {error && !booted ? (
               <div className="mx-auto mt-16 max-w-lg panel p-6 text-center" role="alert">
                 <WifiOff size={28} className="mx-auto text-[var(--danger)]" />
@@ -218,7 +221,11 @@ export default function App() {
             ) : !booted ? (
               <div className="grid h-[60vh] place-items-center"><div className="bar indeterminate w-64"><i /></div></div>
             ) : (
-              <AnimatePresence mode="wait">
+              // Every screen shares this one scroller: without the reset a screen opened at the offset the
+              // previous one was scrolled to (History scrolled down -> Models opened with its heading hidden).
+              // It runs once the old screen has left and before the new one mounts, so a screen that
+              // scrolls itself (Settings ?q=, History #run) still wins.
+              <AnimatePresence mode="wait" onExitComplete={() => { if (mainRef.current) mainRef.current.scrollTop = 0; }}>
                 <motion.div key={screen} variants={variantsFor(lite ? 'none' : transition)} initial="initial" animate="animate" exit="exit"
                   data-transition={lite ? 'none' : transition} className={screen === 'studio' ? 'xl:h-full xl:min-h-[640px]' : ''}>
                   <ScreenBoundary key={screen} name={screen} onHome={() => go('studio')}>{current.render({ onOpenLibrary: () => go('library'), meta })}</ScreenBoundary>

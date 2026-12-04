@@ -20,6 +20,7 @@
 .pv-stage.pv-stale { opacity: 0.6; }
 .pv-stage.pv-px img, .pv-stage.pv-px video { image-rendering: pixelated; }
 .pv-stage .face-tag { transform-origin: 0 0; transform: scale(var(--pv-inv, 1)) translate(-1px, calc(-100% - 6px)); }
+.pv-stage .face-tag.face-tag-below { transform: scale(var(--pv-inv, 1)) translate(-1px, 6px); }
 
 /* Wipe: side B (the swap / the live preview) is clipped from the divider on. */
 .pv-clip-b { clip-path: inset(0 0 0 var(--pv-wipe, 50%)); }

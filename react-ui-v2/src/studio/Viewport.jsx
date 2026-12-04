@@ -313,8 +313,11 @@ function Loaded({ scrubbing, target }) {
             const color = p ? hueOf(p.rank) : '#ffffff';
             const src = p ? mappedSource(s, p.id) : null;
             const becomes = p ? (src == null ? (s.settings?.face_detection_mode === 'Selected face' && isSelectedPerson(s, p) ? sourceNameAt(s, s.selectedSource) : null) : src < 0 ? 'untouched' : sourceNameAt(s, src)) : null;
+            // The tag sits above the box; a face at the top of the frame put it under the HUD (frame /
+            // timecode / ms), the two labels printed over each other. Such a face gets its tag below.
+            const below = b[1] / nat.h < 0.12 && b[3] / nat.h < 0.88;
             return (
-              <button key={`t${i}`} type="button" data-face className="face-tag" style={{ color, left: `${(b[0] / nat.w) * 100}%`, top: `${(b[1] / nat.h) * 100}%` }}
+              <button key={`t${i}`} type="button" data-face className={`face-tag ${below ? 'face-tag-below' : ''}`} style={{ color, left: `${(b[0] / nat.w) * 100}%`, top: `${((below ? b[3] : b[1]) / nat.h) * 100}%` }}
                 onClick={(e) => { e.stopPropagation(); onPickFace(i); }} title={p ? `${p.name}: click to select` : 'Click to make this face a target person'}>
                 {p?.thumb ? <img src={p.thumb} alt="" className="h-4 w-4 rounded-full object-cover" /> : <ScanFace size={13} />}
                 <span className="text-white">{p ? p.name : `Face ${i + 1}`}</span>

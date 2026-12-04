@@ -142,7 +142,7 @@ export default function History() {
         <Panel title="Trends" accent={`${rows.length} run${rows.length === 1 ? '' : 's'}`} data-testid="history-charts"
           actions={<button type="button" className="btn btn-ghost btn-sm" aria-expanded={chartsOpen} onClick={() => setChartsOpen((o) => !o)}>{chartsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {chartsOpen ? 'Hide' : 'Show'}</button>}>
           {chartsOpen ? (
-            <div className="grid gap-4 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <LineChart id="fps" title="Speed per run" unit="fps" points={points('fps')} color="var(--accent-2)" onPick={focusRun} activeId={hot} />
               <LineChart id="duration" title="Render time per run" unit="s" points={points('duration')} color="var(--accent)" digits={0} onPick={focusRun} activeId={hot} format={(v) => dur(v)} />
               <LineChart id="faces" title="Faces swapped per second" unit="faces/s" points={points('faces')} color="var(--ok)" digits={2} onPick={focusRun} activeId={hot} />

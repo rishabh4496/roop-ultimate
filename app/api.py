@@ -2638,14 +2638,23 @@ def target_set_frame(payload: dict = Body(...)):
     frame = max(0, frame)
     if which == "end":
         frame = max(1, frame)
+    # A mark set past the other one RELEASES the other one (the NLE convention): In after Out moves Out to
+    # the clip's end, Out before In moves In to the start. Clamping instead discarded the mark the user
+    # set: with Out at 31, In at 86 stored In 31 and a 1-frame range while the client logged "in = 86".
     if idx < len(list_files_process):
         if which == "start":
             seek = max(0, frame - 1)
-            entry.startframe = min(seek, entry.endframe - 1) if entry.endframe else seek
+            if total:
+                seek = min(seek, total - 1)
+            if entry.endframe and seek >= entry.endframe:
+                entry.endframe = total if total and total > seek else seek + 1
+            entry.startframe = seek
         else:
             if total:
                 frame = min(frame, total)
-            entry.endframe = max(frame, entry.startframe + 1)
+            if frame <= entry.startframe:
+                entry.startframe = 0
+            entry.endframe = frame
     return _target_list_payload()
 
 
@@ -4576,7 +4585,15 @@ def _record_run_history(payload: dict, produced_files: list):
 
 @app.get("/api/history")
 def get_history():
-    return {"entries": _load_history()}
+    # Entries recorded before post_swap._outputs_since skipped the resume journal list
+    # journal.json as an output (and as the first one, so the run was named after it).
+    from routes_output import _is_internal_output
+    entries = _load_history()
+    for e in entries:
+        outs = e.get("outputs") if isinstance(e, dict) else None
+        if isinstance(outs, list):
+            e["outputs"] = [o for o in outs if not (isinstance(o, str) and _is_internal_output(o))]
+    return {"entries": entries}
 
 
 @app.post("/api/history/delete")

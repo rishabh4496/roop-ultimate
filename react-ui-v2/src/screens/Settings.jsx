@@ -429,7 +429,7 @@ export default function Settings() {
     <div className="mx-auto max-w-[1700px] space-y-3" data-testid="settings">
       <div className="flex flex-wrap items-end gap-3">
         <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Settings" className="gradient-text" /></h1>
-        <div className="ml-auto flex gap-1.5" role="tablist" aria-label="Settings pages" onKeyDown={onTabKey}>
+        <div className="ml-auto flex flex-wrap gap-1.5" role="tablist" aria-label="Settings pages" onKeyDown={onTabKey}>
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} className={`chip !h-8 ${tab === t.id ? 'on' : ''}`}
               onClick={() => selectTab(t.id)} data-testid={`settings-tab-${t.id}`}><t.icon size={13} /> {t.label}</button>

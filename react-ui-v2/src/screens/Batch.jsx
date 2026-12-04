@@ -88,7 +88,7 @@ export default function Batch() {
         onCancel={(id) => q.cancel(id)} onRetry={(id) => q.retry(id)}
         onRemove={async (id) => { if (await q.remove(id)) setDrawerId((open) => open === id ? '' : open); }}
         onRename={(id, label) => q.update(id, { label })} /> : null}>
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
         <Panel title="Queue" accent={`${jobs.length} job${jobs.length === 1 ? '' : 's'}`} beam={q.running && !q.paused}
           actions={<>
             {!q.running && <button type="button" className="btn btn-primary btn-sm" onClick={() => q.start()} disabled={!q.pending?.length || busy} data-testid="queue-start"><Play size={14} /> Run queue</button>}

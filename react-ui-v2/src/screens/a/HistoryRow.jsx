@@ -40,8 +40,8 @@ export default function HistoryRow({ e, picked, pinned, hot, existing, outputPat
         {(e.outputs || []).length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {e.outputs.map((name) => (
-              <span key={name} className="flex items-center gap-1 rounded-lg border border-[var(--rule)] bg-black/40 py-0.5 pl-2 pr-0.5 font-mono text-[11px]">
-                <a className="max-w-[260px] truncate text-[var(--accent-2)] hover:underline" href={`/outputs/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">{name}</a>
+              <span key={name} className="flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-[var(--rule)] bg-black/40 py-0.5 pl-2 pr-0.5 font-mono text-[11px]">
+                <a className="min-w-0 max-w-[260px] truncate text-[var(--accent-2)] hover:underline" href={`/outputs/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">{name}</a>
                 {outputPath && <button type="button" className="btn btn-ghost btn-sm btn-icon !h-6 !w-6" aria-label={`Reveal ${name}`} title="Show in folder" onClick={() => onReveal(name)}><FolderOpen size={12} /></button>}
                 {presets.length > 0 && (
                   <select className="select !h-6 !py-0 !pl-1.5 !pr-6 text-[11px]" style={{ width: 'auto' }} value="" aria-label={`Export ${name}`} onChange={(ev) => { if (ev.target.value) onExport(name, ev.target.value); }}>

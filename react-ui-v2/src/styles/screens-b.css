@@ -9,7 +9,9 @@
 .sb-split-collapsed { grid-template-columns: var(--sb-collapsed, 52px) 10px minmax(0, 1fr); }
 .sb-handle-gap { display: block; width: 10px; }
 @media (max-width: 1279px) {
-  .sb-split, .sb-split-r, .sb-split-collapsed { display: flex; flex-direction: column; gap: 0.75rem; }
+  /* stretch: the grid's align-items:start, kept in a flex column, shrank each pane to its content's width
+     (Live's camera panel was 145px wide on a phone). */
+  .sb-split, .sb-split-r, .sb-split-collapsed { display: flex; flex-direction: column; align-items: stretch; gap: 0.75rem; }
   .sb-split > .sb-handle, .sb-handle-gap { display: none; }
 }
 

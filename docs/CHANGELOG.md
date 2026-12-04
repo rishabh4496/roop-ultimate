@@ -5,6 +5,18 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-05
+
+- **In / Out marks (`/api/target/set_frame`):** An In set after the Out now moves the Out to the end of the clip, and an Out set before the In moves the In to the start. Previously the new mark was clamped to the old one: with Out at 31, In at 86 stored In 31 and a one-frame range while the UI logged "in = frame 86".
+- **Run outputs no longer include the resume journal:** `journal.json` is rewritten in the output folder by every render, and `post_swap._outputs_since` counted it as a produced file, so History named runs "journal.json" and queue jobs and project checkpoints listed it. Older history entries are filtered when read.
+- **React UI 2.0 browser audit:**
+  - Every screen title's first letter no longer shows a stray white bar ("Outputs" read "butputs"). The cause was a `forwards`-filled letter animation on gradient text.
+  - Changing screens resets the scroll position.
+  - Outputs offers the quality report only for videos and images.
+  - Projects that cannot resume say so, with the reason.
+  - A face label near the top of the frame moves below its box instead of covering the viewport HUD.
+  - At phone widths there is no more horizontal page scroll. The engine chip stays hidden, Batch and History grids fit the screen, and stacked split panes (Live, Editor, Face Manager, Models, Settings) use the full width.
+
 ## 2026-11-30
 
 - **Selected-person renders:** The render now uses the source assigned to the person, even when its position in the Cast differs from its slot in the render. Previously the preview could swap while the whole video came out unchanged.

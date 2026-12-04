@@ -60,13 +60,25 @@ class InOutFrames(unittest.TestCase):
         self._set("start", 0)  # tools send 0 to mean "from the start"
         self.assertEqual(self.entry.startframe, 0)
 
-    def test_in_cannot_pass_out_and_out_cannot_pass_in(self):
+    def test_in_past_out_releases_out_and_out_before_in_releases_in(self):
+        # The mark the user sets is kept; the other one moves out of its way (NLE convention). The old
+        # clamp stored In 100 for "In 500", a 1-frame range nobody asked for.
         self._set("end", 100)
         self._set("start", 500)
-        self.assertEqual(self.entry.startframe, 99, "In clamps to the Out frame: one frame left")
+        self.assertEqual(self.entry.startframe, 499, "In 500 is kept")
+        self.assertEqual(self.entry.endframe, 1000, "the Out it passed is released to the clip's end")
         self._set("end", 10)
-        self.assertEqual(self.entry.endframe, 100, "Out never ends before In's frame")
-        self.assertGreaterEqual(self.entry.endframe - self.entry.startframe, 1)
+        self.assertEqual(self.entry.endframe, 10, "Out 10 is kept")
+        self.assertEqual(self.entry.startframe, 0, "the In it passed is released to the start")
+        self._set("start", 10)
+        self.assertEqual((self.entry.startframe, self.entry.endframe), (9, 10), "In == Out is one frame")
+        self._set("end", 9)
+        self.assertEqual((self.entry.startframe, self.entry.endframe), (0, 9))
+
+    def test_in_clamps_to_the_clip(self):
+        self._set("start", 5000)
+        self.assertEqual(self.entry.startframe, 999)
+        self.assertEqual(self.entry.endframe, 1000)
 
     def test_out_clamps_to_the_clip(self):
         self._set("end", 5000)

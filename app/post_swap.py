@@ -64,12 +64,17 @@ def _snapshot_output_mtimes():
 
 def _outputs_since(before):
     """Files that are new or newer than the pre-swap snapshot — i.e. the outputs
-    this run just produced (robust to multi-file batches and clear_output)."""
+    this run just produced (robust to multi-file batches and clear_output).
+
+    The resume journal (journal.json) is rewritten in the output folder by every
+    render, so without the internal-file filter it was the FIRST "output" of each
+    run: History titled runs "journal.json" and queue jobs listed it as a result."""
+    from routes_output import _is_internal_output
     out = roop_globals.output_path
     produced = []
     if out and os.path.isdir(out):
         for f in os.listdir(out):
-            if f.startswith("."):
+            if f.startswith(".") or _is_internal_output(f):
                 continue
             full = os.path.join(out, f)
             if not os.path.isfile(full):
