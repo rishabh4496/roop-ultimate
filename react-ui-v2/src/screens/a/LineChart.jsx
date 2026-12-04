@@ -14,7 +14,8 @@ function niceMax(v) {
 }
 const dateLabel = (t) => new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-export default function LineChart({ id, title, unit, points, color = 'var(--accent-2)', digits = 1, onPick, activeId, format }) {
+// `peakLabel` names the maximum: 'best' for a rate (fps, faces/s); a duration's maximum is its longest, not its best.
+export default function LineChart({ id, title, unit, points, color = 'var(--accent-2)', digits = 1, onPick, activeId, format, peakLabel = 'best' }) {
   const wrap = useRef(null);
   const [w, setW] = useState(320);
   const [hover, setHover] = useState(null);
@@ -64,7 +65,7 @@ export default function LineChart({ id, title, unit, points, color = 'var(--acce
     <figure className="sa-chart" data-testid={`history-chart-${id}`}>
       <figcaption className="flex items-baseline justify-between gap-2">
         <span className="text-[12px] font-semibold text-white">{title}</span>
-        {n > 0 && <span className="font-mono text-[10.5px] text-[var(--fg-faint)]">avg <b className="text-[var(--fg-dim)]">{fmt(avg)}</b> · best <b className="text-[var(--fg-dim)]">{fmt(best)}</b> {unit}</span>}
+        {n > 0 && <span className="font-mono text-[10.5px] text-[var(--fg-faint)]">avg <b className="text-[var(--fg-dim)]">{fmt(avg)}</b> · {peakLabel} <b className="text-[var(--fg-dim)]">{fmt(best)}</b>{unit ? ` ${unit}` : ''}</span>}
       </figcaption>
       <div ref={wrap} className="relative mt-1" tabIndex={n ? 0 : -1} onKeyDown={onKey} onBlur={() => setHover(null)}
         aria-label={`${title} by run${n ? `, ${n} runs; use Left and Right to read each` : ''}`} role="group"

@@ -202,7 +202,10 @@ def _candidates():
     for i, fs in enumerate(roop_globals.INPUT_FACESETS):
         vec = faceset_identity_vector(fs)
         thumb = ui_globals.ui_input_thumbs[i] if i < len(ui_globals.ui_input_thumbs) else None
-        out.append({"id": f"src:{i}", "kind": "source", "label": f"Source face {i + 1}",
+        # The cast face's own name, as the source gallery shows it (source_gallery._get_source_faces_info):
+        # three cast faces all read "Source face N" in the Morph Lab, so it was blind which was which.
+        name = os.path.basename(str(getattr(fs, "_source_path", "") or ""))
+        out.append({"id": f"src:{i}", "kind": "source", "label": name or f"Source face {i + 1}",
                     "thumb": _rgb_to_dataurl(thumb) if thumb is not None else "",
                     "available": vec is not None, "reason": None if vec is not None else "no embedding"})
     for entry in _library_entries():

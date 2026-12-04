@@ -5,6 +5,7 @@ import { Panel, SplitText } from '../fx/effects';
 import { Select, Slider, notify } from '../ui/controls';
 import { SplitPane } from './b/Splitter';
 import WipeCompare from './b/WipeCompare';
+import { bytes } from './a/format';
 
 // ── Editor: media tools that run no swap ─────────────────────────────────────
 //   Transform  - resize / rotate / crop / fps, and replace + slip the audio (/api/extras/apply)
@@ -74,7 +75,7 @@ function Picker({ file, onFile, accept = 'video/*,image/*' }) {
           : <img src={url} alt="" className="max-h-[300px] w-full bg-black object-contain" />)
           : <><Upload size={22} className="text-[var(--accent-2)]" /><span className="text-[13px] font-semibold">Drop a video or image</span><span className="text-[11.5px] text-[var(--fg-faint)]">or click to choose</span></>}
       </button>
-      {file && <div className="mt-1.5 flex items-center gap-2 font-mono text-[11px] text-[var(--fg-dim)]">{isVideoFile(file) ? <Film size={12} /> : <ImageIcon size={12} />} {file.name} · {(file.size / 1048576).toFixed(1)} MB <button type="button" className="ml-auto text-[var(--accent-2)]" onClick={() => input.current?.click()}>change</button></div>}
+      {file && <div className="mt-1.5 flex items-center gap-2 font-mono text-[11px] text-[var(--fg-dim)]">{isVideoFile(file) ? <Film size={12} /> : <ImageIcon size={12} />} {file.name} · {bytes(file.size)} <button type="button" className="ml-auto text-[var(--accent-2)]" onClick={() => input.current?.click()}>change</button></div>}
       <input ref={input} type="file" accept={accept} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
     </div>
   );

@@ -142,7 +142,11 @@ def _facemgr_ingest(face, crop_bgr, restore):
 
     if isinstance(face, dict):
         face["embedding"] = emb
-        face["normed_embedding"] = emb
+        # insightface's Face is a dict whose normed_embedding is a read-only property derived from
+        # `embedding` (already unit-norm here). Assigning it raised AttributeError, so since 2026-10-25
+        # every image or frame added to the Face Manager failed with HTTP 500.
+        if not isinstance(getattr(type(face), "normed_embedding", None), property):
+            face["normed_embedding"] = emb
         face["pose"] = [yaw, pitch, roll]
         face["yaw"] = yaw
         face["pitch"] = pitch

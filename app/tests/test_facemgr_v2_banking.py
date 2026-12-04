@@ -78,6 +78,21 @@ class TestFaceMgrV2Banking(unittest.TestCase):
         crop[20:80, 20:80] = 180
         return crop
 
+    def test_ingest_takes_the_detectors_own_face_type(self):
+        # The detector returns insightface's Face: a dict whose normed_embedding is a read-only property.
+        # The plain-dict faces above never caught that ingest assigned it - every real add was HTTP 500
+        # from 2026-10-25 to 12-05 (React UI 2.0 browser audit).
+        from insightface.app.common import Face
+        d = self._create_mock_face(identity_idx=3)
+        d.pop("normed_embedding")
+        d["embedding"] = d["embedding"] * 7.0          # a raw, unnormalised embedding, as the model returns it
+        face = Face(d)
+        fm._facemgr_ingest(face, self._create_crop(), restore=False)
+        self.assertEqual(len(fm.fm_faces), 1)
+        stored = fm.fm_faces[0]
+        self.assertAlmostEqual(float(np.linalg.norm(stored["embedding"])), 1.0, places=5)
+        self.assertAlmostEqual(float(np.dot(stored.normed_embedding, stored["embedding"])), 1.0, places=5)
+
     def test_facemgr_ingest_and_mean_embedding_retention(self):
         f1 = self._create_mock_face(yaw=0.0, pitch=0.0, identity_idx=0)
         f2 = self._create_mock_face(yaw=-45.0, pitch=10.0, identity_idx=1)

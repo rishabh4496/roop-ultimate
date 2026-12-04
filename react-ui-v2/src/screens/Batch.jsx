@@ -9,7 +9,7 @@ import { notify } from '../ui/controls';
 import { BulkBar, CheckBox, Empty } from './a/Controls';
 import JobDrawer from './a/JobDrawer';
 import SplitPane from './a/SplitPane';
-import { CANCELLABLE, FILTERS, jobFrames, jobStats, queueEta, queueFraction } from './a/batchModel';
+import { CANCELLABLE, FILTERS, jobFrames, jobSources, jobStats, queueEta, queueFraction } from './a/batchModel';
 import { clock, dur } from './a/format';
 import { oneOf, usePref } from './a/prefs';
 import { useSelection } from './a/selection';
@@ -52,6 +52,8 @@ export default function Batch() {
   const fraction = queueFraction(jobs);
   const drawerJob = jobs.find((j) => j.id === drawerId) || null;
   const busy = bulkBusy || q.busy;
+  // What "Add current setup" would swap in: the mapped facesets of a Selected people setup, not just the selected one.
+  const currentSources = useMemo(() => (studio.sources.length && studio.targets.length ? jobSources(buildQueueJob(studio)).short : ''), [studio]);
   // Queue every target opens each target in turn (its cast lives in the engine's per-target context);
   // a running render holds the target lock, so the switch would wait for the whole render.
   const everyBlocked = busy || processing || !studio.sources.length || studio.targets.length < 2;
@@ -187,7 +189,7 @@ export default function Batch() {
                             <span className={`badge ${TONE[st] || 'badge-dim'}`}><Ico size={11} className={st === 'PROCESSING' || st === 'PREPARING' ? 'animate-spin' : ''} />{QUEUE_STATE_LABEL[st] || st.toLowerCase()}</span>
                           </div>
                           <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--fg-dim)]">
-                            {job.source_name || 'source'} → {job.target_name}
+                            {jobSources(job).short} → {job.target_name}
                             {job.frame_start ? ` · frames ${job.frame_start}–${job.frame_end || 'end'}` : ''}
                             {job.segment ? ` · slice ${job.segment.index}/${job.segment.count}` : ''}
                           </div>
@@ -226,7 +228,7 @@ export default function Batch() {
         <div className="flex flex-col gap-3">
           <Panel title="Add">
             <div className="text-[12.5px] text-[var(--fg-dim)]">
-              Queues what the Studio is set up to do now: <b className="text-white">{studio.sources[studio.selectedSource] ? (studio.sourcesInfo[studio.selectedSource]?.name || `Face ${studio.selectedSource + 1}`) : 'no source'}</b> → <b className="text-white">{studio.targets[studio.selectedTarget]?.name || 'no target'}</b>
+              Queues what the Studio is set up to do now: <b className="text-white">{studio.sources[studio.selectedSource] ? currentSources : 'no source'}</b> → <b className="text-white">{studio.targets[studio.selectedTarget]?.name || 'no target'}</b>
             </div>
             {why && <div className="mt-2 text-[12px] text-[var(--warn)]">{why}</div>}
             <button type="button" className="btn mt-3 w-full" disabled={!!why || busy} data-testid="batch-add-current"

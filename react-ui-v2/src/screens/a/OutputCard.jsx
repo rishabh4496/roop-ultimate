@@ -62,7 +62,7 @@ export function GridCard({ f, selected, anySelected, duration, run, onActivate, 
       </div>
       <div className="p-2.5">
         <div className="truncate text-[12.5px] font-semibold text-white" title={f.name}>{f.name}</div>
-        <div className="font-mono text-[10.5px] text-[var(--fg-faint)]">{bytes(f.size)} · {when(f.mtime)}{run?.fps ? ` · ${Number(run.fps).toFixed(1)} fps` : ''}</div>
+        <div className="font-mono text-[10.5px] text-[var(--fg-faint)]">{bytes(f.size)} · {when(f.mtime)}{run?.fps ? ` · rendered at ${Number(run.fps).toFixed(1)} fps` : ''}</div>
         {/* The report samples frames and re-detects faces: only a video or an image has any. */}
         {f.absolute_path && (video || f.kind === 'image') && <div className="sa-qr mt-1.5"><QualityReport path={f.absolute_path} /></div>}
       </div>

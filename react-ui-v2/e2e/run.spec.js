@@ -206,3 +206,22 @@ test('Queue every target gives each target its own people → faceset mapping', 
   expect(v2.errors).toEqual([]);
   await page.evaluate(() => fetch('/api/queue/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }));
 });
+
+test('a Selected people job shows the facesets it maps, not the one selected when it was queued', async ({ page, v2 }) => {
+  await page.route((u) => u.pathname === '/api/queue', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const json = await (await route.fetch()).json();
+    const job = {
+      id: 'mapjob000001', state: 'COMPLETED', target_name: 'two_people.mp4', source_name: 'carol.fsz', label: '',
+      payload: { face_detection_mode: 'Selected people', source_mapping_names: ['alice.fsz', null, 'bob.fsz'] },
+    };
+    await route.fulfill({ json: { ...json, jobs: [job] } });
+  });
+  await openScreen(page, 'batch');
+  const card = page.locator('[data-testid="batch"] li').filter({ hasText: 'two_people.mp4' });
+  await expect(card).toContainText('alice.fsz + bob.fsz → two_people.mp4');
+  await expect(card).not.toContainText('carol.fsz');
+  await card.getByRole('button', { name: 'Job details' }).click();
+  await expect(page.locator('dl').filter({ hasText: 'People' }).first()).toContainText('Person 1 → alice.fsz · Person 2 → untouched · Person 3 → bob.fsz');
+  expect(v2.errors).toEqual([]);
+});

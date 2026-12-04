@@ -295,7 +295,7 @@ function MorphLab() {
             onClick={() => toggle(c.id)} className={`tile flex flex-col items-center gap-1 p-1.5 ${picked.includes(c.id) ? 'selected' : ''} ${c.available === false ? 'opacity-40' : ''}`}>
             {c.thumb ? <img src={c.thumb} alt="" className="h-12 w-12 rounded-full object-cover" /> : <span className="grid h-12 w-12 place-items-center rounded-full bg-white/5"><FlaskConical size={16} /></span>}
             <span className="w-full truncate text-center text-[10.5px]">{c.label}</span>
-            <span className="font-mono text-[9.5px] text-[var(--fg-faint)]">{c.kind}{c.faces ? ` · ${c.faces}` : ''}</span>
+            <span className="font-mono text-[9.5px] text-[var(--fg-faint)]">{c.kind === 'source' ? 'cast' : c.kind}{c.faces ? ` · ${c.faces}` : ''}</span>
           </button>
         ))}
         {cands && !cands.length && <div className="col-span-full py-4 text-center text-[12px] text-[var(--fg-faint)]">No identities yet: add cast faces or save facesets.</div>}

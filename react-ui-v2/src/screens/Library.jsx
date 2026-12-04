@@ -43,7 +43,9 @@ export default function Library() {
   const [saveName, setSaveName] = useState('');
   const [bulkTag, setBulkTag] = useState('');
   const importInput = useRef(null);
-  const selName = sourceNameAt(studio, studio.selectedSource);
+  // The default name is the cast face's, without its file extension (a face loaded from the library is
+  // called "raunak.fsz"; saved under that it became "raunak.fsz.fsz").
+  const selName = (sourceNameAt(studio, studio.selectedSource) || '').replace(/\.(fsz|jpe?g|png|webp|bmp)$/i, '') || null;
 
   const entries = useMemo(() => {
     const needle = q.trim().toLowerCase();

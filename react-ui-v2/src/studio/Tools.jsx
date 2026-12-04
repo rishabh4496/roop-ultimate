@@ -272,20 +272,40 @@ function CurvesTab() {
   );
 }
 
+/**
+ * The outputs worth comparing against the open clip: media of the same kind (a video clip compares with
+ * videos, a still with images), this clip's own renders first (named "<clip stem>_..."), each group
+ * newest first. It used to list the whole output folder in name order - facesets, stills and other
+ * clips' renders included - with the clip's own render buried among them.
+ */
+export function referenceChoices(files, target) {
+  const video = (target?.frames || 0) > 1;
+  const stem = String(target?.name || '').replace(/\.[^.]+$/, '').toLowerCase();
+  const usable = (files || []).filter((f) => f.kind === (video ? 'video' : 'image'));
+  const newest = (a, b) => (b.mtime || 0) - (a.mtime || 0);
+  const own = (f) => !!stem && f.name.toLowerCase().startsWith(`${stem}_`);
+  return { own: usable.filter(own).sort(newest), other: usable.filter((f) => !own(f)).sort(newest) };
+}
+
 function ReferenceTab() {
   const ref = useStudio((s) => s.reference);
+  const target = useStudio(currentTarget);
   const [files, setFiles] = useState(null);
   useEffect(() => { getJSON('/api/output').then((r) => setFiles(r.files || [])).catch(() => setFiles([])); }, []);
+  const { own, other } = useMemo(() => referenceChoices(files, target), [files, target]);
+  const pick = (f) => (
+    <button key={f.name} type="button" className={`tile block w-full truncate px-2 py-1.5 text-left font-mono text-[11.5px] ${ref?.name === f.name ? 'selected' : ''}`}
+      onClick={() => { useStudio.getState().setReference({ url: f.url, name: f.name, kind: f.kind }); useStudio.getState().setPreviewMode('reference'); }}>{f.name}</button>
+  );
+  const head = (t) => <div className="pt-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--fg-faint)]">{t}</div>;
   return (
     <div className="space-y-2" data-testid="tool-reference">
       <p className="text-[12px] text-[var(--fg-dim)]">Pick a finished render to compare against: the viewport's <b>Ref</b> mode wipes between it and the live preview at the same moment.</p>
       {ref && <div className="flex items-center gap-2 font-mono text-[11.5px]"><span className="min-w-0 flex-1 truncate text-[var(--accent-2)]">{ref.name}</span><button type="button" className="btn btn-ghost btn-sm" onClick={() => useStudio.getState().setReference(null)}>Clear</button></div>}
-      <div className="max-h-[200px] space-y-1 overflow-y-auto">
-        {(files || []).map((f) => (
-          <button key={f.name} type="button" className={`tile block w-full truncate px-2 py-1.5 text-left font-mono text-[11.5px] ${ref?.name === f.name ? 'selected' : ''}`}
-            onClick={() => { useStudio.getState().setReference({ url: f.url, name: f.name, kind: f.kind }); useStudio.getState().setPreviewMode('reference'); }}>{f.name}</button>
-        ))}
-        {files && !files.length && <div className="text-[12px] text-[var(--fg-faint)]">No outputs yet.</div>}
+      <div className="max-h-[200px] space-y-1 overflow-y-auto" data-testid="reference-choices">
+        {own.length > 0 && <>{head('Renders of this clip')}{own.map(pick)}</>}
+        {other.length > 0 && <>{head(own.length ? 'Other renders' : 'Renders')}{other.map(pick)}</>}
+        {files && !own.length && !other.length && <div className="text-[12px] text-[var(--fg-faint)]">No {(target?.frames || 0) > 1 ? 'video' : 'image'} outputs yet.</div>}
       </div>
     </div>
   );

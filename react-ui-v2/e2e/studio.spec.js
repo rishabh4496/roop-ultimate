@@ -143,3 +143,22 @@ test('the viewport counts swapped faces the way the engine does (sub-counts are 
   await expect(page.getByTestId('viewport')).not.toContainText('4 swapped');
   expect(v2.errors).toEqual([]);
 });
+
+test('Reference offers only this kind of media, the open clip\'s own renders first', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  const target = await page.evaluate(async () => { const st = await (await fetch('/api/state')).json(); return st.targets[st.selected_target_index]; });
+  test.skip(!(target?.frames > 1), 'needs a video target');
+  const stem = target.name.replace(/\.[^.]+$/, '');
+  const file = (name, kind, mtime) => ({ name, kind, mtime, url: `/outputs/${name}`, size: 1000 });
+  await page.route((u) => u.pathname === '/api/output', (route) => route.fulfill({ json: { files: [
+    file('aaa_other_clip.mp4', 'video', 300), file(`${stem}_old.mp4`, 'video', 100), file(`${stem}_new.mp4`, 'video', 200),
+    file('faceset.fsz', 'file', 400), file('still.png', 'image', 500),
+  ] } }));
+  await page.getByTestId('tool-tab-reference').click();
+  const list = page.getByTestId('reference-choices');
+  await expect(list).toContainText('Renders of this clip');
+  expect((await list.innerText()).split('\n').map((s) => s.trim()).filter(Boolean)).toEqual([
+    'RENDERS OF THIS CLIP', `${stem}_new.mp4`, `${stem}_old.mp4`, 'OTHER RENDERS', 'aaa_other_clip.mp4',
+  ]);
+  expect(v2.errors).toEqual([]);
+});

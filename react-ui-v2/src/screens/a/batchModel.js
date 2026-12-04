@@ -107,3 +107,21 @@ export function payloadSummary(payload) {
   const rank = (k) => { const i = PAYLOAD_FIRST.indexOf(k); return i < 0 ? 999 : i; };
   return entries.sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
 }
+
+/**
+ * What a job swaps in, for the card and the drawer: per person for a "Selected people" job (its
+ * source_mapping_names, one per target person, null = left untouched), else the one faceset it names.
+ * A multi-person job used to show only its source_name - the faceset that happened to be selected when
+ * it was queued - so a job swapping simran and akansha read "raunak.fsz → clip".
+ * Returns { short, people: [{ person, name }] | null }.
+ */
+export function jobSources(job) {
+  const p = job?.payload || {};
+  const names = Array.isArray(p.source_mapping_names) ? p.source_mapping_names : [];
+  if (p.face_detection_mode === 'Selected people' && names.some(Boolean)) {
+    const people = names.map((name, i) => ({ person: i + 1, name: name || null }));
+    const used = [...new Set(names.filter(Boolean))];
+    return { short: used.join(' + '), people };
+  }
+  return { short: job?.source_name || 'source', people: null };
+}

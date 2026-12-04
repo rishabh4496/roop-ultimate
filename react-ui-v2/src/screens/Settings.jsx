@@ -314,7 +314,10 @@ function EngineSettings({ focus }) {
                 <button key={s} type="button" role="tab" aria-selected={section === s} tabIndex={section === s ? 0 : -1} title={s}
                   className={`sb-rail-item ${section === s ? 'on' : ''}`} onClick={() => setSection(s)}>
                   <span className="sb-rail-name">{rail ? s : s.slice(0, 2)}</span>
-                  {rail && <span className="sb-rail-count">{st?.changed ? <b>{st.changed}</b> : null}{st?.count}</span>}
+                  {/* "changed / total": the two numbers used to sit side by side and read as one ("1685" for 16 of 85). */}
+                  {rail && <span className="sb-rail-count" title={st?.changed ? `${st.changed} of ${st.count} changed from the default` : `${st?.count ?? 0} settings`}>
+                    {st?.changed ? <><b>{st.changed}</b>/</> : null}{st?.count}
+                  </span>}
                 </button>
               );
             })}

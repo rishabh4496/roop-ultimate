@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Ban, Check, Copy, ExternalLink, RotateCcw, Trash2, X } from 'lucide-react';
 import { ACTIVE_STATES, QUEUE_STATE_LABEL, RETRYABLE_STATES, RUNNABLE_STATES } from '@engine/components/faceswap/useQueue';
 import { useRun } from '../../engine/run';
-import { CANCELLABLE, jobFrames, jobStats, outputHref, payloadSummary } from './batchModel';
+import { CANCELLABLE, jobFrames, jobSources, jobStats, outputHref, payloadSummary } from './batchModel';
 import { clock, dur, when } from './format';
 
 // The Batch job drawer: a job's frozen request (the payload the engine will render with), its timing and
@@ -54,7 +54,9 @@ export default function JobDrawer({ job, index, targets, current, busy, onClose,
       {job.error && <div className="mt-2 text-[11.5px] text-[var(--danger)]" role="alert">{job.error}</div>}
 
       <dl className="mt-3">
-        <Row k="Source">{job.source_name}</Row>
+        {jobSources(job).people
+          ? <Row k="People">{jobSources(job).people.map((x) => `Person ${x.person} → ${x.name || 'untouched'}`).join(' · ')}</Row>
+          : <Row k="Source">{job.source_name}</Row>}
         <Row k="Target">{job.target_name}</Row>
         <Row k="Frames">{job.frame_start != null || job.frame_end != null ? `${job.frame_start ?? 0} – ${job.frame_end ?? 'end'}${frames ? ` (${frames})` : ''}` : frames ? `all (${frames})` : null}</Row>
         {seg && <Row k="Split render">slice {seg.index} of {seg.count} · {seg.group}</Row>}

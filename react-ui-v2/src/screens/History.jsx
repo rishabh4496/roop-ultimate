@@ -144,7 +144,7 @@ export default function History() {
           {chartsOpen ? (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <LineChart id="fps" title="Speed per run" unit="fps" points={points('fps')} color="var(--accent-2)" onPick={focusRun} activeId={hot} />
-              <LineChart id="duration" title="Render time per run" unit="s" points={points('duration')} color="var(--accent)" digits={0} onPick={focusRun} activeId={hot} format={(v) => dur(v)} />
+              <LineChart id="duration" title="Render time per run" unit="" peakLabel="longest" points={points('duration')} color="var(--accent)" digits={0} onPick={focusRun} activeId={hot} format={(v) => dur(v)} />
               <LineChart id="faces" title="Faces swapped per second" unit="faces/s" points={points('faces')} color="var(--ok)" digits={2} onPick={focusRun} activeId={hot} />
             </div>
           ) : <p className="text-[12px] text-[var(--fg-faint)]">Charts hidden. They plot the visible runs; click a point to jump to its row.</p>}
