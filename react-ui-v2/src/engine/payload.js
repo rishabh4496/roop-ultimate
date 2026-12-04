@@ -230,9 +230,15 @@ export function buildQueueJob(s, extra = {}) {
   };
 }
 
-export function buildAutomaticQueueJobs(s) {
+/**
+ * The job for target `index` with no person choice of its own: the selected faceset on the first face
+ * found (a "Selected face/people" mode has no captured person to honour there). The fallback of
+ * useStudio's stageEveryTarget for a target whose people were never captured.
+ */
+export function automaticJobFor(s, index) {
   const mode = s.settings?.face_detection_mode;
-  return s.targets.map((target, index) => buildQueueJob({
+  const target = s.targets[index];
+  return buildQueueJob({
     ...s,
     selectedTarget: index,
     targetMediaId: target.media_id || target.id || null,
@@ -247,7 +253,12 @@ export function buildAutomaticQueueJobs(s) {
       ...s.settings,
       face_detection_mode: ['Selected face', 'Selected people'].includes(mode) ? 'First found' : mode,
     },
-  }));
+  });
+}
+
+/** One automatic job per target (every mapping ignored). Kept for callers that cannot switch targets. */
+export function buildAutomaticQueueJobs(s) {
+  return s.targets.map((_, index) => automaticJobFor(s, index));
 }
 
 /**

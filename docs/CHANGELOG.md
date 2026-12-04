@@ -7,6 +7,11 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-05
 
+- **React UI 2.0: several facesets across several targets.** Verified live: three facesets on three targets (two two-person clips mapped crosswise, one clip with no people captured), queued with one click and rendered; every person in every output came out closest to the faceset mapped to them (mean cosine 0.32-0.75 vs at most 0.09 before the swap).
+  - **Queue every target** now gives each target its own people → faceset mapping. It opens each target as a hand switch would and builds the job exactly as "Add current setup" does; a target with no captured people still gets the automatic job. It used to drop every mapping, so two facesets mapped to two people became one faceset on the first face found.
+  - **A mapped person no longer reads as unmapped after a target switch.** The engine hands a mapping back as the faceset's id (its path), which the People panel, viewport and Run deck read as "not mapped": the dropdown showed "By order", the tag "map…".
+  - **Viewport face tags name the matched person.** `/api/preview` numbers faces by person rank and the viewport looked them up by stable id, so every face read "+ pick" and a click captured a duplicate person. The People panel's in-frame marker and pinning a face had the same mix-up.
+  - **The swap count no longer adds sub-counts.** "of those … still swapped" lines were added to the total: 2 faces read "3 swapped".
 - **In / Out marks (`/api/target/set_frame`):** An In set after the Out now moves the Out to the end of the clip, and an Out set before the In moves the In to the start. Previously the new mark was clamped to the old one: with Out at 31, In at 86 stored In 31 and a one-frame range while the UI logged "in = frame 86".
 - **Run outputs no longer include the resume journal:** `journal.json` is rewritten in the output folder by every render, and `post_swap._outputs_since` counted it as a produced file, so History named runs "journal.json" and queue jobs and project checkpoints listed it. Older history entries are filtered when read.
 - **React UI 2.0 browser audit:**

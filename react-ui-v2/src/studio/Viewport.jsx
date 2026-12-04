@@ -5,7 +5,7 @@ import { pinFace } from './Tools';
 import { clipFxOf, maskKeyOf, maskOf, sourceNameAt } from '../engine/payload';
 import { useStudio, currentTarget } from '../engine/studio';
 import { useRun } from '../engine/run';
-import { peopleOf, hueOf, mappedSource, timecode, frameUrl, isSelectedPerson, asCorners } from './people';
+import { peopleOf, hueOf, mappedSource, timecode, frameUrl, isSelectedPerson, asCorners, personOfPreviewId } from './people';
 import { Meteors } from '../fx/effects';
 import { notify } from '../ui/controls';
 import FrameImg from '../ui/FrameImg';
@@ -134,7 +134,8 @@ function Loaded({ scrubbing, target }) {
   const compare = previewMode === 'compare' && !showRaw;
   const showOrig = previewMode === 'swap' && !showRaw && (peek || (flicker && phase));
   const people = useMemo(() => peopleOf(s), [s.targetPersonIds, s.targetGroups, s.targetNames, s.targetFaces]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rankOf = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  // Preview faces carry the engine's person RANK, not the stable id (people.personOfPreviewId).
+  const personAt = useCallback((i) => personOfPreviewId(people, s, preview.personIds?.[i]), [people, s.targetGroups, s.targetPersonIds, preview.personIds]); // eslint-disable-line react-hooks/exhaustive-deps
   // Quad / Ref draw their own panes; the stage's reticles and tags would float over them.
   const faces = !showRaw && preview.frame === frame && !quad && !refView ? (preview.faces || []).map(asCorners) : [];
 
@@ -147,14 +148,13 @@ function Loaded({ scrubbing, target }) {
 
   const onPickFace = useCallback((i) => {
     if (useStudio.getState().tool === 'pin') { pinFace(i); return; }
-    const pid = preview.personIds?.[i];
-    if (pid && rankOf.has(pid)) {
-      const p = rankOf.get(pid);
-      useStudio.getState().selectPerson(pid, p.faceIndex);
+    const p = personAt(i);
+    if (p) {
+      useStudio.getState().selectPerson(p.id, p.faceIndex);
     } else {
       useStudio.getState().captureFace({ faceIndex: i });
     }
-  }, [preview.personIds, rankOf]);
+  }, [personAt]);
 
   // ── flicker A/B ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -248,8 +248,11 @@ function Loaded({ scrubbing, target }) {
   };
 
   const audit = preview.audit || {};
-  const swapped = Object.entries(audit).filter(([k]) => /swapped/i.test(k)).reduce((a, [, v]) => a + v, 0);
-  const refused = Object.entries(audit).filter(([k]) => /refused|skipped/i.test(k)).reduce((a, [, v]) => a + v, 0);
+  // The engine's rule (procmgr_runtime._audit_report): a total is a bucket whose key STARTS with "swapped";
+  // the indented "  of those …" lines are sub-counts of one ("masked, still swapped", "SWAPPED, gap-filled").
+  // Matching the word anywhere counted those twice: 2 faces read "3 swapped".
+  const swapped = Object.entries(audit).filter(([k]) => /^swapped/i.test(k)).reduce((a, [, v]) => a + v, 0);
+  const refused = Object.entries(audit).filter(([k]) => /^(refused|skipped)/i.test(k)).reduce((a, [, v]) => a + v, 0);
   const stale = !!preview.image && preview.loading && !scrubbing;
   const wipeStyle = compare ? { '--pv-wipe': `${wipe}%` } : undefined;
   const wipeAttrs = compare ? { 'data-pv-wipe': '', 'data-pv-orient': prefs.orient } : {};
@@ -290,8 +293,7 @@ function Loaded({ scrubbing, target }) {
             <svg className="absolute inset-0 h-full w-full" viewBox={`0 0 ${nat.w} ${nat.h}`} preserveAspectRatio="none">
               {faces.map((b, i) => {
                 const [x1, y1, x2, y2] = b;
-                const pid = preview.personIds?.[i];
-                const p = pid ? rankOf.get(pid) : null;
+                const p = personAt(i);
                 const color = p ? hueOf(p.rank) : '#ffffff';
                 const sel = p && isSelectedPerson(s, p);
                 const w = x2 - x1; const h = y2 - y1; const c = Math.min(w, h) * 0.22;
@@ -308,8 +310,7 @@ function Loaded({ scrubbing, target }) {
             </svg>
           )}
           {prefs.labels && nat.w > 0 && faces.map((b, i) => {
-            const pid = preview.personIds?.[i];
-            const p = pid ? rankOf.get(pid) : null;
+            const p = personAt(i);
             const color = p ? hueOf(p.rank) : '#ffffff';
             const src = p ? mappedSource(s, p.id) : null;
             const becomes = p ? (src == null ? (s.settings?.face_detection_mode === 'Selected face' && isSelectedPerson(s, p) ? sourceNameAt(s, s.selectedSource) : null) : src < 0 ? 'untouched' : sourceNameAt(s, src)) : null;

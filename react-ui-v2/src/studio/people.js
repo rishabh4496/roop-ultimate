@@ -31,6 +31,23 @@ export function peopleOf(s) {
   return out;
 }
 
+/**
+ * The person a preview face belongs to, or null. /api/preview's `person_ids` are 0-based person RANKS
+ * (api._preview_person_ids: the rank of the captured person the face matches, numbered like
+ * target_groups; a rank past the captured people means it matched nobody) - not the stable ids the
+ * people carry. Looking a rank up by id never matched, so every face read "+ pick" and a click
+ * re-captured a person that already existed. A string is taken as a stable id.
+ */
+export function personOfPreviewId(people, s, pid) {
+  if (pid === null || pid === undefined || pid === '') return null;
+  if (typeof pid === 'string') return people.find((p) => String(p.id) === pid) || null;
+  const groups = s.targetGroups || [];
+  const ids = s.targetPersonIds || [];
+  const k = groups.findIndex((g) => g === pid);
+  if (k >= 0 && ids[k]) return people.find((p) => p.id === ids[k]) || null;
+  return people.find((p) => p.rank === pid) || null;
+}
+
 /** Whether person `p` is the selected one (by id, or by face index in a legacy context). */
 export const isSelectedPerson = (s, p) => (p.legacy
   ? (s.targetGroups || [])[s.selTargetFace] === p.id
@@ -39,12 +56,18 @@ export const isSelectedPerson = (s, p) => (p.legacy
 export const hueOf = (rank) => PERSON_HUES[((rank % PERSON_HUES.length) + PERSON_HUES.length) % PERSON_HUES.length];
 
 /** Which source person `id` becomes: an index, -1 (left untouched) or null (not mapped yet). */
-export function mappedSource(s, id) {
+export function mappedSource(s, id, sourcesInfo = s.sourcesInfo) {
   const m = s.faceMapping || {};
   if (!Object.prototype.hasOwnProperty.call(m, id)) return null;
   const v = Array.isArray(m[id]) ? m[id][0] : m[id];
+  if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
-  return Number.isInteger(n) ? n : null;
+  if (Number.isInteger(n)) return n;
+  // The engine keeps a person's faceset by its stable id (target_person_source_mapping, the .fsz path),
+  // and every target select / refresh hands that back. Read as a number it was "not mapped", so after a
+  // target switch the People panel showed "By order" and the viewport "map…" for a mapped person.
+  const k = (sourcesInfo || []).findIndex((info, i) => String(info?.id || `memory-slot-${i}`) === String(v));
+  return k >= 0 ? k : null;
 }
 
 export function timecode(frame, fps) {

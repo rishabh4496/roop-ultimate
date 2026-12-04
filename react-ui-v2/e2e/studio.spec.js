@@ -107,3 +107,39 @@ test('the pipeline lists the engine\'s swap models', async ({ page }) => {
   const options = page.locator('[data-testid="pipeline"] select').first().locator('option');
   expect(await options.count()).toBeGreaterThanOrEqual(3);
 });
+
+test('a preview face is labelled with the captured person the engine matched it to (person_ids are ranks)', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  // The engine numbers preview faces by person RANK (api._preview_person_ids): 0 = the first captured
+  // person; a rank past the captured people = matched nobody. The mock sends a free-text label instead.
+  await page.route((u) => u.pathname === '/api/preview', async (route) => {
+    const json = await (await route.fetch()).json();
+    const n = (json.faces || []).length;
+    await route.fulfill({ json: { ...json, person_ids: Array.from({ length: n }, (_, i) => (i === 0 ? 0 : 99)) } });
+  });
+  await page.getByRole('button', { name: 'Next frame' }).click();
+  const tags = page.locator('[data-testid="viewport"] .face-tag');
+  await expect(tags.first(), 'rank 0 is the first captured person, not "+ pick"').not.toContainText('+ pick', { timeout: 15_000 });
+  const first = await page.locator('[data-testid="people"] [data-person-nav]').first().innerText().catch(() => '');
+  await expect(tags.first()).toContainText(/→/);
+  if (first) expect(first).toContain((await tags.first().locator('span.text-white').innerText()).trim());
+  if (await tags.count() > 1) await expect(tags.nth(1), 'a rank past the captured people matched nobody').toContainText('+ pick');
+  expect(v2.errors).toEqual([]);
+});
+
+test('the viewport counts swapped faces the way the engine does (sub-counts are not added)', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  // procmgr_runtime._audit_report: totals are the buckets that START with "swapped"; an indented
+  // "  of those …" line is a sub-count of one and must not be added again.
+  await page.route((u) => u.pathname === '/api/preview', async (route) => {
+    const json = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...json, swap_audit: {
+      'faces seen': 2, 'swapped (identity match)': 2,
+      '  of those, partly behind an object (masked, still swapped)': 1, '  of those SWAPPED, gap-filled': 1,
+    } } });
+  });
+  await page.getByRole('button', { name: 'Next frame' }).click();
+  await expect(page.getByTestId('viewport')).toContainText('2 swapped', { timeout: 15_000 });
+  await expect(page.getByTestId('viewport')).not.toContainText('4 swapped');
+  expect(v2.errors).toEqual([]);
+});

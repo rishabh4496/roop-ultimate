@@ -4,7 +4,7 @@ import { Trash2, ScanFace, Users, Eraser, ArrowRight, Crosshair, Check, X, Penci
 import { useStudio } from '../../engine/studio';
 import { useRun } from '../../engine/run';
 import { sourceNameAt } from '../../engine/payload';
-import { peopleOf, hueOf, mappedSource, isSelectedPerson } from '../people';
+import { peopleOf, hueOf, mappedSource, isSelectedPerson, personOfPreviewId } from '../people';
 import { notify } from '../../ui/controls';
 import { Section, SettingSelect } from './ui';
 import { SOURCE_MIME } from './CastPanel';
@@ -47,7 +47,7 @@ const PersonRow = memo(function PersonRow({ p, people, view, mode, stat, inFrame
   const [drop, setDrop] = useState(false);
   const act = useStudio.getState();
   const sel = isSelectedPerson(view, p);
-  const src = mappedSource(view, p.id);
+  const src = mappedSource(view, p.id, sourcesInfo);
   const value = src == null ? 'auto' : String(src);
   const info = view.targetFacesInfo?.[p.faceIndex];
   const nameOf = (i) => sourceNameAt({ sources, sourcesInfo }, i);
@@ -170,7 +170,7 @@ export function PeoplePanel() {
       )}
       <div ref={list} className="mt-3 space-y-2" onKeyDown={onKeyList}>
         {people.map((p) => (
-          <PersonRow key={p.id} p={p} people={people} view={view} mode={mode} stat={stats[p.id]} inFrame={!!framePeople?.some((id) => String(id) === String(p.id))}
+          <PersonRow key={p.id} p={p} people={people} view={view} mode={mode} stat={stats[p.id]} inFrame={!!framePeople?.some((id) => personOfPreviewId(people, view, id)?.id === p.id)}
             sources={sources} sourcesInfo={sourcesInfo} selectedSource={selectedSource} />
         ))}
         {!people.length && (

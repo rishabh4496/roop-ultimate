@@ -14,7 +14,7 @@ import { Section } from './panels/ui';
 import { useStudioUi, sectionHits } from './panels/uiStore';
 import { Slider, Switch, Select, notify } from '../ui/controls';
 import { exportMask } from './Overlays';
-import { peopleOf, mappedSource, asCorners } from './people';
+import { peopleOf, mappedSource, asCorners, personOfPreviewId } from './people';
 
 // ── The studio's precision tools ─────────────────────────────────────────────
 // Every tab edits state that rides in the render (payload.js): the brush mask (imagemask), roto
@@ -113,7 +113,7 @@ export function pinFace(i) {
   const bbox = raw ? asCorners(raw) : null;
   const personId = s.preview.personIds?.[i] ?? null;
   const people = peopleOf(s);
-  const person = people.find((p) => p.id === personId);
+  const person = personOfPreviewId(people, s, personId);
   const mapped = person ? mappedSource(s, person.id) : null;
   const sourceIndex = mapped != null && mapped >= 0 ? mapped : s.selectedSource;
   const pin = makePin({ frame: s.frame, bbox, personId, sourceIndex, faceIndex: i });

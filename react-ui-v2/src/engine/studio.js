@@ -8,7 +8,7 @@
 import { create } from 'zustand';
 import { getJSON, postJSON, postFiles } from '@engine/api';
 import { nextSelectionVersion } from '@engine/components/faceswap/processingSelection.js';
-import { buildPreviewPayload, clipKeyOf, inOutOf, engineFrameFor, maskKeyOf, maskOf } from './payload';
+import { buildPreviewPayload, clipKeyOf, inOutOf, engineFrameFor, maskKeyOf, maskOf, automaticJobFor, buildQueueJob, readiness } from './payload';
 import { normalizeBlend, EMPTY_BLEND } from '@engine/components/faceswap/identityBlend.js';
 import { remapSourceMappingAfterMove, remapSourceMappingAfterRemoval } from '@engine/components/faceswap/faceMapping.js';
 import { recordChange, stepBack, stepForward, EMPTY_HISTORY, snapshotOf, otherSlot, isHistoryKey, pick } from './presets';
@@ -300,6 +300,39 @@ export const useStudio = create((set, get) => ({
         targetMediaId: res.target_media_id || targets[sel]?.media_id || targets[sel]?.id || null,
       }));
     } catch (e) { notify(e.message, 'error'); }
+  },
+  /**
+   * One queue job per target, each with THAT target's own cast: the engine keeps a person bank and a
+   * person -> faceset mapping per target, so every target is opened as a hand switch would open it
+   * (POST /api/target/select) and its job is built exactly as "Add current setup" builds it there.
+   * A target whose people were never captured gets the automatic job (selected faceset, first face).
+   * The old "Queue every target" sent the automatic job for EVERY target, so two facesets mapped to two
+   * people collapsed into one faceset on one face. The Studio ends on the target it started on.
+   * Returns { jobs, mapped, automatic, skipped: [{ name, why }] }.
+   */
+  stageEveryTarget: async () => {
+    const start = get().selectedTarget;
+    const out = { jobs: [], mapped: 0, automatic: 0, skipped: [] };
+    try {
+      for (let i = 0; i < get().targets.length; i += 1) {
+        if (get().selectedTarget !== i) await get().selectTarget(i);
+        const s = get();
+        const name = s.targets[i]?.name || `Target ${i + 1}`;
+        if (s.selectedTarget !== i) { out.skipped.push({ name, why: 'could not be opened' }); continue; }
+        if (!(s.targetPersonIds || []).length && !(s.targetGroups || []).length) {
+          out.jobs.push(automaticJobFor(s, i));
+          out.automatic += 1;
+          continue;
+        }
+        const why = readiness(s);
+        if (why) { out.skipped.push({ name, why }); continue; }
+        out.jobs.push(buildQueueJob(s));
+        out.mapped += 1;
+      }
+    } finally {
+      if (get().selectedTarget !== start && get().targets[start]) await get().selectTarget(start);
+    }
+    return out;
   },
   removeTarget: async (index) => {
     const t = get().targets[index];

@@ -3,7 +3,7 @@ import { Play, Pause, Square, Trash2, RotateCcw, Copy, Ban, ListPlus, GripVertic
 import useQueue, { jobState, QUEUE_STATE_LABEL, ACTIVE_STATES } from '@engine/components/faceswap/useQueue';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
-import { buildAutomaticQueueJobs, buildQueueJob, readiness } from '../engine/payload';
+import { buildQueueJob, readiness } from '../engine/payload';
 import { Panel, NumberTicker } from '../fx/effects';
 import { notify } from '../ui/controls';
 import { BulkBar, CheckBox, Empty } from './a/Controls';
@@ -52,6 +52,22 @@ export default function Batch() {
   const fraction = queueFraction(jobs);
   const drawerJob = jobs.find((j) => j.id === drawerId) || null;
   const busy = bulkBusy || q.busy;
+  // Queue every target opens each target in turn (its cast lives in the engine's per-target context);
+  // a running render holds the target lock, so the switch would wait for the whole render.
+  const everyBlocked = busy || processing || !studio.sources.length || studio.targets.length < 2;
+  const everyTitle = processing ? 'Wait for the running render: queuing every target opens each one in turn'
+    : 'One job per target in the media bin, each with its own people → faceset mapping (the selected faceset on the first face where no people were captured)';
+  const queueEvery = async () => {
+    setBulkBusy(true);
+    try {
+      const { jobs: list, mapped, automatic, skipped } = await useStudio.getState().stageEveryTarget();
+      if (list.length && await q.addMany(list)) {
+        const parts = [mapped && `${mapped} with ${mapped === 1 ? 'its' : 'their'} own cast`, automatic && `${automatic} automatic`].filter(Boolean);
+        notify(`Queued ${list.length} target${list.length === 1 ? '' : 's'} (${parts.join(', ')})`);
+      }
+      if (skipped.length) notify(`Not queued: ${skipped.map((k) => `${k.name}: ${k.why}`).join('; ')}`, 'warn');
+    } finally { setBulkBusy(false); }
+  };
   const canReorder = filter === 'all' && !busy;
 
   const reorder = (fromId, toId, after) => {
@@ -104,9 +120,8 @@ export default function Batch() {
               <span className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <button type="button" className="btn btn-primary btn-sm" disabled={!!why || busy} title={why || undefined} data-testid="batch-empty-add"
                   onClick={async () => { const job = buildQueueJob(studio); if (await q.add(job)) notify(`Queued “${job.target_name}”`); }}><ListPlus size={14} /> Add current setup</button>
-                <button type="button" className="btn btn-sm" disabled={busy || !studio.sources.length || studio.targets.length < 2} data-testid="batch-empty-all"
-                  title="One job per target in the media bin, each with the selected source and the automatic person choice"
-                  onClick={async () => { const list = buildAutomaticQueueJobs(studio); if (await q.addMany(list)) notify(`Queued ${list.length} targets`); }}><Layers size={14} /> Queue every target ({studio.targets.length})</button>
+                <button type="button" className="btn btn-sm" disabled={everyBlocked} data-testid="batch-empty-all"
+                  title={everyTitle} onClick={queueEvery}><Layers size={14} /> Queue every target ({studio.targets.length})</button>
               </span>
               {why && <span className="mt-2 block text-[12px] text-[var(--warn)]">{why}</span>}
             </Empty>
@@ -218,12 +233,8 @@ export default function Batch() {
               onClick={async () => { const job = buildQueueJob(studio); if (await q.add(job)) notify(`Queued “${job.target_name}”`); }}>
               <ListPlus size={15} /> Add current setup
             </button>
-            <button type="button" className="btn btn-ghost mt-2 w-full" disabled={busy || !studio.sources.length || studio.targets.length < 2}
-              title="One job per target in the media bin, each with the selected source and the automatic person choice"
-              onClick={async () => {
-                const list = buildAutomaticQueueJobs(studio);
-                if (await q.addMany(list)) notify(`Queued ${list.length} targets`);
-              }}>
+            <button type="button" className="btn btn-ghost mt-2 w-full" disabled={everyBlocked} data-testid="batch-add-every"
+              title={everyTitle} onClick={queueEvery}>
               <Layers size={15} /> Queue every target ({studio.targets.length})
             </button>
           </Panel>
