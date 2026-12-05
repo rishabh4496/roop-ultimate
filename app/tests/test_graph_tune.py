@@ -145,6 +145,9 @@ class _WeightedSlot:
     def run(self, x):
         return x * self.w
 
+    def run_many(self, feed):
+        return [self.run(feed['x'])]
+
 
 class SecondaryInputs(unittest.TestCase):
     def test_a_graph_that_keeps_a_captured_weight_is_refused(self):
@@ -165,12 +168,15 @@ class SecondaryInputs(unittest.TestCase):
 
 
 class _FakeSlot:
-    def __init__(self, session, inputs=None, outputs=None, device_id=0):
+    def __init__(self, session, inputs=None, outputs=None, device_id=0, primary=None):
         self.session = session
         self.in_name = 'in'
 
     def run(self, x):
         return x * (2.0 if self.session == 'graph' else 1.0)
+
+    def run_many(self, feed):
+        return [self.run(feed[self.in_name])]
 
 
 class DecideGraph(unittest.TestCase):
@@ -451,3 +457,245 @@ class RealSessionGraphMatchesPlain(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class _Slot:
+    """A fake FixedIOSlot for the GraphedSession / swapper routing tests."""
+
+    def __init__(self, shape=(1, 3, 8, 8), fail=False):
+        self.initial = {'in': np.zeros(shape, np.float32)}
+        self.out_names = ['a', 'b']
+        self.calls = 0
+        self.fail = fail
+
+    def matches(self, feed, dtype=True):
+        return rt.FixedIOSlot.matches(self, feed, dtype)
+
+    def run_many(self, feed):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError('replay failed')
+        return [np.full((1,), 1.0), np.full((1,), 2.0)]
+
+
+class GraphedSessionDispatch(unittest.TestCase):
+    """The detector wrapper: the captured shape replays, every other call is the plain session's."""
+
+    def setUp(self):
+        self.plain = mock.Mock()
+        self.plain.run.return_value = ['plain']
+
+    def test_captured_shape_replays_and_maps_output_names(self):
+        slot = _Slot()
+        g = rt.GraphedSession(self.plain, slot)
+        self.assertEqual(g.run(['b', 'a'], {'in': np.ones((1, 3, 8, 8), np.float32)}), [2.0, 1.0])
+        self.assertEqual(g.run(None, {'in': np.ones((1, 3, 8, 8), np.float32)})[0][0], 1.0)
+        self.assertEqual(slot.calls, 2)
+        self.plain.run.assert_not_called()
+
+    def test_another_size_or_dtype_runs_plain(self):
+        slot = _Slot()
+        g = rt.GraphedSession(self.plain, slot)
+        self.assertEqual(g.run(None, {'in': np.ones((1, 3, 4, 4), np.float32)}), ['plain'])
+        self.assertEqual(g.run(None, {'in': np.ones((1, 3, 8, 8), np.float64)}), ['plain'])
+        self.assertEqual(g.run(None, {'other': np.ones((1, 3, 8, 8), np.float32)}), ['plain'])
+        self.assertEqual(slot.calls, 0)
+
+    def test_a_failed_replay_falls_back_for_good(self):
+        slot = _Slot(fail=True)
+        g = rt.GraphedSession(self.plain, slot)
+        x = {'in': np.ones((1, 3, 8, 8), np.float32)}
+        self.assertEqual(g.run(None, x), ['plain'])
+        self.assertFalse(g.graphed)
+        g.run(None, x)
+        self.assertEqual(slot.calls, 1)
+
+    def test_other_attributes_are_the_plain_sessions(self):
+        self.plain.get_inputs.return_value = ['i']
+        self.assertEqual(rt.GraphedSession(self.plain, _Slot()).get_inputs(), ['i'])
+
+
+class AttachRefusals(unittest.TestCase):
+    def _session(self, lead):
+        s = mock.Mock()
+        s.get_providers.return_value = [lead, 'CPUExecutionProvider']
+        return s
+
+    def test_a_cpu_chain_keeps_the_session(self):
+        s = self._session('CPUExecutionProvider')
+        self.assertIs(rt.attach(s, 'm.onnx', ['CPUExecutionProvider'], mock.Mock(), name='n',
+                                feeds={'in': np.zeros((1, 3, 8, 8), np.float32)}), s)
+
+    def test_a_session_built_on_another_chain_is_left_alone(self):
+        # The TensorRT chain was asked for, the session stepped down to CUDA: the TensorRT
+        # verdict is not this session's.
+        s = self._session('CUDAExecutionProvider')
+        with mock.patch.object(rt, 'decide') as decide:
+            out = rt.attach(s, 'm.onnx', [('TensorrtExecutionProvider', {}), 'CUDAExecutionProvider'],
+                            mock.Mock(), name='n', feeds={'in': np.zeros((1, 3, 8, 8), np.float32)})
+        self.assertIs(out, s)
+        decide.assert_not_called()
+
+    def test_attach_never_raises(self):
+        s = self._session('CUDAExecutionProvider')
+        with mock.patch.object(rt, 'decide', side_effect=RuntimeError('boom')):
+            self.assertIs(rt.attach(s, 'm.onnx', ['CUDAExecutionProvider'], mock.Mock(), name='n',
+                                    feeds={'in': np.zeros((1, 3, 8, 8), np.float32)}), s)
+
+    def test_model_pins_use_their_own_variable(self):
+        with mock.patch.dict(os.environ, {'ROOP_ENHANCER_GRAPH': '0'}, clear=False):
+            os.environ.pop('ROOP_MODEL_GRAPH', None)
+            self.assertIsNone(rt.pinned('det_10g', env=rt.MODEL_ENV))
+        with mock.patch.dict(os.environ, {'ROOP_MODEL_GRAPH': 'det_10g:0'}, clear=False):
+            self.assertEqual(rt.pinned('det_10g', env=rt.MODEL_ENV), 'off')
+            self.assertIsNone(rt.pinned('mask_xseg', env=rt.MODEL_ENV))
+
+
+class AlternateVector(unittest.TestCase):
+    def test_an_identity_is_reversed_and_negated(self):
+        v = np.arange(1, 5, dtype=np.float32).reshape(1, 4) / 10
+        alt = rt._alternate(v)
+        self.assertEqual(alt.shape, v.shape)
+        self.assertAlmostEqual(float(np.linalg.norm(alt)), float(np.linalg.norm(v)), places=6)
+        self.assertFalse(np.allclose(alt, v))
+
+    def test_a_constant_vector_still_changes(self):
+        v = np.full((1, 4), 0.5, np.float32)
+        self.assertTrue(np.allclose(rt._alternate(v), 0.9))
+
+
+class SwapperRoutesThroughTheSlot(unittest.TestCase):
+    """FaceSwapInsightFace._infer: a graphed session is run through its slot, never through
+    CudaOrtIOBinding or session.run."""
+
+    def _swapper(self):
+        from roop.processors.FaceSwapInsightFace import FaceSwapInsightFace
+        p = FaceSwapInsightFace()
+        p.image_input_name = 'target'
+        p.model_swap_insightface = mock.Mock()
+        return p
+
+    def test_single_face_call_uses_the_slot(self):
+        p = self._swapper()
+        slot = mock.Mock()
+        slot.matches.return_value = True
+        slot.run_many.return_value = ['out', 'mask']
+        p._graph_slots = {id(p.model_swap_insightface): slot}
+        feed = {'target': np.zeros((1, 3, 8, 8), np.float32), 'source': np.zeros((1, 512), np.float32)}
+        self.assertEqual(p._infer(feed), ['out', 'mask'])
+        slot.run_many.assert_called_once_with(feed)
+        p.model_swap_insightface.run.assert_not_called()
+        p.model_swap_insightface.run_with_iobinding.assert_not_called()
+
+    def test_an_ungraphed_session_keeps_the_old_path(self):
+        p = self._swapper()
+        p.model_swap_insightface.run.return_value = ['plain']
+        with mock.patch.dict(os.environ, {'ROOP_ORT_IO_BINDING': '0'}):
+            self.assertEqual(p._infer({'target': np.zeros((1, 3, 8, 8), np.float32)}), ['plain'])
+
+    def test_no_graph_on_a_batch_dynamic_session(self):
+        # Initialize guards the attach on `not _BATCH_SWAP`: the cross-frame batcher feeds
+        # batches of 1-8 and a graph replays one shape.
+        import inspect
+        from roop.processors import FaceSwapInsightFace as mod
+        src = inspect.getsource(mod.FaceSwapInsightFace.Initialize)
+        self.assertIn('if not _BATCH_SWAP and not self._trt_disabled:', src)
+
+
+class CaptureAtCreation(unittest.TestCase):
+    """A graphed session is recorded where it is built: ORT records on a session's 2nd run, in
+    global capture mode, so a recording during a render fails every other thread's CUDA call."""
+
+    def test_make_slot_records_before_returning(self):
+        fake = mock.Mock()
+        fake.initial = {'in': np.zeros((1, 3, 8, 8), np.float32)}
+        with mock.patch.object(rt, 'FixedIOSlot', return_value=fake):
+            out = rt.make_slot(rt.Plan(True, {'o': ([1], 'float32')}), mock.Mock(),
+                               feeds={'in': np.zeros((1, 3, 8, 8), np.float32)})
+        self.assertIs(out, fake)
+        self.assertEqual(fake.run_many.call_count, rt.CAPTURE_RUNS)
+        self.assertGreaterEqual(rt.CAPTURE_RUNS, 2)
+
+    def test_a_failed_recording_raises(self):
+        fake = mock.Mock()
+        fake.initial = {}
+        fake.run_many.side_effect = RuntimeError('operation not permitted when stream is capturing')
+        with mock.patch.object(rt, 'FixedIOSlot', return_value=fake):
+            with self.assertRaises(RuntimeError):
+                rt.make_slot(rt.Plan(True, {'o': ([1], 'float32')}), mock.Mock(), feeds={})
+
+
+class DetectorGraphsAreOptIn(unittest.TestCase):
+    def test_off_unless_asked(self):
+        model = mock.Mock()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('ROOP_DETECTOR_GRAPH', None)
+            self.assertFalse(rt.detector_graphs_enabled())
+            self.assertFalse(rt.attach_model(model, ['CUDAExecutionProvider'], name='det', hw=640))
+        with mock.patch.dict(os.environ, {'ROOP_DETECTOR_GRAPH': '1'}):
+            self.assertTrue(rt.detector_graphs_enabled())
+
+
+class PinnedThread(unittest.TestCase):
+    """ORT keeps a graph per CALLING thread, so a graphed slot must run every call on one thread."""
+
+    def test_every_caller_lands_on_the_same_thread(self):
+        import threading
+        pin = rt._PinnedThread('t')
+        seen = set()
+        ths = [threading.Thread(target=lambda: [pin.call(lambda: seen.add(threading.get_ident()))
+                                                for _ in range(20)]) for _ in range(4)]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join()
+        pin.close()
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn(threading.get_ident(), seen)
+
+    def test_an_exception_reaches_the_caller(self):
+        pin = rt._PinnedThread('t')
+        with self.assertRaises(ZeroDivisionError):
+            pin.call(lambda: 1 / 0)
+        self.assertEqual(pin.call(lambda: 7), 7)       # the thread survives it
+        pin.close()
+
+    def test_the_slot_routes_through_its_thread(self):
+        import threading
+        slot = rt.FixedIOSlot.__new__(rt.FixedIOSlot)
+        slot._pin = rt._PinnedThread('t')
+        where = []
+        slot._run_many = lambda feed: where.append(threading.current_thread().name) or ['ok']
+        self.assertEqual(slot.run_many({}), ['ok'])
+        self.assertEqual(where, ['t'])
+        slot._pin.close()
+        slot._pin = None
+
+class DefaultOff(unittest.TestCase):
+    """A graph that passes the one-thread tune but measured slower in a thread pool is off unless pinned on."""
+
+    def test_codeformer_fp16_is_off_by_default_and_env_wins(self):
+        with mock.patch.dict(os.environ, {rt.ENV: ''}):
+            self.assertEqual(rt.pinned('codeformer_fp16'), 'off')
+            self.assertIsNone(rt.pinned('ultramax'))        # same network, gains at 4 threads
+            self.assertIsNone(rt.pinned('codeformer'))
+        with mock.patch.dict(os.environ, {rt.ENV: 'codeformer_fp16:1'}):
+            self.assertEqual(rt.pinned('codeformer_fp16'), 'on')
+        with mock.patch.dict(os.environ, {rt.ENV: '1'}):
+            self.assertEqual(rt.pinned('codeformer_fp16'), 'on')
+
+    def test_swap_graphs_are_off_by_default_and_env_wins(self):
+        with mock.patch.dict(os.environ, {rt.MODEL_ENV: ''}):
+            for name in ('swap_hyperswap', 'swap_hyperswap_1a', 'swap_inswapper', 'swap_hififace'):
+                self.assertEqual(rt.pinned(name, env=rt.MODEL_ENV), 'off', name)
+            self.assertIsNone(rt.pinned('mask_xseg', env=rt.MODEL_ENV))
+        with mock.patch.dict(os.environ, {rt.MODEL_ENV: 'swap_hyperswap:1'}):
+            self.assertEqual(rt.pinned('swap_hyperswap', env=rt.MODEL_ENV), 'on')
+        with mock.patch.dict(os.environ, {rt.MODEL_ENV: '1'}):
+            self.assertEqual(rt.pinned('swap_inswapper', env=rt.MODEL_ENV), 'on')
+
+    def test_default_off_plan_does_not_measure(self):
+        with mock.patch.dict(os.environ, {rt.ENV: ''}):
+            plan = rt.decide('m.onnx', ['TensorrtExecutionProvider'], lambda c: None, name='codeformer_fp16', size=512)
+        self.assertFalse(plan.use)
+        self.assertEqual(plan.reason, 'pinned off')

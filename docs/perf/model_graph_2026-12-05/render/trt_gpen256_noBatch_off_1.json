@@ -1,0 +1,31 @@
+{
+ "provider": "tensorrt",
+ "enhancer": "GPEN 256",
+ "swapper": "hyperswap",
+ "frames": 600,
+ "env": {
+  "ROOP_ENHANCER_GRAPH": "0",
+  "ROOP_MODEL_GRAPH": "0",
+  "ROOP_TRT_CUDA_GRAPH": "0",
+  "ROOP_RUNTIME_CUDA_GRAPH": "0"
+ },
+ "elapsed": 46.728745460510254,
+ "wall": 87.1,
+ "fps": 12.84,
+ "swapped": [
+  "483",
+  "90.6",
+  "533"
+ ],
+ "stage3": [
+  "600",
+  "600",
+  "37.30"
+ ],
+ "bad_lines": [],
+ "graph_lines": [
+  "[GPEN 256] engine: TensorrtExecutionProvider precision=fp32 cuda_graph=off contexts=2"
+ ],
+ "error": null,
+ "job_seconds": 32.05
+}

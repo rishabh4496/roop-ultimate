@@ -1,0 +1,26 @@
+{
+ "rows": [
+  {
+   "network": "restoreformer_pp",
+   "w32_model": false,
+   "orig_build_s": 5.6,
+   "orig_provider": "TensorrtExecutionProvider",
+   "l5_build_s": 142.8,
+   "l5_provider": "TensorrtExecutionProvider",
+   "l5_graph_build_s": 2.5,
+   "l5_graph_provider": "TensorrtExecutionProvider",
+   "orig_vs_ref_max": 0.0426,
+   "orig_vs_ref_ssim_min": 0.99987,
+   "l5_vs_ref_max": 0.3537,
+   "l5_vs_ref_ssim_min": 0.9993,
+   "l5_graph_vs_ref_max": 0.3537,
+   "l5_graph_vs_ref_ssim_min": 0.9993,
+   "orig_vs_orig_max": 0.0,
+   "l5_vs_orig_max": 0.3573,
+   "l5_graph_vs_orig_max": 0.3573,
+   "orig_ms": 39.298,
+   "l5_ms": 39.28,
+   "l5_graph_ms": 38.282
+  }
+ ]
+}

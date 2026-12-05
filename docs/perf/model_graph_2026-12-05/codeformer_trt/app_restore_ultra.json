@@ -1,0 +1,60 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "enhancer": "Restore Ultra",
+   "graphed": false,
+   "tune": {
+    "plain_ms": 68.307,
+    "graph_ms": 67.932,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 14,
+    "use_graph": false,
+    "reason": "graph 67.93 ms vs plain 68.31 ms (+0.5%): below 5%",
+    "provider": "TensorrtExecutionProvider",
+    "tag": "RestoreFormer++",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 48.501,
+   "A_ms_all": [
+    48.34,
+    48.424,
+    48.683,
+    48.334,
+    48.579,
+    48.65
+   ],
+   "B_ms": 48.598,
+   "B_ms_all": [
+    48.597,
+    48.507,
+    48.754,
+    48.579,
+    48.668,
+    48.599
+   ],
+   "A_fps": 26.554,
+   "A_fps_all": [
+    26.656,
+    26.476,
+    26.56,
+    26.55,
+    26.559,
+    26.257
+   ],
+   "B_fps": 26.556,
+   "B_fps_all": [
+    26.566,
+    26.584,
+    26.529,
+    26.54,
+    26.584,
+    26.547
+   ],
+   "single_gain": -0.002,
+   "threads_gain": 0.0001
+  }
+ ]
+}

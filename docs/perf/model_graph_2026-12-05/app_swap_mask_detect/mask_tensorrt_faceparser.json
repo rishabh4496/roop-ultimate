@@ -1,0 +1,61 @@
+{
+ "provider": "tensorrt",
+ "part": "mask",
+ "rows": [
+  {
+   "mask": "faceparser",
+   "tune": [
+    {
+     "plain_ms": 12.621,
+     "graph_ms": 12.303,
+     "max_abs_diff": 0.0,
+     "finite": true,
+     "calls": 39,
+     "use_graph": false,
+     "reason": "graph 12.30 ms vs plain 12.62 ms (+2.5%): below 5%",
+     "outputs": {
+      "output": [
+       [
+        1,
+        19,
+        512,
+        512
+       ],
+       "float32"
+      ],
+      "414": [
+       [
+        1,
+        19,
+        512,
+        512
+       ],
+       "float32"
+      ],
+      "424": [
+       [
+        1,
+        19,
+        512,
+        512
+       ],
+       "float32"
+      ]
+     },
+     "provider": "TensorrtExecutionProvider",
+     "tag": "mask:bisenet",
+     "cached": false
+    }
+   ],
+   "graphed": false,
+   "max_abs_diff": 0.0,
+   "A_ms": 29.028,
+   "B_ms": 29.522,
+   "single_gain": -0.017,
+   "A_calls_s": 135.8,
+   "B_calls_s": 138.7,
+   "threads_gain": 0.0209,
+   "threads": 4
+  }
+ ]
+}

@@ -1,0 +1,60 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "enhancer": "Codeformer",
+   "graphed": true,
+   "tune": {
+    "plain_ms": 21.208,
+    "graph_ms": 19.351,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 40,
+    "use_graph": true,
+    "reason": "graph 19.35 ms vs plain 21.21 ms (+8.8%)",
+    "provider": "TensorrtExecutionProvider",
+    "tag": "CodeFormer",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 25.362,
+   "A_ms_all": [
+    25.091,
+    25.256,
+    25.291,
+    25.432,
+    25.531,
+    26.259
+   ],
+   "B_ms": 23.581,
+   "B_ms_all": [
+    23.324,
+    23.534,
+    23.628,
+    23.422,
+    24.952,
+    25.063
+   ],
+   "A_fps": 44.716,
+   "A_fps_all": [
+    47.458,
+    44.225,
+    40.671,
+    44.538,
+    44.894,
+    46.889
+   ],
+   "B_fps": 45.847,
+   "B_fps_all": [
+    46.18,
+    45.227,
+    46.981,
+    45.732,
+    45.169,
+    45.962
+   ],
+   "single_gain": 0.0702,
+   "threads_gain": 0.0253
+  }
+ ]
+}

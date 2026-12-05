@@ -1,0 +1,44 @@
+{
+ "provider": "tensorrt",
+ "part": "detect",
+ "rows": [
+  {
+   "detector": "yoloface",
+   "graphed": true,
+   "tune": [
+    {
+     "plain_ms": 1.579,
+     "graph_ms": 1.07,
+     "max_abs_diff": 0.0,
+     "finite": true,
+     "calls": 40,
+     "use_graph": true,
+     "reason": "graph 1.07 ms vs plain 1.58 ms (+32.2%)",
+     "outputs": {
+      "output": [
+       [
+        1,
+        20,
+        8400
+       ],
+       "float32"
+      ]
+     },
+     "provider": "TensorrtExecutionProvider",
+     "tag": "yoloface",
+     "cached": false
+    }
+   ],
+   "max_abs_diff": 0.0,
+   "faces_A": 29,
+   "faces_B": 29,
+   "A_ms": 6.376,
+   "B_ms": 5.993,
+   "single_gain": 0.0601,
+   "A_frames_s": 356.8,
+   "B_frames_s": 444.5,
+   "threads_gain": 0.2457,
+   "threads": 4
+  }
+ ]
+}

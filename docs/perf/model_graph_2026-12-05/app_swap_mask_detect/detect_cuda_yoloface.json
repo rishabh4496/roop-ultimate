@@ -1,0 +1,28 @@
+{
+ "provider": "cuda",
+ "part": "detect",
+ "rows": [
+  {
+   "detector": "yoloface",
+   "graphed": false,
+   "tune": [
+    {
+     "use_graph": false,
+     "reason": "capture/measure failed: RuntimeError: Error in execution: E:\\_work\\1\\s\\onnxruntime\\core\\providers\\cuda\\cuda_call.cc:129 onnxruntime::CudaCall E:\\_work\\1\\s\\onnxruntime\\core\\providers\\cuda\\cuda_call.cc:121 onnxruntime::CudaCall CUDA failure 901: operation failed due to a previous error during capture ; GPU=0 ; hostname=RISHABH ; file=E:\\_work\\1\\s\\onnxruntime\\core\\providers\\cuda\\cuda_graph.cc ; line=61 ; expr=cudaStreamEndCapture(stream_, &graph); \n\n",
+     "tag": "yoloface",
+     "cached": false
+    }
+   ],
+   "max_abs_diff": 0.0,
+   "faces_A": 29,
+   "faces_B": 29,
+   "A_ms": 8.228,
+   "B_ms": 8.112,
+   "single_gain": 0.0141,
+   "A_frames_s": 294.5,
+   "B_frames_s": 294.7,
+   "threads_gain": 0.0006,
+   "threads": 4
+  }
+ ]
+}

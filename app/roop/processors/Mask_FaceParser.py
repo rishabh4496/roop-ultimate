@@ -259,7 +259,19 @@ class Mask_FaceParser():
                     model_path, providers=providers, sess_options=_sess_opts,
                     tag='mask:bisenet')
 
-            self.model = _build()
+            # Per-GPU CUDA-graph auto-tune (graph_tune) at the fixed 512 x 512 input; RunLabels
+            # calls sess.run, which the GraphedSession routes.
+            from roop.processors import graph_tune as _gt
+
+            def _graphed(sess):
+                if providers == ['CPUExecutionProvider']:
+                    return sess
+                return _gt.attach_fixed(
+                    sess, model_path, providers,
+                    _gt.strict_builder(model_path, _sess_opts, 'mask:bisenet'),
+                    name='mask_faceparser', hw=512, tag='mask:bisenet', low=-2.0, high=2.0)
+
+            self.model = _graphed(_build())
             self.input_name = self.model.get_inputs()[0].name
             self.output_name = self.model.get_outputs()[0].name
 
@@ -271,7 +283,7 @@ class Mask_FaceParser():
             if session_pool.detmask_pooling_enabled():
                 n = session_pool.detmask_pool_size(
                     model_key='mask:bisenet', input_shape=(1, 3, 512, 512))
-                extras = [_build(i) for i in range(n - 1)]
+                extras = [_graphed(_build(i)) for i in range(n - 1)]
                 self.pool = session_pool.SessionPool(
                     lambda i, _e=([self.model] + extras): _e[i], n,
                     model_key='mask:bisenet', input_shape=(1, 3, 512, 512))

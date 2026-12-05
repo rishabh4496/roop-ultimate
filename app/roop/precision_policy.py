@@ -643,7 +643,10 @@ def _finalize(model_key, model_path, providers, device_id=0):
 #: Adopted overrides, filled only from a measured result. stem -> {"heuristics": bool, "level": int}.
 #: 2026-12-05 gpen_bfr_256 level 5: FP32 engine 4.33 -> 3.60 ms/face (RTX 4070, interleaved, 6 rounds); the build takes ~2.5 min
 #: once per GPU/driver instead of ~1 min. See the PRECISION_OVERRIDES note for gpen_bfr_256.
-BUILD_OVERRIDES: dict = {"gpen_bfr_256": {"level": 5}}
+#: 2026-12-05 codeformerv0.1 level 5 (CodeFormer, on its float32-`w` copy, processors/codeformer_w32.py): mixed engine
+#: 21.37 -> 20.95 ms/face, 19.14 under a CUDA graph (-10.4%), SSIM vs CUDA FP32 min 0.983 (shipped level-3 engine 0.982; a level-3
+#: rebuild of the w32 copy landed at 23.46 ms and 0.977). The build takes ~10 min once per GPU/driver. tools/bench_codeformer_rf_trt.py.
+BUILD_OVERRIDES: dict = {"gpen_bfr_256": {"level": 5}, "codeformerv0.1": {"level": 5}}
 BUILD_OVERRIDE_ENV = "ROOP_TRT_MODEL_BUILD"
 _PROTECTED_KEYS = frozenset({"face_swap"})
 _override_announced: set = set()

@@ -163,7 +163,9 @@ above (rejected, 23% slower), the GPEN-256 *network* gains. What the tune decide
 |---|---|---|
 | GPEN-256 (GPEN 256, GPEN 256 Pro) | on, +10% | on, +13% |
 | GPEN-512 (GPEN, GPEN Ultimate, GPEN Realistic) | off: +3.1-3.5% single-threaded, -1.5 to -2.6% at 4 threads | off (+2%, and the output moved by 1.3e-3) |
-| CodeFormer, UltraMax | **off: the graph kept the fidelity weight it captured** | CodeFormer: on, +6.9% (the weight follows on this route); UltraMax: cannot capture |
+| CodeFormer (FP32 tier) | on since the float32-`w` copy (below): +8.8% tune, +7.0% `Run()` one thread, +2.5% at 4 threads | on, +6.9% |
+| UltraMax | on since the float32-`w` copy and its own batch band (below): +8.9% tune, +4.0% one thread, +10.5% at 4 threads | cannot capture |
+| CodeFormer fp16 tier (same file as UltraMax) | **off by default** (`graph_tune.DEFAULT_OFF`): +6.1% on one thread, -9.4% / -15.0% at 4 threads in two runs | cannot capture |
 | GFPGAN, RestoreFormer++, Restore Ultra | off, under 5% | off, under 5% |
 
 | Rule | Where it is enforced |
@@ -178,11 +180,57 @@ above (rejected, 23% slower), the GPEN-256 *network* gains. What the tune decide
 | The verdict is cached under `backend_manager.cache_namespace` + provider options + model. A timing taken with under 5% VRAM free is not cached; a wrong graph is cached whatever the memory; an out-of-memory capture is not cached | `graph_tune.decide` |
 | The tune uses the processor's own plain session as its plain arm where one exists, so it holds one extra session, not two | `plain_session=` in the processors |
 | `ROOP_ENHANCER_GRAPH=0/1` pins every network; `ROOP_ENHANCER_GRAPH="gfpgan:0,codeformer:1"` pins some; `ROOP_GPEN256_GRAPH` still pins GPEN-256 | `graph_tune.pinned` |
+| A network whose graph passes the one-thread tune but measured slower in a thread pool is off unless the environment pins it on. The tune times one thread and cannot see it | `graph_tune.DEFAULT_OFF` |
+| **A graph is recorded per calling thread** (ORT keeps it in the EP's per-thread context), so every new worker thread re-records mid-render. ORT records in `cudaStreamCaptureModeGlobal`: while one thread records, every other thread's unsafe CUDA call fails (`operation not permitted when stream is capturing`, `CUDNN_FE` errors). On the CUDA EP a graphed swapper at 4 threads ran at 0-50% of plain and RetinaFace r50 crashed. Each graphed slot therefore runs on ONE dedicated thread for life, and records at creation, under a process-wide lock | `graph_tune._PinnedThread`, `capture`, `_capture_lock` |
+| A graph cannot see a value computed outside the captured engine. Both CodeFormer exports declared the fidelity weight `w` float64, which TensorRT does not take, so ORT cast it outside the engine and the graph replayed the captured cast output. The processors now load a copy whose `w` is float32 (`Cast(to float)` becomes `Identity`; arithmetic unchanged), written once to `models/CodeFormer/w32/` under the same file name so every stem-keyed policy still applies. Output identical to the original (difference 0); the graph follows a changed weight (difference 0). `ROOP_CODEFORMER_W32=0` restores the float64 export | `processors/codeformer_w32.py` |
+| A TensorRT context reserves activation memory for its profile's MAX shape. `codeformer.fp16.onnx` (CodeFormer fp16 tier, UltraMax) has only a dynamic batch axis, so it got the generic batch band 1/8/16: tactics tuned for 8 faces, ~4.2 GiB per context, 8.9 GiB for the primary + 2 pooled contexts of a 12 GB card. Every caller sends one face, so its band is 1/1/4 (4 = the Stage 2 brief's batch, `test_ultramax_binds_an_explicit_batch_profile_covering_one_to_four`): 4.3 GiB for the same three contexts, network 26.3 -> 23.4 ms, `Run()` 30.2 -> 28.5 ms, SSIM vs CUDA FP32 0.987 (band engine 0.985). A batch-1-only profile measured 2.5 GiB and 22.3 ms; it would drop the brief's batch range | `trt_shape_profile._BATCH_BAND_OVERRIDES` |
+
+TensorRT builder level 5 for CodeFormer (FP32 tier, `precision_policy.BUILD_OVERRIDES["codeformerv0.1"]`): network
+21.37 -> 20.95 ms, 19.14 ms under the graph (-10.4% together); SSIM vs CUDA FP32 min 0.983 (the shipped level-3 engine:
+0.982). The build takes ~10 min once per GPU and driver. Level 5 for RestoreFormer++ (Restore Ultra): 39.30 -> 39.28 ms,
+not adopted; it stays FP32 level 3 (owner instruction, 2026-10-18). Its graph is under 5% on both routes. Neither the
+level nor the graph speeds Restore Ultra; its time is the network itself. `docs/perf/model_graph_2026-12-05/`.
 
 Tests: `app/tests/test_graph_tune.py`. Its GPU cases drive several inputs through one captured graph and change
 CodeFormer's weight inside a graph. Harnesses: `tools/bench_enhancer_graph.py` (network), `tools/ab_enhancer_graph_run.py`
 (every enhancer's `Run()`, graph pinned off vs auto, one process per enhancer). RTX 3060 / 4060 hardware: not run; the
 tune decides on the card.
+
+## Swapper, mask and detector networks under CUDA graphs (2026-12-05, RTX 4070)
+
+The same tune (`graph_tune.decide`, 5% bar, every output compared, one-time per GPU, network and chain) now covers the
+swappers, the masks and the detectors. Kept by default: the masks (XSeg, XSeg-3, occluder on TensorRT). Off by
+default: the swappers (no render gain, below) and the detectors (opt-in). Pins: `ROOP_MODEL_GRAPH=0/1`, or per network
+(`ROOP_MODEL_GRAPH="swap_hyperswap_1a:0,mask_xseg:1"`). In-app A/B, graph pinned off vs auto, one process per model,
+output difference 0 in every row (`docs/perf/model_graph_2026-12-05/app_swap_mask_detect/`):
+
+| Model | TensorRT: tune / 1 thread / 4 threads | CUDA EP: 1 thread / 4 threads |
+|---|---|---|
+| HyperSwap 1a / 1b / 1c | +19-20% / +21% / +26-28% (**off by default**, below) | +23-24% / +10-16% |
+| HiFiFace | +15% / +18% / +10% (off by default) | +16% / +13% |
+| inswapper | +7% / +7% / +2% (off by default) | +6% / +4% |
+| Occluder | on, +33% / +23% / +43% | cannot capture, plain |
+| XSeg | on, +18% / +10% / +6% | cannot capture, plain |
+| XSeg-3 | on, +30% / +23% / +39% | cannot capture, plain |
+| Face parser (BiSeNet) | off, +2.5% | off, +2.0% |
+| Detectors (opt-in, below), per frame | SCRFD bundle +1% / +2%; RetinaFace 10g -2% / **-24%**; r50 +3% / +34%; YOLOFace +6% / +25% | SCRFD +3% / -7%; 10g +7% / **-27%**; r50 +5% / +5%; YOLOFace cannot capture |
+
+| Rule | Where it is enforced |
+|---|---|
+| **Swap graphs are off by default** (`graph_tune.DEFAULT_OFF_PREFIXES = ('swap_',)`). Real render, RTX 4070 TensorRT, s7.mp4 600 frames, 20 threads, swap not batched, counterbalanced: job +0.7% (noise), set-up +1.9 s. `ROOP_MODEL_GRAPH=swap_hyperswap:1` (or `=1`) turns them on | `graph_tune.pinned` |
+| The swapper graphs only its batch-1 path. On a card with 10 GB or more (`batch_swap_enabled`, the RTX 4070) renders batch the swap across frames, and the batched sessions are not graphed, so a pinned-on swap graph can only run on smaller cards (RTX 4060 8 GB, a 6 GB RTX 3060) or with `ROOP_BATCH_SWAP=0`. It is also skipped with swap quantisation on and when TensorRT is disabled | `FaceSwapInsightFace._attach_swap_graph` |
+| A call whose feed does not match the slot (shape or dtype) never reaches the graph: it raises in the swapper, and `GraphedSession.run` sends it to the plain session. A slot that raises once is dropped for good and the plain session carries on | `FixedIOSlot.matches`, `GraphedSession` |
+| Detectors are **opt-in** (`ROOP_DETECTOR_GRAPH=1`). RetinaFace 10g lost 24-27% at 4 threads on both routes, and the detector and analyser pools are rebuilt mid-job while the reader decodes on the GPU; a recording at that moment is the cross-thread capture failure above. Only the 640 px input every caller uses is graphed; any other size runs plain. YuNet (OpenCV) and `retinaface_r50_gpu` (its own TensorRT engine) cannot take an ORT graph | `graph_tune.detector_graphs_enabled`, `attach_model`, `face_util._GRAPH_BUNDLE` |
+| A session the canary or OpenVINO replaced is not graphed | `face_util._graph_bundle_models` |
+
+**Render A/B** (`tools/render_graph_arm.py`, s7.mp4 600 frames, hyperswap + RealityUX mask, 20 threads, one process
+per arm, off/auto/auto/off, identical swap counts): on TensorRT the enhancer + mask graphs cut the job 4.4% (UltraMax)
+and 3.7% (GPEN 256) and add 1.7-2.9 s of set-up, so a 600-frame job is about even and longer jobs gain. On the CUDA
+EP, GPEN 256's graph is neutral in a render (+0.5%, set-up +0.1 s). `docs/perf/model_graph_2026-12-05/README.md` §3.
+
+Harnesses: `tools/bench_model_graph.py` (network alone), `tools/ab_swap_detect_graph_run.py` (each processor in the
+app, `--part swap|detect|mask`, graph pinned off vs auto, one process per model, `--threads`),
+`tools/render_graph_arm.py` (one render per process).
 
 ## Stage 12 — fork-join streams, GPU spatial ops, graphs for compositing (2026-10-19, RTX 4070)
 

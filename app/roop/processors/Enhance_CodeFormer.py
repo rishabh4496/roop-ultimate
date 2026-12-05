@@ -24,6 +24,7 @@ class Enhance_CodeFormer():
     in_dtype = np.float32
     pool = None        # SessionPool of independent sessions for TRT multi-context
     graphed = False    # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
+    _w_dtype = np.float64   # the fidelity input's dtype (float32 on the codeformer_w32 copy)
     _graph_slots = None  # id(session) -> graph_tune.FixedIOSlot while graphed
     # Guards the SINGLE shared session used when there is no pool. This
     # class keeps its session on the CLASS, not the instance, so the lock lives
@@ -89,23 +90,29 @@ class Enhance_CodeFormer():
                 roop.globals.execution_providers, model_path)
             from roop.backend_manager import build_session_with_fallback
             tag = 'enhancer:codeformer_fp16' if want_fp16 else 'enhancer:codeformer'
+            # `w` as float32 (codeformer_w32): TensorRT takes it itself instead of a float64
+            # cast run outside the engine, and a CUDA graph sees each new fidelity value.
+            from roop.processors import codeformer_w32
+            session_path = codeformer_w32.model_for(model_path)
+
             def _create(chain):
                 from roop.strict_session import create_strictly_accelerated_session
                 return create_strictly_accelerated_session(
-                    model_path, providers=chain, sess_options=opts, tag=tag)
+                    session_path, providers=chain, sess_options=opts, tag=tag)
 
             # A CUDA graph when this GPU's one-time auto-tune measured it faster and
             # identical (processors/graph_tune.py). A graphed session owns a fixed slot
             # (image, fidelity weight and all three outputs bound for life).
             self.in_dtype = np.float16 if want_fp16 else np.float32
             self._graph_slots = {}
-            w0 = {'w': np.array([0.5], dtype=np.float64)}
             # The plain primary first: the tune uses it as its plain arm (one extra session
             # during the tune instead of two), and it is what runs when the graph is refused.
             self.model_codeformer, session_providers = build_session_with_fallback(
                 _create, session_providers, tag=tag)
+            self._w_dtype = codeformer_w32.fidelity_dtype(self.model_codeformer)
+            w0 = {'w': np.array([0.5], dtype=self._w_dtype)}
             plan, chain, dev_id = graph_tune.plan_for(
-                model_path, session_providers, _create, self.devicename,
+                session_path, session_providers, _create, self.devicename,
                 name='codeformer_fp16' if want_fp16 else 'codeformer', size=512,
                 tag='CodeFormer fp16' if want_fp16 else 'CodeFormer',
                 extra_inputs=w0, input_dtype=self.in_dtype, plain_session=self.model_codeformer)
@@ -262,7 +269,7 @@ class Enhance_CodeFormer():
             slot = self._graph_slots.get(id(sess)) if self._graph_slots else None
             if slot is not None:
                 if slot.w != cf_fidelity:
-                    slot.set(self.model_inputs[1].name, np.array([cf_fidelity], dtype=np.float64))
+                    slot.set(self.model_inputs[1].name, np.array([cf_fidelity], dtype=self._w_dtype))
                     slot.w = cf_fidelity
                 return [slot.run(x)]
             iob = getattr(sess, '_cached_io_binding', None)
@@ -272,7 +279,7 @@ class Enhance_CodeFormer():
                 sess._cached_io_binding = iob
             iob.bind_cpu_input(self.model_inputs[0].name, x)
             iob.bind_cpu_input(self.model_inputs[1].name,
-                               np.array([cf_fidelity], dtype=np.float64))
+                               np.array([cf_fidelity], dtype=self._w_dtype))
             sess.run_with_iobinding(iob)
             return iob.copy_outputs_to_cpu()
 

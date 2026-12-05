@@ -1,0 +1,27 @@
+{
+ "rows": [
+  {
+   "network": "codeformer_fp16",
+   "w32_model": true,
+   "orig_build_s": 4.5,
+   "orig_provider": "TensorrtExecutionProvider",
+   "w32_build_s": 1.5,
+   "w32_provider": "TensorrtExecutionProvider",
+   "w32_graph_build_s": 8.8,
+   "w32_graph_provider": "TensorrtExecutionProvider",
+   "orig_vs_ref_max": 1.1624,
+   "orig_vs_ref_ssim_min": 0.98508,
+   "w32_vs_ref_max": 1.1624,
+   "w32_vs_ref_ssim_min": 0.98508,
+   "w32_graph_vs_ref_max": 1.1624,
+   "w32_graph_vs_ref_ssim_min": 0.98508,
+   "orig_vs_orig_max": 0.0,
+   "w32_vs_orig_max": 0.0,
+   "w32_graph_vs_orig_max": 0.0,
+   "w32_graph_follows_w_maxdiff_at_0.9": 0.0,
+   "orig_ms": 671.514,
+   "w32_ms": 680.007,
+   "w32_graph_ms": 1451.731
+  }
+ ]
+}

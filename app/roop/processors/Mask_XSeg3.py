@@ -64,7 +64,18 @@ class Mask_XSeg3():
                     model_path, providers=providers, sess_options=_sess_opts,
                     tag='mask:xseg3')
 
-            self.model_xseg3 = _build()
+
+            from roop.processors import graph_tune as _gt
+
+            def _graphed(sess):
+                if self._cpu_only:
+                    return sess
+                return _gt.attach_fixed(
+                    sess, model_path, providers,
+                    _gt.strict_builder(model_path, _sess_opts, 'mask:xseg3'),
+                    name='mask_xseg_3', hw=256, tag='mask:xseg3')
+
+            self.model_xseg3 = _graphed(_build())
             self.model_inputs = self.model_xseg3.get_inputs()
             self.model_outputs = self.model_xseg3.get_outputs()
 
@@ -76,7 +87,7 @@ class Mask_XSeg3():
             if session_pool.detmask_pooling_enabled():
                 n = session_pool.detmask_pool_size(
                     model_key='mask:xseg3', input_shape=(1, 256, 256, 3))
-                extras = [_build(i) for i in range(n - 1)]
+                extras = [_graphed(_build(i)) for i in range(n - 1)]
                 self.pool = session_pool.SessionPool(
                     lambda i, _e=([self.model_xseg3] + extras): _e[i], n,
                     model_key='mask:xseg3', input_shape=(1, 256, 256, 3))
@@ -108,6 +119,10 @@ class Mask_XSeg3():
         return iob
 
     def _run_session(self, sess, temp_frame):
+        from roop.processors.graph_tune import GraphedSession
+        if isinstance(sess, GraphedSession) and sess.graphed:
+            # Its own fixed slot (graph_tune); any other shape goes to its plain session.
+            return sess.run(None, {self.model_inputs[0].name: temp_frame})
         if getattr(self, '_cpu_only', False):
             return sess.run([o.name for o in self.model_outputs],
                             {self.model_inputs[0].name: temp_frame})

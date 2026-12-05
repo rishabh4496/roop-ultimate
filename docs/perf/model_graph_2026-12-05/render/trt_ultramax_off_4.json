@@ -1,0 +1,29 @@
+{
+ "provider": "tensorrt",
+ "enhancer": "UltraMax",
+ "swapper": "hyperswap",
+ "frames": 600,
+ "env": {
+  "ROOP_ENHANCER_GRAPH": "0",
+  "ROOP_MODEL_GRAPH": "0",
+  "ROOP_TRT_CUDA_GRAPH": "0",
+  "ROOP_RUNTIME_CUDA_GRAPH": "0"
+ },
+ "elapsed": 60.23297953605652,
+ "wall": 100.3,
+ "fps": 9.96,
+ "swapped": [
+  "483",
+  "90.6",
+  "533"
+ ],
+ "stage3": [
+  "600",
+  "600",
+  "20.77"
+ ],
+ "bad_lines": [],
+ "graph_lines": [],
+ "error": null,
+ "job_seconds": 45.08
+}

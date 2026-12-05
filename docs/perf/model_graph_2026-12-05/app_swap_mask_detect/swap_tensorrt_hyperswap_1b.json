@@ -1,0 +1,51 @@
+{
+ "provider": "tensorrt",
+ "part": "swap",
+ "rows": [
+  {
+   "swap_model": "hyperswap_1b",
+   "graphed": true,
+   "tune": {
+    "plain_ms": 4.462,
+    "graph_ms": 3.574,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 40,
+    "use_graph": true,
+    "reason": "graph 3.57 ms vs plain 4.46 ms (+19.9%)",
+    "outputs": {
+     "output": [
+      [
+       1,
+       3,
+       256,
+       256
+      ],
+      "float32"
+     ],
+     "mask": [
+      [
+       1,
+       1,
+       256,
+       256
+      ],
+      "float32"
+     ]
+    },
+    "provider": "TensorrtExecutionProvider",
+    "tag": "swap:hyperswap_1b",
+    "cached": false
+   },
+   "provider": "TensorrtExecutionProvider",
+   "max_abs_diff": 0.0,
+   "A_ms": 4.728,
+   "B_ms": 3.758,
+   "single_gain": 0.2052,
+   "A_calls_s": 235.5,
+   "B_calls_s": 296.8,
+   "threads_gain": 0.2604,
+   "threads": 4
+  }
+ ]
+}

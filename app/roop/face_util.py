@@ -221,6 +221,32 @@ def _guard_aux_models(fa, chains):
         _swallowed("roop/face_util.py:_guard_aux_models", _degrade_error, "canary skipped")
 
 
+# The bundle models graphed at their fixed input (graph_tune): the detector, which the default
+# 'scrfd' engine always runs at 640, and the 106-point landmark model (192). Recognition and
+# gender/age are not: recognition is batched per frame and w600k_r50 is 166 MB per twin.
+_GRAPH_BUNDLE = {'detection': 640, 'landmark_2d_106': 192}
+
+
+def _graph_bundle_models(fa, chains, built):
+    """Per-GPU CUDA-graph auto-tune for the bundle's detector and 2d106 landmark model. A model
+    whose session the canary or the OpenVINO offload replaced keeps that session untouched."""
+    try:
+        from roop.processors import graph_tune
+        for task, hw in _GRAPH_BUNDLE.items():
+            model = fa.models.get(task)
+            if model is None or getattr(model, 'session', None) is not built.get(task):
+                continue
+            model_file = getattr(model, 'model_file', None)
+            chain = chains.get(os.path.normcase(os.path.abspath(model_file))) if model_file else None
+            if not chain:
+                continue
+            stem = os.path.splitext(os.path.basename(model_file))[0]
+            graph_tune.attach_model(model, chain, name=f'det_{stem}' if task == 'detection' else stem,
+                                    hw=hw, tag=f'buffalo_l:{stem}')
+    except Exception as _degrade_error:
+        _swallowed("roop/face_util.py:_graph_bundle_models", _degrade_error, "plain sessions")
+
+
 def _offload_aux_models(fa):
     """Hand the bundle's SCRFD detector and w600k_r50 embedder to the native OpenVINO runner, when asked.
 
@@ -300,8 +326,10 @@ def _build_face_analyser():
         # otherwise the DEFAULT engine would be the only one still dropping
         # them. See roop/nms.py.
         bind_instance_nms(fa.det_model)
+    _built_sessions = {t: getattr(m, 'session', None) for t, m in fa.models.items()}
     _guard_aux_models(fa, _bundle_chains)
     _offload_aux_models(fa)
+    _graph_bundle_models(fa, _bundle_chains, _built_sessions)
     _probe_analyser(fa, _requested_providers)
     try:
         from roop.model_lifecycle import register_model_lifecycle, format_shape_from_session

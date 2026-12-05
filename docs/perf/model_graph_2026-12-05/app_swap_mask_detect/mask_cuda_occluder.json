@@ -1,0 +1,26 @@
+{
+ "provider": "cuda",
+ "part": "mask",
+ "rows": [
+  {
+   "mask": "occluder",
+   "tune": [
+    {
+     "use_graph": false,
+     "reason": "capture/measure failed: Fail: [ONNXRuntimeError] : 1 : FAIL : This session cannot use the graph capture feature as requested by the user  as all compute graph nodes have not been partitioned to the CUDAExecutionProvider",
+     "tag": "mask:occluder",
+     "cached": false
+    }
+   ],
+   "graphed": false,
+   "max_abs_diff": 0.0,
+   "A_ms": 44.355,
+   "B_ms": 44.282,
+   "single_gain": 0.0016,
+   "A_calls_s": 48.7,
+   "B_calls_s": 50.0,
+   "threads_gain": 0.0274,
+   "threads": 4
+  }
+ ]
+}

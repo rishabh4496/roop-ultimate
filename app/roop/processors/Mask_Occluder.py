@@ -67,7 +67,19 @@ class Mask_Occluder():
                     model_path, providers=providers, sess_options=_sess_opts,
                     tag='mask:occluder')
 
-            self.model_occluder = _build()
+
+            self._cpu_only = providers == ['CPUExecutionProvider']
+            from roop.processors import graph_tune as _gt
+
+            def _graphed(sess):
+                if self._cpu_only:
+                    return sess
+                return _gt.attach_fixed(
+                    sess, model_path, providers,
+                    _gt.strict_builder(model_path, _sess_opts, 'mask:occluder'),
+                    name='mask_face_occluder', hw=256, tag='mask:occluder')
+
+            self.model_occluder = _graphed(_build())
             self.model_inputs = self.model_occluder.get_inputs()
             self.model_outputs = self.model_occluder.get_outputs()
 
@@ -79,12 +91,16 @@ class Mask_Occluder():
             if session_pool.detmask_pooling_enabled():
                 n = session_pool.detmask_pool_size(
                     model_key='mask:occluder', input_shape=(1, 256, 256, 3))
-                extras = [_build(i) for i in range(n - 1)]
+                extras = [_graphed(_build(i)) for i in range(n - 1)]
                 self.pool = session_pool.SessionPool(
                     lambda i, _e=([self.model_occluder] + extras): _e[i], n,
                     model_key='mask:occluder', input_shape=(1, 256, 256, 3))
 
     def _run_session(self, sess, temp_frame):
+        from roop.processors.graph_tune import GraphedSession
+        if isinstance(sess, GraphedSession) and sess.graphed:
+            # Its own fixed slot (graph_tune); any other shape goes to its plain session.
+            return sess.run(None, {self.model_inputs[0].name: temp_frame})
         io_binding = sess.io_binding()
         io_binding.bind_cpu_input(self.model_inputs[0].name, temp_frame)
         io_binding.bind_output(self.model_outputs[0].name, self.devicename)

@@ -355,6 +355,13 @@ def _build_one(model_type, model_path, providers, file):
         # no-op, one dict lookup, when it is unset. insightface reads only `det.session`, so replacing it is enough.
         from roop import openvino_runner
         det.session = openvino_runner.adopt(model_path, det.session, model_key='scrfd')
+    # Per-GPU CUDA-graph auto-tune at the 640 x 640 input every caller of this pool uses
+    # (face_util forces 640 for both RetinaFace engines); any other size runs plain.
+    from roop.processors import graph_tune
+    if not getattr(det, 'model_file', None):
+        det.model_file = model_path
+    graph_tune.attach_model(det, providers, name=f'det_retinaface_{model_type}', hw=640,
+                            tag=f'retinaface:{model_type}')
     from roop import baseline_probe
     baseline_probe.log_session(f'retinaface:{model_type}', getattr(det, 'session', None),
                                _requested, model_file=model_path)

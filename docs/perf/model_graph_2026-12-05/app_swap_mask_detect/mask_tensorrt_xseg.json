@@ -1,0 +1,43 @@
+{
+ "provider": "tensorrt",
+ "part": "mask",
+ "rows": [
+  {
+   "mask": "xseg",
+   "tune": [
+    {
+     "plain_ms": 2.986,
+     "graph_ms": 2.464,
+     "max_abs_diff": 0.0,
+     "finite": true,
+     "calls": 40,
+     "use_graph": true,
+     "reason": "graph 2.46 ms vs plain 2.99 ms (+17.5%)",
+     "outputs": {
+      "xseg_output:0": [
+       [
+        1,
+        256,
+        256,
+        1
+       ],
+       "float32"
+      ]
+     },
+     "provider": "TensorrtExecutionProvider",
+     "tag": "mask:xseg",
+     "cached": false
+    }
+   ],
+   "graphed": true,
+   "max_abs_diff": 0.0,
+   "A_ms": 3.374,
+   "B_ms": 3.038,
+   "single_gain": 0.0997,
+   "A_calls_s": 439.7,
+   "B_calls_s": 466.0,
+   "threads_gain": 0.0599,
+   "threads": 4
+  }
+ ]
+}

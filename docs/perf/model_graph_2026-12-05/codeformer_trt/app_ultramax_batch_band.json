@@ -1,0 +1,60 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "enhancer": "UltraMax",
+   "graphed": false,
+   "tune": {
+    "plain_ms": 25.275,
+    "graph_ms": 579.051,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 39,
+    "use_graph": false,
+    "reason": "GPU memory nearly full during the measurement (graph 579.05 ms vs plain 25.27 ms (-2191.0%): below 5%); not cached",
+    "provider": "TensorrtExecutionProvider",
+    "tag": "UltraMax",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 52.231,
+   "A_ms_all": [
+    52.888,
+    52.419,
+    52.608,
+    51.764,
+    52.043,
+    51.698
+   ],
+   "B_ms": 52.12,
+   "B_ms_all": [
+    52.713,
+    52.15,
+    51.932,
+    52.123,
+    52.117,
+    51.59
+   ],
+   "A_fps": 32.955,
+   "A_fps_all": [
+    33.244,
+    33.344,
+    31.819,
+    32.667,
+    32.571,
+    33.509
+   ],
+   "B_fps": 33.687,
+   "B_fps_all": [
+    33.499,
+    33.977,
+    33.914,
+    33.875,
+    33.288,
+    32.054
+   ],
+   "single_gain": 0.0021,
+   "threads_gain": 0.0222
+  }
+ ]
+}

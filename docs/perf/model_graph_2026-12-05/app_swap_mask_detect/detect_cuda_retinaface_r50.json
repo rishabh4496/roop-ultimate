@@ -1,0 +1,60 @@
+{
+ "provider": "cuda",
+ "part": "detect",
+ "rows": [
+  {
+   "detector": "retinaface_r50",
+   "graphed": true,
+   "tune": [
+    {
+     "plain_ms": 8.861,
+     "graph_ms": 8.075,
+     "max_abs_diff": 0.0,
+     "finite": true,
+     "calls": 40,
+     "use_graph": true,
+     "reason": "graph 8.07 ms vs plain 8.86 ms (+8.9%)",
+     "outputs": {
+      "loc": [
+       [
+        1,
+        16800,
+        4
+       ],
+       "float32"
+      ],
+      "conf": [
+       [
+        1,
+        16800,
+        2
+       ],
+       "float32"
+      ],
+      "landms": [
+       [
+        1,
+        16800,
+        10
+       ],
+       "float32"
+      ]
+     },
+     "provider": "CUDAExecutionProvider",
+     "tag": "retinaface:r50",
+     "cached": false
+    }
+   ],
+   "max_abs_diff": 0.0,
+   "faces_A": 35,
+   "faces_B": 35,
+   "A_ms": 10.533,
+   "B_ms": 10.044,
+   "single_gain": 0.0464,
+   "A_frames_s": 123.2,
+   "B_frames_s": 129.3,
+   "threads_gain": 0.0501,
+   "threads": 4
+  }
+ ]
+}

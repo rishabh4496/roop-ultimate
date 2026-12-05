@@ -1,0 +1,33 @@
+{
+ "provider": "tensorrt",
+ "enhancer": "UltraMax",
+ "swapper": "hyperswap",
+ "frames": 600,
+ "env": {
+  "ROOP_TRT_CUDA_GRAPH": "0",
+  "ROOP_RUNTIME_CUDA_GRAPH": "0"
+ },
+ "elapsed": 71.33507823944092,
+ "wall": 112.1,
+ "fps": 8.41,
+ "swapped": [
+  "483",
+  "90.6",
+  "533"
+ ],
+ "stage3": [
+  "600",
+  "600",
+  "20.49"
+ ],
+ "bad_lines": [],
+ "graph_lines": [
+  "[UltraMax] auto-tune: measuring CUDA graph vs plain on this GPU (one time)...",
+  "[UltraMax] auto-tune: CUDA graph ON -- graph 21.74 ms vs plain 23.36 ms (+6.9%)",
+  "[mask:xseg] CUDA graph ON (this GPU's saved verdict)",
+  "[mask:bisenet] CUDA graph off (this GPU's saved verdict)",
+  "[mask:occluder] CUDA graph ON (this GPU's saved verdict)"
+ ],
+ "error": null,
+ "job_seconds": 45.5
+}

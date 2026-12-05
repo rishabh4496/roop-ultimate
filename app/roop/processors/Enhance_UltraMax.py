@@ -291,6 +291,7 @@ def _structural_pool_size(requested):
 
 class Enhance_UltraMax:
     processorname = 'ultramax'
+    _w_dtype = np.float64   # the fidelity input's dtype (float32 on the codeformer_w32 copy)
     # Every session call goes through `exclusive()`, so no context of
     # this processor's is ever entered twice at once -- the only guarantee
     # ProcessMgr's enhance-stage lock provides. Declaring it lets that
@@ -494,10 +495,16 @@ class Enhance_UltraMax:
         session_providers, _precision = providers_for(
             'ultramax', roop.globals.execution_providers, model_path)
 
+        # The same export with the fidelity weight `w` as float32 (codeformer_w32): TensorRT then
+        # takes `w` itself instead of a float64 cast run outside the engine, and a CUDA graph sees
+        # each new value. Same file name in a `w32` folder, so every stem-keyed policy still applies.
+        from roop.processors import codeformer_w32
+        session_path = codeformer_w32.model_for(model_path)
+
         def _session(chain):
             from roop.strict_session import create_strictly_accelerated_session
             return create_strictly_accelerated_session(
-                model_path, providers=chain, sess_options=opts,
+                session_path, providers=chain, sess_options=opts,
                 tag='enhancer:ultramax')
 
         def _bind(sess):
@@ -524,22 +531,23 @@ class Enhance_UltraMax:
         # dict lookup after the first start.
         from roop import aux_canary
         _guarded, session_providers, _verdict = aux_canary.guard(
-            'codeformer.fp16', self.session, model_path, session_providers, _session)
+            'codeformer.fp16', self.session, session_path, session_providers, _session)
         if _guarded is not self.session:
             self.session, self.io_binding = _bind(_guarded)
         self.model_inputs = self.session.get_inputs()
         self.model_outputs = self.session.get_outputs()
         self.in_dtype = (np.float16 if 'float16' in self.model_inputs[0].type
                          else np.float32)
+        self._w_dtype = codeformer_w32.fidelity_dtype(self.session)
 
         # A CUDA graph when this GPU's one-time auto-tune measured it faster and identical
         # (processors/graph_tune.py), on whatever providers the canary settled on. A graphed
         # session owns a fixed slot (image, fidelity weight and all three outputs bound for
         # life, every buffer ORT-owned); the device path hands it its tensor device-to-device.
         w_name = self.model_inputs[1].name
-        w0 = {w_name: np.array(0.5, dtype=np.float64)}
+        w0 = {w_name: np.array(0.5, dtype=self._w_dtype)}
         plan, chain, dev_id = graph_tune.plan_for(
-            model_path, session_providers, _session, self.devicename,
+            session_path, session_providers, _session, self.devicename,
             name='ultramax', size=self._SIZE, tag='UltraMax',
             extra_inputs=w0, input_dtype=self.in_dtype, plain_session=self.session)
         self.graphed = plan.use
@@ -586,7 +594,7 @@ class Enhance_UltraMax:
     def _graph_weight(self, slot, value):
         """Refill a graphed slot's fidelity weight, only when it changed."""
         if getattr(slot, 'w', None) != value:
-            slot.set(self.model_inputs[1].name, np.array(value, dtype=np.float64))
+            slot.set(self.model_inputs[1].name, np.array(value, dtype=self._w_dtype))
             slot.w = value
 
     def Release(self):
@@ -1045,7 +1053,8 @@ class Enhance_UltraMax:
             dtype = torch.float16 if self.in_dtype == np.float16 else torch.float32
             source = torch.from_numpy(src512).to('cuda', dtype=torch.float32, non_blocking=False)
             fidelity = torch.tensor(float(getattr(roop.globals, 'codeformer_fidelity', 0.5)),
-                                    device=source.device, dtype=torch.float64)
+                                    device=source.device,
+                                    dtype=torch.float32 if self._w_dtype == np.float32 else torch.float64)
             in0, in1 = self.model_inputs[0].name, self.model_inputs[1].name
             out_name = self.model_outputs[0].name
             input_element = np.float16 if dtype == torch.float16 else np.float32
@@ -1094,7 +1103,7 @@ class Enhance_UltraMax:
                     if hasattr(iob, 'clear_binding_outputs'):
                         iob.clear_binding_outputs()
                     iob.bind_input(in0, 'cuda', 0, input_element, tuple(x.shape), x.data_ptr())
-                    iob.bind_input(in1, 'cuda', 0, np.float64, tuple(fidelity.shape), fidelity.data_ptr())
+                    iob.bind_input(in1, 'cuda', 0, self._w_dtype, tuple(fidelity.shape), fidelity.data_ptr())
                     # ORT allocates and owns this. Do NOT pass a Torch pointer
                     # here; see the note above for what that cost.
                     iob.bind_output(out_name, 'cuda', 0)
@@ -1197,7 +1206,7 @@ class Enhance_UltraMax:
         # is a free view and no extra copy is made.
         x = self._lut[src512.transpose(2, 0, 1)[::-1]][None]
         w_fid = np.array([getattr(roop.globals, 'codeformer_fidelity', 0.5)],
-                         dtype=np.float64)
+                         dtype=self._w_dtype)
 
         in0, in1 = self.model_inputs[0].name, self.model_inputs[1].name
         out_name = self.model_outputs[0].name

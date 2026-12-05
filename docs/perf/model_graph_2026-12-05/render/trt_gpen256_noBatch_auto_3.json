@@ -1,0 +1,34 @@
+{
+ "provider": "tensorrt",
+ "enhancer": "GPEN 256",
+ "swapper": "hyperswap",
+ "frames": 600,
+ "env": {
+  "ROOP_TRT_CUDA_GRAPH": "0",
+  "ROOP_RUNTIME_CUDA_GRAPH": "0"
+ },
+ "elapsed": 50.22131395339966,
+ "wall": 90.5,
+ "fps": 11.95,
+ "swapped": [
+  "483",
+  "90.6",
+  "533"
+ ],
+ "stage3": [
+  "600",
+  "600",
+  "36.83"
+ ],
+ "bad_lines": [],
+ "graph_lines": [
+  "[swap:hyperswap] CUDA graph ON (this GPU's saved verdict)",
+  "[GPEN 256] CUDA graph ON (this GPU's saved verdict)",
+  "[GPEN 256] engine: TensorrtExecutionProvider precision=fp32 cuda_graph=on contexts=2",
+  "[mask:xseg] CUDA graph ON (this GPU's saved verdict)",
+  "[mask:bisenet] CUDA graph off (this GPU's saved verdict)",
+  "[mask:occluder] CUDA graph ON (this GPU's saved verdict)"
+ ],
+ "error": null,
+ "job_seconds": 31.84
+}

@@ -1,0 +1,51 @@
+{
+ "provider": "cuda",
+ "part": "swap",
+ "rows": [
+  {
+   "swap_model": "hyperswap_1c",
+   "graphed": true,
+   "tune": {
+    "plain_ms": 9.169,
+    "graph_ms": 7.031,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 40,
+    "use_graph": true,
+    "reason": "graph 7.03 ms vs plain 9.17 ms (+23.3%)",
+    "outputs": {
+     "output": [
+      [
+       1,
+       3,
+       256,
+       256
+      ],
+      "float32"
+     ],
+     "mask": [
+      [
+       1,
+       1,
+       256,
+       256
+      ],
+      "float32"
+     ]
+    },
+    "provider": "CUDAExecutionProvider",
+    "tag": "swap:hyperswap_1c",
+    "cached": false
+   },
+   "provider": "CUDAExecutionProvider",
+   "max_abs_diff": 0.0,
+   "A_ms": 9.469,
+   "B_ms": 7.228,
+   "single_gain": 0.2366,
+   "A_calls_s": 127.8,
+   "B_calls_s": 141.0,
+   "threads_gain": 0.103,
+   "threads": 4
+  }
+ ]
+}

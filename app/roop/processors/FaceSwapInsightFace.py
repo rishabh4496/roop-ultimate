@@ -764,6 +764,7 @@ class FaceSwapInsightFace():
         # independent TensorRT contexts, therefore each session needs its own
         # binding and must never borrow another session's output pointer.
         self._io_bindings = {}
+        self._graph_slots = {}          # id(session) -> graph_tune.FixedIOSlot
         # Native TensorRT INT8/FP8/FP16 engine (roop.trt_quant), used in place
         # of the ORT session for batch-1 calls when `swap_quantization` is on.
         self._native = None
@@ -962,6 +963,15 @@ class FaceSwapInsightFace():
                 self.image_input_name = "target" if "target" in names else self.image_input_name
                 self.embed_input_name = "source" if "source" in names else self.embed_input_name
 
+            # CUDA graph for the single-face path, auto-tuned once per GPU
+            # (processors/graph_tune.py). Only for a batch-1 session: a
+            # batch-dynamic one (ROOP_BATCH_SWAP, cards >= 10 GB) is fed batches
+            # of 1-8 by the cross-frame batcher, and a graph replays one shape.
+            self._graph_slots = {}
+            if not _BATCH_SWAP and not self._trt_disabled:
+                swap_providers = self._attach_swap_graph(
+                    swap_model, model_path, spec, swap_providers)
+
             # Optional TensorRT multi-context pool: the primary session plus
             # (N-1) independent extras so up to N worker threads can swap
             # concurrently instead of serialising behind the global GPU lock.
@@ -970,6 +980,8 @@ class FaceSwapInsightFace():
                     model_key=f"swapper:{swap_model}",
                     input_shape=(1, 3, spec["output_size"], spec["output_size"]))
                 extras = [_build(i) for i in range(n - 1)]
+                if self._graph_slots:
+                    extras = [self._graph_or_plain(e, swap_model) for e in extras]
                 self.pool = session_pool.SessionPool(
                     lambda i, _e=([self.model_swap_insightface] + extras): _e[i], n,
                     model_key=f"swapper:{swap_model}",
@@ -1292,6 +1304,7 @@ class FaceSwapInsightFace():
         self.model_swap_insightface = _build()
         if getattr(self, '_io_bindings', None) is not None:
             self._io_bindings.clear()
+        self._graph_slots = {}          # the graphed TRT sessions are gone
         if self.pool is not None:
             old_pool = self.pool
             self.pool = None
@@ -1420,6 +1433,89 @@ class FaceSwapInsightFace():
               f"{tier.upper()} engine ({engine.name}, {contexts} context(s){note})",
               flush=True)
 
+    def _swap_graph_feeds(self, session, size):
+        """Initial inputs for the tune and the slot: a face-like target in the model's input
+        range and a unit-norm identity (or a second image for image-source models)."""
+        from roop.processors import graph_tune
+        rng = np.random.default_rng(5)
+        feeds = {}
+        for inp in session.get_inputs():
+            dt = graph_tune._NP.get(inp.type, np.float32)
+            shape = [d if isinstance(d, int) and d > 0 else (1 if k == 0 else size)
+                     for k, d in enumerate(inp.shape)]
+            if len(shape) == 4:
+                feeds[inp.name] = graph_tune.probe_input(shape[-1]).astype(dt).reshape(shape)
+            else:
+                v = rng.standard_normal(shape).astype(np.float32)
+                feeds[inp.name] = (v / max(float(np.linalg.norm(v)), 1e-6)).astype(dt)
+        return feeds
+
+    def _attach_swap_graph(self, swap_model, model_path, spec, providers):
+        """Decide the graph for this swap model; when kept, rebuild the primary session with
+        capture on and give it a slot. Returns the chain the pool extras must use."""
+        from roop.processors import graph_tune
+        from roop.strict_session import create_strictly_accelerated_session
+        if not str(getattr(self, 'devicename', '') or '').startswith('cuda'):
+            return providers
+        if not graph_tune.gpu_capable(providers):
+            return providers
+        cfg = getattr(roop.globals, 'CFG', None)
+        if str(getattr(cfg, 'swap_quantization', 'off') or 'off').lower() not in ('off', '', 'none'):
+            return providers    # batch-1 swaps run on the native quantized engine instead
+        dev_id = int(getattr(roop.globals, 'cuda_device_id', 0) or 0)
+        primary = self.model_swap_insightface
+        size = int(spec["output_size"])
+        try:
+            feeds = self._swap_graph_feeds(primary, size)
+            if any(np.shape(v)[0] != 1 for v in feeds.values()):
+                return providers
+            self._graph_feeds = feeds
+            self._graph_primary = self.image_input_name
+            def builder(chain):
+                return create_strictly_accelerated_session(
+                    self._model_arg, providers=chain, tag=f'swapper:{swap_model}')
+            plan = graph_tune.decide(
+                model_path, providers, builder,
+                name=f'swap_{swap_model}', device_id=dev_id, tag=f'swap:{swap_model}',
+                plain_session=primary, feeds=feeds, primary=self.image_input_name,
+                env=graph_tune.MODEL_ENV)
+            if not plan:
+                return providers
+            self._graph_plan = plan
+            self._graph_plain_chain = providers
+            chain = graph_tune.graph_providers(providers)
+            sess = builder(chain)
+            self._graph_slot_for(sess)
+            self.model_swap_insightface = sess  # the plain primary is dropped
+        except Exception as exc:
+            _swallowed("roop/processors/FaceSwapInsightFace.py:graph", exc, "plain swap session")
+            self._graph_slots = {}
+            return providers
+        return chain
+
+    def _graph_or_plain(self, session, swap_model):
+        """A pool extra built with capture on: its recorded slot, or, if recording fails, a
+        plain session in its place (an unrecorded graph session would record mid-render)."""
+        try:
+            self._graph_slot_for(session)
+            return session
+        except Exception as exc:
+            _swallowed("roop/processors/FaceSwapInsightFace.py:graph_extra", exc, "plain extra")
+            print(f"[swap] CUDA graph capture failed for a pool session ({type(exc).__name__}); "
+                  f"that session runs plain.", flush=True)
+            from roop.strict_session import create_strictly_accelerated_session
+            return create_strictly_accelerated_session(
+                self._model_arg, providers=self._graph_plain_chain, tag=f'swapper:{swap_model}')
+
+    def _graph_slot_for(self, session):
+        """Give a graphed session its fixed slot (and capture it now, not on frame 0)."""
+        from roop.processors import graph_tune
+        dev_id = int(getattr(roop.globals, 'cuda_device_id', 0) or 0)
+        slot = graph_tune.make_slot(self._graph_plan, session, device_id=dev_id,
+                                    feeds=self._graph_feeds, primary=self._graph_primary)
+        self._graph_slots[id(session)] = slot
+        return slot
+
     def _infer(self, feed):
         """Run the swap net, transparently falling back off a broken TensorRT
         engine to CUDA/CPU the first time a SINGLE-FRAME (batch=1) call fails
@@ -1449,6 +1545,16 @@ class FaceSwapInsightFace():
                       f"({type(error).__name__}: {error}); back on ORT for this run.",
                       flush=True)
         def _run(session):
+            # A graphed session (graph_tune) is only ever run through its own
+            # fixed slot: a replay reads the device addresses it captured.
+            slots = getattr(self, '_graph_slots', None)
+            slot = slots.get(id(session)) if slots else None
+            if slot is not None:
+                if not slot.matches(feed, dtype=False):
+                    raise RuntimeError(
+                        f"graphed swap session fed {[np.shape(v) for v in feed.values()]}; "
+                        f"it was captured at {[v.shape for v in slot.initial.values()]}")
+                return slot.run_many(feed)
             # IO binding is intentionally tried inside the session lease.  This
             # keeps the preallocated CUDA buffers associated with the exact ORT
             # / TensorRT execution context that owns the call.
@@ -2516,6 +2622,7 @@ class FaceSwapInsightFace():
             self._native = None
         if getattr(self, '_io_bindings', None) is not None:
             self._io_bindings.clear()
+        self._graph_slots = {}
         del self.model_swap_insightface
         self.model_swap_insightface = None
         # The warm-up ledger is per tag; a later reload under this tag must

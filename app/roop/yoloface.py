@@ -59,6 +59,10 @@ class YoloFaceDetector:
         self.session = create_strictly_accelerated_session(
             model_path, providers=providers, tag='detect:yoloface')
         self.input_name = self.session.get_inputs()[0].name
+        # Per-GPU CUDA-graph auto-tune (graph_tune). The export's input is fixed at 640.
+        from roop.processors import graph_tune
+        self.model_file = model_path
+        graph_tune.attach_model(self, providers, name='det_yoloface_8n', hw=640, tag='yoloface')
         # yoloface_8n.onnx is exported with a FIXED input of [1,3,640,640].
         # Feeding any other det_size raises InvalidArgument — and because
         # face_util.get_all_faces swallows detector exceptions, that surfaced as

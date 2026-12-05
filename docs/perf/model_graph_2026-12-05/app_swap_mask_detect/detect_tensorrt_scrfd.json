@@ -1,0 +1,123 @@
+{
+ "provider": "tensorrt",
+ "part": "detect",
+ "rows": [
+  {
+   "detector": "scrfd",
+   "graphed": [
+    "landmark_2d_106",
+    "detection"
+   ],
+   "tune": [
+    {
+     "plain_ms": 1.662,
+     "graph_ms": 1.383,
+     "max_abs_diff": 0.0,
+     "finite": true,
+     "calls": 40,
+     "use_graph": true,
+     "reason": "graph 1.38 ms vs plain 1.66 ms (+16.8%)",
+     "outputs": {
+      "448": [
+       [
+        12800,
+        1
+       ],
+       "float32"
+      ],
+      "471": [
+       [
+        3200,
+        1
+       ],
+       "float32"
+      ],
+      "494": [
+       [
+        800,
+        1
+       ],
+       "float32"
+      ],
+      "451": [
+       [
+        12800,
+        4
+       ],
+       "float32"
+      ],
+      "474": [
+       [
+        3200,
+        4
+       ],
+       "float32"
+      ],
+      "497": [
+       [
+        800,
+        4
+       ],
+       "float32"
+      ],
+      "454": [
+       [
+        12800,
+        10
+       ],
+       "float32"
+      ],
+      "477": [
+       [
+        3200,
+        10
+       ],
+       "float32"
+      ],
+      "500": [
+       [
+        800,
+        10
+       ],
+       "float32"
+      ]
+     },
+     "provider": "TensorrtExecutionProvider",
+     "tag": "buffalo_l:det_10g",
+     "cached": false
+    },
+    {
+     "plain_ms": 0.573,
+     "graph_ms": 0.313,
+     "max_abs_diff": 0.0,
+     "finite": true,
+     "calls": 40,
+     "use_graph": true,
+     "reason": "graph 0.31 ms vs plain 0.57 ms (+45.4%)",
+     "outputs": {
+      "fc1": [
+       [
+        1,
+        212
+       ],
+       "float32"
+      ]
+     },
+     "provider": "TensorrtExecutionProvider",
+     "tag": "buffalo_l:2d106det",
+     "cached": false
+    }
+   ],
+   "max_abs_diff": 0.0,
+   "faces_A": 34,
+   "faces_B": 34,
+   "A_ms": 12.146,
+   "B_ms": 12.009,
+   "single_gain": 0.0113,
+   "A_frames_s": 206.5,
+   "B_frames_s": 210.8,
+   "threads_gain": 0.021,
+   "threads": 4
+  }
+ ]
+}

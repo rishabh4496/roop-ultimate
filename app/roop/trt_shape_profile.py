@@ -78,6 +78,15 @@ _SPATIAL_BANDS: Dict[str, Tuple[int, int, int]] = {
 # (``perf_batch_swap``) but never batches a detector.
 _BATCH_BAND: Tuple[int, int, int] = (1, 8, 16)
 
+# Per-model batch bands, by model file stem. TensorRT sizes a context's activation memory for the profile's MAX shape
+# and tunes tactics for OPT, so the generic band is expensive for a big network that is fed one item at a time.
+# codeformer.fp16 (the CodeFormer fp16 tier and UltraMax): with 1/8/16 each context held ~4.2 GiB and the primary +
+# 2 pooled contexts 8.9 GiB of a 12 GB card, with tactics tuned for 8 faces while every caller sends 1 (RTX 4070,
+# 2026-12-05). 1/1/4 keeps the 1..4 batch the Stage 2 brief asks the profile to cover.
+_BATCH_BAND_OVERRIDES: Dict[str, Tuple[int, int, int]] = {
+    "codeformer.fp16": (1, 1, 4),
+}
+
 _DEFAULT_SPATIAL_BAND: Tuple[int, int, int] = (128, 256, 512)
 
 _lock = threading.Lock()
@@ -235,8 +244,14 @@ def _band_for(model_key: str | None,
                               _DEFAULT_SPATIAL_BAND)
 
 
+def _batch_band(model_path: str | None) -> Tuple[int, int, int]:
+    stem = os.path.splitext(os.path.basename(str(model_path or "")))[0].lower()
+    return _BATCH_BAND_OVERRIDES.get(stem, _BATCH_BAND)
+
+
 def _dim_band(spec: InputSpec, index: int,
-              spatial: Tuple[int, int, int]) -> Tuple[int, int, int]:
+              spatial: Tuple[int, int, int],
+              batch: Tuple[int, int, int] = _BATCH_BAND) -> Tuple[int, int, int]:
     """Resolve (min, opt, max) for one dimension of one input.
 
     A static dimension is pinned to its own value in all three profiles: that
@@ -247,7 +262,7 @@ def _dim_band(spec: InputSpec, index: int,
     if value is not None:
         return value, value, value
     if index == 0:
-        return _BATCH_BAND
+        return batch
     if len(spec.dims) == 4 and index == 1:
         # A dynamic channel count is not something this pipeline feeds; keep it
         # pinned at 3 rather than inventing a range.
@@ -354,7 +369,8 @@ def resolve_profile(model_key: str | None,
     for spec in specs:
         if not spec.dims:
             continue
-        bands = [_dim_band(spec, i, spatial) for i in range(len(spec.dims))]
+        batch = _batch_band(model_path)
+        bands = [_dim_band(spec, i, spatial, batch) for i in range(len(spec.dims))]
         for slot in range(3):
             shape = "x".join(str(band[slot]) for band in bands)
             parts[slot].append("%s:%s" % (spec.name, shape))

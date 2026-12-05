@@ -7,6 +7,32 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-05
 
+- **CodeFormer fp16 and UltraMax under TensorRT: about 6 GB less GPU memory, and faster.** Their shared export
+  (`codeformer.fp16.onnx`) got the generic TensorRT batch band 1/8/16, so every context reserved memory for 16 faces
+  (~4.2 GiB each, 8.9 GiB for the three contexts of a 12 GB card) and tactics were tuned for 8. Nothing batches an
+  enhancer at more than 1; its band is now 1/1/4, keeping the 1..4 batch the Stage 2 brief asks for
+  (`trt_shape_profile._BATCH_BAND_OVERRIDES`). RTX 4070: 10,758 -> 4,431 MiB, CodeFormer fp16 `Run()` 30.2 -> 28.5 ms,
+  SSIM vs FP32 0.985 -> 0.987. The first start rebuilds
+  the engine.
+- **CodeFormer and UltraMax now keep a CUDA graph under TensorRT.** The fidelity weight `w` was float64, cast outside
+  the TensorRT engine, so a graph froze it. A float32-`w` copy of each export is written once to
+  `models/CodeFormer/w32/` (output identical to the original); the graph follows the weight. RTX 4070 in-app, graph vs
+  plain: CodeFormer +7.0% per face, +2.5% at 4 threads; UltraMax +3.6% / +6.1%. The CodeFormer fp16 tier's graph is off
+  by default: it lost 9-15% at 4 threads. CodeFormer (FP32 tier) also builds at TensorRT level 5 (network -10.4% with
+  the graph, ~10 min build once per GPU). `ROOP_CODEFORMER_W32=0` restores the float64 exports.
+- **Restore Ultra: nothing to gain from a graph or a higher build level** (+0.5% and 0%); unchanged, FP32.
+- **Masks now use the per-GPU CUDA-graph tune; swappers and detectors can, but are off by default.** Output identical
+  in every case. Occluder / XSeg / XSeg-3 on TensorRT: +10-23% per call, kept. Render A/B (s7.mp4, 600 frames,
+  20 threads, counterbalanced): with the enhancer and mask graphs the TensorRT job is 4.4% faster with UltraMax and
+  3.7% with GPEN 256, and start-up takes 1.7-2.9 s longer, so a 600-frame job is about even and longer jobs gain.
+  HyperSwap is +21% per call but the render gained nothing (+0.7%, noise) for 1.9 s more start-up, so swap graphs are
+  off (`ROOP_MODEL_GRAPH=swap_hyperswap:1` turns one on). Detectors are opt-in (`ROOP_DETECTOR_GRAPH=1`): RetinaFace
+  10g lost 24-27% at 4 threads. `ROOP_MODEL_GRAPH=0` turns all of these off.
+- **Fixed: CUDA graphs on the CUDA route broke other threads.** ONNX Runtime records a graph per calling thread, in
+  global capture mode, so each new worker re-recorded mid-render and other threads' CUDA calls failed (`CUDNN_FE`,
+  "operation not permitted when stream is capturing"). This affected the GPEN 256 / Pro / CodeFormer graphs shipped
+  earlier today on the CUDA route (the RTX 3060 path). Each graphed session now runs on one dedicated thread and records
+  at creation. `docs/perf/model_graph_2026-12-05/`.
 - **CodeFormer, CodeFormer fp16, UltraMax and RestoreFormer++ work again on the CUDA route (the RTX 3060 path).** They
   failed on every face (`Failed to initialize CUDNN Frontend`, `/blocks.12/conv/Conv`). The per-device cuDNN probe had
   saved "HEURISTIC works" from a process running ONNX Runtime's own cuDNN, where it does. The app runs on torch's

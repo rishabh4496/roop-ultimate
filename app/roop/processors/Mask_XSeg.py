@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import cv2
 import onnxruntime
@@ -98,6 +99,18 @@ class Mask_XSeg():
                     lambda chain: onnxruntime.InferenceSession(model_path, _sess_opts, providers=chain))
             # With ROOP_OPENVINO_RECORD set, wrap the ORT session so real inputs are captured for INT8 calibration.
             self.model_xseg = openvino_runner.adopt(model_path, self.model_xseg)
+            # Per-GPU CUDA-graph auto-tune (graph_tune); a no-op for a native / bound / recorded session.
+            from roop.processors import graph_tune as _gt
+            _stem = os.path.splitext(os.path.basename(model_path))[0]
+
+            def _graphed(sess):
+                if self._cpu_only or id(sess) in self._bound:
+                    return sess
+                return _gt.attach_fixed(
+                    sess, model_path, providers,
+                    _gt.strict_builder(model_path, _sess_opts, f'mask:{_stem}'),
+                    name=f'mask_{_stem}', hw=256, tag=f'mask:{_stem}')
+            self.model_xseg = _graphed(self.model_xseg)
             self.model_inputs = self.model_xseg.get_inputs()
             self.model_outputs = self.model_xseg.get_outputs()
 
@@ -111,7 +124,7 @@ class Mask_XSeg():
                     model_key='mask:xseg', input_shape=(1, 3, 512, 512))
                 # One AsyncInferQueue session is already thread-safe and sized to the device; extra copies would
                 # only split its requests.
-                extras = [self.model_xseg if _native_xseg else _build(i) for i in range(n - 1)]
+                extras = [self.model_xseg if _native_xseg else _graphed(_build(i)) for i in range(n - 1)]
                 self.pool = session_pool.SessionPool(
                     lambda i, _e=([self.model_xseg] + extras): _e[i], n,
                     model_key='mask:xseg', input_shape=(1, 3, 512, 512))
@@ -145,6 +158,10 @@ class Mask_XSeg():
 
 
     def _run_session(self, sess, temp_frame):
+        from roop.processors.graph_tune import GraphedSession
+        if isinstance(sess, GraphedSession) and sess.graphed:
+            # Its own fixed slot (graph_tune); any other shape goes to its plain session.
+            return sess.run(None, {self.model_inputs[0].name: temp_frame})
         bound = self._bound.get(id(sess))
         if bound is not None:
             return bound.run({self.model_inputs[0].name: temp_frame})

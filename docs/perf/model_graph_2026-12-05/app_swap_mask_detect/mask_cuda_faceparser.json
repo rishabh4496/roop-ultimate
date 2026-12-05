@@ -1,0 +1,61 @@
+{
+ "provider": "cuda",
+ "part": "mask",
+ "rows": [
+  {
+   "mask": "faceparser",
+   "tune": [
+    {
+     "plain_ms": 12.895,
+     "graph_ms": 12.639,
+     "max_abs_diff": 0.0,
+     "finite": true,
+     "calls": 34,
+     "use_graph": false,
+     "reason": "graph 12.64 ms vs plain 12.89 ms (+2.0%): below 5%",
+     "outputs": {
+      "output": [
+       [
+        1,
+        19,
+        512,
+        512
+       ],
+       "float32"
+      ],
+      "414": [
+       [
+        1,
+        19,
+        512,
+        512
+       ],
+       "float32"
+      ],
+      "424": [
+       [
+        1,
+        19,
+        512,
+        512
+       ],
+       "float32"
+      ]
+     },
+     "provider": "CUDAExecutionProvider",
+     "tag": "mask:bisenet",
+     "cached": false
+    }
+   ],
+   "graphed": false,
+   "max_abs_diff": 0.0,
+   "A_ms": 28.036,
+   "B_ms": 28.123,
+   "single_gain": -0.0031,
+   "A_calls_s": 137.3,
+   "B_calls_s": 139.2,
+   "threads_gain": 0.0133,
+   "threads": 4
+  }
+ ]
+}

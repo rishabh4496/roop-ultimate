@@ -1,0 +1,60 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "enhancer": "UltraMax",
+   "graphed": true,
+   "tune": {
+    "plain_ms": 23.945,
+    "graph_ms": 21.821,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 40,
+    "use_graph": true,
+    "reason": "graph 21.82 ms vs plain 23.95 ms (+8.9%)",
+    "provider": "TensorrtExecutionProvider",
+    "tag": "UltraMax",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 49.747,
+   "A_ms_all": [
+    49.843,
+    49.708,
+    49.956,
+    49.174,
+    49.327,
+    49.787
+   ],
+   "B_ms": 47.784,
+   "B_ms_all": [
+    48.491,
+    47.775,
+    47.954,
+    47.55,
+    47.456,
+    47.793
+   ],
+   "A_fps": 35.619,
+   "A_fps_all": [
+    35.451,
+    36.48,
+    36.467,
+    35.124,
+    34.958,
+    35.788
+   ],
+   "B_fps": 39.369,
+   "B_fps_all": [
+    39.676,
+    38.294,
+    39.792,
+    35.432,
+    39.685,
+    39.062
+   ],
+   "single_gain": 0.0395,
+   "threads_gain": 0.1053
+  }
+ ]
+}
