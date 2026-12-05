@@ -1,0 +1,100 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070",
+  "arms": {
+    "cuda_fp32": {
+      "active": "CUDAExecutionProvider",
+      "build_s": 0.84,
+      "ms_per_face_rounds": [
+        9.835,
+        10.116,
+        9.667,
+        9.412,
+        10.053,
+        10.551
+      ],
+      "ms_per_face": 9.944,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 1.0,
+      "ssim_mean": 1.0,
+      "max_abs_diff": 0.0,
+      "finite": true
+    },
+    "trt": {
+      "active": "TensorrtExecutionProvider",
+      "build_s": 6.21,
+      "ms_per_face_rounds": [
+        3.745,
+        3.954,
+        4.055,
+        3.811,
+        4.035,
+        3.897
+      ],
+      "ms_per_face": 3.926,
+      "cosine_min": 0.9158,
+      "cosine_mean": 0.98505,
+      "ssim_min": 0.8014,
+      "ssim_mean": 0.8501,
+      "max_abs_diff": 1.6056,
+      "finite": true
+    },
+    "trt_fp32": {
+      "active": "TensorrtExecutionProvider",
+      "build_s": 73.56,
+      "ms_per_face_rounds": [
+        4.185,
+        4.3,
+        4.443,
+        4.305,
+        4.355,
+        4.374
+      ],
+      "ms_per_face": 4.33,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 0.9998,
+      "ssim_mean": 0.9999,
+      "max_abs_diff": 0.0079,
+      "finite": true
+    },
+    "trt_o5": {
+      "active": "TensorrtExecutionProvider",
+      "build_s": 617.85,
+      "ms_per_face_rounds": [
+        3.135,
+        3.228,
+        3.412,
+        3.256,
+        3.285,
+        3.286
+      ],
+      "ms_per_face": 3.271,
+      "cosine_min": 0.91587,
+      "cosine_mean": 0.98506,
+      "ssim_min": 0.8012,
+      "ssim_mean": 0.85,
+      "max_abs_diff": 1.6144,
+      "finite": true
+    },
+    "trt_fp32_o5": {
+      "active": "TensorrtExecutionProvider",
+      "build_s": 139.94,
+      "ms_per_face_rounds": [
+        3.812,
+        3.555,
+        3.609,
+        3.628,
+        3.903,
+        3.577
+      ],
+      "ms_per_face": 3.619,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 0.9997,
+      "ssim_mean": 0.9998,
+      "max_abs_diff": 0.0089,
+      "finite": true
+    }
+  }
+}

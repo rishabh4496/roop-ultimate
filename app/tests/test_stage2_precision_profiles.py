@@ -52,9 +52,14 @@ class Fp32Locks(unittest.TestCase):
             self.assertEqual(pp.precision_override_for('xseg', os.path.join(MODELS, 'xseg.onnx')), 'fp32')
 
     def test_the_enhancers_that_may_run_fp16_have_no_lock(self):
-        """UltraMax and GPEN stay on the global precision; they are guarded by their canary instead."""
-        for stem in ('codeformer.fp16', 'gpen-bfr-512', 'gpen_bfr_256'):
+        """UltraMax and GPEN-512 stay on the global precision; they are guarded by their canary instead.
+
+        gpen_bfr_256 left this list on 2026-12-05: FP32 at builder level 5 is FASTER than its mixed engine on the 4070
+        (3.60 vs 3.98 ms/face; 2.81 under a CUDA graph) and is the model's own output, where mixed scored SSIM 0.85.
+        """
+        for stem in ('codeformer.fp16', 'gpen-bfr-512'):
             self.assertNotIn(stem, pp.PRECISION_OVERRIDES)
+        self.assertEqual(pp.PRECISION_OVERRIDES.get('gpen_bfr_256'), 'fp32')
 
     def test_rfpp_policy_matrix_agrees_with_the_override(self):
         self.assertEqual(pp.POLICIES['restoreformer_pp'].recommended, 'fp32')

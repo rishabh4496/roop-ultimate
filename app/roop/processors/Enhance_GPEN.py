@@ -11,6 +11,7 @@ from roop.utilities import resolve_relative_path, conditional_download
 from roop.processors.enhance_common import is_usable, sized, fp32_trt_providers, exclusive
 from roop.precision_policy import providers_for
 from roop import session_pool
+from roop.processors import gpen256_runtime
 
 
 def _fp32_trt_providers(providers):
@@ -22,6 +23,19 @@ def _fp32_trt_providers(providers):
     if os.environ.get('ROOP_GPEN_FP16', '0') == '1':
         return providers
     return fp32_trt_providers(providers, 'gpen')
+
+
+def _forced_pool(size):
+    """ROOP_GPEN_POOL=N: exactly N contexts for GPEN <= 512, past every tier cap
+    and past `pooling_enabled()` (which is False on the 12 GB auto tier, so plain
+    GPEN otherwise never pools there). A measurement lever, like
+    ROOP_GPEN256PRO_POOL. 0 / unset = the tier policy below."""
+    if size >= 1024:
+        return 0
+    try:
+        return max(0, int(os.environ.get('ROOP_GPEN_POOL', '') or 0))
+    except ValueError:
+        return 0
 
 
 # GPEN blind face restoration at four native resolutions. 512 is the classic
@@ -78,6 +92,7 @@ class Enhance_GPEN():
         self.pools = {}
         self.io_bindings = {}
         self.pool = None
+        self.graphed = False
         self._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0)
 
     def Initialize(self, plugin_options:dict):
@@ -109,35 +124,61 @@ class Enhance_GPEN():
             from roop.utilities import get_onnx_session_options
             opts = get_onnx_session_options()
 
-            def _build(_i=0):
+            def _session(chain):
                 from roop.strict_session import create_strictly_accelerated_session
-                sess = create_strictly_accelerated_session(
-                    model_path, providers=providers, sess_options=opts,
+                return create_strictly_accelerated_session(
+                    model_path, providers=chain, sess_options=opts,
                     tag=f'enhancer:gpen_{size}')
+
+            # GPEN 256 on a GPU: fixed device I/O per session, under a CUDA graph
+            # when this machine's one-time auto-tune measured it faster and
+            # correct. See processors/gpen256_runtime.py for the numbers.
+            fast = (size == 256 and devicename.startswith('cuda')
+                    and gpen256_runtime.gpu_capable(providers))
+            graphed = fast and gpen256_runtime.decide_graph(
+                model_path, providers, _session,
+                device_id=getattr(roop.globals, 'cuda_device_id', 0), tag='GPEN 256')
+            chain = gpen256_runtime.graph_providers(providers) if graphed else providers
+
+            def _build(_i=0):
+                sess = _session(chain)
+                if fast:
+                    return (sess, gpen256_runtime.FixedIOSlot(
+                        sess, getattr(roop.globals, 'cuda_device_id', 0), size))
                 iob = sess.io_binding()
                 iob.bind_output(sess.get_outputs()[0].name, devicename)
                 return (sess, iob)
 
             session, iob = _build()
             from roop import predictor
+            # A graphed session must only ever see its own fixed buffers, so the
+            # generic warm-up (host input) is replaced by one through the slot.
             predictor.verify_and_warmup(session, providers,
                                         f'enhancer:gpen_{size}',
-                                        default_hw=(size,))
+                                        default_hw=(size,), warmup=not fast)
+            if fast:
+                iob.run(np.zeros((1, 3, size, size), np.float32))
+            self.graphed = graphed
             self.sessions[size] = session
             self.io_bindings[size] = iob
 
-            if session_pool.pooling_enabled():
-                n = session_pool.pool_size(
-                    model_key=f'enhancer:gpen_{size}',
-                    input_shape=(1, 3, size, size))
-                cap = plugin_options.get('pool_size')
-                if cap:
-                    n = max(1, min(int(n), int(cap)))
-                gb = session_pool._detect_vram_gb()
-                if 0 < gb < 11.5 or size >= 1024:
-                    n = 1
-                elif 11.5 <= gb < 15.5:
-                    n = min(n, 2 if size >= 512 else 4)
+            forced = _forced_pool(size)
+            if forced or session_pool.pooling_enabled():
+                n = 1
+                if session_pool.pooling_enabled():
+                    n = session_pool.pool_size(
+                        model_key=f'enhancer:gpen_{size}',
+                        input_shape=(1, 3, size, size))
+                    cap = plugin_options.get('pool_size')
+                    if cap:
+                        n = max(1, min(int(n), int(cap)))
+                    gb = session_pool._detect_vram_gb()
+                    if 0 < gb < 11.5 or size >= 1024:
+                        n = 1
+                    elif 11.5 <= gb < 15.5:
+                        n = min(n, 2 if size >= 512 else 4)
+                if forced:
+                    n = forced
                 if n > 1:
                     extras = []
                     try:
@@ -152,6 +193,13 @@ class Enhance_GPEN():
                         self.pools[size] = None
                         print(f"[GPEN] multi-context pool unavailable ({e}); "
                               f"falling back to one session behind the lock")
+
+            if size == 256:
+                _eff = getattr(locals().get('_precision'), 'effective', '?')
+                _pool = self.pools.get(size)
+                print(f"[GPEN 256] engine: {session.get_providers()[0]} precision={_eff} "
+                      f"cuda_graph={'on' if graphed else 'off'} "
+                      f"contexts={_pool.size if _pool is not None else 1}", flush=True)
 
         self.devicename = devicename
         self.model_size = size
@@ -176,9 +224,12 @@ class Enhance_GPEN():
 
         with exclusive(self.pools.get(sz), self._session_lock,
                        (self.model_gpen, self.io_bindings.get(sz))) as (sess, iob):
-            iob.bind_cpu_input(self.name, x)
-            sess.run_with_iobinding(iob)
-            ort_outs = iob.copy_outputs_to_cpu()
+            if isinstance(iob, gpen256_runtime.FixedIOSlot):
+                ort_outs = [iob.run(x)]
+            else:
+                iob.bind_cpu_input(self.name, x)
+                sess.run_with_iobinding(iob)
+                ort_outs = iob.copy_outputs_to_cpu()
         result = ort_outs[0][0]
         del ort_outs
 

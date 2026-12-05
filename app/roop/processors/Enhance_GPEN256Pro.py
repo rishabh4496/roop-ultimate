@@ -78,6 +78,7 @@ from roop.utilities import resolve_relative_path, conditional_download
 from roop import session_pool
 from roop.precision_policy import providers_for
 from roop.runtime_optimizer import CUDAGraphRunner
+from roop.processors import gpen256_runtime
 
 try:
     import torch
@@ -167,6 +168,7 @@ class Enhance_GPEN256Pro:
         self._faces = 0
         self._lock = threading.Lock()
         self._cpu_only = False
+        self.graphed = False
         # Guards the SINGLE shared (session, io_binding) used when there is no
         # pool -- a binding's state is not thread-safe. Distinct from _lock,
         # which only counts faces.
@@ -218,14 +220,32 @@ class Enhance_GPEN256Pro:
             roop.globals.execution_providers,
             model_path=model_path,
             stage='enhancer:gpen256pro')
-        providers, _precision = providers_for('gpen_256_pro', providers, model_path)
+        # 'gpen_256', not 'gpen_256_pro': the same network as the GPEN 256
+        # enhancer, so the same per-model precision/build entry and the SAME
+        # engine cache -- one ~2.5 min level-5 build per GPU serves both.
+        providers, _precision = providers_for('gpen_256', providers, model_path)
         self._cpu_only = providers == ['CPUExecutionProvider']
 
-        def _build(_i=0):
+        def _session(chain):
             from roop.strict_session import create_strictly_accelerated_session
-            sess = create_strictly_accelerated_session(
-                model_path, providers=providers, sess_options=opts,
+            return create_strictly_accelerated_session(
+                model_path, providers=chain, sess_options=opts,
                 tag='enhancer:gpen256pro')
+
+        # Fixed device I/O per session, under a CUDA graph when this machine's
+        # one-time auto-tune measured it faster and correct
+        # (processors/gpen256_runtime.py).
+        device_id = getattr(roop.globals, 'cuda_device_id', 0)
+        fast = (not self._cpu_only and self.devicename.startswith('cuda')
+                and gpen256_runtime.gpu_capable(providers))
+        self.graphed = fast and gpen256_runtime.decide_graph(
+            model_path, providers, _session, device_id=device_id, tag='GPEN 256 Pro')
+        chain = gpen256_runtime.graph_providers(providers) if self.graphed else providers
+
+        def _build(_i=0):
+            sess = _session(chain)
+            if fast:
+                return (sess, gpen256_runtime.FixedIOSlot(sess, device_id, self._SIZE))
             iob = sess.io_binding()
             iob.bind_output(sess.get_outputs()[0].name, self.devicename)
             return (sess, iob)
@@ -235,9 +255,14 @@ class Enhance_GPEN256Pro:
         self.out_name = self.session.get_outputs()[0].name
         # Assert the provider actually registered, then pay TensorRT's
         # first-inference engine build on a dummy tensor. See roop/predictor.py.
+        # A graphed session must only ever see its own fixed buffers, so the
+        # generic host-input warm-up is replaced by one through the slot.
         from roop import predictor
         predictor.verify_and_warmup(self.session, providers,
-                                    'enhancer:gpen256pro', default_hw=(256,))
+                                    'enhancer:gpen256pro', default_hw=(256,),
+                                    warmup=not fast)
+        if fast:
+            self.io_binding.run(np.zeros((1, 3, self._SIZE, self._SIZE), np.float32))
         # uint8 -> float32 normalised to [-1, 1], in one gather.
         self._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0)
 
@@ -266,6 +291,11 @@ class Enhance_GPEN256Pro:
                 self.pool = None
                 print(f"[GPEN 256 Pro] multi-context pool unavailable ({e}); "
                       f"falling back to single session")
+
+        print(f"[GPEN 256 Pro] engine: {self.session.get_providers()[0]} "
+              f"precision={getattr(_precision, 'effective', '?')} "
+              f"cuda_graph={'on' if self.graphed else 'off'} "
+              f"contexts={self.pool.size if self.pool is not None else 1}", flush=True)
 
         try:
             from roop.model_lifecycle import register_model_lifecycle, format_shape_from_session
@@ -680,6 +710,8 @@ class Enhance_GPEN256Pro:
             # on this Windows/ORT build; plain Run releases each result.
             if self._cpu_only:
                 return sess.run([self.out_name], {self.in_name: x})
+            if isinstance(iob, gpen256_runtime.FixedIOSlot):
+                return [iob.run(x)]
             iob.bind_cpu_input(self.in_name, x)
             sess.run_with_iobinding(iob)
             return iob.copy_outputs_to_cpu()

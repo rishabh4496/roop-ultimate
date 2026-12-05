@@ -1,0 +1,46 @@
+{
+ "head": "dee2b00",
+ "dirty": true,
+ "rows": [
+  {
+   "i": 0,
+   "arm": "GPEN 256|ROOP_TRT_MODEL_PRECISION=gpen_bfr_256:global;ROOP_TRT_MODEL_BUILD=gpen_bfr_256:l=3;ROOP_GPEN256_GRAPH=0",
+   "elapsed": 77.71259236335754,
+   "wall": 131.2139766216278,
+   "fps": 7.720756466270034,
+   "swapped": 483,
+   "swap_pct": 90.6,
+   "seen": 533
+  },
+  {
+   "i": 1,
+   "arm": "GPEN 256",
+   "elapsed": 62.631951332092285,
+   "wall": 101.69531345367432,
+   "fps": 9.579774974894693,
+   "swapped": 483,
+   "swap_pct": 90.6,
+   "seen": 533
+  },
+  {
+   "i": 2,
+   "arm": "GPEN 256 Pro|ROOP_TRT_MODEL_PRECISION=gpen_bfr_256:global;ROOP_TRT_MODEL_BUILD=gpen_bfr_256:l=3;ROOP_GPEN256_GRAPH=0",
+   "elapsed": 80.98080229759216,
+   "wall": 121.00040459632874,
+   "fps": 7.409163443393547,
+   "swapped": 483,
+   "swap_pct": 90.6,
+   "seen": 533
+  },
+  {
+   "i": 3,
+   "arm": "GPEN 256 Pro",
+   "elapsed": 79.6724362373352,
+   "wall": 119.09994792938232,
+   "fps": 7.530835359579913,
+   "swapped": 483,
+   "swap_pct": 90.6,
+   "seen": 533
+  }
+ ]
+}

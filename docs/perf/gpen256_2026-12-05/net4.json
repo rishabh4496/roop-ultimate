@@ -1,0 +1,81 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070",
+  "arms": {
+    "cuda_fp32": {
+      "active": "CUDAExecutionProvider",
+      "build_s": 0.85,
+      "ms_per_face_rounds": [
+        9.447,
+        9.481,
+        9.305,
+        9.389,
+        9.348,
+        9.463
+      ],
+      "ms_per_face": 9.418,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 1.0,
+      "ssim_mean": 1.0,
+      "max_abs_diff": 0.0,
+      "finite": true
+    },
+    "cuda_fp32_exh": {
+      "active": "CUDAExecutionProvider",
+      "build_s": 0.49,
+      "ms_per_face_rounds": [
+        9.446,
+        9.431,
+        9.317,
+        9.288,
+        9.559,
+        9.483
+      ],
+      "ms_per_face": 9.439,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 1.0,
+      "ssim_mean": 1.0,
+      "max_abs_diff": 0.0,
+      "finite": true
+    },
+    "cuda_fp32_graph": {
+      "active": "CUDAExecutionProvider",
+      "build_s": 0.58,
+      "ms_per_face_rounds": [
+        7.679,
+        7.748,
+        7.685,
+        7.758,
+        7.679,
+        7.753
+      ],
+      "ms_per_face": 7.717,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 1.0,
+      "ssim_mean": 1.0,
+      "max_abs_diff": 0.0,
+      "finite": true
+    },
+    "cuda_fp32_exh_graph": {
+      "active": "CUDAExecutionProvider",
+      "build_s": 0.57,
+      "ms_per_face_rounds": [
+        7.684,
+        7.678,
+        7.678,
+        7.681,
+        7.704,
+        7.687
+      ],
+      "ms_per_face": 7.683,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 1.0,
+      "ssim_mean": 1.0,
+      "max_abs_diff": 0.0,
+      "finite": true
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070",
+  "arms": {
+    "trt": {
+      "active": "TensorrtExecutionProvider",
+      "build_s": 6.38,
+      "ms_per_face_rounds": [
+        4.037,
+        3.581,
+        3.708,
+        3.959,
+        4.091,
+        4.005
+      ],
+      "ms_per_face": 3.982,
+      "cosine_min": 0.9158,
+      "cosine_mean": 0.98505,
+      "ssim_min": 0.8014,
+      "ssim_mean": 0.8501,
+      "max_abs_diff": 1.6056,
+      "finite": true
+    },
+    "trt_fp32_o5": {
+      "active": "TensorrtExecutionProvider",
+      "build_s": 1.24,
+      "ms_per_face_rounds": [
+        3.597,
+        3.47,
+        3.323,
+        3.636,
+        3.61,
+        3.673
+      ],
+      "ms_per_face": 3.603,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 0.9997,
+      "ssim_mean": 0.9998,
+      "max_abs_diff": 0.0089,
+      "finite": true
+    },
+    "trt_fp32_o5_graph": {
+      "active": "TensorrtExecutionProvider",
+      "build_s": 121.68,
+      "ms_per_face_rounds": [
+        2.826,
+        2.805,
+        2.753,
+        2.817,
+        2.788,
+        2.849
+      ],
+      "ms_per_face": 2.811,
+      "cosine_min": 1.0,
+      "cosine_mean": 1.0,
+      "ssim_min": 0.9998,
+      "ssim_mean": 0.9998,
+      "max_abs_diff": 0.0089,
+      "finite": true
+    }
+  }
+}

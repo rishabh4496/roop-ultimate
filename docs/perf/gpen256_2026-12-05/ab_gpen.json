@@ -1,0 +1,52 @@
+{
+ "processor": "gpen",
+ "arms": {
+  "A": {
+   "provider": "TensorrtExecutionProvider",
+   "graphed": false
+  },
+  "B": {
+   "provider": "TensorrtExecutionProvider",
+   "graphed": true
+  }
+ },
+ "mean_abs_diff_B_vs_A_u8": 7.247,
+ "A_ms": 6.767,
+ "A_ms_all": [
+  6.047,
+  6.801,
+  6.725,
+  6.934,
+  7.284,
+  6.734
+ ],
+ "B_ms": 5.429,
+ "B_ms_all": [
+  4.823,
+  5.44,
+  5.534,
+  5.782,
+  5.322,
+  5.418
+ ],
+ "A_fps": 178.208,
+ "A_fps_all": [
+  190.789,
+  178.794,
+  175.789,
+  173.009,
+  180.915,
+  177.621
+ ],
+ "B_fps": 346.818,
+ "B_fps_all": [
+  349.828,
+  351.207,
+  348.807,
+  331.02,
+  344.829,
+  337.296
+ ],
+ "single_thread_gain": 0.1977,
+ "threads_gain": 0.9461
+}

@@ -1,0 +1,52 @@
+{
+ "processor": "pro",
+ "arms": {
+  "A": {
+   "provider": "TensorrtExecutionProvider",
+   "graphed": false
+  },
+  "B": {
+   "provider": "TensorrtExecutionProvider",
+   "graphed": true
+  }
+ },
+ "mean_abs_diff_B_vs_A_u8": 2.363,
+ "A_ms": 13.039,
+ "A_ms_all": [
+  13.648,
+  13.011,
+  11.805,
+  13.436,
+  11.577,
+  13.067
+ ],
+ "B_ms": 11.801,
+ "B_ms_all": [
+  12.489,
+  11.561,
+  11.779,
+  10.168,
+  11.824,
+  12.641
+ ],
+ "A_fps": 149.843,
+ "A_fps_all": [
+  147.247,
+  147.249,
+  152.919,
+  152.876,
+  148.205,
+  151.48
+ ],
+ "B_fps": 240.196,
+ "B_fps_all": [
+  238.504,
+  246.415,
+  249.323,
+  236.134,
+  241.888,
+  235.859
+ ],
+ "single_thread_gain": 0.0949,
+ "threads_gain": 0.603
+}

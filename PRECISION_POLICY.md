@@ -18,11 +18,11 @@ Status labels:
 
 | Model / family | Backend | FP32 | FP16 | Mixed | BF16 | INT8 | FP8 | CUDA fallback | CPU fallback | TRT |
 |---|---|---|---|---|---|---|---|---|---|---|
-| GPEN 256 | ORT + TRT/CUDA | safe | candidate | safe | unsupported | unsupported | unsupported | available | available | yes |
+| GPEN 256 (gpen_bfr_256, also GPEN 256 Pro) | ORT + TRT/CUDA | **default** (override, 2026-12-05) | candidate | safe | unsupported | unsupported | unsupported | available | available | yes, FP32 at builder level 5 |
 | GPEN 512 (classic) | ORT + TRT/CUDA | safe | candidate | safe | unsupported | unsupported | unsupported | available | available | yes |
 | GPEN 1024 | ORT + TRT/CUDA | required | unsafe | unsafe | unsupported | unsupported | unsupported | available | available | yes, FP32 only |
 | GPEN 2048 | ORT + TRT/CUDA | required | unsafe | unsafe | unsupported | unsupported | unsupported | available | available | yes, FP32 only |
-| GPEN 256 Pro | ORT + TRT/CUDA | safe | candidate | safe | unsupported | unsupported | unsupported | available | available | yes |
+| GPEN 256 Pro | ORT + TRT/CUDA | **default** (same network and override as GPEN 256) | candidate | safe | unsupported | unsupported | unsupported | available | available | yes, FP32 at builder level 5 |
 | GPEN Realistic (256/512) | ORT + TRT/CUDA | safe | candidate | safe | unsupported | unsupported | unsupported | available | available | yes |
 | CodeFormer (FP32 graph) | ORT + TRT/CUDA | safe/reference | not-validated | candidate | unsupported | unsupported | unsupported | available | available | yes |
 | CodeFormer FP16 graph | ORT + TRT/CUDA | safe | safe | safe | unsupported | unsupported | unsupported | available | available | yes |
@@ -152,6 +152,7 @@ and the measurements disagree.
 | `xseg`, `2d106det`, `1k3d68` | FP32 | mixed TensorRT: xseg IoU min 0.81, landmarks 1.2-8.8 px (commit 967e17e) |
 | `resnet18` (BiSeNet parser) | FP32 | owner instruction, mixed error not measured |
 | `restoreformer_plus_plus` | FP32 | owner instruction, repeated 2026-10-18. **+82% enhance-stage cost**: 21.63 -> 39.31 ms/face (4070, ORT TensorRT) |
+| `gpen_bfr_256` | FP32, builder level 5 | measured 2026-12-05: **faster** than its mixed engine (3.60 vs 3.98 ms/face; 2.81 under a CUDA graph) and the model's own output, where mixed scored SSIM 0.85 / cosine min 0.916. See `docs/perf/gpen256_2026-12-05/` |
 
 `ROOP_TRT_MODEL_PRECISION="stem:global"` drops one lock; an entry removed from the table hands the model back to `trt_precision`. The RF++ native
 engine (`ROOP_RESTORER_NATIVE_ENGINE`) is opt-in, and is now put through the same canary as the ORT engine; a failing native engine is dropped for the
@@ -171,6 +172,11 @@ Skipped off TensorRT (the 3060).
 | `restoreformer_plus_plus` | SSIM >= 0.96, **cosine >= 0.995** | mixed: cosine min 0.99972, SSIM min 0.978; FP32: 0.999999 / 0.9999 |
 | `codeformer.fp16` (UltraMax) | SSIM >= 0.96, **cosine >= 0.995** | cosine min 0.99963, SSIM min 0.987 |
 | `gpen-bfr-512`, `gpen_bfr_256` (GPEN Realistic) | **cosine >= 0.97** | healthy cosine min 0.9939 / 0.9922 |
+
+**2026-12-05 update for GPEN-256:** the "unmeasured amount of throughput" below was measured, and it was negative.
+FP32 at builder level 5 is faster than the mixed engine, and the mixed engine's gap (SSIM 0.85) is the visible smoother,
+pinker look. `gpen_bfr_256` is now FP32 (table above). The cosine-0.97 canary floor still applies and passes trivially.
+GPEN-512 is unchanged and not re-measured.
 
 **Where the brief and the data disagree: GPEN at cosine >= 0.995.** The shipped GPEN FP16 engines are *healthy* and score cosine 0.9922-0.9978
 (SSIM 0.85-0.89) against FP32; 0.995 fails 3 of 8 inputs on GPEN-512 and 6 of 8 on GPEN-256, so the "fall back to FP32 below 0.995" rule would rebuild the

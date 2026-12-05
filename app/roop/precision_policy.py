@@ -455,8 +455,16 @@ def _global_precision() -> str:
 # +82% on the enhance stage for every RF++ / Restore Ultra render. TensorRT is not admitted on the 3060, so nothing changes there.
 # Revert in one line: take the entry out, or ROOP_TRT_MODEL_PRECISION="restoreformer_plus_plus:global". The opt-in native engine
 # (ROOP_RESTORER_NATIVE_ENGINE) is unaffected and is now canary-checked.
+#
+# 2026-12-05: 'gpen_bfr_256' (GPEN 256, GPEN 256 Pro, GPEN Realistic's 256 tier) joins them on a MEASUREMENT that reverses the
+# Stage 2 premise below ("FP32 would cost an unmeasured amount of throughput"). RTX 4070, network alone, 32 real faces, interleaved
+# (tools/bench_gpen256_network.py): shipped mixed L3 3.98 ms, SSIM 0.850 / cosine min 0.916 vs the FP32 model; FP32 at builder
+# level 5 (BUILD_OVERRIDES below) 3.60 ms, SSIM 0.9998; the same under a CUDA graph (processors/gpen256_runtime.py) 2.81 ms. The
+# FP16 gap is visible: smoother, pinker skin - the "plastic GPEN" look - and a FP16 level-5 build lands on either look from build
+# to build. The 3060 (CUDA EP, FP32) already showed the FP32 look; now both machines do. Revert:
+# ROOP_TRT_MODEL_PRECISION="gpen_bfr_256:global" and ROOP_TRT_MODEL_BUILD="gpen_bfr_256:l=3".
 PRECISION_OVERRIDES: dict = {"xseg": "fp32", "2d106det": "fp32", "1k3d68": "fp32", "resnet18": "fp32",
-                             "restoreformer_plus_plus": "fp32"}
+                             "restoreformer_plus_plus": "fp32", "gpen_bfr_256": "fp32"}
 PRECISION_OVERRIDE_ENV = "ROOP_TRT_MODEL_PRECISION"
 precision_log: list = []        # every per-model precision applied or refused in this process, for harnesses and tests
 _precision_announced: set = set()
@@ -633,7 +641,9 @@ def _finalize(model_key, model_path, providers, device_id=0):
 # The env var wins over BUILD_OVERRIDES. `tag` exists for the build matrix (two builds of one config need two caches).
 
 #: Adopted overrides, filled only from a measured result. stem -> {"heuristics": bool, "level": int}.
-BUILD_OVERRIDES: dict = {}
+#: 2026-12-05 gpen_bfr_256 level 5: FP32 engine 4.33 -> 3.60 ms/face (RTX 4070, interleaved, 6 rounds); the build takes ~2.5 min
+#: once per GPU/driver instead of ~1 min. See the PRECISION_OVERRIDES note for gpen_bfr_256.
+BUILD_OVERRIDES: dict = {"gpen_bfr_256": {"level": 5}}
 BUILD_OVERRIDE_ENV = "ROOP_TRT_MODEL_BUILD"
 _PROTECTED_KEYS = frozenset({"face_swap"})
 _override_announced: set = set()

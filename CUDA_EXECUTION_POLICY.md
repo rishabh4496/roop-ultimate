@@ -150,6 +150,25 @@ unless `ROOP_ULTRAMAX_TRT_RING=1` (see `docs/perf/stage3_zero_copy_ring_2026-10-
 The compositor still takes NumPy, so ONE device-to-host copy of the finished uint8 face remains per
 face; removing it means changing the merger API, not the enhancers.
 
+## GPEN-256 network under a CUDA graph, auto-tuned per GPU (2026-12-05, RTX 4070)
+
+Unlike the GPEN 256 Pro *filter* graph above (rejected, 23% slower), the GPEN-256 *network* gains from a graph. It is a
+small StyleGAN decoder of many short kernels, so launch overhead is a large share of its time. Network alone, GPU-resident
+I/O, interleaved: TensorRT FP32 level 5 3.60 -> **2.81 ms**. CUDA EP FP32 (the RTX 3060 path) 9.42 -> **7.72 ms**,
+bit-identical.
+
+| Rule | Where it is enforced |
+|---|---|
+| A graph replays captured device addresses, so each session owns one input and one output `OrtValue` for life, refilled with `update_inplace` | `gpen256_runtime.FixedIOSlot` |
+| One slot per session. The caller's `exclusive` lease/lock already gives one thread per session | `Enhance_GPEN`, `Enhance_GPEN256Pro` |
+| Capture is enabled on the LEADING GPU provider only. In a TensorRT chain the CUDA EP fallback does not capture | `gpen256_runtime.graph_providers` |
+| A graphed session never sees the generic host-input warm-up (`verify_and_warmup(..., warmup=False)`). It is warmed through its slot | both processors' `Initialize` |
+| Graph on only if the first start on this GPU measured it finite, within 1e-3 of the plain output, and >= 3% faster. The verdict is cached under `backend_manager.cache_namespace` + provider chain + model, and capture failure falls back to plain | `gpen256_runtime.decide_graph`, `verdict` |
+| `ROOP_GPEN256_GRAPH=0/1` pins it | `decide_graph` |
+
+Tests: `app/tests/test_gpen256_runtime.py` (the GPU case drives several different inputs through one captured graph).
+RTX 3060 / 4060: not measured. The auto-tune decides on that card. Numbers: `docs/perf/gpen256_2026-12-05/`.
+
 ## Stage 12 — fork-join streams, GPU spatial ops, graphs for compositing (2026-10-19, RTX 4070)
 
 Asked: XSeg on a second CUDA stream while the swapper/enhancer run (`event_crop_ready` / `event_mask_done`), every

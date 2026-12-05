@@ -7,6 +7,15 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-05
 
+- **GPEN 256 and GPEN 256 Pro are faster and look like the model again.** Their shared network (`gpen_bfr_256`) now runs
+  FP32 at TensorRT builder level 5, under a CUDA graph when a one-time auto-tune on the GPU measures it faster and correct.
+  Same process, interleaved, RTX 4070: GPEN 256 `Run()` -20% on one thread and +95% faces/s on 8 threads; GPEN 256 Pro
+  -9.5% and +60%. The FP16 engine they replace scored SSIM 0.85 against the FP32 model and is the smoother, pinker
+  "plastic GPEN" look. **The look of GPEN 256 / Pro output on the 4070 changes** toward what the RTX 3060 (FP32 CUDA)
+  already showed. The first start on each GPU builds the level-5 engine (~2.5 min) and runs the graph tune (seconds).
+  Revert: `ROOP_TRT_MODEL_PRECISION="gpen_bfr_256:global"`, `ROOP_TRT_MODEL_BUILD="gpen_bfr_256:l=3"`,
+  `ROOP_GPEN256_GRAPH=0`. The 600-frame counterbalanced render A/B was cut off by low system memory after its first half
+  and is open. `docs/perf/gpen256_2026-12-05/`.
 - **Face Manager: adding images or a clip works again.** Every add failed with HTTP 500 from 2026-10-25: ingest assigned `normed_embedding`, a read-only property on insightface's `Face`. The tests built faces as plain dicts and never met the real type.
 - **Saving a cast face to the library no longer doubles the extension.** A face loaded from the library is named "raunak.fsz"; saved back under that name it became `raunak.fsz.fsz`. The server strips a trailing `.fsz`; React UI 2.0 offers the name without it.
 - **The Morph Lab names cast faces** ("akansha.fsz", not "Source face 1"; tagged "cast").
