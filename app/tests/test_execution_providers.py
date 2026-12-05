@@ -234,14 +234,14 @@ class StaticOverride(unittest.TestCase):
 
     def test_codeformer_fp16_gets_its_own_batch_band(self):
         """codeformer.fp16 (CodeFormer fp16 tier, UltraMax): the generic batch band 1/8/16 cost ~4.2 GiB per TensorRT
-        context and tuned tactics for 8 faces; every caller sends 1. Its band is 1/1/4 (4 = the Stage 2 brief's
-        batch). `w` is a static scalar and stays out of the profile."""
+        context and tuned tactics for 8 faces; every caller sends 1. Its band is batch 1 only (owner decision 2026-12-06:
+        the Stage 2 brief's 1..4 batch never got a caller). `w` is a static scalar and stays out of the profile."""
         spec = (trt_shape_profile.InputSpec('x', (None, 3, 512, 512)), trt_shape_profile.InputSpec('w', ()))
         with mock.patch.object(trt_shape_profile, 'graph_inputs', lambda _p: spec):
             for path in ('/m/CodeFormer/codeformer.fp16.onnx', '/m/CodeFormer/w32/codeformer.fp16.onnx'):
                 profile = resolve_profile('codeformer_fp16', path)
                 self.assertEqual((profile.min_shapes, profile.opt_shapes, profile.max_shapes),
-                                 ('x:1x3x512x512', 'x:1x3x512x512', 'x:4x3x512x512'), path)
+                                 ('x:1x3x512x512', 'x:1x3x512x512', 'x:1x3x512x512'), path)
             other = resolve_profile('codeformer', '/m/CodeFormer/some_other_export.onnx')
             self.assertEqual(other.max_shapes, 'x:16x3x512x512')       # the generic band is untouched
             self.assertNotEqual(other.namespace, resolve_profile('codeformer_fp16', '/m/codeformer.fp16.onnx').namespace)

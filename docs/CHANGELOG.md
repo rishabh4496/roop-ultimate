@@ -5,6 +5,17 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-06
+
+- **CodeFormer fp16 and UltraMax under TensorRT: built for one face only, another 1.9 GB of GPU memory freed.**
+  Their engine (`codeformer.fp16.onnx`) kept the 1..4 batch range the Stage 2 brief asked for, but nothing ever sends it
+  more than one face. By owner decision the profile is now batch 1 only (`trt_shape_profile._BATCH_BAND_OVERRIDES`).
+  RTX 4070, app route with three contexts: GPU used 4,634 -> 2,694 MiB, `Run()` 29.1 -> 27.4 ms (two alternated
+  runs each); UltraMax unchanged within noise (47.8 -> 48.0 ms with its graph). SSIM vs FP32 0.9871 -> 0.9875. Every
+  card rebuilds the engine once on first start (about 2.5 minutes here). A batched caller would need the band widened.
+  Evidence: `docs/perf/model_graph_2026-12-05/codeformer_trt/vram_band114_vs_batch1.json`,
+  `network_codeformer_fp16_batch1_shipped.json`, `app_batch1_shipped.json`.
+
 ## 2026-12-05
 
 - **CodeFormer fp16 and UltraMax under TensorRT: about 6 GB less GPU memory, and faster.** Their shared export

@@ -1,0 +1,7 @@
+{
+ "what": "Enhance_CodeFormer fp16 on the app's TensorRT route (primary + 2 pooled contexts, graph pinned off), 3 warm-up + 10 timed Run() on one 512 crop, one process per arm, alternated 1/1/1, 1/1/4, 1/1/1, 1/1/4. GPU used before: 1359 MiB. RTX 4070, 2026-12-06.",
+ "rows": [
+  {"band": "1/1/1", "ms_per_face": [27.5, 27.4], "gpu_used_mib": [2694, 2694]},
+  {"band": "1/1/4", "ms_per_face": [29.2, 29.1], "gpu_used_mib": [4634, 4634]}
+ ]
+}

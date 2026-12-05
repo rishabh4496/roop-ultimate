@@ -70,10 +70,11 @@ its graph is +0.5%, under the bar, on both routes.
 ### The fp16 file's batch profile (CodeFormer fp16 tier and UltraMax)
 
 `codeformer.fp16.onnx` has a dynamic batch axis, so `trt_shape_profile` gave it the generic band 1/8/16. TensorRT
-tuned tactics for batch 8 and each context reserved memory for 16. Shipped: 1/1/4 (`_BATCH_BAND_OVERRIDES`), which keeps
-the 1..4 batch the Stage 2 brief asks the profile to cover. Measured, not shipped: batch 1 only.
+tuned tactics for batch 8 and each context reserved memory for 16. Shipped on 12-05: 1/1/4 (`_BATCH_BAND_OVERRIDES`),
+which kept the 1..4 batch the Stage 2 brief asked the profile to cover. **Shipped on 12-06: batch 1 only**, by owner
+decision (no caller ever sends this model more than one face).
 
-| | band 1/8/16 (before) | **band 1/1/4 (shipped)** | batch 1 only |
+| | band 1/8/16 (before) | band 1/1/4 (12-05) | **batch 1 only (12-06)** |
 |---|---|---|---|
 | GPU memory after runs, primary + 2 pooled contexts | 10,758 MiB | 4,431 MiB | 2,501 MiB |
 | one context (pool off) | 6,079 MiB | 2,891 MiB | |
@@ -83,6 +84,22 @@ the 1..4 batch the Stage 2 brief asks the profile to cover. Measured, not shippe
 
 (`network_codeformer_fp16_band_1_1_4.json`, `network_codeformer_fp16_batch1_profile.json`; GPU memory measured with
 nvidia-smi after real runs, baseline 1.9 GiB.)
+
+Re-measured 12-06 with the batch-1 profile shipped, one process per arm, alternated (`vram_band114_vs_batch1.json`,
+`network_codeformer_fp16_batch1_shipped.json`, `app_batch1_shipped.json`):
+
+| | band 1/1/4 | **batch 1 only** |
+|---|---|---|
+| GPU used, app route, primary + 2 pooled contexts (1,359 MiB before) | 4,634 MiB (both runs) | **2,694 MiB** (both runs) |
+| CodeFormer fp16 `Run()`, app route | 29.2, 29.1 ms | **27.5, 27.4 ms** |
+| network per call (graph) | 23.4 ms (21.7) | 22.1 ms (20.3) |
+| SSIM vs CUDA FP32 (min of 12) | 0.98708 | 0.98753 |
+| UltraMax `Run()` graph off -> on, one thread | 49.7 -> 47.8 ms | 50.0 -> 48.0 ms |
+| UltraMax at 4 threads, graph on | 39.4 faces/s | 39.0 faces/s |
+
+UltraMax is unchanged within noise; the gain is memory and the CodeFormer fp16 tier. The two batch-1 builds scored SSIM
+0.9851 and 0.9875: which tactics a build picks moves the fp16 output slightly; both pass the 0.96 gate. The level-5 arm
+of the same bench (not shipped) built in 706 s and was faster (21.1 ms, 19.0 with the graph) but scored SSIM 0.9838.
 
 The pushed in-app A/B (`app_codeformer_fp16_batch_band.json`, `app_ultramax_batch_band.json`) ran with the card full:
 CodeFormer fp16 at 442-1049 ms per face, and the tune refused on "GPU memory nearly full". That was this profile, not
@@ -142,5 +159,5 @@ outside the rendered frames. Its "fps" was start-up alone and it is not used her
 ## Not run
 
 RTX 3060 / 4060 hardware. The CUDA-EP rows are this RTX 4070 taking the 3060's route; each card's tune decides for
-itself. The CodeFormer level-5 build and the 1/1/4 engines are built on each card's first start. The CodeFormer fp16 tier's
-4-thread loss was measured under the batch-1 profile, not re-measured under 1/1/4 (it stays off by default).
+itself. The CodeFormer level-5 build and the batch-1 fp16 engine are built on each card's first start. The CodeFormer fp16 tier's
+4-thread graph loss was measured under the batch-1 profile (it stays off by default).

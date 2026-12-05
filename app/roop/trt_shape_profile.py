@@ -82,9 +82,11 @@ _BATCH_BAND: Tuple[int, int, int] = (1, 8, 16)
 # and tunes tactics for OPT, so the generic band is expensive for a big network that is fed one item at a time.
 # codeformer.fp16 (the CodeFormer fp16 tier and UltraMax): with 1/8/16 each context held ~4.2 GiB and the primary +
 # 2 pooled contexts 8.9 GiB of a 12 GB card, with tactics tuned for 8 faces while every caller sends 1 (RTX 4070,
-# 2026-12-05). 1/1/4 keeps the 1..4 batch the Stage 2 brief asks the profile to cover.
+# 2026-12-05). Batch 1 only, by owner decision 2026-12-06: no caller sends more than one face (the Stage 2 brief's
+# 1..4 batch never got a caller), and 1/1/4 still held ~1.9 GiB more over three contexts. Re-open the band here if a
+# batched caller is ever added; every card rebuilds the engine once.
 _BATCH_BAND_OVERRIDES: Dict[str, Tuple[int, int, int]] = {
-    "codeformer.fp16": (1, 1, 4),
+    "codeformer.fp16": (1, 1, 1),
 }
 
 _DEFAULT_SPATIAL_BAND: Tuple[int, int, int] = (128, 256, 512)

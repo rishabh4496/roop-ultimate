@@ -1,0 +1,88 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "enhancer": "Codeformer (fp16)",
+   "graphed": false,
+   "tune": {},
+   "max_pixel_diff": 0,
+   "A_ms": 26.938,
+   "A_ms_all": [
+    27.036,
+    26.98,
+    26.817,
+    26.896
+   ],
+   "B_ms": 26.762,
+   "B_ms_all": [
+    26.896,
+    26.6,
+    26.886,
+    26.638
+   ],
+   "A_fps": 47.005,
+   "A_fps_all": [
+    46.953,
+    47.141,
+    47.057,
+    46.774
+   ],
+   "B_fps": 46.554,
+   "B_fps_all": [
+    45.335,
+    47.089,
+    46.452,
+    46.655
+   ],
+   "single_gain": 0.0065,
+   "threads_gain": -0.0096
+  },
+  {
+   "enhancer": "UltraMax",
+   "graphed": true,
+   "tune": {
+    "plain_ms": 22.089,
+    "graph_ms": 20.532,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 40,
+    "use_graph": true,
+    "reason": "graph 20.53 ms vs plain 22.09 ms (+7.0%)",
+    "provider": "TensorrtExecutionProvider",
+    "tag": "UltraMax",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 49.983,
+   "A_ms_all": [
+    50.997,
+    49.564,
+    49.944,
+    50.023
+   ],
+   "B_ms": 47.982,
+   "B_ms_all": [
+    49.21,
+    47.921,
+    47.93,
+    48.034
+   ],
+   "A_fps": 37.134,
+   "A_fps_all": [
+    36.924,
+    37.344,
+    36.159,
+    37.912
+   ],
+   "B_fps": 38.988,
+   "B_fps_all": [
+    37.586,
+    37.974,
+    40.629,
+    40.002
+   ],
+   "single_gain": 0.04,
+   "threads_gain": 0.0499
+  }
+ ]
+}

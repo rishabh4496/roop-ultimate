@@ -1,0 +1,40 @@
+{
+ "rows": [
+  {
+   "network": "codeformer_fp16",
+   "w32_model": true,
+   "orig_build_s": 151.5,
+   "orig_provider": "TensorrtExecutionProvider",
+   "w32_build_s": 1.4,
+   "w32_provider": "TensorrtExecutionProvider",
+   "w32_graph_build_s": 1.9,
+   "w32_graph_provider": "TensorrtExecutionProvider",
+   "l5_build_s": 705.9,
+   "l5_provider": "TensorrtExecutionProvider",
+   "l5_graph_build_s": 2.5,
+   "l5_graph_provider": "TensorrtExecutionProvider",
+   "orig_vs_ref_max": 0.6174,
+   "orig_vs_ref_ssim_min": 0.98753,
+   "w32_vs_ref_max": 0.6174,
+   "w32_vs_ref_ssim_min": 0.98753,
+   "w32_graph_vs_ref_max": 0.6174,
+   "w32_graph_vs_ref_ssim_min": 0.98753,
+   "l5_vs_ref_max": 1.1731,
+   "l5_vs_ref_ssim_min": 0.9838,
+   "l5_graph_vs_ref_max": 1.1731,
+   "l5_graph_vs_ref_ssim_min": 0.9838,
+   "orig_vs_orig_max": 0.0,
+   "w32_vs_orig_max": 0.0,
+   "w32_graph_vs_orig_max": 0.0,
+   "l5_vs_orig_max": 1.1802,
+   "l5_graph_vs_orig_max": 1.1802,
+   "w32_graph_follows_w_maxdiff_at_0.9": 0.0,
+   "l5_graph_follows_w_maxdiff_at_0.9": 0.0,
+   "orig_ms": 22.067,
+   "w32_ms": 21.922,
+   "w32_graph_ms": 20.33,
+   "l5_ms": 21.051,
+   "l5_graph_ms": 18.986
+  }
+ ]
+}

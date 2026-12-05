@@ -66,7 +66,9 @@ class Fp32Locks(unittest.TestCase):
 
 
 class ProfileBinding(unittest.TestCase):
-    def test_ultramax_binds_an_explicit_batch_profile_covering_one_to_four(self):
+    def test_ultramax_binds_an_explicit_batch_one_profile(self):
+        """The Stage 2 brief asked for a 1..4 batch; no caller ever sent more than one face, and the band cost
+        ~1.9 GiB over three contexts. Batch 1 only by owner decision 2026-12-06 (trt_shape_profile)."""
         path = _need(os.path.join('CodeFormer', 'codeformer.fp16.onnx'))
         info = sp.describe('ultramax', path)
         self.assertTrue(info['profiled'])
@@ -79,7 +81,8 @@ class ProfileBinding(unittest.TestCase):
         lo, opt, hi = (shape('trt_profile_%s_shapes' % k) for k in ('min', 'opt', 'max'))
         self.assertEqual(lo, [1, 3, 512, 512])
         self.assertEqual(opt[1:], [3, 512, 512])
-        self.assertGreaterEqual(hi[0], 4, 'the brief asks for a 1..4 batch at 512; the shipped profile must cover it')
+        self.assertEqual(opt[0], 1)
+        self.assertEqual(hi[0], 1, 'batch 1 only: a wider band reserves memory for faces no caller sends')
         self.assertEqual(hi[1:], [3, 512, 512], 'spatial axes stay pinned: opening them would build for shapes never fed')
 
     def test_static_models_get_no_profile_because_none_can_be_bound(self):

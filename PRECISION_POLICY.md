@@ -194,7 +194,7 @@ recorded by `record_provider_degradation(..., model=...)` and reported in `/api/
 ### Optimisation profiles
 
 `trt_shape_profile.resolve_profile` reads each graph and binds `trt_profile_{min,opt,max}_shapes` only for inputs that have a dynamic dimension. Measured on the
-shipped files: UltraMax (`codeformer.fp16`) `x:1x3x512x512 .. 8x3x512x512` (the brief's 1..4 is a subset); GPEN-256/512, RF++, CodeFormer v0.1 and
+shipped files: UltraMax (`codeformer.fp16`) is batch-dynamic and bound to `x:1x3x512x512` only (the brief's 1..4 was dropped 2026-12-06 by owner decision: no caller batches it, and the band held ~1.9 GiB more; `trt_shape_profile._BATCH_BAND_OVERRIDES`); GPEN-256/512, RF++, CodeFormer v0.1 and
 `inswapper_128` are exported **static** `[1,3,S,S]`, so a `[1..4]` or Pixel-Boost `[1..16,3,128,128]` profile cannot be bound to them (TensorRT rejects a
 max above a static dimension) without re-exporting the models, and a dynamic-batch swapper was measured slower. `test_stage2_precision_profiles.py` pins both facts.
 
