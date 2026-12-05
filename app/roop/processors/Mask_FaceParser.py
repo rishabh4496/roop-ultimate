@@ -252,9 +252,16 @@ class Mask_FaceParser():
                 model_path=model_path,
                 stage='mask:bisenet')
             providers, _precision = providers_for('masking:bisenet', providers, model_path)
+            from roop.strict_session import create_strictly_accelerated_session
+            # Per-GPU quality check (aux_canary): on a failed mixed engine, `providers` becomes the FP32 chain
+            # that passed, and the graph twin and the pool below are built from it.
+            from roop import aux_canary as _ac
+            _first, providers = _ac.guarded_build(
+                'resnet18', model_path, providers,
+                lambda _c: create_strictly_accelerated_session(
+                    model_path, providers=_c, sess_options=_sess_opts, tag='mask:bisenet'))
 
             def _build(_i=0):
-                from roop.strict_session import create_strictly_accelerated_session
                 return create_strictly_accelerated_session(
                     model_path, providers=providers, sess_options=_sess_opts,
                     tag='mask:bisenet')
@@ -271,7 +278,7 @@ class Mask_FaceParser():
                     _gt.strict_builder(model_path, _sess_opts, 'mask:bisenet'),
                     name='mask_faceparser', hw=512, tag='mask:bisenet', low=-2.0, high=2.0)
 
-            self.model = _graphed(_build())
+            self.model = _graphed(_first)
             self.input_name = self.model.get_inputs()[0].name
             self.output_name = self.model.get_outputs()[0].name
 

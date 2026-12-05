@@ -232,6 +232,13 @@ class Enhance_GPEN256Pro:
                 model_path, providers=chain, sess_options=opts,
                 tag='enhancer:gpen256pro')
 
+        # Per-GPU quality check (aux_canary 'gpen_bfr_256'): a TensorRT engine that collapses against FP32 is
+        # replaced by the FP32 chain, and the sessions below are built from it.
+        from roop import aux_canary
+        if not self._cpu_only and not aux_canary.cached_pass('gpen_bfr_256', model_path, providers):
+            _checked, providers = aux_canary.guarded_build('gpen_bfr_256', model_path, providers, _session)
+            del _checked
+
         # Fixed device I/O per session, under a CUDA graph when this machine's
         # one-time auto-tune measured it faster and correct
         # (processors/graph_tune.py). Same network and cache name as GPEN 256, so one

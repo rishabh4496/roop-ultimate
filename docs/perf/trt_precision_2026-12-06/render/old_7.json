@@ -1,0 +1,32 @@
+{
+ "provider": "tensorrt",
+ "enhancer": "Restoreformer++",
+ "swapper": "hyperswap",
+ "frames": 600,
+ "env": {
+  "ROOP_TRT_CUDA_GRAPH": "0",
+  "ROOP_RUNTIME_CUDA_GRAPH": "0"
+ },
+ "elapsed": 87.49409008026123,
+ "wall": 152.6,
+ "fps": 6.86,
+ "swapped": [
+  "483",
+  "90.6",
+  "533"
+ ],
+ "stage3": [
+  "600",
+  "600",
+  "20.28"
+ ],
+ "output": "G:/pinokio/cache/TEMP/claude/s/094740477417/scratchpad/prec/render/out_old_7\\s7_02-57-07.mp4",
+ "bad_lines": [],
+ "graph_lines": [
+  "[RestoreFormer++] CUDA graph off (this GPU's saved verdict)",
+  "[mask:xseg] CUDA graph ON (this GPU's saved verdict)",
+  "[mask:bisenet] CUDA graph off (this GPU's saved verdict)",
+  "[mask:occluder] CUDA graph ON (this GPU's saved verdict)"
+ ],
+ "error": null
+}

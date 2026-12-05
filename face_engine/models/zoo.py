@@ -401,10 +401,11 @@ MODEL_ZOO: dict[str, ModelSpec] = {spec.name: spec for spec in (
         inputs={"input": (1, 3, 512, 512)},
         native_resolution=512,
         description="RestoreFormer++ face restoration 512",
-        license="see upstream (RestoreFormer)", default_precision="fp32",
-        notes="FP32 per roop.precision_policy.PRECISION_OVERRIDES (owner instruction, 2026-10-18). "
-              "Costs +82% per face (21.63 -> 39.31 ms, docs/perf/stage2_canary_cosine_2026-10-18.md); "
-              "mixed measured SSIM 0.9945 mean."),
+        license="see upstream (RestoreFormer)", default_precision=None,
+        notes="TensorRT mixed (the global setting) since 2026-12-06, owner decision: the FP32 lock of 2026-10-18 cost +84% "
+              "per face (21.4 -> 39.2 ms) for SSIM 0.9938 min / 0.9961 mean on 16 real faces "
+              "(docs/perf/trt_precision_2026-12-06/). A per-GPU quality check (roop/aux_canary.py) rebuilds it FP32 "
+              "on any card where the mixed engine diverges."),
     ModelSpec(
         name="codeformer_fp16", task=ModelTask.RESTORATION, filename="codeformer.fp16.onnx",
         urls=("https://huggingface.co/netrunner-exe/Face-Upscalers-onnx/resolve/main/"

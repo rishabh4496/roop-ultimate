@@ -28,14 +28,14 @@ Status labels:
 | CodeFormer FP16 graph | ORT + TRT/CUDA | safe | safe | safe | unsupported | unsupported | unsupported | available | available | yes |
 | UltraMax (same CodeFormer FP16 graph) | ORT + TRT/CUDA | safe | safe | safe | unsupported | unsupported | unsupported | available | available | yes |
 | GFPGAN v1.4 | ORT + TRT/CUDA | required | unsafe | unsafe | unsupported | unsupported | unsupported | available | available | yes, FP32 only |
-| RestoreFormer++ | ORT + TRT/CUDA | **default** (override, 2026-10-18) | not-validated | candidate (21.6 vs 39.3 ms/face) | unsupported | unsupported | unsupported | available | available | yes, FP32 |
+| RestoreFormer++ | ORT + TRT/CUDA | safe/reference (FP32-locked 2026-10-18 to 2026-12-06) | not-validated | **default** since 2026-12-06 (owner decision; SSIM min 0.9938 vs FP32, 21.4 vs 39.2 ms/face), per-GPU check | unsupported | unsupported | unsupported | available | available | yes |
 | Frame upscalers / ESRGAN family | ORT + CUDA | safe/reference | unsafe | unsafe | unsupported | unsupported | unsupported | preferred | available | no (shipping) |
 | RIFE | ORT + CUDA | safe/reference | not-validated | unsupported | unsupported | unsupported | unsupported | preferred | available | no |
 | LivePortrait | ORT + TRT/CUDA/CPU split | safe/reference | not-validated | candidate | candidate* | unsupported | unsupported | available for patched graph | required for stock 5-D warp | patched TRT; stock split |
 | Face detection (SCRFD/RetinaFace/YOLOFace) | ORT/InsightFace + TRT/CUDA | safe | candidate | safe | unsupported | unsupported | unsupported | available | available | yes where provider supports |
 | Recognition (buffalo/AdaFace); **2d106det and 1k3d68 landmarks are FP32 by override** | ORT/InsightFace + TRT/CUDA | safe | candidate | safe (w600k_r50 only; landmarks drift 1.2-8.8 px) | unsupported | unsupported | unsupported | available | available | yes where provider supports |
 | Face swapping (all listed swap nets) | ORT + TRT/CUDA | safe/reference | unsafe | candidate | unsupported | unsupported | unsupported | available | available | yes, guarded |
-| XSeg / XSeg3 / occluder / BiSeNet | ORT + TRT/CUDA | **default for xseg.onnx and resnet18** (override) | candidate | **unsafe for xseg** (IoU min 0.81) | unsupported | unsupported | unsupported | available | available | yes |
+| XSeg / XSeg3 / occluder / BiSeNet | ORT + TRT/CUDA | **default for xseg.onnx** (override) | candidate | **unsafe for xseg** (IoU min 0.81); safe for xseg_3 / occluder / BiSeNet (IoU min 0.988 / 0.9995 / 0.9996, 2026-12-06), per-GPU check | unsupported | unsupported | unsupported | available | available | yes |
 | FastSAM / MobileSAM / SAM2 | PyTorch/ORT + CUDA/CPU | safe/reference | not-validated | unsupported | not-validated | unsupported | unsupported | preferred | available | no |
 | Frame colorizer | ORT + TRT/CUDA | safe/reference | not-validated | candidate | unsupported | unsupported | unsupported | available | available | yes |
 | IS-Net / foreground masking | ORT + TRT/CUDA | safe/reference | not-validated | candidate | unsupported | unsupported | unsupported | available | available | yes |
@@ -150,8 +150,8 @@ and the measurements disagree.
 | File stem | Precision | Why |
 |---|---|---|
 | `xseg`, `2d106det`, `1k3d68` | FP32 | mixed TensorRT: xseg IoU min 0.81, landmarks 1.2-8.8 px (commit 967e17e) |
-| `resnet18` (BiSeNet parser) | FP32 | owner instruction, mixed error not measured |
-| `restoreformer_plus_plus` | FP32 | owner instruction, repeated 2026-10-18. **+82% enhance-stage cost**: 21.63 -> 39.31 ms/face (4070, ORT TensorRT) |
+| ~~`resnet18` (BiSeNet parser)~~ | mixed since 2026-12-06 | was FP32 on owner instruction (error not measured). Measured 2026-12-06: mask IoU min 0.9996 vs FP32, 29.1 vs 35.1 ms. Unlocked by owner decision |
+| ~~`restoreformer_plus_plus`~~ | mixed since 2026-12-06 | was FP32 on owner instruction (2026-10-18), +82-84% per face. Measured 2026-12-06 through the app on 16 real faces: SSIM min 0.9938 / mean 0.9961, 21.4 vs 39.2 ms/face. Unlocked by owner decision |
 | `gpen_bfr_256` | FP32, builder level 5 | measured 2026-12-05: **faster** than its mixed engine (3.60 vs 3.98 ms/face; 2.81 under a CUDA graph) and the model's own output, where mixed scored SSIM 0.85 / cosine min 0.916. See `docs/perf/gpen256_2026-12-05/` |
 
 `ROOP_TRT_MODEL_PRECISION="stem:global"` drops one lock; an entry removed from the table hands the model back to `trt_precision`. The RF++ native
@@ -159,6 +159,14 @@ engine (`ROOP_RESTORER_NATIVE_ENGINE`) is opt-in, and is now put through the sam
 ORT engine and the step is recorded. Tests: `test_model_registry_precision.py`, `test_stage2_precision_profiles.py`.
 
 ### Startup canaries (`roop/aux_canary.py`, `SPECS`)
+
+**2026-12-06: this is the TensorRT mixed-precision auto-tune.** A speed tune (time mixed vs FP32 on each card, keep the
+faster) was measured first and NOT built: through the app on the RTX 4070, mixed was faster than FP32 on every model that
+passes the quality bar (6-90%; `docs/perf/trt_precision_2026-12-06/`), so it would have built an FP32 engine per model on
+every card's first start for no measured gain. What varies per card is whether a mixed engine still matches FP32, so every
+TensorRT model in the options that runs mixed now has a spec here and its builder runs `guard` / `guarded_build`
+(`test_aux_canary.Wiring` pins the list). `cached_pass` lets a processor that would build a session only to check it
+(GPEN) skip that build when this exact chain and engine already passed on this machine.
 
 Two fixed inputs through the live TensorRT engine and a one-off CPU/CUDA FP32 reference. Non-finite output fails outright. The verdict is cached
 by **engine content hash + ONNX digest + spec floors + builder options + profile shapes + TensorRT version + GPU compute capability**
@@ -171,6 +179,11 @@ Skipped off TensorRT (the 3060).
 | `2d106det`, `1k3d68` | mean/max px, **cosine >= 0.998** | same |
 | `restoreformer_plus_plus` | SSIM >= 0.96, **cosine >= 0.995** | mixed: cosine min 0.99972, SSIM min 0.978; FP32: 0.999999 / 0.9999 |
 | `codeformer.fp16` (UltraMax) | SSIM >= 0.96, **cosine >= 0.995** | cosine min 0.99963, SSIM min 0.987 |
+| `codeformerv0.1` (CodeFormer, 2026-12-06) | SSIM >= 0.96, cosine >= 0.995 | mixed SSIM min 0.979 on the canary inputs; wrong picture 0.910 |
+| `xseg_3`, `face_occluder` (2026-12-06) | IoU >= 0.80 / 0.90, cosine >= 0.98 / 0.99, soft mean abs <= 0.08 / 0.05 | mixed IoU min 0.913 / 0.990; wrong picture 0.514 / 0.337 |
+| `resnet18` (face parser, 2026-12-06) | cosine >= 0.99 on the 19-class logits, label agreement >= 0.98 | mixed cosine 1.0000; wrong picture 0.902 (label agreement does not separate on synthetic input) |
+| `det_10g`, `retinaface_10g`, `retinaface_r50` (2026-12-06) | every output: cosine >= 0.99, max error <= 0.2 of its range | mixed cosine min 0.9991, max_rel 0.056; wrong picture 0.618 / 0.538 |
+| `yoloface_8n` (2026-12-06) | cosine >= 0.999, max error <= 0.2 of its range | mixed 1.0000 / 0.007; wrong picture 0.9931 / 0.531 |
 | `gpen-bfr-512`, `gpen_bfr_256` (GPEN Realistic) | **cosine >= 0.97** | healthy cosine min 0.9939 / 0.9922 |
 
 **2026-12-05 update for GPEN-256:** the "unmeasured amount of throughput" below was measured, and it was negative.

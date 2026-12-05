@@ -20,7 +20,9 @@ from roop import precision_policy as pp                    # noqa: E402
 from roop import trt_shape_profile as sp                   # noqa: E402
 
 MODELS = os.path.join(APP, 'models')
-LOCKED = ('xseg', '2d106det', '1k3d68', 'resnet18', 'restoreformer_plus_plus')
+LOCKED = ('xseg', '2d106det', '1k3d68')
+# resnet18 and restoreformer_plus_plus left the FP32 locks on 2026-12-06 (owner decision, measured: precision_policy).
+UNLOCKED = ('resnet18', 'restoreformer_plus_plus')
 
 
 def _need(rel):
@@ -37,17 +39,24 @@ class Fp32Locks(unittest.TestCase):
 
     def test_the_lock_reaches_the_resolver_for_each_file(self):
         files = {'xseg': 'xseg.onnx', '2d106det': os.path.join('buffalo_l', '2d106det.onnx'),
-                 '1k3d68': os.path.join('buffalo_l', '1k3d68.onnx'), 'resnet18': 'resnet18.onnx',
-                 'restoreformer_plus_plus': 'restoreformer_plus_plus.onnx'}
+                 '1k3d68': os.path.join('buffalo_l', '1k3d68.onnx')}
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop(pp.PRECISION_OVERRIDE_ENV, None)
             for stem, rel in files.items():
                 self.assertEqual(pp.precision_override_for(stem, os.path.join(MODELS, rel)), 'fp32', stem)
 
-    def test_the_rfpp_lock_can_be_dropped_in_one_line(self):
-        """RF++ at FP32 costs +82% per face; the operator must be able to hand it back without a code change."""
+    def test_the_unlocked_models_follow_the_global_setting(self):
+        for stem in UNLOCKED:
+            self.assertNotIn(stem, pp.PRECISION_OVERRIDES)
+
+    def test_the_rfpp_fp32_lock_can_be_restored_in_one_line(self):
+        """RF++ and the face parser run mixed since 2026-12-06; the FP32 lock must come back without a code change."""
         path = os.path.join(MODELS, 'restoreformer_plus_plus.onnx')
-        with mock.patch.dict(os.environ, {pp.PRECISION_OVERRIDE_ENV: 'restoreformer_plus_plus:global'}):
+        with mock.patch.dict(os.environ, {pp.PRECISION_OVERRIDE_ENV: 'restoreformer_plus_plus:fp32;resnet18:fp32'}):
+            self.assertEqual(pp.precision_override_for('restoreformer_pp', path), 'fp32')
+            self.assertEqual(pp.precision_override_for('masking:bisenet', os.path.join(MODELS, 'resnet18.onnx')), 'fp32')
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(pp.PRECISION_OVERRIDE_ENV, None)
             self.assertIsNone(pp.precision_override_for('restoreformer_pp', path))
             self.assertEqual(pp.precision_override_for('xseg', os.path.join(MODELS, 'xseg.onnx')), 'fp32')
 
@@ -62,7 +71,7 @@ class Fp32Locks(unittest.TestCase):
         self.assertEqual(pp.PRECISION_OVERRIDES.get('gpen_bfr_256'), 'fp32')
 
     def test_rfpp_policy_matrix_agrees_with_the_override(self):
-        self.assertEqual(pp.POLICIES['restoreformer_pp'].recommended, 'fp32')
+        self.assertEqual(pp.POLICIES['restoreformer_pp'].recommended, 'mixed')
 
 
 class ProfileBinding(unittest.TestCase):

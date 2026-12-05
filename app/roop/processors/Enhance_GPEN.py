@@ -135,6 +135,16 @@ class Enhance_GPEN():
                     model_path, providers=chain, sess_options=opts,
                     tag=f'enhancer:gpen_{size}')
 
+            # Per-GPU quality check (aux_canary; GPEN 256 / 512 have specs): a TensorRT engine that collapses
+            # against FP32 is replaced by the FP32 one, and everything below is built from that chain. The
+            # checked session itself is dropped: the graph plan and the slots build their own. A chain whose
+            # engines already passed on this machine is not rebuilt just to re-check it (~5 s per start).
+            from roop import aux_canary
+            if size < 1024 and not aux_canary.cached_pass(aux_canary.stem_of(model_path), model_path, providers):
+                _checked, providers = aux_canary.guarded_build(
+                    aux_canary.stem_of(model_path), model_path, providers, _session)
+                del _checked
+
             # On a GPU every GPEN size asks the one-time per-GPU auto-tune whether its
             # network runs faster under a CUDA graph (processors/graph_tune.py). A graphed
             # session owns fixed device I/O. GPEN 256 keeps fixed I/O even without the

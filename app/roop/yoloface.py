@@ -58,6 +58,12 @@ class YoloFaceDetector:
         from roop.strict_session import create_strictly_accelerated_session
         self.session = create_strictly_accelerated_session(
             model_path, providers=providers, tag='detect:yoloface')
+        # Per-GPU quality check (aux_canary 'yoloface_8n'): a mixed engine that diverges from FP32 is replaced
+        # by the TensorRT FP32 one, and the graph twin below is built from that chain.
+        from roop import aux_canary
+        self.session, providers, _verdict = aux_canary.guard(
+            'yoloface_8n', self.session, model_path, providers,
+            lambda chain: create_strictly_accelerated_session(model_path, providers=chain, tag='detect:yoloface'))
         self.input_name = self.session.get_inputs()[0].name
         # Per-GPU CUDA-graph auto-tune (graph_tune). The export's input is fixed at 640.
         from roop.processors import graph_tune

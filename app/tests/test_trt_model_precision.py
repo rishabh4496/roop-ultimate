@@ -73,8 +73,9 @@ class ShippedTable(Base):
         # (21.63 -> 39.31 ms, docs/perf/stage2_canary_cosine_2026-10-18.md). Adding an entry here is a decision, not a refactor.
         # gpen_bfr_256 joined on 2026-12-05 on a measurement: FP32 at builder level 5 under a CUDA graph is 2.81 vs the mixed
         # engine's 3.98 ms/face AND the model's own output (mixed: SSIM 0.85) - tools/bench_gpen256_network.py.
-        self.assertEqual(pp.PRECISION_OVERRIDES, {'xseg': 'fp32', '2d106det': 'fp32', '1k3d68': 'fp32', 'resnet18': 'fp32',
-                                                  'restoreformer_plus_plus': 'fp32', 'gpen_bfr_256': 'fp32'})
+        # resnet18 and restoreformer_plus_plus left on 2026-12-06 (owner decision): measured near-identical on mixed and
+        # 21% / 84% slower at FP32; both are watched per GPU by aux_canary instead (docs/perf/trt_precision_2026-12-06/).
+        self.assertEqual(pp.PRECISION_OVERRIDES, {'xseg': 'fp32', '2d106det': 'fp32', '1k3d68': 'fp32', 'gpen_bfr_256': 'fp32'})
 
     def test_w600k_r50_keeps_the_global_mixed(self):
         chain, decision = self.chain('models/buffalo_l/w600k_r50.onnx', 'recognition:buffalo_l')

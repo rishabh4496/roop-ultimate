@@ -53,7 +53,7 @@ def test_required_models_are_registered_and_pinned():
 
 
 @pytest.mark.parametrize("stem,expected", [
-    ("xseg", "fp32"), ("2d106det", "fp32"), ("1k3d68", "fp32"), ("restoreformer_plus_plus", "fp32"),
+    ("xseg", "fp32"), ("2d106det", "fp32"), ("1k3d68", "fp32"),
 ])
 def test_fp32_models_match_the_precision_policy(stem, expected):
     """Every zoo entry whose file the policy forces to FP32 declares FP32, and back."""

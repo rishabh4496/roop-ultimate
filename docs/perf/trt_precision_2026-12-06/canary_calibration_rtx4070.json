@@ -1,0 +1,580 @@
+{
+ "rows": [
+  {
+   "stem": "xseg_3",
+   "kind": "mask",
+   "mixed_provider": "TensorrtExecutionProvider",
+   "fp32_provider": "TensorrtExecutionProvider",
+   "mixed": [
+    {
+     "soft_mean_abs": 0.011985758730588714,
+     "iou": 0.9594809139228274,
+     "cosine": 0.9982127709991152,
+     "psnr": 31.89,
+     "nan_inf_free": 1.0
+    },
+    {
+     "soft_mean_abs": 0.031816018456993334,
+     "iou": 0.9129585716278421,
+     "cosine": 0.9940452516886622,
+     "psnr": 24.09,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_wrong": [
+    {
+     "soft_mean_abs": 0.1700363621894212,
+     "iou": 0.5020470181066138,
+     "cosine": 0.8035987916994928,
+     "psnr": 10.47,
+     "nan_inf_free": 1.0
+    },
+    {
+     "soft_mean_abs": 0.1591460846730115,
+     "iou": 0.514411922184544,
+     "cosine": 0.8040415193509429,
+     "psnr": 10.97,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_zero": [
+    {
+     "soft_mean_abs": 0.2283050485420972,
+     "iou": 0.0,
+     "cosine": 0.0,
+     "psnr": 7.42,
+     "nan_inf_free": 1.0
+    },
+    {
+     "soft_mean_abs": 0.2840172557416736,
+     "iou": 0.0,
+     "cosine": 0.0,
+     "psnr": 6.58,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "fp32": [
+    {
+     "soft_mean_abs": 3.72396729724579e-05,
+     "iou": 0.999929002484913,
+     "cosine": 0.9999999809060222,
+     "psnr": 81.57,
+     "nan_inf_free": 1.0
+    },
+    {
+     "soft_mean_abs": 0.00013273920264163325,
+     "iou": 0.9995418215140254,
+     "cosine": 0.9999998036429736,
+     "psnr": 70.59,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "judged_mixed": [
+    true,
+    true
+   ],
+   "judged_wrong": [
+    false,
+    false
+   ],
+   "judged_zero": [
+    false,
+    false
+   ]
+  },
+  {
+   "stem": "face_occluder",
+   "kind": "mask",
+   "mixed_provider": "TensorrtExecutionProvider",
+   "fp32_provider": "TensorrtExecutionProvider",
+   "mixed": [
+    {
+     "soft_mean_abs": 0.004329685286847962,
+     "iou": 0.9897503800696386,
+     "cosine": 0.999860391511761,
+     "psnr": 40.87,
+     "nan_inf_free": 1.0
+    },
+    {
+     "soft_mean_abs": 0.0007421549457831134,
+     "iou": 0.9941520467836257,
+     "cosine": 0.9999808128932055,
+     "psnr": 53.57,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_wrong": [
+    {
+     "soft_mean_abs": 0.21942337689461056,
+     "iou": 0.336649238884005,
+     "cosine": 0.6996067615129701,
+     "psnr": 8.68,
+     "nan_inf_free": 1.0
+    },
+    {
+     "soft_mean_abs": 0.22080656858497605,
+     "iou": 0.33555351401010564,
+     "cosine": 0.6995194244843824,
+     "psnr": 8.63,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_zero": [
+    {
+     "soft_mean_abs": 0.3119187405836783,
+     "iou": 0.0,
+     "cosine": 0.0,
+     "psnr": 5.81,
+     "nan_inf_free": 1.0
+    },
+    {
+     "soft_mean_abs": 0.1615785027115635,
+     "iou": 0.0,
+     "cosine": 0.0,
+     "psnr": 9.87,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "fp32": [
+    {
+     "soft_mean_abs": 0.002798538321640944,
+     "iou": 0.993790044356826,
+     "cosine": 0.999937254628274,
+     "psnr": 44.72,
+     "nan_inf_free": 1.0
+    },
+    {
+     "soft_mean_abs": 0.00022920228882643273,
+     "iou": 0.9981640849110729,
+     "cosine": 0.9999986361022476,
+     "psnr": 64.9,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "judged_mixed": [
+    true,
+    true
+   ],
+   "judged_wrong": [
+    false,
+    false
+   ],
+   "judged_zero": [
+    false,
+    false
+   ]
+  },
+  {
+   "stem": "resnet18",
+   "kind": "labels",
+   "mixed_provider": "TensorrtExecutionProvider",
+   "fp32_provider": "TensorrtExecutionProvider",
+   "mixed": [
+    {
+     "agree": 0.9999847412109375,
+     "cosine": 0.9999971251676165,
+     "psnr": 65.9,
+     "nan_inf_free": 1.0
+    },
+    {
+     "agree": 0.9998779296875,
+     "cosine": 0.9999992298509327,
+     "psnr": 70.05,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_wrong": [
+    {
+     "agree": 0.9985923767089844,
+     "cosine": 0.9016232596545765,
+     "psnr": 19.33,
+     "nan_inf_free": 1.0
+    },
+    {
+     "agree": 0.9985008239746094,
+     "cosine": 0.9013892124014844,
+     "psnr": 19.17,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_zero": [
+    {
+     "agree": 0.9999198913574219,
+     "cosine": 0.0,
+     "psnr": 13.5,
+     "nan_inf_free": 1.0
+    },
+    {
+     "agree": 0.99859619140625,
+     "cosine": 0.0,
+     "psnr": 11.95,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "fp32": [
+    {
+     "agree": 0.9999923706054688,
+     "cosine": 0.9999999425752576,
+     "psnr": 82.89,
+     "nan_inf_free": 1.0
+    },
+    {
+     "agree": 0.9999847412109375,
+     "cosine": 0.9999999919466691,
+     "psnr": 89.67,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "judged_mixed": [
+    true,
+    true
+   ],
+   "judged_wrong": [
+    false,
+    false
+   ],
+   "judged_zero": [
+    false,
+    false
+   ]
+  },
+  {
+   "stem": "codeformerv0.1",
+   "kind": "image",
+   "mixed_provider": "TensorrtExecutionProvider",
+   "fp32_provider": "TensorrtExecutionProvider",
+   "mixed": [
+    {
+     "ssim": 0.993081128489859,
+     "cosine": 0.9999303677808838,
+     "psnr": 52.2,
+     "nan_inf_free": 1.0
+    },
+    {
+     "ssim": 0.978905938832054,
+     "cosine": 0.9995276824249312,
+     "psnr": 43.86,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_wrong": [
+    {
+     "ssim": 0.9094969369260782,
+     "cosine": 0.997264328350827,
+     "psnr": 36.28,
+     "nan_inf_free": 1.0
+    },
+    {
+     "ssim": 0.9081338114789692,
+     "cosine": 0.9970150021084978,
+     "psnr": 35.85,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_zero": [
+    {
+     "ssim": 0.00463428351010224,
+     "cosine": 0.0,
+     "psnr": 13.65,
+     "nan_inf_free": 1.0
+    },
+    {
+     "ssim": 0.005011240229035701,
+     "cosine": 0.0,
+     "psnr": 13.62,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "fp32": [
+    {
+     "ssim": 0.9964622543993705,
+     "cosine": 0.9999689344888419,
+     "psnr": 55.71,
+     "nan_inf_free": 1.0
+    },
+    {
+     "ssim": 0.9975470677142934,
+     "cosine": 0.9999765169450414,
+     "psnr": 56.9,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "judged_mixed": [
+    true,
+    true
+   ],
+   "judged_wrong": [
+    false,
+    false
+   ],
+   "judged_zero": [
+    false,
+    false
+   ]
+  },
+  {
+   "stem": "det_10g",
+   "kind": "detector",
+   "mixed_provider": "TensorrtExecutionProvider",
+   "fp32_provider": "TensorrtExecutionProvider",
+   "mixed": [
+    {
+     "cosine": 0.999616307384912,
+     "max_rel": 0.04836885654352153,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.9999842208008802,
+     "max_rel": 0.008558809864555482,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_wrong": [
+    {
+     "cosine": 0.6170200848680191,
+     "max_rel": 7.48595930570848,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.6177738441178316,
+     "max_rel": 0.9931826077576292,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_zero": [
+    {
+     "cosine": 0.0,
+     "max_rel": 1.3425888313056957,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.0,
+     "max_rel": 1.3398500377404003,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "fp32": [
+    {
+     "cosine": 0.9998431101246953,
+     "max_rel": 0.034202232770273296,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.9999992002500019,
+     "max_rel": 0.0018156908687396193,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "judged_mixed": [
+    true,
+    true
+   ],
+   "judged_wrong": [
+    false,
+    false
+   ],
+   "judged_zero": [
+    false,
+    false
+   ]
+  },
+  {
+   "stem": "retinaface_10g",
+   "kind": "detector",
+   "mixed_provider": "TensorrtExecutionProvider",
+   "fp32_provider": "TensorrtExecutionProvider",
+   "mixed": [
+    {
+     "cosine": 0.9995469139587785,
+     "max_rel": 0.055749508404126125,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.999985116804195,
+     "max_rel": 0.00793560461171887,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_wrong": [
+    {
+     "cosine": 0.6173263193139249,
+     "max_rel": 7.492258297452056,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.6171460174443909,
+     "max_rel": 0.9931235157597169,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_zero": [
+    {
+     "cosine": 0.0,
+     "max_rel": 1.3425888313056957,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.0,
+     "max_rel": 1.3398500377404003,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "fp32": [
+    {
+     "cosine": 0.9999999939441029,
+     "max_rel": 0.0002545164904679635,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.9999999890155385,
+     "max_rel": 0.00029516254661922386,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "judged_mixed": [
+    true,
+    true
+   ],
+   "judged_wrong": [
+    false,
+    false
+   ],
+   "judged_zero": [
+    false,
+    false
+   ]
+  },
+  {
+   "stem": "retinaface_r50",
+   "kind": "detector",
+   "mixed_provider": "TensorrtExecutionProvider",
+   "fp32_provider": "TensorrtExecutionProvider",
+   "mixed": [
+    {
+     "cosine": 0.9990765683856256,
+     "max_rel": 0.0535558796192811,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.9999854371403627,
+     "max_rel": 0.005732956182905538,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_wrong": [
+    {
+     "cosine": 0.5688812717664742,
+     "max_rel": 0.583498338036601,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.5674913877367391,
+     "max_rel": 0.5376038883184793,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_zero": [
+    {
+     "cosine": 0.0,
+     "max_rel": 1.0000041203634908,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.0,
+     "max_rel": 1.0000137627491368,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "fp32": [
+    {
+     "cosine": 0.9999587853557775,
+     "max_rel": 0.012067331720198103,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.9999991373527284,
+     "max_rel": 0.0011911382993781087,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "judged_mixed": [
+    true,
+    true
+   ],
+   "judged_wrong": [
+    false,
+    false
+   ],
+   "judged_zero": [
+    false,
+    false
+   ]
+  },
+  {
+   "stem": "yoloface_8n",
+   "kind": "detector",
+   "mixed_provider": "TensorrtExecutionProvider",
+   "fp32_provider": "TensorrtExecutionProvider",
+   "mixed": [
+    {
+     "cosine": 0.9999999326154204,
+     "max_rel": 0.006614348898564698,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.9999999936120074,
+     "max_rel": 0.0014487145402041584,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_wrong": [
+    {
+     "cosine": 0.9931052762718531,
+     "max_rel": 0.531199102076572,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.9931088735890337,
+     "max_rel": 0.7645269567864522,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "control_zero": [
+    {
+     "cosine": 0.0,
+     "max_rel": 0.9196004149428457,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.0,
+     "max_rel": 0.9977393797127352,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "fp32": [
+    {
+     "cosine": 0.9999999919190362,
+     "max_rel": 0.001178385538692269,
+     "nan_inf_free": 1.0
+    },
+    {
+     "cosine": 0.9999999998282144,
+     "max_rel": 0.00034817909275482536,
+     "nan_inf_free": 1.0
+    }
+   ],
+   "judged_mixed": [
+    true,
+    true
+   ],
+   "judged_wrong": [
+    false,
+    false
+   ],
+   "judged_zero": [
+    false,
+    false
+   ]
+  }
+ ]
+}

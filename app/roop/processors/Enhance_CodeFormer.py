@@ -109,6 +109,12 @@ class Enhance_CodeFormer():
             # during the tune instead of two), and it is what runs when the graph is refused.
             self.model_codeformer, session_providers = build_session_with_fallback(
                 _create, session_providers, tag=tag)
+            # Per-GPU quality check (aux_canary; 'codeformerv0.1' / 'codeformer.fp16'): a mixed engine that
+            # diverges from FP32 is replaced by the TensorRT FP32 one, and the graph and pool follow its chain.
+            from roop import aux_canary
+            self.model_codeformer, session_providers, _verdict = aux_canary.guard(
+                aux_canary.stem_of(session_path), self.model_codeformer, session_path,
+                session_providers, _create)
             self._w_dtype = codeformer_w32.fidelity_dtype(self.model_codeformer)
             w0 = {'w': np.array([0.5], dtype=self._w_dtype)}
             plan, chain, dev_id = graph_tune.plan_for(

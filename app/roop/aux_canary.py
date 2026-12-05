@@ -72,7 +72,7 @@ _CASES = (("skin", 0), ("noise", 0))
 
 @dataclass(frozen=True)
 class Spec:
-    kind: str                       # 'mask' | 'embedding' | 'landmarks'
+    kind: str                       # 'mask' | 'embedding' | 'landmarks' | 'image' | 'labels' | 'detector'
     floors: Tuple[Tuple[str, float], ...]       # (metric, bound); 'cosine' and 'iou' are lower bounds, the rest upper
     points: int = 0                 # landmarks: how many trailing points the decoder keeps
     dim: int = 0                    # landmarks: values per point in the raw output (2 or 3)
@@ -82,6 +82,11 @@ class Spec:
     cases: Tuple[Tuple[str, int], ...] = ()     # canary inputs; () = the two defaults below
     aux_inputs: Tuple[float, ...] = ()          # values of the model's extra scalar inputs 1..n (CodeFormer's fidelity `w`)
     ref_extended: bool = False                  # build the reference at ORT_ENABLE_EXTENDED (the fp16 CodeFormer export trips a fusion at ALL)
+    # 'labels' / 'detector' (2026-12-06): the model's own input scaling, x = (pixel_0_255 - mean) / std per channel, and the
+    # side used for a dynamic spatial axis (a detector's 640). Not part of a verdict key unless set, so older keys stay valid.
+    mean: Tuple[float, ...] = ()
+    std: Tuple[float, ...] = ()
+    size: int = 0
 
 
 #: Floors calibrated 2026-10-10 on 500 real faces plus a wrong-face control: docs/perf/aux_canary_calibration.md.
@@ -129,8 +134,36 @@ SPECS: Dict[str, Spec] = {
                          cases=(("skin+n0.04", 1), ("skin+n0.08", 2))),
     "gpen_bfr_256": Spec("image", (("cosine", 0.97),), in_lo=-1.0, in_hi=1.0, ref_cpu=True,
                          cases=(("skin+n0.04", 1), ("skin+n0.08", 2))),
+    # ── 2026-12-06: the models that ran TensorRT mixed with no per-GPU check ──────────────────────────────────────────
+    # Calibrated on the RTX 4070 (tools/calibrate_aux_canary_2026_12_06.py, docs/perf/trt_precision_2026-12-06/): the app's
+    # mixed engine and its FP32 engine vs the reference on these canary inputs, and two broken-output controls - the output
+    # for the OTHER input (a wrong picture) and all zeros (collapse). Worst healthy mixed / best control / floor:
+    #   xseg_3:        iou 0.913 / 0.514 / 0.80;  cosine 0.994 / 0.804 / 0.98;  soft_mean_abs 0.032 / 0.159 / 0.08
+    #   face_occluder: iou 0.990 / 0.337 / 0.90;  cosine 0.9999 / 0.700 / 0.99; soft_mean_abs 0.004 / 0.219 / 0.05
+    #   resnet18 (face parser, 19-class logits): cosine 1.0000 / 0.902 / 0.99. Its argmax agreement does NOT separate on
+    #     these inputs (healthy 0.9999, wrong picture 0.9985: one class covers the synthetic face), so 'agree' 0.98 only
+    #     catches a gross label flip and cosine is the discriminating floor.
+    #   codeformerv0.1 (CodeFormer, its float32-w copy, w = 0.5): ssim 0.979 / 0.910 / 0.96; cosine 0.9995 / 0.997 / 0.995
+    #     (the same floors as codeformer.fp16; SSIM separates, cosine is the brief's second floor).
+    #   det_10g, retinaface_10g, retinaface_r50 (every output: scores, boxes, keypoints): cosine 0.9991 / 0.618 / 0.99;
+    #     max_rel (worst |error| / the output's range) 0.056 / 0.538 / 0.2
+    #   yoloface_8n: cosine 1.0000 / 0.9931 / 0.999 (box columns dominate its one output, so a wrong picture still scores
+    #     0.993); max_rel 0.007 / 0.531 / 0.2.
+    # On real faces and frames (bench_trt_precision_matrix.py) the same mixed engines kept every face, boxes within 2 px.
+    # The check runs on synthetic inputs: it catches a collapsed or diverging engine, not a 1-px drift.
+    "xseg_3": Spec("mask", (("soft_mean_abs", 0.08), ("iou", 0.80), ("cosine", 0.98))),
+    "face_occluder": Spec("mask", (("soft_mean_abs", 0.05), ("iou", 0.90), ("cosine", 0.99))),
+    "resnet18": Spec("labels", (("agree", 0.98), ("cosine", 0.99)),
+                     mean=(123.675, 116.28, 103.53), std=(58.395, 57.12, 57.375)),
+    "codeformerv0.1": Spec("image", (("ssim", 0.96), ("cosine", 0.995)), in_lo=-1.0, in_hi=1.0, ref_cpu=True,
+                           aux_inputs=(0.5,), cases=(("skin+n0.04", 1), ("skin+n0.08", 2))),
+    "det_10g": Spec("detector", (("cosine", 0.99), ("max_rel", 0.2)), mean=(127.5,) * 3, std=(128.0,) * 3, size=640),
+    "retinaface_10g": Spec("detector", (("cosine", 0.99), ("max_rel", 0.2)), mean=(127.5,) * 3, std=(128.0,) * 3, size=640),
+    "retinaface_r50": Spec("detector", (("cosine", 0.99), ("max_rel", 0.2)), mean=(104.0, 117.0, 123.0), std=(1.0,) * 3,
+                           size=640),
+    "yoloface_8n": Spec("detector", (("cosine", 0.999), ("max_rel", 0.2)), mean=(127.5,) * 3, std=(128.0,) * 3, size=640),
 }
-_LOWER_BOUNDS = frozenset(("cosine", "iou", "ssim"))
+_LOWER_BOUNDS = frozenset(("cosine", "iou", "ssim", "agree"))
 
 
 def enabled() -> bool:
@@ -163,12 +196,12 @@ def _input_dtype(meta) -> type:
     return _ONNX_DTYPES.get(str(getattr(meta, "type", "tensor(float)")), np.float32)
 
 
-def _shape_hw(session) -> Tuple[int, int]:
+def _shape_hw(session, default: int = 0) -> Tuple[int, int]:
     shape = session.get_inputs()[0].shape
     dims = [d if isinstance(d, int) and d > 0 else None for d in shape]
     if len(dims) == 4 and dims[3] == 3:             # NHWC (XSeg)
-        return dims[1] or 256, dims[2] or 256
-    return dims[2] or 192, dims[3] or 192
+        return dims[1] or default or 256, dims[2] or default or 256
+    return dims[2] or default or 192, dims[3] or default or 192
 
 
 def build_feeds(stem: str, session) -> Optional[List[Dict[str, np.ndarray]]]:
@@ -178,7 +211,7 @@ def build_feeds(stem: str, session) -> Optional[List[Dict[str, np.ndarray]]]:
     if spec is None or len(inputs) != 1 + len(spec.aux_inputs):
         return None
     name = inputs[0].name
-    h, w = _shape_hw(session)
+    h, w = _shape_hw(session, spec.size)
     feeds = []
     for kind, seed in _cases(stem):
         chw = _synth(kind, seed, h, w)                          # CHW float32 in [0, 1]
@@ -186,6 +219,10 @@ def build_feeds(stem: str, session) -> Optional[List[Dict[str, np.ndarray]]]:
             x = np.transpose(chw, (1, 2, 0))[None]
         elif spec.kind == "image":                              # a restorer: NCHW in [in_lo, in_hi]
             x = (chw * (spec.in_hi - spec.in_lo) + spec.in_lo)[None]
+        elif spec.kind in ("labels", "detector"):               # NCHW, (pixel - mean) / std per channel
+            mean = np.asarray(spec.mean or (0.0, 0.0, 0.0), np.float32).reshape(3, 1, 1)
+            std = np.asarray(spec.std or (1.0, 1.0, 1.0), np.float32).reshape(3, 1, 1)
+            x = ((chw * 255.0 - mean) / std)[None]
         elif spec.kind == "embedding":                          # ArcFaceONNX: (x - 127.5) / 127.5, NCHW
             x = ((chw * 255.0 - 127.5) / 127.5)[None]
         else:                                                   # Landmark: mean 0, std 1 on 0..255, NCHW
@@ -209,9 +246,31 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.dot(x, y) / (np.linalg.norm(x) * np.linalg.norm(y) + 1e-12))
 
 
-def compare(stem: str, candidate: np.ndarray, reference: np.ndarray, crop: int = 192) -> Dict[str, float]:
-    """The metrics SPECS[stem].floors read. Non-finite candidate output scores as failing on every metric."""
+def _compare_detector(spec: Spec, candidate, reference) -> Dict[str, float]:
+    """Every output of a detector (scores, boxes, keypoints per stride): the worst cosine, and the worst error relative to
+    each reference output's own range. Non-finite or mis-shaped output fails every floor."""
+    cands, refs = list(candidate), list(reference)
+    bad = {k: (-1.0 if k in _LOWER_BOUNDS else float("inf")) for k, _ in spec.floors}
+    if len(cands) != len(refs):
+        return dict(bad, nan_inf_free=0.0)
+    worst_cos, worst_rel = 1.0, 0.0
+    for a, b in zip(cands, refs):
+        a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
+        if a.shape != b.shape or not np.isfinite(a).all() or not np.isfinite(b).all():
+            return dict(bad, nan_inf_free=0.0)
+        worst_cos = min(worst_cos, _cosine(a, b))
+        span = float(np.ptp(b)) or 1.0
+        worst_rel = max(worst_rel, float(np.abs(a - b).max()) / span)
+    return {"cosine": worst_cos, "max_rel": worst_rel, "nan_inf_free": 1.0}
+
+
+def compare(stem: str, candidate, reference, crop: int = 192) -> Dict[str, float]:
+    """The metrics SPECS[stem].floors read. Non-finite candidate output scores as failing on every metric.
+
+    A 'detector' spec takes the LISTS of every output; every other kind takes the first output."""
     spec = SPECS[stem]
+    if spec.kind == "detector":
+        return _compare_detector(spec, candidate, reference)
     a = np.asarray(candidate, np.float64)
     b = np.asarray(reference, np.float64)
     bad = float("inf")
@@ -241,6 +300,13 @@ def compare(stem: str, candidate: np.ndarray, reference: np.ndarray, crop: int =
         return {
             "soft_mean_abs": float(np.abs(a - b).mean()),
             "iou": 1.0 if union == 0 else float(np.logical_and(ma, mb).sum() / union),
+            "cosine": cos_val,
+            "psnr": round(float(psnr), 2),
+            "nan_inf_free": 1.0,
+        }
+    if spec.kind == "labels":                               # (1, C, H, W) class logits: per-pixel argmax agreement
+        return {
+            "agree": float((a.argmax(1) == b.argmax(1)).mean()),
             "cosine": cos_val,
             "psnr": round(float(psnr), 2),
             "nan_inf_free": 1.0,
@@ -423,6 +489,8 @@ def verdict_key(stem: str, session, model_file: str, store: dict) -> Optional[Tu
                 "model": _model_digest(model_file),
                 "surgeon_salt": surgeon_salt,
                 **({"aux": [list(spec.aux_inputs), spec.ref_extended]} if spec.aux_inputs or spec.ref_extended else {}),
+                **({"scale": [list(spec.mean), list(spec.std), spec.size, spec.ref_cpu]}
+                   if spec.mean or spec.std or spec.size else {}),
                 "engines": engines, "cache": os.path.basename(str(cache_dir)),
                 "runtime": runtime_stamp(),
                 "options": {k: str(opts.get(k)) for k in _KEY_OPTIONS}}
@@ -527,7 +595,8 @@ def _check_session(stem: str, session, model_file: str,
             feeds = build_feeds(stem, session)
             if feeds is None:
                 return CanaryResult(tag, None, "inputs are not the single image this canary understands")
-            crop = _shape_hw(session)[0]
+            crop = _shape_hw(session, SPECS[stem].size)[0]
+            every = SPECS[stem].kind == "detector"
             ref = (reference_factory or (lambda: _make_reference(stem, model_file)))()
             if ref is None:
                 return CanaryResult(tag, None, "no CUDA reference available")
@@ -536,8 +605,12 @@ def _check_session(stem: str, session, model_file: str,
                 ok = True
                 worst: Dict[str, float] = {}
                 for (kind, seed), feed in zip(_cases(stem), feeds):
-                    got = session.run(_first_output(session), feed)[0]
-                    want = ref.run(_first_output(ref), feed)[0]
+                    if every:
+                        got = session.run(None, feed)
+                        want = ref.run(None, feed)
+                    else:
+                        got = session.run(_first_output(session), feed)[0]
+                        want = ref.run(_first_output(ref), feed)[0]
                     m = compare(stem, got, want, crop)
                     ok = ok and judge(stem, m)
                     for metric, v in m.items():
@@ -561,6 +634,72 @@ def _check_session(stem: str, session, model_file: str,
         _swallowed("roop/aux_canary.py:check_session", exc, "canary skipped")
         return CanaryResult(tag, None, "canary could not run (%s: %s)" % (type(exc).__name__, exc),
                             seconds=time.perf_counter() - started)
+
+
+# ── "already passed": answer from the store without building a session ─────────────────────────────────────────────
+def _trt_chain_options(providers: Sequence[Any]) -> Optional[dict]:
+    for p in providers or ():
+        if isinstance(p, (tuple, list)) and len(p) == 2 and str(p[0]) == "TensorrtExecutionProvider":
+            return {str(k): str(v) for k, v in dict(p[1] or {}).items()}
+        if str(p) == "TensorrtExecutionProvider":
+            return {}
+    return None
+
+
+def _chain_alias(stem: str, model_file: str, providers: Sequence[Any], store: dict) -> Optional[str]:
+    """A key for (model, the chain it is built with, the engine files now on disk), or None when it cannot be formed
+    (no TensorRT in the chain, no engine cache, or this model's graph name not yet learnt from a real session)."""
+    opts = _trt_chain_options(providers)
+    if opts is None or not opts.get("trt_engine_cache_path"):
+        return None
+    from roop.precision_policy import _model_digest
+    digest = _model_digest(model_file)
+    graph = store.get("graphs", {}).get(digest)
+    if not graph:
+        return None
+    engines = engine_hashes(opts["trt_engine_cache_path"], graph, store)
+    if not engines:
+        return None
+    spec = SPECS[stem]
+    ident = {"v": VERSION, "stem": stem, "model": digest, "graph": graph, "engines": engines, "chain": opts,
+             "spec": repr(spec), "runtime": runtime_stamp()}
+    return hashlib.sha256(json.dumps(ident, sort_keys=True).encode()).hexdigest()[:32]
+
+
+def _remember_pass(stem: str, session, model_file: str, providers: Sequence[Any]) -> None:
+    """After a passing check of *session* built on *providers*: remember that this chain + these engine files passed, so a
+    later start can skip building a session only to re-check it (cached_pass)."""
+    try:
+        with _LOCK:
+            store = _load_store()
+            graph = session.get_modelmeta().graph_name
+            from roop.precision_policy import _model_digest
+            digest = _model_digest(model_file)
+            changed = store.setdefault("graphs", {}).get(digest) != graph
+            store["graphs"][digest] = graph
+            alias = _chain_alias(stem, model_file, providers, store)
+            if alias is not None and alias not in store.setdefault("passed_chains", {}):
+                store["passed_chains"][alias] = time.strftime("%Y-%m-%d %H:%M:%S")
+                changed = True
+            if changed:
+                _save_store(store)
+    except Exception as exc:
+        _swallowed("roop/aux_canary.py:_remember_pass", exc, "the next start re-checks with a session")
+
+
+def cached_pass(stem: str, model_file: str, providers: Sequence[Any]) -> bool:
+    """True only when this exact chain, model and set of engine files already passed the check on this machine. Anything
+    else (never checked, a failed verdict, a rebuilt engine, a changed option, TensorRT or GPU) is False: build and check."""
+    if not enabled() or stem not in SPECS:
+        return False
+    try:
+        with _LOCK:
+            store = _load_store()
+            alias = _chain_alias(stem, model_file, providers, store)
+            return alias is not None and alias in store.get("passed_chains", {})
+    except Exception as exc:
+        _swallowed("roop/aux_canary.py:cached_pass", exc, "checking with a session")
+        return False
 
 
 def _record_downgrade(stem: str, requested: str, active: str, reason: str) -> None:
@@ -587,6 +726,7 @@ def guard(stem: str, session, model_file: str, providers: Sequence[Any],
     if first.passed:
         print("[AuxCanary] %s: OK - %s%s" % (stem, first.reason.split(" (")[0],
               "" if "cached" in first.reason else " (%.1fs)" % first.seconds), flush=True)
+        _remember_pass(stem, session, model_file, providers)
         return session, list(providers), first
     print("[AuxCanary] %s: FAILED - %s" % (stem, first.reason), flush=True)
     chain = list(providers)
@@ -610,5 +750,18 @@ def guard(stem: str, session, model_file: str, providers: Sequence[Any],
     return build(plain), plain, CanaryResult(tag, False, "fell back to CUDA/CPU after a failed TensorRT engine")
 
 
+def guarded_build(stem: str, model_file: str, providers: Sequence[Any],
+                  build: Callable[[Sequence[Any]], Any]) -> Tuple[Any, List[Any]]:
+    """Build the first session on *providers*, check it, and return (session, the chain every further session must use).
+
+    For a processor that builds more sessions from one chain (a pool, a CUDA-graph twin): when the mixed engine fails its
+    check, the returned chain is the TensorRT FP32 (or CUDA/CPU) one that passed, so the extra sessions follow it. Off
+    TensorRT, without a spec, or with the check disabled it is ``build(providers)`` and ``providers`` unchanged.
+    """
+    session = build(providers)
+    session, used, _verdict = guard(stem, session, model_file, providers, build)
+    return session, list(used)
+
+
 __all__ = ["CANARY_ENV", "SPECS", "VERSION", "build_feeds", "check_session", "compare", "enabled", "engine_hashes",
-           "guard", "judge", "stem_of", "verdict_key", "verify_strict_canary_assertions"]
+           "cached_pass", "guard", "guarded_build", "judge", "stem_of", "verdict_key", "verify_strict_canary_assertions"]

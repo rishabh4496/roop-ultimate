@@ -190,8 +190,9 @@ class TrtPrecisionChoices(unittest.TestCase):
         """The premise of the brief: the global setting could conflict with the pins. It cannot."""
         from roop import precision_policy as pp
         providers = ['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionProvider']
+        # resnet18 and restoreformer_plus_plus left the pins on 2026-12-06 (owner decision); gpen_bfr_256 joined 2026-12-05.
         pinned = {'xseg': 'xseg.onnx', '2d106det': '2d106det.onnx', '1k3d68': '1k3d68.onnx',
-                  'resnet18': 'resnet18.onnx', 'restoreformer_plus_plus': 'restoreformer_plus_plus.onnx'}
+                  'gpen_256': 'gpen_bfr_256.onnx'}
         with patch.object(pp, 'write_decision_cache', lambda decision: None):
             for glob in ('mixed', 'fp32', 'fp16'):
                 with patch.object(pp, '_global_precision', lambda g=glob: g):

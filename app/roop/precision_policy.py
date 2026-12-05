@@ -125,9 +125,10 @@ POLICIES = {
                                 reason="Ships as a distinct FP16 graph and is the measured UltraMax/CodeFormer FP16 path."),
     "gfpgan": _policy("GFPGAN v1.4", fp16=_UNSAFE, mixed=_UNSAFE,
                        recommended="fp32", reason="Measured finite FP16 collapse produces a flat grey face; FP32 matches CUDA."),
-    "restoreformer_pp": _policy("RestoreFormer++", fp16=_UNKNOWN, mixed=_CANDIDATE, recommended="fp32",
-                                 reason="FP32 by default (PRECISION_OVERRIDES, 2026-10-18). Mixed measured SSIM 0.9945 mean / 0.978 min, "
-                                        "cosine 0.9997 min vs FP32 but 21.6 vs 39.3 ms/face; FP32 islands unreachable at >= 90% speed."),
+    "restoreformer_pp": _policy("RestoreFormer++", fp16=_UNKNOWN, mixed=_SAFE, recommended="mixed",
+                                 reason="Mixed since 2026-12-06 (owner decision; FP32-locked 2026-10-18 to 2026-12-06). App, 16 real "
+                                        "faces: SSIM 0.9938 min / 0.9961 mean vs FP32, 21.4 vs 39.2 ms/face. Guarded per GPU by "
+                                        "aux_canary (SSIM >= 0.96, cosine >= 0.995), which rebuilds it FP32 where mixed diverges."),
     "dmdnet": _policy("DMDNet", backend="pytorch", fp16=_UNSAFE, mixed=_NO,
                        recommended="fp32", trt_supported="no",
                        reason="PyTorch checkpoint path is FP32-only and is not an ONNX/TensorRT session."),
@@ -463,8 +464,14 @@ def _global_precision() -> str:
 # FP16 gap is visible: smoother, pinker skin - the "plastic GPEN" look - and a FP16 level-5 build lands on either look from build
 # to build. The 3060 (CUDA EP, FP32) already showed the FP32 look; now both machines do. Revert:
 # ROOP_TRT_MODEL_PRECISION="gpen_bfr_256:global" and ROOP_TRT_MODEL_BUILD="gpen_bfr_256:l=3".
-PRECISION_OVERRIDES: dict = {"xseg": "fp32", "2d106det": "fp32", "1k3d68": "fp32", "resnet18": "fp32",
-                             "restoreformer_plus_plus": "fp32", "gpen_bfr_256": "fp32"}
+#
+# 2026-12-06: 'resnet18' and 'restoreformer_plus_plus' LEAVE the table on the owner's decision, after measuring both on the 4070
+# through the app on 16 real faces (tools/bench_trt_precision_matrix.py, docs/perf/trt_precision_2026-12-06/): RF++ mixed vs FP32
+# SSIM min 0.9938 / mean 0.9961, 21.4 vs 39.2 ms per face; the face parser mask IoU min 0.9996, 29.1 vs 35.1 ms. Both now run the
+# global setting (mixed) behind the per-GPU quality check (aux_canary: RF++ SSIM >= 0.96 / cosine >= 0.995, the parser cosine
+# >= 0.99), which rebuilds a model on the TensorRT FP32 engine on any card where its mixed engine diverges. Revert in one line:
+# ROOP_TRT_MODEL_PRECISION="restoreformer_plus_plus:fp32;resnet18:fp32".
+PRECISION_OVERRIDES: dict = {"xseg": "fp32", "2d106det": "fp32", "1k3d68": "fp32", "gpen_bfr_256": "fp32"}
 PRECISION_OVERRIDE_ENV = "ROOP_TRT_MODEL_PRECISION"
 precision_log: list = []        # every per-model precision applied or refused in this process, for harnesses and tests
 _precision_announced: set = set()

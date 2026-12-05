@@ -335,6 +335,14 @@ def _build_one(model_type, model_path, providers, file):
             lambda chain: onnxruntime.InferenceSession(
                 model_path, get_onnx_session_options(), providers=chain),
             providers, tag=f'retinaface_{model_type}')
+        # Per-GPU quality check (aux_canary 'retinaface_r50'): a mixed engine that diverges from FP32 is
+        # replaced by the TensorRT FP32 one; `providers` follows it (the graph twin is built from it).
+        from roop import aux_canary
+        from roop.strict_session import create_strictly_accelerated_session
+        session, providers, _verdict = aux_canary.guard(
+            'retinaface_r50', session, model_path, providers,
+            lambda chain: create_strictly_accelerated_session(
+                model_path, providers=chain, sess_options=get_onnx_session_options(), tag='retinaface_r50'))
         det = RetinaFace3Output(model_path, session=session)
         # `providers` is the chain that really built (a TensorRT step-down drops the profile with it)
         from roop.trt_shape_profile import pinned_hw
@@ -351,6 +359,14 @@ def _build_one(model_type, model_path, providers, file):
         # signature and contract; bound per instance, so site-packages is
         # untouched. See roop/nms.py.
         bind_instance_nms(det)
+        # Per-GPU quality check (aux_canary 'retinaface_10g'); insightface reads only `det.session`.
+        from roop import aux_canary
+        from roop.strict_session import create_strictly_accelerated_session
+        from roop.utilities import get_onnx_session_options as _opts
+        det.session, providers, _verdict = aux_canary.guard(
+            aux_canary.stem_of(model_path), det.session, model_path, providers,
+            lambda chain: create_strictly_accelerated_session(
+                model_path, providers=chain, sess_options=_opts(), tag=f'retinaface_{model_type}'))
         # retinaface_10g.onnx is the SCRFD 10g graph. Opt-in native OpenVINO runner (ROOP_OPENVINO_NATIVE); a
         # no-op, one dict lookup, when it is unset. insightface reads only `det.session`, so replacing it is enough.
         from roop import openvino_runner

@@ -40,8 +40,21 @@ class _ModelMeta:
 SHAPES = {'xseg': ('xseg_input:0', ['unk__1', 256, 256, 3]), 'w600k_r50': ('input.1', ['None', 3, 112, 112]),
           '2d106det': ('data', ['None', 3, 192, 192]), '1k3d68': ('data', ['None', 3, 192, 192]),
           'restoreformer_plus_plus': ('input', [1, 3, 512, 512]), 'gpen-bfr-512': ('input', [1, 3, 512, 512]),
-          'gpen_bfr_256': ('input', [1, 3, 256, 256]), 'codeformer.fp16': ('x', ['batch', 3, 512, 512])}
-RESTORERS = ('restoreformer_plus_plus', 'gpen-bfr-512', 'gpen_bfr_256', 'codeformer.fp16')
+          'gpen_bfr_256': ('input', [1, 3, 256, 256]), 'codeformer.fp16': ('x', ['batch', 3, 512, 512]),
+          'xseg_3': ('input', [1, 256, 256, 3]), 'face_occluder': ('input', ['unk', 256, 256, 3]),
+          'resnet18': ('input', [1, 3, 512, 512]), 'codeformerv0.1': ('x', [1, 3, 512, 512]),
+          'det_10g': ('input.1', [1, 3, '?', '?']), 'retinaface_10g': ('input.1', [1, 3, '?', '?']),
+          'retinaface_r50': ('input', [1, 3, 640, 640]), 'yoloface_8n': ('images', [1, 3, 640, 640])}
+RESTORERS = ('restoreformer_plus_plus', 'gpen-bfr-512', 'gpen_bfr_256', 'codeformer.fp16', 'codeformerv0.1')
+MASKS = ('xseg', 'xseg_3', 'face_occluder')
+DETECTORS = ('det_10g', 'retinaface_10g', 'retinaface_r50', 'yoloface_8n')
+AUX = {'codeformer.fp16': 'tensor(double)', 'codeformerv0.1': 'tensor(float)'}     # the fidelity `w` each graph declares
+
+
+def _probe(stem):
+    """An input of the right layout for *stem* (NHWC for the masks, NCHW otherwise)."""
+    shape = [1, 256, 256, 3] if stem in MASKS else [1, 3, 112, 112]
+    return np.random.RandomState(0).rand(*shape) * 2 - 1
 
 
 def _fn(stem):
@@ -50,8 +63,15 @@ def _fn(stem):
         v = np.asarray(x, np.float32)
         if stem in RESTORERS:       # a smooth, structure-preserving "restorer": mild contrast + a blur-free tone curve
             return np.tanh(1.2 * v) / np.tanh(1.2)
-        if stem == 'xseg':
+        if stem in MASKS:
             return 1.0 / (1.0 + np.exp(-(v.mean(axis=3, keepdims=True) - 0.5) * 6.0))
+        if stem == 'resnet18':      # 19-class logits: class k responds to the input at its own scale
+            return np.concatenate([np.tanh(v.mean(axis=1, keepdims=True) * (k + 1) / 19.0) for k in range(19)], axis=1)
+        if stem in DETECTORS:       # several outputs: scores, boxes, keypoints
+            m = float(v.mean())
+            return [np.linspace(0.0, 1.0, 800, dtype=np.float32)[:, None] * (0.5 + 0.1 * m),
+                    np.linspace(-3.0, 3.0, 3200, dtype=np.float32).reshape(800, 4) + m,
+                    np.linspace(-2.0, 2.0, 8000, dtype=np.float32).reshape(800, 10) - m]
         if stem == 'w600k_r50':
             return np.tile(v.reshape(1, -1)[:, :512] + 0.01 * v.mean(), (1, 1))
         n = 212 if stem == '2d106det' else 3309
@@ -70,8 +90,9 @@ class FakeSession:
         self.calls = 0
 
     def get_inputs(self):
-        if self.stem == 'codeformer.fp16':      # the real graph: fp16 pixels `x` and a float64 fidelity scalar `w`
-            return [_Meta(*SHAPES[self.stem], 'tensor(float16)'), _Meta('w', [], 'tensor(double)')]
+        if self.stem in AUX:     # CodeFormer: pixels `x` (fp16 for the fp16 export) and the fidelity scalar `w`
+            x_type = 'tensor(float16)' if self.stem == 'codeformer.fp16' else 'tensor(float)'
+            return [_Meta(*SHAPES[self.stem], x_type), _Meta('w', [], AUX[self.stem])]
         return [_Meta(*SHAPES[self.stem])]
 
     def get_modelmeta(self):
@@ -85,7 +106,8 @@ class FakeSession:
 
     def run(self, _names, feed):
         self.calls += 1
-        return [self._fn(next(iter(feed.values())))]
+        out = self._fn(next(iter(feed.values())))
+        return list(out) if isinstance(out, list) else [out]
 
 
 class Base(unittest.TestCase):
@@ -137,15 +159,42 @@ class Base(unittest.TestCase):
 class Metrics(unittest.TestCase):
     def test_identical_outputs_pass_every_model(self):
         for stem in ac.SPECS:
-            out = _fn(stem)(np.random.RandomState(0).rand(*([1, 256, 256, 3] if stem == 'xseg' else [1, 3, 112, 112])) * 2 - 1)
+            out = _fn(stem)(_probe(stem))
             self.assertTrue(ac.judge(stem, ac.compare(stem, out, out)), stem)
 
     def test_non_finite_candidate_fails_on_every_metric(self):
         for stem in ac.SPECS:
-            out = _fn(stem)(np.zeros((1, 256, 256, 3) if stem == 'xseg' else (1, 3, 112, 112)))
-            bad = out.copy()
-            bad.flat[0] = np.nan
+            out = _fn(stem)(np.zeros_like(_probe(stem)))
+            if stem in DETECTORS:
+                bad = [o.copy() for o in out]
+                bad[1].flat[0] = np.nan
+            else:
+                bad = out.copy()
+                bad.flat[0] = np.nan
             self.assertFalse(ac.judge(stem, ac.compare(stem, bad, out)), stem)
+
+    def test_a_detector_is_compared_on_every_output(self):
+        ref = _fn('det_10g')(np.zeros((1, 3, 8, 8)))
+        self.assertTrue(ac.judge('det_10g', ac.compare('det_10g', [o * 1.001 for o in ref], ref)))
+        wrong_boxes = [ref[0], ref[1][::-1].copy(), ref[2]]              # scores fine, boxes for another picture
+        self.assertFalse(ac.judge('det_10g', ac.compare('det_10g', wrong_boxes, ref)))
+        self.assertFalse(ac.judge('det_10g', ac.compare('det_10g', [np.zeros_like(o) for o in ref], ref)))
+        self.assertFalse(ac.judge('det_10g', ac.compare('det_10g', ref[:2], ref)))     # an output missing
+
+    def test_yoloface_needs_more_than_cosine(self):
+        """Its box columns dominate the one output, so a wrong picture still scores cosine 0.993 (calibrated 2026-12-06):
+        the 0.999 cosine floor and the max_rel floor both have to hold."""
+        ref = [np.linspace(1.0, 2.0, 1000, dtype=np.float32).reshape(1, 10, 100)]
+        shifted = [ref[0] + 0.3]
+        m = ac.compare('yoloface_8n', shifted, ref)
+        self.assertGreater(m['cosine'], 0.99)
+        self.assertFalse(ac.judge('yoloface_8n', m))
+
+    def test_face_parser_is_judged_on_its_logits(self):
+        ref = _fn('resnet18')(_probe('resnet18'))
+        self.assertTrue(ac.judge('resnet18', ac.compare('resnet18', ref + 1e-4, ref)))
+        self.assertFalse(ac.judge('resnet18', ac.compare('resnet18', ref[:, ::-1].copy(), ref)))   # every label flipped
+        self.assertFalse(ac.judge('resnet18', ac.compare('resnet18', np.zeros_like(ref), ref)))
 
     def test_shape_mismatch_fails(self):
         a = np.zeros((1, 212), np.float32)
@@ -737,3 +786,111 @@ class Guard(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class GuardedBuild(Base):
+    """aux_canary.guarded_build: the chain it returns is the one every further session (a pool, a graph twin) is built from."""
+    CHAIN = None
+
+    def chain(self):
+        return [('TensorrtExecutionProvider', {'trt_fp16_enable': True, 'trt_engine_cache_path': self.cache}),
+                'CUDAExecutionProvider', 'CPUExecutionProvider']
+
+    def test_a_passing_engine_keeps_its_chain(self):
+        good = self.session('xseg_3')
+        with mock.patch.object(ac, '_reference_session', lambda f, cpu=False: FakeSession('xseg_3', cache_dir=self.cache)), \
+                redirect_stdout(StringIO()):
+            sess, used = ac.guarded_build('xseg_3', self.model, self.chain(), lambda c: good)
+        self.assertIs(sess, good)
+        self.assertEqual(used, self.chain())
+
+    def test_a_failing_engine_hands_back_the_fp32_chain(self):
+        bad = FakeSession('face_occluder', fn=lambda x: 1.0 - _fn('face_occluder')(x), cache_dir=self.cache)
+        good = FakeSession('face_occluder', cache_dir=os.path.join(self._tmp.name, 'fp32'), fp16=False)
+        os.makedirs(good._cache)
+        open(os.path.join(good._cache, os.path.basename(self.engine)), 'wb').write(b'fp32-engine')
+        built = []
+
+        def build(c):
+            built.append(c)
+            return bad if len(built) == 1 else good
+        with mock.patch.object(ac, '_reference_session',
+                               lambda f, cpu=False: FakeSession('face_occluder', cache_dir=self.cache)), \
+                redirect_stdout(StringIO()):
+            sess, used = ac.guarded_build('face_occluder', self.model, self.chain(), build)
+        self.assertIs(sess, good)
+        opts = next(p[1] for p in used if isinstance(p, tuple))
+        self.assertFalse(opts['trt_fp16_enable'])
+
+    def test_off_tensorrt_it_is_just_the_build(self):
+        s = self.session('resnet18', trt=False)
+        sess, used = ac.guarded_build('resnet18', self.model, ['CUDAExecutionProvider'], lambda c: s)
+        self.assertIs(sess, s)
+        self.assertEqual(used, ['CUDAExecutionProvider'])
+
+
+class Wiring(unittest.TestCase):
+    """2026-12-06: every TensorRT model in the options that runs the global (mixed) precision has a spec AND its builder
+    runs the check. A model added without either would run mixed with nothing watching it on a new card."""
+    SITES = {
+        'processors/Mask_XSeg.py': ['xseg'],
+        'processors/Mask_XSeg3.py': ['xseg_3'],
+        'processors/Mask_Occluder.py': ['face_occluder'],
+        'processors/Mask_FaceParser.py': ['resnet18'],
+        'processors/Enhance_CodeFormer.py': ['codeformerv0.1', 'codeformer.fp16'],
+        'processors/Enhance_UltraMax.py': ['codeformer.fp16'],
+        'processors/Enhance_GPEN.py': ['gpen-bfr-512', 'gpen_bfr_256'],
+        'processors/Enhance_GPEN256Pro.py': ['gpen_bfr_256'],
+        'processors/Enhance_GPENRealistic.py': ['gpen-bfr-512', 'gpen_bfr_256'],
+        'processors/Enhance_RestoreFormerPPlus.py': ['restoreformer_plus_plus'],
+        'retinaface.py': ['retinaface_10g', 'retinaface_r50'],
+        'yoloface.py': ['yoloface_8n'],
+        'face_util.py': ['det_10g', 'w600k_r50', '2d106det', '1k3d68'],
+    }
+
+    def test_every_site_runs_the_check_and_every_stem_has_a_spec(self):
+        root = os.path.join(os.path.dirname(__file__), '..', 'roop')
+        for rel, stems in self.SITES.items():
+            src = open(os.path.join(root, rel), encoding='utf-8').read()
+            self.assertTrue('.guard(' in src or 'guarded_build(' in src, rel)
+            for stem in stems:
+                self.assertIn(stem, ac.SPECS, (rel, stem))
+
+
+class CachedPass(Base):
+    """cached_pass: lets a processor skip building a session only to re-check it, and ONLY for the exact chain and
+    engine files that passed."""
+
+    def chain(self, fp16=True):
+        return [('TensorrtExecutionProvider', {'trt_fp16_enable': fp16, 'trt_engine_cache_path': self.cache}),
+                'CUDAExecutionProvider', 'CPUExecutionProvider']
+
+    def guard(self, session, chain):
+        with mock.patch.object(ac, '_reference_session', lambda f, cpu=False: FakeSession('gpen-bfr-512', cache_dir=self.cache)), \
+                redirect_stdout(StringIO()):
+            return ac.guard('gpen-bfr-512', session, self.model, chain, lambda c: session)
+
+    def test_unknown_before_the_first_check(self):
+        self.assertFalse(ac.cached_pass('gpen-bfr-512', self.model, self.chain()))
+
+    def test_known_after_a_pass_with_the_same_chain(self):
+        self.guard(self.session('gpen-bfr-512'), self.chain())
+        self.assertTrue(ac.cached_pass('gpen-bfr-512', self.model, self.chain()))
+
+    def test_a_different_chain_or_engine_is_unknown(self):
+        self.guard(self.session('gpen-bfr-512'), self.chain())
+        self.assertFalse(ac.cached_pass('gpen-bfr-512', self.model, self.chain(fp16=False)))
+        open(self.engine, 'wb').write(b'engine-rebuilt')
+        ac._MEMO.clear()
+        self.assertFalse(ac.cached_pass('gpen-bfr-512', self.model, self.chain()))
+
+    def test_a_failed_check_is_never_a_cached_pass(self):
+        bad = FakeSession('gpen-bfr-512', fn=lambda x: -_fn('gpen-bfr-512')(x), cache_dir=self.cache)
+        self.guard(bad, self.chain())
+        self.assertFalse(ac.cached_pass('gpen-bfr-512', self.model, self.chain()))
+
+    def test_disabled_or_unspecified_is_unknown(self):
+        self.guard(self.session('gpen-bfr-512'), self.chain())
+        self.assertFalse(ac.cached_pass('no_such_model', self.model, self.chain()))
+        with mock.patch.dict(os.environ, {ac.CANARY_ENV: '0'}):
+            self.assertFalse(ac.cached_pass('gpen-bfr-512', self.model, self.chain()))

@@ -7,6 +7,21 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-06
 
+- **TensorRT mixed precision: per-GPU quality check on every model that runs it; RestoreFormer++ and the face parser
+  unlocked.** Measured first through the app (RTX 4070, 16 real faces / 24 real frames, mixed vs FP32 per model):
+  mixed was faster on every model that passes the quality bar (6-90%), so a per-GPU SPEED tune was not built (it would
+  build an FP32 engine per model on every first start for no measured gain). What varies per card is whether mixed still
+  matches FP32: `roop/aux_canary.py` now has calibrated specs for XSeg-3, the occluder, the face parser, CodeFormer, SCRFD,
+  RetinaFace 10g / r50 and YOLOFace (two new comparison kinds: class logits, and every detector output), and every
+  builder runs it (Enhance_GPEN / GPEN 256 Pro / CodeFormer / retinaface / yoloface / the three masks). A card whose mixed
+  engine diverges rebuilds that model on its TensorRT FP32 engine by itself; the CUDA route (RTX 3060) is unaffected.
+  Owner decisions on the numbers: GPEN 512 stays mixed (61% faster, SSIM 0.83 vs FP32: the smoother look); RestoreFormer++
+  (21.4 vs 39.2 ms per face, SSIM min 0.994) and the face parser (29.1 vs 35.1 ms, IoU 0.9996) leave `PRECISION_OVERRIDES`.
+  Render A/B (s7, 600 frames, RF++): no consistent change, the two batches disagree in sign (+2.5% / -4.0%); RF++ is
+  not the limiting stage there. Warm start unchanged (GPEN skips building a session only to re-check it:
+  `aux_canary.cached_pass`). Revert the unlock: `ROOP_TRT_MODEL_PRECISION="restoreformer_plus_plus:fp32;resnet18:fp32"`.
+  `docs/perf/trt_precision_2026-12-06/`, `tools/bench_trt_precision_matrix.py`, `tools/calibrate_aux_canary_2026_12_06.py`.
+
 - **CodeFormer fp16 and UltraMax under TensorRT: built for one face only, another 1.9 GB of GPU memory freed.**
   Their engine (`codeformer.fp16.onnx`) kept the 1..4 batch range the Stage 2 brief asked for, but nothing ever sends it
   more than one face. By owner decision the profile is now batch 1 only (`trt_shape_profile._BATCH_BAND_OVERRIDES`).
