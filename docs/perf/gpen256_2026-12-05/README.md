@@ -64,6 +64,25 @@ Each arm's log proves its configuration ran (`[GPEN 256] engine: TensorrtExecuti
 contexts=2` against `precision=mixed cuda_graph=off`) and the swap counts are identical. Still to run: the full
 counterbalanced A/B with a null control.
 
+## A first start on a new machine, simulated (`tools/sim_gpen256_new_device.py`, RTX 4070)
+
+The tune cache was redirected to an empty folder, so both enhancers started as on a card that had never run them. Each
+route ran 32 real faces, comparing the graph pinned off against the auto-tune:
+
+| | CUDA EP (the RTX 3060 route) | TensorRT (the RTX 4060 route) |
+|---|---|---|
+| tune on first start | ran: graph 7.89 vs plain 9.20 ms, kept | ran: graph 3.12 vs plain 3.73 ms, kept |
+| auto vs plain output | identical (max 0 of 255) | identical (max 0 of 255) |
+| GPEN 256 `Run()` per face | 10.36 -> 9.33 ms | 4.96 -> 4.35 ms |
+| GPEN 256 Pro `Run()` per face | 12.62 -> 11.47 ms | 7.50 -> 7.05 ms |
+| next start | read the saved verdict, no measurement | same |
+
+GPEN 256 Pro reuses GPEN 256's verdict: same network, same provider chain, same identity. The verdict is keyed on GPU
+name, compute capability, driver, CUDA, TensorRT and ORT versions, so another card or a driver update measures again.
+Delete `app/models/runtime_profiles/gpen256_graph_*.json` to re-measure on the same machine, for example if the first
+start ran while the GPU was busy. The FP32 / level-5 choice is NOT tuned per card. It is a fixed policy entry,
+measured on the 4070 only.
+
 ## Not measured
 
 - **RTX 3060 and RTX 4060: not run.** On the 3060 (CUDA EP; TensorRT is not admitted below 7 GB) the precision and level
