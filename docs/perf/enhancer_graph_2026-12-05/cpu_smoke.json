@@ -1,0 +1,79 @@
+[
+ {
+  "enhancer": "GPEN 256",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 0.26
+ },
+ {
+  "enhancer": "GPEN 256 Pro",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 0.28
+ },
+ {
+  "enhancer": "GPEN Realistic",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 2.92
+ },
+ {
+  "enhancer": "GPEN",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 2.91
+ },
+ {
+  "enhancer": "GPEN Ultimate",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 2.97
+ },
+ {
+  "enhancer": "GFPGAN",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 2.98
+ },
+ {
+  "enhancer": "Codeformer",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 5.59
+ },
+ {
+  "enhancer": "Codeformer (fp16)",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 7.42
+ },
+ {
+  "enhancer": "UltraMax",
+  "graphed": false,
+  "changed": false,
+  "ok": true,
+  "s_per_face": 7.9
+ },
+ {
+  "enhancer": "Restoreformer++",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 4.9
+ },
+ {
+  "enhancer": "Restore Ultra",
+  "graphed": false,
+  "changed": true,
+  "ok": true,
+  "s_per_face": 4.88
+ }
+]

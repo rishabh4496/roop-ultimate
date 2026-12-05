@@ -12,6 +12,7 @@ from roop.processors.enhance_common import (is_usable, looks_collapsed, sized,
                                             exclusive)
 from roop.precision_policy import providers_for
 from roop import session_pool, baseline_probe
+from roop.processors import graph_tune
 
 try:
     import torch
@@ -26,6 +27,7 @@ class Enhance_RestoreFormerPPlus():
     devicename = None
     name = None
     pool = None        # SessionPool of (session, io_binding) for TRT multi-context
+    graphed = False    # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
     # Guards the SINGLE shared session/binding used when there is no pool.
     # Session state lives on the CLASS here, so the lock does too.
     _session_lock = threading.Lock()
@@ -111,6 +113,28 @@ class Enhance_RestoreFormerPPlus():
                     lambda chain: onnxruntime.InferenceSession(model_path, opts, providers=chain))
                 if _guarded is not self.model_restoreformerpplus:
                     self.model_restoreformerpplus, self.io_binding = _bind(_guarded)
+            if not native_engine:
+                # A CUDA graph when this GPU's one-time auto-tune measured it faster and
+                # identical (processors/graph_tune.py), on whatever providers the canary
+                # settled on. A graphed session owns a fixed slot; the zero-copy path hands it
+                # the ring's tensor device-to-device (`FixedIOSlot.run_device`).
+                def _ort_session(chain):
+                    from roop.strict_session import create_strictly_accelerated_session
+                    return create_strictly_accelerated_session(
+                        model_path, providers=chain, sess_options=opts, tag='enhancer:restoreformer++')
+
+                plan, chain, dev_id = graph_tune.plan_for(
+                    model_path, session_providers, _ort_session, self.devicename,
+                    name='restoreformer_pp', size=512, tag='RestoreFormer++',
+                    plain_session=self.model_restoreformerpplus)
+                self.graphed = plan.use
+                if plan.use:
+                    def _build(_i=0):
+                        sess = _ort_session(chain)
+                        slot = graph_tune.make_slot(plan, sess, 512, dev_id)
+                        slot.run(np.zeros((1, 3, 512, 512), np.float32))
+                        return (sess, slot)
+                    self.model_restoreformerpplus, self.io_binding = _build()
             self.model_inputs = self.model_restoreformerpplus.get_inputs()
             self._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0)
 
@@ -194,8 +218,13 @@ class Enhance_RestoreFormerPPlus():
                 slot.load(self._lut_t[src_t.long()].permute(2, 0, 1).flip(0).unsqueeze(0))
                 with exclusive(self.pool, self._session_lock,
                                (self.model_restoreformerpplus, self.io_binding)) as (sess, iob):
-                    out = slot.run(sess, iob, self.model_inputs[0].name, sess.get_outputs()[0].name,
-                                   dev, output_is_static=True)
+                    if isinstance(iob, graph_tune.FixedIOSlot):
+                        out = iob.run_device(slot.input, torch.float32)
+                        if out is None:
+                            raise RuntimeError('graph slot: device-to-device copy unavailable')
+                    else:
+                        out = slot.run(sess, iob, self.model_inputs[0].name, sess.get_outputs()[0].name,
+                                       dev, output_is_static=True)
                 finite = torch.isfinite(out).all()
                 # postprocess_model_output: RGB CHW -> BGR HWC, (x + 1) * 127.5, clip, truncating cast.
                 res = ((out[0].flip(0).permute(1, 2, 0) + 1.0) * 127.5).clamp_(0.0, 255.0).to(torch.uint8)
@@ -249,14 +278,17 @@ class Enhance_RestoreFormerPPlus():
         # exclusive, and no wider than the model call.
         with exclusive(self.pool, self._session_lock,
                        (self.model_restoreformerpplus, self.io_binding)) as (sess, iob):
-            # The zero-copy path clears this binding after each run; bind the
-            # output here instead of relying on what `_bind` did at construction.
-            if hasattr(iob, 'clear_binding_outputs'):
-                iob.clear_binding_outputs()
-            iob.bind_cpu_input(self.model_inputs[0].name, x)
-            iob.bind_output(sess.get_outputs()[0].name, self.devicename)
-            sess.run_with_iobinding(iob)
-            ort_outs = iob.copy_outputs_to_cpu()
+            if isinstance(iob, graph_tune.FixedIOSlot):
+                ort_outs = [iob.run(x)]
+            else:
+                # The zero-copy path clears this binding after each run; bind the
+                # output here instead of relying on what `_bind` did at construction.
+                if hasattr(iob, 'clear_binding_outputs'):
+                    iob.clear_binding_outputs()
+                iob.bind_cpu_input(self.model_inputs[0].name, x)
+                iob.bind_output(sess.get_outputs()[0].name, self.devicename)
+                sess.run_with_iobinding(iob)
+                ort_outs = iob.copy_outputs_to_cpu()
         result = ort_outs[0][0]
         del ort_outs
 

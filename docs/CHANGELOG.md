@@ -7,6 +7,17 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-05
 
+- **CodeFormer, CodeFormer fp16, UltraMax and RestoreFormer++ work again on the CUDA route (the RTX 3060 path).** They
+  failed on every face (`Failed to initialize CUDNN Frontend`, `/blocks.12/conv/Conv`). The per-device cuDNN probe had
+  saved "HEURISTIC works" from a process running ONNX Runtime's own cuDNN, where it does. The app runs on torch's
+  cuDNN 9.7.1, where it does not. The saved verdict is now keyed on the loaded cuDNN as well. CodeFormer on the CUDA
+  route: 143.7 ms per face.
+- **Every ONNX face enhancer now has the CUDA-graph auto-tune GPEN 256 got.** It is measured once per GPU and network,
+  and a graph is kept only if its output matches the plain one for every input and it is at least 5% faster. Kept on
+  the RTX 4070: GPEN 256 and GPEN 256 Pro on both routes, and CodeFormer on the CUDA route (+6.3% per face, +17% at 4
+  threads). Refused: CodeFormer and UltraMax under TensorRT, where the graph froze the fidelity weight (the first
+  version would have shipped that: faces up to 52/255 off). Also refused: the GPEN-512 family (it loses at 4 threads),
+  and GFPGAN and RestoreFormer++ (under 5%). `ROOP_ENHANCER_GRAPH=0` turns it off. `docs/perf/enhancer_graph_2026-12-05/`.
 - **GPEN 256 and GPEN 256 Pro are faster and look like the model again.** Their shared network (`gpen_bfr_256`) now runs
   FP32 at TensorRT builder level 5, under a CUDA graph when a one-time auto-tune on the GPU measures it faster and correct.
   Same process, interleaved, RTX 4070: GPEN 256 `Run()` -20% on one thread and +95% faces/s on 8 threads; GPEN 256 Pro

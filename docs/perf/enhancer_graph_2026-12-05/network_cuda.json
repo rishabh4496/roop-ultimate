@@ -1,0 +1,133 @@
+{
+ "provider": "cuda",
+ "rows": [
+  {
+   "network": "gpen_256",
+   "provider": "CUDAExecutionProvider",
+   "build_s": 0.1,
+   "plain_ms": 8.677,
+   "graph_ms": 7.533,
+   "gain": 0.1319,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    8.665,
+    8.687,
+    8.87,
+    8.667
+   ],
+   "graph_all": [
+    7.472,
+    7.512,
+    7.553,
+    7.554
+   ]
+  },
+  {
+   "network": "gpen_512",
+   "provider": "CUDAExecutionProvider",
+   "build_s": 0.2,
+   "plain_ms": 63.762,
+   "graph_ms": 62.463,
+   "gain": 0.0204,
+   "max_abs_diff": 0.0013114213943481445,
+   "finite": true,
+   "plain_all": [
+    63.679,
+    64.356,
+    63.845,
+    63.596
+   ],
+   "graph_all": [
+    62.613,
+    62.478,
+    62.448,
+    62.308
+   ]
+  },
+  {
+   "network": "gpen_1024",
+   "skipped": "model missing"
+  },
+  {
+   "network": "gpen_2048",
+   "skipped": "model missing"
+  },
+  {
+   "network": "gfpgan",
+   "provider": "CUDAExecutionProvider",
+   "build_s": 0.3,
+   "plain_ms": 30.779,
+   "graph_ms": 29.598,
+   "gain": 0.0384,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    30.616,
+    30.789,
+    30.85,
+    30.77
+   ],
+   "graph_all": [
+    29.491,
+    29.604,
+    29.6,
+    29.597
+   ]
+  },
+  {
+   "network": "codeformer",
+   "provider": "CUDAExecutionProvider",
+   "build_s": 0.4,
+   "plain_ms": 139.272,
+   "graph_ms": 132.043,
+   "gain": 0.0519,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    138.722,
+    139.084,
+    140.63,
+    139.46
+   ],
+   "graph_all": [
+    131.397,
+    132.688,
+    135.195,
+    129.348
+   ]
+  },
+  {
+   "network": "codeformer_fp16",
+   "provider": "CUDAExecutionProvider",
+   "graph_failed": "[ONNXRuntimeError] : 1 : FAIL : This session cannot use the graph capture feature as requested by the user  as all compute graph nodes have not been partitioned to the CUDAExecutionProvider"
+  },
+  {
+   "network": "ultramax",
+   "provider": "CUDAExecutionProvider",
+   "graph_failed": "[ONNXRuntimeError] : 1 : FAIL : This session cannot use the graph capture feature as requested by the user  as all compute graph nodes have not been partitioned to the CUDAExecutionProvider"
+  },
+  {
+   "network": "restoreformer_pp",
+   "provider": "CUDAExecutionProvider",
+   "build_s": 0.3,
+   "plain_ms": 130.575,
+   "graph_ms": 124.617,
+   "gain": 0.0456,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    132.101,
+    129.049,
+    135.054,
+    129.03
+   ],
+   "graph_all": [
+    129.21,
+    123.567,
+    123.51,
+    125.668
+   ]
+  }
+ ]
+}

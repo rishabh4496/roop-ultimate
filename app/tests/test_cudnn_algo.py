@@ -154,6 +154,18 @@ class ProbeScope(unittest.TestCase):
 
 class CacheRoundTrip(unittest.TestCase):
 
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+        self._tmp = tempfile.TemporaryDirectory()
+        # Never write into the machine's real verdict file (models/runtime_profiles).
+        self._patch = mock.patch.object(cudnn_algo, '_cache_dir', return_value=self._tmp.name)
+        self._patch.start()
+
+    def tearDown(self):
+        self._patch.stop()
+        self._tmp.cleanup()
+
     def test_recorded_verdict_is_read_back(self):
         key = '_unit_test_model_key'
         try:
@@ -161,6 +173,20 @@ class CacheRoundTrip(unittest.TestCase):
             self.assertEqual(cudnn_algo.known_algo(key), 'DEFAULT')
         finally:
             cudnn_algo._MEMO.pop(key, None)
+
+    def test_the_loaded_cudnn_is_part_of_the_key(self):
+        """A verdict from a process without torch (ONNX Runtime's own cuDNN) must not be reused by
+        the app, which runs on torch's cuDNN: HEURISTIC works on one and fails on the other."""
+        from unittest import mock
+        fake = mock.Mock()
+        fake.backends.cudnn.version.return_value = 90701
+        self.assertEqual(cudnn_algo._cudnn_tag({}), 'cudnn-ort')
+        self.assertEqual(cudnn_algo._cudnn_tag({'torch': fake}), 'cudnn90701')
+        keys = []
+        for tag in ('cudnn-ort', 'cudnn90701'):
+            with mock.patch.object(cudnn_algo, '_cudnn_tag', return_value=tag):
+                keys.append(cudnn_algo._device_key())
+        self.assertTrue(keys[0].endswith('cudnn-ort') and keys[1].endswith('cudnn90701'), keys)
 
     def test_unknown_model_has_no_verdict(self):
         self.assertIsNone(cudnn_algo.known_algo('_never_recorded_key_'))

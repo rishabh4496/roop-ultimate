@@ -6,7 +6,7 @@ Both enhancers run one network, `gpen_bfr_256.onnx`. What changed, on a measurem
 2. **TensorRT builder level 5 instead of 3** (`precision_policy.BUILD_OVERRIDES['gpen_bfr_256']`). The build takes ~2.5 min,
    once per GPU and driver. GPEN 256 Pro now asks for the `gpen_256` key, so one engine serves both enhancers.
 3. **A CUDA graph over fixed device I/O, kept only if this GPU's one-time auto-tune measures it faster and correct**
-   (`roop/processors/gpen256_runtime.py`; the verdict is cached in `app/models/runtime_profiles/gpen256_graph_*.json`;
+   (`roop/processors/graph_tune.py`, which since 2026-12-05 serves every enhancer; the verdict is cached in `app/models/runtime_profiles/gpen256_graph_*.json`;
    `ROOP_GPEN256_GRAPH=0/1` pins it).
 
 ## Network alone (`tools/bench_gpen256_network.py`, GPU-resident I/O, 32 real faces, interleaved rounds)

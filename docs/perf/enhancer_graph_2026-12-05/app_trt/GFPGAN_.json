@@ -1,0 +1,52 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "enhancer": "GFPGAN",
+   "graphed": false,
+   "tune": {
+    "plain_ms": 26.108,
+    "graph_ms": 25.706,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 36,
+    "use_graph": false,
+    "reason": "graph 25.71 ms vs plain 26.11 ms (+1.5%): below 3%",
+    "provider": "TensorrtExecutionProvider",
+    "tag": "GFPGAN",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 30.856,
+   "A_ms_all": [
+    31.487,
+    30.722,
+    30.796,
+    30.915
+   ],
+   "B_ms": 31.133,
+   "B_ms_all": [
+    31.467,
+    31.39,
+    30.877,
+    30.797
+   ],
+   "A_fps": 39.085,
+   "A_fps_all": [
+    39.007,
+    39.163,
+    38.746,
+    39.454
+   ],
+   "B_fps": 39.248,
+   "B_fps_all": [
+    39.43,
+    39.066,
+    39.432,
+    38.76
+   ],
+   "single_gain": -0.009,
+   "threads_gain": 0.0042
+  }
+ ]
+}

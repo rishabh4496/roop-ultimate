@@ -224,6 +224,7 @@ from roop.processors.enhance_common import (looks_collapsed, sized, exclusive,
                                             ort_cuda_output_to_torch)
 from roop.utilities import resolve_relative_path
 from roop import session_pool
+from roop.processors import graph_tune
 from roop.precision_policy import providers_for
 
 try:
@@ -445,6 +446,7 @@ class Enhance_UltraMax:
         self.session = None
         self.io_binding = None
         self.pool = None          # SessionPool of (session, io_binding) slots
+        self.graphed = False      # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
         self.model_inputs = None
         self.model_outputs = None
         self.in_dtype = np.float32
@@ -530,6 +532,27 @@ class Enhance_UltraMax:
         self.in_dtype = (np.float16 if 'float16' in self.model_inputs[0].type
                          else np.float32)
 
+        # A CUDA graph when this GPU's one-time auto-tune measured it faster and identical
+        # (processors/graph_tune.py), on whatever providers the canary settled on. A graphed
+        # session owns a fixed slot (image, fidelity weight and all three outputs bound for
+        # life, every buffer ORT-owned); the device path hands it its tensor device-to-device.
+        w_name = self.model_inputs[1].name
+        w0 = {w_name: np.array(0.5, dtype=np.float64)}
+        plan, chain, dev_id = graph_tune.plan_for(
+            model_path, session_providers, _session, self.devicename,
+            name='ultramax', size=self._SIZE, tag='UltraMax',
+            extra_inputs=w0, input_dtype=self.in_dtype, plain_session=self.session)
+        self.graphed = plan.use
+        if plan.use:
+            def _build(_i=0):
+                sess = _session(chain)
+                slot = graph_tune.make_slot(plan, sess, self._SIZE, dev_id, extra_inputs=w0,
+                                            input_dtype=self.in_dtype)
+                slot.run(np.zeros((1, 3, self._SIZE, self._SIZE), self.in_dtype))
+                slot.w = 0.5
+                return (sess, slot)
+            self.session, self.io_binding = _build()
+
         # uint8 -> the model's own dtype, normalised to [-1, 1], in one gather.
         self._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0).astype(self.in_dtype)
 
@@ -559,6 +582,12 @@ class Enhance_UltraMax:
                 self.pool = None
                 print(f"[UltraMax] multi-context pool unavailable ({e}); "
                       f"falling back to one session behind the GPU lock")
+
+    def _graph_weight(self, slot, value):
+        """Refill a graphed slot's fidelity weight, only when it changed."""
+        if getattr(slot, 'w', None) != value:
+            slot.set(self.model_inputs[1].name, np.array(value, dtype=np.float64))
+            slot.w = value
 
     def Release(self):
         with self._init_lock:
@@ -1022,7 +1051,15 @@ class Enhance_UltraMax:
             input_element = np.float16 if dtype == torch.float16 else np.float32
             out_dtype = (torch.float16 if 'float16' in self.model_outputs[0].type
                          else torch.float32)
-            if ring is not None:
+            if self.graphed:
+                x = (source.permute(2, 0, 1).flip(0).unsqueeze(0)
+                     .div(127.5).sub(1.0).to(dtype).contiguous())
+                fval = float(getattr(roop.globals, 'codeformer_fidelity', 0.5))
+                with exclusive(self.pool, self._session_lock,
+                               (self.session, self.io_binding)) as (sess, iob):
+                    self._graph_weight(iob, fval)
+                    output = iob.run_device(x, out_dtype)
+            elif ring is not None:
                 # Lock order everywhere: ring slot first, then the session lease.
                 # The slot's input is a dense tensor `slot.load` gathers into (the
                 # contiguity trap below is closed once, there), and the output stays
@@ -1166,6 +1203,9 @@ class Enhance_UltraMax:
         out_name = self.model_outputs[0].name
 
         def _infer(sess, iob):
+            if isinstance(iob, graph_tune.FixedIOSlot):
+                self._graph_weight(iob, float(w_fid[0]))
+                return [iob.run(x)]
             # `_run_cuda_postprocess` clears bindings before attempting its
             # zero-copy path.  Rebind the compatibility output explicitly so a
             # failed CUDA probe cannot poison this CPU fallback.

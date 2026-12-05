@@ -92,14 +92,37 @@ def _cache_dir():
     return os.path.join(os.path.dirname(__file__), '..', 'models', 'runtime_profiles')
 
 
+def _cudnn_tag(modules=None):
+    """Which cuDNN the CUDA EP will run on in THIS process.
+
+    The verdict depends on it, not only on the GPU. Torch bundles cuDNN 9.7.1, and when torch is
+    imported first (always, in the app: roop.utilities imports it) the CUDA EP runs on that DLL,
+    where HEURISTIC fails for the CodeFormer family. A process that loads ONNX Runtime without
+    torch gets the cuDNN on PATH, where HEURISTIC can work. Measured 2026-12-05, RTX 4070,
+    driver 621.40: a verdict of HEURISTIC written by such a process was reused by the app, and
+    CodeFormer, CodeFormer fp16, UltraMax and RestoreFormer++ then failed on every face on the
+    CUDA route ('/blocks.12/conv/Conv: Failed to initialize CUDNN Frontend').
+    """
+    import sys
+    torch = (sys.modules if modules is None else modules).get('torch')
+    if torch is None:
+        return 'cudnn-ort'
+    try:
+        return 'cudnn%s' % torch.backends.cudnn.version()
+    except Exception as _degrade_error:
+        _swallowed("roop/cudnn_algo.py:cudnn_tag", _degrade_error, "untagged torch cuDNN")
+        return 'cudnn-torch'
+
+
 def _device_key(device_id=0):
-    """GPU + driver + CUDA + ORT identity, so a verdict cannot cross devices."""
+    """GPU + driver + CUDA + ORT + loaded-cuDNN identity, so a verdict cannot cross
+    devices or DLL states."""
     try:
         from roop import backend_manager
         # Reuse the engine-cache identity: it already carries GPU name, sm,
         # CUDA, driver and ORT version, and is exactly what must invalidate
         # this verdict too.
-        return backend_manager.cache_namespace('cudnnalgo', device_id)
+        return '%s_%s' % (backend_manager.cache_namespace('cudnnalgo', device_id), _cudnn_tag())
     except Exception as _degrade_error:
         _swallowed("roop/cudnn_algo.py:102", _degrade_error, "fallback continued")
         return 'unknown-device'

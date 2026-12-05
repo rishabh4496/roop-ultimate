@@ -11,7 +11,7 @@ from roop.utilities import resolve_relative_path, conditional_download
 from roop.processors.enhance_common import is_usable, sized, fp32_trt_providers, exclusive
 from roop.precision_policy import providers_for
 from roop import session_pool
-from roop.processors import gpen256_runtime
+from roop.processors import graph_tune
 
 
 def _fp32_trt_providers(providers):
@@ -23,6 +23,11 @@ def _fp32_trt_providers(providers):
     if os.environ.get('ROOP_GPEN_FP16', '0') == '1':
         return providers
     return fp32_trt_providers(providers, 'gpen')
+
+
+def _graph_name(size):
+    """The auto-tune's cache name per GPEN size ('gpen256' keeps the 2026-12-05 verdicts)."""
+    return f'gpen{int(size)}'
 
 
 def _forced_pool(size):
@@ -130,21 +135,24 @@ class Enhance_GPEN():
                     model_path, providers=chain, sess_options=opts,
                     tag=f'enhancer:gpen_{size}')
 
-            # GPEN 256 on a GPU: fixed device I/O per session, under a CUDA graph
-            # when this machine's one-time auto-tune measured it faster and
-            # correct. See processors/gpen256_runtime.py for the numbers.
-            fast = (size == 256 and devicename.startswith('cuda')
-                    and gpen256_runtime.gpu_capable(providers))
-            graphed = fast and gpen256_runtime.decide_graph(
-                model_path, providers, _session,
-                device_id=getattr(roop.globals, 'cuda_device_id', 0), tag='GPEN 256')
-            chain = gpen256_runtime.graph_providers(providers) if graphed else providers
+            # On a GPU every GPEN size asks the one-time per-GPU auto-tune whether its
+            # network runs faster under a CUDA graph (processors/graph_tune.py). A graphed
+            # session owns fixed device I/O. GPEN 256 keeps fixed I/O even without the
+            # graph, as measured on 2026-12-05.
+            dev_id = getattr(roop.globals, 'cuda_device_id', 0)
+            gpu = devicename.startswith('cuda') and graph_tune.gpu_capable(providers)
+            plan = (graph_tune.decide(model_path, providers, _session, name=_graph_name(size),
+                                      size=size, device_id=dev_id, tag=f'GPEN {size}',
+                                      legacy_env='ROOP_GPEN256_GRAPH' if size == 256 else None)
+                    if gpu else graph_tune.Plan(False))
+            graphed = plan.use
+            fast = gpu and (size == 256 or graphed)
+            chain = graph_tune.graph_providers(providers) if graphed else providers
 
             def _build(_i=0):
                 sess = _session(chain)
                 if fast:
-                    return (sess, gpen256_runtime.FixedIOSlot(
-                        sess, getattr(roop.globals, 'cuda_device_id', 0), size))
+                    return (sess, graph_tune.make_slot(plan, sess, size, dev_id))
                 iob = sess.io_binding()
                 iob.bind_output(sess.get_outputs()[0].name, devicename)
                 return (sess, iob)
@@ -194,10 +202,10 @@ class Enhance_GPEN():
                         print(f"[GPEN] multi-context pool unavailable ({e}); "
                               f"falling back to one session behind the lock")
 
-            if size == 256:
-                _eff = getattr(locals().get('_precision'), 'effective', '?')
+            if devicename.startswith('cuda'):
+                _eff = getattr(locals().get('_precision'), 'effective', 'fp32' if size >= 1024 else '?')
                 _pool = self.pools.get(size)
-                print(f"[GPEN 256] engine: {session.get_providers()[0]} precision={_eff} "
+                print(f"[GPEN {size}] engine: {session.get_providers()[0]} precision={_eff} "
                       f"cuda_graph={'on' if graphed else 'off'} "
                       f"contexts={_pool.size if _pool is not None else 1}", flush=True)
 
@@ -224,7 +232,7 @@ class Enhance_GPEN():
 
         with exclusive(self.pools.get(sz), self._session_lock,
                        (self.model_gpen, self.io_bindings.get(sz))) as (sess, iob):
-            if isinstance(iob, gpen256_runtime.FixedIOSlot):
+            if isinstance(iob, graph_tune.FixedIOSlot):
                 ort_outs = [iob.run(x)]
             else:
                 iob.bind_cpu_input(self.name, x)

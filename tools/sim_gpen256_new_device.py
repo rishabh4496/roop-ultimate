@@ -30,12 +30,12 @@ ab.init_pipeline(provider, "hyperswap", None, None, sync_config=True)
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import bench_restorer_batch as brb  # noqa: E402
-from roop.processors import gpen256_runtime as rt  # noqa: E402
+from roop.processors import graph_tune as rt  # noqa: E402
 from roop.processors.Enhance_GPEN import Enhance_GPEN  # noqa: E402
 from roop.processors.Enhance_GPEN256Pro import Enhance_GPEN256Pro  # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="gpen_tune_")
-rt._cache_file = lambda ident: os.path.join(tmp, f"gpen256_graph_{ident}.json")
+rt._cache_file = lambda name, ident: os.path.join(tmp, f"{name}_graph_{ident}.json")
 rt.reset()
 
 

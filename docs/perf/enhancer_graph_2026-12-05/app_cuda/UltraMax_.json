@@ -1,0 +1,46 @@
+{
+ "provider": "cuda",
+ "rows": [
+  {
+   "enhancer": "UltraMax",
+   "graphed": false,
+   "tune": {
+    "use_graph": false,
+    "reason": "capture/measure failed: Fail: [ONNXRuntimeError] : 1 : FAIL : This session cannot use the graph capture feature as requested by the user  as all compute graph nodes have not been partitioned to the CUDAExecutionProvider",
+    "tag": "UltraMax",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 164.037,
+   "A_ms_all": [
+    163.007,
+    163.52,
+    164.719,
+    164.554
+   ],
+   "B_ms": 163.505,
+   "B_ms_all": [
+    163.424,
+    164.112,
+    163.138,
+    163.587
+   ],
+   "A_fps": 7.853,
+   "A_fps_all": [
+    7.801,
+    7.783,
+    7.904,
+    7.91
+   ],
+   "B_fps": 7.801,
+   "B_fps_all": [
+    7.893,
+    7.71,
+    7.891,
+    7.676
+   ],
+   "single_gain": 0.0032,
+   "threads_gain": -0.0066
+  }
+ ]
+}

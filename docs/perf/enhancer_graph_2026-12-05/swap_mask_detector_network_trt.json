@@ -1,0 +1,314 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "group": "swap",
+   "model": "inswapper",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "target": [
+     1,
+     3,
+     128,
+     128
+    ],
+    "source": [
+     1,
+     512
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 5.149,
+   "graph_ms": 4.863,
+   "gain": 0.0555
+  },
+  {
+   "group": "swap",
+   "model": "hyperswap_1a",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "source": [
+     1,
+     512
+    ],
+    "target": [
+     1,
+     3,
+     256,
+     256
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 3.704,
+   "graph_ms": 3.099,
+   "gain": 0.1632
+  },
+  {
+   "group": "swap",
+   "model": "hyperswap_1b",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "source": [
+     1,
+     512
+    ],
+    "target": [
+     1,
+     3,
+     256,
+     256
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 3.932,
+   "graph_ms": 3.241,
+   "gain": 0.1756
+  },
+  {
+   "group": "swap",
+   "model": "hyperswap_1c",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "source": [
+     1,
+     512
+    ],
+    "target": [
+     1,
+     3,
+     256,
+     256
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 3.853,
+   "graph_ms": 3.173,
+   "gain": 0.1766
+  },
+  {
+   "group": "swap",
+   "model": "hififace",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "target": [
+     1,
+     3,
+     256,
+     256
+    ],
+    "source": [
+     1,
+     512
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 3.525,
+   "graph_ms": 3.042,
+   "gain": 0.1372
+  },
+  {
+   "group": "mask",
+   "model": "xseg",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "xseg_input:0": [
+     1,
+     256,
+     256,
+     3
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 2.708,
+   "graph_ms": 2.283,
+   "gain": 0.1571
+  },
+  {
+   "group": "mask",
+   "model": "xseg_3",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     256,
+     256,
+     3
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 2.303,
+   "graph_ms": 1.582,
+   "gain": 0.313
+  },
+  {
+   "group": "mask",
+   "model": "occluder",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "in_face:0": [
+     1,
+     256,
+     256,
+     3
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 1.871,
+   "graph_ms": 1.248,
+   "gain": 0.3328
+  },
+  {
+   "group": "mask",
+   "model": "faceparser_resnet18",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     512,
+     512
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 1.962,
+   "graph_ms": 1.845,
+   "gain": 0.0596
+  },
+  {
+   "group": "detect",
+   "model": "retinaface_r50",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 1.837,
+   "graph_ms": 1.617,
+   "gain": 0.12
+  },
+  {
+   "group": "detect",
+   "model": "retinaface_10g",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 1.032,
+   "graph_ms": 0.852,
+   "gain": 0.1745
+  },
+  {
+   "group": "detect",
+   "model": "scrfd_10g",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input.1": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 1.266,
+   "graph_ms": 1.011,
+   "gain": 0.2012
+  },
+  {
+   "group": "detect",
+   "model": "det_10g",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input.1": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 0.922,
+   "graph_ms": 0.724,
+   "gain": 0.215
+  },
+  {
+   "group": "detect",
+   "model": "yoloface_8n",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 1.047,
+   "graph_ms": 0.59,
+   "gain": 0.4358
+  },
+  {
+   "group": "detect",
+   "model": "yunet",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 0.682,
+   "graph_ms": 0.342,
+   "gain": 0.4984
+  },
+  {
+   "group": "landmark",
+   "model": "2d106det",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "data": [
+     1,
+     3,
+     192,
+     192
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 0.626,
+   "graph_ms": 0.366,
+   "gain": 0.4162
+  },
+  {
+   "group": "recog",
+   "model": "w600k_r50",
+   "provider": "TensorrtExecutionProvider",
+   "inputs": {
+    "input.1": [
+     1,
+     3,
+     112,
+     112
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 1.522,
+   "graph_ms": 1.287,
+   "gain": 0.1543
+  }
+ ]
+}

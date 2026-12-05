@@ -1,0 +1,302 @@
+{
+ "provider": "cuda",
+ "rows": [
+  {
+   "group": "swap",
+   "model": "inswapper",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "target": [
+     1,
+     3,
+     128,
+     128
+    ],
+    "source": [
+     1,
+     512
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 17.37,
+   "graph_ms": 16.353,
+   "gain": 0.0585
+  },
+  {
+   "group": "swap",
+   "model": "hyperswap_1a",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "source": [
+     1,
+     512
+    ],
+    "target": [
+     1,
+     3,
+     256,
+     256
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 8.445,
+   "graph_ms": 6.697,
+   "gain": 0.207
+  },
+  {
+   "group": "swap",
+   "model": "hyperswap_1b",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "source": [
+     1,
+     512
+    ],
+    "target": [
+     1,
+     3,
+     256,
+     256
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 8.487,
+   "graph_ms": 6.702,
+   "gain": 0.2104
+  },
+  {
+   "group": "swap",
+   "model": "hyperswap_1c",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "source": [
+     1,
+     512
+    ],
+    "target": [
+     1,
+     3,
+     256,
+     256
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 8.504,
+   "graph_ms": 6.705,
+   "gain": 0.2116
+  },
+  {
+   "group": "swap",
+   "model": "hififace",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "target": [
+     1,
+     3,
+     256,
+     256
+    ],
+    "source": [
+     1,
+     512
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 8.487,
+   "graph_ms": 7.441,
+   "gain": 0.1233
+  },
+  {
+   "group": "mask",
+   "model": "xseg",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "xseg_input:0": [
+     1,
+     256,
+     256,
+     3
+    ]
+   },
+   "failed": "Fail: [ONNXRuntimeError] : 1 : FAIL : This session cannot use the graph capture feature as requested by the user  as all compute graph nodes have not been partitioned to the CUDAExecutionProvider"
+  },
+  {
+   "group": "mask",
+   "model": "xseg_3",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     256,
+     256,
+     3
+    ]
+   },
+   "failed": "Fail: [ONNXRuntimeError] : 1 : FAIL : This session cannot use the graph capture feature as requested by the user  as all compute graph nodes have not been partitioned to the CUDAExecutionProvider"
+  },
+  {
+   "group": "mask",
+   "model": "occluder",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "in_face:0": [
+     1,
+     256,
+     256,
+     3
+    ]
+   },
+   "failed": "Fail: [ONNXRuntimeError] : 1 : FAIL : This session cannot use the graph capture feature as requested by the user  as all compute graph nodes have not been partitioned to the CUDAExecutionProvider"
+  },
+  {
+   "group": "mask",
+   "model": "faceparser_resnet18",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     512,
+     512
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 2.404,
+   "graph_ms": 2.119,
+   "gain": 0.1186
+  },
+  {
+   "group": "detect",
+   "model": "retinaface_r50",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 8.028,
+   "graph_ms": 7.405,
+   "gain": 0.0776
+  },
+  {
+   "group": "detect",
+   "model": "retinaface_10g",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 3.318,
+   "graph_ms": 2.73,
+   "gain": 0.1772
+  },
+  {
+   "group": "detect",
+   "model": "scrfd_10g",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input.1": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 3.471,
+   "graph_ms": 2.836,
+   "gain": 0.183
+  },
+  {
+   "group": "detect",
+   "model": "det_10g",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input.1": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 3.389,
+   "graph_ms": 2.787,
+   "gain": 0.1776
+  },
+  {
+   "group": "detect",
+   "model": "yoloface_8n",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "failed": "RuntimeError: Error in execution: E:\\_work\\1\\s\\onnxruntime\\core\\providers\\cuda\\cuda_call.cc:129 onnxruntime::CudaCall E:\\_work\\1\\s\\onnxruntime\\core\\providers\\cuda\\cuda_call.cc:121 onnxruntime::CudaCall CUDA failure 901: operation failed due to a previous error during capture ; GPU=0 ; hostname=RISHA"
+  },
+  {
+   "group": "detect",
+   "model": "yunet",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input": [
+     1,
+     3,
+     640,
+     640
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 1.257,
+   "graph_ms": 0.581,
+   "gain": 0.5374
+  },
+  {
+   "group": "landmark",
+   "model": "2d106det",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "data": [
+     1,
+     3,
+     192,
+     192
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 0.62,
+   "graph_ms": 0.19,
+   "gain": 0.6929
+  },
+  {
+   "group": "recog",
+   "model": "w600k_r50",
+   "provider": "CUDAExecutionProvider",
+   "inputs": {
+    "input.1": [
+     1,
+     3,
+     112,
+     112
+    ]
+   },
+   "max_abs_diff": 0.0,
+   "plain_ms": 2.597,
+   "graph_ms": 2.197,
+   "gain": 0.1542
+  }
+ ]
+}

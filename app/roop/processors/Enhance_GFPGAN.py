@@ -11,6 +11,7 @@ from roop.processors.enhance_common import (is_usable, sized, exclusive,
                                             fp32_trt_providers,
                                             looks_collapsed)
 from roop import session_pool
+from roop.processors import graph_tune
 
 
 class Enhance_GFPGAN():
@@ -20,6 +21,7 @@ class Enhance_GFPGAN():
     name = None
     devicename = None
     pool = None
+    graphed = False    # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
     io_binding = None
     _lut = None
 
@@ -68,10 +70,24 @@ class Enhance_GFPGAN():
             opts = get_onnx_session_options()
             self.devicename = self.plugin_options["devicename"].replace('mps', 'cpu')
 
-            def _build(_i=0):
+            def _session(chain):
                 from roop.strict_session import create_strictly_accelerated_session
-                sess = create_strictly_accelerated_session(
-                    model_path, providers=providers, sess_options=opts, tag='enhancer:gfpgan')
+                return create_strictly_accelerated_session(
+                    model_path, providers=chain, sess_options=opts, tag='enhancer:gfpgan')
+
+            # A CUDA graph when this GPU's one-time auto-tune measured it faster and
+            # identical (processors/graph_tune.py); fixed device I/O while graphed.
+            plan, chain, dev_id = graph_tune.plan_for(
+                model_path, providers, _session, self.devicename,
+                name='gfpgan', size=512, tag='GFPGAN')
+            self.graphed = plan.use
+
+            def _build(_i=0):
+                sess = _session(chain)
+                if plan.use:
+                    slot = graph_tune.make_slot(plan, sess, 512, dev_id)
+                    slot.run(np.zeros((1, 3, 512, 512), np.float32))
+                    return (sess, slot)
                 iob = sess.io_binding()
                 iob.bind_output(sess.get_outputs()[0].name, self.devicename)
                 return (sess, iob)
@@ -122,9 +138,12 @@ class Enhance_GFPGAN():
         # Exclusive use of session and io_binding.
         with exclusive(self.pool, self._session_lock,
                        (self.model_gfpgan, self.io_binding)) as (sess, iob):
-            iob.bind_cpu_input(self.name, x)
-            sess.run_with_iobinding(iob)
-            ort_outs = iob.copy_outputs_to_cpu()
+            if isinstance(iob, graph_tune.FixedIOSlot):
+                ort_outs = [iob.run(x)]
+            else:
+                iob.bind_cpu_input(self.name, x)
+                sess.run_with_iobinding(iob)
+                ort_outs = iob.copy_outputs_to_cpu()
         result = ort_outs[0][0]
         del ort_outs
 

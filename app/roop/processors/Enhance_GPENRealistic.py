@@ -62,6 +62,7 @@ from roop.processors.enhance_common import (looks_collapsed, sized, exclusive,
                                             luma_only_recolour)
 from roop.utilities import resolve_relative_path, conditional_download
 from roop import session_pool
+from roop.processors import graph_tune
 from roop.precision_policy import providers_for
 
 try:
@@ -129,6 +130,7 @@ class Enhance_GPENRealistic:
         self.io_binding = None
         self.size = self._SIZE
         self.pool = None          # SessionPool of (session, io_binding) slots
+        self.graphed = False      # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
         self.in_name = None
         self.out_name = None
         self._lut = None
@@ -204,6 +206,22 @@ class Enhance_GPENRealistic:
         from roop import predictor
         predictor.verify_and_warmup(self.session, session_providers,
                                     'enhancer:gpen_realistic', default_hw=(512,))
+        # A CUDA graph when this GPU's one-time auto-tune measured it faster and identical
+        # (processors/graph_tune.py), on whatever providers the canary settled on. Same
+        # network and cache name as plain GPEN of this size. A graphed session owns a fixed
+        # slot; the zero-copy path hands it the ring's tensor device-to-device.
+        plan, chain, dev_id = graph_tune.plan_for(
+            model_path, session_providers, _session, self.devicename,
+            name=f'gpen{self.size}', size=self.size, tag='GPEN Realistic',
+            plain_session=self.session)
+        self.graphed = plan.use
+        if plan.use:
+            def _build(_i=0):
+                sess = _session(chain)
+                slot = graph_tune.make_slot(plan, sess, self.size, dev_id)
+                slot.run(np.zeros((1, 3, self.size, self.size), np.float32))
+                return (sess, slot)
+            self.session, self.io_binding = _build()
         # uint8 -> float32 normalised to [-1, 1], in one gather.
         self._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0)
 
@@ -362,8 +380,13 @@ class Enhance_GPENRealistic:
                 slot.load(self._lut_t[src_t.long()].permute(2, 0, 1).flip(0).unsqueeze(0))
                 with exclusive(self.pool, self._session_lock,
                                (self.session, self.io_binding)) as (sess, iob):
-                    out = slot.run(sess, iob, self.in_name, self.out_name, dev,
-                                   output_is_static=True)
+                    if isinstance(iob, graph_tune.FixedIOSlot):
+                        out = iob.run_device(slot.input, torch.float32)
+                        if out is None:
+                            raise RuntimeError('graph slot: device-to-device copy unavailable')
+                    else:
+                        out = slot.run(sess, iob, self.in_name, self.out_name, dev,
+                                       output_is_static=True)
                 hwc = out[0].flip(0).permute(1, 2, 0)
                 finite = torch.isfinite(hwc.sum())
                 restored = model_output_to_u8_tensor(hwc)
@@ -410,6 +433,8 @@ class Enhance_GPENRealistic:
         x = self._lut[src.transpose(2, 0, 1)[::-1]][None]
 
         def _infer(sess, iob):
+            if isinstance(iob, graph_tune.FixedIOSlot):
+                return [iob.run(x)]
             # The zero-copy path leaves this binding cleared; bind the output
             # here rather than rely on what `_bind` did once at construction.
             if hasattr(iob, 'clear_binding_inputs'):

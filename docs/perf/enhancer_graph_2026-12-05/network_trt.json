@@ -1,0 +1,167 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "network": "gpen_256",
+   "provider": "TensorrtExecutionProvider",
+   "build_s": 4.2,
+   "plain_ms": 3.476,
+   "graph_ms": 2.974,
+   "gain": 0.1444,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    3.663,
+    3.323,
+    3.385,
+    3.567
+   ],
+   "graph_all": [
+    3.038,
+    3.027,
+    2.921,
+    2.901
+   ]
+  },
+  {
+   "network": "gpen_512",
+   "provider": "TensorrtExecutionProvider",
+   "build_s": 360.0,
+   "plain_ms": 21.369,
+   "graph_ms": 19.252,
+   "gain": 0.0991,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    21.187,
+    21.564,
+    21.552,
+    19.368
+   ],
+   "graph_all": [
+    21.305,
+    19.262,
+    18.585,
+    19.242
+   ]
+  },
+  {
+   "network": "gpen_1024",
+   "skipped": "model missing"
+  },
+  {
+   "network": "gpen_2048",
+   "skipped": "model missing"
+  },
+  {
+   "network": "gfpgan",
+   "provider": "TensorrtExecutionProvider",
+   "build_s": 44.0,
+   "plain_ms": 28.605,
+   "graph_ms": 27.15,
+   "gain": 0.0509,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    28.919,
+    28.291,
+    29.281,
+    27.174
+   ],
+   "graph_all": [
+    27.529,
+    28.64,
+    25.771,
+    26.77
+   ]
+  },
+  {
+   "network": "codeformer",
+   "provider": "TensorrtExecutionProvider",
+   "build_s": 27.0,
+   "plain_ms": 21.447,
+   "graph_ms": 19.737,
+   "gain": 0.0797,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    21.79,
+    21.104,
+    21.102,
+    23.296
+   ],
+   "graph_all": [
+    20.055,
+    19.486,
+    19.628,
+    19.847
+   ]
+  },
+  {
+   "network": "codeformer_fp16",
+   "provider": "TensorrtExecutionProvider",
+   "build_s": 302.6,
+   "plain_ms": 24.82,
+   "graph_ms": 23.759,
+   "gain": 0.0428,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    129.892,
+    24.735,
+    24.829,
+    24.81
+   ],
+   "graph_all": [
+    23.751,
+    23.742,
+    24.006,
+    23.766
+   ]
+  },
+  {
+   "network": "ultramax",
+   "provider": "TensorrtExecutionProvider",
+   "build_s": 1.4,
+   "plain_ms": 24.929,
+   "graph_ms": 23.715,
+   "gain": 0.0487,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    293.019,
+    24.647,
+    24.77,
+    25.088
+   ],
+   "graph_all": [
+    23.693,
+    23.698,
+    23.864,
+    23.732
+   ]
+  },
+  {
+   "network": "restoreformer_pp",
+   "provider": "TensorrtExecutionProvider",
+   "build_s": 2.7,
+   "plain_ms": 43.821,
+   "graph_ms": 42.981,
+   "gain": 0.0192,
+   "max_abs_diff": 0.0,
+   "finite": true,
+   "plain_all": [
+    44.211,
+    43.576,
+    44.066,
+    38.309
+   ],
+   "graph_all": [
+    43.384,
+    41.75,
+    43.34,
+    42.623
+   ]
+  }
+ ]
+}

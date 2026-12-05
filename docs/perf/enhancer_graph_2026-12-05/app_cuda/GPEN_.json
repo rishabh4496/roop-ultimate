@@ -1,0 +1,52 @@
+{
+ "provider": "cuda",
+ "rows": [
+  {
+   "enhancer": "GPEN",
+   "graphed": false,
+   "tune": {
+    "plain_ms": 63.676,
+    "graph_ms": 62.535,
+    "max_abs_diff": 0.0008374452590942383,
+    "finite": true,
+    "calls": 15,
+    "use_graph": false,
+    "reason": "graph 62.53 ms vs plain 63.68 ms (+1.8%): below 5%",
+    "provider": "CUDAExecutionProvider",
+    "tag": "GPEN 512",
+    "cached": false
+   },
+   "max_pixel_diff": 1,
+   "A_ms": 67.91,
+   "A_ms_all": [
+    68.045,
+    67.747,
+    67.969,
+    67.85
+   ],
+   "B_ms": 67.948,
+   "B_ms_all": [
+    68.014,
+    67.861,
+    68.052,
+    67.882
+   ],
+   "A_fps": 15.926,
+   "A_fps_all": [
+    15.889,
+    15.937,
+    15.953,
+    15.916
+   ],
+   "B_fps": 15.949,
+   "B_fps_all": [
+    15.922,
+    15.976,
+    15.949,
+    15.95
+   ],
+   "single_gain": -0.0006,
+   "threads_gain": 0.0014
+  }
+ ]
+}

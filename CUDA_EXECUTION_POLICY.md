@@ -150,24 +150,39 @@ unless `ROOP_ULTRAMAX_TRT_RING=1` (see `docs/perf/stage3_zero_copy_ring_2026-10-
 The compositor still takes NumPy, so ONE device-to-host copy of the finished uint8 face remains per
 face; removing it means changing the merger API, not the enhancers.
 
-## GPEN-256 network under a CUDA graph, auto-tuned per GPU (2026-12-05, RTX 4070)
+## Enhancer networks under CUDA graphs, auto-tuned per GPU (2026-12-05, RTX 4070)
 
-Unlike the GPEN 256 Pro *filter* graph above (rejected, 23% slower), the GPEN-256 *network* gains from a graph. It is a
-small StyleGAN decoder of many short kernels, so launch overhead is a large share of its time. Network alone, GPU-resident
-I/O, interleaved: TensorRT FP32 level 5 3.60 -> **2.81 ms**. CUDA EP FP32 (the RTX 3060 path) 9.42 -> **7.72 ms**,
-bit-identical.
+Every ONNX face enhancer asks `roop/processors/graph_tune.py` once per GPU whether its network runs faster under a CUDA
+graph: GPEN 256/512/1024/2048, GPEN Ultimate, GPEN 256 Pro, GPEN Realistic, GFPGAN, CodeFormer (both tiers), UltraMax,
+RestoreFormer++ and Restore Ultra. The verdict is per network, provider chain and machine. A graph removes kernel-launch
+cost, so it pays on small, launch-bound networks and hardly at all on big ones. Unlike the GPEN 256 Pro *filter* graph
+above (rejected, 23% slower), the GPEN-256 *network* gains. What the tune decided on the RTX 4070
+(`docs/perf/enhancer_graph_2026-12-05/`):
+
+| Network | TensorRT | CUDA EP (RTX 3060 route) |
+|---|---|---|
+| GPEN-256 (GPEN 256, GPEN 256 Pro) | on, +10% | on, +13% |
+| GPEN-512 (GPEN, GPEN Ultimate, GPEN Realistic) | off: +3.1-3.5% single-threaded, -1.5 to -2.6% at 4 threads | off (+2%, and the output moved by 1.3e-3) |
+| CodeFormer, UltraMax | **off: the graph kept the fidelity weight it captured** | CodeFormer: on, +6.9% (the weight follows on this route); UltraMax: cannot capture |
+| GFPGAN, RestoreFormer++, Restore Ultra | off, under 5% | off, under 5% |
 
 | Rule | Where it is enforced |
 |---|---|
-| A graph replays captured device addresses, so each session owns one input and one output `OrtValue` for life, refilled with `update_inplace` | `gpen256_runtime.FixedIOSlot` |
-| One slot per session. The caller's `exclusive` lease/lock already gives one thread per session | `Enhance_GPEN`, `Enhance_GPEN256Pro` |
-| Capture is enabled on the LEADING GPU provider only. In a TensorRT chain the CUDA EP fallback does not capture | `gpen256_runtime.graph_providers` |
-| A graphed session never sees the generic host-input warm-up (`verify_and_warmup(..., warmup=False)`). It is warmed through its slot | both processors' `Initialize` |
-| Graph on only if the first start on this GPU measured it finite, within 1e-3 of the plain output, and >= 3% faster. The verdict is cached under `backend_manager.cache_namespace` + provider chain + model, and capture failure falls back to plain | `gpen256_runtime.decide_graph`, `verdict` |
-| `ROOP_GPEN256_GRAPH=0/1` pins it | `decide_graph` |
+| A graph replays captured device addresses, so a graphed session owns one `FixedIOSlot`: EVERY input and output bound to one ORT-owned device buffer for life. It is never run through any other binding | `graph_tune.FixedIOSlot`; each processor's `Run` |
+| Outputs the model leaves symbolic (CodeFormer, RestoreFormer++) are sized from one plain run and stored with the verdict | `graph_tune.probe_outputs`, `decide` |
+| The slot's host copies run on its own NON-BLOCKING stream. `update_inplace` / `OrtValue.numpy()` copy on the legacy default stream, which stalls every other context | `FixedIOSlot._copy` |
+| The zero-copy ring (RestoreFormer++, GPEN Realistic, UltraMax) hands a graphed slot its tensor device-to-device. The output is copied out of the ORT-owned buffer, never bound into torch memory | `FixedIOSlot.run_device` |
+| Capture is enabled on the LEADING GPU provider only. In a TensorRT chain the CUDA EP fallback does not capture | `graph_tune.graph_providers` |
+| A graph is kept only if its output is finite and within 1e-3 of the plain output for the image AND for a changed value of every other input, and it is >= 5% faster. Under TensorRT a graph froze CodeFormer's fidelity weight (output off by 2.1 in [-1, 1], 52/255 per pixel); the check now refuses it | `graph_tune.measure`, `verdict` |
+| 5%, not 3%: the 512-px GPEN networks cleared 3% single-threaded and lost throughput at 4 threads | `graph_tune.MIN_GAIN` |
+| The verdict is cached under `backend_manager.cache_namespace` + provider options + model. A timing taken with under 5% VRAM free is not cached; a wrong graph is cached whatever the memory; an out-of-memory capture is not cached | `graph_tune.decide` |
+| The tune uses the processor's own plain session as its plain arm where one exists, so it holds one extra session, not two | `plain_session=` in the processors |
+| `ROOP_ENHANCER_GRAPH=0/1` pins every network; `ROOP_ENHANCER_GRAPH="gfpgan:0,codeformer:1"` pins some; `ROOP_GPEN256_GRAPH` still pins GPEN-256 | `graph_tune.pinned` |
 
-Tests: `app/tests/test_gpen256_runtime.py` (the GPU case drives several different inputs through one captured graph).
-RTX 3060 / 4060: not measured. The auto-tune decides on that card. Numbers: `docs/perf/gpen256_2026-12-05/`.
+Tests: `app/tests/test_graph_tune.py`. Its GPU cases drive several inputs through one captured graph and change
+CodeFormer's weight inside a graph. Harnesses: `tools/bench_enhancer_graph.py` (network), `tools/ab_enhancer_graph_run.py`
+(every enhancer's `Run()`, graph pinned off vs auto, one process per enhancer). RTX 3060 / 4060 hardware: not run; the
+tune decides on the card.
 
 ## Stage 12 — fork-join streams, GPU spatial ops, graphs for compositing (2026-10-19, RTX 4070)
 

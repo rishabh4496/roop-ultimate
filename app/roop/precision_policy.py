@@ -459,7 +459,7 @@ def _global_precision() -> str:
 # 2026-12-05: 'gpen_bfr_256' (GPEN 256, GPEN 256 Pro, GPEN Realistic's 256 tier) joins them on a MEASUREMENT that reverses the
 # Stage 2 premise below ("FP32 would cost an unmeasured amount of throughput"). RTX 4070, network alone, 32 real faces, interleaved
 # (tools/bench_gpen256_network.py): shipped mixed L3 3.98 ms, SSIM 0.850 / cosine min 0.916 vs the FP32 model; FP32 at builder
-# level 5 (BUILD_OVERRIDES below) 3.60 ms, SSIM 0.9998; the same under a CUDA graph (processors/gpen256_runtime.py) 2.81 ms. The
+# level 5 (BUILD_OVERRIDES below) 3.60 ms, SSIM 0.9998; the same under a CUDA graph (processors/graph_tune.py) 2.81 ms. The
 # FP16 gap is visible: smoother, pinker skin - the "plastic GPEN" look - and a FP16 level-5 build lands on either look from build
 # to build. The 3060 (CUDA EP, FP32) already showed the FP32 look; now both machines do. Revert:
 # ROOP_TRT_MODEL_PRECISION="gpen_bfr_256:global" and ROOP_TRT_MODEL_BUILD="gpen_bfr_256:l=3".

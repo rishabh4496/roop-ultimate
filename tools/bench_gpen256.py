@@ -89,7 +89,7 @@ def main() -> int:
                 src = c if c.shape[0] == sz else cv2.resize(c, (sz, sz), interpolation=cv2.INTER_CUBIC)
                 x = lut[src.transpose(2, 0, 1)[::-1]][None]
                 t1 = time.perf_counter()
-                if hasattr(iob, "run"):          # gpen256_runtime.FixedIOSlot
+                if hasattr(iob, "run"):          # graph_tune.FixedIOSlot
                     outs = [iob.run(x)]
                 else:
                     iob.bind_cpu_input(proc.name, x)

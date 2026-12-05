@@ -1,0 +1,46 @@
+{
+ "provider": "cuda",
+ "rows": [
+  {
+   "enhancer": "Codeformer (fp16)",
+   "graphed": false,
+   "tune": {
+    "use_graph": false,
+    "reason": "capture/measure failed: Fail: [ONNXRuntimeError] : 1 : FAIL : This session cannot use the graph capture feature as requested by the user  as all compute graph nodes have not been partitioned to the CUDAExecutionProvider",
+    "tag": "CodeFormer fp16",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 122.725,
+   "A_ms_all": [
+    123.776,
+    122.761,
+    122.672,
+    122.689
+   ],
+   "B_ms": 122.82,
+   "B_ms_all": [
+    123.248,
+    122.308,
+    123.006,
+    122.633
+   ],
+   "A_fps": 7.998,
+   "A_fps_all": [
+    8.027,
+    8.058,
+    7.915,
+    7.969
+   ],
+   "B_fps": 7.967,
+   "B_fps_all": [
+    7.925,
+    8.013,
+    7.92,
+    8.009
+   ],
+   "single_gain": -0.0008,
+   "threads_gain": -0.0039
+  }
+ ]
+}

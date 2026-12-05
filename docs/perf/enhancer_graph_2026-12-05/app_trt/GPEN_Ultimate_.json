@@ -1,0 +1,52 @@
+{
+ "provider": "tensorrt",
+ "rows": [
+  {
+   "enhancer": "GPEN Ultimate",
+   "graphed": true,
+   "tune": {
+    "plain_ms": 17.97,
+    "graph_ms": 17.338,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 40,
+    "use_graph": true,
+    "reason": "graph 17.34 ms vs plain 17.97 ms (+3.5%)",
+    "provider": "TensorrtExecutionProvider",
+    "tag": "GPEN 512",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 30.977,
+   "A_ms_all": [
+    30.882,
+    31.08,
+    30.967,
+    30.987
+   ],
+   "B_ms": 30.463,
+   "B_ms_all": [
+    30.397,
+    30.268,
+    30.725,
+    30.529
+   ],
+   "A_fps": 56.542,
+   "A_fps_all": [
+    56.424,
+    56.899,
+    56.661,
+    53.368
+   ],
+   "B_fps": 55.078,
+   "B_fps_all": [
+    54.941,
+    55.216,
+    55.58,
+    54.476
+   ],
+   "single_gain": 0.0166,
+   "threads_gain": -0.0259
+  }
+ ]
+}

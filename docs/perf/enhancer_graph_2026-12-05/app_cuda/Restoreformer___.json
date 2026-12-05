@@ -1,0 +1,52 @@
+{
+ "provider": "cuda",
+ "rows": [
+  {
+   "enhancer": "Restoreformer++",
+   "graphed": false,
+   "tune": {
+    "plain_ms": 128.172,
+    "graph_ms": 122.68,
+    "max_abs_diff": 0.0,
+    "finite": true,
+    "calls": 8,
+    "use_graph": false,
+    "reason": "graph 122.68 ms vs plain 128.17 ms (+4.3%): below 5%",
+    "provider": "CUDAExecutionProvider",
+    "tag": "RestoreFormer++",
+    "cached": false
+   },
+   "max_pixel_diff": 0,
+   "A_ms": 128.5,
+   "A_ms_all": [
+    128.622,
+    128.488,
+    128.377,
+    128.512
+   ],
+   "B_ms": 128.564,
+   "B_ms_all": [
+    128.469,
+    128.416,
+    128.658,
+    128.75
+   ],
+   "A_fps": 7.827,
+   "A_fps_all": [
+    7.858,
+    7.789,
+    7.808,
+    7.845
+   ],
+   "B_fps": 7.818,
+   "B_fps_all": [
+    7.833,
+    7.814,
+    7.823,
+    7.8
+   ],
+   "single_gain": -0.0005,
+   "threads_gain": -0.0011
+  }
+ ]
+}

@@ -78,7 +78,7 @@ from roop.utilities import resolve_relative_path, conditional_download
 from roop import session_pool
 from roop.precision_policy import providers_for
 from roop.runtime_optimizer import CUDAGraphRunner
-from roop.processors import gpen256_runtime
+from roop.processors import graph_tune
 
 try:
     import torch
@@ -234,18 +234,22 @@ class Enhance_GPEN256Pro:
 
         # Fixed device I/O per session, under a CUDA graph when this machine's
         # one-time auto-tune measured it faster and correct
-        # (processors/gpen256_runtime.py).
+        # (processors/graph_tune.py). Same network and cache name as GPEN 256, so one
+        # tune serves both.
         device_id = getattr(roop.globals, 'cuda_device_id', 0)
         fast = (not self._cpu_only and self.devicename.startswith('cuda')
-                and gpen256_runtime.gpu_capable(providers))
-        self.graphed = fast and gpen256_runtime.decide_graph(
-            model_path, providers, _session, device_id=device_id, tag='GPEN 256 Pro')
-        chain = gpen256_runtime.graph_providers(providers) if self.graphed else providers
+                and graph_tune.gpu_capable(providers))
+        plan = (graph_tune.decide(model_path, providers, _session, name='gpen256', size=self._SIZE,
+                                  device_id=device_id, tag='GPEN 256 Pro',
+                                  legacy_env='ROOP_GPEN256_GRAPH')
+                if fast else graph_tune.Plan(False))
+        self.graphed = plan.use
+        chain = graph_tune.graph_providers(providers) if self.graphed else providers
 
         def _build(_i=0):
             sess = _session(chain)
             if fast:
-                return (sess, gpen256_runtime.FixedIOSlot(sess, device_id, self._SIZE))
+                return (sess, graph_tune.make_slot(plan, sess, self._SIZE, device_id))
             iob = sess.io_binding()
             iob.bind_output(sess.get_outputs()[0].name, self.devicename)
             return (sess, iob)
@@ -710,7 +714,7 @@ class Enhance_GPEN256Pro:
             # on this Windows/ORT build; plain Run releases each result.
             if self._cpu_only:
                 return sess.run([self.out_name], {self.in_name: x})
-            if isinstance(iob, gpen256_runtime.FixedIOSlot):
+            if isinstance(iob, graph_tune.FixedIOSlot):
                 return [iob.run(x)]
             iob.bind_cpu_input(self.in_name, x)
             sess.run_with_iobinding(iob)

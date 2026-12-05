@@ -10,6 +10,7 @@ from roop.utilities import resolve_relative_path
 from roop.processors.enhance_common import is_usable, sized, exclusive
 from roop.precision_policy import providers_for
 from roop import session_pool
+from roop.processors import graph_tune
 
 
 # THREAD_LOCK = threading.Lock()
@@ -22,6 +23,8 @@ class Enhance_CodeFormer():
     fp16 = False
     in_dtype = np.float32
     pool = None        # SessionPool of independent sessions for TRT multi-context
+    graphed = False    # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
+    _graph_slots = None  # id(session) -> graph_tune.FixedIOSlot while graphed
     # Guards the SINGLE shared session used when there is no pool. This
     # class keeps its session on the CLASS, not the instance, so the lock lives
     # there too.
@@ -91,13 +94,38 @@ class Enhance_CodeFormer():
                 return create_strictly_accelerated_session(
                     model_path, providers=chain, sess_options=opts, tag=tag)
 
+            # A CUDA graph when this GPU's one-time auto-tune measured it faster and
+            # identical (processors/graph_tune.py). A graphed session owns a fixed slot
+            # (image, fidelity weight and all three outputs bound for life).
+            self.in_dtype = np.float16 if want_fp16 else np.float32
+            self._graph_slots = {}
+            w0 = {'w': np.array([0.5], dtype=np.float64)}
+            # The plain primary first: the tune uses it as its plain arm (one extra session
+            # during the tune instead of two), and it is what runs when the graph is refused.
             self.model_codeformer, session_providers = build_session_with_fallback(
                 _create, session_providers, tag=tag)
+            plan, chain, dev_id = graph_tune.plan_for(
+                model_path, session_providers, _create, self.devicename,
+                name='codeformer_fp16' if want_fp16 else 'codeformer', size=512,
+                tag='CodeFormer fp16' if want_fp16 else 'CodeFormer',
+                extra_inputs=w0, input_dtype=self.in_dtype, plain_session=self.model_codeformer)
+            self.graphed = plan.use
+
+            def _attach(sess):
+                if plan.use:
+                    slot = graph_tune.make_slot(plan, sess, 512, dev_id, extra_inputs=w0,
+                                                input_dtype=self.in_dtype)
+                    slot.run(np.zeros((1, 3, 512, 512), self.in_dtype))
+                    slot.w = 0.5
+                    self._graph_slots[id(sess)] = slot
+                return sess
+
+            if plan.use:
+                self.model_codeformer = _attach(_create(chain))
             def _build(_i=0):
-                return _create(session_providers)
+                return _attach(_create(chain))
             self.model_inputs = self.model_codeformer.get_inputs()
             self.model_outputs = self.model_codeformer.get_outputs()
-            self.in_dtype = np.float16 if 'float16' in self.model_inputs[0].type else np.float32
             self._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0).astype(self.in_dtype)
 
             # Optional TensorRT multi-context pool: the primary session plus
@@ -231,6 +259,12 @@ class Enhance_CodeFormer():
         cf_fidelity = getattr(roop.globals, 'codeformer_fidelity', 0.5)
 
         def _infer(sess):
+            slot = self._graph_slots.get(id(sess)) if self._graph_slots else None
+            if slot is not None:
+                if slot.w != cf_fidelity:
+                    slot.set(self.model_inputs[1].name, np.array([cf_fidelity], dtype=np.float64))
+                    slot.w = cf_fidelity
+                return [slot.run(x)]
             iob = getattr(sess, '_cached_io_binding', None)
             if iob is None:
                 iob = sess.io_binding()
@@ -278,6 +312,7 @@ class Enhance_CodeFormer():
         if self.pool is not None:
             self.pool.release()
             self.pool = None
+        self._graph_slots = {}
         if hasattr(self.model_codeformer, '_cached_io_binding'):
             del self.model_codeformer._cached_io_binding
         del self.model_codeformer
