@@ -1188,7 +1188,10 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         if getattr(options, 'stabilize_enhancer', False):
             from roop.one_euro import EnhancerStabilizer
             _st = getattr(options, 'stabilize_enhancer_strength', 0.5)
-            self._enh_stab_factory = lambda: EnhancerStabilizer(strength=_st)
+            # One stats dict for every per-block instance, so the end-of-run
+            # line (_report_smoother_summaries) counts the whole render.
+            _es_stats = {}
+            self._enh_stab_factory = lambda: EnhancerStabilizer(strength=_st, stats=_es_stats)
             self.enh_stabilizer = self._enh_stab_factory()
         else:
             self.enh_stabilizer = None
@@ -2215,6 +2218,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         the only thing that separates them. (Session Log 2026-08-30 section 0:
         four enhancers failed on 60 of 60 frames while the audit read 100%.)
         """
+        _es = getattr(self, 'enh_stabilizer', None)
+        if _es is not None and hasattr(_es, 'summary_line'):
+            print(_es.summary_line(), flush=True)
         _ms = getattr(self, 'mask_stabilizer', None)
         if _ms is not None and hasattr(_ms, 'flow_summary_line'):
             _line = _ms.flow_summary_line()

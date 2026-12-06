@@ -540,16 +540,123 @@ class EnhancerStabilizer:
 
     Blend hard when the face is still → kills flicker; pass the current frame
     through on fast motion → avoids ghosting. Per-face tracking by kps centroid.
+
+    Structure release (profile ghost audit, 2026-12-06). The scalar motion term
+    is the kps CENTROID step, which a head turning in place does not move: on
+    a turn into profile the filter sat near its floor and a third of each
+    output face was the face from three frames earlier, which showed as a
+    second nose edge and a smeared lip line. The 5 keypoints cannot see that
+    turn either (at full profile their shape change is the size of frontal
+    jitter). So the release is read from the crop itself. The
+    current crop and the stored history are compared at a coarse scale
+    (`release_size` px, Gaussian `release_sigma`), where the restorer's
+    pore/lash shimmer has averaged out and what remains is structure: a
+    nose edge, a lip line, a jaw that moved. Where that difference exceeds
+    `release_floor` (fraction of full scale) the blend factor rises
+    toward 1 over `release_knee`, PER REGION. The cheek keeps its smoothing
+    while the moved silhouette takes the current frame. A frame where nothing
+    crosses the floor is blended with the scalar alpha exactly as before.
+    `release_knee <= 0` switches it off.
+
+    Crop-space motion (same audit). At profile the 5-point alignment wobbles:
+    the aligned crop drifts ~1.4 px a frame (median, s7 at |yaw| 75+; 0.6 px
+    frontal) while the head's centroid in the frame stays put, so the centroid
+    term reads "still" and the filter averaged ~5 misregistered crops. Strands
+    and skin smeared, and speckles appeared at the silhouette. The crop's own
+    motion is therefore measured too: the sub-pixel phase-correlation shift
+    between consecutive INPUT crops (grey, `shift_size` px; 0.02 px on
+    shimmer-only frames, within 10% on a real 1.5 px shift). Above
+    `shift_floor_px` it raises the cutoff by `shift_beta` per crop pixel.
+    Warping the history instead was tried and rejected: one global shift lined
+    up the hair and moved the face further off, and DIS flow returned ~15 px of
+    noise on flat skin. Texture shimmer during motion is left to the
+    flow-gated HF texture stabiliser. `shift_beta <= 0` switches it off.
     """
 
-    def __init__(self, strength=0.5, max_missing=8, match_scale=0.6, motion_beta=8.0):
+    def __init__(self, strength=0.5, max_missing=8, match_scale=0.6, motion_beta=8.0,
+                 release_floor=0.01, release_knee=0.02, release_sigma=1.5, release_size=64,
+                 shift_size=256, shift_floor_px=0.3, shift_beta=0.4, stats=None):
         self.strength = float(min(max(strength, 0.0), 1.0))
         # strength 0 → light (base_cutoff 0.42), strength 1 → heavy (0.02)
         self.base_cutoff = 0.4 * (1.0 - self.strength) + 0.02
         self.motion_beta = float(motion_beta)
         self.max_missing = int(max_missing)
         self.match_scale = float(match_scale)
+        self.release_floor = float(release_floor)
+        self.release_knee = float(release_knee)
+        self.release_sigma = float(release_sigma)
+        self.release_size = int(release_size)
+        self.shift_size = int(shift_size)
+        self.shift_floor_px = float(shift_floor_px)
+        self.shift_beta = float(shift_beta)
+        self._window = None
+        # Shared across the per-block instances the parallel path builds, so the
+        # end-of-run line counts the whole render (see summary_line).
+        self.release_stats = stats if stats is not None else {}
+        for k in ('frames', 'released', 'shifted'):
+            self.release_stats.setdefault(k, 0)
         self.tracks = []   # [{prev(float32 crop), centroid, last_t}]
+
+    def summary_line(self):
+        st = self.release_stats
+        n = st['frames']
+        if n == 0:
+            return ('[Stabilize] enhancer stabiliser: no matched face reached the blend; '
+                    'it had no effect on this run')
+        return ('[Stabilize] enhancer stabiliser: %d blends, crop motion backed off %d (%.1f%%), '
+                'structure released on %d (%.1f%%)'
+                % (n, st['shifted'], 100.0 * st['shifted'] / n,
+                   st['released'], 100.0 * st['released'] / n))
+
+    @staticmethod
+    def _gray_small(img, size):
+        import cv2
+        x = img if img.dtype == np.float32 else img.astype(np.float32)
+        if x.ndim == 3 and x.shape[2] == 3:
+            x = cv2.cvtColor(x, cv2.COLOR_BGR2GRAY)
+        elif x.ndim == 3:
+            x = x.mean(axis=2)
+        return cv2.resize(x, (size, size), interpolation=cv2.INTER_AREA)
+
+    def _coarse(self, img):
+        """Grey, `release_size` square, blurred: the structure of a crop
+        without its texture. Float32 0-255 regardless of channel count."""
+        import cv2
+        return cv2.GaussianBlur(self._gray_small(img, self.release_size), (0, 0), self.release_sigma)
+
+    def _crop_shift(self, crop, tr, t):
+        """Crop pixels the aligned content moved since the previous frame of
+        this track (0.0 when there is no adjacent previous frame). Always
+        records this frame's observation on `tr`."""
+        if self.shift_beta <= 0.0 or self.shift_size <= 0:
+            return 0.0
+        import cv2
+        s = self.shift_size
+        gray = self._gray_small(crop, s)
+        prev_gray = tr.get('gray')
+        tr['gray'] = gray
+        if prev_gray is None or t - tr['last_t'] != 1:
+            return 0.0
+        if self._window is None:
+            self._window = cv2.createHanningWindow((s, s), cv2.CV_32F)
+        (dx, dy), _resp = cv2.phaseCorrelate(prev_gray, gray, self._window)
+        h, w = crop.shape[:2]
+        return float(np.hypot(dx * w / float(s), dy * h / float(s)))
+
+    def _release(self, current, previous, a):
+        """Blend factor for `current` vs the stored history: the scalar `a`
+        when no region's structure moved, else an (H, W, 1) map >= a."""
+        if self.release_knee <= 0.0:
+            return a
+        import cv2
+        d = np.abs(self._coarse(current) - self._coarse(previous)) / 255.0
+        m = np.clip((d - self.release_floor) / self.release_knee, 0.0, 1.0)
+        if float(m.max()) <= a:
+            return a
+        self.release_stats['released'] += 1
+        h, w = current.shape[:2]
+        m = cv2.resize(np.maximum(m, a), (w, h), interpolation=cv2.INTER_LINEAR)
+        return m[:, :, None] if current.ndim == 3 else m
 
     def warmup_frames(self, eps=0.01):
         """Warm-up for parallel stabilization. `motion_beta` only ever RAISES the
@@ -596,6 +703,10 @@ class EnhancerStabilizer:
             t_e = max(t - tr['last_t'], 1)
             motion = (best_d / t_e) / size            # head motion as a fraction of face size
             cutoff = self.base_cutoff + self.motion_beta * motion
+            shift = self._crop_shift(crop, tr, t)        # the aligned content's own motion
+            if shift > self.shift_floor_px:
+                cutoff += self.shift_beta * (shift - self.shift_floor_px)
+                self.release_stats['shifted'] += 1
             a = max(0.15, _alpha(t_e, cutoff))       # floor ensures fine textures don't blur out
 
             # Long-run quality protection: periodic keyframe refresh prevents progressive blur
@@ -604,15 +715,22 @@ class EnhancerStabilizer:
                 a = max(a, 0.5)
                 tr['age'] = 0
 
-            out = a * crop.astype(np.float32) + (1.0 - a) * tr['prev']
+            current = crop.astype(np.float32)
+            self.release_stats['frames'] += 1
+            previous = tr['prev']
+            a = self._release(current, previous, a)
+            out = a * current + (1.0 - a) * previous
             tr['prev'] = out
             tr['centroid'] = centroid
             tr['last_t'] = t
             self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
             return np.clip(out, 0, 255).astype(np.uint8)
         # new / unmatched track — pass through and seed.
-        self.tracks.append({'prev': crop.astype(np.float32), 'centroid': centroid, 'last_t': t,
-                            'track_id': track_id, 'age': 0})
+        seed = {'prev': crop.astype(np.float32), 'centroid': centroid, 'last_t': t,
+                'track_id': track_id, 'age': 0}
+        if self.shift_beta > 0.0 and self.shift_size > 0:
+            seed['gray'] = self._gray_small(crop, self.shift_size)
+        self.tracks.append(seed)
         return crop
 
 
