@@ -128,6 +128,38 @@
 .st-bulk > span { flex: 1; min-width: 5rem; }
 .st-bulk-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
+/* ── Cast: the faceset library strip ─────────────────────────────────────── */
+.st-lib { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.st-lib-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; margin-bottom: 6px; padding: 2px 0; background: none; border: 0;
+  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-dim); cursor: pointer;
+}
+.st-lib-head:hover, .st-lib-head:focus-visible { color: var(--fg); }
+.st-lib-grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); max-height: 240px; overflow-y: auto; padding: 2px; }
+.st-lib-tile {
+  position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 3px; border-radius: 9px; text-align: left;
+  border: 1px solid var(--rule); background: rgba(255, 255, 255, 0.03); color: var(--fg); cursor: pointer; transition: border-color 0.15s, background 0.15s;
+}
+.st-lib-tile:hover:not(:disabled), .st-lib-tile:focus-visible { border-color: var(--accent-2); background: rgba(255, 255, 255, 0.06); }
+.st-lib-tile:disabled { cursor: progress; opacity: 0.7; }
+.st-lib-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: rgba(0, 0, 0, 0.4); }
+.st-lib-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.st-lib-busy { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.55); color: var(--accent-2); }
+.st-lib-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; font-weight: 500; }
+.st-lib-count {
+  position: absolute; top: 6px; right: 6px; padding: 0 4px; border-radius: 4px; font-family: var(--font-mono); font-size: 9px;
+  color: #fff; background: rgba(0, 0, 0, 0.75);
+}
+
+/* ── Capture angle (left column) ─────────────────────────────────────────── */
+.st-angle-people { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.st-angle-person {
+  display: grid; place-items: center; width: 34px; height: 34px; overflow: hidden; padding: 0; border-radius: 50%;
+  border: 2px solid var(--rule-strong); background: rgba(0, 0, 0, 0.4); color: var(--fg-dim); cursor: pointer; opacity: 0.7;
+}
+.st-angle-person img { width: 100%; height: 100%; object-fit: cover; }
+.st-angle-person:hover, .st-angle-person:focus-visible, .st-angle-person.is-on { opacity: 1; }
+
 /* ── Media bin ─────────────────────────────────────────────────────────────── */
 .st-targets { display: flex; flex-direction: column; gap: 0.375rem; max-height: 260px; padding-right: 4px; overflow-y: auto; border-radius: 12px; }
 .st-trow { content-visibility: auto; contain-intrinsic-size: auto 56px; }

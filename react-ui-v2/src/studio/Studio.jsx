@@ -5,7 +5,7 @@ import Timeline from './Timeline';
 import RunDeck from './RunDeck';
 import ToolsPanel from './Tools';
 import PanelsBar from './panels/PanelsBar';
-import { AudioPanel, CastPanel, TargetsPanel, PeoplePanel, PipelinePanel, LookPanel } from './Panels';
+import { AudioPanel, CastPanel, TargetsPanel, AnglePanel, PeoplePanel, PipelinePanel, LookPanel } from './Panels';
 import { Panel } from '../fx/effects';
 import { Gutter, useElementSize, useMedia, useWindowHeight } from '../ui/Split';
 import { useStudio, currentTarget } from '../engine/studio';
@@ -153,10 +153,11 @@ export default function Studio({ onOpenLibrary }) {
 
   return (
     <div ref={rootRef} className="lay-root" style={vars} data-testid="studio" data-lay-wide={wide ? '1' : '0'}>
-      {/* Left: cast and media */}
+      {/* Left: cast, media, and capturing more angles of a person */}
       <div className="lay-col lay-col-left" hidden={lc} data-testid="studio-left">
         <CastPanel onOpenLibrary={onOpenLibrary} />
         <TargetsPanel />
+        <AnglePanel />
       </div>
       {lc && <Rail side="left" label="Cast and media" Icon={PanelLeftOpen} onExpand={() => commit({ lc: false })} />}
 

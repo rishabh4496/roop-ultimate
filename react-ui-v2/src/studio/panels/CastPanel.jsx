@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { UserPlus, Library, Eraser, X, Check, ClipboardPaste, LayoutGrid, Trash2, CopyX, WifiOff } from 'lucide-react';
+import { UserPlus, Library, Eraser, X, Check, ClipboardPaste, LayoutGrid, Trash2, CopyX, WifiOff, ChevronDown, RefreshCw, Loader2, Users, ExternalLink } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
+import { useLibrary } from '../../screens/a/useLibrary';
 import { useRun } from '../../engine/run';
 import { sourceNameAt } from '../../engine/payload';
 import { duplicateSources, rangeBetween } from '../people';
@@ -23,6 +24,73 @@ function namedImages(blobs) {
 const typing = (el) => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'file' && el.type !== 'range' && el.type !== 'checkbox'));
 
 const THUMB_LABEL = { sm: 'small', md: 'medium', lg: 'large' };
+
+// ── The faceset library, inline in the cast ──────────────────────────────────
+// Saved facesets (/api/faceset/library) as a strip under the cast: click one to load it into the cast
+// without leaving the Studio. The list is fetched only while the strip is open; whether it is open is
+// a per-browser convenience (localStorage, guarded).
+const LIB_KEY = 'roop.v2.studio.castLibrary';
+const readLibOpen = () => { try { return localStorage.getItem(LIB_KEY) === '1'; } catch { return false; } };
+const writeLibOpen = (v) => { try { localStorage.setItem(LIB_KEY, v ? '1' : '0'); } catch { /* storage unavailable */ } };
+
+function CastLibraryList({ onOpenLibrary }) {
+  const lib = useLibrary();
+  const [loading, setLoading] = useState(null);     // filename being loaded
+  const [query, setQuery] = useState('');
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (lib.entries || []).filter((e) => !q || e.name.toLowerCase().includes(q));
+  }, [lib.entries, query]);
+  const load = async (e) => {
+    if (loading) return;
+    setLoading(e.filename);
+    try { await lib.loadInto(e); } finally { setLoading(null); }
+  };
+  if (lib.entries === null) return <p className="st-note"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Reading the library…</p>;
+  return (
+    <div data-testid="cast-library-list">
+      {lib.error && <div className="st-note st-note-warn mb-2">Could not read the library: {lib.error}</div>}
+      {(lib.entries.length > 6) && (
+        <input className="input !h-7 mb-2 w-full text-[11.5px]" placeholder="Filter facesets" aria-label="Filter facesets" value={query} onChange={(e) => setQuery(e.target.value)} />
+      )}
+      {!lib.entries.length && !lib.error ? (
+        <p className="st-note">No saved facesets yet. Build one in the Editor, or save the cast from the Library screen.</p>
+      ) : (
+        <div className="st-lib-grid" role="list" aria-label="Saved facesets">
+          {shown.map((e) => (
+            <button key={e.filename} type="button" role="listitem" className="st-lib-tile" disabled={!!loading} onClick={() => load(e)}
+              title={`Load “${e.name}” into the cast (${e.faces || 0} face${e.faces === 1 ? '' : 's'})`} data-testid="cast-library-entry">
+              <span className="st-lib-thumb">
+                {e.thumb ? <img src={e.thumb} alt="" /> : <Users size={16} className="text-[var(--fg-faint)]" />}
+                {loading === e.filename && <span className="st-lib-busy"><Loader2 size={14} className="animate-spin" /></span>}
+              </span>
+              <span className="st-lib-name">{e.name}</span>
+              <span className="st-lib-count">{e.faces || 0}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-2 flex items-center gap-1.5">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => lib.reload()} title="Read the library again"><RefreshCw size={12} /> Refresh</button>
+        {onOpenLibrary && <button type="button" className="btn btn-ghost btn-sm ml-auto" onClick={onOpenLibrary} title="Open the Library screen to rename, delete or import facesets"><ExternalLink size={12} /> Manage</button>}
+      </div>
+    </div>
+  );
+}
+
+function CastLibrary({ onOpenLibrary }) {
+  const [open, setOpen] = useState(readLibOpen);
+  const toggle = () => setOpen((v) => { writeLibOpen(!v); return !v; });
+  return (
+    <div className="st-lib" data-testid="cast-library">
+      <button type="button" className="st-lib-head" aria-expanded={open} onClick={toggle} data-testid="cast-library-toggle">
+        <ChevronDown size={13} className={`transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
+        <Library size={13} aria-hidden="true" /> Faceset library
+      </button>
+      {open && <CastLibraryList onOpenLibrary={onOpenLibrary} />}
+    </div>
+  );
+}
 
 // ── Cast: the source faces ───────────────────────────────────────────────────
 export function CastPanel({ onOpenLibrary }) {
@@ -123,7 +191,7 @@ export function CastPanel({ onOpenLibrary }) {
         <button type="button" className="btn btn-ghost btn-sm btn-icon" title={`Thumbnail size: ${THUMB_LABEL[thumb]} (click for ${THUMB_LABEL[THUMB_SIZES[(THUMB_SIZES.indexOf(thumb) + 1) % 3]]})`} aria-label="Thumbnail size"
           onClick={() => setThumb(THUMB_SIZES[(THUMB_SIZES.indexOf(thumb) + 1) % THUMB_SIZES.length])} data-testid="cast-thumb-size"><LayoutGrid size={15} /></button>
         <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Paste an image from the clipboard as a source face (Ctrl+V)" aria-label="Paste a face from the clipboard" onClick={pasteFromClipboard} data-testid="cast-paste"><ClipboardPaste size={15} /></button>
-        <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Load from the faceset library" aria-label="Faceset library" onClick={onOpenLibrary}><Library size={15} /></button>
+        <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Open the Library screen (rename, delete, import facesets)" aria-label="Open the Library screen" onClick={onOpenLibrary}><Library size={15} /></button>
         {sources.length > 0 && <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Clear the cast" aria-label="Clear the cast" onClick={() => useStudio.getState().clearSources()}><Eraser size={15} /></button>}
       </>}>
       {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> The engine is not answering: changes here will not take effect until it is back.</div>}
@@ -161,7 +229,7 @@ export function CastPanel({ onOpenLibrary }) {
           {busy ? 'Adding…' : 'Add face'}
         </button>
       </div>
-      {!sources.length && <p className="st-note mt-2">Drop face photos here, paste one with Ctrl+V, or open the library.</p>}
+      {!sources.length && <p className="st-note mt-2">Drop face photos here, paste one with Ctrl+V, or load a faceset from the library below.</p>}
       {imageDups.length > 0 && (
         <div className="st-note st-note-warn mt-2" data-testid="cast-dups">
           <CopyX size={12} aria-hidden="true" /> {imageDups.length} repeated image{imageDups.length === 1 ? '' : 's'} in the cast.
@@ -169,6 +237,7 @@ export function CastPanel({ onOpenLibrary }) {
         </div>
       )}
       <input ref={input} type="file" multiple accept="image/*,.fsz" className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      <CastLibrary onOpenLibrary={onOpenLibrary} />
     </Section>
   );
 }

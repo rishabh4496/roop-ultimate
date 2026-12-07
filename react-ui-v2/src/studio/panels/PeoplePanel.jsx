@@ -1,6 +1,6 @@
 import React, { memo, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Trash2, ScanFace, Users, Eraser, ArrowRight, Crosshair, Check, X, Pencil, Loader2, ScanSearch, Combine, Plus, Sparkles, WifiOff, UserCheck, UserX, Shuffle } from 'lucide-react';
+import { Trash2, ScanFace, Users, Eraser, ArrowRight, Crosshair, Check, X, Pencil, Loader2, ScanSearch, Combine, WifiOff, UserCheck, UserX, Shuffle } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
 import { useRun } from '../../engine/run';
 import { sourceNameAt } from '../../engine/payload';
@@ -13,17 +13,12 @@ import { usePersonStats } from './personStats';
 const pct = (v) => `${Math.round(v * 100)}%`;
 const tone = (c) => (c >= 0.5 ? 'ok' : c >= 0.25 ? 'warn' : 'bad');
 
-/** Capture-again tools of the selected person; reads the frame itself so the rest of the panel does not re-render per frame. */
+/** Merge tool of the selected person. Capturing more angles lives in the left column (AnglePanel). */
 function PersonTools({ p, people }) {
-  const frame = useStudio((s) => s.frame);
-  const finding = useStudio((s) => s.busy === `angles:${p.id}`);
   const act = useStudio.getState();
+  if (people.length < 2) return null;
   return (
     <div className="flex w-full flex-wrap items-center gap-1.5 border-t border-[var(--rule)] pt-1.5" data-testid="person-tools">
-      <button type="button" className="btn btn-ghost btn-sm" title={`Capture ${p.name} again from frame ${frame}`} onClick={() => act.addAngle(p)} data-testid="person-add-angle"><Plus size={12} /> Angle here</button>
-      <button type="button" className="btn btn-ghost btn-sm" disabled={finding} title={`Scan the clip for ${p.name} at other poses`} onClick={() => act.findAngles(p)} data-testid="person-find-angles">
-        {finding ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Find angles
-      </button>
       {people.length > 1 && (
         <>
           <label className="sr-only" htmlFor={`merge-${p.id}`}>Merge {p.name} into</label>

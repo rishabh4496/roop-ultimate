@@ -17,6 +17,7 @@ import './panels/keys';
 export { CastPanel } from './panels/CastPanel';
 export { TargetsPanel } from './panels/TargetsPanel';
 export { PeoplePanel } from './panels/PeoplePanel';
+export { AnglePanel } from './panels/AnglePanel';
 
 // ── Pipeline: the models, as a flowing diagram + selectors ───────────────────
 export function PipelinePanel() {

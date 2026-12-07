@@ -14,6 +14,7 @@ const MAX_RECENT = 8;
 export const SECTIONS = {
   cast: { title: 'Cast', filterable: false },
   targets: { title: 'Media', filterable: false },
+  angles: { title: 'Capture angle', filterable: false },
   run: { title: 'Render', labels: ['Start render', 'Batch queue', 'Range In Out whole clip', 'Output format', 'Video codec', 'Video quality CRF', 'File name template', 'Notify when done', 'Pre-flight', 'Estimate', 'Suggest settings'] },
   people: { title: 'People', labels: ['Who gets swapped', 'Map all to selected source', 'Swap all', 'Leave all untouched', 'Scan', 'Capture faces', 'Group', 'Rename person', 'Merge'] },
   tools: { title: 'Tools', labels: ['Mask brush', 'Roto zones', 'Pins identity lock', 'Blend identities', 'Scene overrides', 'Parameter curves', 'Reference compare'] },

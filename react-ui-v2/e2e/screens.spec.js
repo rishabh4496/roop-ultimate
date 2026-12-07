@@ -35,6 +35,23 @@ test('library: lists the engine\'s facesets and Load sends the file name', async
   expect(v2.errors).toEqual([]);
 });
 
+test('cast: the faceset library opens inline and loads a faceset without leaving the Studio', async ({ page, v2 }) => {
+  await openScreen(page, 'studio');
+  const cast = page.getByTestId('cast');
+  await expect(cast.getByTestId('cast-library-list')).toHaveCount(0);       // folded: nothing fetched yet
+  await cast.getByTestId('cast-library-toggle').click();
+  const entries = cast.getByTestId('cast-library-entry');
+  await expect(entries).toHaveCount(ENGINE_SHAPES.library.entries.length);
+  await expect(entries.first()).toContainText('ava');
+  await entries.first().click();
+  await expect.poll(() => v2.bodiesOf('/api/faceset/library/load')[0]).toEqual({ filename: 'ava.fsz' });
+  await expect(page.getByTestId('studio')).toBeVisible();                     // still in the Studio
+  // the strip stays open across a reload
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('cast').getByTestId('cast-library-entry')).toHaveCount(ENGINE_SHAPES.library.entries.length);
+  expect(v2.errors).toEqual([]);
+});
+
 test('library: search filters by name', async ({ page }) => {
   await openScreen(page, 'library');
   await page.getByLabel('Search the library').fill('rhy');

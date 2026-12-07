@@ -138,9 +138,10 @@ test('people tools: add an angle, find angles, merge two people, scan the clip a
   const { readyStudio } = await import('./fixtures.js');
   await readyStudio(page, v2);
   const people = page.getByTestId('person');
-  // The picked person is selected, so its tools show.
-  const tools = page.getByTestId('person-tools');
+  // The picked person is selected, so the Capture angle panel (left column) acts on them.
+  const tools = page.getByTestId('studio-left').getByTestId('angle-tools');
   await expect(tools).toHaveCount(1);
+  await expect(page.getByTestId('studio-right').getByTestId('person-add-angle')).toHaveCount(0);
   await tools.getByTestId('person-add-angle').click();
   await expect.poll(() => v2.posted('/api/target/add_angle')).toBe(true);
   expect(v2.bodiesOf('/api/target/add_angle')[0]).toHaveProperty('frame');
