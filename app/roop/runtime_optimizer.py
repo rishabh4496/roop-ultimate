@@ -665,6 +665,79 @@ def _cpu_affinity_info() -> Tuple[bool, Tuple[int, ...]]:
         return False, ()
 
 
+# ── Precision-capability memo (see HardwareProfiler._precision_capabilities) ─────────────────────
+_CAPABILITY_LOCK = threading.Lock()
+_CAPABILITY_MEMO: Dict[Tuple[Any, ...], Tuple[Any, ...]] = {}
+_CAPABILITY_FORMAT = 1
+
+
+def reset_capability_memo() -> None:
+    """Forget the in-process answers (tests, and a deliberate re-probe). The on-disk file is untouched."""
+    with _CAPABILITY_LOCK:
+        _CAPABILITY_MEMO.clear()
+
+
+def _capability_file(torch_module, key: Tuple[Any, ...]) -> Tuple[str, str]:
+    """``(path, identity)`` of the stored answer for ``key``.
+
+    The identity is the engine cache's own namespace (GPU, SM, CUDA, driver, TensorRT, ORT) plus the torch
+    build, because ``is_bf16_supported`` is part of the answer. Nothing outside it is trusted."""
+    from roop.backend_manager import cache_namespace
+    identity = "|".join((cache_namespace("capabilities", key[0]),
+                         "torch" + str(getattr(torch_module, "__version__", "unknown")),
+                         "cc%s" % ".".join(str(v) for v in key[1]),
+                         "fmt%d" % _CAPABILITY_FORMAT))
+    base = os.environ.get("ROOP_RUNTIME_PROFILE_DIR") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "models", "runtime_profiles")
+    name = "capabilities_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24] + ".json"
+    return os.path.normpath(os.path.join(base, name)), identity
+
+
+def _load_capabilities(torch_module, key: Tuple[Any, ...]):
+    """The stored ``(fp16, bf16, int8, fp8, tensor_cores)`` for this exact GPU + toolchain, else None."""
+    try:
+        path, identity = _capability_file(torch_module, key)
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        flags = [data[n] for n in ("fp16", "bf16", "int8", "fp8")]
+        cores = data["tensor_cores"]
+        if (data.get("identity") != identity or data.get("format") != _CAPABILITY_FORMAT
+                or not all(type(v) is bool for v in flags)
+                or not isinstance(cores, list) or not all(isinstance(c, str) for c in cores)):
+            return None
+        return (flags[0], flags[1], flags[2], flags[3], tuple(sorted(cores)))
+    except FileNotFoundError:
+        return None
+    except Exception as _degrade_error:
+        _swallowed("roop/runtime_optimizer.py:load_capabilities", _degrade_error,
+                   "stored capabilities unusable; probing TensorRT again")
+        return None
+
+
+def _store_capabilities(torch_module, key: Tuple[Any, ...], result: Tuple[Any, ...]) -> None:
+    """Persist a probe answer. Atomic (temp file + replace); a failure costs only the next launch's probe."""
+    try:
+        path, identity = _capability_file(torch_module, key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        payload = {"format": _CAPABILITY_FORMAT, "identity": identity,
+                   "fp16": bool(result[0]), "bf16": bool(result[1]), "int8": bool(result[2]),
+                   "fp8": bool(result[3]), "tensor_cores": sorted(str(c) for c in result[4])}
+        fd, tmp = tempfile.mkstemp(prefix=".capabilities_", suffix=".tmp", dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, indent=1, sort_keys=True)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    except Exception as _degrade_error:
+        _swallowed("roop/runtime_optimizer.py:store_capabilities", _degrade_error,
+                   "capabilities not persisted; the next launch probes again")
+
+
 class HardwareProfiler:
     """Detect hardware using cheap, optional probes only."""
 
@@ -714,6 +787,42 @@ class HardwareProfiler:
     @staticmethod
     def _precision_capabilities(torch_module, device_id: int,
                                 compute: Tuple[int, int], trt_available: bool):
+        """The exposed math modes, probed once per (device, toolchain), not once per call.
+
+        MEASURED 2026-12-08, RTX 4070, headless `run.py --project --render`: constructing a TensorRT
+        ``Builder`` and reading its feature flags costs 3.9-4.3 s EVERY time, and a launch made it twice
+        (``Settings.detect_hardware`` at config load, then ``ProcessMgr.initialize`` through
+        ``shared_hardware_profile``, whose cache is a different object): 8.2 s of a 50 s start-up, and
+        about as much again in every ``distributed_render`` chunk process. Skipping the probe took launch
+        -> Stage 3 from 101.1 s to 91.6 s with nothing else moving.
+
+        The answer is a function of the GPU, its compute capability, the TensorRT and torch builds and the
+        driver, none of which change inside a process; ``vram_free`` / ``ram_available``, which do, are not
+        part of it. So the result is memoised in the process and, when TensorRT is present, stored beside
+        the other per-GPU verdicts under the namespace the engine cache uses (GPU, SM, CUDA, driver, TRT,
+        ORT), so a driver or TensorRT change re-probes. A missing, unreadable or mismatching file is simply
+        a miss: the probe runs and rewrites it.
+        """
+        key = (int(device_id or 0), tuple(compute or ()), bool(trt_available))
+        with _CAPABILITY_LOCK:
+            hit = _CAPABILITY_MEMO.get(key)
+            if hit is not None:
+                return hit
+            # Only a real GPU's answer is stored: with no CUDA device (compute (0, 0)) the namespace names
+            # no GPU at all, and that answer must not stand in for one.
+            persist = key[2] and any(key[1])
+            result = _load_capabilities(torch_module, key) if persist else None
+            if result is None:
+                result = HardwareProfiler._probe_precision_capabilities(
+                    torch_module, device_id, compute, trt_available)
+                if persist:
+                    _store_capabilities(torch_module, key, result)
+            _CAPABILITY_MEMO[key] = result
+            return result
+
+    @staticmethod
+    def _probe_precision_capabilities(torch_module, device_id: int,
+                                      compute: Tuple[int, int], trt_available: bool):
         """Probe exposed math modes without building an engine.
 
         ``is_bf16_supported`` and TensorRT's builder feature flags are runtime

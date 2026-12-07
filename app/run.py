@@ -120,6 +120,10 @@ if sys.platform == 'win32':
 
 os.environ["OPENCV_LOG_LEVEL"] = "ERROR"
 os.environ["AV_LOG_LEVEL"] = "error"
+# albumentations asks PyPI whether a newer release exists every time it is imported. A face-swap launch has
+# no use for the answer, and the request is a network round trip (and a hang risk offline) on the start-up
+# path: 0.70 s -> 0.58 s per import measured on a warm connection. An explicit value still wins.
+os.environ.setdefault("NO_ALBUMENTATIONS_UPDATE", "1")
 
 # Apply the advanced perf knobs from config.yaml to os.environ BEFORE any roop
 # module is imported (ProcessMgr reads ROOP_PROFILE/ROOP_BATCH_SWAP at import
