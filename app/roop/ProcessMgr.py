@@ -4268,6 +4268,24 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     if r is not None and r in allowed_source_indices:
                         rank_to_tis.setdefault(r, []).extend(tis)
 
+                # The claim order, the track-source check and the selection loop
+                # below each score the same (captured angle, face) pairs, ~365
+                # cosine distances a frame between them. Score each pair once per
+                # call. Keyed on the objects themselves (not their values): a face
+                # whose embedding is replaced, or a different frame, is a new key,
+                # so the memo can only return what the call would have computed.
+                _id_memo = {}
+
+                def _id_dist(ti, face):
+                    emb = face.get('embedding') if isinstance(face, dict) else getattr(face, 'embedding', None)
+                    key = (ti, id(face), id(emb), id(frame))
+                    try:
+                        return _id_memo[key]
+                    except KeyError:
+                        d = _ada.identity_distance(self.target_face_datas[ti], face, frame)
+                        _id_memo[key] = d
+                        return d
+
                 def _dist_to_source(face, src):
                     """Cosine distance from *face* to the closest captured angle of
                     the person that source index *src* belongs to (None if unknown)."""
@@ -4276,8 +4294,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     tis = rank_to_tis.get(src)
                     if not tis:
                         return None
-                    ds = [_ada.identity_distance(self.target_face_datas[ti], face, frame)
-                          for ti in tis]
+                    ds = [_id_dist(ti, face) for ti in tis]
                     ds = [d for d in ds if d is not None]
                     return min(ds) if ds else None
 
@@ -4289,7 +4306,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         if source not in allowed_source_indices:
                             continue
                         for ti in tis:
-                            d = _ada.identity_distance(self.target_face_datas[ti], face, frame)
+                            d = _id_dist(ti, face)
                             if d is not None:
                                 ds.append(d)
                     return min(ds) if ds else float('inf')
@@ -4746,8 +4763,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                             if r_src in claimed_sources_in_frame:
                                 n_src_claimed += 1
                                 continue
-                            _ds = [_ada.identity_distance(self.target_face_datas[ti], face, frame)
-                                   for ti in tis]
+                            _ds = [_id_dist(ti, face) for ti in tis]
                             _ds = [x for x in _ds if x is not None]
                             if not _ds:
                                 continue

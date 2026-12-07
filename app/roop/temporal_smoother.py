@@ -84,6 +84,28 @@ import numpy as np
 _RAFT_CACHE = {}
 _RAFT_LOCK = threading.RLock()
 
+# The identity sampling grid for a (h, w) remap. It was rebuilt with np.meshgrid
+# on every warp, four times per face per frame, holding the GIL for each; the
+# values depend only on the shape. Read-only so no caller can alter a shared
+# copy; bounded because crop shapes are few but not fixed.
+_GRID_CACHE = {}
+_GRID_CACHE_MAX = 16
+
+
+def _sampling_grid(h, w):
+    key = (int(h), int(w))
+    grid = _GRID_CACHE.get(key)
+    if grid is None:
+        gx, gy = np.meshgrid(np.arange(key[1], dtype=np.float32),
+                             np.arange(key[0], dtype=np.float32))
+        gx.setflags(write=False)
+        gy.setflags(write=False)
+        grid = (gx, gy)
+        if len(_GRID_CACHE) >= _GRID_CACHE_MAX:
+            _GRID_CACHE.clear()
+        _GRID_CACHE[key] = grid
+    return grid
+
 
 # ---------------------------------------------------------------------------
 # environment helpers (same contract as roop/occlusion_mask.py)
@@ -1015,8 +1037,7 @@ class HighFrequencyFlowStabilizer:
             flow = flow.copy()
             flow[..., 0] *= float(w) / float(fw)
             flow[..., 1] *= float(h) / float(fh)
-        grid_x, grid_y = np.meshgrid(np.arange(w, dtype=np.float32),
-                                     np.arange(h, dtype=np.float32))
+        grid_x, grid_y = _sampling_grid(h, w)
         return cv2.remap(image, grid_x + flow[..., 0], grid_y + flow[..., 1],
                          cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 

@@ -52,9 +52,12 @@ class TheSubtractedClassSet(unittest.TestCase):
         src = open(MODULE, encoding='utf-8').read()
         body = src.split('_NONFACE_OPAQUE = ', 1)[1].split('\n', 1)[1]
         self.assertNotRegex(
-            body, r'np\.isin\(\s*labels\s*,\s*\[',
+            body, r'(np\.isin|_in_classes)\(\s*labels\s*,\s*\[',
             'Run() must apply _NONFACE_OPAQUE, not a fresh literal list')
-        self.assertIn('np.isin(labels, _NONFACE_OPAQUE)', body)
+        # Phase 3 (2026-12-08): applied through a lookup table built FROM the
+        # constant (_NONFACE_OPAQUE_LUT), bit-identical to np.isin; still by name.
+        self.assertIn('_in_classes(labels, _NONFACE_OPAQUE, _NONFACE_OPAQUE_LUT)', body)
+        self.assertIn('_class_lut(_NONFACE_OPAQUE)', src)
 
     def test_the_dead_constant_survives_only_as_history(self):
         """The old name is worth keeping greppable — the session notes that

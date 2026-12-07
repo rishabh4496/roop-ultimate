@@ -1239,8 +1239,13 @@ def compute_cosine_distance(emb1, emb2) -> float:
         return 1.0
     u = np.asarray(emb1, dtype=np.float32)
     v = np.asarray(emb2, dtype=np.float32)
-    nu = float(np.linalg.norm(u))
-    nv = float(np.linalg.norm(v))
+    # What np.linalg.norm(x) computes for ord=None -- sqrt(x.ravel('K').dot(...))
+    # in float32 -- without its dispatch, which was most of the cost of a call
+    # made hundreds of times a frame. Same operations, same bits.
+    ru = u.ravel(order='K')
+    rv = v.ravel(order='K')
+    nu = float(np.sqrt(ru.dot(ru)))
+    nv = float(np.sqrt(rv.dot(rv)))
     if nu < 1e-7 or nv < 1e-7:
         return 1.0
     dot = float(np.dot(u, v))

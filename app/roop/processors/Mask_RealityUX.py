@@ -87,6 +87,33 @@ _NONFACE_OPAQUE = [7, 8, 9, 16, 17, 18]
 _MATTE_PROTECT = [6, 17, 18]
 
 
+def _class_lut(ids):
+    """float32 table: 1.0 at each class id, 0.0 elsewhere (256 entries; 255 is never a class)."""
+    lut = np.zeros(256, dtype=np.float32)
+    lut[np.asarray(ids, dtype=np.int64)] = 1.0
+    return lut
+
+
+_NONFACE_OPAQUE_LUT = _class_lut(_NONFACE_OPAQUE)
+_MATTE_PROTECT_LUT = _class_lut(_MATTE_PROTECT)
+
+
+def _in_classes(labels, ids, lut):
+    """``np.isin(labels, ids).astype(np.float32)``, exactly, by table lookup.
+
+    np.isin on the 512x512 parser map tests each class with its own full pass and
+    holds the GIL for it (~3.7 ms a call, twice per face); the table is one pass
+    (~0.5 ms). Exact for every non-negative integer label: values past the table
+    clip to entry 255, which is 0.0 because no class id is 255 -- the same False
+    np.isin gives for a value that is not in ``ids``. Anything else (negative or
+    non-integer labels, which BiSeNet's argmax cannot produce) takes np.isin.
+    """
+    arr = np.asarray(labels)
+    if arr.dtype.kind == 'u' or (arr.dtype.kind == 'i' and arr.size and int(arr.min()) >= 0):
+        return np.take(lut, arr, mode='clip')
+    return np.isin(arr, ids).astype(np.float32)
+
+
 def _to_2d(mask):
     """Defend against a trailing singleton channel dim (measured real bug on
     XSeg's raw ONNX output during the roop-recode s4 investigation: shaped
@@ -357,12 +384,12 @@ class Mask_RealityUX():
             # Background class (0) is NEVER subtracted from the XSeg face region because
             # BiSeNet's frontal priors falsely mark angled/lying-down faces as background,
             # which causes partial/half-unswapped faces.
-            is_accessory = np.isin(labels, _NONFACE_OPAQUE).astype(np.float32)
+            is_accessory = _in_classes(labels, _NONFACE_OPAQUE, _NONFACE_OPAQUE_LUT)
             # For roop.face_matte: what must never be handed to the swap even
             # outside the target's silhouette - glasses (lens included: past the
             # profile it is the lens rim against the background), hair, hat.
             self._telemetry_tls.face_protect = (
-                img1, np.isin(labels, _MATTE_PROTECT).astype(np.float32))
+                img1, _in_classes(labels, _MATTE_PROTECT, _MATTE_PROTECT_LUT))
 
             # Smooth accessory mask
             is_accessory = cv2.GaussianBlur(is_accessory, (0, 0), sigmaX=3)
