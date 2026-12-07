@@ -5,6 +5,31 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-08
+
+- **Stage 3 is bound by the interpreter lock, not the GPU; six bit-identical GIL reductions and a wider parser queue.**
+  - **Measurement** (user's clip, frames 0-2999, RTX 4070, `ROOP_STAB_CHUNK_MB=1513` pinned): py-spy `--gil` shows the
+    lock held ~88% of Stage 3, with the GPU 33% busy (SM), NVENC 3% and the CPU ~20%.
+  - **Changes.** NumPy idioms that hold the lock on the per-face path were replaced with the same arithmetic in OpenCV
+    or with a cache. Each is bit-for-bit equal to the old code (`app/tests/test_stage3_gil_reductions.py`):
+    - cosine distance without `np.linalg.norm`;
+    - identity distance memoised per call;
+    - parser class masks via a LUT instead of `np.isin`;
+    - a cached warp grid;
+    - histogram match via `cv2.calcHist` + `cv2.LUT`;
+    - the temporal bilateral's channel mean via `cv2.absdiff` / `cv2.add`, in NumPy's summation order.
+  - **Parser queue.** RealityUX's face-parser queue is now as wide as the parser's session pool (2, not 1). Wait per
+    face fell 30.2 -> 20.2 ms.
+  - **Profiler.** New `ROOP_PROFILE` rows: `wait_reorder`, `wait_work`, `wait_parse`, `mask_parse`, `enhance_bypass`.
+  - **Result.**
+    - Stage 3: 105.0 -> 96.1 s (-8.5%) in an A/F/F/A run. About -6% pooled over all runs this session.
+    - Output at the null-control floor: SSIM 0.9972, PSNR 53.8 dB, ArcFace drift 0.0029; the same 3,000 frames and
+      metadata.
+  - **Correction to the baseline audit.** With `auto_bypass_restorer_native_swap: true`, RestoreFormer++ ran on none of
+    this clip's faces: they get the DoG unsharp shortcut.
+  - **Not built, with evidence:** IO binding, deeper queues, bigger batches, GPU warp, NV12 pipe.
+  - Report: `benchmarks/03_stage3_results.md`.
+
 ## 2026-12-07
 
 - **Stage 2 consumer thread: the flow chain's corner search is deferred, the scene-cut histogram left the GPU.**
