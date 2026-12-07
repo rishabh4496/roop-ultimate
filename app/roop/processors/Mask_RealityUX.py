@@ -318,9 +318,20 @@ class Mask_RealityUX():
         if self._parser_enabled:
             self._parser.Initialize(plugin_options)
             import concurrent.futures
+            # One helper thread per BiSeNet context. Every render worker shares
+            # this processor, so a single helper thread was one queue for all of
+            # them: at most one parse in flight however wide the parser's pool,
+            # and on the RTX 4070 (pool of 2) each face waited ~30 ms for the
+            # parser after its own XSeg had finished (ROOP_PROFILE `wait_parse`,
+            # 2026-12-08). Same calls on the same inputs, so the same labels.
+            width = self._parser_width()
+            if self._executor is not None and getattr(self, '_executor_width', 1) != width:
+                self._executor.shutdown(wait=False)
+                self._executor = None
             if self._executor is None:
                 self._executor = concurrent.futures.ThreadPoolExecutor(
-                    max_workers=1, thread_name_prefix="realityux_aux")
+                    max_workers=width, thread_name_prefix="realityux_aux")
+                self._executor_width = width
         else:
             if self._executor is not None:
                 self._executor.shutdown(wait=False)
