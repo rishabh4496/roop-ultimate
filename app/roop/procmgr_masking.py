@@ -626,7 +626,7 @@ class MaskingMixin:
             return None
         return canvas.astype(np.float32) / 255, cx0, cy0
 
-    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0):
+    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None):
         M_scale = M * scale_factor
         IM = cv2.invertAffineTransform(M_scale)
 
@@ -680,6 +680,15 @@ class MaskingMixin:
 
             img_matte = self.blur_area(img_matte, mask_offsets[4])
             img_matte = img_matte.astype(np.float32) / 255
+
+        # roop.face_matte: the matte above is the TARGET's hull, feathered. On a
+        # turned face the swap owns pixels beyond it (its own nose and lips) and
+        # the feather runs across the features; `extend` (crop space, 0..1) is
+        # what the swap must at least get there. Unioned AFTER the feather, so it
+        # adds coverage and never sharpens the existing ramp; BEFORE the
+        # neighbour/ownership trims below, so those still win.
+        if extend is not None:
+            img_matte = self._union_crop_matte(img_matte, extend, upsk_face.shape, IM, mox, moy)
 
         # Phase 12 keeps the canonical matte in a tiny per-track EMA before it
         # is warped. This is the only stateful mask operation; all downstream
@@ -918,6 +927,21 @@ class MaskingMixin:
 
         return out_img
 
+
+    @staticmethod
+    def _union_crop_matte(img_matte, extend, crop_shape, IM, mox, moy):
+        """max(img_matte, extend warped onto img_matte's canvas at (mox, moy))."""
+        ext = np.asarray(extend, dtype=np.float32)
+        h, w = crop_shape[:2]
+        if ext.shape[:2] != (h, w):
+            ext = cv2.resize(ext, (w, h), interpolation=cv2.INTER_LINEAR)
+        IMc = np.array(IM, dtype=np.float64)
+        IMc[0, 2] -= mox
+        IMc[1, 2] -= moy
+        warped = cv2.warpAffine(ext, IMc, (img_matte.shape[1], img_matte.shape[0]),
+                                flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+                                borderValue=0.0)
+        return np.maximum(img_matte, warped, out=img_matte if img_matte.dtype == np.float32 else None)
 
     @classmethod
     def _crop_mask_to_frame(cls, mask8, weight, IM, frame_shape, margin_frac):

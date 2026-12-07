@@ -719,6 +719,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         self._parallel_stab = False
         self._tls = local()
         self._kps_stab_factory = None
+        self._matte_smooth_factory = None
+        self.matte_smoother = None
         self._enh_stab_factory = None
         self._mask_stab_factory = None
         # Smallest block a parallel run may use, as a multiple of the warm-up it
@@ -1254,6 +1256,26 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         else:
             self.mask_stabilizer = None
             self._mask_stab_factory = None
+        # roop.face_matte's ownership edge (audit F2b): same per-block contract
+        # as the three filters above, on whenever any of them is, because it is
+        # driven by the same frame clock. ROOP_FACE_MATTE_SMOOTH=0 turns it off.
+        if ((self._kps_stab_factory or self._enh_stab_factory or self._mask_stab_factory)
+                and os.environ.get('ROOP_FACE_MATTE_SMOOTH', '1').strip().lower()
+                not in ('0', 'false', 'no', 'off')):
+            from roop.face_matte import MatteSmoother, Stats as _FMStats
+            self._face_matte_stats_obj = _FMStats()      # per run, like the F2a counters
+            _fm_counts = self._face_matte_stats_obj.d
+            try:
+                _fm_alpha = float(os.environ.get('ROOP_FACE_MATTE_SMOOTH_ALPHA', '0.3'))
+            except ValueError:
+                _fm_alpha = 0.3
+            _fm_alpha = min(1.0, max(0.05, _fm_alpha))
+            self._matte_smooth_factory = lambda: MatteSmoother(alpha=_fm_alpha, stats=_fm_counts)
+            self.matte_smoother = self._matte_smooth_factory()
+        else:
+            self._matte_smooth_factory = None
+            self.matte_smoother = None
+            self._face_matte_stats_obj = None
 
         # ── Dense-landmark smoothing and flow-warped HF carry ────────────────
         # `_apply_stab` above replaces `face.kps` only, so the ALIGNMENT was
@@ -2221,6 +2243,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         _es = getattr(self, 'enh_stabilizer', None)
         if _es is not None and hasattr(_es, 'summary_line'):
             print(_es.summary_line(), flush=True)
+        _fms = getattr(self, '_face_matte_stats_obj', None)
+        if _fms is not None:
+            print(_fms.summary_line(), flush=True)
         _ms = getattr(self, 'mask_stabilizer', None)
         if _ms is not None and hasattr(_ms, 'flow_summary_line'):
             _line = _ms.flow_summary_line()
@@ -3071,6 +3096,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     self._tls.kps = self._kps_stab_factory() if self._kps_stab_factory else None
                     self._tls.enh = self._enh_stab_factory() if self._enh_stab_factory else None
                     self._tls.mask = self._mask_stab_factory() if self._mask_stab_factory else None
+                    self._tls.matte = (self._matte_smooth_factory()
+                                       if getattr(self, '_matte_smooth_factory', None) else None)
                     # Same contract as the three filters above, for the same
                     # reason: this block owns its per-track output history, so it
                     # advances in frame order within the block and cannot be
@@ -3770,6 +3797,11 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
     def _cur_mask_stab(self):
         return getattr(self._tls, 'mask', None) if self._parallel_stab else self.mask_stabilizer
 
+    def _cur_matte_smooth(self):
+        if self._parallel_stab:
+            return getattr(self._tls, 'matte', None)
+        return getattr(self, 'matte_smoother', None)
+
     def _cur_stab_t(self):
         return getattr(self._tls, 't', 0) if self._parallel_stab else self._stab_t
 
@@ -3921,7 +3953,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 # old face/mask/affine into it is the temporal artifact.
                 for _stab in (self._cur_kps_stab(), self._cur_enh_stab(), self._cur_mask_stab(),
                               self.kps_stabilizer, self.enh_stabilizer,
-                              self.mask_stabilizer):
+                              self.mask_stabilizer, self._cur_matte_smooth()):
                     if _stab is not None and hasattr(_stab, 'reset'):
                         _stab.reset()
                 bar_write(f'[Stabilize] scene cut at frame {frame_idx}; rolling history reset')
@@ -5585,6 +5617,47 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         return np.clip(out, 0.0, 1.0)
 
 
+    def _face_matte_for(self, p, plate_crop, swap_crop, target_face, M, head_angles):
+        """This face's roop.face_matte.FaceMatte, built at the first mask engine
+        that can segment a crop; None when the module is off or no engine can."""
+        fm = getattr(self._tls, 'face_matte', None)
+        if fm is not None:
+            return fm
+        from roop import face_matte
+        seg = getattr(p, 'segment_face', None)
+        if seg is None or not face_matte.enabled():
+            return None
+        try:
+            yaw = float(head_angles()[0])
+            lm_crop = None
+            lm = getattr(target_face, 'landmark_2d_106', None)
+            if lm is not None and M is not None:
+                lm_crop = cv2.transform(np.asarray(lm, np.float32)[None, :, :2],
+                                        np.asarray(M, np.float32)[:2])[0]
+            last = getattr(p, 'last_face_keep', None)
+            tk = last(plate_crop) if last is not None else None
+            prot = getattr(p, 'last_face_protect', None)
+            pr = prot(plate_crop) if prot is not None else None
+            local = {}
+            fm = face_matte.build_matte(plate_crop, swap_crop, yaw_deg=yaw, segment=seg,
+                                        target_keep=tk, landmarks_crop=lm_crop, stats=local,
+                                        protect=pr)
+            _sm = self._cur_matte_smooth() if self._stab_active else None
+            if _sm is not None:
+                fm = _sm.apply(fm, self._temporal_track_id(target_face), self._cur_stab_t(),
+                               M, plate_crop.shape[0])
+            if local:
+                st = getattr(self, '_face_matte_stats_obj', None)
+                if st is None:
+                    st = self._face_matte_stats_obj = face_matte.Stats()
+                st.merge(local)
+        except Exception as _degrade_error:
+            _swallowed("roop/ProcessMgr.py:face_matte", _degrade_error,
+                       "silhouette reconciliation skipped for this face")
+            fm = face_matte.FaceMatte.none('error')
+        self._tls.face_matte = fm
+        return fm
+
     def process_face(self, face_index, target_face:Face, frame:Frame, plate:Frame=None, region=None):
         """Swap one face and composite it into `frame`.
 
@@ -5661,6 +5734,10 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         # the cross-frame batcher path) would inherit the previous face's mask on
         # the same worker and get trimmed to someone else's geometry.
         self._tls.swap_model_mask = None
+        # Same reason: one face's silhouette reconciliation (roop.face_matte) must
+        # never reach the next face's paste.
+        self._tls.face_matte = None
+        self._tls.face_matte_filled = False
 
         rotation_action = None
         applied_rotation_action = None
@@ -6514,6 +6591,15 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         # from is identical here, so recomputing it (engine call,
                         # landmark hull, mouth mask, blurs) would be pure waste.
                         enhanced_frame, _ = self.process_mask(p, aligned_img, enhanced_frame, orig_frame=plate, target_face=target_face, M=M, tgt_pitch_deg=tgt_pitch_deg, reuse_mask=_img_mask, region=region, defer_composite=True)
+                    # Profile ghost F1: every mask above is cut to the TARGET's
+                    # silhouette. Built once per face, at the first engine that can
+                    # segment (it reuses that engine's XSeg of the plate), and
+                    # applied to every engine's mask below.
+                    _fm = None
+                    if _img_mask is not None and rotation_action is None:
+                        with _prof('face_matte'):
+                            _fm = self._face_matte_for(p, aligned_img, _pre_mask_fake,
+                                                       target_face, M, _head_angles)
                 _ms = self._cur_mask_stab()
                 if (self._stab_active and _ms is not None and _img_mask is not None
                         and rotation_action is None):
@@ -6543,6 +6629,17 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     except Exception as _degrade_error:
                         _swallowed("roop/ProcessMgr.py:roto_inclusion", _degrade_error,
                                    "inclusion zone skipped for this face")
+                # Hand the swap what its own face covers (region B), and give the
+                # target-only strip (region A) background instead of the target's
+                # face. The fill lands on the raw crops once; later engines see it
+                # through the composite.
+                if _fm is not None and _fm.active and _img_mask is not None:
+                    _img_mask = _fm.keep(_img_mask)
+                    if not self._tls.face_matte_filled:
+                        self._tls.face_matte_filled = True
+                        _pre_mask_fake = _fm.fill(_pre_mask_fake)
+                        if _pre_mask_enhanced is not None:
+                            _pre_mask_enhanced = _fm.fill(_pre_mask_enhanced)
                 # The mask calls above deliberately returned the raw targets.
                 # Composite exactly once per target, after optional temporal
                 # filtering, so no quality path observes the pre-filter mask.
@@ -7285,12 +7382,13 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             except Exception as _exc:
                 _swallowed('roop/ProcessMgr.py:smart_skip_cache', _exc, 'patch cache update skipped')
 
+        _matte_extend = getattr(getattr(self._tls, 'face_matte', None), 'extend', None)
         with _prof('blend'):
             if enhanced_frame is None:
                 scale_factor = int(upscale / orig_width)
-                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion)
+                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend)
             else:
-                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion)
+                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend)
         _dbg_rng = os.environ.get('ROOP_DEBUG_DUMP_RANGE')
         if _dbg_rng:
             try:

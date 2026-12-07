@@ -194,6 +194,11 @@ class Mask_XSeg():
         return result
 
 
+    def segment_face(self, img):
+        """XSeg on any crop (1 = not face), for roop.face_matte."""
+        r = np.asarray(self.Run(img, ''), np.float32)
+        return r[..., 0] if r.ndim == 3 else r
+
     def Release(self):
         if self.pool is not None:
             self.pool.release()

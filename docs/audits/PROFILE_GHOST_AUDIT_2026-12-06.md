@@ -195,6 +195,9 @@ because the same target-shaped decision is made three more times.
 
 ### F1. One deep module owns the face matte: `app/roop/face_matte.py` (flat; never `roop/core/`)
 
+**BUILT 2026-12-06 in a narrower form (uncommitted), see "F1 result" below.** The existing
+mask engines stay; `face_matte` corrects their masks and the paste matte at one seam.
+
 Interface (the whole of it):
 
 ```python
@@ -230,7 +233,7 @@ swap, region A gets `fill`, occluders stay plate. Plus `stagedump.py`'s zone lea
 
 ### F2. Make the enhancer stabiliser see rotation, then stabilise inputs, not the composite (C5, C6)
 
-**F2a - BUILT 2026-12-06 (uncommitted), see "F2a result" below.** The plan here was a keypoint
+**F2a - BUILT 2026-12-06 (d051596), see "F2a result" below.** The plan here was a keypoint
 motion term (per-landmark displacement including the nose, plus yaw rate). Measurement rejected
 it: at full profile the 5 keypoints' shape change per frame (median 0.005 of face size) equals
 frontal jitter, and the yaw solve saturates near 90 degrees, so neither can see the turn. What
@@ -239,6 +242,8 @@ the stabiliser actually mixed up was **misregistered crops**: at |yaw| 75+ the a
 
 **F2b (after F1):** move matte smoothing inside `face_matte` (it receives `prev`) and point the
 enhancer stabiliser at the **pre-mask** enhanced crop, so it never blends plate pixels.
+**First half BUILT 2026-12-06 (uncommitted): `MatteSmoother`, see "F2b result". The enhancer
+stabiliser still blends the post-mask composite.**
 
 ### F3. Smart-skip includes the nose (C8)
 
@@ -265,8 +270,8 @@ Compare the crop ellipse ∩ hull with the target XSeg at 60+; build only if the
 | F2a (built) | C5 (temporal "previous nose") | none | t-3 share at \|yaw\| 75+ <= 0.02 (was 0.33; built: 0.098, NOT met - see below); frontal flicker not worse (met) |
 | F3, F4 | C8, C9 | none | unit tests; no change on frontal clips |
 | F5 measurement | C2 | none | mouth zone leak at 60+ drops; frontal seam not worse |
-| F1 | C1, C2, C3, C4 | none | nose/mouth plate share at 60+ <= 0.05 (now 0.27-0.41); region B kept-as-plate <= 10% (now 85-97%); frontal zones unchanged; no new halo at hair/occluder edges; 600-frame counterbalanced A/B for fps |
-| F2b | C5, C6 at the root | F1 (matte state lives there) | t-3 share at or below the all-off arm at every yaw |
+| F1 (built, narrower) | C1, C2, C3; not C4 | none | nose/mouth plate share at 60+ <= 0.05 (inside the two faces: met, 0.016-0.037; whole zone incl. background: 0.20-0.30); region B kept-as-plate <= 10% (NOT met: 0.44-0.51); frontal zones unchanged (met, bit-identical below 25 deg); no new halo at occluder edges (met on the synthetic occluder; glasses needed the parser guard); 600-frame counterbalanced A/B for fps (not run) |
+| F2b (matte smoothing built; stabiliser repoint not) | C5, C6 at the root; F1's added flicker | F1 (matte state lives there) | t-3 share at or below the all-off arm at every yaw (not re-measured); F1 adds no flicker on a held profile (NOT met: s3 +4-5% after smoothing, was +6%) |
 | F6 | C10 | F1 | measured first |
 
 F2a is the cheapest single change with the largest measured effect on what the user sees moving;
@@ -282,7 +287,7 @@ F1 is the structural fix for the still-frame ghost and the only one that gives l
 - C9 and C10 are code-reading and visual findings, not numbers.
 - Smart-skip reused 0.0% of s7 frames, so C8 had no chance to show up there.
 
-## F2a result (built 2026-12-06, uncommitted)
+## F2a result (built 2026-12-06, committed d051596)
 
 `app/roop/one_euro.py` `EnhancerStabilizer` gained two terms; `MaskStabilizer` is unchanged (its
 own `apply`; measured negligible above).
@@ -336,3 +341,153 @@ Cost: +2.1 ms per face per frame single-threaded (5.6 vs 3.5 ms per `apply` on a
 inside the parallel stabiliser workers. Speed was not A/B'd (needs the 600-frame
 counterbalanced run). Tests: `app/tests/test_enhancer_stab_release.py` (6), plus 267 existing
 stabiliser tests unchanged and passing. Full suite not run.
+
+## F1 result (built 2026-12-06, uncommitted)
+
+### What was built
+
+`app/roop/face_matte.py`, one call per face:
+
+```python
+matte = build_matte(plate_crop, swap_crop, yaw_deg=..., segment=..., target_keep=...,
+                    landmarks_crop=..., protect=...)
+keep  = matte.keep(keep)        # every mask engine's "keep original" mask, before compositing
+paste_upscale(..., extend=matte.extend)
+```
+
+`segment` is the seam: the mask engine's own XSeg in production (`segment_face` on
+`Mask_RealityUX` and `Mask_XSeg`), a threshold in the tests. RealityUX hands over the XSeg of
+the plate it already computed (`last_face_keep`) and BiSeNet's glasses/hair/hat map
+(`last_face_protect`), so the only new inference is one XSeg on the swap crop.
+
+- **Yaw gate.** Identity below |yaw| 25, ramping to full strength at 45. Frontal output is
+  bit-identical (0-20 bucket unchanged to the last digit).
+- **Region B and the target's rim.** Outside the target's solid core (its outer 3 px included,
+  where XSeg's soft edge kept 30-50% plate) and within 6% of the crop of its silhouette, the
+  swap's own face probability decides. Holes in the target mask (enclosed occluders) are never
+  reclaimed. Parser glasses/hair/hat are never reclaimed. Anything a mask keeps more than 0.3
+  above the target's XSeg (glasses frame, restored mouth, an occluder XSeg missed) stays kept.
+- **Paste.** `extend` (region B, the owned rim, and the target's nose/mouth/eye cores) is
+  unioned into the paste matte after its feather, before the neighbour trims, so the feather no
+  longer runs across the features.
+- **Region A fill: built, OFF** (`ROOP_FACE_MATTE_FILL=1`). On real profiles it painted a
+  background strip over the jaw (s6 f610: what is behind a jaw is neck) and grey blobs under the
+  lower lip (s7 f100), and the composite-weight metric cannot see region A at all. So C4 is not
+  fixed. The pale ring at the lower lip on s5/s7 is in both arms.
+- Off switch: `ROOP_FACE_MATTE=0`. End-of-run line: `[FaceMatte] N turned faces: ...`.
+
+### Measured
+
+`stagedump.py`, 44 non-outlier faces, live config, same frames, module off vs on. Medians.
+"Face only" counts zone pixels inside either face silhouette; the whole zone also counts
+background beyond both faces, where keeping the plate is correct.
+
+| \|yaw\| | n | nose, face only | mouth, face only | far eye, face only | nose, whole zone | region B kept as plate |
+|---|---|---|---|---|---|---|
+| 0-20 | 8 | 0.000 -> 0.000 | 0.001 -> 0.001 | 0.003 -> 0.003 | 0.000 -> 0.000 | 0.88 -> 0.88 |
+| 20-45 | 7 | 0.003 -> 0.003 | 0.021 -> 0.020 | 0.042 -> 0.041 | 0.003 -> 0.003 | 0.86 -> 0.80 |
+| 45-60 | 10 | 0.060 -> 0.013 | 0.072 -> 0.013 | 0.089 -> 0.066 | 0.112 -> 0.061 | 0.96 -> 0.49 |
+| 60-75 | 9 | 0.114 -> 0.024 | 0.083 -> 0.016 | 0.161 -> 0.065 | 0.254 -> 0.199 | 0.94 -> 0.51 |
+| 75+ | 8 | 0.178 -> 0.025 | 0.132 -> 0.037 | 0.213 -> 0.041 | 0.390 -> 0.259 | 0.97 -> 0.44 |
+
+Paste alpha's own share of the face-only nose fell from 0.054 to 0.003 at 75+.
+
+`PROFILE_GHOST_F1_2026-12-06.jpg`: rows s5 f180, s7 f100, s6 f610; columns plate / module off /
+module on. s5: the dark second nose edge is gone and the glasses are intact. s7, s6: small
+change. The pale lower-lip ring (s5, s7) is the same in both arms.
+
+Region B kept-as-plate is NOT at the 10% gate. The harness's region B is unbounded; the module
+only claims B within 6% of the crop (10% claimed it to 0.13, but the wider band and the lack of
+the parser guard faded a glasses lens on s5 f180). What remains lies beyond the 6% band (on
+s7 f100, visibly the swap's jaw below the target's) or under the parser's hair/glasses classes;
+the split between the two was not measured.
+
+Rejected on the way, all measured on the same frames:
+
+| Variant | Result |
+|---|---|
+| region B only, feathered inward, thin strips opened away | face-only nose 0.095 at 75+; a 1-3 px strip got ~40% ownership |
+| release every reason a mask kept the plate | faded the glasses frame on s5 f180 |
+| 10% band, no parser guard | B kept 0.13, but swapped the front of the glasses lens on s5 f180 |
+| region A background fill on | jaw streak (s6 f610), lip blobs (s7 f100) |
+
+Occluder (`tests/occlusion_ground_truth.py`, s7 f96-115, full profile, ellipse across the
+profile): skin-toned and textured occluders, module on vs off, identical: worst overpaint
+0.47% / 0.20% of the occluder, protection median 55% / 47%, same frames failing in both arms.
+
+Temporal, lossless renders, enhancer + mask stabilisers on, flicker on still-plate frames
+(`flicker.py`), single runs:
+
+| Clip | off | on |
+|---|---|---|
+| s3 held profile, 186 still pairs | 1.434 | 1.519 (+6%) |
+| s7 turn, 298 still pairs | 5.387 | 5.434 (+1%) |
+
+The ownership edge is decided per frame from two XSeg passes and jitters on a held profile: the
+enhancer stabiliser's structure release fired on 52% of s3 blends with the module on, 38%
+off. The matte has no temporal state; that is F2b's job (matte state inside `face_matte`).
+
+Cost: one XSeg on the swap crop per turned face, plus 2.7 ms CPU for `build_matte` and 0.6 ms
+per mask engine for `keep` on a 512 mask. The render logs read 7.4 vs 7.3 fps (s3) and 11.8 vs
+11.9 (s7): single runs, not the 600-frame counterbalanced A/B.
+
+Tests: `app/tests/test_face_matte.py` (14). The 336 mask/paste/matte/stabiliser tests pass.
+Full suite not run on this change.
+
+### Still open
+
+- C4 (target's protruding feature under the swap, the lower-lip ring): needs a fill that knows
+  what is behind the face; background inpaint is wrong at the jaw.
+- Matte flicker on held profiles: smoothed by F2b, not closed (see below).
+- The 600-frame counterbalanced fps A/B.
+
+## F2b result: matte smoothing (built 2026-12-06, uncommitted)
+
+`MatteSmoother` in `app/roop/face_matte.py` keeps, per track, the previous frame's ownership
+(`own_swap`) and paste extension (`extend`). It warps them into this frame's crop through the two
+frames' alignment matrices (frame -> crop, so the profile crop's ~1.4 px/frame wobble is
+registered away rather than averaged in), then blends `alpha * now + (1 - alpha) * previous`.
+Only consecutive frames of one track blend; a gap, a face dropping below the yaw gate, or a
+scene cut starts over. It is built like the other stabilisers: one instance per stabilisation
+block (`_tls.matte` in `_process_block`), reset on scene cuts, and active only when a stabiliser
+is on. Switches: `ROOP_FACE_MATTE_SMOOTH=0` turns it off; `ROOP_FACE_MATTE_SMOOTH_ALPHA`
+(default 0.3). The `[FaceMatte]` line counts "ownership smoothed over time on N".
+
+Flicker on still-plate frames (`flicker.py`), lossless single runs. A repeat of the module-off s3
+render measures the run-to-run noise.
+
+| Arm | s3 held profile (186 pairs) | enhancer stabiliser release, s3 | s7 turn (298 pairs) |
+|---|---|---|---|
+| module off | 1.434, repeat 1.443 | 37.9%, repeat 38.7% | 5.387 |
+| F1, no smoothing | 1.519 | 51.8% | 5.434 |
+| F2b alpha 0.5 | 1.507 | 46.5% | 5.416 |
+| F2b alpha 0.2 | 1.496 | 38.7% | - |
+| F2b alpha 0.3 + target XSeg also smoothed | 1.502 | 39.7% | 5.405 |
+| **F2b alpha 0.3 (shipped)** | 1.502 | 40.1% | - (the 0.3 + target-smoothing arm: 5.405) |
+
+- Smoothing brings the enhancer stabiliser's release rate back to the module-off level, which was
+  the measured symptom of the jittering edge. It closes about a quarter of the s3 flicker gap
+  (+0.085 to about +0.06) and over half of s7's (+0.047 to +0.018).
+- The rest is real: about 6x the run-to-run noise. Splitting the face box into pixels that differ
+  from the module-off render and pixels that don't (`flicker_split.py`, threshold 6 levels,
+  dilated 5 px), about half of the s3 excess falls on pixels the matte visibly changed and half on
+  pixels within 6 levels of the module-off render (+0.03; the repeated off render: +0.001).
+  The working explanation, not proven: region B now shows generated swap pixels, which shimmer
+  frame to frame, where the plate (static on these frames) showed before, and swap skin there is
+  often within 6 levels of the plate skin, so the split cannot separate the two.
+- Rejected: smoothing the target XSeg that `keep()`'s extras rule reads against the
+  already-stabilised mask (the suspect for the low-amplitude part). No change, so it was taken out.
+- Not built: the other half of F2b, pointing the enhancer stabiliser at the pre-mask enhanced
+  crop. The masks still composite plate pixels into the enhanced crop before the stabiliser
+  (`ProcessMgr.process_face`, the `_composite_mask(... _pre_mask_enhanced)` call precedes
+  `_es.apply`), so any ownership change reads to it as moved structure.
+
+Tests: `app/tests/test_face_matte.py` now 17 (3 for the smoother: crop wobble registered away,
+a jittering edge steadied to under half its raw frame-to-frame change, gaps/tracks/inactive
+frames start over). 322 mask/paste/matte/stabiliser tests pass.
+
+Full suite (F1 + F2b together): one failure was this change's (a silent broad `except` in
+`build_matte`, now reported through `degrade.swallowed`). The rest fail at d051596 too (8) or
+only in the full run's order (38, passing in isolation on both trees). The single-process run
+hung at 86% in `face_engine` `test_cuda_streams` after the suite itself had filled 11.9 GB of
+GPU memory; the last 225 tests were run in a fresh process.
