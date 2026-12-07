@@ -242,8 +242,8 @@ the stabiliser actually mixed up was **misregistered crops**: at |yaw| 75+ the a
 
 **F2b (after F1):** move matte smoothing inside `face_matte` (it receives `prev`) and point the
 enhancer stabiliser at the **pre-mask** enhanced crop, so it never blends plate pixels.
-**First half BUILT 2026-12-06 (uncommitted): `MatteSmoother`, see "F2b result". The enhancer
-stabiliser still blends the post-mask composite.**
+**Both halves BUILT: `MatteSmoother` (3da6972) and the pre-mask enhancer stabiliser
+(2026-12-07, on by default); see "F2b result".**
 
 ### F3. Smart-skip includes the nose (C8)
 
@@ -271,7 +271,7 @@ Compare the crop ellipse ∩ hull with the target XSeg at 60+; build only if the
 | F3, F4 | C8, C9 | none | unit tests; no change on frontal clips |
 | F5 measurement | C2 | none | mouth zone leak at 60+ drops; frontal seam not worse |
 | F1 (built, narrower) | C1, C2, C3; not C4 | none | nose/mouth plate share at 60+ <= 0.05 (inside the two faces: met, 0.016-0.037; whole zone incl. background: 0.20-0.30); region B kept-as-plate <= 10% (NOT met: 0.44-0.51); frontal zones unchanged (met, bit-identical below 25 deg); no new halo at occluder edges (met on the synthetic occluder; glasses needed the parser guard); 600-frame counterbalanced A/B for fps (not run) |
-| F2b (matte smoothing built; stabiliser repoint not) | C5, C6 at the root; F1's added flicker | F1 (matte state lives there) | t-3 share at or below the all-off arm at every yaw (not re-measured); F1 adds no flicker on a held profile (NOT met: s3 +4-5% after smoothing, was +6%) |
+| F2b (built) | C5, C6 at the root; F1's added flicker | F1 (matte state lives there) | t-3 share at or below the all-off arm at every yaw (75+: 0.094 -> 0.031; all-off is 0 by definition, so not met in the letter); F1 adds no flicker on a held profile (NOT met: s3 +4-5%, and the stabiliser order does not change it) |
 | F6 | C10 | F1 | measured first |
 
 F2a is the cheapest single change with the largest measured effect on what the user sees moving;
@@ -477,10 +477,7 @@ render measures the run-to-run noise.
   often within 6 levels of the plate skin, so the split cannot separate the two.
 - Rejected: smoothing the target XSeg that `keep()`'s extras rule reads against the
   already-stabilised mask (the suspect for the low-amplitude part). No change, so it was taken out.
-- Not built: the other half of F2b, pointing the enhancer stabiliser at the pre-mask enhanced
-  crop. The masks still composite plate pixels into the enhanced crop before the stabiliser
-  (`ProcessMgr.process_face`, the `_composite_mask(... _pre_mask_enhanced)` call precedes
-  `_es.apply`), so any ownership change reads to it as moved structure.
+- The other half, the enhancer stabiliser on the pre-mask crop, is below.
 
 Tests: `app/tests/test_face_matte.py` now 17 (3 for the smoother: crop wobble registered away,
 a jittering edge steadied to under half its raw frame-to-frame change, gaps/tracks/inactive
@@ -491,3 +488,58 @@ Full suite (F1 + F2b together): one failure was this change's (a silent broad `e
 only in the full run's order (38, passing in isolation on both trees). The single-process run
 hung at 86% in `face_engine` `test_cuda_streams` after the suite itself had filled 11.9 GB of
 GPU memory; the last 225 tests were run in a fresh process.
+
+### Second half: the enhancer stabiliser blends the pre-mask crop (2026-12-07)
+
+`ProcessMgr.process_face` now runs the enhancer stabiliser (`_stabilize_enhanced`) at the first
+mask processor: after the stateless raw cache has taken its copy, before any mask composites
+the plate in. Before, it ran after the processor loop, on the composite, so its history held
+plate pixels wherever a mask kept them. The post-loop call stays as a fallback, for a pipeline
+with no mask processor or one whose enhancer runs after the mask. A flag keeps a face from
+being blended twice. `ROOP_ENH_STAB_PREMASK=0` restores the old order.
+
+s7 turn, 400 frames, lossless, stabilisers on (F1 + matte smoothing in both arms), against a
+fresh all-stabilisers-off render of the same code (`temporal.py`, face hull):
+
+| \|yaw\| | old order: \|on-off\| | old: t-3 share | new order: \|on-off\| | new: t-3 share |
+|---|---|---|---|---|
+| 0-30 | 2.17 | 0.014 | 1.81 | 0.008 |
+| 30-60 | 2.35 | 0.030 | 1.74 | 0.013 |
+| 60-75 | 2.86 | 0.053 | 1.92 | 0.021 |
+| 75+ | 3.22 | **0.094** | 2.16 | **0.031** |
+
+The share of the face from three frames earlier falls about 3x at every yaw.
+`PROFILE_GHOST_F2B_2026-12-07.jpg` (all-off / old / new, nose and lips): at t236, |yaw| 88,
+the old order shows a soft second contour from the eye down the nose bridge to a softer tip.
+The new order is close to all-off. Frontal t300 looks the same in all three.
+
+The cost is flicker on the turn. Still-plate frames (`flicker.py`), split at 35% of the face
+box height (`flickregion.py`):
+
+| s7, 298 still pairs | face box | top 35% (hair, forehead) | rest (face) |
+|---|---|---|---|
+| the plate itself | - | 9.79 | 2.63 |
+| all stabilisers off | 6.314 | 11.12 | 3.74 |
+| old order | **5.405** | **9.45** | **3.24** |
+| new order | 5.926 | 10.68 | 3.38 |
+
+Most of the difference is in the hair. There the old order went BELOW the plate's own flicker
+(9.45 vs 9.79): it was averaging earlier frames of the original video into the output wherever
+the paste covered hair. The same averaging is what carried old plate structure forward as the
+ghost. On the face the new order keeps about 70% of the old reduction (3.74 -> 3.38 vs 3.24).
+
+s3 (held profile, 186 still pairs): the order makes no difference, with the matte off (1.434 /
+1.438) or on (1.502 / 1.494). So F1's added flicker on held profiles does not come from the
+stabiliser order either.
+
+Seen, not caused by this change: yellow-green speckles on the cheek at t236 in all three arms,
+all-off included.
+
+Decision (owner, 2026-12-07): the pre-mask order is the default. It removes the ghost the
+audit is about; most of the flicker it gives up was old plate frames averaged into the hair.
+
+Tests: `app/tests/test_enh_stab_premask.py` (5): the call sits after the raw-cache publish
+and before the first composite, the post-loop call is only a fallback, the switch exists, and
+the helper declines without touching the crop. 154 stabiliser/wiring/mask-reuse/matte tests
+pass. Full suite, single process, with this change in the tree: 8,152 passed; the 8 failures
+are the ones already failing at d051596.

@@ -5617,6 +5617,20 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         return np.clip(out, 0.0, 1.0)
 
 
+    def _stabilize_enhanced(self, enhanced_frame, target_face, rotation_action):
+        """Blend the enhanced aligned crop with this block's EnhancerStabilizer.
+        Returns (crop, applied). Skipped when stabilisation is off, there is no
+        crop, or autorotate rebound the face (rotated crop space is not
+        consistent frame to frame)."""
+        _es = self._cur_enh_stab()
+        if not (self._stab_active and _es is not None
+                and enhanced_frame is not None and rotation_action is None):
+            return enhanced_frame, False
+        with _prof('stabilize'):
+            return _es.apply(
+                enhanced_frame, target_face.kps, self._cur_stab_t(),
+                track_id=self._temporal_track_id(target_face)), True
+
     def _face_matte_for(self, p, plate_crop, swap_crop, target_face, M, head_angles):
         """This face's roop.face_matte.FaceMatte, built at the first mask engine
         that can segment a crop; None when the module is off or no engine can."""
@@ -5723,6 +5737,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         orig_fh, orig_fw = frame.shape[:2]
 
         enhanced_frame = None
+        # Set once the enhancer stabiliser has blended this face's crop (at the
+        # first mask processor, else after the processor loop); never twice.
+        _enh_stab_done = False
         # Mask output is 1 = restore target / 0 = generated face.  Keep the
         # observation so the later identity-detail pass cannot write source
         # marks through an occluder or a manually excluded region.
@@ -6570,6 +6587,16 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         'scale_factor': scale_factor,
                         'swap_model_mask': getattr(self._tls, 'swap_model_mask', None)})
                     _raw_slot = None
+                # Profile ghost F2b: the enhancer stabiliser blends the enhanced
+                # crop HERE, after the stateless raw cache took its copy and
+                # before any mask composites plate pixels into it. Blended after
+                # the composite (as it was), its history carried the plate
+                # wherever a mask kept it, and every change in face ownership
+                # read to its structure release as moved structure.
+                if (not _enh_stab_done and enhanced_frame is not None
+                        and os.environ.get('ROOP_ENH_STAB_PREMASK', '1') != '0'):
+                    enhanced_frame, _enh_stab_done = self._stabilize_enhanced(
+                        enhanced_frame, target_face, rotation_action)
                 # Keep the pre-mask crops: if the temporal filter changes the
                 # weight field, rebuild the composite from the same raw inputs
                 # instead of filtering an already-composited result twice.
@@ -6875,16 +6902,15 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         # motion-adaptive blend across frames removes enhancer texture shimmer
         # without ghosting on movement. Skipped when autorotate rebound the face
         # (rotated crop space is inconsistent frame-to-frame).
-        _es = self._cur_enh_stab()
-        if (self._stab_active and _es is not None
-                and enhanced_frame is not None and rotation_action is None):
-            with _prof('stabilize'):
-                enhanced_frame = _es.apply(
-                    enhanced_frame, target_face.kps, self._cur_stab_t(),
-                    track_id=self._temporal_track_id(target_face))
+        # Normally already done at the first mask processor (F2b, above); this
+        # covers a pipeline with no mask processor, or the enhancer after it,
+        # and ROOP_ENH_STAB_PREMASK=0 (the old post-composite blend).
+        if not _enh_stab_done:
+            enhanced_frame, _enh_stab_done = self._stabilize_enhanced(
+                enhanced_frame, target_face, rotation_action)
 
         # ── Anti-flicker, high-frequency band only ────────────────────────────
-        # `_es` above blends WHOLE crops with a scalar alpha and therefore has
+        # The enhancer stabiliser (`_stabilize_enhanced`) blends WHOLE crops with a scalar alpha and therefore has
         # to back off on motion or it ghosts -- i.e. it switches itself off
         # exactly when the restorer's texture boils most. This one warps the
         # previous frame's HIGH band along dense optical flow first, so the
