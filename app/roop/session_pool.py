@@ -21,6 +21,7 @@ import os
 import contextlib
 import threading
 import time
+import weakref
 from dataclasses import dataclass
 from queue import Empty, Queue
 import roop.globals
@@ -689,8 +690,26 @@ class TensorRTResourceManager:
             free_mb, _ = _live_vram_mb()
             if free_mb and not self._baseline_free_mb:
                 self._baseline_free_mb = free_mb
-            self._pools[id(pool)] = {
-                'pool': pool, 'model_key': str(model_key or 'unknown'),
+            # A WEAK reference. This registry is accounting, not ownership: holding the pool
+            # here kept every pool whose owner was dropped without `release()` (a ProcessMgr
+            # going out of scope, a bench, a test) resident for the life of the process,
+            # sessions and TensorRT contexts included, and still charged to the budget.
+            # Found 2026-12-07: two benchmark test modules left ~8 GB of the 12 GB card
+            # held this way. A pool that dies now unregisters itself.
+            key = id(pool)
+            mgr = weakref.ref(self)
+
+            def _gone(ref, key=key, mgr=mgr):
+                m = mgr()
+                if m is not None:
+                    m._forget(key, ref)
+
+            try:
+                held = weakref.ref(pool, _gone)
+            except TypeError:       # not weak-referenceable (a bare object() in a test): as before
+                held = pool
+            self._pools[key] = {
+                'pool': held, 'model_key': str(model_key or 'unknown'),
                 'size': int(size), 'slot_mb': spec.slot_mb(input_shape, batch_size),
                 'spec': spec,
             }
@@ -709,6 +728,17 @@ class TensorRTResourceManager:
                 model_key = rec.get('model_key')
                 for key in [k for k in self._decisions if k[0] == model_key]:
                     self._decisions.pop(key, None)
+
+    def _forget(self, key, ref):
+        """A registered pool was garbage-collected without ``unregister``: same effect."""
+        with self._lock:
+            rec = self._pools.get(key)
+            if rec is None or rec.get('pool') is not ref:   # the id was reused by a newer pool
+                return
+            self._pools.pop(key, None)
+            model_key = rec.get('model_key')
+            for k in [k for k in self._decisions if k[0] == model_key]:
+                self._decisions.pop(k, None)
 
     def reset_decisions(self):
         """Forget every memoised pool width (run boundaries and tests)."""

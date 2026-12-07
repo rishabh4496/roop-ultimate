@@ -671,6 +671,27 @@ class PinnedThread(unittest.TestCase):
         slot._pin.close()
         slot._pin = None
 
+    def test_a_dropped_slot_is_freed_and_its_thread_exits(self):
+        """The thread must not keep its slot alive. Its loop held the last call's closure
+        (``lambda: self._run_many(feed)``, i.e. the slot) in a local while it waited for the
+        next call, so a slot was never freed and ``__del__`` never closed the thread: every
+        graphed twin session (TensorRT engine and bound device buffers included) lived for the
+        rest of the process. Found 2026-12-07: after ~7,000 tests the full suite still held
+        18 xseg + 18 occluder twins from two render test modules."""
+        import gc
+        import weakref
+        slot = rt.FixedIOSlot.__new__(rt.FixedIOSlot)
+        slot._pin = rt._PinnedThread('t-drop')
+        slot._run_many = lambda feed: ['ok']   # run_many's closure (lambda: self._run_many) holds the slot
+        self.assertEqual(slot.run_many({}), ['ok'])
+        thread = slot._pin._t
+        ref = weakref.ref(slot)
+        del slot
+        gc.collect()
+        self.assertIsNone(ref(), 'the pinned thread still holds the slot')
+        thread.join(timeout=5)
+        self.assertFalse(thread.is_alive(), 'the freed slot did not close its thread')
+
 class DefaultOff(unittest.TestCase):
     """A graph that passes the one-thread tune but measured slower in a thread pool is off unless pinned on."""
 

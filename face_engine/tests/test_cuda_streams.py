@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import threading
+import time
 import tracemalloc
 from pathlib import Path
 
@@ -252,6 +253,54 @@ def test_a_failing_stage_raises_its_error_without_hanging(clip: Path, tmp_path: 
     with pytest.raises(ValueError, match="inference exploded"):
         CUDAStreamPipeline().run(clip, tmp_path / "f.mp4", processor)
     assert not (tmp_path / ".f_video.mp4").exists()
+
+
+def test_a_failing_stage_does_not_wait_for_a_stage_stuck_on_the_device(
+        clip: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The full suite hung here on 2026-12-07: inference failed while ``stream-pipe``
+    sat in ``Event.synchronize`` on an egress copy that did not land (VRAM was full
+    and spilling to host), and ``run`` waited for every thread to exit.
+
+    The device wait is made to stick by wrapping frame 0's egress event: its
+    ``synchronize`` blocks until the test releases it (30 s at most, so the old
+    code fails instead of hanging). A real GPU stall (``torch.cuda._sleep`` on the
+    encode stream) does not reproduce it: under WDDM it also blocks the decode
+    thread's kernel launches, so inference never reaches its failure until the
+    stall ends (probed 2026-12-07).
+    """
+    gate = threading.Event()
+    entered = threading.Event()
+
+    class StuckEvent:
+        def __init__(self, event: torch.cuda.Event) -> None:
+            self.event = event
+
+        def record(self, stream: torch.cuda.Stream) -> None:
+            self.event.record(stream)
+
+        def synchronize(self) -> None:
+            entered.set()
+            gate.wait(timeout=30)
+            self.event.synchronize()
+
+    class StuckRing(CUDARingBuffer):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, **kwargs)
+            self.event_downloaded[0] = StuckEvent(self.event_downloaded[0])
+
+    monkeypatch.setattr(cuda_streams, "CUDARingBuffer", StuckRing)
+    processor = Invert()
+    processor.fail_at = 3  # needs only one slot recycled behind the stuck frame 0
+    t0 = time.perf_counter()
+    try:
+        with pytest.raises(ValueError, match="inference exploded"):
+            CUDAStreamPipeline().run(clip, tmp_path / "s.mp4", processor)
+        elapsed = time.perf_counter() - t0
+    finally:
+        gate.set()
+    assert entered.is_set(), "the pipe never reached the stuck wait: vacuous"
+    assert elapsed < cuda_streams._DRAIN_S + 3.0, f"run waited {elapsed:.1f} s for a stuck stage"
+    assert not (tmp_path / ".s_video.mp4").exists()
 
 
 def test_rejects_an_unknown_config(clip: Path, tmp_path: Path) -> None:

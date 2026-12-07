@@ -5,6 +5,28 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-07
+
+- **GPU memory leaks found by the test suite, fixed in the app; the full suite finishes in one process again.** The suite
+  (`pytest` from the repo root, ~8,200 tests) could not finish: device memory climbed to 12.2 of 12.3 GB by test ~7,200
+  (73 live ONNX Runtime sessions, 20.9 GB RSS), Windows then spilled VRAM to host RAM, CUDA calls ran ~100x slower and the
+  run hung at `test_cuda_streams.py`. Three causes, found by tracking every session's creating test and code site:
+  1. `graph_tune._PinnedThread` kept its slot alive (it held the last call's closure while waiting), so no CUDA-graph twin
+     session was ever freed. A production leak as well: every `ProcessMgr` rebuild left its graphed mask / enhancer twins.
+  2. `session_pool.TensorRTResourceManager` held every registered pool strongly, so a pool dropped without `release()`
+     (a bench `ProcessMgr` going out of scope) stayed resident and stayed charged to the pool budget. Now a weak reference.
+  3. Process-wide model caches (analyser pool, `roop.core.process_mgr`, the legacy frame swapper, AdaFace) outlived the
+     test module that built them. The root `conftest.py` now releases them after any module that grew device memory
+     by 192 MB or more.
+  `CUDAStreamPipeline.run` no longer waits for a stage stuck in a device wait after another stage failed: the drain is
+  bounded (`_DRAIN_S`, 2 s) and the pipe does not start a wait once a failure is recorded.
+  36 tracking tests (`test_track_*`, `test_prepass_second_person_recall`, `test_stage2_range_tracking`) failed only in
+  full-suite order: collecting `test_all_7_inverted.py` imports `angle_bench`, whose config sync exports the user's
+  `ROOP_ADAFACE=1`; `test_pipeline_3stage_sync_and_fps` then renders, `recognizer_adaface.begin_run` sets `_run_active`,
+  and nothing ends it, so the later tests took the AdaFace path with their mock faces. `conftest.py` ends the AdaFace
+  run after every test module (reproducer: those modules after the pipeline module with `ROOP_ADAFACE=1`, 14 failed ->
+  0).
+
 ## 2026-12-06
 
 - **TensorRT mixed precision: per-GPU quality check on every model that runs it; RestoreFormer++ and the face parser

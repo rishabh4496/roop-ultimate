@@ -18,6 +18,34 @@ from roop import bench  # noqa: E402
 
 class TensorRTResourceManagerTests(unittest.TestCase):
 
+    def test_the_registry_does_not_keep_a_dropped_pool_alive(self):
+        """The manager accounts for pools; it must not own them. It held each registered pool
+        strongly, so a pool whose owner was dropped without `release()` (a ProcessMgr going
+        out of scope, a bench, a test) stayed resident with its sessions and TensorRT contexts
+        for the life of the process, and stayed charged to the budget. Found 2026-12-07: two
+        benchmark test modules left ~8 GB of the 12 GB card held that way."""
+        import gc
+        import weakref
+
+        class Pool:  # stands in for a SessionPool; the manager only needs its identity
+            pass
+
+        manager = session_pool.TensorRTResourceManager()
+        with mock.patch.object(session_pool, '_live_vram_mb', return_value=(9000, 12000)):
+            kept, dropped = Pool(), Pool()
+            manager.register(kept, 'swapper:realswap', 2)
+            manager.register(dropped, 'enhancer:gpen256', 3)
+            manager._decisions[('enhancer:gpen256',)] = 3
+            ref = weakref.ref(dropped)
+            del dropped
+            gc.collect()
+        self.assertIsNone(ref(), 'the resource manager still holds the dropped pool')
+        self.assertEqual([r['model_key'] for r in manager._pools.values()], ['swapper:realswap'])
+        self.assertNotIn(('enhancer:gpen256',), manager._decisions,
+                         'a pool that dies must re-open its width decision, as unregister does')
+        manager.unregister(kept)                       # the explicit path is unchanged
+        self.assertEqual(manager._pools, {})
+
     def test_phase4_sweep_includes_six_contexts(self):
         self.assertEqual(bench.PROFILES['full']['pool_levels'], (1, 2, 3, 4, 6))
         self.assertEqual(bench.PROFILES['stress']['pool_levels'], (1, 2, 3, 4, 6))

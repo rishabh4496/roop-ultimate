@@ -170,8 +170,121 @@ def pytest_collection_finish(session):
 
 def pytest_runtest_setup(item):
     _redirect_queue_file()
+    _note_module_start(item)
 
 
 @pytest.hookimpl(trylast=True)
 def pytest_runtest_teardown(item, nextitem):
     _redirect_queue_file()
+    _release_gpu_after_module(item, nextitem)
+
+
+# -- Model sessions do not outlive the test module that built them ---------------
+# The app caches its models process-wide (the analyser pool, roop.core.process_mgr, the
+# legacy frame swapper, AdaFace): right for one render after another, wrong for ~8,000
+# tests in one process, where each GPU module left its own set behind. Measured
+# 2026-12-07 at 3da6972: device memory climbed to 12.2 of 12.3 GB by test ~7,200 (73 live
+# ORT sessions, 20.9 GB RSS); past that Windows spills VRAM to host RAM, CUDA calls run
+# ~100x slower and the run took hours. So after the last test of a module whose run grew
+# device memory, the caches are released the way the app does it at job start.
+_GPU_RELEASE_MIN_MB = 192   # below this the module left nothing worth a gc pass
+_GPU_RELEASE_TIMEOUT_S = 120
+_gpu_state = {"handle": None, "module": None, "start_mb": None}
+
+
+def _gpu_used_mb():
+    if LIGHT:
+        return None
+    try:
+        import pynvml
+        if _gpu_state["handle"] is None:
+            pynvml.nvmlInit()
+            _gpu_state["handle"] = pynvml.nvmlDeviceGetHandleByIndex(0)
+        return pynvml.nvmlDeviceGetMemoryInfo(_gpu_state["handle"]).used / 2 ** 20
+    except Exception:  # no NVIDIA driver / no pynvml: nothing to release
+        _gpu_state["handle"] = False
+        return None
+
+
+def _note_module_start(item):
+    module = str(getattr(item, "path", item.nodeid.split("::")[0]))
+    if module != _gpu_state["module"]:
+        _gpu_state["module"] = module
+        _gpu_state["start_mb"] = _gpu_used_mb() if _gpu_state["handle"] is not False else None
+
+
+def _release_model_caches():
+    core = sys.modules.get("roop.core")
+    if core is not None:
+        core.release_resources()          # analyser pool, process managers, pools, torch cache
+    else:                                 # a module that built the analyser without roop.core
+        face_util = sys.modules.get("roop.face_util")
+        if face_util is not None:
+            face_util.release_face_analyser()
+    swapper = sys.modules.get("roop.processors.frame.face_swapper")
+    if swapper is not None:
+        with swapper.THREAD_LOCK_SWAPPER:
+            swapper.FACE_SWAPPER = swapper.FACE_SWAPPER_IO = None
+        with swapper.THREAD_LOCK_OCCLUDER:
+            swapper.FACE_OCCLUDER = None
+    ada = sys.modules.get("roop.recognizer_adaface")
+    if ada is not None:
+        with ada._lock:
+            ada._session = None
+    import gc
+    gc.collect()
+    torch = sys.modules.get("torch")
+    if torch is not None:
+        try:
+            if torch.cuda.is_initialized():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
+def _end_adaface_run():
+    """AdaFace's per-RUN verdict (`begin_run` -> `_run_active`) is never reset when a run ends:
+    the next run's `begin_run` re-decides it. A test module that renders through
+    `ProcessMgr.initialize` therefore left it True, and every later test that drives the
+    tracking code directly (no initialize) took the AdaFace path with its mock faces. Found
+    2026-12-07: 36 tests in test_track_{assignment,crossshot,reid,stitch},
+    test_prepass_second_person_recall and test_stage2_range_tracking failed only in full-suite
+    order. It needs both halves: `ROOP_ADAFACE=1` exported at collection (test_all_7_inverted
+    imports angle_bench, whose config sync exports the user's recognizer) and a render module
+    (test_pipeline_3stage_sync_and_fps) running before them."""
+    ada = sys.modules.get("roop.recognizer_adaface")
+    if ada is not None and getattr(ada, "_run_active", False):
+        ada._run_active = False
+
+
+def _release_gpu_after_module(item, nextitem):
+    if nextitem is not None and getattr(nextitem, "path", None) == getattr(item, "path", None):
+        return
+    _end_adaface_run()
+    start = _gpu_state["start_mb"]
+    if start is None:
+        return
+    used = _gpu_used_mb()
+    if used is None or used - start < _GPU_RELEASE_MIN_MB:
+        return
+    import threading
+    errors = []
+
+    def run():
+        try:
+            _release_model_caches()
+        except BaseException as exc:  # reported below; a test run must not die on cleanup
+            errors.append(exc)
+
+    # release_resources waits for analyser / zero-copy leases: a test that leaked one would
+    # block it forever, so it runs on a thread and the run goes on without it.
+    worker = threading.Thread(target=run, name="conftest-gpu-release", daemon=True)
+    worker.start()
+    worker.join(_GPU_RELEASE_TIMEOUT_S)
+    if worker.is_alive():
+        print(f"\n[conftest] model release after {item.path.name} still blocked after "
+              f"{_GPU_RELEASE_TIMEOUT_S} s (a leaked analyser/zero-copy lease?)", file=sys.stderr)
+    elif errors:
+        print(f"\n[conftest] model release after {item.path.name} failed: {errors[0]!r}",
+              file=sys.stderr)
+    _gpu_state["start_mb"] = None

@@ -64,6 +64,14 @@ logger = logging.getLogger(__name__)
 #: Pixel formats whose planes are uploaded as they are (8-bit 4:2:0 planar).
 PLANAR_420 = frozenset({"yuv420p", "yuvj420p"})
 _POLL = 0.1  # seconds between checks for a failure / cancel while a queue is empty
+#: After a stage fails or the caller cancels, how long ``run`` waits in total for
+#: the other stage threads before it raises anyway. A healthy thread leaves
+#: within one ``_POLL``; one blocked in a device wait (``Event.synchronize`` on
+#: a copy queued behind a stalled stream) may never return, and ``run`` must
+#: not inherit that. Found 2026-12-07: the full suite hung at
+#: ``test_a_failing_stage_raises_its_error_without_hanging`` with the main
+#: thread waiting on ``stream-pipe`` in ``synchronize`` while VRAM was full.
+_DRAIN_S = 2.0
 
 
 class PipelineCancelled(RuntimeError):
@@ -451,6 +459,8 @@ class CUDAStreamPipeline:
                     raise RuntimeError(f"frame {i} reached the writer, expected {expected}")
                 expected += 1
                 t0 = time.perf_counter()
+                if stop.is_set():  # another stage failed: do not start a device wait
+                    raise _Stop()
                 ring.event_downloaded[e].synchronize()
                 writer.write(ring.egress_np[e])
                 egress_free.put(e)
@@ -479,6 +489,8 @@ class CUDAStreamPipeline:
                     t.join(timeout=_POLL)
                 if cancel.is_set():
                     stop.set()
+                if stop.is_set():  # failure or cancel: the drain below is bounded
+                    break
             if failure:
                 raise failure[0]
             if cancel.is_set():
@@ -486,8 +498,13 @@ class CUDAStreamPipeline:
             writer.close()
         except BaseException:
             stop.set()
+            deadline = time.perf_counter() + _DRAIN_S
             for t in threads:
-                t.join(timeout=10)
+                t.join(timeout=max(0.0, deadline - time.perf_counter()))
+            stuck = [t.name for t in threads if t.is_alive()]
+            if stuck:
+                logger.warning("stream pipeline: %s still in a device wait after %.1f s; "
+                               "raising without it", ", ".join(stuck), _DRAIN_S)
             writer.abort()
             if self.remux:
                 video.unlink(missing_ok=True)

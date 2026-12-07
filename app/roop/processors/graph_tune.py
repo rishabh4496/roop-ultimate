@@ -156,6 +156,12 @@ class _PinnedThread:
                 box.append((True, fn()))
             except BaseException as exc:      # handed back to the caller, re-raised there
                 box.append((False, exc))
+            # Drop this call's references BEFORE waiting for the next one. The closure is
+            # `lambda: self._run_many(feed)`, i.e. the slot: held here, it kept every slot (its
+            # twin session, TensorRT engine and bound device buffers) alive for the life of the
+            # process, and the slot's __del__ - the only thing that closes this thread - never
+            # ran. Found 2026-12-07: after ~7,000 tests the full suite still held 36 mask twins.
+            item = fn = box = None
             ev.set()
 
     def call(self, fn):
