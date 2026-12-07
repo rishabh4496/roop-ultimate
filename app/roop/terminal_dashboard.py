@@ -95,12 +95,16 @@ LATENCY_COLUMNS: Tuple[Tuple[str, str, str, Tuple[str, ...]], ...] = (
     ("swap", "Swap", "Swp", ("swap",)),
     ("mask", "Mask/Parse", "Msk", ("mask", "mask_refine", "mask_stabilize", "occlusion_analysis")),
     ("lipsync", "Lip-Sync", "Lip", ("lipsync",)),
-    ("restore", "Restore", "Rst", ("enhance", "enhance_recombine", "detail_transfer", "identity_detail")),
+    ("restore", "Restore", "Rst", ("enhance", "enhance_bypass", "enhance_recombine", "detail_transfer",
+                                   "identity_detail")),
     ("blend", "Color/Blend", "Bld", ("blend", "lighting")),
     ("encode", "Encode", "Enc", ("encode",)),
 )
 _COLUMN_OF = {raw: col[0] for col in LATENCY_COLUMNS for raw in col[3]}
-_IGNORED_OPS = ("frame_total", "verify", "encode_finalize", "track_")      # wrappers / pre-pass, not Stage 3 work
+# wrappers / pre-pass, not Stage 3 work. `wait_` rows are idle time (a worker or the writer blocked on a queue) and
+# `mask_parse` is BiSeNet on RealityUX's helper thread, already inside its caller's `mask`: counted, they would
+# inflate "other" or count the parse twice.
+_IGNORED_OPS = ("frame_total", "verify", "encode_finalize", "track_", "wait_", "mask_parse")
 LATENCY_BASIS = "thread-seconds per delivered frame; share = column / all recorded operation time (not a speedup budget)"
 
 # `ChunkedProgress` bars the dashboard draws itself while a job is live; any other bar keeps its own rendering.

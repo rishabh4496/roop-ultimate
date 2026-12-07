@@ -2638,7 +2638,12 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             try:
                 while True:
                     try:
-                        item = _write_q.get(timeout=0.25)
+                        # Ordered reassembly: the writer can only take the NEXT
+                        # chunk in output order, so time spent here is the encoder
+                        # starved by the workers (ROOP_PROFILE row; the `wait_`
+                        # prefix keeps it out of the HUD's work columns).
+                        with _prof('wait_reorder'):
+                            item = _write_q.get(timeout=0.25)
                     except _QueueEmpty:
                         if _writer_stop.is_set():
                             return
@@ -2824,7 +2829,10 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             if gc.isenabled():
                 gc.disable()
             while True:
-                item = work_q.get()
+                # A worker idle for want of a block: decode not keeping up, or
+                # the in-flight chunk limit holding the next chunk back.
+                with _prof('wait_work'):
+                    item = work_q.get()
                 if item is None:
                     return
                 ctx, a, b = item
@@ -6825,7 +6833,11 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     getattr(getattr(roop.globals, "CFG", None), "auto_bypass_restorer_native_swap", False)
                 )
                 if should_bypass_restorer(target_face, _swap_m, p, enabled=_bypass_toggle, max_height_px=320.0):
-                    enhanced_frame = apply_dog_unsharp_mask(enh_input)
+                    # Its own row: with the bypass on, most faces of a 720p clip
+                    # never reach the restorer network, and without this the
+                    # stage table had no enhancer row at all.
+                    with _prof('enhance_bypass'):
+                        enhanced_frame = apply_dog_unsharp_mask(enh_input)
                     scale_factor = 1.0
                     self._restorer_bypasses = getattr(self, '_restorer_bypasses', 0) + 1
                 else:

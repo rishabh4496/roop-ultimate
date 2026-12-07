@@ -11,6 +11,7 @@ from roop.processors.Mask_XSeg import Mask_XSeg
 from roop.processors.Mask_FaceParser import (Mask_FaceParser,
                                              glasses_frame_mask)
 from roop import session_pool
+from roop.procmgr_runtime import _prof
 from roop.enhancers.mouth_dynamics import MouthDynamicsEngine, compute_mar
 from roop.enhancers.occlusion_governor import OcclusionGovernor
 
@@ -270,6 +271,19 @@ class Mask_RealityUX():
     def _last_telemetry(self, value):
         self._telemetry_tls.value = value
 
+    def _parser_width(self):
+        """How many BiSeNet calls can run at once: its session pool's width, 1 without a pool."""
+        pool = getattr(self._parser, 'pool', None)
+        try:
+            return max(1, int(pool.size)) if pool is not None else 1
+        except (AttributeError, TypeError, ValueError):
+            return 1
+
+    def _timed_labels(self, img1):
+        """BiSeNet's labels, timed on the thread that runs them (ROOP_PROFILE `mask_parse`)."""
+        with _prof('mask_parse'):
+            return self._parser.RunLabels(img1)
+
     def Initialize(self, plugin_options: dict):
         self.plugin_options = plugin_options
         self._xseg.Initialize(plugin_options)
@@ -330,9 +344,10 @@ class Mask_RealityUX():
             # sequentially. ORT's actual inference releases the GIL, so this is
             # real wall-clock overlap, not just Python-level interleaving.
             if self._executor is not None:
-                future = self._executor.submit(self._parser.RunLabels, img1)
+                future = self._executor.submit(self._timed_labels, img1)
                 xseg_mask = _to_2d(self._xseg.Run(img1, keywords))
-                labels = future.result()
+                with _prof('wait_parse'):
+                    labels = future.result()
             else:
                 labels = self._parser.RunLabels(img1)
                 xseg_mask = _to_2d(self._xseg.Run(img1, keywords))

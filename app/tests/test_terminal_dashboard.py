@@ -381,6 +381,20 @@ class Telemetry(_Env):
         self.assertEqual(t["bottleneck"]["stage"], "swap")
         self.assertEqual(t["bottleneck"]["share_pct"], 100.0)
 
+    def test_waits_and_the_parser_helper_are_not_stage3_work(self):
+        # wait_* rows are a worker or the writer blocked on a queue; mask_parse runs on RealityUX's helper thread
+        # inside its caller's own `mask` row. Counted, they would grow "other" or count the parse twice.
+        t = self.run_stage3({"mask": 0.010, "wait_reorder": 0.250, "wait_work": 0.100, "wait_parse": 0.020,
+                             "mask_parse": 0.008})
+        self.assertEqual(t["bottleneck"]["stage"], "mask")
+        self.assertEqual(t["bottleneck"]["share_pct"], 100.0)
+        self.assertEqual(t["latency_ms"]["other"], 0.0)
+
+    def test_the_restorer_bypass_is_restore_time(self):
+        t = self.run_stage3({"enhance_bypass": 0.003, "swap": 0.001})
+        self.assertEqual(t["latency_ms"]["restore"], 3.0)
+        self.assertEqual(t["bottleneck"]["stage"], "restore")
+
     def test_no_frames_no_made_up_numbers(self):
         self.start()
         st.begin_run(100)
