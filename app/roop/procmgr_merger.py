@@ -114,6 +114,34 @@ def _sharp_weights(shape):
     return w
 
 
+_LEVELS = np.arange(256, dtype=np.float64)
+
+
+def _hist_match_lut(face_img, orig_crop):
+    """MergerMixin.apply_hist_match's full-strength match, exactly, through OpenCV; None when it does not apply.
+
+    The NumPy version holds the interpreter lock for most of its run (np.bincount, and a fancy-index gather per
+    channel: ~6 ms a face), and Stage 3 runs ten workers on one lock. cv2.calcHist counts the same bins (float32
+    holds every count below 2**24 exactly) and cv2.LUT is the same per-channel table lookup, both with the lock
+    released. Only for what the NumPy path handles the same way: contiguous, non-empty, 3-channel uint8 crops.
+    """
+    if (not isinstance(face_img, np.ndarray) or not isinstance(orig_crop, np.ndarray)
+            or face_img.dtype != np.uint8 or orig_crop.dtype != np.uint8
+            or face_img.ndim != 3 or orig_crop.ndim != 3 or face_img.shape[2] != 3 or orig_crop.shape[2] != 3
+            or face_img.size == 0 or orig_crop.size == 0 or orig_crop[:, :, 0].size >= (1 << 24)
+            or face_img[:, :, 0].size >= (1 << 24)
+            or not face_img.flags.c_contiguous or not orig_crop.flags.c_contiguous):
+        return None
+    luts = np.empty((1, 256, 3), np.uint8)
+    for c in range(3):
+        src_hist = cv2.calcHist([face_img], [c], None, [256], [0, 256]).ravel().astype(np.float64)
+        ref_hist = cv2.calcHist([orig_crop], [c], None, [256], [0, 256]).ravel().astype(np.float64)
+        src_cdf = np.cumsum(src_hist) / src_hist.sum()
+        ref_cdf = np.cumsum(ref_hist) / ref_hist.sum()
+        luts[0, :, c] = np.clip(np.interp(src_cdf, ref_cdf, _LEVELS), 0, 255).astype(np.uint8)
+    return cv2.LUT(face_img, luts)
+
+
 def _hf_energy(img):
     """RMS of the fine luminance band (sigma 1.2) over the aligned-face ellipse."""
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -303,6 +331,12 @@ class MergerMixin:
         if abs(s) < _EPS:
             return face_img
         s = min(1.0, max(0.0, s))
+
+        matched = _hist_match_lut(face_img, orig_crop)
+        if matched is not None:
+            if s >= 1.0 - _EPS:
+                return matched
+            return cv2.addWeighted(matched, s, face_img, 1.0 - s, 0)
 
         matched = np.empty_like(face_img)
         for c in range(3):

@@ -92,6 +92,23 @@ _GRID_CACHE = {}
 _GRID_CACHE_MAX = 16
 
 
+def _mean_abs_diff_channels(a, b):
+    """``np.mean(np.abs(a - b), axis=2)`` for float32 arrays, bit for bit.
+
+    NumPy computes that mean over a 3-channel axis as ((d0 + d1) + d2) / 3 in float32, holding the interpreter
+    lock for most of it (~1 ms on a 512 crop, twice per face). cv2.absdiff is the same |a - b| and cv2.add the same
+    float32 sums, in that order, with the lock released. Anything else (another channel count, another dtype, a
+    non-contiguous view) takes the NumPy expression.
+    """
+    if (a.dtype == np.float32 and b.dtype == np.float32 and a.ndim == 3 and a.shape == b.shape
+            and a.shape[2] == 3 and a.flags.c_contiguous and b.flags.c_contiguous):
+        d0, d1, d2 = cv2.split(cv2.absdiff(a, b))
+        out = cv2.add(cv2.add(d0, d1), d2)
+        out /= 3
+        return out
+    return np.mean(np.abs(a - b), axis=2)
+
+
 def _sampling_grid(h, w):
     key = (int(h), int(w))
     grid = _GRID_CACHE.get(key)
@@ -1076,7 +1093,7 @@ class HighFrequencyFlowStabilizer:
             # The range term is what makes this bilateral rather than a plain
             # temporal EMA: a new pore edge is retained instead of being
             # averaged into a soft ridge.
-            range_weight = np.exp(-np.mean(np.abs(value - cur), axis=2)
+            range_weight = np.exp(-_mean_abs_diff_channels(value, cur)
                                   / sigma).astype(np.float32)
             weights.append(np.clip(mask, 0.0, 1.0) * range_weight
                            * float(age_weight) * self.weight)
