@@ -115,12 +115,38 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
     return flushed
 
 
+# torch.histc(x / 255.0, bins=32, min=0, max=1) as an integer lookup: bin = floor(x * 32 / 255), 255 -> 31.
+# No uint8 value lands within 1/255 of a bin edge, so float32 rounding cannot move one (the test checks all 256
+# against torch.histc).
+_MARGINAL_BINS = 32
+_MARGINAL_LUT = np.minimum(
+    (np.arange(256, dtype=np.float32) / np.float32(255.0) * np.float32(_MARGINAL_BINS)).astype(np.intp),
+    _MARGINAL_BINS - 1)
+
+
+def rgb_marginals(frame: np.ndarray) -> np.ndarray:
+    """L1-normalised 32-bin per-channel histograms of a ~128 px subsample, float32 (96,).
+
+    The cut metric `ContentAwareSceneDetector` uses whenever CUDA is present. It used to be computed with
+    torch on the GPU and read back with `.item()`: an upload, three kernels and a device sync per frame for
+    ~9k pixels, on the Stage 2 consumer thread. Measured live (py-spy, 720p Stage 2 scan, 2026-12-07): 16%
+    of that thread. The same histogram on the CPU is an integer lookup."""
+    h, w = frame.shape[:2]
+    stride = max(1, int(max(h, w) / 128))
+    small = frame[::stride, ::stride, :3]
+    binned = _MARGINAL_LUT[small]
+    hist = np.concatenate([np.bincount(binned[:, :, c].ravel(), minlength=_MARGINAL_BINS)
+                           for c in range(small.shape[2])]).astype(np.float32)
+    return hist / (hist.sum(dtype=np.float32) + np.float32(1e-7))
+
+
 class ContentAwareSceneDetector:
     """Robust content-aware scene cut detector.
 
     Combines:
-    - 3-channel color histogram difference (HSV/RGB) for content changes
-    - GPU acceleration when PyTorch CUDA is available
+    - 3-channel color histogram difference for content changes: per-channel RGB
+      marginals (`rgb_marginals`) where CUDA is present -- the metric the old
+      GPU path computed, now on the CPU -- and an HSV histogram elsewhere
     - Adaptive rolling-median thresholding with refractory suppression to avoid
       false cut cascades on motion or camera shake
     - Optional PySceneDetect integration
@@ -148,13 +174,15 @@ class ContentAwareSceneDetector:
                                else float(os.environ.get('ROOP_CUT_RATIO', self.DEFAULT_CUT_RATIO)))
         self.window = int(window)
         self.refractory_frames = int(refractory_frames)
+        # Selects the RGB-marginal metric (see `rgb_marginals`); nothing runs on the GPU any more. Still gated
+        # on CUDA so every machine keeps the cut metric its thresholds were tuned with.
         self.use_gpu = bool(use_gpu and _TORCH_CUDA_AVAILABLE)
         self.use_pyscenedetect = bool(use_pyscenedetect and _PYSCENEDETECT_AVAILABLE)
 
         self._diffs: deque = deque(maxlen=self.window)
         self._since_cut: int = 1 << 24
         self._last_hist: Optional[np.ndarray] = None
-        self._last_hist_gpu: Optional[Any] = None
+        self._last_marginals: Optional[np.ndarray] = None
         self.scene_cuts: List[int] = []
 
     def reset(self) -> None:
@@ -162,7 +190,7 @@ class ContentAwareSceneDetector:
         self._diffs.clear()
         self._since_cut = 1 << 24
         self._last_hist = None
-        self._last_hist_gpu = None
+        self._last_marginals = None
         self.scene_cuts.clear()
 
     @staticmethod
@@ -184,44 +212,19 @@ class ContentAwareSceneDetector:
         cv2.normalize(hist, hist, alpha=0, beta=1, norm_type=cv2.NORM_MINMAX)
         return hist.astype(np.float32)
 
-    def compute_hist_gpu(self, frame: np.ndarray) -> Optional[Any]:
-        """Compute histogram representation on GPU if PyTorch CUDA is enabled."""
-        if not self.use_gpu or not _TORCH_CUDA_AVAILABLE or torch is None:
-            return None
-        try:
-            h, w = frame.shape[:2]
-            stride = max(1, int(max(h, w) / 128))
-            small = frame[::stride, ::stride, :3]
-            t_frame = torch.from_numpy(small).cuda().float() / 255.0
-            # Compute channel-wise marginals and mean color distribution
-            # 32 bins per channel on GPU
-            hists = []
-            for c in range(3):
-                ch = t_frame[:, :, c].contiguous()
-                hists.append(torch.histc(ch, bins=32, min=0.0, max=1.0))
-            hist_tensor = torch.cat(hists)
-            hist_norm = hist_tensor / (torch.norm(hist_tensor, p=1) + 1e-7)
-            return hist_norm
-        except Exception as _exc:
-            _swallowed("scene_detector.py:compute_hist_gpu", _exc, "fallback to cpu")
-            return None
-
     def calculate_difference(self, frame: np.ndarray) -> float:
         """Calculate content-aware histogram difference against previous frame."""
         if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
             return 0.0
 
-        # Try GPU path first if active
-        if self.use_gpu:
-            hist_gpu = self.compute_hist_gpu(frame)
-            if hist_gpu is not None:
-                if self._last_hist_gpu is None:
-                    self._last_hist_gpu = hist_gpu
-                    return 0.0
-                # L1 distance on GPU
-                diff_gpu = torch.sum(torch.abs(hist_gpu - self._last_hist_gpu)).item() * 0.5
-                self._last_hist_gpu = hist_gpu
-                return float(diff_gpu)
+        if self.use_gpu and frame.ndim == 3 and frame.dtype == np.uint8:
+            marg = rgb_marginals(frame)
+            if self._last_marginals is None or self._last_marginals.shape != marg.shape:
+                self._last_marginals = marg
+                return 0.0
+            diff = float(np.abs(marg - self._last_marginals).sum(dtype=np.float32)) * 0.5
+            self._last_marginals = marg
+            return diff
 
         # CPU Vectorized HSV Histogram Bhattacharyya / L1 distance
         hist = self.compute_hsv_hist_cpu(frame)

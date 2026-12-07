@@ -7,6 +7,24 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-07
 
+- **Stage 2 consumer thread: the flow chain's corner search is deferred, the scene-cut histogram left the GPU.**
+  Profiled live with py-spy on a 720p, 277,740-frame Stage 2 scan (4070, two detector workers). At 57 fps the in-order
+  consumer thread was 88% busy and the two workers 92% busy, so the two were co-limiting:
+  1. `FlowCoaster.anchor` ran `cv2.goodFeaturesToTrack` on the full-resolution ROI for every detected face on every frame
+     (42% of the consumer thread; the whole anchor 55%), but the corners are read only when the detector misses the next
+     frame. The search now runs at the first `step`, on a copy of the same ROI with the same mask; when the landmark hull
+     reaches the ROI edge, or the base is 5 points, it still runs at anchor time. Bit-identical: every `step` field, the
+     carried cloud and the crop match the eager schedule over 160 random faces incl. frame-edge ones
+     (`app/tests/test_flow_anchor_deferred.py`). Anchor cost 2.54 -> 0.23 ms (250 px face), 5.91 -> 0.37 ms (400 px).
+  2. `ContentAwareSceneDetector` computed its 32-bin RGB marginals with torch on the GPU and synced with `.item()` every
+     frame (16% of the consumer thread). `rgb_marginals` computes the same histogram as an integer lookup: identical
+     counts, metric within 1e-6 of the torch one, same cuts on a 60-frame clip (`app/tests/test_scene_cut_marginals_cpu.py`);
+     0.10 ms/frame. Machines without CUDA keep the HSV metric, as before.
+  NOT measured end to end: the GPU was rendering, and a second render is forbidden. On the same job's harder content
+  (19.8-26 fps) the workers were 100% busy and the consumer waited 31% of the time, so there these two fixes buy little;
+  the ceiling there is the detector workers (ROI detect 57-63% of worker time, AdaFace embedding 11-13%, rescue ladder
+  ~12%). The same scan's private memory grew 51 KB per frame (17.29 -> 18.58 GB over 25,290 frames); cause not found.
+
 - **GPU memory leaks found by the test suite, fixed in the app; the full suite finishes in one process again.** The suite
   (`pytest` from the repo root, ~8,200 tests) could not finish: device memory climbed to 12.2 of 12.3 GB by test ~7,200
   (73 live ONNX Runtime sessions, 20.9 GB RSS), Windows then spilled VRAM to host RAM, CUDA calls ran ~100x slower and the

@@ -132,11 +132,24 @@ def _decompose(m: np.ndarray) -> Tuple[float, float]:
 class FlowCoaster:
     """Lucas-Kanade propagation for ONE face.
 
-    ``anchor`` is called with each REAL detection (cheap: one ROI and a corner
-    search); ``step`` is called for each frame the detector missed and returns
-    where the face has moved to since the previous call. The coaster keeps the
-    cumulative geometry itself, so consecutive ``step`` calls chain.
+    ``anchor`` is called with each REAL detection; ``step`` is called for each
+    frame the detector missed and returns where the face has moved to since the
+    previous call. The coaster keeps the cumulative geometry itself, so
+    consecutive ``step`` calls chain.
+
+    The anchor's corner search is DEFERRED to the first ``step``. The pre-pass
+    anchors every track on every detected frame, but a chain is stepped only
+    when the detector misses the next one, so almost every anchor is replaced
+    before anything reads it. Measured live on a 720p, 277,740-frame Stage 2
+    scan (py-spy, 2026-12-07): ``cv2.goodFeaturesToTrack`` on the full-resolution
+    ROI was 42% of the in-order consumer thread, and the whole anchor 55%. The
+    deferred search runs on a copy of the same ROI with the same mask, so the
+    cloud a step tracks is bit-identical (``test_flow_anchor_deferred.py``).
     """
+
+    # False: search corners inside ``anchor`` (the original schedule). Kept only
+    # so the equivalence test has a reference arm; production never sets it.
+    DEFER_CORNERS = True
 
     def __init__(self, max_side: int = 192, win: int = 15, levels: int = 3,
                  max_features: int = 60, roi_scale: float = 1.7, tracker: Any = None):
@@ -167,11 +180,14 @@ class FlowCoaster:
         self._landmarks: Optional[np.ndarray] = None
         self._kps: Optional[np.ndarray] = None
         self._bbox: Optional[np.ndarray] = None
+        # A deferred anchor: (ROI copy, landmark base, (x0, y0), erosion kernel).
+        # The corner search runs on it at the first ``step``.
+        self._pending: Optional[Tuple[np.ndarray, np.ndarray, Tuple[int, int], int]] = None
         self.steps = 0
 
     @property
     def anchored(self) -> bool:
-        return self._crop is not None and self._pts is not None
+        return self._crop is not None and (self._pts is not None or self._pending is not None)
 
     # -- geometry helpers -----------------------------------------------------
 
@@ -209,6 +225,7 @@ class FlowCoaster:
         ``step`` returns None until the next successful anchor)."""
         self._crop = None
         self._pts = None
+        self._pending = None
         if cv2 is None or gray is None or gray.ndim != 2:
             return False
         box = _as_points(np.asarray(bbox, np.float32).reshape(2, 2)) if bbox is not None else None
@@ -223,34 +240,63 @@ class FlowCoaster:
         if x1 - x0 < 16 or y1 - y0 < 16:
             return False
         base = lm if lm is not None else k5
-        # Interior mask, built on the ROI only (a full-frame mask per face per
-        # frame would cost more on 4K than the repair is worth): the landmark
-        # hull, eroded. Features on the hull edge sit on the background and
-        # slide with it; the interior is the head.
-        mask = np.zeros((y1 - y0, x1 - x0), np.uint8)
-        hull = cv2.convexHull((base - np.array([x0, y0], np.float32)).astype(np.int32))
-        cv2.fillConvexPoly(mask, hull, 255)
         k = max(3, int(0.06 * max(bb[2] - bb[0], bb[3] - bb[1])) | 1)
-        mask = cv2.erode(mask, np.ones((k, k), np.uint8))
-        feats = cv2.goodFeaturesToTrack(gray[y0:y1, x0:x1], maxCorners=self.max_features,
-                                        qualityLevel=0.01, minDistance=3,
-                                        mask=mask, blockSize=5)
-        cloud: List[np.ndarray] = [base]
-        if feats is not None and len(feats):
-            cloud.append(feats.reshape(-1, 2) + np.array([x0, y0], np.float32))
-        pts = np.concatenate(cloud, axis=0).astype(np.float32)
-        if len(pts) < MIN_INLIERS:
-            return False
         self._scale = float(min(1.0, self.max_side / max(bb[2] - bb[0], bb[3] - bb[1], 1.0)))
-        self._crop, self._origin, self._crop_hw = self._crop_around(gray, pts)
+        rel = base - np.array([x0, y0], np.float32)
+        # Deferring is exact only when nothing the search could return moves the
+        # crop: every corner lies on the eroded hull, which (k >= 3) is strictly
+        # inside the landmarks' extent -- unless the hull reaches the ROI's own
+        # edge, where erosion keeps border pixels. Then, and when the corners are
+        # what decides whether the anchor holds at all (a 5-point base), search now.
+        if (self.DEFER_CORNERS and len(base) >= MIN_INLIERS
+                and float(rel.min()) >= 1.0
+                and float(rel[:, 0].max()) < (x1 - x0) - 1
+                and float(rel[:, 1].max()) < (y1 - y0) - 1):
+            self._crop, self._origin, self._crop_hw = self._crop_around(gray, base)
+            self._pending = (gray[y0:y1, x0:x1].copy(), base, (x0, y0), k)
+            self._n0 = 0
+        else:
+            pts = self._cloud(gray[y0:y1, x0:x1], base, (x0, y0), k)
+            if len(pts) < MIN_INLIERS:
+                return False
+            self._crop, self._origin, self._crop_hw = self._crop_around(gray, pts)
+            self._pts = pts
+            self._n0 = len(pts)
         self._shape = gray.shape
-        self._pts = pts
-        self._n0 = len(pts)
         self._landmarks = lm
         self._kps = k5
         self._bbox = bb
         self.steps = 0
         return True
+
+    def _cloud(self, roi: np.ndarray, base: np.ndarray, origin: Tuple[int, int],
+               k: int) -> np.ndarray:
+        """The anchor cloud: the landmark base plus corners on the head's interior."""
+        x0, y0 = origin
+        # Interior mask, built on the ROI only (a full-frame mask per face per
+        # frame would cost more on 4K than the repair is worth): the landmark
+        # hull, eroded. Features on the hull edge sit on the background and
+        # slide with it; the interior is the head.
+        mask = np.zeros(roi.shape[:2], np.uint8)
+        hull = cv2.convexHull((base - np.array([x0, y0], np.float32)).astype(np.int32))
+        cv2.fillConvexPoly(mask, hull, 255)
+        mask = cv2.erode(mask, np.ones((k, k), np.uint8))
+        feats = cv2.goodFeaturesToTrack(roi, maxCorners=self.max_features,
+                                        qualityLevel=0.01, minDistance=3,
+                                        mask=mask, blockSize=5)
+        cloud: List[np.ndarray] = [base]
+        if feats is not None and len(feats):
+            cloud.append(feats.reshape(-1, 2) + np.array([x0, y0], np.float32))
+        return np.concatenate(cloud, axis=0).astype(np.float32)
+
+    def _resolve_pending(self) -> None:
+        """Run a deferred anchor's corner search (the crop was cut at anchor time)."""
+        if self._pending is None:
+            return
+        roi, base, origin, k = self._pending
+        self._pending = None
+        self._pts = self._cloud(roi, base, origin, k)
+        self._n0 = len(self._pts)
 
     # -- step -----------------------------------------------------------------
 
@@ -264,6 +310,7 @@ class FlowCoaster:
         """
         if cv2 is None or not self.anchored or gray is None or gray.shape != self._shape:
             return None
+        self._resolve_pending()
         prev_c, pts = self._crop, self._pts
         ys, xs = pts[:, 1], pts[:, 0]
         h, w = gray.shape
@@ -377,6 +424,7 @@ class FlowCoaster:
         # tracked onward as if we did.
         self._crop = None
         self._pts = None
+        self._pending = None
         return FlowResult(False, None, None, None, None, n_points, n_inliers,
                           ratio, median, reason)
 

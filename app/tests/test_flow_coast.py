@@ -68,6 +68,7 @@ def _bbox(pts):
 def _coaster(img, lm):
     c = FlowCoaster()
     assert c.anchor(img, _bbox(lm), lm, lm[:5]), 'anchor must succeed on a textured face'
+    c._resolve_pending()     # the corner search is deferred to the first step; these tests read the cloud
     return c
 
 
