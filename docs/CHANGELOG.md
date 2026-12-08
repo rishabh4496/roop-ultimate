@@ -7,6 +7,38 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-08
 
+- **Long renders ran on a fragmented Windows heap: the app now relaunches itself on the segment heap.**
+  - **Symptom.** The user's full clip (55,961 frames, 720p30, hyperswap + Restore Ultra + RealityUX, 10 workers),
+    run from the React UI: S2 43 m 38 s (21 fps), S3 1.5-1.9 fps, GPU 4-30 %, CPU ~1.2 cores, process 23 GB private.
+    A fresh 3,000-frame slice of the same clip runs S3 at ~27 fps.
+  - **Cause.** py-spy `--native --gil` on the live process: the GIL was held ~98 % of the time and ~94 % of that was
+    inside `RtlAllocateHeap` / `RtlFreeHeap`. numpy allocates and frees array data with the GIL held; on an NT heap with
+    millions of interleaved live blocks each mid-size malloc/free walks a long free list, so all ten Stage 3 workers
+    serialised on the allocator. `scripts/benchmarks/bench_heap_fragmentation.py`: ns per alloc+free at 0 / 1.2 / 2.4 GB
+    of interleaved blocks - NT heap 329 / 3,246 / 7,383, segment heap 406 / 505 / 471.
+  - **Fix.** `app/roop/segment_heap.py` + the top of `app/run.py`: on Windows, `run.py` builds (once, stamped by the base
+    interpreter's size/mtime) `app/env/Scripts/python_segheap.exe` - a copy of the base `python.exe` whose manifest sets
+    `<heapType>SegmentHeap</heapType>` (no admin needed; `pyvenv.cfg` one level up keeps it the venv interpreter) - probes
+    it (must report the segment heap and import numpy/cv2), and re-runs itself under it in a kill-on-close job. The child
+    registers conda's `Library\bin` before anything imports `ctypes`. Any failure stays on the NT heap;
+    `ROOP_SEGMENT_HEAP=0` turns the relaunch off. Startup prints `[SegmentHeap] process heap: segment`.
+    Tests: `app/tests/test_segment_heap.py` (manifest, guards, the real copy reports the segment heap, a killed parent
+    takes the child with it).
+  - **Measured, same clip and project, headless `run.py --project ... --render`, one run (no A/B arm - the before is the
+    UI run above, uncontrolled):** S2 52,347 frames in 9 m 50 s (~89 fps, was 21); S3 52,361 frames at 43.6 fps avg
+    (was 1.5-1.9), 1.00 faces/frame; whole-run GPU avg 51 %, max 76 %; private memory still ~22 GB (the S2 growth is a
+    separate open item). In S3 heap calls fell to ~18-20 % of GIL-held samples. **GPU is still not >90 %**: Stage 3 is
+    GIL-bound (Phase 3, `benchmarks/03_stage3_results.md`); this fix removes the age-dependent collapse, not that ceiling.
+  - Also found: the backend had been **suspended** (all threads `Wait:Suspended`, 0 CPU) from 17:55 to 19:27 - left
+    behind by an external tool that attached to the process (most likely a profiler killed mid-sample). Nothing in the
+    app suspends threads. Profile a live render with `py-spy --nonblocking`, or let a blocking py-spy finish.
+
+- **Resume: every resumed render failed its last frame.** `procmgr_batch` compared the writer's `total_encoded` (which
+  includes the segments inherited from the interrupted run) with `total_frames` (the frames left after the resume):
+  "Stage 3 frame count parity mismatch: encoded 55961 frames, expected 52361". All frames were encoded, but Stage 4 never
+  ran (no audio, the `__temp.mp4` left behind). `stage3_encoded_this_run()` subtracts the writer's `resume_frames`.
+  Tests: `app/tests/test_segment_parts.py::ResumedRunParityCountsOnlyThisRun`.
+
 - **CI (`python-light`, Linux + Windows) made green:**
   - `app/tests/test_mouth_custody_js.py`: run `.render-check/render-mouth-custody.mjs` directly under Node (its pure ES imports need no Vite/`node_modules`, which `python-light` skips) and set `process.exitCode = 1` on failure.
   - `app/tests/test_enhancer_stab_release.py`, `app/tests/test_face_matte.py`: add the `load_tests` hook from `tests/unittest_shim.py` (`test_phase_harness_contracts`).

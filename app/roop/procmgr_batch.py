@@ -38,6 +38,24 @@ def frame_capped_queue_depth(qdepth, threads, max_frames=None):
     return max(1, min(qdepth, (per_thread - 1) // 2))
 
 
+def stage3_encoded_this_run(sequential_count, writer):
+    """Frames THIS run handed to the encoder, for the Stage 3 parity check against ``total_frames``.
+
+    ``total_frames`` is the range left after a resume, but a resumed ``SegmentedVideoWriter``'s
+    ``total_encoded`` also counts the segments it inherited. Every resumed render failed the check
+    at its last frame (2026-12-08: "encoded 55961 frames, expected 52361", 3,600 inherited) and lost
+    Stage 4 - so the inherited ``resume_frames`` are taken off the writer's count. The sequential
+    writer thread's own counter (``sequential_count``) only ever counts this run.
+    """
+    if sequential_count is not None:
+        return sequential_count
+    if hasattr(writer, 'total_encoded'):
+        return int(writer.total_encoded) - int(getattr(writer, 'resume_frames', 0) or 0)
+    if hasattr(writer, 'frames_written'):
+        return writer.frames_written
+    return None
+
+
 class BatchProcessingMixin:
     """Own the per-clip batch lifecycle separately from face operations."""
 
@@ -1232,11 +1250,8 @@ class BatchProcessingMixin:
                         else:
                             if not failed and bool(roop.globals.processing) and getattr(self, 'total_frames', None):
                                 expected_count = int(self.total_frames)
-                                encoded_count = getattr(self, '_encoded_frame_count', None)
-                                if encoded_count is None and hasattr(writer, 'total_encoded'):
-                                    encoded_count = writer.total_encoded
-                                if encoded_count is None and hasattr(writer, 'frames_written'):
-                                    encoded_count = writer.frames_written
+                                encoded_count = stage3_encoded_this_run(
+                                    getattr(self, '_encoded_frame_count', None), writer)
                                 if encoded_count is not None and expected_count > 0:
                                     assert encoded_count == expected_count, (
                                         f"Stage 3 frame count parity mismatch: encoded {encoded_count} frames, "

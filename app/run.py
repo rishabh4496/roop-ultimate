@@ -6,6 +6,16 @@ import socket
 import sys
 import time
 
+# Windows: run on the segment heap. On the default NT heap a long job's numpy allocations
+# (made with the GIL held) slowed Stage 3 from ~27 fps to ~1.6 fps (roop/segment_heap.py).
+# Must run before anything imports ctypes/ssl (the relaunched child registers conda's DLLs).
+if __name__ == "__main__" and sys.platform == "win32":
+    from roop import segment_heap as _segment_heap
+    _segment_heap.prepare_child()
+    _segment_heap_rc = _segment_heap.relaunch_if_needed(os.path.dirname(os.path.abspath(__file__)))
+    if _segment_heap_rc is not None:
+        sys.exit(_segment_heap_rc)
+
 import numpy as np
 
 

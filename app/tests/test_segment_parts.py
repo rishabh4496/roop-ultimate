@@ -54,6 +54,58 @@ class TotalEncodedCountsTheOpenSegment(unittest.TestCase):
         w.close()           # promotes the single segment and clears the list: nothing reads the count after this
 
 
+class ResumedRunParityCountsOnlyThisRun(unittest.TestCase):
+    """procmgr_batch compares the encoded count with ``total_frames``, which a resume shrinks to the frames left.
+
+    2026-12-08, the user's 55,961-frame clip resumed after 3,600: every frame rendered, then the check read
+    "encoded 55961 frames, expected 52361" and the run lost Stage 4 (no audio, no final file).
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        sw.reset_parts()
+
+    def tearDown(self):
+        sw.reset_parts()
+        self._tmp.cleanup()
+
+    def _resumed_writer(self, inherited=(1000, 1000)):
+        tmp = self._tmp.name
+        w = _writer(tmp)
+        with open(sw.manifest_path(w.target_video), encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        for i, n in enumerate(inherited):
+            name = f"s{i}.mp4"
+            with open(os.path.join(tmp, name), "wb") as fh:
+                fh.write(b"seg" * 64)
+            manifest["segments"].append({"file": name, "frames": n})
+        with open(sw.manifest_path(w.target_video), "w", encoding="utf-8") as fh:
+            json.dump(manifest, fh)
+        with mock.patch("roop.journal.probe_segment_with_ffprobe", return_value=(True, 1000)):
+            return _writer(tmp)
+
+    def test_inherited_frames_are_not_counted_as_this_run(self):
+        from roop.procmgr_batch import stage3_encoded_this_run
+        w = self._resumed_writer()
+        self.assertEqual(w.resume_frames, 2000)
+        w._cur_frames = 37                                  # this run's open segment
+        self.assertEqual(w.total_encoded, 2037)             # the writer's count still includes the inherited parts
+        self.assertEqual(stage3_encoded_this_run(None, w), 37)
+
+    def test_a_fresh_run_is_unchanged(self):
+        from roop.procmgr_batch import stage3_encoded_this_run
+        w = _writer(self._tmp.name)
+        w.segments = [{"frames": 1000}]
+        w._cur_frames = 5
+        self.assertEqual(stage3_encoded_this_run(None, w), 1005)
+
+    def test_the_sequential_counter_wins_and_plain_writers_use_frames_written(self):
+        from roop.procmgr_batch import stage3_encoded_this_run
+        self.assertEqual(stage3_encoded_this_run(12, mock.Mock(total_encoded=99, resume_frames=50)), 12)
+        self.assertEqual(stage3_encoded_this_run(None, mock.Mock(spec=["frames_written"], frames_written=8)), 8)
+        self.assertIsNone(stage3_encoded_this_run(None, object()))
+
+
 class PartsRegistryTest(unittest.TestCase):
 
     def setUp(self):
