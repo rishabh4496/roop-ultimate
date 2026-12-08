@@ -114,6 +114,7 @@ class AnatomicalEngine:
         target_face: Any,
         target_matte: np.ndarray,
         target_reference_embedding: Optional[np.ndarray] = None,
+        window: Optional[Tuple[int, int, int, int]] = None,
     ) -> Tuple[np.ndarray, np.ndarray]:
         """Arbitrate multi-face tracks and apply non-target protection to target warp matte.
 
@@ -123,14 +124,19 @@ class AnatomicalEngine:
             target_face: The face currently being swapped/enhanced.
             target_matte: Target face full-frame affine warp matte (H, W) float32 in [0.0, 1.0].
             target_reference_embedding: Optional ArcFace reference vector (512-d).
+            window: Optional frame box (x0, y0, x1, y1) that ``target_matte`` covers
+                when it is a face-neighbourhood canvas rather than the whole frame;
+                the protection mask is then built for that box only.
 
         Returns:
             Tuple[np.ndarray, np.ndarray]:
                 - Trimmed target matte with non-target territory clamped to weight 0.0.
-                - Generated persistent non-target protection mask (H, W) float32.
+                - Generated persistent non-target protection mask (H, W) float32, or
+                  the window's shape.
         """
+        mask_shape = frame_shape[:2] if window is None else target_matte.shape[:2]
         if not detected_faces or len(detected_faces) <= 1:
-            return target_matte, np.zeros(frame_shape[:2], dtype=np.float32)
+            return target_matte, np.zeros(mask_shape, dtype=np.float32)
 
         # Arbitrate target vs non-target faces
         resolved_target, non_targets = self.occlusion_governor.arbitrate_multi_face_tracks(
@@ -140,7 +146,7 @@ class AnatomicalEngine:
         )
 
         if not non_targets:
-            return target_matte, np.zeros(frame_shape[:2], dtype=np.float32)
+            return target_matte, np.zeros(mask_shape, dtype=np.float32)
 
         # Generate persistent protection mask (weight = 0.0 for enhancer updates)
         protection_mask = self.occlusion_governor.generate_non_target_protection_mask(
@@ -148,6 +154,7 @@ class AnatomicalEngine:
             non_target_faces=non_targets,
             feather_radius=5,
             target_face=target_face,
+            window=window,
         )
 
         # Ensure the affine warp and color blending never bleed onto adjacent non-target subjects

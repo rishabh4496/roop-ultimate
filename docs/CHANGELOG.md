@@ -7,6 +7,29 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-08
 
+- **Paste matte: frames with more than one face use the face-sized canvas; Stage 3 +2.8 % (below the noise floor).**
+  - **Asked for:** move `paste_upscale` to the GPU. **Not done, and why:** a py-spy `--gil` profile of Stage 3 puts
+    `paste_upscale` at 9.3 % of GIL-held samples, and its `cv2.warpAffine` calls at ~0.1 %: cv2 releases the GIL, so a
+    GPU warp removes nothing from the bottleneck (and was measured 3-4x SLOWER than cv2 with host frames, 2026-10-25).
+    The GIL time was full-frame numpy work instead.
+  - **Cause.** `_matte_roi_eligible` refused the canvas whenever another face was in the frame (non-target protection)
+    or an overlap `region` was set, because both trims were written for a full-frame matte. On the user's two-person
+    clip that was every face: 0 of 1,493 on the canvas (72 % refused for other faces, 28 % for a region), so each face
+    paid ~8 full-frame passes (`np.where`, landmark mask, `np.minimum`, float conversion, protection masks).
+  - **Fix.** `FaceRegion.trim_canvas` applies the ownership over the part of the ROI the canvas covers;
+    `generate_non_target_protection_mask(window=...)` builds the protection for the canvas window only, on a work area
+    grown by the dilation + feather reach (+8 px), so every value equals the full-frame one. Both refusals removed.
+    After: 1,493 of 1,493 faces on the canvas.
+  - **Proof.** `tests/test_matte_roi.py`: protection window == full-frame crop exactly (40 seeds x 6 windows, landmark
+    and bbox-ellipse neighbours, frame edges); `trim_canvas` == `trim_frame` crop exactly; 24 end-to-end multi-face
+    pastes within the canvas path's existing contract (max 1 level, <= 64 pixels; `warpAffine` origin rounding).
+    ABBA on a 3,600-frame slice of the user clip (N/O/O/N): Stage 3 41.6 / 40.1 / 40.7 / 41.5 fps; wall 204 / 196 /
+    193 / 191 s (no wall gain); GPU 40-41 % in every arm. 501 mask/matte/overlap/occlusion tests pass; full suite NOT
+    run (host RAM).
+  - **What is left.** Re-profiled: `paste_upscale` is still ~9.7 % of GIL samples, spread over small numpy ops on the
+    canvas (grain-match statistics 2.6 %, landmark mask + feather ~3.4 %, protection ~1 %). No single piece is above
+    the ~5 % noise floor; GPU-busy stays ~40 % because Stage 3 is bound by the GIL across many such steps.
+
 - **Face parser: the 19-class argmax runs on the GPU; Stage 3 +8.8 %.**
   - **Cause.** `Mask_FaceParser.RunLabels` copied BiSeNet's full (1, 19, 512, 512) float32 output (20 MB per face) to the
     host and ran `argmax(0)` there: 13.5 ms of CPU per face, the largest single leaf in a py-spy `--gil` profile of

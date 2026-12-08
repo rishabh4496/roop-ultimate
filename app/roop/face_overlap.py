@@ -183,6 +183,26 @@ class FaceRegion:
             view *= self.own
         return matte
 
+    def trim_canvas(self, matte, ox, oy):
+        """``trim_frame`` for a matte that covers only the frame box starting at (ox, oy).
+
+        The same in-place multiply on the same values, over the part of the
+        ownership ROI the canvas covers; outside the ROI this face owns
+        everything (as in ``crop``), so nothing else changes.
+        """
+        h, w = matte.shape[:2]
+        ix0, iy0 = max(self.x0, ox), max(self.y0, oy)
+        ix1, iy1 = min(self.x1, ox + w), min(self.y1, oy + h)
+        if ix1 <= ix0 or iy1 <= iy0:
+            return matte
+        own = self.own[iy0 - self.y0:iy1 - self.y0, ix0 - self.x0:ix1 - self.x0]
+        view = matte[iy0 - oy:iy1 - oy, ix0 - ox:ix1 - ox]
+        if view.ndim == 3:
+            view *= own[:, :, None]
+        else:
+            view *= own
+        return matte
+
     def crop(self, x0, y0, x1, y1):
         """Ownership over the frame-space box (x0, y0, x1, y1), or None when the
         box lies entirely outside the ROI (i.e. this face owns all of it).

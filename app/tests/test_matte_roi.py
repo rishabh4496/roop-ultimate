@@ -127,22 +127,13 @@ class TestRefusals:
         stub.paste_upscale(crop, crop, M, frame.copy(), 1, offsets, face_landmarks=lm, inplace=True, **kw)
         return stub
 
-    def test_other_faces_in_the_frame_use_the_full_frame_path(self, monkeypatch):
-        import roop.procmgr_masking as pm
-        frame, crop, M, lm, offsets = scenario(np.random.default_rng(5), 1280, 720, 640, 360, 230, 5, 25)
-        monkeypatch.setenv("ROOP_GRAIN_MATCH", "0")
-        stub = Stub()
-        stub._tls.frame_faces = [object(), object()]
-        try:
-            stub.paste_upscale(crop, crop, M, frame.copy(), 1, offsets, face_landmarks=lm, inplace=True, target_face=object())
-        except Exception:
-            pass                                                    # the protect step needs a real manager; we only need the routing
-        assert stub.taken == 0 and stub.refused == 0
-
-    def test_compositor_region_and_env_switch_refuse(self, monkeypatch):
+    def test_compositor_model_mask_and_env_switch_refuse(self, monkeypatch):
         stub = Stub()
         assert stub._matte_roi_eligible(None, None, None, None)
-        assert not stub._matte_roi_eligible(object(), None, None, None)
+        # an overlap region and other faces in the frame no longer refuse: both trims run on the canvas
+        assert stub._matte_roi_eligible(object(), None, None, None)
+        stub._tls.frame_faces = [object(), object()]
+        assert stub._matte_roi_eligible(None, None, None, object())
         assert not stub._matte_roi_eligible(None, np.ones((4, 4)), None, None)
         assert not stub._matte_roi_eligible(None, None, types.SimpleNamespace(enabled=True), None)
         monkeypatch.setenv("ROOP_BLEND_ROI_MATTE", "0")
@@ -159,6 +150,139 @@ class TestRefusals:
         ell = np.full((CROP, CROP), 255, np.uint8)
         monkeypatch.setattr(stub, "blur_area", lambda m, b: np.full_like(m, 255))     # support floods the canvas
         assert stub._matte_roi(ell, cv2.invertAffineTransform(M), frame.shape, lm, None, offsets) is None
+
+
+# ── Frames with other faces in them ─────────────────────────────────────────────────────────────────────────────────
+# Every frame of a two-person clip used to take the full-frame path (measured: 0 of 1,493 faces on the canvas, 72%
+# refused for "other faces in the frame", 28% for an overlap region). Both trims now run on the canvas: the non-target
+# protection is built for the canvas window only and the overlap ownership is multiplied in over the part it covers.
+
+def _face(cx, cy, px, roll_deg=0.0):
+    th = np.deg2rad(roll_deg)
+    a = np.linspace(0, 2 * np.pi, 106, endpoint=False)
+    lm = np.stack([cx + px * 0.46 * np.cos(a + th), cy + px * 0.55 * np.sin(a + th)], 1).astype(np.float32)
+    kps = np.array([[cx - px * 0.18, cy - px * 0.1], [cx + px * 0.18, cy - px * 0.1], [cx, cy + px * 0.05],
+                    [cx - px * 0.14, cy + px * 0.22], [cx + px * 0.14, cy + px * 0.22]], np.float32)
+    bbox = np.array([cx - px * 0.5, cy - px * 0.6, cx + px * 0.5, cy + px * 0.6], np.float32)
+    return types.SimpleNamespace(bbox=bbox, landmark_2d_106=lm, kps=kps)
+
+
+def _multi_cases():
+    rng = np.random.default_rng(77)
+    out = []
+    for i in range(24):
+        w, h = SIZES[i % len(SIZES)]
+        face = float(rng.uniform(110, 300))
+        cx = float(rng.choice([rng.uniform(0.3, 0.7) * w, rng.uniform(0.0, 0.12) * w, rng.uniform(0.88, 1.0) * w]))
+        cy = float(rng.choice([rng.uniform(0.3, 0.7) * h, rng.uniform(0.0, 0.15) * h, rng.uniform(0.85, 1.0) * h]))
+        # neighbours from overlapping the target to clear of it; some without landmarks (bbox ellipse fallback)
+        nbrs = []
+        for _ in range(int(rng.integers(1, 3))):
+            d = float(rng.uniform(0.45, 1.6)) * face
+            ang = float(rng.uniform(0, 2 * np.pi))
+            n = _face(cx + d * np.cos(ang), cy + d * np.sin(ang), float(rng.uniform(0.6, 1.3)) * face,
+                      float(rng.uniform(-25, 25)))
+            if rng.random() < 0.25:
+                n.landmark_2d_106 = None
+            nbrs.append(n)
+        out.append(pytest.param((w, h, cx, cy, face, float(rng.uniform(-30, 30)),
+                                 float(rng.choice([10, 25, 25, 50])), nbrs, bool(rng.random() < 0.5), 3000 + i),
+                                id=f"m{i}"))
+    return out
+
+
+def _paste_multi(p, env, monkeypatch):
+    from roop.face_overlap import build_regions
+    w, h, cx, cy, face, roll, blend, nbrs, with_region, seed = p
+    frame, crop, M, lm, offsets = scenario(np.random.default_rng(seed), w, h, cx, cy, face, roll, blend)
+    target = _face(cx, cy, face, roll)
+    target.landmark_2d_106 = lm
+    region = None
+    if with_region:
+        regions = build_regions([target] + nbrs, frame.shape, order=list(range(len(nbrs) + 1)))
+        region = None if regions is None else regions.get(0)
+    monkeypatch.setenv("ROOP_BLEND_ROI_MATTE", env)
+    monkeypatch.setenv("ROOP_GRAIN_MATCH", "0")
+    stub = Stub()
+    stub._tls.frame_faces = [target] + nbrs
+    out = stub.paste_upscale(crop, crop, M, frame.copy(), 1, offsets, face_landmarks=lm, inplace=True,
+                             target_face=target, region=region, track_id=1, frame_index=3)
+    return out, stub, region
+
+
+class TestMultiFaceFrames:
+    @pytest.mark.parametrize("p", _multi_cases())
+    def test_composited_frame_is_identical(self, p, monkeypatch):
+        fast, fs, _ = _paste_multi(p, "1", monkeypatch)
+        full, ls, _ = _paste_multi(p, "0", monkeypatch)
+        assert ls.taken == 0 and ls.refused == 0
+        diff = np.abs(fast.astype(np.int16) - full.astype(np.int16))
+        assert diff.max() <= 1, f"max difference {int(diff.max())} levels"
+        assert int((diff > 0).any(axis=2).sum()) <= MAX_DIFF_PIXELS
+
+    def test_the_canvas_is_taken_and_the_trims_actually_bite(self, monkeypatch):
+        """Agreement proves nothing if the canvas is refused, or if neither trim changes a pixel."""
+        taken = regions = bites = 0
+        for p in [c.values[0] for c in _multi_cases()]:
+            fast, fs, region = _paste_multi(p, "1", monkeypatch)
+            taken += fs.taken
+            regions += region is not None
+            monkeypatch.setattr("roop.pipeline_manager.PipelineManager.protect_frame_non_targets",
+                                lambda self, target_matte, **k: (target_matte, None))
+            untrimmed, _, _ = _paste_multi(p if region is None else p[:8] + (False, p[9]), "1", monkeypatch)
+            monkeypatch.undo()
+            bites += bool(np.any(untrimmed != fast))
+        assert taken >= 18, f"only {taken}/24 multi-face scenarios used the canvas"
+        assert regions >= 4, f"only {regions} scenarios built an overlap region"
+        assert bites >= 10, f"the trims changed the result in only {bites}/24 scenarios"
+
+    @pytest.mark.parametrize("seed", range(40))
+    def test_protection_window_equals_the_full_frame_mask(self, seed):
+        from roop.enhancers.occlusion_governor import OcclusionGovernor
+        rng = np.random.default_rng(seed)
+        w, h = SIZES[seed % len(SIZES)]
+        gov = OcclusionGovernor.__new__(OcclusionGovernor)
+        for _draw in range(20):                                     # redraw until a neighbour lands on the frame
+            tx, ty, tpx = float(rng.uniform(0, w)), float(rng.uniform(0, h)), float(rng.uniform(80, 320))
+            target = _face(tx, ty, tpx)
+            nbrs = [_face(tx + float(rng.uniform(-1.5, 1.5)) * tpx, ty + float(rng.uniform(-1.5, 1.5)) * tpx,
+                          float(rng.uniform(60, 330)), float(rng.uniform(-30, 30)))
+                    for _ in range(int(rng.integers(1, 4)))]
+            for n in nbrs:
+                if rng.random() < 0.3:
+                    n.landmark_2d_106 = None
+            full = gov.generate_non_target_protection_mask((h, w), nbrs, 5, target)
+            if full.max() > 0:
+                break
+        for _ in range(6):
+            x0 = int(rng.integers(0, w - 2)); y0 = int(rng.integers(0, h - 2))
+            x1 = int(rng.integers(x0 + 1, min(w, x0 + 700) + 1)); y1 = int(rng.integers(y0 + 1, min(h, y0 + 700) + 1))
+            part = gov.generate_non_target_protection_mask((h, w), nbrs, 5, target, window=(x0, y0, x1, y1))
+            assert part.shape == (y1 - y0, x1 - x0) and part.dtype == full.dtype
+            np.testing.assert_array_equal(part, full[y0:y1, x0:x1])
+        assert full.max() > 0                                       # the masks compared are not empty
+
+    @pytest.mark.parametrize("seed", range(20))
+    def test_trim_canvas_equals_trim_frame(self, seed):
+        from roop.face_overlap import build_regions
+        rng = np.random.default_rng(100 + seed)
+        w, h = SIZES[seed % len(SIZES)]
+        cx, cy, px = float(rng.uniform(0, w)), float(rng.uniform(0, h)), float(rng.uniform(120, 300))
+        faces = [_face(cx, cy, px), _face(cx + px * float(rng.uniform(0.4, 0.8)), cy + float(rng.uniform(-40, 40)),
+                                         px * float(rng.uniform(0.8, 1.2)))]
+        regions = build_regions(faces, (h, w, 3), order=[0, 1])
+        if not regions:
+            pytest.skip("these two faces do not compete")
+        for k, region in regions.items():
+            full = rng.random((h, w)).astype(np.float32)
+            ref = full.copy()
+            region.trim_frame(ref)
+            for _ in range(5):
+                x0 = int(rng.integers(0, w - 2)); y0 = int(rng.integers(0, h - 2))
+                x1 = int(rng.integers(x0 + 1, w + 1)); y1 = int(rng.integers(y0 + 1, h + 1))
+                canvas = full[y0:y1, x0:x1].copy()
+                region.trim_canvas(canvas, x0, y0)
+                np.testing.assert_array_equal(canvas, ref[y0:y1, x0:x1])
 
 
 def load_tests(loader, tests, pattern):

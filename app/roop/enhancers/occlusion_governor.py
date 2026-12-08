@@ -25,6 +25,9 @@ from roop.utilities import resolve_relative_path
 
 LOGGER = logging.getLogger(__name__)
 
+# Radius of the non-target hull's protection buffer (a 9x9 elliptical dilation).
+_DILATE_RADIUS = 4
+
 #: Boxes overlapping at least this much are one face detected twice.
 SAME_FACE_IOU = 0.50
 
@@ -361,6 +364,7 @@ class OcclusionGovernor:
         non_target_faces: List[Any],
         feather_radius: int = 5,
         target_face: Optional[Any] = None,
+        window: Optional[Tuple[int, int, int, int]] = None,
     ) -> np.ndarray:
         """Generate a persistent full-frame protection mask for all non-target faces.
 
@@ -373,16 +377,37 @@ class OcclusionGovernor:
             non_target_faces: List of non-target faces to isolate and protect.
             feather_radius: Feathering radius for smooth protection boundaries.
             target_face: The face currently being swapped/enhanced.
+            window: Optional frame box (x0, y0, x1, y1): return only that part of
+                the mask, without building the rest. Every value inside is the
+                full-frame value: the work area is the window grown by the reach
+                of the 9x9 dilation and of the feather (plus slack), so each
+                pixel in the window sees exactly the inputs it sees on the whole
+                frame; where the work area meets the frame edge it IS the frame
+                edge, so the border handling is the same too.
 
         Returns:
-            np.ndarray: Single-channel float32 mask (H, W) where 1.0 represents protected
-                        non-target territory that must not be altered.
+            np.ndarray: Single-channel float32 mask (H, W), or the window's shape,
+                        where 1.0 represents protected non-target territory that
+                        must not be altered.
         """
         h, w = frame_shape[:2]
-        protection_mask = np.zeros((h, w), dtype=np.uint8)
+        if window is None:
+            ox0, oy0, ox1, oy1 = 0, 0, w, h
+        else:
+            reach = _DILATE_RADIUS + max(0, int(feather_radius)) + 8
+            ox0, oy0 = max(0, int(window[0]) - reach), max(0, int(window[1]) - reach)
+            ox1, oy1 = min(w, int(window[2]) + reach), min(h, int(window[3]) + reach)
+        wh, ww = oy1 - oy0, ox1 - ox0
+        shift = np.array([ox0, oy0], dtype=np.int32)
+        protection_mask = np.zeros((wh, ww), dtype=np.uint8)
+
+        def _out(mask):
+            if window is None:
+                return mask
+            return mask[int(window[1]) - oy0:int(window[3]) - oy0, int(window[0]) - ox0:int(window[2]) - ox0]
 
         if not non_target_faces:
-            return np.zeros((h, w), dtype=np.float32)
+            return _out(np.zeros((wh, ww), dtype=np.float32))
 
         for face in non_target_faces:
             bbox = getattr(face, "bbox", None)
@@ -407,9 +432,10 @@ class OcclusionGovernor:
                     if len(pts) >= 5 and np.all(np.isfinite(pts)):
                         hull = cv2.convexHull(np.round(pts).astype(np.int32))
                         # Dilate the hull slightly for protection buffer
-                        face_poly_mask = np.zeros((h, w), dtype=np.uint8)
-                        cv2.fillConvexPoly(face_poly_mask, hull, 255)
-                        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+                        face_poly_mask = np.zeros((wh, ww), dtype=np.uint8)
+                        cv2.fillConvexPoly(face_poly_mask, hull - shift, 255)
+                        kernel = cv2.getStructuringElement(
+                            cv2.MORPH_ELLIPSE, (_DILATE_RADIUS * 2 + 1, _DILATE_RADIUS * 2 + 1))
                         dilated = cv2.dilate(face_poly_mask, kernel, iterations=1)
                         protection_mask = np.maximum(protection_mask, dilated)
                         continue
@@ -419,7 +445,7 @@ class OcclusionGovernor:
                 cy = (py1 + py2) // 2
                 ax = max(1, (px2 - px1) // 2)
                 ay = max(1, (py2 - py1) // 2)
-                cv2.ellipse(protection_mask, (cx, cy), (ax, ay), 0, 0, 360, 255, -1)
+                cv2.ellipse(protection_mask, (cx - ox0, cy - oy0), (ax, ay), 0, 0, 360, 255, -1)
 
         # Non-target protection must never invade or carve out the target face's inner facial hull
         if target_face is not None:
@@ -432,17 +458,17 @@ class OcclusionGovernor:
                 tpts = np.asarray(tlm, dtype=np.float32)[:, :2]
                 if len(tpts) >= 5 and np.all(np.isfinite(tpts)):
                     thull = cv2.convexHull(np.round(tpts).astype(np.int32))
-                    t_poly_mask = np.zeros((h, w), dtype=np.uint8)
-                    cv2.fillConvexPoly(t_poly_mask, thull, 255)
+                    t_poly_mask = np.zeros((wh, ww), dtype=np.uint8)
+                    cv2.fillConvexPoly(t_poly_mask, thull - shift, 255)
                     protection_mask = np.where(t_poly_mask > 0, 0, protection_mask)
 
         if feather_radius > 0:
             k = feather_radius * 2 + 1
             mask_f = protection_mask.astype(np.float32) / 255.0
             feathered = cv2.GaussianBlur(mask_f, (k, k), sigmaX=feather_radius * 0.5)
-            return np.clip(feathered, 0.0, 1.0)
+            return _out(np.clip(feathered, 0.0, 1.0))
 
-        return (protection_mask > 0).astype(np.float32)
+        return _out((protection_mask > 0).astype(np.float32))
 
     def apply_protection_to_target_warp(
         self,

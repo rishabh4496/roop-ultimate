@@ -572,14 +572,13 @@ class MaskingMixin:
     def _matte_roi_eligible(self, region, mm_matte, temporal_compositor, target_face):
         if os.environ.get('ROOP_BLEND_ROI_MATTE', '1').strip().lower() in ('0', 'false', 'no', 'off'):
             return False
-        if region is not None or mm_matte is not None or self.options.show_face_area_overlay:
+        # Neither an overlap `region` nor other faces in the frame refuse the canvas: both trims run on it
+        # (FaceRegion.trim_canvas, and the non-target protection built for the canvas window only).
+        if mm_matte is not None or self.options.show_face_area_overlay:
             return False
         if temporal_compositor is not None and getattr(temporal_compositor, 'enabled', False):
             return False
         if str(getattr(roop.globals, 'mask_edge_mode', 'gaussian') or 'gaussian').lower() == 'distance':
-            return False
-        frame_faces = getattr(self._tls, 'frame_faces', None)
-        if frame_faces and len(frame_faces) > 1 and target_face is not None:
             return False
         return True
 
@@ -717,7 +716,10 @@ class MaskingMixin:
         # blur is what spreads a face's swap onto its neighbour in the first
         # place, so trimming before it would just let the blur put it back.
         if region is not None:
-            region.trim_frame(img_matte)
+            if _canvas is not None:
+                region.trim_canvas(img_matte, mox, moy)
+            else:
+                region.trim_frame(img_matte)
         else:
             # Stage 7 Non-target face isolation protection: weight = 0.0 for updates.
             # Only applied when faces do NOT overlap (region is None).
@@ -732,6 +734,8 @@ class MaskingMixin:
                         detected_faces=_frame_faces,
                         target_face=target_face,
                         target_matte=img_matte,
+                        window=(None if _canvas is None else
+                                (mox, moy, mox + img_matte.shape[1], moy + img_matte.shape[0])),
                     )
             except Exception as _pnt_err:
                 _swallowed("roop/procmgr_masking.py:non_target_protect", _pnt_err, "protection fallback")

@@ -78,12 +78,16 @@ class PipelineManager:
         target_face: Any,
         target_matte: np.ndarray,
         target_reference_embedding: Optional[np.ndarray] = None,
+        window: Optional[Tuple[int, int, int, int]] = None,
     ) -> Tuple[np.ndarray, np.ndarray]:
-        """Arbitrate multi-face tracks and apply non-target protection mask to target warp matte."""
+        """Arbitrate multi-face tracks and apply non-target protection mask to target warp matte.
+
+        ``window`` (x0, y0, x1, y1): ``target_matte`` is that frame box, not the whole frame."""
         return self.anatomical_engine.arbitrate_and_protect_frame(
             frame_shape=frame_shape,
             detected_faces=detected_faces,
             target_face=target_face,
             target_matte=target_matte,
             target_reference_embedding=target_reference_embedding,
+            window=window,
         )
