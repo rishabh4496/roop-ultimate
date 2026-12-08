@@ -751,11 +751,24 @@ _prof_times = _defaultdict(float)
 _prof_counts = _defaultdict(int)
 
 
+def _is_passive_row(stage) -> bool:
+    """A `_prof` row that is not work of its own: `wait_*` (a worker or the writer blocked on a queue) and
+    `mask_parse` (BiSeNet on RealityUX's helper thread, already inside its caller's `mask`)."""
+    return stage == "mask_parse" or str(stage).startswith("wait_")
+
+
 @contextlib.contextmanager
 def _prof(stage):
     monitor = _RUNTIME_MONITOR
     profiler = _DETAILED_PROFILER
     sink = _STAGE_SINK
+    if _is_passive_row(stage):
+        # Passive rows go to the ROOP_PROFILE table and the HUD (which drops them from its work columns) only.
+        # Fed to the RuntimeMonitor, ten workers' summed idle time became the largest "stage": it inflated the peak
+        # that `classify_bottleneck` compares encode/decode against (suppressing the verdicts the adaptive controller
+        # acts on), `_dominant_stage` could name `wait_work`, and `mask_parse` was counted twice in the job summary.
+        # The detailed profiler (GPU-synchronising) and the benchmark sinks time work, not waits (review 2026-12-08).
+        monitor = profiler = sink = None
     live_ops = _stage_telemetry._ops_on      # True only while Stage 3 runs: feeds the HUD's ms-per-operation line
     if not _PROFILE and monitor is None and profiler is None and sink is None and not live_ops:
         yield

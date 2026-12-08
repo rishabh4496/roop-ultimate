@@ -84,3 +84,28 @@ def nvml_handle(nvml: Any, ordinal: int = 0):
         # Best guess without PCI_BUS_ID order: the index the user named (exact whenever both orders agree).
         return nvml.nvmlDeviceGetHandleByIndex(int(tokens[ordinal]))
     return nvml.nvmlDeviceGetHandleByIndex(ordinal)
+
+
+_FULL_GPU_UUID_LEN = len("GPU-") + 36
+
+
+def smi_id(ordinal: int = 0) -> str:
+    """The ``nvidia-smi --id=`` value for CUDA device ``ordinal`` of this process.
+
+    nvidia-smi is NVML underneath: its ``--id=N`` is the N-th GPU in PCI order whatever ``CUDA_VISIBLE_DEVICES`` says,
+    so ``--id=0`` in a distributed worker pinned to GPU 1 read GPU 0. It accepts a FULL UUID (``GPU-`` + 36 chars),
+    not the prefix CUDA also accepts ("No devices were found"). Resolution mirrors ``nvml_handle``: the mask's full
+    UUID, a PCI-order index, torch's UUID for the device, then the mask's own token, then ``ordinal``.
+    """
+    ordinal = int(ordinal)
+    tokens = _tokens()
+    token = tokens[ordinal] if tokens is not None and ordinal < len(tokens) else None
+    if token is not None:
+        if token.upper().startswith("GPU-") and len(token) >= _FULL_GPU_UUID_LEN:
+            return token
+        if token.isdigit() and os.environ.get("CUDA_DEVICE_ORDER", "").upper() == "PCI_BUS_ID":
+            return token
+    uuid = _torch_uuid(ordinal)
+    if uuid is not None and uuid.upper().startswith("GPU-"):
+        return uuid
+    return token if token is not None else str(ordinal)

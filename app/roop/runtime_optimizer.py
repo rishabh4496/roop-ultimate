@@ -1067,8 +1067,13 @@ class HardwareProfiler:
         cpu_name = _cpu_name()
         affinity_supported, _affinity_indices = _cpu_affinity_info()
 
+        # nvidia-smi numbers GPUs in PCI order and ignores CUDA_VISIBLE_DEVICES: `--id=<device_id>` in a distributed
+        # worker pinned to GPU 1 (device 0 of its process) read GPU 0, and its memory figures then replaced torch's
+        # correct ones above - so the worker's VRAM tier, pools, batches and even fp32-vs-mixed were GPU 0's
+        # (review 2026-12-08). `smi_id` names this process's device the way nvidia-smi understands.
+        from roop.gpu_identity import smi_id
         nvidia_smi = self._command(
-            "nvidia-smi", f"--id={self.device_id}",
+            "nvidia-smi", f"--id={smi_id(self.device_id)}",
             "--query-gpu=driver_version,memory.total,memory.free",
             "--format=csv,noheader,nounits")
         driver = ""
@@ -1076,6 +1081,10 @@ class HardwareProfiler:
             row = next((line.strip() for line in nvidia_smi.splitlines()
                         if line.strip() and not line.lower().startswith("failed")), "")
             parts = [part.strip() for part in row.split(",")]
+            # A data row starts with the driver version. Anything else ("No devices were found" for an id nvidia-smi
+            # does not know) is not an answer: keep torch's figures and leave the driver to the resolver below.
+            if not (parts and parts[0][:1].isdigit()):
+                parts = []
             if parts:
                 driver = parts[0]
             if len(parts) >= 3:
@@ -2689,8 +2698,9 @@ class RuntimeMonitor:
         try:
             import subprocess
             device_id = int(getattr(self.hardware, "device_id", 0) or 0)
+            from roop.gpu_identity import smi_id  # nvidia-smi ignores CUDA_VISIBLE_DEVICES
             out = subprocess.run(
-                ["nvidia-smi", f"--id={device_id}",
+                ["nvidia-smi", f"--id={smi_id(device_id)}",
                  "--query-gpu=utilization.gpu",
                  "--format=csv,noheader,nounits"],
                 capture_output=True, text=True, timeout=5, check=False).stdout

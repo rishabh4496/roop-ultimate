@@ -12,7 +12,7 @@ Date: 2026-12-08. Machine: MAIN (one RTX 4070 12 GB). Everything marked **measur
   4. A dub track was always re-encoded to AAC, even when it already was AAC.
   - The video packets are now byte-identical to the intermediate's in every case tested. Audio is 0 samples off at head and tail.
 - **Multi-GPU: this host has one GPU, so there is no single-vs-multi benchmark.** The audit found four real defects in the distributed path; all are fixed and unit-tested:
-  1. NVML ignores `CUDA_VISIBLE_DEVICES`, so a worker pinned to GPU 1 sized its VRAM budget from GPU 0. Fixed at 10 call sites.
+  1. NVML ignores `CUDA_VISIBLE_DEVICES`, so a worker pinned to GPU 1 sized its VRAM budget from GPU 0. Fixed at 10 NVML call sites, plus 2 `nvidia-smi --id=` sites in `runtime_optimizer.py` found in review (the hardware profile's VRAM tier, pools, batches and fp32-vs-mixed choice came from GPU 0).
   2. Every chunk failed on Windows: the child's UTF-8 output was decoded with the ANSI code page.
   3. Every chunk render failed with "target media is no longer loaded": the chunk project lost its `target_media_id`.
   4. The joined deliverable carried no synthetic-media label.
@@ -151,7 +151,7 @@ Measured on synthetic sources:
   - After the concat, every video timestamp must be exactly one frame period after the last.
   - This catches a duplicated or dropped frame at a seam that the count and duration checks can both miss. The test drops one frame: 599 timestamps and a 66.7 ms step.
 - **Per-GPU throughput log.** Each chunk logs its wall time and fps including process start, and each GPU gets a total line, so a heterogeneous pair's real speed ratio is visible after a run.
-- **Per-GPU VRAM-safe batch size.** The child's VRAM governor now reads its own card (above). `perf_batch_swap='auto'` is sized from that card's free memory.
+- **Per-GPU VRAM-safe batch size.** The child's VRAM governor reads its own card through NVML (above). `HardwareProfiler`, whose VRAM figures size the auto pools and batches, used to overwrite torch's correct per-device numbers with `nvidia-smi --id=0`, i.e. physical GPU 0. It now asks for the worker's own card by UUID (`gpu_identity.smi_id`), and an `nvidia-smi` reply that is not a data row keeps torch's figures. This is unit-tested with a faked two-GPU `nvidia-smi` (`app/tests/test_gpu_identity.py`); it has not been seen on a real two-GPU host.
 
 ### The one-GPU distributed run
 
