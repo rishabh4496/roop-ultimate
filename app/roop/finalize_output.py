@@ -247,18 +247,24 @@ def finalize_render(temp_video: str, destination: str, *,
                     expected_frames: Optional[int] = None, skip_audio: bool = False,
                     stopped: bool = False, video_source: Optional[str] = None,
                     audio_offset_ms: float = 0.0,
+                    metadata: Optional[Dict[str, str]] = None,
                     mux: Optional[Callable[..., bool]] = None,
                     source_has_audio: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
     """Mux (or move), verify, then delete. Returns the JSON-safe result described in the module docstring.
 
     `mux` and `source_has_audio` are injectable so a test can fail the mux on demand; production passes
     neither. `stopped` marks a partial render: its frame count is not compared to the trim (only to the
-    intermediate it was made from) and segment parts are expected to remain for a resume."""
+    intermediate it was made from) and segment parts are expected to remain for a resume.
+
+    `metadata`: global tags (the synthetic-media label) written BY the mux, so the file this stage verifies is the
+    file the user receives; `result["labelled"]` says whether they were. A silent render is moved, not muxed, and
+    reports False: the caller labels it afterwards (a video-only remux, no audio timing to disturb)."""
     t_all = time.perf_counter()
     result: Dict[str, Any] = {
         "stage": STAGE_4_FINALIZE, "ok": False, "output": destination,
         "expected_frames": None if stopped else expected_frames, "stopped": bool(stopped),
         "problems": [], "orphans": [], "temp_deleted": False, "wall_s": None, "mux_s": None,
+        "labelled": False,
     }
     if mux is None:
         from roop import util_ffmpeg
@@ -308,13 +314,16 @@ def finalize_render(temp_video: str, destination: str, *,
             moved = True
         else:
             moved = False
+            extra = {"metadata": metadata} if metadata else {}
             # Stage 17: an override track (audio_source is not the video) or a slip needs the trim taken from the VIDEO's
             # timing, not from the audio file's; the historical call is unchanged when neither applies.
             if (video_source and audio_source != video_source) or abs(float(audio_offset_ms or 0.0)) > 1e-9:
                 mux_ok = bool(mux(temp_video, audio_source, trim_start, trim_end, destination,
-                                  timing_source=video_source or audio_source, audio_offset_ms=audio_offset_ms))
+                                  timing_source=video_source or audio_source, audio_offset_ms=audio_offset_ms,
+                                  **extra))
             else:
-                mux_ok = bool(mux(temp_video, audio_source, trim_start, trim_end, destination))
+                mux_ok = bool(mux(temp_video, audio_source, trim_start, trim_end, destination, **extra))
+            result["labelled"] = bool(mux_ok and metadata)
     except OSError as exc:
         mux_ok = False
         result["problems"].append(f"could not write the output: {exc}")

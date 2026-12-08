@@ -99,12 +99,19 @@ def label_file(path: str, text: Optional[str] = None) -> bool:
         return False
 
 
+def metadata_tags(text: Optional[str] = None) -> dict:
+    """The global tags `_label_video` writes, for a mux that writes them itself (Stage 4's audio mux:
+    `util_ffmpeg._metadata_args`), so the label needs no second remux of the delivered file."""
+    return {"comment": text or label_text(), _META_KEY: "true"}
+
+
 def _label_video(path: str, text: str) -> bool:
     from roop.util_ffmpeg import run_ffmpeg
     base, ext = os.path.splitext(path)
     tmp = f"{base}.labelling{ext}"
-    args = ["-i", path, "-map", "0", "-c", "copy",
-            "-metadata", f"comment={text}", "-metadata", f"{_META_KEY}=true"]
+    args = ["-i", path, "-map", "0", "-c", "copy"]
+    for key, value in metadata_tags(text).items():
+        args += ["-metadata", f"{key}={value}"]
     if ext.lower() in (".mp4", ".mov", ".m4v"):
         args += ["-movflags", "+faststart+use_metadata_tags"]
     args.append(tmp)
@@ -234,5 +241,5 @@ def maybe_stamp(frame: np.ndarray) -> np.ndarray:
     return stamp_frame(frame)
 
 
-__all__ = ["DEFAULT_TEXT", "DEFAULT_WATERMARK", "label_enabled", "label_file", "label_text",
+__all__ = ["DEFAULT_TEXT", "DEFAULT_WATERMARK", "label_enabled", "label_file", "label_text", "metadata_tags",
            "maybe_stamp", "read_label", "stamp_frame", "watermark_enabled", "watermark_text"]

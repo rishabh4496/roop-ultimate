@@ -92,6 +92,44 @@ def test_chunk_project_is_local_and_audio_disabled(tmp_path):
     assert dist.project_io.resolve_media(saved["media"]["sources"][0], str(project)) == str(asset)
 
 
+def test_the_chunk_target_keeps_the_media_id_its_settings_name(tmp_path):
+    """The settings carry `target_media_id` of the ORIGINAL target (its face bank). Without it on the slice's entry
+    the headless loader failed every chunk with 'target media is no longer loaded'."""
+    doc = {"format": "roop-session", "project_version": 1,
+           "media": {"target": {"id": "t1", "target_media_id": "abc123", "absolute_path": "C:/x/clip.mp4"},
+                     "sources": []},
+           "timeline": {"frame_start": 0, "frame_end": 30},
+           "settings": {"target_media_id": "abc123"}, "automation": {}}
+    project = tmp_path / "worker.roop"
+    dist._project_for_chunk(doc, str(tmp_path / "job.roop"), str(tmp_path / "slice.mp4"),
+                            dist.Chunk(0, 0, 30, Fraction(0), Fraction(1)), str(tmp_path / "out.mp4"), str(project))
+    saved = json.loads(project.read_text(encoding="utf-8"))
+    assert saved["media"]["target"]["target_media_id"] == saved["settings"]["target_media_id"] == "abc123"
+    assert saved["media"]["target"]["absolute_path"].endswith("slice.mp4")
+    from roop import project_render
+    (tmp_path / "slice.mp4").write_bytes(b"x")            # the loader checks that the target file exists
+    record = project_render._checkpoint_from_project(saved, str(project), cfg=None)
+    assert record["inputs"]["target"]["target_media_id"] == "abc123"
+    assert record["inputs"]["target_context"]["target_media_id"] == "abc123"
+
+
+def test_run_reads_a_child_s_utf8_output_whatever_the_locale(tmp_path):
+    """The render prints box-drawing characters and em dashes. Decoded with the Windows ANSI code page the reader
+    raised, stdout came back None and every chunk failed."""
+    script = tmp_path / "child.py"
+    script.write_text("import sys\nsys.stdout.buffer.write('\\u2554\\u2550 done \\u2014 ok\\n'.encode('utf-8'))\n",
+                      encoding="utf-8")
+    result = dist._run([sys.executable, str(script)])
+    assert "\u2554\u2550 done \u2014 ok" in result.stdout
+    failing = tmp_path / "fail.py"
+    failing.write_text("import sys\nsys.stdout.buffer.write('\\u2550 boom\\n'.encode('utf-8'))\nsys.exit(3)\n",
+                       encoding="utf-8")
+    log = tmp_path / "fail.log"
+    with pytest.raises(RuntimeError, match="boom"):
+        dist._run([sys.executable, str(failing)], log_path=str(log))
+    assert "\u2550 boom" in log.read_text(encoding="utf-8"), "a failed chunk's log must be kept"
+
+
 # --- multi-GPU worker isolation (Stage 5) -----------------------------------
 # One GPU is all this rig has, so the orchestration is exercised with stubs; what is
 # asserted is the contract that makes the CUDA-stream work safe across workers: each
@@ -99,7 +137,8 @@ def test_chunk_project_is_local_and_audio_disabled(tmp_path):
 # are process-private), pinned to exactly one physical GPU and addressing it as device
 # 0, and no GPU ever runs two chunks at once.
 def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_seconds=0.05,
-                             verify_chunks=lambda paths: [], document_settings=None, remux=None):
+                             verify_chunks=lambda paths: [], document_settings=None, remux=None,
+                             available_gb=None):
     import sys
     import threading
     import time
@@ -123,6 +162,8 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
     monkeypatch.setattr(dist, "_export_elementary", lambda c, o, codec: Path(o).write_bytes(b"e"))
     monkeypatch.setattr(dist, "_signature", lambda path: ("h264", 1920, 1080))
     monkeypatch.setattr(dist, "_verify_chunks", verify_chunks)
+    monkeypatch.setattr(dist, "_timeline_problems", lambda path, rate, expected: [])
+    monkeypatch.setattr(dist, "_available_ram_gb", lambda: available_gb)
     monkeypatch.setattr(dist, "_duration",
                         lambda path: float(sum(c.frames for c in chunks)) / 10
                         if path.endswith("joined.mp4") or path.endswith("final.mp4")
@@ -135,7 +176,7 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
     checkpoint.project_path = lambda cid: str(tmp_path / f"{cid}.ckpt")
     monkeypatch.setitem(sys.modules, "project_checkpoint", checkpoint)
     util = types.ModuleType("roop.util_ffmpeg")
-    util.restore_audio = remux or (lambda joined, audio, a, b, out: Path(out).write_bytes(b"o") or True)
+    util.restore_audio = remux or (lambda joined, audio, a, b, out, **kw: Path(out).write_bytes(b"o") or True)
     monkeypatch.setitem(sys.modules, "roop.util_ffmpeg", util)
 
     class Cfg:
@@ -149,7 +190,7 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
 
     calls, active, overlaps, lock = [], {}, [], threading.Lock()
 
-    def fake_run(command, *, timeout=None, env=None, cwd=None):
+    def fake_run(command, *, timeout=None, env=None, cwd=None, log_path=None):
         if "--render" in command:
             device = env["CUDA_VISIBLE_DEVICES"]
             with lock:
@@ -158,7 +199,7 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
                 if active.get(device):
                     overlaps.append(device)
                 active[device] = active.get(device, 0) + 1
-            time.sleep(render_seconds)
+            time.sleep(render_seconds[device] if isinstance(render_seconds, dict) else render_seconds)
             Path(command[command.index("--output") + 1]).write_bytes(b"r")
             with lock:
                 active[device] -= 1
@@ -224,7 +265,8 @@ def test_a_legacy_lipsync_upload_is_still_the_remuxed_track(monkeypatch, tmp_pat
 def test_with_no_override_and_no_slip_the_historical_call_is_unchanged(monkeypatch, tmp_path):
     seen = []
     _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 2, remux=_recording_remux(seen))
-    assert set(seen[0]) == {"audio", "first", "last"}, "no new keyword arguments reach restore_audio"
+    assert set(seen[0]) == {"audio", "first", "last", "metadata"}, "only the label reaches restore_audio"
+    assert seen[0]["metadata"]["synthetic_media"] == "true", "the joined deliverable must carry the label"
 
 
 def test_workers_never_outnumber_chunks_and_never_share_a_gpu(monkeypatch, tmp_path):
@@ -254,3 +296,85 @@ def test_the_real_chunk_check_refuses_missing_empty_and_non_video_files(tmp_path
     junk.write_bytes(b"x" * 500)
     reasons = dist._verify_chunks([str(empty), str(junk), str(tmp_path / "gone.mp4")])
     assert len(reasons) == 3
+
+
+# --- Phase 4 (2026-12-08): chunk sizing, heterogeneous GPUs, RAM guard, seam timeline -------------------------
+def test_auto_chunk_count_is_one_per_gpu_or_a_multiple_of_the_gpu_count():
+    assert dist.auto_chunk_count(55961, 1) == 1                 # one GPU: a chunk is only a process start and a seam
+    assert dist.auto_chunk_count(3000, 2) == 2                  # short clip: one chunk per GPU
+    assert dist.auto_chunk_count(50000, 2) == 4                 # 50k / (2 x 9000) = 2 per GPU
+    assert dist.auto_chunk_count(200000, 3) == 9                # capped at 3 per GPU
+    for frames in (1000, 20000, 50000, 120000):
+        for gpus in (2, 3, 4):
+            assert dist.auto_chunk_count(frames, gpus) % gpus == 0
+
+
+def test_the_ram_guard_runs_only_as_many_workers_as_the_host_holds():
+    assert dist.parallel_workers(2, 4, available_gb=20.0, worker_ram_gb=17.0) == 1     # a 32 GB desktop
+    assert dist.parallel_workers(2, 4, available_gb=40.0, worker_ram_gb=17.0) == 2
+    assert dist.parallel_workers(4, 2, available_gb=200.0) == 2                        # never more than chunks
+    assert dist.parallel_workers(2, 4, available_gb=None) == 2                         # unknown RAM: not limited
+    assert dist.parallel_workers(2, 4, available_gb=3.0) == 1                          # never zero
+
+
+def test_a_host_without_ram_for_two_renders_uses_one_gpu(monkeypatch, tmp_path):
+    calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a", "GPU-b"], 4, available_gb=20.0)
+    assert len(calls) == 4
+    assert {c["env"]["CUDA_VISIBLE_DEVICES"] for c in calls} == {"GPU-a"}
+
+
+def test_a_faster_gpu_takes_more_chunks_instead_of_waiting_for_a_static_half(monkeypatch, tmp_path):
+    """The queue is shared: each worker pulls the next chunk when it finishes one. A 4x faster card must end up with
+    most of the chunks, not with the 50/50 split that leaves it idle while the slow card straggles."""
+    calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-fast", "GPU-slow"], 10,
+                                               render_seconds={"GPU-fast": 0.02, "GPU-slow": 0.08})
+    taken = [c["env"]["CUDA_VISIBLE_DEVICES"] for c in calls]
+    assert len(taken) == 10 and overlaps == []
+    assert taken.count("GPU-fast") >= 7, taken
+
+
+def test_workers_number_their_gpu_in_pci_order(monkeypatch, tmp_path):
+    calls, _ = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 1)
+    assert calls[0]["env"]["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID"
+
+
+def _gop_source(tmp_path, frames=600, gop=30):
+    source = tmp_path / "gop.mp4"
+    dist._run([dist.ffmpeg_binary(), "-v", "error", "-f", "lavfi", "-i",
+               f"testsrc2=size=128x96:rate=30", "-frames:v", str(frames), "-c:v", "libx264",
+               "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0", "-bf", "2", str(source)])
+    return str(source)
+
+
+def test_n_chunks_cuts_at_the_keyframes_nearest_to_equal_shares(tmp_path):
+    source = _gop_source(tmp_path)
+    chunks, codec, rate = dist.plan_chunks(source, None, n_chunks=4)
+    assert [(c.start_frame, c.end_frame) for c in chunks] == [(0, 150), (150, 300), (300, 450), (450, 600)]
+    chunks, _, _ = dist.plan_chunks(source, None, n_chunks=7)               # 85.7 frames a share, GOP 30
+    assert sum(c.frames for c in chunks) == 600 and len(chunks) == 7
+    assert max(c.frames for c in chunks) - min(c.frames for c in chunks) <= 30
+    auto, _, _ = dist.plan_chunks(source, None, n_workers=2)                # auto: short clip, one per GPU
+    assert [(c.start_frame, c.end_frame) for c in auto] == [(0, 300), (300, 600)]
+
+
+def test_the_seam_check_passes_a_clean_concat_and_catches_a_missing_frame(tmp_path):
+    source = _gop_source(tmp_path)
+    chunks, codec, rate = dist.plan_chunks(source, None, n_chunks=3)
+    parts = []
+    for chunk in chunks:
+        part = tmp_path / f"part{chunk.index}.mp4"
+        dist.copy_slice(source, chunk, codec, str(part))
+        parts.append(part)
+    listing = tmp_path / "concat.txt"
+    listing.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
+    joined = tmp_path / "joined.mp4"
+    dist._run([dist.ffmpeg_binary(), "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
+               "-c", "copy", str(joined)])
+    assert dist._timeline_problems(str(joined), rate, 600) == []
+    # A frame dropped while its neighbours keep their timestamps: the count is one short AND the step doubles there.
+    holed = tmp_path / "holed.mp4"
+    dist._run([dist.ffmpeg_binary(), "-v", "error", "-i", str(joined), "-vf", "select=not(eq(n\\,250))",
+               "-fps_mode", "passthrough", "-c:v", "libx264", str(holed)])
+    problems = dist._timeline_problems(str(holed), rate, 600)
+    assert any("599 timestamps" in p for p in problems), problems
+    assert any("irregular frame step" in p and "66.667 ms" in p for p in problems), problems

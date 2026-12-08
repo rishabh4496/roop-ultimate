@@ -7,6 +7,36 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-08
 
+- **Stage 4 mux: four defects fixed. Distributed render: the wrong-GPU VRAM budget and two blockers that failed every
+  chunk.**
+  - **Stage 4.** Video and source audio were already stream-copied with `+faststart`; a new decode-level checker
+    (`benchmarks/tools/av_drift.py`) shows 0 samples of drift. Fixed:
+    1. an untrimmed AVI render lost 1.3 s of audio (`-ss 0` on the input), and Stage 4 rejected it;
+    2. audio an MP4 cannot carry (wmav2, ADPCM, mu-law) failed the render; now that audio alone is encoded to AAC;
+    3. the synthetic-media label was a second remux after verification, leaving trimmed audio 5-21 ms past the video;
+       the label is now written by the verified mux (`metadata=`);
+    4. an AAC `override_audio_path` with no slip is stream-copied, sample-exact, not re-encoded.
+    - Tests: `app/tests/test_stage4_mux_fastpath.py`.
+    - Still open: an untrimmed WMV is rejected (68 ms off, ASF timing); PCM in MP4 is copied as `ipcm`.
+    - A trimmed render's audio stream *header* duration counts the packets the edit list discards (5.224 s header vs
+      5.170 s decoded on a 5.167 s video). `test_pipeline_3stage_sync_and_fps` now measures decoded audio; it had
+      passed only because the removed label remux stripped the edit list.
+  - **Distributed render (`roop/distributed_render.py`).**
+    - NVML ignores `CUDA_VISIBLE_DEVICES`, so a worker on GPU 1 sized its VRAM budget from GPU 0. Ten sites now use
+      `roop/gpu_identity.nvml_handle`, and workers get `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
+    - Every chunk failed on Windows: the child's UTF-8 output was decoded with the ANSI code page. Fixed.
+    - Every chunk render stopped with "target media is no longer loaded": the chunk project lost `target_media_id`.
+      Fixed.
+    - The joined output carried no synthetic-media label. Fixed.
+    - New: chunk count is automatic and a multiple of the GPU count; workers are capped by free RAM (17 GB each);
+      seams are checked for one-frame timestamp steps; per-GPU fps is logged.
+    - Tests: `app/tests/test_gpu_identity.py`, `app/tests/test_distributed_render.py`.
+    - **Not measured:** a complete distributed render. One GPU only; the run after the fixes was stopped by host
+      memory pressure.
+  - **Final run:** 193.8 s for 3,000 frames against the baseline's 217.9 s (1.12x), at the quality null floor, with no
+    memory growth. 50,000 frames in 30 minutes: not met on one 4070 (~41-47 min projected). Report:
+    `benchmarks/04_final_benchmark_report.md`.
+
 - **Stage 3 is bound by the interpreter lock, not the GPU; six bit-identical GIL reductions and a wider parser queue.**
   - **Measurement** (user's clip, frames 0-2999, RTX 4070, `ROOP_STAB_CHUNK_MB=1513` pinned): py-spy `--gil` shows the
     lock held ~88% of Stage 3, with the GPU 33% busy (SM), NVENC 3% and the CPU ~20%.

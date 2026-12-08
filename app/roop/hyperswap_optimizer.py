@@ -144,7 +144,8 @@ class AdaptiveVRAMBatcher:
 
         if _NVML_AVAILABLE:
             try:
-                handle = pynvml.nvmlDeviceGetHandleByIndex(device_id)
+                from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+                handle = nvml_handle(pynvml, device_id)
                 dev_name = pynvml.nvmlDeviceGetName(handle)
                 mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
                 total_mb = float(mem.total) / (1024 * 1024)

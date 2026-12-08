@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from fractions import Fraction
@@ -47,6 +48,54 @@ if str(_APP_DIR) not in sys.path:
 
 from roop.ffmpeg_path import ffmpeg_binary, ffprobe_binary
 from roop import project_io
+
+
+# ── chunk sizing and worker count (2026-12-08, benchmarks/04_final_benchmark_report.md) ──────────────────────────
+#
+# Every chunk is a fresh `run.py` process: startup (~40 s after the Phase 2 probe memo), the Stage 1 analyser pool
+# rebuild, a cold Stage 2 tracker and teardown, paid again per chunk, against ~45-55 ms of work per frame (S1 + S2 + S3
+# on the 4070, 720p, Restore Ultra + RealityUX). The historical default of 10 s chunks (300 frames, ~16 s of work)
+# spent ~3/4 of every GPU's time starting processes. MIN_CHUNK_FRAMES keeps that fixed cost near 10% of a chunk.
+#
+# Chunks are EQUAL and their count is a MULTIPLE of the worker count: with a shared queue (every worker pulls the next
+# chunk when it finishes one) equal GPUs then finish together, and a slower GPU simply takes fewer chunks. Up to
+# MAX_CHUNKS_PER_WORKER per worker when the clip is long enough, which bounds the straggler tail of a mixed pair to
+# about one chunk of the slower card. (A 5-chunk plan on 2 equal GPUs makes one of them render 3/5 of the clip:
+# a 20% longer wall clock than 2 chunks.)
+PER_CHUNK_FIXED_S = 45.0
+MIN_CHUNK_FRAMES = 9000
+MAX_CHUNKS_PER_WORKER = 3
+# One render process peaked at 16.7 GB RSS on the 3,000-frame slice (01_baseline_audit.md); two of them do not fit in
+# a 32 GB host. Concurrent workers are limited to what the host's AVAILABLE memory holds.
+WORKER_RAM_GB = 17.0
+
+
+def auto_chunk_count(total_frames: int, n_workers: int, min_chunk_frames: int = MIN_CHUNK_FRAMES,
+                     max_per_worker: int = MAX_CHUNKS_PER_WORKER) -> int:
+    """How many equal chunks to cut `total_frames` into for `n_workers` concurrent GPU workers."""
+    n_workers = max(1, int(n_workers))
+    if n_workers == 1:
+        return 1                    # one GPU: every extra chunk is only another process start and another seam
+    per_worker = int(total_frames) // (n_workers * max(1, int(min_chunk_frames)))
+    return n_workers * max(1, min(int(max_per_worker), per_worker))
+
+
+def parallel_workers(n_gpus: int, n_chunks: int, available_gb: float | None,
+                     worker_ram_gb: float = WORKER_RAM_GB) -> int:
+    """GPU workers that may run at once: one per GPU, never more than chunks, never more than RAM holds (>= 1)."""
+    workers = max(1, min(int(n_gpus), int(n_chunks)))
+    if available_gb is not None and worker_ram_gb > 0:
+        workers = max(1, min(workers, int(float(available_gb) // float(worker_ram_gb))))
+    return workers
+
+
+def _available_ram_gb() -> float | None:
+    try:
+        import psutil
+        return psutil.virtual_memory().available / 1024.0 ** 3
+    except Exception as error:
+        print(f"[Distributed] free RAM unknown ({type(error).__name__}: {error}); workers are not RAM-capped")
+        return None
 
 
 @dataclass(frozen=True)
@@ -64,13 +113,20 @@ class Chunk:
 
 
 def _run(command: list[str], *, timeout: int | None = None,
-         env: dict | None = None, cwd: str | None = None) -> subprocess.CompletedProcess:
-    kwargs = {"capture_output": True, "text": True, "timeout": timeout,
-              "env": env, "cwd": cwd, "check": False}
+         env: dict | None = None, cwd: str | None = None,
+         log_path: str | None = None) -> subprocess.CompletedProcess:
+    # UTF-8 with replacement, not the locale: `text=True` decoded a render child's output with the Windows ANSI code
+    # page, the first box-drawing / em-dash byte raised UnicodeDecodeError in the reader thread, `stdout` came back
+    # None and every chunk "failed" with "'NoneType' object is not subscriptable" (2026-12-08, the first real
+    # distributed run on this machine). The child is told to write UTF-8 (`_child_env`).
+    kwargs = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace",
+              "timeout": timeout, "env": env, "cwd": cwd, "check": False}
     if os.name == "nt":
         kwargs["creationflags"] = 0x08000000
     result = subprocess.run(command, **kwargs)
     if result.returncode:
+        if log_path is not None:
+            Path(log_path).write_text((result.stdout or "") + "\n" + (result.stderr or ""), encoding="utf-8")
         raise RuntimeError(f"command failed ({result.returncode}): {' '.join(command)}\n"
                            f"{result.stdout[-1500:]}\n{result.stderr[-3000:]}")
     return result
@@ -90,13 +146,18 @@ def _probe(path: str, *, packets: bool = False) -> dict:
     return data
 
 
-def plan_chunks(path: str, target_seconds: float = 10.0,
-                frame_start: int = 0, frame_end: int = 0) -> tuple[list[Chunk], str, Fraction]:
+def plan_chunks(path: str, target_seconds: float | None = 10.0,
+                frame_start: int = 0, frame_end: int = 0,
+                n_chunks: int | None = None, n_workers: int | None = None) -> tuple[list[Chunk], str, Fraction]:
     """Scan encoded packets, never decoded frames; fail on non-CFR or unsafe trim.
 
     FFprobe's K flag is a random-access indication, not a proof of an H.264
     IDR NAL.  A separate first-access-unit NAL check in ``copy_slice`` is
     mandatory before the worker sees a chunk.
+
+    ``n_chunks`` (instead of ``target_seconds``): cut at the keyframes NEAREST to n-1 evenly spaced frames, so the
+    chunks are as equal as the GOP structure allows (fewer chunks when two goals land on the same keyframe).
+    ``target_seconds=None`` with neither: ``auto_chunk_count`` for ``n_workers`` (default 1) concurrent workers.
     """
     data = _probe(path, packets=True)
     stream = data["streams"][0]
@@ -125,12 +186,28 @@ def plan_chunks(path: str, target_seconds: float = 10.0,
         raise ValueError("trim start must be a random-access GOP boundary")
     if end < len(ordered) and end not in keys:
         raise ValueError("trim end must be a random-access GOP boundary")
+    if n_chunks is None and target_seconds is None:
+        n_chunks = auto_chunk_count(end - frame_start, n_workers or 1)
     edges = [frame_start]
-    next_goal = times[frame_start] + Fraction(str(target_seconds))
-    for i in sorted(k for k in keys if frame_start < k < end):
-        if times[i] >= next_goal:
-            edges.append(i)
-            next_goal = times[i] + Fraction(str(target_seconds))
+    inner = sorted(k for k in keys if frame_start < k < end)
+    if n_chunks is not None:
+        total = end - frame_start
+        for j in range(1, max(1, int(n_chunks))):
+            goal = frame_start + round(j * total / int(n_chunks))
+            candidates = [k for k in inner if k > edges[-1]]
+            if not candidates:
+                break
+            edge = min(candidates, key=lambda k: (abs(k - goal), k))
+            if edge not in edges:
+                edges.append(edge)
+    else:
+        if target_seconds is None or target_seconds <= 0:
+            raise ValueError("target_seconds must be positive")
+        next_goal = times[frame_start] + Fraction(str(target_seconds))
+        for i in inner:
+            if times[i] >= next_goal:
+                edges.append(i)
+                next_goal = times[i] + Fraction(str(target_seconds))
     edges.append(end)
     if any(not ordered[index].get("data_hash") for index in edges[:-1]):
         raise ValueError("ffprobe did not provide keyframe packet hashes")
@@ -187,6 +264,28 @@ def _count(path: str) -> int:
     return int(result.stdout.strip())
 
 
+def _timeline_problems(path: str, rate: Fraction, expected: int) -> list[str]:
+    """Every video timestamp one frame period after the last: no duplicate, dropped or shifted frame at a seam.
+
+    The frame count and total duration (checked after the concat) can both be right while two chunks overlap by a
+    frame and leave a gap elsewhere, or while a seam carries a timestamp jump the player shows as a hitch."""
+    result = _run([ffprobe_binary(), "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                   "-of", "csv=p=0", path], timeout=600)
+    pts = sorted(Fraction(line.strip().rstrip(",")) for line in result.stdout.splitlines() if line.strip()
+                 and line.strip().rstrip(",") not in ("N/A",))
+    problems = []
+    if len(pts) != expected:
+        problems.append(f"{len(pts)} timestamps, expected {expected}")
+    period = 1 / rate
+    tol = max(Fraction(1, 5000), period / 50)
+    bad = [(i, b - a) for i, (a, b) in enumerate(zip(pts, pts[1:])) if abs((b - a) - period) > tol]
+    if bad:
+        i, step = bad[0]
+        problems.append(f"{len(bad)} irregular frame step(s); first after frame {i}: {float(step) * 1000:.3f} ms "
+                        f"instead of {float(period) * 1000:.3f} ms")
+    return problems
+
+
 def _signature(path: str) -> tuple:
     stream = _probe(path)["streams"][0]
     return tuple(stream.get(key) for key in (
@@ -221,7 +320,13 @@ def _project_for_chunk(document: dict, project_path: str, source: str,
                        chunk: Chunk, output: str, destination: str) -> None:
     item = copy.deepcopy(document)
     item["id"] = f"distributed_{uuid.uuid4().hex}"
+    original_target = document["media"].get("target") or {}
     item["media"]["target"] = project_io.media_reference(source, destination, kind="target")
+    # The settings payload names its target by `target_media_id` (the face bank's person ids and mappings belong to
+    # it). Without the id on the slice's entry the headless loader registered the slice under a fresh id and the
+    # render stopped at once: "target media is no longer loaded" (every chunk, 2026-12-08).
+    if original_target.get("target_media_id"):
+        item["media"]["target"]["target_media_id"] = original_target["target_media_id"]
     item["media"]["sources"] = [
         {**ref, **project_io.media_reference(
             project_io.resolve_media(ref, project_path), destination,
@@ -267,9 +372,10 @@ def _verify_chunks(paths: list[str]) -> list[str]:
     return segment_output.verify_segments(paths)
 
 
-def render_distributed(project_path: str, output: str, *, target_seconds: float = 10.0,
-                       work_dir: str | None = None) -> str:
-    if target_seconds <= 0:
+def render_distributed(project_path: str, output: str, *, target_seconds: float | None = None,
+                       work_dir: str | None = None, worker_ram_gb: float = WORKER_RAM_GB) -> str:
+    """``target_seconds=None`` (the default since 2026-12-08) sizes the chunks with ``auto_chunk_count``."""
+    if target_seconds is not None and target_seconds <= 0:
         raise ValueError("target_seconds must be positive")
     project_path = os.path.abspath(project_path)
     output = os.path.abspath(output)
@@ -282,12 +388,21 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     if not os.path.isfile(source):
         raise FileNotFoundError(source)
     timeline = document.get("timeline") or {}
-    chunks, codec, rate = plan_chunks(source, target_seconds,
-                                      int(timeline.get("frame_start") or 0),
-                                      int(timeline.get("frame_end") or 0))
     gpus = detect_gpus()
     if not gpus:
         raise RuntimeError("no NVIDIA GPU available for distributed render")
+    available_gb = _available_ram_gb()
+    ram_workers = parallel_workers(len(gpus), len(gpus), available_gb, worker_ram_gb)
+    chunks, codec, rate = plan_chunks(source, target_seconds,
+                                      int(timeline.get("frame_start") or 0),
+                                      int(timeline.get("frame_end") or 0),
+                                      n_workers=ram_workers)
+    n_workers = parallel_workers(len(gpus), len(chunks), available_gb, worker_ram_gb)
+    if n_workers < min(len(gpus), len(chunks)):
+        print(f"[Distributed] {len(gpus)} GPU(s) but only {n_workers} worker(s) run at once: "
+              f"{available_gb:.1f} GB RAM available, ~{worker_ram_gb:.0f} GB per render process", flush=True)
+    print(f"[Distributed] plan: {len(chunks)} chunk(s) of "
+          f"{', '.join(str(c.frames) for c in chunks)} frames on {n_workers} worker(s)", flush=True)
     # The existing renderer writes a CFR stream at its configured codec.  It
     # must match the requested elementary type; no implicit transcode here.
     from settings import Settings
@@ -314,6 +429,7 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     lock = threading.Lock()
     app_dir = Path(__file__).resolve().parents[1]
     containers: list[str] = [""] * len(chunks)
+    timings: list[dict] = []
 
     def worker(device: str) -> None:
         while True:
@@ -330,16 +446,24 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
                 _project_for_chunk(document, project_path, sliced, chunk, rendered, child_project)
                 env = os.environ.copy()
                 env["CUDA_VISIBLE_DEVICES"] = device
+                # NVML (and nvidia-smi) number GPUs in PCI order; make CUDA agree, so any integer index means one card.
+                env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+                env["PYTHONIOENCODING"] = "utf-8"
                 command = [sys.executable, str(app_dir / "run.py"), "--project", child_project,
                            "--render", "--output", rendered, "--cuda_device_id", "0"]
-                result = _run(command, env=env, cwd=str(app_dir))
+                t_chunk = time.perf_counter()
+                result = _run(command, env=env, cwd=str(app_dir), log_path=str(root / f"{name}.log"))
+                wall = time.perf_counter() - t_chunk
                 (root / f"{name}.log").write_text(result.stdout + "\n" + result.stderr,
                                                   encoding="utf-8")
                 if not os.path.isfile(rendered) or _count(rendered) != chunk.frames:
                     raise RuntimeError(f"worker {device} rendered wrong frame count for {name}")
                 _export_elementary(rendered, str(root / f"{name}.{output_codec}"), output_codec)
                 containers[chunk.index] = rendered
-                print(f"[Distributed] GPU {device} completed {name}: {chunk.frames} frames", flush=True)
+                with lock:
+                    timings.append({"gpu": device, "chunk": chunk.index, "frames": chunk.frames, "wall_s": wall})
+                print(f"[Distributed] GPU {device} completed {name}: {chunk.frames} frames in {wall:.1f} s "
+                      f"({chunk.frames / max(wall, 1e-9):.2f} fps incl. process start)", flush=True)
                 # Headless projects create durable checkpoints in app/projects;
                 # this one is an implementation detail, not a user project.
                 from project_checkpoint import project_path as checkpoint_path
@@ -355,7 +479,7 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
                 tasks.task_done()
 
     threads = [threading.Thread(target=worker, args=(gpu,), daemon=True)
-               for gpu in gpus[:len(chunks)]]
+               for gpu in gpus[:n_workers]]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -385,6 +509,10 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     expected = sum(chunk.frames for chunk in chunks)
     if _count(joined) != expected:
         raise RuntimeError("concat frame count mismatch; intermediates retained")
+    seams = _timeline_problems(joined, rate, expected)
+    if seams:
+        raise RuntimeError("concat timeline is not one frame per period (%s); intermediates retained"
+                           % "; ".join(seams))
     expected_seconds = float(Fraction(expected, 1) / rate)
     if abs(_duration(joined) - expected_seconds) > max(0.002, float(1 / rate)):
         raise RuntimeError("concat timestamp duration mismatch; intermediates retained")
@@ -401,17 +529,31 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
         audio_source = override
     from roop import mouth_custody
     offset_ms = mouth_custody.clamp_offset_ms(settings.get("audio_offset_ms"))
+    # The synthetic-media label: each chunk worker labels its own chunk, but the remux below maps the SOURCE's global
+    # metadata, so before 2026-12-08 the joined deliverable carried no label. Written by the mux, as Stage 4 does.
+    label = bool(getattr(cfg, "synthetic_label", True))
     if settings.get("skip_audio"):
         shutil.copyfile(joined, output)
+        if label:
+            from roop import synthetic_label
+            synthetic_label.label_file(output)
     else:
         # The historical five-argument call unless there is an override track or a slip to apply.
         extra = {"timing_source": source, "audio_offset_ms": offset_ms} if (audio_source != source or offset_ms) else {}
+        if label:
+            from roop import synthetic_label
+            extra["metadata"] = synthetic_label.metadata_tags(getattr(cfg, "synthetic_label_text", None) or None)
         if not restore_audio(joined, audio_source, chunks[0].start_frame, chunks[-1].end_frame, output, **extra):
             raise RuntimeError("audio remux failed; intermediates retained")
     if _count(output) != expected:
         raise RuntimeError("final frame count mismatch; intermediates retained")
     if abs(_duration(output) - expected_seconds) > max(0.002, float(1 / rate)):
         raise RuntimeError("final timestamp duration mismatch; intermediates retained")
+    for device in sorted({t["gpu"] for t in timings}):
+        mine = [t for t in timings if t["gpu"] == device]
+        frames, wall = sum(t["frames"] for t in mine), sum(t["wall_s"] for t in mine)
+        print(f"[Distributed] GPU {device}: {len(mine)} chunk(s), {frames} frames, {wall:.1f} s busy, "
+              f"{frames / max(wall, 1e-9):.2f} fps", flush=True)
     print(f"[Distributed] {len(chunks)} GOP chunks, {expected} frames, "
           f"{len(threads)} GPU worker(s) -> {output}; chunks: {root}", flush=True)
     return output
@@ -421,11 +563,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render a .roop project across NVIDIA GPUs")
     parser.add_argument("--project", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--chunk-seconds", type=float, default=10.0)
+    parser.add_argument("--chunk-seconds", default="auto",
+                        help="seconds per chunk, or 'auto' (default): equal chunks, a multiple of the GPU count, "
+                             f"each >= {MIN_CHUNK_FRAMES} frames when the clip allows")
+    parser.add_argument("--worker-ram-gb", type=float, default=WORKER_RAM_GB,
+                        help="RAM one render process needs; limits how many GPUs run at once")
     parser.add_argument("--work-dir", help="keep stream-copy slices, rendered chunks, and elementary streams here")
     args = parser.parse_args(argv)
-    render_distributed(args.project, args.output, target_seconds=args.chunk_seconds,
-                       work_dir=args.work_dir)
+    seconds = None if str(args.chunk_seconds).lower() == "auto" else float(args.chunk_seconds)
+    render_distributed(args.project, args.output, target_seconds=seconds,
+                       work_dir=args.work_dir, worker_ram_gb=args.worker_ram_gb)
     return 0
 
 

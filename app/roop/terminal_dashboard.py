@@ -618,7 +618,8 @@ class SystemSampler:
             pynvml.nvmlInit()
             g = sys.modules.get("roop.globals")
             idx = int(getattr(g, "cuda_device_id", 0) or 0) if g is not None else 0
-            self._handle = pynvml.nvmlDeviceGetHandleByIndex(idx)
+            from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+            self._handle = nvml_handle(pynvml, idx)
             self._nvml = pynvml
         except Exception as exc:
             _swallowed("roop/terminal_dashboard.py:nvml_init", exc, "GPU load left out of the system line")

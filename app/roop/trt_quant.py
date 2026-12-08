@@ -80,7 +80,8 @@ def device_capability(device_id: int = 0) -> tuple[int, int] | None:
         import pynvml
         pynvml.nvmlInit()
         try:
-            handle = pynvml.nvmlDeviceGetHandleByIndex(int(device_id))
+            from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+            handle = nvml_handle(pynvml, int(device_id))
             major, minor = pynvml.nvmlDeviceGetCudaComputeCapability(handle)
             return int(major), int(minor)
         finally:

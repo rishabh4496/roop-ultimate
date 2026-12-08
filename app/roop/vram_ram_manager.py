@@ -686,7 +686,8 @@ class VramRuntimeSelector:
         try:
             import pynvml
             pynvml.nvmlInit()
-            handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+            from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+            handle = nvml_handle(pynvml, 0)
             info = pynvml.nvmlDeviceGetMemoryInfo(handle)
             gib = 1024.0 ** 3
             return info.free / gib, info.used / gib, info.total / gib

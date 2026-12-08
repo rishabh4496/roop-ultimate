@@ -371,7 +371,8 @@ class UnifiedRuntimeScheduler:
         # Without it, a VRAM-presence heuristic is the best available signal.
         if _NVML_AVAILABLE and _pynvml is not None:
             try:
-                handle = _pynvml.nvmlDeviceGetHandleByIndex(0)
+                from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+                handle = nvml_handle(_pynvml, 0)
                 gpu_util = float(_pynvml.nvmlDeviceGetUtilizationRates(handle).gpu)
             except Exception as exc:
                 _swallowed("roop/unified_runtime_scheduler.py:nvml_util", exc, "nvml util fallback")

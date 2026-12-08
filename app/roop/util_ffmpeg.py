@@ -762,8 +762,56 @@ def _stream_duration(path: str, selector: str):
         return None
 
 
+def _metadata_args(metadata, final_video: str) -> List[str]:
+    """Output options for global tags written BY the mux, plus +faststart for an MP4/MOV.
+
+    The synthetic-media label (``synthetic_label.metadata_tags``) used to be added by a second stream-copy remux AFTER
+    Stage 4 had verified the file: that remux rewrote the whole file once more and dropped the audio track's END edit,
+    so a trimmed render that left the mux sample-exact (-0.02 ms) came out with its audio 5-21 ms past the last frame
+    (measured 2026-12-08, `benchmarks/04_final_benchmark_report.md`). Written here, the tag is in the file Stage 4
+    verifies. `+use_metadata_tags` is what the label remux used, so the custom key survives the MP4 muxer."""
+    args: List[str] = []
+    for key, value in (metadata or {}).items():
+        args += ['-metadata', f'{key}={value}']
+    if final_video.lower().endswith(('.mp4', '.mov', '.m4v')):
+        args += ['-movflags', '+faststart+use_metadata_tags' if metadata else '+faststart']
+    return args
+
+
+# Audio codecs an override track is stream-copied in, per output container. Anything else is encoded to AAC, as every
+# override was before 2026-12-08. Only what was MEASURED sample-exact through the copy path (decode cross-correlation,
+# benchmarks/tools/av_drift.py: AAC 0.000 ms at head and tail, untrimmed and trimmed at 31 / 149 frames). MP3 copied
+# fine but sat 0.98 ms off after a trim (its edit-list skip does not account for the MP3 decoder delay), so it stays on
+# the exact AAC path. Deliberately narrower than what FFmpeg 8 will mux: it puts PCM in an MP4 as `ipcm` (ISO 23003-5),
+# which browsers - the app's own output player - do not decode, so a WAV dub stays AAC.
+_COPY_AUDIO = {
+    '.mp4': frozenset({'aac'}),
+    '.m4v': frozenset({'aac'}),
+    '.mov': frozenset({'aac'}),
+}
+
+
+def _audio_codec(path: str):
+    """codec_name of the first audio stream, or None."""
+    from roop.ffmpeg_path import ffprobe_binary
+    try:
+        out = subprocess.run([ffprobe_binary() or 'ffprobe', '-v', 'error', '-select_streams', 'a:0',
+                              '-show_entries', 'stream=codec_name', '-of', 'default=nw=1:nk=1', path],
+                             capture_output=True, text=True, timeout=15, check=False).stdout
+        return (out or '').strip().splitlines()[0].strip().lower() or None
+    except (OSError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def _override_is_copyable(audio_file: str, final_video: str) -> bool:
+    allowed = _COPY_AUDIO.get(os.path.splitext(final_video)[1].lower())
+    if allowed is None:                     # mkv and friends carry anything FFmpeg can copy
+        return _audio_codec(audio_file) is not None
+    return _audio_codec(audio_file) in allowed
+
+
 def mux_with_audio_track(intermediate_video: str, audio_file: str, timing_source: str, trim_frame_start,
-                         trim_frame_end, final_video: str, audio_offset_ms: float = 0.0) -> bool:
+                         trim_frame_end, final_video: str, audio_offset_ms: float = 0.0, metadata=None) -> bool:
     """Mux *audio_file* (an override track, or the source's own audio with a slip) onto *intermediate_video*.
 
     Stage 17. The stream-copy path in ``_restore_audio_impl`` is wrong for these two cases: it takes the trim point's
@@ -802,18 +850,24 @@ def mux_with_audio_track(intermediate_video: str, audio_file: str, timing_source
         # Bounded by the VIDEO's own length, never -shortest (see _restore_audio_impl: -shortest dropped frames).
         if video_s:
             cmd += ['-t', format(video_s, '.6f')]
-        if final_video.lower().endswith(('.mp4', '.mov', '.m4v')):
-            cmd += ['-movflags', '+faststart']
+        cmd += _metadata_args(metadata, final_video)
         return run_ffmpeg(cmd + [final_video])
 
 
 def restore_audio(intermediate_video: str, original_video: str, trim_frame_start, trim_frame_end, final_video: str,
-                  *, timing_source: str = None, audio_offset_ms: float = 0.0) -> bool:
+                  *, timing_source: str = None, audio_offset_ms: float = 0.0, metadata=None) -> bool:
     """Mux audio from *original_video* into *intermediate_video*, writing *final_video*.
 
-    Stage 17: with ``timing_source`` (the target video, when *original_video* is an override audio track) or a non-zero
-    ``audio_offset_ms`` the audio is cut and slipped by ``mux_with_audio_track`` instead; both default to the
-    historical stream-copy behaviour below, byte for byte.
+    The VIDEO is always a stream copy. The audio:
+
+      * the source's own audio, no slip: stream copy (``_restore_audio_impl``). When the output container cannot carry
+        that codec (a WMV's wmav2, ADPCM, mu-law in an MP4: FFmpeg refuses the copy) the audio alone is encoded to AAC
+        by ``mux_with_audio_track``. Before 2026-12-08 that refusal failed Stage 4 and the render was not delivered.
+      * an override track (``timing_source`` = the target video, *original_video* = the track), no slip: stream copy
+        when its codec is one the container plays (``_COPY_AUDIO``), cut on the VIDEO's timing; otherwise AAC.
+      * a non-zero ``audio_offset_ms``: ``mux_with_audio_track`` (AAC, sample-exact slip).
+
+    ``metadata``: global tags written by this mux (the synthetic-media label), see ``_metadata_args``.
 
     Uses -map 0:v:0 (video from the processed clip) and -map 1:a:0? (audio from
     the original source, optional so it silently succeeds on source-less files).
@@ -823,12 +877,28 @@ def restore_audio(intermediate_video: str, original_video: str, trim_frame_start
     stream-level rotation side data is deliberately left alone, see below.
     Returns True on success, False on failure.
     """
-    if timing_source is not None or abs(float(audio_offset_ms or 0.0)) > 1e-9:
-        return mux_with_audio_track(intermediate_video, original_video, timing_source or original_video,
-                                    trim_frame_start, trim_frame_end, final_video, audio_offset_ms)
     from core.cpu_topology import e_core_scope
-    with e_core_scope():
-        return _restore_audio_impl(intermediate_video, original_video, trim_frame_start, trim_frame_end, final_video)
+    slip = abs(float(audio_offset_ms or 0.0)) > 1e-9
+    override = timing_source is not None and os.path.abspath(timing_source) != os.path.abspath(original_video)
+    if not slip and not override:
+        with e_core_scope():
+            if _restore_audio_impl(intermediate_video, original_video, trim_frame_start, trim_frame_end, final_video,
+                                   metadata=metadata):
+                return True
+        if util.audio_sample_rate(original_video) is None:
+            return False                    # no audio to encode: the copy failed for another reason
+        print("[A/V] the source audio cannot be stream-copied into this container; encoding the audio to AAC "
+              "(the video stays a stream copy)")
+        return mux_with_audio_track(intermediate_video, original_video, original_video, trim_frame_start,
+                                    trim_frame_end, final_video, 0.0, metadata=metadata)
+    if not slip and _override_is_copyable(original_video, final_video):
+        print("[A/V] stream-copying the override audio track (no re-encode)")
+        with e_core_scope():
+            if _restore_audio_impl(intermediate_video, timing_source, trim_frame_start, trim_frame_end, final_video,
+                                   audio_file=original_video, metadata=metadata):
+                return True
+    return mux_with_audio_track(intermediate_video, original_video, timing_source or original_video,
+                                trim_frame_start, trim_frame_end, final_video, audio_offset_ms, metadata=metadata)
 
 
 def _first_audio_packet_s(path: str, at_s: float = 0.0):
@@ -865,7 +935,11 @@ def _skip_audio_head(original_video: str, final_video: str, cut_from_s: float, s
         _swallowed('roop/util_ffmpeg.py:skip_audio_head', _exc, 'audio keeps its packet-aligned start')
 
 
-def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame_start, trim_frame_end, final_video: str) -> bool:
+def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame_start, trim_frame_end, final_video: str,
+                        audio_file: str = None, metadata=None) -> bool:
+    """Stream-copy mux. *original_video* is the timing and global-metadata authority; the audio is read from
+    *audio_file* (an override track) when given, else from *original_video* itself."""
+    audio_in = audio_file or original_video
     fps = util.constant_frame_rate(util.detect_fps(original_video))
     is_mp4 = final_video.lower().endswith(('.mp4', '.mov', '.m4v'))
     # On a variable-frame-rate source `frame / constant_fps` is not where that frame is: use its real timestamp.
@@ -877,20 +951,21 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
         _swallowed('roop/util_ffmpeg.py:vfr_window', _vfr_exc, 'audio window falls back to frame / constant fps')
 
     # Seek the audio source to match any trim that was applied before processing.
+    # No seek at all for an untrimmed render: an input `-ss 0` is not a no-op. On an AVI source FFmpeg answers it with
+    # "could not seek to position 0.000" and starts the audio 1.3 s late, and Stage 4 then rejected the render
+    # (measured 2026-12-08: mp3-in-AVI, audio 1,296-1,306 ms after the video, untrimmed and trim_start=0).
     audio_seek = []
-    if trim_frame_start is not None:
+    if trim_frame_start:
         audio_seek += ['-ss', format(trim_frame_start / fps, ".2f")]
-    else:
-        audio_seek += ['-ss', '0']
     duration = None
     if trim_frame_end is not None:
         duration = max(0.0, (trim_frame_end - (trim_frame_start or 0)) / fps)
         if vfr_window is not None and vfr_window.duration_s is not None:
             duration = vfr_window.duration_s
 
-    rate = util.audio_sample_rate(original_video)
+    rate = util.audio_sample_rate(audio_in)
     if rate is not None:
-        print(f"[A/V] stream-copying {rate} Hz source audio with CFR video PTS")
+        print(f"[A/V] stream-copying {rate} Hz {'override' if audio_file else 'source'} audio with CFR video PTS")
 
     # A TRIMMED render cuts its audio in a separate, audio-only pass.
     #
@@ -922,7 +997,7 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
         # sample. Other containers keep the packet-aligned cut (no edit list to carry the skip).
         lead = min(start_s, 3.0 * 1024.0 / float(rate or 44100)) if is_mp4 else 0.0
         try:
-            cut = ['-i', original_video, '-map', '0:a:0?', '-vn', '-sn', '-dn',
+            cut = ['-i', audio_in, '-map', '0:a:0?', '-vn', '-sn', '-dn',
                    '-ss', format(start_s - lead, '.6f')]
             if duration is not None:
                 cut += ['-t', format(duration + lead, '.6f')]
@@ -949,22 +1024,24 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
                 video_s = _stream_duration(intermediate_video, 'v:0')
                 if video_s:
                     muxed += ['-t', format(video_s + lead, '.6f')]
-                if is_mp4:
-                    muxed += ['-movflags', '+faststart']
+                muxed += _metadata_args(metadata, final_video)
                 if run_ffmpeg(muxed + [final_video]):
                     if is_mp4 and lead > 0 and video_s:
-                        _skip_audio_head(original_video, final_video, start_s - lead, start_s, video_s)
+                        _skip_audio_head(audio_in, final_video, start_s - lead, start_s, video_s)
                     return True
         finally:
             with contextlib.suppress(OSError):
                 os.remove(audio_cut)
 
+    # Input 1 is always the ORIGINAL (global metadata); an override track is input 2 and carries the seek.
+    if audio_file:
+        inputs, audio_map = ['-i', intermediate_video, '-i', original_video] + audio_seek + ['-i', audio_file], '2:a:0?'
+    else:
+        inputs, audio_map = ['-i', intermediate_video] + audio_seek + ['-i', original_video], '1:a:0?'
     commands = (
-        ['-i', intermediate_video]
-        + audio_seek
-        + ['-i', original_video,
-           '-map', '0:v:0',
-           '-map', '1:a:0?',
+        inputs
+        + ['-map', '0:v:0',
+           '-map', audio_map,
            # Carry the ORIGINAL container's global metadata (creation_time,
            # title, artist, ...) onto the render. Input 1 is the original, so
            # this is `1` and not `0` -- input 0 is the freshly encoded video,
@@ -981,7 +1058,7 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
            # Do not widen this to `-map_metadata:s:v`.
            '-map_metadata', '1',
            '-c:v', 'copy', '-c:a', 'copy',
-           '-vsync', 'cfr', '-fps_mode', 'cfr',
+           '-fps_mode', 'cfr',          # (`-vsync cfr` beside it was the deprecated spelling of the same option)
           ]
     )
     # On an untrimmed MP4, the muxer's default edit list keeps AAC priming out of playback.
@@ -1002,7 +1079,6 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
         commands += ['-t', format(min(bounds), '.6f')]
     else:
         commands += ['-shortest']     # video length unknown: the old behaviour
-    if is_mp4:
-        commands += ['-movflags', '+faststart']
+    commands += _metadata_args(metadata, final_video)
     commands += [final_video]
     return run_ffmpeg(commands)

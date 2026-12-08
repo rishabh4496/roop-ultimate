@@ -2651,7 +2651,8 @@ class RuntimeMonitor:
             import pynvml
             pynvml.nvmlInit()
             device_id = int(getattr(self.hardware, "device_id", 0) or 0)
-            handle = pynvml.nvmlDeviceGetHandleByIndex(device_id)
+            from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+            handle = nvml_handle(pynvml, device_id)
             result["gpu_utilization_pct"] = float(
                 pynvml.nvmlDeviceGetUtilizationRates(handle).gpu)
             memory = pynvml.nvmlDeviceGetMemoryInfo(handle)

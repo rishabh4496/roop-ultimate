@@ -162,7 +162,8 @@ def _device_summary(device_id: int) -> str:
         import pynvml
         pynvml.nvmlInit()
         try:
-            handle = pynvml.nvmlDeviceGetHandleByIndex(device_id)
+            from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+            handle = nvml_handle(pynvml, device_id)
             name = pynvml.nvmlDeviceGetName(handle)
             if isinstance(name, bytes):
                 name = name.decode()

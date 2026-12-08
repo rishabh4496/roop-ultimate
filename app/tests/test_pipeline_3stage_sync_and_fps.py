@@ -70,16 +70,29 @@ def _ffprobe_json(path, *args):
     return out.returncode, out.stderr.strip(), (json.loads(out.stdout or '{}'))
 
 
+def _decoded_audio_s(path, rate=44100):
+    """Seconds of audio a player hears: decoded samples, after the MP4 edit list.
+
+    Not the stream header's `duration`. A sample-exact trim keeps the AAC packets that straddle the cut and
+    discards their excess through the edit list, and the header counts those packets: on the 155-frame trim the
+    header said 5.224 s for audio that decodes to 5.170 s against 5.167 s of video. This test passed on the header
+    only while a later synthetic-label remux dropped the edit list (2026-12-08)."""
+    from roop.ffmpeg_path import ffmpeg_binary
+    out = subprocess.run([ffmpeg_binary(), '-v', 'error', '-nostdin', '-i', path, '-map', '0:a:0', '-vn',
+                          '-ac', '1', '-ar', str(rate), '-f', 's16le', '-'], capture_output=True)
+    if out.returncode or not out.stdout:
+        return None
+    return len(out.stdout) / 2 / rate
+
+
 def probe_video(path):
     """Decoded frame count (not packets: a dropped tail can hide in either), duration, plus audio duration."""
     rc, err, v = _ffprobe_json(path, '-select_streams', 'v:0', '-count_frames', '-count_packets', '-show_entries',
                                'stream=nb_read_frames,nb_read_packets,duration,width,height,codec_name')
     s = (v.get('streams') or [{}])[0]
-    _, _, a = _ffprobe_json(path, '-select_streams', 'a:0', '-show_entries', 'stream=duration')
-    sa = (a.get('streams') or [{}])[0]
     return {'rc': rc, 'stderr': err, 'frames': int(s.get('nb_read_frames') or 0),
             'packets': int(s.get('nb_read_packets') or 0), 'video_s': float(s.get('duration') or 0.0),
-            'audio_s': float(sa['duration']) if sa.get('duration') else None,
+            'audio_s': _decoded_audio_s(path),
             'width': s.get('width'), 'height': s.get('height')}
 
 

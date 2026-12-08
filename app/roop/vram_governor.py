@@ -132,7 +132,8 @@ def gpen_size_for(enhancer: Any) -> Optional[int]:
 def _nvml_device(device_id: int):
     import pynvml
     pynvml.nvmlInit()
-    return pynvml, pynvml.nvmlDeviceGetHandleByIndex(int(device_id))
+    from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+    return pynvml, nvml_handle(pynvml, int(device_id))
 
 
 def query_vram_mb(device_id: int = 0) -> Optional[Tuple[float, float, float]]:

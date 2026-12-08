@@ -1915,6 +1915,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method) -> No
                 # Defined before the isfile() branch: the failure path below falls
                 # through to the status line that references it.
                 destination = ''
+                _fin = None
                 if os.path.isfile(video_file_name):
                     if util.has_extension(v.filename, ['gif']) or util.is_animated_webp(v.filename):
                         gifname = util.get_destfilename_from_path(v.filename, roop.globals.output_path, '.gif')
@@ -1944,6 +1945,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method) -> No
                         # ignored and `if os.path.isfile(destination): remove(intermediate)`, so a mux that died
                         # half way deleted the only complete copy and the job still read COMPLETED.
                         from roop import finalize_output
+                        from roop import synthetic_label as _synth
                         _fin = finalize_output.finalize_render(
                             video_file_name, destination,
                             audio_source=None if skip_audio else audio_source,
@@ -1951,7 +1953,10 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method) -> No
                             audio_offset_ms=float(getattr(roop.globals, 'audio_offset_ms', 0.0) or 0.0),
                             trim_start=v.startframe, trim_end=v.endframe,
                             expected_frames=int(v.endframe - v.startframe),
-                            skip_audio=skip_audio, stopped=stopped)
+                            skip_audio=skip_audio, stopped=stopped,
+                            # The label goes in through the mux, so Stage 4 verifies the labelled file (a remux
+                            # after verification dropped the audio's end edit: 5-21 ms of overrun, 2026-12-08).
+                            metadata=_synth.metadata_tags() if _synth.label_enabled() else None)
                         roop.globals.last_finalize.append(_fin)
                         from roop import terminal_dashboard as _dash
                         _dash.s4_step('audio remux', _fin.get('mux_s'))
@@ -1967,10 +1972,11 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method) -> No
                             update_status('[Finalize] leftover files of this render: '
                                           + ', '.join(os.path.basename(o) for o in _fin['orphans']))
                     # Synthetic-media tag on the file the user receives (after the
-                    # A/V remux, which maps the ORIGINAL's metadata and would drop it).
+                    # A/V remux, which maps the ORIGINAL's metadata and would drop it),
+                    # unless Stage 4's mux already wrote it (`labelled`).
                     if destination and os.path.isfile(destination):
                         from roop import synthetic_label
-                        if synthetic_label.label_enabled():
+                        if synthetic_label.label_enabled() and not (_fin or {}).get('labelled'):
                             synthetic_label.label_file(destination)
 
                 elif is_streaming_only == False and not stopped:

@@ -425,7 +425,8 @@ class UnifiedRuntimeScheduler:
         try:
             import pynvml
             pynvml.nvmlInit()
-            handle = pynvml.nvmlDeviceGetHandleByIndex(
+            from roop.gpu_identity import nvml_handle  # NVML ignores CUDA_VISIBLE_DEVICES
+            handle = nvml_handle(pynvml,
                 int(getattr(self.hardware, "device_id", 0) or 0))
             result["gpu_utilization_pct"] = float(
                 pynvml.nvmlDeviceGetUtilizationRates(handle).gpu)
