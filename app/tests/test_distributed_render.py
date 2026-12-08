@@ -401,7 +401,8 @@ def test_slots_use_every_card_before_doubling_up():
 
 
 def test_two_workers_share_one_gpu_as_lean_processes(monkeypatch, tmp_path):
-    monkeypatch.delenv("ROOP_TRT_POOL", raising=False)
+    for var in dist.LEAN_POOL_ENV:                                # a value left by another test reads as user-exported
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("ROOP_DETECTOR_POOL", "2")                # exported by the user: kept
     calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 4, render_seconds=0.1,
                                                workers_per_gpu=2)
@@ -416,7 +417,8 @@ def test_two_workers_share_one_gpu_as_lean_processes(monkeypatch, tmp_path):
 
 
 def test_auto_workers_per_gpu_follows_free_vram(monkeypatch, tmp_path):
-    monkeypatch.delenv("ROOP_TRT_POOL", raising=False)
+    for var in dist.LEAN_POOL_ENV:                                # a value left by another test reads as user-exported
+        monkeypatch.delenv(var, raising=False)
     calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 4, render_seconds=0.1,
                                                workers_per_gpu="auto", free_vram_gb=3.0, available_gb=100.0)
     assert overlaps == []                                        # 3 GB free holds one lean worker
@@ -428,7 +430,8 @@ def test_auto_workers_per_gpu_follows_free_vram(monkeypatch, tmp_path):
 
 
 def test_one_worker_per_gpu_is_unchanged_and_not_lean(monkeypatch, tmp_path):
-    monkeypatch.delenv("ROOP_TRT_POOL", raising=False)
+    for var in dist.LEAN_POOL_ENV:                                # a value left by another test reads as user-exported
+        monkeypatch.delenv(var, raising=False)
     calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 3)
     assert overlaps == []
     assert all("ROOP_TRT_POOL" not in c["env"] for c in calls)

@@ -5,6 +5,35 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-09
+
+- **Stage 2 memory growth: recognition crops are no longer kept on faces nothing will read.**
+  - **Cause.** With `ROOP_ADAFACE=1`, `face_util._stash_recognition_crops` put a 112x112x3 detector-keypoint crop
+    (37.6 KB) on EVERY detected face, whenever AdaFace was enabled, and `recognizer_adaface.face_embedding` only drops
+    it once a face is embedded. Stage 2 keeps every observed face for the whole clip, so the crops piled up: on the
+    user's clip the Stage 2 hand-off was 2.81 GB for 67,815 faces, 2.55 GB (91 %) of it crops, also written to the
+    2.9 GB stage cache. And that run had decided to match on w600k ("a captured target face has no aligned crop"),
+    so not one crop was ever read. Measured on a 3,600-frame slice: Stage 2 RSS +92 KB/frame, cache 289.2 MB.
+  - **Fix.** `recognizer_adaface.crop_policy()` / `render_scope()`: for the length of one render
+    (`run_batch_inmem` is now a thin wrapper that holds the scope around `_run_batch_inmem`), detection follows the
+    run's decision (`begin_run`, made in `initialize` before Stage 1): a w600k run stashes no crop; an AdaFace run
+    embeds each face at once from the same crop and drops it (2 KB instead of 37.6 KB). Outside a render the crop
+    is kept, so target capture can still turn AdaFace on.
+  - **Proof.** 7 new tests in `tests/test_recognition_crop_keypoints.py` (w600k render stashes nothing; AdaFace
+    render embeds exactly the crop Stage 3 would have used and drops it; a failed embed keeps the crop; outside a
+    render the crop is kept whatever the last run decided; the scope ends when the render raises;
+    `run_batch_inmem` is the scope and passes its arguments through). **Not yet measured end to end:** the
+    before/after render was stopped by Claude Code for low system memory after the "before" Stage 2 had finished.
+    Expected on the user's clip: ~2.5 GB less RAM through Stages 2-3 and a ~0.3 GB stage cache instead of 2.9 GB.
+- **Full suite run (first time on this branch since 2026-12-08):** 8,064 passed, 4 failed, 35 skipped
+  (`pytest app/tests tests`, 34 min). Two were mine and are fixed here: `roop/segment_heap.py` had five fallbacks
+  that logged through its own `_log` (invisible to `test_exception_visibility`; now `_swallowed`, one of them
+  previously silent), and `test_two_workers_share_one_gpu_as_lean_processes` read a `ROOP_DETMASK_POOL` left in the
+  environment by an earlier test as user-exported (the three lean-worker tests now clear all `LEAN_POOL_ENV`). Not
+  mine, left open: `test_api_access` launcher token (fails alone at HEAD; launcher files untouched on this branch)
+  and `test_hardware_portability` derived-threads (passes alone; `settings._default_provider` caches the first
+  answer, so an earlier test's CPU provider leaks; none of this branch's test files causes it).
+
 ## 2026-12-08
 
 - **Paste matte: frames with more than one face use the face-sized canvas; Stage 3 +2.8 % (below the noise floor).**

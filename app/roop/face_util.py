@@ -746,7 +746,8 @@ def _stash_recognition_crops(frame, faces) -> None:
     input of the image-source swap models and must keep following the refined keypoints."""
     try:
         from roop import recognizer_adaface
-        if not recognizer_adaface.enabled():
+        policy = recognizer_adaface.crop_policy()      # "skip" also covers AdaFace disabled
+        if policy == "skip":
             return
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:_stash_recognition_crops import", _degrade_error, "no recognition crops")
@@ -758,6 +759,15 @@ def _stash_recognition_crops(frame, faces) -> None:
                 f[REC_CROP_KEY] = align_crop(frame, np.asarray(kps, dtype=np.float32), 112, mode='arcface_112_v2')[0]
         except Exception as _degrade_error:
             _swallowed("roop/face_util.py:_stash_recognition_crops", _degrade_error, "face keeps refined-keypoint crop")
+            continue
+        if policy == "embed":
+            # A render matching on AdaFace: embed from this crop now (the embedding Stage 3 would compute from it)
+            # and let face_embedding drop the 37.6 KB crop, instead of carrying it through the whole pre-pass.
+            try:
+                recognizer_adaface.face_embedding(f)
+            except Exception as _degrade_error:
+                _swallowed("roop/face_util.py:_stash_recognition_crops embed", _degrade_error,
+                           "crop kept; Stage 3 embeds it")
 
 
 def _scale_face_coords(face, inv_scale: float) -> None:

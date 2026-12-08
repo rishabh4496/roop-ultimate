@@ -37,6 +37,7 @@ association may use w600k as a separate continuity signal.
 """
 from roop.degrade import swallowed as _swallowed
 
+import contextlib
 import os
 import threading
 
@@ -75,6 +76,39 @@ _EMB_KEY = '_adaface_embedding'
 
 def enabled() -> bool:
     return _ENABLED
+
+
+# What detection does with the detector-keypoint crop (face_util._stash_recognition_crops) while a render runs.
+# Outside a render ("keep") the crop is kept: target capture needs it for begin_run, and the face bank and clustering
+# read it. Inside a render the run has already decided (begin_run, called by ProcessMgr.initialize before Stage 1):
+#   "skip"  - the run matches on w600k, so nothing reads the crop. Stage 2 keeps every observed face for the whole clip
+#             and a crop is 37.6 KB: 2.55 GB of a 2.8 GB Stage 2 hand-off on a 49k-frame two-person clip, all of it
+#             unread, and written to the stage cache too.
+#   "embed" - the run matches on AdaFace: embed now, from the same crop Stage 3 would have embedded, and let
+#             face_embedding drop it (2 KB instead of 37.6 KB per face from the moment the face is detected).
+_render_modes = []
+_render_lock = threading.Lock()
+
+
+def crop_policy() -> str:
+    """"keep", "skip" or "embed" (see above). "keep" unless a render is running."""
+    if not enabled():
+        return "skip"
+    with _render_lock:
+        return _render_modes[-1] if _render_modes else "keep"
+
+
+@contextlib.contextmanager
+def render_scope():
+    """The extent of one render (ProcessMgr.run_batch_inmem): the crop policy follows this run's decision."""
+    mode = "embed" if _run_active else "skip"
+    with _render_lock:
+        _render_modes.append(mode)
+    try:
+        yield mode
+    finally:
+        with _render_lock:
+            _render_modes.remove(mode)
 
 
 def _model_path():

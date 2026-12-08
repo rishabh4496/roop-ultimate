@@ -211,5 +211,91 @@ class TestSourceCropKeyUntouched(unittest.TestCase):
         self.assertNotIn(fu.REC_CROP_KEY, face)
 
 
+class TestRenderCropPolicy(unittest.TestCase):
+    """Inside a render the crop follows the run's AdaFace decision; outside one it is kept (target capture).
+
+    Stage 2 keeps every observed face for the whole clip, so a 37.6 KB crop per face was 2.55 GB of a 2.8 GB
+    hand-off on a 49k-frame two-person clip, on a run that had decided to match on w600k and never read one.
+    """
+
+    def stash(self, img, faces):
+        fu._stash_recognition_crops(img, faces)
+        return faces
+
+    def test_outside_a_render_the_crop_is_kept_whatever_the_last_run_decided(self):
+        for active in (False, True):
+            with _AdaOn(True), mock.patch.object(ada, "_run_active", active):
+                faces = self.stash(frame(), [make_face()])
+            self.assertIn(fu.REC_CROP_KEY, faces[0], "target capture needs the crop to turn AdaFace on")
+
+    def test_a_render_matching_on_w600k_stashes_nothing(self):
+        with _AdaOn(True), mock.patch.object(ada, "_run_active", False), \
+                mock.patch.object(ada, "embed_crop") as embed:
+            with ada.render_scope() as mode:
+                self.assertEqual(mode, "skip")
+                faces = self.stash(frame(), [make_face(), make_face()])
+        self.assertFalse(any(fu.REC_CROP_KEY in f for f in faces))
+        self.assertFalse(any(ada._EMB_KEY in f for f in faces))
+        embed.assert_not_called()
+
+    def test_a_render_matching_on_adaface_embeds_the_same_crop_now_and_drops_it(self):
+        img = frame()
+        seen = []
+
+        def fake_embed(crop):
+            seen.append(crop.copy())
+            return np.full(512, float(crop.mean()), np.float32)
+
+        with _AdaOn(True), mock.patch.object(ada, "_run_active", True), \
+                mock.patch.object(ada, "embed_crop", side_effect=fake_embed):
+            with ada.render_scope() as mode:
+                self.assertEqual(mode, "embed")
+                faces = self.stash(img, [make_face()])
+        expected, _ = fu.align_crop(img, DET_KPS, 112, mode="arcface_112_v2")
+        self.assertEqual(len(seen), 1)
+        np.testing.assert_array_equal(seen[0], expected)            # exactly the crop Stage 3 would have embedded
+        self.assertNotIn(fu.REC_CROP_KEY, faces[0])
+        np.testing.assert_array_equal(faces[0][ada._EMB_KEY], fake_embed(expected))
+
+    def test_a_failed_embedding_keeps_the_crop_for_stage_3(self):
+        with _AdaOn(True), mock.patch.object(ada, "_run_active", True), \
+                mock.patch.object(ada, "embed_crop", side_effect=RuntimeError("session died")):
+            with ada.render_scope():
+                faces = self.stash(frame(), [make_face()])
+        self.assertIn(fu.REC_CROP_KEY, faces[0])
+        self.assertNotIn(ada._EMB_KEY, faces[0])
+
+    def test_adaface_disabled_is_skip_everywhere(self):
+        with _AdaOn(False):
+            self.assertEqual(ada.crop_policy(), "skip")
+            with ada.render_scope():
+                self.assertEqual(ada.crop_policy(), "skip")
+
+    def test_the_scope_ends_with_the_render_even_when_it_raises(self):
+        with _AdaOn(True), mock.patch.object(ada, "_run_active", False):
+            with self.assertRaises(ValueError):
+                with ada.render_scope():
+                    self.assertEqual(ada.crop_policy(), "skip")
+                    raise ValueError("render failed")
+            self.assertEqual(ada.crop_policy(), "keep")
+
+    def test_run_batch_inmem_is_the_scope(self):
+        from roop.procmgr_batch import BatchProcessingMixin
+        seen = {}
+
+        class PM(BatchProcessingMixin):
+            def _run_batch_inmem(self, *a, **k):
+                seen["policy"], seen["args"], seen["kwargs"] = ada.crop_policy(), a, k
+                raise RuntimeError("stop here")
+
+        with _AdaOn(True), mock.patch.object(ada, "_run_active", False):
+            with self.assertRaises(RuntimeError):
+                PM().run_batch_inmem("File", "s.mp4", "t.mp4", 3, 9, 25.0, threads=2, skip_audio=True)
+            self.assertEqual(seen["policy"], "skip")
+            self.assertEqual(ada.crop_policy(), "keep")
+        self.assertEqual(seen["args"], ("File", "s.mp4", "t.mp4", 3, 9, 25.0))
+        self.assertEqual(seen["kwargs"], {"threads": 2, "skip_audio": True})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,14 @@ class BatchProcessingMixin:
     """Own the per-clip batch lifecycle separately from face operations."""
 
     def run_batch_inmem(self, output_method, source_video, target_video, frame_start, frame_end, fps, threads: int = 1, skip_audio=False):
+        # The run's AdaFace decision (ProcessMgr.initialize -> begin_run) sets what detection does with recognition
+        # crops for exactly the length of this render; see recognizer_adaface.crop_policy.
+        from roop import recognizer_adaface as _ada
+        with _ada.render_scope():
+            return self._run_batch_inmem(output_method, source_video, target_video, frame_start, frame_end, fps,
+                                         threads=threads, skip_audio=skip_audio)
+
+    def _run_batch_inmem(self, output_method, source_video, target_video, frame_start, frame_end, fps, threads: int = 1, skip_audio=False):
         try:
             from roop.temporal_smart_skip import clear_track_patches
             clear_track_patches()

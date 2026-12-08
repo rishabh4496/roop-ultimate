@@ -29,6 +29,8 @@ import subprocess
 import sys
 from typing import List, Optional, Sequence
 
+from roop.degrade import swallowed as _swallowed
+
 ENV_SWITCH = "ROOP_SEGMENT_HEAP"           # 0 = stay on the NT heap
 ENV_CHILD = "_ROOP_SEGMENT_HEAP_CHILD"     # the relaunching PARENT's pid, set for the child it starts
 EXE_NAME = "python_segheap.exe"
@@ -57,7 +59,8 @@ def process_heap_kind() -> str:
         k32.GetProcessHeap.restype = ctypes.c_void_p
         heap = k32.GetProcessHeap()
         sig = ctypes.c_uint32.from_address(heap + 0x10).value
-    except Exception:
+    except Exception as exc:
+        _swallowed("roop/segment_heap.py:process_heap_kind", exc, "heap kind reported as unknown")
         return "unknown"
     return {_NT_HEAP_SIGNATURE: "nt", _SEGMENT_HEAP_SIGNATURE: "segment"}.get(sig, "unknown")
 
@@ -181,7 +184,7 @@ def _probe(exe: str, app_dir: str) -> bool:
         out = subprocess.run([exe, "-c", code, app_dir], env=env, capture_output=True, text=True,
                              timeout=120)
     except Exception as exc:
-        _log(f"probe could not start {exe}: {exc}")
+        _swallowed("roop/segment_heap.py:probe", exc, f"[SegmentHeap] probe could not start {exe}")
         return False
     if "HEAP=segment" in out.stdout:
         return True
@@ -221,7 +224,8 @@ def ensure_interpreter(app_dir: str) -> Optional[str]:
             if not (os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src)):
                 shutil.copy2(src, dst)
     except Exception as exc:
-        _log(f"could not build the segment-heap interpreter ({exc}); staying on the NT heap")
+        _swallowed("roop/segment_heap.py:build", exc,
+                   "[SegmentHeap] could not build the segment-heap interpreter; staying on the NT heap")
         try:
             os.remove(tmp)
         except OSError:
@@ -345,13 +349,14 @@ def relaunch_if_needed(app_dir: str, argv: Optional[Sequence[str]] = None) -> Op
     try:
         proc = subprocess.Popen(cmd, env=env)
     except Exception as exc:
-        _log(f"could not start {exe} ({exc}); staying on the NT heap")
+        _swallowed("roop/segment_heap.py:relaunch", exc, f"[SegmentHeap] could not start {exe}; staying on the NT heap")
         return None
     try:
         job = _kill_on_close_job(proc)
     except Exception as exc:
         job = None
-        _log(f"child not tied to this process ({exc})")
+        _swallowed("roop/segment_heap.py:job", exc,
+                   "[SegmentHeap] child not tied to this process (it may outlive a killed parent)")
     _log(f"running on the segment heap (pid {proc.pid})")
     # Ctrl+C / Ctrl+Break reach the child through the shared console; this process only waits.
     for sig in (signal.SIGINT, getattr(signal, "SIGBREAK", None)):
