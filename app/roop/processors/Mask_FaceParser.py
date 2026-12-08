@@ -1,4 +1,5 @@
 import os
+import threading
 import numpy as np
 import cv2
 import onnxruntime
@@ -174,6 +175,68 @@ _MODEL_URL = 'https://github.com/yakhyo/face-parsing/releases/download/weights/r
 _MODEL_FILE = 'resnet18.onnx'
 
 
+class _OrtCudaArray:
+    """``__cuda_array_interface__`` view of an ORT-owned CUDA output, so torch reads it in place."""
+
+    def __init__(self, ort_value, shape, offset_bytes=0):
+        self._keep = ort_value                      # the buffer lives as long as this object
+        self.__cuda_array_interface__ = {
+            'shape': tuple(int(d) for d in shape), 'typestr': '<f4',
+            'data': (int(ort_value.data_ptr()) + int(offset_bytes), False),
+            'version': 3, 'strides': None,
+            'stream': None,                         # ORT's Run has already synchronised its stream
+        }
+
+
+_device_labels_tls = threading.local()
+_device_labels_off = threading.Event()             # set once the device route fails: host path for good
+
+
+def _device_labels(sess, input_name, output_name, blob):
+    """BiSeNet's class map with the 19-class argmax on the GPU, or None (caller takes the host path).
+
+    The host path copied the full (1, 19, 512, 512) float32 output (20 MB per face) to the CPU and ran
+    ``argmax(0)`` there: 13.5 ms of CPU per face on the i9-14900K (2026-12-08), part of it under the
+    interpreter lock. Here the output stays where ORT wrote it, torch reads it in place
+    (``__cuda_array_interface__``, no copy), takes the argmax on this thread's own non-blocking stream
+    and only the (512, 512) int64 map (2 MB) comes back. Same engine, same logits; torch and numpy
+    both return the FIRST index of a tie, so the map is identical (tests/test_parser_device_labels.py).
+    """
+    if _device_labels_off.is_set():
+        return None
+    try:
+        import torch
+        opts = sess.get_provider_options() if hasattr(sess, 'get_provider_options') else {}
+        lead = sess.get_providers()[0]
+        if lead not in ('TensorrtExecutionProvider', 'CUDAExecutionProvider') or not torch.cuda.is_available():
+            return None
+        device_id = int((opts.get(lead) or {}).get('device_id', 0) or 0)
+        io = sess.io_binding()
+        io.bind_cpu_input(input_name, blob)
+        io.bind_output(output_name, 'cuda', device_id)
+        sess.run_with_iobinding(io)
+        value = io.get_outputs()[0]
+        shape = tuple(value.shape())
+        if len(shape) != 4 or shape[0] != 1 or value.data_type() != 'tensor(float)':
+            _device_labels_off.set()
+            return None
+        view = _OrtCudaArray(value, shape[1:])
+        stream = getattr(_device_labels_tls, 'stream', None)
+        if stream is None or stream.device.index != device_id:
+            stream = torch.cuda.Stream(device=device_id)
+            _device_labels_tls.stream = stream
+        with torch.cuda.device(device_id), torch.cuda.stream(stream):
+            logits = torch.as_tensor(view, device=f'cuda:{device_id}')
+            labels = logits.argmax(0).cpu().numpy()    # .cpu() waits for this stream only
+        del logits, view, value, io
+        return labels
+    except Exception as exc:
+        _device_labels_off.set()
+        print(f"[FaceParser] GPU argmax unavailable ({type(exc).__name__}: {exc}); host argmax from now on.",
+              flush=True)
+        return None
+
+
 def parser_region_settings():
     """(included group names, {group: grow px}) from roop.globals.
 
@@ -307,10 +370,18 @@ class Mask_FaceParser():
 
         if self.pool is not None:
             with self.pool.lease() as sess:
-                ort_outs = sess.run([self.output_name], {self.input_name: blob})
+                labels = self._labels(sess, blob)
         else:
-            ort_outs = self.model.run([self.output_name], {self.input_name: blob})
-        return ort_outs[0][0].argmax(0)                             # (512,512) class ids
+            labels = self._labels(self.model, blob)
+        return labels                                               # (512,512) class ids
+
+    def _labels(self, sess, blob):
+        # A CUDA-graphed twin keeps its fixed host-copy route (its graph is the point of it).
+        if not getattr(sess, 'graphed', False):
+            labels = _device_labels(sess, self.input_name, self.output_name, blob)
+            if labels is not None:
+                return labels
+        return sess.run([self.output_name], {self.input_name: blob})[0][0].argmax(0)
 
     def Run(self, img1, keywords: str) -> Frame:
         # img1 is the aligned face crop (BGR uint8). Returned mask matches the

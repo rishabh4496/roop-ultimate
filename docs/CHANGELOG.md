@@ -7,6 +7,20 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-08
 
+- **Face parser: the 19-class argmax runs on the GPU; Stage 3 +8.8 %.**
+  - **Cause.** `Mask_FaceParser.RunLabels` copied BiSeNet's full (1, 19, 512, 512) float32 output (20 MB per face) to the
+    host and ran `argmax(0)` there: 13.5 ms of CPU per face, the largest single leaf in a py-spy `--gil` profile of
+    Stage 3 (RunLabels + RealityUX `_timed_labels` ~9 % of lock-held samples).
+  - **Fix.** `_device_labels`: IO binding with the output left on the GPU, torch reads ORT's buffer in place
+    (`__cuda_array_interface__`, no copy), argmax on a per-thread non-blocking stream, only the (512, 512) int64 map comes
+    back. Same engine and logits; ties go to the first index in torch and numpy alike. A CUDA-graphed twin keeps its
+    route; any failure falls back to the host argmax for the rest of the process.
+  - **Proof.** `app/tests/test_parser_device_labels.py`: on this GPU's production TensorRT chain the two maps are
+    identical on 72 crops of real frames; fallback tests. Render A/B, 3,600-frame slice of the user's clip, order
+    new/old/old/new: Stage 3 41.0 / 37.8 / 37.8 / 41.3 fps, wall 191 / 198 / 198 / 190 s, `mask` 31.2 -> 23-25 ms/frame,
+    GPU avg 40-42 % in every arm. GPU >90 % is not reached: GPU-call overhead is ~3 % of lock-held time; the rest is
+    CPU work (paste, colour transfer, smoothing, matte).
+
 - **Several render workers on one GPU (`distributed_render --workers-per-gpu N|auto`): built, measured NO gain on the
   RTX 4070 / 32 GB Windows host; default stays 1.**
   - **What.** `app/roop/distributed_render.py`: worker slots spread across cards first (`worker_slots`), `auto` sizes
