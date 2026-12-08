@@ -215,6 +215,9 @@ def _device_labels(sess, input_name, output_name, blob):
         io.bind_cpu_input(input_name, blob)
         io.bind_output(output_name, 'cuda', device_id)
         sess.run_with_iobinding(io)
+        # Synchronize ORT's stream before PyTorch's stream reads `value`
+        # (CUDA_EXECUTION_POLICY: cross-stream consumer requires sync).
+        io.synchronize_outputs()
         value = io.get_outputs()[0]
         shape = tuple(value.shape())
         if len(shape) != 4 or shape[0] != 1 or value.data_type() != 'tensor(float)':
@@ -231,6 +234,9 @@ def _device_labels(sess, input_name, output_name, blob):
         del logits, view, value, io
         return labels
     except Exception as exc:
+        from roop.gpu_recovery import is_fatal_cuda_error
+        if is_fatal_cuda_error(exc):
+            raise
         _device_labels_off.set()
         print(f"[FaceParser] GPU argmax unavailable ({type(exc).__name__}: {exc}); host argmax from now on.",
               flush=True)

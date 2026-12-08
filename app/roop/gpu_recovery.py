@@ -41,8 +41,8 @@ from typing import Any, Callable, Optional
 from roop.degrade import swallowed
 from roop.env import env_bool
 
-__all__ = ["classify", "flush_gpu_caches", "RecoveryGate", "gate", "run_frame", "stats", "reset", "enabled",
-           "summary_lines"]
+__all__ = ["classify", "is_fatal_cuda_error", "flush_gpu_caches", "RecoveryGate", "gate",
+           "run_frame", "stats", "reset", "enabled", "summary_lines"]
 
 # lower-cased substrings of the messages ORT, TensorRT, cuDNN, cuBLAS and torch raise when the DEVICE is out of memory
 _OOM_MARKERS = (
@@ -70,16 +70,69 @@ _SHAPE_MARKERS = (
     "dimensions of tensor",
 )
 
+# Sticky CUDA context destruction (e.g. post-TDR WDDM reset -> error 700) and
+# forced CPU fallbacks on a dead GPU context. Retrying/swallowing these turns
+# a crashed GPU context into multi-hour unswapped renders and rebuild loops.
+_FATAL_CUDA_MARKERS = (
+    "an illegal memory access was encountered",
+    "cudaerrorillegaladdress",
+    "cuda failure 700",
+    "cuda_error_illegal_address",
+    "unspecified launch failure",
+    "cudaerrorlaunchfailure",
+    "cuda failure 719",
+    "cuda_error_launch_failed",
+    "illegal instruction",
+    "cudaerrorillegalinstruction",
+    "cuda failure 715",
+    "hardware stack error",
+    "cudaerrorhardwarestackerror",
+    "cuda failure 714",
+    "misaligned address",
+    "cudaerrormisalignedaddress",
+    "cuda failure 716",
+    "device-side assert",
+    "cudaerrorassert",
+    "cuda failure 710",
+    "device has fallen off the bus",
+    "ecc uncorrectable",
+    "cudaerrordevicesunavailable",
+    "all cuda-capable devices are busy or unavailable",
+    "cudnn_status_internal_error",
+    "cudnn_status_execution_failed",
+)
+
 
 def enabled() -> bool:
     return env_bool("ROOP_GPU_RECOVERY", True)
 
 
-def classify(exc: BaseException) -> Optional[str]:
-    """'oom' | 'shape' | None. Walks the cause chain: ORT wraps the CUDA error."""
+def _iter_cause_chain(exc: Optional[BaseException]):
+    """Yield *exc* and its __cause__ / __context__ chain (at most 6 hops)."""
     seen = 0
     err: Optional[BaseException] = exc
     while err is not None and seen < 6:
+        yield err
+        err = err.__cause__ or err.__context__
+        seen += 1
+
+
+def is_fatal_cuda_error(exc: Optional[BaseException]) -> bool:
+    """True when *exc* represents an irrecoverable CUDA context fault or strict GPU provider collapse."""
+    if exc is None:
+        return False
+    for err in _iter_cause_chain(exc):
+        if type(err).__name__ == "ProviderAssertionError":
+            return True
+        text = f"{type(err).__name__}: {err}".lower()
+        if any(m in text for m in _FATAL_CUDA_MARKERS):
+            return True
+    return False
+
+
+def classify(exc: BaseException) -> Optional[str]:
+    """'oom' | 'shape' | None. Walks the cause chain: ORT wraps the CUDA error."""
+    for err in _iter_cause_chain(exc):
         if isinstance(err, MemoryError):
             return "oom"
         if type(err).__name__ == "OutOfMemoryError":
@@ -90,8 +143,6 @@ def classify(exc: BaseException) -> Optional[str]:
         if any(m in text for m in _SHAPE_MARKERS) and ("tensorrt" in text or "onnxruntime" in text
                                                          or "invalid" in text or "trt" in text):
             return "shape"
-        err = err.__cause__ or err.__context__
-        seen += 1
     return None
 
 

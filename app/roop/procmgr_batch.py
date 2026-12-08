@@ -9,6 +9,7 @@ application state.
 from __future__ import annotations
 
 import os
+from roop.gpu_recovery import is_fatal_cuda_error
 
 
 def frame_capped_queue_depth(qdepth, threads, max_frames=None):
@@ -1054,6 +1055,8 @@ class BatchProcessingMixin:
                 self._log_memory_stage('phase3:temporal-prepass-complete')
                 self._release_replayed_analysis(frame_count)
             except Exception as e:
+                if is_fatal_cuda_error(e):
+                    raise
                 print(f'[Temporal] detection pre-pass failed ({e}); using per-frame detection')
                 _prepass_failed = True
                 self._temporal_mode = False
@@ -1073,6 +1076,8 @@ class BatchProcessingMixin:
                 self._track_mode = True
                 self._log_memory_stage('phase3:tracking-prepass-complete')
             except Exception as e:
+                if is_fatal_cuda_error(e):
+                    raise
                 print(f'[Track] identity pre-pass failed ({e}); using per-frame matching')
                 _prepass_failed = True
                 self._track_mode = False

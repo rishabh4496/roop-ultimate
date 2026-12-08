@@ -106,15 +106,17 @@ def diagnose_root_cause(exc: BaseException) -> Tuple[str, str]:
     # 3. ONNX Runtime Provider / CUDA Failure
     if (
         "onnxruntimeerror" in lowered
+        or "providerassertionerror" in lowered
         or "ep_fail" in lowered
         or "ortexecutionprovider" in lowered
         or "status: 700" in lowered
+        or "cuda failure 700" in lowered
         or "illegal memory access" in lowered
     ):
         root_cause = "ONNX Runtime Execution Provider crashed or suffered an unrecoverable CUDA kernel error."
         fix_hint = (
-            "Check NVIDIA driver version, verify CUDA/cuDNN DLLs match on PATH, or fall back from "
-            "TensorrtExecutionProvider to CUDAExecutionProvider in #/settings."
+            "Check NVIDIA driver / Windows WDDM TDR stability (or GPU clocks/thermals), verify CUDA/cuDNN DLLs match on PATH, "
+            "or switch Execution Provider from TensorrtExecutionProvider to CUDAExecutionProvider in #/settings."
         )
         return root_cause, fix_hint
 

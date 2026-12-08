@@ -340,6 +340,9 @@ class Enhance_GPENRealistic:
                 ok = (i.type == o.type == 'tensor(float)'
                       and list(i.shape) == want and list(o.shape) == want)
         except Exception as error:
+            from roop.gpu_recovery import is_fatal_cuda_error
+            if is_fatal_cuda_error(error):
+                raise
             from roop.degrade import swallowed
             swallowed("roop/processors/Enhance_GPENRealistic.py:zero_copy_ready", error, "host path used")
         self._zc_ok = ok
@@ -401,6 +404,9 @@ class Enhance_GPENRealistic:
                     return sized(temp_frame, input_size)
                 result = recoloured.cpu().numpy()
         except Exception as error:
+            from roop.gpu_recovery import is_fatal_cuda_error
+            if is_fatal_cuda_error(error):
+                raise
             from roop.degrade import swallowed
             swallowed("roop/processors/Enhance_GPENRealistic.py:zero_copy", error, "host path used")
             self._zc_ok = False

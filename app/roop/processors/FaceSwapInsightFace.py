@@ -1,4 +1,6 @@
+from contextlib import nullcontext
 from roop.degrade import swallowed as _swallowed
+from roop.gpu_recovery import is_fatal_cuda_error
 import os
 import threading
 import time
@@ -759,6 +761,8 @@ class FaceSwapInsightFace():
         self._swap_providers = None   # providers used to build the swap session(s)
         self._model_arg = None        # onnx path or serialized bytes handed to ORT
         self._trt_disabled = False    # set once we fall back off TensorRT for this model
+        self._rebuild_failed = False  # True if CUDA/strict rebuild failed (prevents loops)
+        self._rebuild_lock = threading.Lock()
         self._batch_unsupported = False   # set once RunBatch/RunBatchMulti fail for this model
         # Session id -> persistent CUDA input/output allocations.  A pool owns
         # independent TensorRT contexts, therefore each session needs its own
@@ -915,6 +919,7 @@ class FaceSwapInsightFace():
             self._swap_providers = swap_providers
             self._model_arg = model_arg
             self._trt_disabled = False
+            self._rebuild_failed = False
             self._batch_unsupported = not spec.get("batch_capable", True)
 
             def _build(_i=0):
@@ -1271,12 +1276,15 @@ class FaceSwapInsightFace():
             print(f"[SwapCanary] {tag}: running on the TensorRT FP32 engine "
                   f"(min SSIM {again.min_ssim}).", flush=True)
         except Exception as exc:
+            if is_fatal_cuda_error(exc):
+                raise
             _swallowed("FaceSwapInsightFace.py:_canary_gate", exc,
                        "TensorRT FP32 fallback failed; using CUDA/CPU")
             print(f"[SwapCanary] {tag}: TensorRT FP32 rebuild failed "
                   f"({type(exc).__name__}: {exc}); falling back to CUDA/CPU.", flush=True)
             self._swap_providers = providers
             self._trt_disabled = False
+            self._rebuild_failed = False
             self._rebuild_without_trt()
 
     def _rebuild_without_trt(self) -> bool:
@@ -1288,40 +1296,59 @@ class FaceSwapInsightFace():
         Reshape → ConvTranspose. The swap net is tiny (128-256px), so CUDA EP
         costs almost nothing. Returns False (→ caller re-raises) when TRT was
         already gone, so a genuine non-TRT error is not swallowed."""
-        if self._trt_disabled or not self._swap_providers:
-            return False
-        providers = [p for p in self._swap_providers if not self._is_trt(p)]
-        if len(providers) == len(self._swap_providers):
-            return False   # no TRT provider to strip — can't help, re-raise
-        def _build(_i=0):
-            from roop.strict_session import create_strictly_accelerated_session
-            sess = create_strictly_accelerated_session(
-                self._model_arg, providers=providers,
-                tag=f'swapper:{self.loaded_model_key}:no-trt')
-            baseline_probe.log_session(f'swapper:{self.loaded_model_key}:no-trt', sess,
-                                       providers)
-            return sess
-        self.model_swap_insightface = _build()
-        if getattr(self, '_io_bindings', None) is not None:
-            self._io_bindings.clear()
-        self._graph_slots = {}          # the graphed TRT sessions are gone
-        if self.pool is not None:
-            old_pool = self.pool
-            self.pool = None
-            # The failed TRT pool may still have leases on other workers.  Its
-            # release waits for them instead of clearing a live context while
-            # this fallback session is being published.
-            old_pool.release()
-            n = session_pool.pool_size(
-                model_key=f"swapper:{self.loaded_model_key}")
-            extras = [_build(i) for i in range(n - 1)]
-            self.pool = session_pool.SessionPool(
-                lambda i, _e=([self.model_swap_insightface] + extras): _e[i], n,
-                model_key=f"swapper:{self.loaded_model_key}")
-        self._trt_disabled = True
-        print(f"[swap] '{self.loaded_model_key}' failed under TensorRT "
-              f"(shape verification); rebuilt on CUDA/CPU for this model.")
-        return True
+        lock = getattr(self, '_rebuild_lock', None)
+        with (lock if lock is not None else nullcontext()):
+            if self._trt_disabled:
+                # A concurrent worker that raced into the first rebuild can
+                # retry once if the rebuild succeeded; if the rebuild itself
+                # failed (e.g. poisoned CUDA -> ProviderAssertionError), stop.
+                return not getattr(self, '_rebuild_failed', False)
+            if not self._swap_providers:
+                return False
+            providers = [p for p in self._swap_providers if not self._is_trt(p)]
+            if len(providers) == len(self._swap_providers):
+                return False   # no TRT provider to strip — can't help, re-raise
+            def _build(_i=0):
+                from roop.strict_session import create_strictly_accelerated_session
+                sess = create_strictly_accelerated_session(
+                    self._model_arg, providers=providers,
+                    tag=f'swapper:{self.loaded_model_key}:no-trt')
+                baseline_probe.log_session(f'swapper:{self.loaded_model_key}:no-trt', sess,
+                                           providers)
+                return sess
+            try:
+                new_primary = _build()
+                new_pool = None
+                if self.pool is not None:
+                    old_pool = self.pool
+                    self.pool = None
+                    # The failed TRT pool may still have leases on other workers.  Its
+                    # release waits for them instead of clearing a live context while
+                    # this fallback session is being published.
+                    old_pool.release()
+                    n = session_pool.pool_size(
+                        model_key=f"swapper:{self.loaded_model_key}")
+                    extras = [_build(i) for i in range(n - 1)]
+                    new_pool = session_pool.SessionPool(
+                        lambda i, _e=([new_primary] + extras): _e[i], n,
+                        model_key=f"swapper:{self.loaded_model_key}")
+                self.model_swap_insightface = new_primary
+                if getattr(self, '_io_bindings', None) is not None:
+                    self._io_bindings.clear()
+                self._graph_slots = {}          # the graphed TRT sessions are gone
+                if new_pool is not None:
+                    self.pool = new_pool
+                self._rebuild_failed = False
+                self._trt_disabled = True
+            except Exception:
+                # Latch on error BEFORE raising so a failing strict/CUDA build
+                # never loops rebuilds on subsequent frames.
+                self._rebuild_failed = True
+                self._trt_disabled = True
+                raise
+            print(f"[swap] '{self.loaded_model_key}' failed under TensorRT "
+                  f"(shape verification); rebuilt on CUDA/CPU for this model.")
+            return True
 
     def set_plate_context(self, plate, M, usable):
         """Publish the plate and the primary's crop affine for the next Run.
@@ -1571,12 +1598,15 @@ class FaceSwapInsightFace():
                 if bound is not None:
                     return bound
             return session.run(None, feed)
+        trt_was_disabled = getattr(self, '_trt_disabled', False)
         try:
             if self.pool is not None:
                 with self.pool.lease() as sess:
                     return _run(sess)
             return _run(self.model_swap_insightface)
-        except Exception:
+        except Exception as exc:
+            if is_fatal_cuda_error(exc) or trt_was_disabled:
+                raise
             if not is_batch1 or not self._rebuild_without_trt():
                 raise
             if self.pool is not None:
@@ -2323,6 +2353,8 @@ class FaceSwapInsightFace():
                 out_b = (out_b + 1.0) / 2.0 if sec.model_denormalize else out_b * 2.0 - 1.0
             return self._warp_chw(out_b, back, size)
         except Exception as e:
+            if is_fatal_cuda_error(e):
+                raise
             print(f"[swap] realswap: secondary net '{sec.loaded_model_key}' failed "
                   f"({e!r}); running as '{self.loaded_model_key}' alone for the "
                   f"rest of this run.")
@@ -2568,6 +2600,8 @@ class FaceSwapInsightFace():
                     target_face=requests[index][1])
             return primary
         except Exception as batch_err:
+            if is_fatal_cuda_error(batch_err):
+                raise
             # See RunBatch above: a model-level incompatibility, not transient.
             self._batch_unsupported = True
             print(f"[swap] '{self.loaded_model_key}' does not support batched inference "
@@ -2603,6 +2637,8 @@ class FaceSwapInsightFace():
                 self.secondary.warmup_batch(batch_size)
             return True
         except Exception as exc:
+            if is_fatal_cuda_error(exc):
+                raise
             _swallowed("FaceSwapInsightFace.py:warmup_batch", exc, "batch warmup fallback")
             return False
 

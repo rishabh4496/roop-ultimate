@@ -1979,6 +1979,15 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     # array. This also covers CUDA/ORT, OpenCV, and model errors.
                     err_str = str(exc)
                     audit_frame_failed(exc)
+                    if _gpu_recovery.is_fatal_cuda_error(exc):
+                        roop.globals.processing = False
+                        bar_write(
+                            f'[ProcessMgr] fatal GPU error at frame {frame_idx} '
+                            f'({type(exc).__name__}): {err_str[:200]} — aborting render'
+                        )
+                        self._runtime_worker_exit(threadindex)
+                        self._worker_done(threadindex)
+                        raise
                     bar_write(
                         f'[ProcessMgr] frame {frame_idx} processing failed '
                         f'({type(exc).__name__}): {err_str[:200]} — '
@@ -2180,6 +2189,12 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             except Exception as exc:
                 message = str(exc)
                 audit_frame_failed(exc)
+                if _gpu_recovery.is_fatal_cuda_error(exc):
+                    roop.globals.processing = False
+                    bar_write('[ProcessMgr] fatal GPU error at scheduler frame %s '
+                              '(%s): %s — aborting render'
+                              % (frame_idx, type(exc).__name__, message[:200]))
+                    raise
                 bar_write('[ProcessMgr] scheduler frame %s processing failed '
                           '(%s): %s — writing original/interpolated target frame'
                           % (frame_idx, type(exc).__name__, message[:200]))
@@ -3162,6 +3177,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                     return
                             except Exception as _degrade_error:
                                 _swallowed("roop/ProcessMgr.py:3521", _degrade_error, "fallback continued")
+                                if _gpu_recovery.is_fatal_cuda_error(_degrade_error):
+                                    raise
                                 pass
                             finally:
                                 if _dedup is not None:
@@ -3195,6 +3212,14 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                 return
                         except Exception as _degrade_error:
                             audit_frame_failed(_degrade_error)
+                            if _gpu_recovery.is_fatal_cuda_error(_degrade_error):
+                                roop.globals.processing = False
+                                bar_write(
+                                    f'[ProcessMgr] fatal GPU error at stabilization frame {gi} '
+                                    f'({type(_degrade_error).__name__}): '
+                                    f'{_degrade_error} — aborting render'
+                                )
+                                raise
                             bar_write(
                                 f'[ProcessMgr] stabilization frame {gi} processing '
                                 f'failed ({type(_degrade_error).__name__}): '
@@ -3356,9 +3381,15 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             for _a in ('kps', 'enh', 't'):
                 if hasattr(self._tls, _a):
                     delattr(self._tls, _a)
-            # Re-raise write error AFTER all cleanup so cap/prefetch are always freed
+            # Re-raise write / worker / read errors AFTER all cleanup so cap/prefetch are always freed
             if _writer_exc[0] is not None:
                 raise _writer_exc[0]
+            if _worker_exc[0] is not None:
+                import sys as _sys
+                if _sys.exc_info()[1] is None:
+                    raise RuntimeError(
+                        f'stabilization worker failed: {type(_worker_exc[0]).__name__}: '
+                        f'{_worker_exc[0]}') from _worker_exc[0]
             if _reader_exc[0] is not None:
                 raise _reader_exc[0]
 

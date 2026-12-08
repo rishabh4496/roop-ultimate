@@ -668,9 +668,13 @@ def scan_active_ranges(
                 probe.positive(warm)
             except Exception as exc:
                 _swallowed("sparse_range_scan:warmup", exc, "warm-up detect skipped")
+                from roop.gpu_recovery import is_fatal_cuda_error
+                if is_fatal_cuda_error(exc):
+                    raise
 
         work_q: Queue = Queue(maxsize=worker_count * 2)
         result_q: Queue = Queue()
+        fatal_errors: List[BaseException] = []
         info_box: Dict[str, Any] = {}
 
         def _put(item: Any) -> bool:
@@ -726,6 +730,11 @@ def scan_active_ranges(
                         result_q.put((kind, idx, bool(probe.positive(frame)), False))
                     except Exception as exc:
                         _swallowed("sparse_range_scan:detect", exc, "sample frame skipped")
+                        from roop.gpu_recovery import is_fatal_cuda_error
+                        if is_fatal_cuda_error(exc):
+                            fatal_errors.append(exc)
+                            stop.set()
+                            return
                         result_q.put((kind, idx, False, True))
                     busy += time.perf_counter() - t_det
             finally:
@@ -764,6 +773,10 @@ def scan_active_ranges(
                     except Exception as exc:
                         _swallowed("sparse_range_scan:progress_cb", exc, "progress callback failed")
         demux_thread.join(timeout=5.0)
+        for t in workers:
+            t.join(timeout=2.0)
+        if fatal_errors:
+            raise fatal_errors[0]
         elapsed = time.perf_counter() - t0
         if progress_cb is not None and samples_done < total_samples:
             try:                          # shots that resolved early leave samples unscheduled: end the bar at 100%

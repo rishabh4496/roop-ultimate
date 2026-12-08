@@ -25,8 +25,9 @@ class Mask_XSeg():
     def __init__(self):
         # Opt-in SessionPool (ROOP_DETMASK_POOL) of independent TensorRT sessions
         # so the mask runs concurrently across worker threads. None → single shared
-        # session serialised by the global lock (original safe default).
+        # session serialised by the lock (original safe default).
         self.pool = None
+        self._session_lock = threading.Lock()
         self._bound = {}     # id(ort session) -> BoundStaticSession (ROOP_TRT_BOUND only)
 
 
@@ -185,7 +186,8 @@ class Mask_XSeg():
             with self.pool.lease() as sess:
                 ort_outs = self._run_session(sess, temp_frame)
         else:
-            ort_outs = self._run_session(self.model_xseg, temp_frame)
+            with self._session_lock:
+                ort_outs = self._run_session(self.model_xseg, temp_frame)
         result = ort_outs[0][0]
         result = np.clip(result, 0, 1.0)
         result[result < 0.1] = 0

@@ -1,4 +1,5 @@
 from roop.degrade import swallowed as _swallowed
+from roop.gpu_recovery import is_fatal_cuda_error as _is_fatal_cuda_error
 import math
 import os
 import sys
@@ -882,6 +883,8 @@ def _roi_faces_derotated(crop, rotation_action):
         faces = get_all_faces(turn[1](crop), rescue=False) or []
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:roi_derotated", _degrade_error, "fell back to the upright ROI")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         return []
     if not faces:
         return []
@@ -960,6 +963,8 @@ def detect_boxes_in_roi(frame, bbox, pad_ratio=1.0, min_crop=160, rotation_actio
         faces = _detect_faces_raw(crop, aux=False) or []
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:551", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         return []
     for face in faces:
         if turn is not None:
@@ -1175,6 +1180,8 @@ def _rescue_upscaled(frame: Frame):
             return faces
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:683", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         pass
     return None
 
@@ -1207,6 +1214,8 @@ def _rescue_downscaled(frame: Frame):
             return faces
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:714", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         pass
     return None
 
@@ -1239,6 +1248,8 @@ def _rescue_padded(frame: Frame):
             return faces
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:745", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         pass
     return None
 
@@ -1286,9 +1297,13 @@ def _rescue_clahe(frame: Frame):
                                 model.get(frame, face)
                             except Exception as _aux_err:
                                 _swallowed("roop/face_util.py:clahe_aux", _aux_err, "fallback continued")
+                                if _is_fatal_cuda_error(_aux_err):
+                                    raise
             return faces
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:790", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         pass
     return None
 
@@ -1416,11 +1431,15 @@ def _rescue_rotated(frame: Frame, expected_count=None, completed_turns=None):
                     break
             except Exception as _rot_err:
                 _swallowed("roop/face_util.py:rot_angle", _rot_err, "fallback continued")
+                if _is_fatal_cuda_error(_rot_err):
+                    raise
                 continue
         if accumulated:
             return accumulated
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:835", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         pass
     return None
 
@@ -1543,9 +1562,13 @@ def ensure_landmark_3d_68(frame, faces):
                     model.get(frame, f)
                 except Exception as _degrade_error:
                     _swallowed("roop/face_util.py:955", _degrade_error, "fallback continued")
+                    if _is_fatal_cuda_error(_degrade_error):
+                        raise
                     pass
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:957", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         pass
     return faces
 
@@ -1640,6 +1663,8 @@ def _upright_remeasure(frame, faces):
             cands = _detect_faces_raw(rframe)
         except Exception as _degrade_error:
             _swallowed("roop/face_util.py:1048", _degrade_error, "fallback continued")
+            if _is_fatal_cuda_error(_degrade_error):
+                raise
             continue
         if not cands:
             continue
@@ -2034,11 +2059,15 @@ def _detect_faces(frame, expected_count=None, rescue=True):
                         break
                 except Exception as _rot_err:
                     _swallowed("roop/face_util.py:rot_partial", _rot_err, "fallback continued")
+                    if _is_fatal_cuda_error(_rot_err):
+                        raise
                     continue
             if new_faces:
                 faces = list(faces) + new_faces
         except Exception as _degrade_error:
             _swallowed("roop/face_util.py:1287", _degrade_error, "fallback continued")
+            if _is_fatal_cuda_error(_degrade_error):
+                raise
             pass
 
     _RESCUE_TL.outcome = (attempted, max(0, len(faces) - raw_n))
@@ -2052,6 +2081,8 @@ def get_first_face(frame: Frame) -> Any:
             return min(faces, key=lambda x: x.bbox[0])
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:1167", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         pass
     return None
 
@@ -2064,6 +2095,8 @@ def get_first_face_detector_only(frame: Frame) -> Any:
             return min(faces, key=lambda x: x.bbox[0])
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:1178", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         pass
     return None
 
@@ -2080,6 +2113,8 @@ def get_faces_detector_only(frame: Frame) -> list:
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:get_faces_detector_only", _degrade_error,
                    "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         return []
 
 
@@ -2152,6 +2187,8 @@ def get_all_faces(frame: Frame, expected_count: Optional[int] = None,
     except Exception as exc:
         _swallowed("roop/face_util.py:1239", exc, "fallback continued")
         _warn_detect_failure(exc)
+        if _is_fatal_cuda_error(exc):
+            raise
         return []
 
 
@@ -2184,6 +2221,8 @@ def _prescan_embed(rec, image, faces):
             rec.get(image, f)
         except Exception as exc:
             _swallowed("roop/face_util.py:_prescan_embed", exc, "embedding skipped")
+            if _is_fatal_cuda_error(exc):
+                raise
 
 
 PRESCAN_TURNS = ("clockwise", "anticlockwise", "180")
@@ -2284,6 +2323,8 @@ def get_all_faces_hires(frame: Frame, det_size: int) -> Any:
         return sorted(faces, key=lambda x: x.bbox[0])
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:1268", _degrade_error, "fallback continued")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
         return []
 
 
@@ -2308,6 +2349,8 @@ def get_adaptive_faces(frame: Frame, frame_idx: Optional[int] = None,
         )
     except Exception as exc:
         _swallowed("roop/face_util.py:get_adaptive_faces", exc, "fallback continued")
+        if _is_fatal_cuda_error(exc):
+            raise
         return get_all_faces(frame, expected_count=expected_count)
 
 
