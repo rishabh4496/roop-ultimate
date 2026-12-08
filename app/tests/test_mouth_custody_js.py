@@ -49,10 +49,13 @@ class NodeSideTest(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node is not on PATH")
-        done = subprocess.run([node, os.path.join(".render-check", "run-module.mjs"), "render-mouth-custody.mjs"],
+        # render-mouth-custody.mjs imports only pure JS modules (no Vite/node_modules needed),
+        # so running it directly works in CI's python-light job where npm ci has not run.
+        done = subprocess.run([node, os.path.join(".render-check", "render-mouth-custody.mjs")],
                               cwd=os.path.join(ROOT, "react-ui"), capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stdout[-1500:] + done.stderr[-500:])
         self.assertIn("all passed", done.stdout)
+        self.assertNotIn("FAILED", done.stdout)
 
 
 if __name__ == "__main__":

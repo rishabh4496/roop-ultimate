@@ -7,6 +7,7 @@
  * app/tests/test_mouth_custody_js.py, so the two implementations cannot drift apart unnoticed.
  */
 import fs from 'node:fs';
+import process from 'node:process';
 import * as M from '../src/components/faceswap/mouthCustody.js';
 import { FACESWAP_DEFAULTS } from '../src/components/faceswap/defaults.js';
 
@@ -63,3 +64,4 @@ ok('an image warns in audio mode', M.advisory({ mouth_custody_mode: 'audio_drive
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 globalThis.__RENDER_CHECK_FAILURES__ = failures;
+if (failures) process.exitCode = 1;

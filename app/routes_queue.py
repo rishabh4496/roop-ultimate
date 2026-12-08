@@ -1056,6 +1056,11 @@ def _job_frames(job):
     return None
 
 
+def _display_basename(path) -> str:
+    """Basename of a queued Windows or POSIX path, regardless of host OS."""
+    return os.path.basename(str(path or "").replace("\\", "/"))
+
+
 def _dashboard_batch_source(include_idle=False):
     """The job list for the terminal dashboard's batch panel, read WITHOUT waiting.
 
@@ -1073,14 +1078,14 @@ def _dashboard_batch_source(include_idle=False):
             outputs = j.get("outputs") or []
             jobs.append({
                 "id": j.get("id"),
-                "name": j.get("label") or os.path.basename(str(j.get("target_name") or "")) or j.get("id"),
+                "name": j.get("label") or _display_basename(j.get("target_name")) or j.get("id"),
                 "state": _state(j),
                 "started": j.get("started") or None,
                 "finished": j.get("finished") or None,
                 "error": j.get("error") or "",
                 "segment": j.get("segment"),
                 "frames_total": _job_frames(j),
-                "output": os.path.basename(str(outputs[-1])) if outputs else "",
+                "output": _display_basename(outputs[-1]) if outputs else "",
             })
         return {"source": "queue", "jobs": jobs, "current": _queue["current"],
                 "paused": bool(_queue["paused"]), "run_started": _queue.get("run_started")}

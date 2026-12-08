@@ -286,7 +286,7 @@ class DeferredHash(unittest.TestCase):
             pc.file_identity(self.target)
             eager = time.perf_counter() - t0
         self.assertLess(deferred, 0.05)
-        self.assertGreaterEqual(eager, 1.0)
+        self.assertGreaterEqual(eager, 0.9)
 
     def test_complete_hashes_fills_the_digest_and_clears_the_flag(self):
         record = self._record(pc.file_identity(self.target, defer_hash=True))

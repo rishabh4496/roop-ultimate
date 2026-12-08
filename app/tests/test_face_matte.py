@@ -275,3 +275,8 @@ def test_gaps_tracks_and_inactive_frames_start_over():
     sm.reset()
     assert not sm._prev
 
+
+def load_tests(loader, tests, pattern):
+    from tests.unittest_shim import load_tests_for
+    return load_tests_for(globals())
+

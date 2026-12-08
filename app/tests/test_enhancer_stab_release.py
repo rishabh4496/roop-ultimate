@@ -152,3 +152,8 @@ def test_shared_stats_and_summary_line():
         b.apply(_textured(rng), KPS, t, track_id=2)
     assert shared['frames'] == 4
     assert '4 blends' in b.summary_line()
+
+
+def load_tests(loader, tests, pattern):
+    from tests.unittest_shim import load_tests_for
+    return load_tests_for(globals())

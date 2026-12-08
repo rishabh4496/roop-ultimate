@@ -7,6 +7,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-08
 
+- **CI (`python-light`, Linux + Windows) made green:**
+  - `app/tests/test_mouth_custody_js.py`: run `.render-check/render-mouth-custody.mjs` directly under Node (its pure ES imports need no Vite/`node_modules`, which `python-light` skips) and set `process.exitCode = 1` on failure.
+  - `app/tests/test_enhancer_stab_release.py`, `app/tests/test_face_matte.py`: add the `load_tests` hook from `tests/unittest_shim.py` (`test_phase_harness_contracts`).
+  - `app/routes_queue.py`: normalize `\` before `os.path.basename` in `_dashboard_batch_source` so Windows paths resolve cleanly on Linux runners (`test_terminal_dashboard_batch`).
+  - `tests/test_stage10_pipeline_concurrency.py`, `app/tests/test_stage_telemetry_and_busy.py`: widen the Windows 15.6 ms timer-quantization tolerances (`max(fps_1w, fps_cpu_pool) * 0.50` while still requiring `gpu_overlapped > cpu_worker_pool`; `eager >= 0.9` for a 1.0 s sleep).
+
 - **Stage 4 mux: four defects fixed. Distributed render: the wrong-GPU VRAM budget and two blockers that failed every
   chunk.**
   - **Stage 4.** Video and source audio were already stream-copied with `+faststart`; a new decode-level checker
@@ -23,7 +29,14 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
       passed only because the removed label remux stripped the edit list.
   - **Distributed render (`roop/distributed_render.py`).**
     - NVML ignores `CUDA_VISIBLE_DEVICES`, so a worker on GPU 1 sized its VRAM budget from GPU 0. Ten sites now use
-      `roop/gpu_identity.nvml_handle`, and workers get `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
+      `roop/gpu_identity.nvml_handle`, and workers get `CUDA_DEVICE_ORDER=PCI_BUS_ID`. `nvidia-smi --id=` has the same
+      defect: `HardwareProfiler` overwrote torch's per-device VRAM with physical GPU 0's, which set the worker's VRAM
+      tier, pools, batches and fp32-vs-mixed. Both `--id=` sites now use `gpu_identity.smi_id` (the full UUID), and a
+      non-data reply keeps torch's figures.
+    - `_prof` passive rows (`wait_*`, `mask_parse`) no longer reach the RuntimeMonitor, the detailed profiler or the
+      benchmark sinks. Ten workers' idle time had become the monitor's largest "stage": it suppressed the encode- and
+      decode-bound verdicts the adaptive controller acts on, and `mask_parse` was counted twice. Test:
+      `app/tests/test_prof_passive_rows.py`.
     - Every chunk failed on Windows: the child's UTF-8 output was decoded with the ANSI code page. Fixed.
     - Every chunk render stopped with "target media is no longer loaded": the chunk project lost `target_media_id`.
       Fixed.
