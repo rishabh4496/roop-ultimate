@@ -69,6 +69,59 @@ MAX_CHUNKS_PER_WORKER = 3
 # a 32 GB host. Concurrent workers are limited to what the host's AVAILABLE memory holds.
 WORKER_RAM_GB = 17.0
 
+# ── several workers on ONE GPU (2026-12-08) ───────────────────────────────────────────────────────────────────────
+#
+# One render process cannot fill the GPU: Stage 3 is bound by the interpreter lock (GPU ~50% on the 4070 with the
+# segment heap, roop/segment_heap.py). A second process has its own interpreter, so chunks rendered side by side on the
+# same card add up. Each extra worker on a card is a LEAN process: model pools of one (LEAN_POOL_ENV; the app's
+# automatic pools are 2 per model, ~7 GB VRAM and ~16.8 GB resident per process, so two default processes fit neither
+# a 12 GB card nor a 32 GB host). A value the user exported wins over the lean default.
+MAX_WORKERS_PER_GPU = 4
+WORKER_VRAM_GB = 4.5            # lean process on the 4070, 720p, hyperswap + Restore Ultra + RealityUX (measured)
+LEAN_WORKER_RAM_GB = 12.5       # its peak working set, same job (measured)
+LEAN_POOL_ENV = {"ROOP_TRT_POOL": "1", "ROOP_DETECTOR_POOL": "1", "ROOP_DETMASK_POOL": "1", "ROOP_EXPR_POOL": "1"}
+
+
+def workers_per_gpu_for(free_vram_gb: list[float | None], available_ram_gb: float | None,
+                        worker_vram_gb: float = WORKER_VRAM_GB, worker_ram_gb: float = LEAN_WORKER_RAM_GB,
+                        cap: int = MAX_WORKERS_PER_GPU) -> int:
+    """Workers per GPU that the emptiest-fitting card's free VRAM and the host's free RAM both hold (>= 1).
+
+    One number for every card (the smallest that fits all of them): the shared chunk queue already gives a faster card
+    more chunks, so per-card counts are not needed to keep the cards busy.
+    """
+    per_gpu = max(1, int(cap))
+    known = [float(v) for v in free_vram_gb if v is not None]
+    if known and worker_vram_gb > 0:
+        per_gpu = min(per_gpu, int(min(known) // float(worker_vram_gb)))
+    n_gpus = max(1, len(free_vram_gb))
+    if available_ram_gb is not None and worker_ram_gb > 0:
+        per_gpu = min(per_gpu, int(float(available_ram_gb) // float(worker_ram_gb)) // n_gpus)
+    return max(1, per_gpu)
+
+
+def worker_slots(gpus: list[str], per_gpu: int) -> list[str]:
+    """One entry per concurrent worker, spread across cards first: ``[a, b, a, b]`` for 2 per GPU on two GPUs, so any
+    prefix (a RAM cap or a short clip cutting the count) still uses every card before doubling up on one."""
+    return [gpu for _ in range(max(1, int(per_gpu))) for gpu in gpus]
+
+
+def _free_vram_gb(device: str) -> float | None:
+    """Free memory of one card (by UUID) as nvidia-smi reports it, in GB; None when it cannot be read."""
+    try:
+        result = _run(["nvidia-smi", "--query-gpu=uuid,memory.free", "--format=csv,noheader,nounits"], timeout=15)
+    except Exception as error:
+        print(f"[Distributed] free VRAM unknown ({type(error).__name__}: {error})", flush=True)
+        return None
+    for line in result.stdout.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) == 2 and parts[0] == device:
+            try:
+                return float(parts[1]) / 1024.0
+            except ValueError:
+                return None
+    return None
+
 
 def auto_chunk_count(total_frames: int, n_workers: int, min_chunk_frames: int = MIN_CHUNK_FRAMES,
                      max_per_worker: int = MAX_CHUNKS_PER_WORKER) -> int:
@@ -373,8 +426,14 @@ def _verify_chunks(paths: list[str]) -> list[str]:
 
 
 def render_distributed(project_path: str, output: str, *, target_seconds: float | None = None,
-                       work_dir: str | None = None, worker_ram_gb: float = WORKER_RAM_GB) -> str:
-    """``target_seconds=None`` (the default since 2026-12-08) sizes the chunks with ``auto_chunk_count``."""
+                       work_dir: str | None = None, worker_ram_gb: float = WORKER_RAM_GB,
+                       workers_per_gpu: int | str = 1) -> str:
+    """``target_seconds=None`` (the default since 2026-12-08) sizes the chunks with ``auto_chunk_count``.
+
+    ``workers_per_gpu``: concurrent render processes per card - an int, or ``"auto"`` (as many as free VRAM and RAM
+    hold, up to ``MAX_WORKERS_PER_GPU``). With more than one, every worker is a lean process (``LEAN_POOL_ENV``) and
+    the RAM guard uses ``LEAN_WORKER_RAM_GB`` unless ``worker_ram_gb`` was given explicitly.
+    """
     if target_seconds is not None and target_seconds <= 0:
         raise ValueError("target_seconds must be positive")
     project_path = os.path.abspath(project_path)
@@ -392,17 +451,27 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     if not gpus:
         raise RuntimeError("no NVIDIA GPU available for distributed render")
     available_gb = _available_ram_gb()
-    ram_workers = parallel_workers(len(gpus), len(gpus), available_gb, worker_ram_gb)
+    if str(workers_per_gpu).lower() == "auto":
+        per_gpu = workers_per_gpu_for([_free_vram_gb(g) for g in gpus], available_gb)
+        print(f"[Distributed] workers per GPU: auto -> {per_gpu}", flush=True)
+    else:
+        per_gpu = max(1, int(workers_per_gpu))
+    lean = per_gpu > 1
+    if lean and worker_ram_gb == WORKER_RAM_GB:
+        worker_ram_gb = LEAN_WORKER_RAM_GB
+    slots = worker_slots(gpus, per_gpu)
+    ram_workers = parallel_workers(len(slots), len(slots), available_gb, worker_ram_gb)
     chunks, codec, rate = plan_chunks(source, target_seconds,
                                       int(timeline.get("frame_start") or 0),
                                       int(timeline.get("frame_end") or 0),
                                       n_workers=ram_workers)
-    n_workers = parallel_workers(len(gpus), len(chunks), available_gb, worker_ram_gb)
-    if n_workers < min(len(gpus), len(chunks)):
-        print(f"[Distributed] {len(gpus)} GPU(s) but only {n_workers} worker(s) run at once: "
-              f"{available_gb:.1f} GB RAM available, ~{worker_ram_gb:.0f} GB per render process", flush=True)
+    n_workers = parallel_workers(len(slots), len(chunks), available_gb, worker_ram_gb)
+    if n_workers < min(len(slots), len(chunks)):
+        print(f"[Distributed] {len(slots)} worker slot(s) but only {n_workers} run at once: "
+              f"{available_gb:.1f} GB RAM available, ~{worker_ram_gb:.1f} GB per render process", flush=True)
     print(f"[Distributed] plan: {len(chunks)} chunk(s) of "
-          f"{', '.join(str(c.frames) for c in chunks)} frames on {n_workers} worker(s)", flush=True)
+          f"{', '.join(str(c.frames) for c in chunks)} frames on {n_workers} worker(s)"
+          + (f", up to {per_gpu} per GPU (lean pools)" if lean else ""), flush=True)
     # The existing renderer writes a CFR stream at its configured codec.  It
     # must match the requested elementary type; no implicit transcode here.
     from settings import Settings
@@ -445,6 +514,9 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
                 copy_slice(source, chunk, codec, sliced)
                 _project_for_chunk(document, project_path, sliced, chunk, rendered, child_project)
                 env = os.environ.copy()
+                if lean:
+                    for key, value in LEAN_POOL_ENV.items():
+                        env.setdefault(key, value)        # an exported value is the user's choice
                 env["CUDA_VISIBLE_DEVICES"] = device
                 # NVML (and nvidia-smi) number GPUs in PCI order; make CUDA agree, so any integer index means one card.
                 env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
@@ -479,11 +551,13 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
                 tasks.task_done()
 
     threads = [threading.Thread(target=worker, args=(gpu,), daemon=True)
-               for gpu in gpus[:n_workers]]
+               for gpu in slots[:n_workers]]
+    t_render = time.perf_counter()
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
+    render_wall = time.perf_counter() - t_render
     if failures:
         raise RuntimeError(f"{len(failures)} chunk(s) failed; intermediates kept in {root}: "
                            f"{failures[0]}")
@@ -552,8 +626,12 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     for device in sorted({t["gpu"] for t in timings}):
         mine = [t for t in timings if t["gpu"] == device]
         frames, wall = sum(t["frames"] for t in mine), sum(t["wall_s"] for t in mine)
-        print(f"[Distributed] GPU {device}: {len(mine)} chunk(s), {frames} frames, {wall:.1f} s busy, "
-              f"{frames / max(wall, 1e-9):.2f} fps", flush=True)
+        print(f"[Distributed] GPU {device}: {len(mine)} chunk(s), {frames} frames, {wall:.1f} s summed over its "
+              f"workers, {frames / max(wall, 1e-9):.2f} fps per worker", flush=True)
+    # Wall clock of the chunk phase: with several workers per card, the summed worker time above is not elapsed time.
+    print(f"[Distributed] chunk phase: {expected} frames in {render_wall:.1f} s = "
+          f"{expected / max(render_wall, 1e-9):.2f} fps across {len(threads)} worker(s), incl. process starts",
+          flush=True)
     print(f"[Distributed] {len(chunks)} GOP chunks, {expected} frames, "
           f"{len(threads)} GPU worker(s) -> {output}; chunks: {root}", flush=True)
     return output
@@ -569,10 +647,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worker-ram-gb", type=float, default=WORKER_RAM_GB,
                         help="RAM one render process needs; limits how many GPUs run at once")
     parser.add_argument("--work-dir", help="keep stream-copy slices, rendered chunks, and elementary streams here")
+    parser.add_argument("--workers-per-gpu", default="1",
+                        help="concurrent render processes per GPU: a number, or 'auto' (what free VRAM and RAM hold, "
+                             f"up to {MAX_WORKERS_PER_GPU}); more than one makes every worker lean (model pools of 1)")
     args = parser.parse_args(argv)
     seconds = None if str(args.chunk_seconds).lower() == "auto" else float(args.chunk_seconds)
+    per_gpu = args.workers_per_gpu if str(args.workers_per_gpu).lower() == "auto" else int(args.workers_per_gpu)
     render_distributed(args.project, args.output, target_seconds=seconds,
-                       work_dir=args.work_dir, worker_ram_gb=args.worker_ram_gb)
+                       work_dir=args.work_dir, worker_ram_gb=args.worker_ram_gb, workers_per_gpu=per_gpu)
     return 0
 
 

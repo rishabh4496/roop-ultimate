@@ -30,7 +30,7 @@ import sys
 from typing import List, Optional, Sequence
 
 ENV_SWITCH = "ROOP_SEGMENT_HEAP"           # 0 = stay on the NT heap
-ENV_CHILD = "_ROOP_SEGMENT_HEAP_CHILD"     # set in the relaunched child (stops a relaunch loop)
+ENV_CHILD = "_ROOP_SEGMENT_HEAP_CHILD"     # the relaunching PARENT's pid, set for the child it starts
 EXE_NAME = "python_segheap.exe"
 BUILD_VERSION = 1                          # bump to force a rebuild of existing copies
 
@@ -176,7 +176,7 @@ def _probe(exe: str, app_dir: str) -> bool:
     code = ("import sys; sys.path.insert(0, sys.argv[1]); from roop import segment_heap as s; "
             "s.prepare_child(); import ctypes, numpy, cv2; print('HEAP=' + s.process_heap_kind())")
     env = dict(os.environ)                 # same environment the relaunch will use
-    env[ENV_CHILD] = "1"
+    env[ENV_CHILD] = str(os.getpid())
     try:
         out = subprocess.run([exe, "-c", code, app_dir], env=env, capture_output=True, text=True,
                              timeout=120)
@@ -237,14 +237,26 @@ def ensure_interpreter(app_dir: str) -> Optional[str]:
 
 
 # ── child side ───────────────────────────────────────────────────────────────────────────────
+def is_relaunched_child() -> bool:
+    """True only in the process :func:`relaunch_if_needed` started.
+
+    The marker holds the relauncher's pid and is compared with OUR parent: every process the app
+    spawns inherits the environment, and a plain ``"1"`` made a render child of the app (a
+    ``distributed_render`` chunk) believe it had already been relaunched - it then stayed on the
+    NT heap whenever ``sys.executable`` was the venv's ordinary ``python.exe``.
+    """
+    return os.environ.get(ENV_CHILD) == str(os.getppid())
+
+
 def prepare_child() -> None:
-    """In the relaunched child: make conda's ``Library\\bin`` loadable.
+    """Make conda's ``Library\\bin`` loadable; harmless in any interpreter of this install.
 
     conda's python.exe finds the DLLs its extension modules need (ffi-8.dll for ``_ctypes``,
     OpenSSL, sqlite, ...) relative to its OWN folder. The copy lives in the venv's Scripts, so
-    that folder is registered here, before anything imports ``ctypes``/``ssl``.
+    that folder is registered here, before anything imports ``ctypes``/``ssl``. It runs in every
+    process (the plain interpreter already finds the same folder), so no marker has to be trusted.
     """
-    if sys.platform != "win32" or os.environ.get(ENV_CHILD) != "1":
+    if sys.platform != "win32":
         return
     base = getattr(sys, "base_prefix", sys.prefix)
     dirs = [d for d in (os.path.join(base, "Library", "bin"), base) if os.path.isdir(d)]
@@ -258,7 +270,8 @@ def prepare_child() -> None:
     extra = [d for d in dirs if os.path.normcase(d) not in have]
     if extra:
         os.environ["PATH"] = os.pathsep.join([path] + extra) if path else os.pathsep.join(extra)
-    _log(f"process heap: {process_heap_kind()} (pid {os.getpid()})")
+    if is_relaunched_child():
+        _log(f"process heap: {process_heap_kind()} (pid {os.getpid()})")
 
 
 # ── parent side ──────────────────────────────────────────────────────────────────────────────
@@ -314,7 +327,7 @@ def relaunch_if_needed(app_dir: str, argv: Optional[Sequence[str]] = None) -> Op
     ``None`` means "carry on in this process": not Windows, switched off, already the child,
     already on the segment heap, or the copy could not be built/started.
     """
-    if sys.platform != "win32" or os.environ.get(ENV_CHILD) == "1":
+    if sys.platform != "win32" or is_relaunched_child():
         return None
     from roop.env import env_bool
     if not env_bool(ENV_SWITCH, True):
@@ -327,7 +340,7 @@ def relaunch_if_needed(app_dir: str, argv: Optional[Sequence[str]] = None) -> Op
     args = list(argv if argv is not None else getattr(sys, "orig_argv", [sys.executable] + sys.argv))
     cmd = [exe] + args[1:]
     env = dict(os.environ)
-    env[ENV_CHILD] = "1"
+    env[ENV_CHILD] = str(os.getpid())
     import signal
     try:
         proc = subprocess.Popen(cmd, env=env)

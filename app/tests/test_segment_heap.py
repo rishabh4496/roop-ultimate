@@ -63,10 +63,27 @@ class TestRelaunchGuards(unittest.TestCase):
             self.assertEqual(segment_heap.process_heap_kind(), "n/a")
 
     def test_already_the_child(self):
-        with mock.patch.dict(os.environ, {segment_heap.ENV_CHILD: "1"}), \
+        with mock.patch.dict(os.environ, {segment_heap.ENV_CHILD: str(os.getppid())}), \
                 mock.patch.object(segment_heap, "ensure_interpreter") as ensure:
+            self.assertTrue(segment_heap.is_relaunched_child())
             self.assertIsNone(segment_heap.relaunch_if_needed(APP))
             ensure.assert_not_called()
+
+    def test_an_inherited_marker_does_not_stop_a_grandchild_relaunching(self):
+        """A process the app spawns inherits the marker; it names the app, not this process's parent."""
+        proc = mock.Mock(pid=1)
+        proc.wait.return_value = 0
+        with mock.patch.dict(os.environ, {segment_heap.ENV_CHILD: str(os.getppid() + 1)}), \
+                mock.patch.object(segment_heap.sys, "platform", "win32"), \
+                mock.patch.object(segment_heap, "process_heap_kind", return_value="nt"), \
+                mock.patch.object(segment_heap, "ensure_interpreter", return_value="X:/seg.exe"), \
+                mock.patch.object(segment_heap, "_kill_on_close_job", return_value=object()), \
+                mock.patch.object(segment_heap.subprocess, "Popen", return_value=proc) as popen, \
+                mock.patch("signal.signal"):
+            os.environ.pop(segment_heap.ENV_SWITCH, None)
+            self.assertFalse(segment_heap.is_relaunched_child())
+            self.assertEqual(segment_heap.relaunch_if_needed(APP, argv=["py", "run.py"]), 0)
+        self.assertEqual(popen.call_args.kwargs["env"][segment_heap.ENV_CHILD], str(os.getpid()))
 
     def test_switched_off(self):
         env = {segment_heap.ENV_SWITCH: "0"}
@@ -102,7 +119,7 @@ class TestRelaunchGuards(unittest.TestCase):
         self.assertEqual(rc, 7)
         cmd = popen.call_args.args[0]
         self.assertEqual(cmd, ["X:/seg.exe", "-u", "run.py", "--ui", "react"])
-        self.assertEqual(popen.call_args.kwargs["env"][segment_heap.ENV_CHILD], "1")
+        self.assertEqual(popen.call_args.kwargs["env"][segment_heap.ENV_CHILD], str(os.getpid()))
 
     def test_failed_stamp_differs_from_ok_stamp(self):
         ok = "v1|x|1|2|ok"
@@ -121,7 +138,6 @@ class TestRealInterpreter(unittest.TestCase):
         exe = segment_heap.ensure_interpreter(APP)
         self.assertIsNotNone(exe, "python_segheap.exe could not be built or failed its probe")
         env = dict(os.environ)
-        env[segment_heap.ENV_CHILD] = "1"
         code = ("import sys; sys.path.insert(0, sys.argv[1]); from roop import segment_heap as s; "
                 "s.prepare_child(); import numpy; print('KIND=' + s.process_heap_kind() + "
                 "' PREFIX=' + sys.prefix)")

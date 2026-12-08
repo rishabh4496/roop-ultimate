@@ -7,6 +7,22 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-08
 
+- **Several render workers on one GPU (`distributed_render --workers-per-gpu N|auto`): built, measured NO gain on the
+  RTX 4070 / 32 GB Windows host; default stays 1.**
+  - **What.** `app/roop/distributed_render.py`: worker slots spread across cards first (`worker_slots`), `auto` sizes
+    by the smallest card's free VRAM (4.5 GB per worker) and host RAM (12.5 GB per worker), capped at 4
+    (`workers_per_gpu_for`). With more than one per card every child gets model pools of 1 (`LEAN_POOL_ENV`; an
+    exported value wins). The summary now prints the chunk phase's wall-clock fps across all workers.
+  - **Measured, 3,600-frame slices of the user's 720p clip, headless.** One default process: S3 37 fps (slice A) /
+    55 fps (slice B), GPU avg 38 %. One lean process: S3 23.8 fps (mask ms/frame 27 -> 111, pool queueing). Two lean
+    processes side by side: each ~half speed (19 + 28 fps), i.e. the same aggregate as one default process; GPU avg
+    49-53 %; swap ms/frame doubled (12.5 -> 25.8): the GPU is time-sliced between processes, not shared. Host RAM fell
+    to 1.1 GB free (one process is ~9 GB working set before Stage 3, +3.3 GB in it). One process with
+    `ROOP_DETMASK_POOL=4`: S3 37.8 fps (no gain). GPU >90 % is not reached by more processes or more sessions here.
+  - **Also.** `segment_heap`: the relaunch marker is now the relauncher's pid, checked against the parent, so a process
+    the app spawns no longer inherits "already relaunched" (latent; not observed failing).
+  - Tests: `test_distributed_render.py` (+5), `test_segment_heap.py` (+1). Full suite not run (host RAM).
+
 - **Long renders ran on a fragmented Windows heap: the app now relaunches itself on the segment heap.**
   - **Symptom.** The user's full clip (55,961 frames, 720p30, hyperswap + Restore Ultra + RealityUX, 10 workers),
     run from the React UI: S2 43 m 38 s (21 fps), S3 1.5-1.9 fps, GPU 4-30 %, CPU ~1.2 cores, process 23 GB private.

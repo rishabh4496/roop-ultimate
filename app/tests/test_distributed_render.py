@@ -138,7 +138,7 @@ def test_run_reads_a_child_s_utf8_output_whatever_the_locale(tmp_path):
 # 0, and no GPU ever runs two chunks at once.
 def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_seconds=0.05,
                              verify_chunks=lambda paths: [], document_settings=None, remux=None,
-                             available_gb=None):
+                             available_gb=None, workers_per_gpu=1, free_vram_gb=None):
     import sys
     import threading
     import time
@@ -209,7 +209,9 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
     monkeypatch.setattr(dist, "_run", fake_run)
     # the stub final file is named by the caller; give _count/_duration their names
     final = str(tmp_path / "final.mp4")
-    dist.render_distributed(str(tmp_path / "job.roop"), final, work_dir=str(tmp_path / "w"))
+    monkeypatch.setattr(dist, "_free_vram_gb", lambda device: free_vram_gb)
+    dist.render_distributed(str(tmp_path / "job.roop"), final, work_dir=str(tmp_path / "w"),
+                            workers_per_gpu=workers_per_gpu)
     return calls, overlaps
 
 
@@ -378,3 +380,55 @@ def test_the_seam_check_passes_a_clean_concat_and_catches_a_missing_frame(tmp_pa
     problems = dist._timeline_problems(str(holed), rate, 600)
     assert any("599 timestamps" in p for p in problems), problems
     assert any("irregular frame step" in p and "66.667 ms" in p for p in problems), problems
+
+
+# --- several workers on one GPU (2026-12-08) --------------------------------------------------------------------
+def test_workers_per_gpu_fit_the_emptiest_card_and_the_host_ram():
+    # 4070: ~10.2 GB free after the desktop, 4.5 GB per lean worker -> 2; RAM 26 GB / 12.5 -> 2.
+    assert dist.workers_per_gpu_for([10.2], 26.0) == 2
+    assert dist.workers_per_gpu_for([10.2], 20.0) == 1          # RAM for one lean render only
+    assert dist.workers_per_gpu_for([23.0, 10.2], 200.0) == 2    # the smaller card decides
+    assert dist.workers_per_gpu_for([80.0], 500.0) == dist.MAX_WORKERS_PER_GPU
+    assert dist.workers_per_gpu_for([None], None) == dist.MAX_WORKERS_PER_GPU   # unknown: only the cap
+    assert dist.workers_per_gpu_for([2.0], 2.0) == 1             # never zero
+    assert dist.workers_per_gpu_for([20.0, 20.0], 50.0) == 2     # 50 GB holds 4 workers over 2 cards
+
+
+def test_slots_use_every_card_before_doubling_up():
+    assert dist.worker_slots(["a", "b"], 2) == ["a", "b", "a", "b"]
+    assert dist.worker_slots(["a"], 3) == ["a", "a", "a"]
+    assert dist.worker_slots(["a", "b"], 0) == ["a", "b"]
+
+
+def test_two_workers_share_one_gpu_as_lean_processes(monkeypatch, tmp_path):
+    monkeypatch.delenv("ROOP_TRT_POOL", raising=False)
+    monkeypatch.setenv("ROOP_DETECTOR_POOL", "2")                # exported by the user: kept
+    calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 4, render_seconds=0.1,
+                                               workers_per_gpu=2)
+    assert len(calls) == 4
+    assert overlaps, "two chunks must run on the card at the same time"
+    assert len({c["thread"] for c in calls}) == 2                # two worker threads, each its own child
+    for call in calls:
+        assert call["env"]["CUDA_VISIBLE_DEVICES"] == "GPU-a"
+        assert call["env"]["ROOP_TRT_POOL"] == "1"
+        assert call["env"]["ROOP_DETMASK_POOL"] == "1"
+        assert call["env"]["ROOP_DETECTOR_POOL"] == "2"
+
+
+def test_auto_workers_per_gpu_follows_free_vram(monkeypatch, tmp_path):
+    monkeypatch.delenv("ROOP_TRT_POOL", raising=False)
+    calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 4, render_seconds=0.1,
+                                               workers_per_gpu="auto", free_vram_gb=3.0, available_gb=100.0)
+    assert overlaps == []                                        # 3 GB free holds one lean worker
+    assert all("ROOP_TRT_POOL" not in c["env"] for c in calls)   # one worker per card: not made lean
+    (tmp_path / "two").mkdir()
+    calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path / "two", ["GPU-a"], 4, render_seconds=0.1,
+                                               workers_per_gpu="auto", free_vram_gb=10.2, available_gb=100.0)
+    assert overlaps and all(c["env"]["ROOP_TRT_POOL"] == "1" for c in calls)
+
+
+def test_one_worker_per_gpu_is_unchanged_and_not_lean(monkeypatch, tmp_path):
+    monkeypatch.delenv("ROOP_TRT_POOL", raising=False)
+    calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 3)
+    assert overlaps == []
+    assert all("ROOP_TRT_POOL" not in c["env"] for c in calls)

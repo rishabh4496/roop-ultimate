@@ -6,8 +6,7 @@ alloc+free of the array shapes a 720p per-face pipeline makes. Run it under both
     app/env/Scripts/python.exe          scripts/benchmarks/bench_heap_fragmentation.py 1200
     app/env/Scripts/python_segheap.exe  scripts/benchmarks/bench_heap_fragmentation.py 1200
 
-(The second needs _ROOP_SEGMENT_HEAP_CHILD=1 so it registers conda's DLL folder; the script
-does that itself.) 2026-12-08, i9-14900K, ns per alloc+free at 0 / 1200 / 2400 MB:
+(The script registers conda's DLL folder itself, which the copy needs.) 2026-12-08, i9-14900K, ns per alloc+free at 0 / 1200 / 2400 MB:
 NT heap 329 / 3,246 / 7,383; segment heap 406 / 505 / 471.
 
 argv[1]: MB of long-lived blocks (0 = fresh heap). Uses about twice that in RAM.
@@ -19,7 +18,6 @@ import time
 
 APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "app")
 sys.path.insert(0, os.path.abspath(APP))
-os.environ.setdefault("_ROOP_SEGMENT_HEAP_CHILD", "1")
 from roop import segment_heap  # noqa: E402
 
 segment_heap.prepare_child()
