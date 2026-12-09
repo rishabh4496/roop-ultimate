@@ -196,6 +196,58 @@ def _auto_prefetch_depth() -> int:
     return 1
 
 
+# How long a released reader's ffmpeg gets to exit by itself, once its stdout is
+# closed, before it is killed. A healthy ffmpeg exits in well under a second.
+_EXIT_GRACE_S = 20.0
+
+
+def _retire_process(proc, grace_s=None):
+    """End a released reader's ffmpeg the way ffmpeg ends itself; kill it only if it will not.
+
+    ``release()`` used to call ``terminate()`` the moment it had closed stdout, and ``kill()``
+    3 s later. On Windows ``terminate()`` is TerminateProcess: an ffmpeg running `-hwaccel
+    cuda` has its CUDA context torn down by the driver with decode work still in flight
+    (nvlddmkm event 153 in the System log). When such a kill hung past the 3 s wait, the
+    driver's recovery took THIS process's CUDA context down too: CUDA 700 "an illegal memory
+    access was encountered" in whatever TensorRT session ran next, and every later detection
+    failed until a restart. Seen 2026-12-09 scrubbing the timeline while auto-angles scanned
+    (every sample it takes is a seek, so a release): one ffmpeg kill timeout, a 153 event
+    0.7 s later, then the 700. Reproduced the same way, and gone with ROOP_NVDEC=0.
+
+    With its pipe's read end closed, ffmpeg's next write fails with a broken pipe and ffmpeg
+    exits on its own, destroying its CUDA context in order. The wait runs on a daemon thread,
+    so a seek no longer blocks on the old process either (it used to wait for it to die).
+    """
+    grace = _EXIT_GRACE_S if grace_s is None else float(grace_s)
+    try:
+        if proc.stdout is not None:
+            proc.stdout.close()
+    except Exception as _degrade_error:
+        _swallowed("roop/nvdec_reader.py:retire_close", _degrade_error, "fallback continued")
+
+    def _reap():
+        try:
+            proc.wait(timeout=grace)
+            return
+        except subprocess.TimeoutExpired:
+            print(f"[NVDEC] ffmpeg (pid {proc.pid}) did not exit {grace:.0f} s after its pipe "
+                  f"closed; killing it.", flush=True)
+        except Exception as _degrade_error:
+            _swallowed("roop/nvdec_reader.py:retire_wait", _degrade_error, "fallback continued")
+            return
+        try:
+            proc.kill()
+            proc.wait(timeout=10)
+        except Exception as _degrade_error:
+            _swallowed("roop/nvdec_reader.py:retire_kill", _degrade_error, "fallback continued")
+
+    if proc.poll() is not None:
+        return None
+    reaper = threading.Thread(target=_reap, name="ffmpeg-reaper", daemon=True)
+    reaper.start()
+    return reaper
+
+
 class FFmpegVideoReader:
     """Sequential ffmpeg-pipe frame reader, cv2.VideoCapture-compatible for the
     set(POS_FRAMES) → read()* → release() pattern ProcessMgr's readers use."""
@@ -425,22 +477,9 @@ class FFmpegVideoReader:
     def release(self):
         self._stop_event.set()
         if self.proc is not None:
-            try:
-                self.proc.stdout.close()
-            except Exception as _degrade_error:
-                _swallowed("roop/nvdec_reader.py:394", _degrade_error, "fallback continued")
-                pass
-            try:
-                self.proc.terminate()
-                self.proc.wait(timeout=3)
-            except Exception as _degrade_error:
-                _swallowed("roop/nvdec_reader.py:399", _degrade_error, "fallback continued")
-                try:
-                    self.proc.kill()
-                except Exception as _degrade_error:
-                    _swallowed("roop/nvdec_reader.py:402", _degrade_error, "fallback continued")
-                    pass
-            self.proc = None
+            # Never terminate() an ffmpeg that may hold GPU work: see _retire_process.
+            proc, self.proc = self.proc, None
+            _retire_process(proc)
         if self._prefetch_thread is not None:
             self._prefetch_thread.join(timeout=2)
             self._prefetch_thread = None

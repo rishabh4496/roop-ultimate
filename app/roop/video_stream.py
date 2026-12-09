@@ -582,16 +582,10 @@ class NVHardwareVideoReader:
                 fallback.release()
             except Exception:
                 pass
-        try:
-            if proc.poll() is None:
-                proc.terminate()
-                proc.wait(timeout=5)
-        except Exception:
-            try:
-                proc.kill()
-                proc.wait(timeout=5)
-            except Exception:
-                pass
+        # Never terminate() an ffmpeg that may hold GPU work: a TerminateProcess of a
+        # `-hwaccel cuda` ffmpeg poisoned this process's CUDA context (nvdec_reader._retire_process).
+        from roop.nvdec_reader import _retire_process
+        _retire_process(proc)
 
     close = release
 

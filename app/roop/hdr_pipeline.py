@@ -557,19 +557,10 @@ class HdrFrameReader:
         self._stop.set()
         proc, self.proc = self.proc, None
         if proc is not None:
-            try:
-                proc.stdout.close()
-            except Exception:
-                logger.debug("HDR reader stdout was already closed", exc_info=True)
-            try:
-                proc.terminate()
-                proc.wait(timeout=3)
-            except Exception:
-                logger.debug("HDR reader terminate failed; trying kill", exc_info=True)
-                try:
-                    proc.kill()
-                except Exception:
-                    logger.debug("HDR reader kill failed", exc_info=True)
+            # Never terminate() an ffmpeg that may hold GPU work: a TerminateProcess of a
+            # `-hwaccel cuda` ffmpeg poisoned this process's CUDA context (nvdec_reader._retire_process).
+            from roop.nvdec_reader import _retire_process
+            _retire_process(proc)
         if self._thread is not None:
             self._thread.join(timeout=2)
             self._thread = None

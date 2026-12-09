@@ -117,7 +117,9 @@ class _EndlessProc:
 
 
 class EarlyCloseTest(unittest.TestCase):
-    def test_closing_before_eof_terminates_without_draining(self):
+    def test_closing_before_eof_closes_the_pipe_without_draining_or_terminating(self):
+        # Closing the pipe is what ends ffmpeg now: a TerminateProcess of a `-hwaccel cuda`
+        # ffmpeg poisoned the app's CUDA context (nvdec_reader._retire_process).
         reader = NVHardwareVideoReader("nonexistent.mp4", 4, 2)
         proc = _EndlessProc(reader.frame_size)
         reader.proc = proc
@@ -129,7 +131,8 @@ class EarlyCloseTest(unittest.TestCase):
             gen.close()
             reader_logger_sentinel = __import__("logging").getLogger("roop.video")
             reader_logger_sentinel.error("sentinel")
-        self.assertTrue(proc.terminated)
+        self.assertTrue(proc.stdout.closed)
+        self.assertFalse(proc.terminated)
         self.assertIsNone(reader.proc)
         self.assertEqual([r.getMessage() for r in logs.records], ["sentinel"])
 

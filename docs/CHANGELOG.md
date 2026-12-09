@@ -7,6 +7,27 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-09
 
+- **Timeline scrub + auto-angles poisoned the CUDA context (CUDA 700); ffmpeg readers are no longer killed.**
+  - **Symptom.** Moving through the timeline while "auto angles" scanned: `ERROR: Exception in ASGI application`
+    from `/api/target/auto_angles`, CUDA 700 "an illegal memory access" in the RetinaFace r50 TensorRT session,
+    and from then on every preview returned "no face detected" (`vram_free=n/a`) until a restart.
+  - **Cause.** Every seek releases the preview's ffmpeg reader, and auto-angles seeks on every sample.
+    `FFmpegVideoReader.release()` closed stdout and called `terminate()` at once: on Windows, TerminateProcess of a
+    `-hwaccel cuda` ffmpeg with decode work in flight. The driver logs an nvlddmkm event 153 for such kills; when one
+    hung past the 3 s wait and was killed, the recovery took the app's own context down. Both incidents (the user's
+    at 15:18:08, a reproduction at 15:28:35) were preceded by exactly one `nvdec_reader` kill timeout and a 153 event
+    0.7 s / 1.4 s earlier.
+  - **Fix.** `nvdec_reader._retire_process`: close the pipe and let ffmpeg exit by itself (its next write fails),
+    on a daemon thread, so a seek no longer waits for the old process; kill only after 20 s. The same change in
+    `hdr_pipeline.HdrFrameReader.release` and `video_stream.NVHardwareVideoReader.release`, which killed the same way.
+  - **Proof.** Stress harness (auto-angles in a loop + two threads of `/api/preview` at random frames, user's clip,
+    live backend): HEAD faulted in ~2 min; `ROOP_NVDEC=0` 15 min clean (2,143 previews, 22 scans, 0 driver events);
+    the fix with NVDEC on 15 min clean (1,589 previews, 22 scans, 0 kill timeouts, 0 driver events, clip confirmed on
+    the `-hwaccel cuda` path). New tests in `app/tests/test_nvdec_reader.py` (mid-stream release, CPU and CUDA ffmpeg,
+    calls neither terminate nor kill and returns in < 1 s; both fail on HEAD; a child that ignores the closed pipe
+    is killed after the grace). `test_frame_rate_and_early_close` now asserts the pipe is closed, not terminated.
+    Not established: whether every earlier CUDA 700 in the logs (11-18, 11-27, 12-09 02:47, all during renders)
+    had this cause.
 - **Stage 2 memory growth: recognition crops are no longer kept on faces nothing will read.**
   - **Cause.** With `ROOP_ADAFACE=1`, `face_util._stash_recognition_crops` put a 112x112x3 detector-keypoint crop
     (37.6 KB) on EVERY detected face, whenever AdaFace was enabled, and `recognizer_adaface.face_embedding` only drops
