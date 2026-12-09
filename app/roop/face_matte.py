@@ -374,12 +374,40 @@ class MatteSmoother:
     Only consecutive frames of one track are blended; anything else (a gap, a
     face that dropped below the yaw gate, a scene cut via reset()) starts over.
     One instance per stabilisation block, like the other stabilisers.
+
+    REACH. Registering through M cancels the FACE's motion, not the head
+    outline's: on a turning head the silhouette sweeps across the crop, and an
+    unrestricted EMA left each frame's outline behind where it had been --
+    2-3 stacked head contours at 70%/49%/34%, measured on a real clip
+    (2026-12-09, frames 3057-3061 of a 60k render; switching the smoother off
+    removed every one, flow-warping the mask stabiliser removed none). The
+    previous map now counts only within `reach` (fraction of the map side) of
+    where THIS frame's map has support, fading to nothing at twice that: a
+    jittering edge (a few px) is still steadied, an outline that moved away is
+    dropped instead of painted.
     """
 
-    def __init__(self, alpha: float = 0.3, stats: Optional[dict] = None):
+    def __init__(self, alpha: float = 0.3, stats: Optional[dict] = None,
+                 reach: float = 0.03):
         self.alpha = float(alpha)
+        self.reach = float(reach)
         self._prev = {}
         self.stats = stats if stats is not None else {}
+
+    def _near(self, now: np.ndarray) -> Optional[np.ndarray]:
+        """1 within `reach` of `now`'s support, 0 beyond twice that; None = no limit.
+
+        A map with no support at all this frame is not limited: the whole region
+        dropping out for one frame is the flicker the EMA is here to hold."""
+        n = now.shape[0]
+        r = self.reach * n
+        if r <= 0:
+            return None
+        outside = (now <= 0.05).astype(np.uint8)
+        if outside.all():
+            return None
+        d = cv2.distanceTransform(outside, cv2.DIST_L2, 3)
+        return np.clip((2.0 * r - d) / r, 0.0, 1.0).astype(np.float32)
 
     def reset(self):
         self._prev.clear()
@@ -400,8 +428,14 @@ class MatteSmoother:
                 warp = lambda m: cv2.warpAffine(m, A, (n, n), flags=cv2.INTER_LINEAR,
                                                 borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
                 a = self.alpha
-                own = a * own + (1.0 - a) * warp(prev[2])
-                ext = a * ext + (1.0 - a) * warp(prev[3])
+                p_own, p_ext = warp(prev[2]), warp(prev[3])
+                g_own, g_ext = self._near(own), self._near(ext)
+                if g_own is not None:
+                    p_own = p_own * g_own
+                if g_ext is not None:
+                    p_ext = p_ext * g_ext
+                own = a * own + (1.0 - a) * p_own
+                ext = a * ext + (1.0 - a) * p_ext
                 self.stats['smoothed'] = self.stats.get('smoothed', 0) + 1
         self._prev[key] = (t, np.asarray(M, np.float64).copy(), own, ext)
         matte.own_swap = own if own.max() > 0.01 else None

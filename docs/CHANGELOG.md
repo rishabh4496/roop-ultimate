@@ -7,6 +7,39 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-09
 
+- **Zero-swap watchdog flood was the watchdog, not missed swaps; mask ghost outlines came from the face-matte smoother; `mask_flow_warp` now defaults ON.**
+  - **Zero-swap.** A 60,398-frame selected-person render (1 person selected, 248 Stage 2 tracks) printed 493
+    `Zero-swap detected` warnings. Checked against its own Stage 2 sidecar: of 4,104 flagged frames, 3,958 (96%)
+    held only faces bound to NO source (bystanders), 65 held no face, 81 held the selected person. Two defects in
+    `watchdog.check_zero_swap` / its caller: `expected` was every Stage 2 face (now only faces whose track is bound
+    to a selected source, `ProcessMgr._zero_swap_expected` / `_faces_bound_to_sources`; modes that cannot tell a
+    target from a bystander expect 0), and one counter was shared by all ~10 workers (ranges overlapped and ran
+    backwards; a stretch re-warned every 5 frames). Streaks are now per thread, broken by a frame gap, warn once,
+    and skip stabiliser warm-up / OOM reruns. An 80-frame slice of the same clip with 26 bystander-only frames
+    printed 0 zero-swap warnings.
+  - **Mask ghosts.** A slice of the same render (frames 3030-3110) traced every mask the watchdog checks
+    (`ROOP_MASK_TRACE_DIR`, new, diagnostic, off by default). The "Mask seam jump" at frame 3057 reproduced exactly
+    (`mask_occluder`, not BiSeNet as the message claimed; it now names the engine). Two separate things were
+    visible: (1) 2-3 stacked, offset head outlines in the masks of a turning head. Switching
+    `MatteSmoother` off removed every one; flow-warping the mask stabiliser removed none. Registration through M
+    cancels the face's motion, not the outline's. **Fix:** `MatteSmoother` keeps the previous map only within
+    `reach` (3% of the map side, fading to 0 at 6%) of where this frame's map has support; a map empty this frame
+    keeps the old fade (`ROOP_FACE_MATTE_SMOOTH_REACH=0` = old behaviour). (2) the occluder misreads the first frame
+    of a new track, `_recover_undersized_mask` substitutes the floor ellipse, and the stabiliser fades it out over
+    2-3 frames. **Not fixed** (model misread; rare: ~25 warnings in 33k frames).
+  - **`mask_flow_warp` default ON** (`settings.py`, `react-ui` defaults; schema regenerated). It was built and
+    measured better on 10 clips (jitter_mc 0.0465 -> 0.0402, RECODE_STATUS 09-25) and left off only because its
+    fps A/B was stopped. 600-frame A/B on the user's clip (frames 19500-20100, A/B/B/A, flow-warp + reach vs
+    flow-warp off + reach 0): whole job 19.14 vs 18.88 fps (-1.4%, inside the 2.6% spread of the two A arms);
+    Stage 3 42.1 vs 39.9 (-5%, B arms 6% apart: not resolvable on the 4070). Semi-transparent share of the swap
+    region 0.089 -> 0.075 (RealityUX), 0.093 -> 0.087 (occluder); macro switches 0/598 both. Raw frame-to-frame
+    mask delta rises 0.0072 -> 0.0086: the old mask lagged the face; this is not motion-compensated jitter.
+    Not run: the 3060, a second clip for the reach gate, the held-profile flicker harness (s3) F2b was tuned on.
+  - Regression benchmark: baseline recorded on the old code (flow-warp off, no reach); the final code then PASSED against it:
+    300/300 decided and changed, face SSIM 0.991 (min 0.989), face PSNR 43.9 dB, 10.05 -> 10.52 fps. Full suite
+    (`pytest app/tests tests`): 8101 passed; 8 failures all fail identically with these changes stashed (7) or only in
+    the full run (`test_hardware_portability`, passes isolated both ways).
+
 - **Timeline scrub + auto-angles poisoned the CUDA context (CUDA 700); ffmpeg readers are no longer killed.**
   - **Symptom.** Moving through the timeline while "auto angles" scanned: `ERROR: Exception in ASGI application`
     from `/api/target/auto_angles`, CUDA 700 "an illegal memory access" in the RetinaFace r50 TensorRT session,

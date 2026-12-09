@@ -147,7 +147,7 @@ export const FACESWAP_DEFAULTS = {
   stabilize_enhancer_strength: 0.25,
   stabilize_mask: true,
   stabilize_mask_strength: 0.5,
-  mask_flow_warp: false,
+  mask_flow_warp: true,
   mask_guided_filter: false,
   restore_ultra_frequency_blend: true,
   restore_ultra_detail_weight: 0.75,

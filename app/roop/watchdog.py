@@ -83,6 +83,41 @@ def get_vram_info(device_id: Optional[int] = None) -> Dict[str, Any]:
     return info
 
 
+#: Diagnostic only, off by default: a directory to receive `masks.csv` (one row per mask the
+#: watchdog checks) and each mask as an 8-bit PNG. For telling a real mask jump from a
+#: measuring artifact on a short slice; it writes a file per face per engine per frame.
+_MASK_TRACE_DIR = os.environ.get("ROOP_MASK_TRACE_DIR") or ""
+_mask_trace_lock = threading.Lock()
+
+
+def _trace_mask(frame_idx: int, stream_key: Any, arr: np.ndarray, area: int) -> None:
+    try:
+        import cv2
+        os.makedirs(_MASK_TRACE_DIR, exist_ok=True)
+        a = arr.astype(np.float32)
+        if a.max() > 1.0:
+            a = a / 255.0
+        if a.ndim == 3:
+            a = a[..., 0]
+        band = int(np.count_nonzero((a > 0.25) & (a < 0.75)))
+        name = "f%06d_%s.png" % (frame_idx, "".join(
+            c if c.isalnum() else "_" for c in repr(stream_key))[:80])
+        cv2.imwrite(os.path.join(_MASK_TRACE_DIR, name), np.clip(a * 255.0, 0, 255).astype(np.uint8))
+        row = "%d,%s,%dx%d,%d,%.4f,%d,%d,%s\n" % (
+            frame_idx, '"%s"' % repr(stream_key).replace('"', "'"), a.shape[0], a.shape[1],
+            area, float(a.mean()), band, threading.get_ident(), name)
+        with _mask_trace_lock:
+            path = os.path.join(_MASK_TRACE_DIR, "masks.csv")
+            new = not os.path.exists(path)
+            with open(path, "a", encoding="utf-8") as fh:
+                if new:
+                    fh.write("frame,key,shape,area_gt_half,mean,soft_band_px,thread,png\n")
+                fh.write(row)
+    except Exception as exc:
+        from roop.degrade import swallowed
+        swallowed("roop/watchdog.py:_trace_mask", exc, "mask trace row skipped")
+
+
 class RuntimeWatchdog:
     """Singleton watchdog engine monitoring pipeline runtime consistency."""
 
@@ -92,9 +127,9 @@ class RuntimeWatchdog:
         self._recent_logs: Deque[Dict[str, Any]] = collections.deque(maxlen=log_capacity)
         self._listeners: List[Callable[[str], None]] = []
         
-        # State tracking for zero-swap & mask collapse
-        self._consecutive_zero_swaps = 0
-        self._last_zero_swap_alert_frame = -1
+        # Zero-swap streaks live per THREAD (see check_zero_swap); a reset bumps
+        # the generation so every thread's streak is dropped, not just the caller's.
+        self._zero_swap_gen = 0
         # (stream_key, thread id, mask shape) -> (area, frame_idx, scene_cut_id)
         self._mask_baselines: Dict[Any, Tuple[int, int, Optional[int]]] = {}
         self._vram_warned_at: float = 0.0
@@ -111,8 +146,7 @@ class RuntimeWatchdog:
     def reset(self) -> None:
         """Reset watchdog counters for a new render run."""
         with self._lock:
-            self._consecutive_zero_swaps = 0
-            self._last_zero_swap_alert_frame = -1
+            self._zero_swap_gen += 1
             self._mask_baselines.clear()
             self._vram_warned_at = 0.0
             self._active_frame_idx = None
@@ -345,30 +379,54 @@ class RuntimeWatchdog:
         refusal_reason: Optional[str] = None,
         threshold_consecutive: int = 5,
     ) -> bool:
-        """Alert if Stage 2 expected faces, but Stage 3 produces 0 matched swaps for N consecutive frames."""
-        if expected_faces <= 0:
-            self._consecutive_zero_swaps = 0
+        """Alert if Stage 2 expected faces, but Stage 3 produces 0 matched swaps for N consecutive frames.
+
+        `expected_faces` must count only faces the run is MEANT to swap (the caller's job:
+        ProcessMgr._zero_swap_expected), not every face on screen.
+
+        A streak is per thread and per run of consecutive frame indices. Stage 3 runs ~10
+        workers, each on its own contiguous block; one shared counter added up frames from
+        different blocks, so its "consecutive" frames were not consecutive and its ranges
+        overlapped and ran backwards. A streak warns ONCE, when it reaches the threshold;
+        it used to re-warn every `threshold_consecutive` frames of the same stretch.
+        """
+        st = self._zero_swap_state()
+        if expected_faces <= 0 or matched_swaps > 0:
+            st["count"] = 0
+            st["last"] = None
             return True
 
-        if matched_swaps == 0:
-            self._consecutive_zero_swaps += 1
-            if self._consecutive_zero_swaps >= threshold_consecutive:
-                # Alert once per stretch
-                if self._last_zero_swap_alert_frame < (frame_idx - threshold_consecutive + 1):
-                    reason_msg = refusal_reason or "Similarity score fell below threshold or face was filtered"
-                    start_f = max(0, frame_idx - self._consecutive_zero_swaps + 1)
-                    msg = (
-                        f"Zero-swap detected for {self._consecutive_zero_swaps} consecutive frames "
-                        f"(frames {start_f}–{frame_idx}): Stage 2 expected {expected_faces} face(s) but Stage 3 matched 0. "
-                        f"Reason: {reason_msg}."
-                    )
-                    self.broadcast_alert("[WARN]", msg, color_code=_YELLOW, level="WARNING")
-                    self._last_zero_swap_alert_frame = frame_idx
-                return False
+        if st["last"] is None or frame_idx != st["last"] + 1:
+            st["count"] = 0
+            st["start"] = frame_idx
+            st["alerted"] = False
+        st["count"] += 1
+        st["last"] = frame_idx
+        if st["count"] < threshold_consecutive:
             return True
-        else:
-            self._consecutive_zero_swaps = 0
-            return True
+        if not st["alerted"]:
+            st["alerted"] = True
+            reason_msg = refusal_reason or "the selected face was refused (identity threshold or filter)"
+            msg = (
+                f"Zero-swap detected for {st['count']} consecutive frames "
+                f"(frames {st['start']}–{frame_idx}): Stage 2 expected {expected_faces} face(s) to swap "
+                f"but Stage 3 matched 0. Reason: {reason_msg}."
+            )
+            self.broadcast_alert("[WARN]", msg, color_code=_YELLOW, level="WARNING")
+        return False
+
+    def _zero_swap_state(self) -> Dict[str, Any]:
+        st = getattr(self._tls, "zero_swap", None)
+        if st is None or st["gen"] != self._zero_swap_gen:
+            st = {"gen": self._zero_swap_gen, "count": 0, "start": None,
+                  "last": None, "alerted": False}
+            self._tls.zero_swap = st
+        return st
+
+    @property
+    def _consecutive_zero_swaps(self) -> int:
+        """The calling thread's current zero-swap streak length."""
+        return self._zero_swap_state()["count"]
 
     # ── Anomaly 3: Mask Collapse & Seam Jump Detector ────────────────────────
 
@@ -379,6 +437,7 @@ class RuntimeWatchdog:
         scene_cut_id: Optional[int] = None,
         jump_threshold: float = 0.70,
         stream_key: Any = None,
+        engine: Optional[str] = None,
     ) -> bool:
         """Detect if occlusion mask area suddenly drops to 0px or fluctuates > 70% within the same scene cut.
 
@@ -397,6 +456,8 @@ class RuntimeWatchdog:
                 return True
             # Compute non-zero / active pixel area
             curr_area = int(np.count_nonzero(arr > 0.5 if np.issubdtype(arr.dtype, np.floating) else arr > 0))
+            if _MASK_TRACE_DIR:
+                _trace_mask(frame_idx, stream_key, arr, curr_area)
 
             key = (stream_key, threading.get_ident(), arr.shape)
             with self._lock:
@@ -418,7 +479,7 @@ class RuntimeWatchdog:
                 # Sudden collapse to 0px
                 if curr_area == 0:
                     msg = (
-                        f"Mask collapse detected at frame {frame_idx}: BiSeNet occlusion mask area "
+                        f"Mask collapse detected at frame {frame_idx}: {engine or 'occlusion'} mask area "
                         f"suddenly dropped from {prev_area}px to 0px within same scene cut."
                     )
                     self.broadcast_alert("[WARN]", msg, color_code=_YELLOW, level="WARNING")
@@ -430,7 +491,7 @@ class RuntimeWatchdog:
                     ratio = diff / float(prev_area)
                     if ratio > jump_threshold:
                         msg = (
-                            f"Mask seam jump detected at frame {frame_idx}: BiSeNet occlusion mask area "
+                            f"Mask seam jump detected at frame {frame_idx}: {engine or 'occlusion'} mask area "
                             f"fluctuated by {ratio * 100:.1f}% ({prev_area}px -> {curr_area}px) within scene cut."
                         )
                         self.broadcast_alert("[WARN]", msg, color_code=_YELLOW, level="WARNING")
@@ -523,8 +584,9 @@ def check_mask_geometry(
     scene_cut_id: Optional[int] = None,
     jump_threshold: float = 0.70,
     stream_key: Any = None,
+    engine: Optional[str] = None,
 ) -> bool:
-    return WATCHDOG.check_mask_geometry(frame_idx, mask, scene_cut_id, jump_threshold, stream_key)
+    return WATCHDOG.check_mask_geometry(frame_idx, mask, scene_cut_id, jump_threshold, stream_key, engine)
 
 
 def check_vram_pressure(threshold_ratio: float = 0.92) -> Optional[float]:

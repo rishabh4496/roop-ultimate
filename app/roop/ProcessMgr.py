@@ -1270,7 +1270,13 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             except ValueError:
                 _fm_alpha = 0.3
             _fm_alpha = min(1.0, max(0.05, _fm_alpha))
-            self._matte_smooth_factory = lambda: MatteSmoother(alpha=_fm_alpha, stats=_fm_counts)
+            # 0 = the pre-2026-12-09 unlimited EMA (see MatteSmoother "REACH").
+            try:
+                _fm_reach = max(0.0, float(os.environ.get('ROOP_FACE_MATTE_SMOOTH_REACH', '0.03')))
+            except ValueError:
+                _fm_reach = 0.03
+            self._matte_smooth_factory = lambda: MatteSmoother(
+                alpha=_fm_alpha, stats=_fm_counts, reach=_fm_reach)
             self.matte_smoother = self._matte_smooth_factory()
         else:
             self._matte_smooth_factory = None
@@ -3497,6 +3503,42 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             return
         _stage_telemetry.add(_stage_telemetry.STAGE_3_MAIN_SWAP, key)
 
+    @staticmethod
+    def _faces_bound_to_sources(faces, track_source_map, allowed_source_indices):
+        """Faces whose Stage 2 track is bound to one of `allowed_source_indices`."""
+        n = 0
+        for f in faces or ():
+            tid = f.get('_track_id') if isinstance(f, dict) else None
+            if tid is not None and track_source_index(
+                    (track_source_map or {}).get(tid)) in allowed_source_indices:
+                n += 1
+        return n
+
+    def _zero_swap_expected(self, frame_idx):
+        """How many swaps the zero-swap watchdog should expect on `frame_idx`.
+
+        Only faces the active mode is meant to swap. The selected-person modes
+        stash their count in `swap_faces` (faces whose Stage 2 track is bound to
+        a selected person's source). The every-face modes expect what Stage 2
+        found. Anything that cannot tell a target from a bystander -- selected
+        mode without track binding, the gender modes -- expects nothing, so it
+        never warns rather than warning about people it was told to skip."""
+        stashed = getattr(self._tls, 'zero_swap_expected', None)
+        if stashed is not None:
+            return int(stashed)
+        temporal = getattr(self, '_temporal_faces', None)
+        if temporal is None:
+            return 0
+        n = len(temporal.get(frame_idx) or ())
+        mode = self.options.swap_mode
+        if mode == "all":
+            return n
+        if mode == "all_input":
+            return min(n, len(self.input_face_datas))
+        if mode == "first":
+            return min(n, 1)
+        return 0
+
     def _process_frame_uncounted(self, frame, **kwargs):
         """`process_frame` for a RERUN of a frame the report already counted (device-OOM recovery)."""
         self._tls.stage_count_off = True
@@ -3560,13 +3602,17 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         # Fast-path: avoid frame.copy() before face detection & target matching
         self._count_stage3('gpu_frames')
         self._tls.roto_faces = []
+        self._tls.zero_swap_expected = None
         num_swapped, resimg = self.swap_faces(frame, None, stabilize=True, frame_idx=frame_idx)
-        try:
-            from roop import watchdog
-            _exp_faces = len(self._temporal_faces.get(frame_idx, [])) if (getattr(self, '_temporal_faces', None) is not None and frame_idx is not None) else 0
-            watchdog.check_zero_swap(frame_idx if frame_idx is not None else 0, _exp_faces, num_swapped, refusal_reason=getattr(self._tls, 'last_refusal_reason', None))
-        except Exception:
-            pass
+        if frame_idx is not None and not getattr(self._tls, 'stage_count_off', False):
+            # Not on a stabilizer warm-up rerun or an OOM retry: that frame was
+            # (or will be) checked once already, and a second look from another
+            # block would split or double its streak.
+            try:
+                from roop import watchdog
+                watchdog.check_zero_swap(frame_idx, self._zero_swap_expected(frame_idx), num_swapped)
+            except Exception:
+                pass
         if num_swapped > 0:
             self._count_stage3('swapped_frames')
             temp_frame = self._apply_roto_exclusions(resimg, frame, frame_idx)
@@ -4298,6 +4344,14 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     r = self._resolve_target_person_source(g, rank[g])
                     if r is not None and r in allowed_source_indices:
                         rank_to_tis.setdefault(r, []).extend(tis)
+
+                # What the zero-swap watchdog should expect on this frame: only the
+                # faces Stage 2 bound to a SELECTED person's source. Every other
+                # face is a bystander this mode is meant to leave alone; counting
+                # them made 96% of one render's 493 warnings (3958 of 4104 frames
+                # held only unselected people). See _zero_swap_expected.
+                self._tls.zero_swap_expected = self._faces_bound_to_sources(
+                    faces, track_source_map, allowed_source_indices)
 
                 # The claim order, the track-source check and the selection loop
                 # below each score the same (captured angle, face) pairs, ~365
@@ -6745,7 +6799,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                        if _bb is not None else ('face', face_index))
                         watchdog.check_mask_geometry(
                             _cur_fidx if _cur_fidx is not None else 0, _img_mask,
-                            stream_key=(_wd_key, face_index, getattr(p, 'processorname', None)))
+                            stream_key=(_wd_key, face_index, getattr(p, 'processorname', None)),
+                            engine=getattr(p, 'processorname', None))
                     except Exception:
                         pass
                 if self._stab_history is not None and _img_mask is not None:

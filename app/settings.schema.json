@@ -714,7 +714,7 @@
       "type": "float"
     },
     "mask_flow_warp": {
-      "default": false,
+      "default": true,
       "type": "bool"
     },
     "mask_guided_filter": {

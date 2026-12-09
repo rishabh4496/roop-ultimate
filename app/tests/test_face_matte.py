@@ -260,6 +260,30 @@ def test_a_jittering_edge_is_steadied():
     assert d_s < 0.5 * d_raw
 
 
+def test_an_outline_that_moved_away_is_not_left_behind():
+    """A turning head: the strip sweeps 20 px a frame across the crop while M is
+    still (alignment cancels the face, not the outline). Before the reach gate
+    every old position survived at 50%, 25%, ... - the stacked ghost contours."""
+    sm = MatteSmoother(alpha=0.5)
+    for t, x in enumerate([200, 180, 160, 140]):
+        m, M = _matte_at(0, x_edge=x)
+        out = sm.apply(m, key=3, t=t, M=M, crop_size=N)
+    assert out.own_swap[120, 142] >= 0.5          # where the outline IS
+
+    for old in (160, 180, 200):
+        assert out.own_swap[120, old + 2] == 0.0, old
+        assert out.extend[120, old + 2] == 0.0, old
+
+
+def test_a_matte_that_drops_out_for_a_frame_still_fades():
+    sm = MatteSmoother(alpha=0.5)
+    m, M = _matte_at(0)
+    sm.apply(m, key=4, t=0, M=M, crop_size=N)
+    empty = FaceMatte(own_swap=None, extend=np.zeros((N, N), np.float32), strength=1.0, reason='t')
+    out = sm.apply(empty, key=4, t=1, M=M, crop_size=N)
+    assert abs(out.own_swap[120, 192] - 0.5) < 1e-6
+
+
 def test_gaps_tracks_and_inactive_frames_start_over():
     sm = MatteSmoother(alpha=0.5)
     m0, M = _matte_at(0)

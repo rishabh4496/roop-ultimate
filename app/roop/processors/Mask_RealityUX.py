@@ -1,4 +1,5 @@
 from roop.degrade import swallowed as _swallowed
+import os
 import threading
 from typing import Any, List, Optional, Tuple, Union
 
@@ -212,6 +213,37 @@ def _non_target_keep_mask(mask_shape, crop_shape, M, non_targets, target_face=No
                 # Non-target keep mask must never invade the target face's inner landmark hull
                 out[t_mask > 0] = 0
     return out
+
+
+#: Diagnostic only (see roop.watchdog._MASK_TRACE_DIR): one row per Run with the area each
+#: component contributes, so a jump in the combined mask can be pinned on the part that moved.
+_TRACE_DIR = os.environ.get("ROOP_MASK_TRACE_DIR") or ""
+
+
+def _trace_components(crop_shape, xseg_mask, combined, scope):
+    try:
+        import threading
+        from roop import watchdog
+        frame = watchdog.get_active_breadcrumb().get("frame_idx")
+
+        def area(m):
+            if m is None:
+                return -1
+            return int(np.count_nonzero(np.asarray(m, np.float32) > 0.5))
+
+        row = "%s,%d,%d,%d,%d,%d,%d,%d,%d\n" % (
+            frame, crop_shape[0], combined.shape[0], area(xseg_mask), area(scope.get("non_face")),
+            area(scope.get("feathered_occ")), area(scope.get("prot_feathered")),
+            area(combined), threading.get_ident())
+        os.makedirs(_TRACE_DIR, exist_ok=True)
+        path = os.path.join(_TRACE_DIR, "realityux.csv")
+        new = not os.path.exists(path)
+        with open(path, "a", encoding="utf-8") as fh:
+            if new:
+                fh.write("frame,crop,mask,xseg,parser_nonface,occlusion,nontarget_protect,combined,thread\n")
+            fh.write(row)
+    except Exception as exc:
+        _swallowed("Mask_RealityUX._trace_components", exc, "mask trace row skipped")
 
 
 class Mask_RealityUX():
@@ -581,6 +613,9 @@ class Mask_RealityUX():
                             non_targets_count = len(non_targets)
             except Exception as _e_prot:
                 _swallowed("Mask_RealityUX.non_target_protection", _e_prot)
+
+        if _TRACE_DIR:
+            _trace_components(img1.shape, xseg_mask, combined, locals())
 
         self._last_telemetry = {
             "mar": mar_val,

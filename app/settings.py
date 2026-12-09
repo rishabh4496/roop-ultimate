@@ -1175,7 +1175,7 @@ class Settings:
         self.stabilize_enhancer_strength = self.default_get(data, 'stabilize_enhancer_strength', 0.25)
         self.stabilize_mask = self.default_get(data, 'stabilize_mask', True)
         self.stabilize_mask_strength = self.default_get(data, 'stabilize_mask_strength', 0.5)
-        self.mask_flow_warp = self.default_get(data, 'mask_flow_warp', False)
+        self.mask_flow_warp = self.default_get(data, 'mask_flow_warp', True)
         self.mask_guided_filter = self.default_get(data, 'mask_guided_filter', False)
         self.restore_ultra_frequency_blend = self.default_get(data, 'restore_ultra_frequency_blend', True)
         self.restore_ultra_detail_weight = self.default_get(data, 'restore_ultra_detail_weight', 0.75)

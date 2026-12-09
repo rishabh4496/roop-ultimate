@@ -112,6 +112,100 @@ class TestWatchdogZeroSwapAlert(unittest.TestCase):
         self.assertEqual(len(self.alerts), 0)
 
 
+class TestZeroSwapStreaksArePerThreadAndWarnOnce(unittest.TestCase):
+    """A 60k-frame render printed 493 zero-swap warnings: one counter shared by 10 workers
+    joined frames from different blocks, and a stretch re-warned every 5 frames."""
+
+    def setUp(self):
+        watchdog.reset()
+        self.alerts = []
+        watchdog.WATCHDOG.add_log_listener(lambda msg: self.alerts.append(msg))
+
+    def tearDown(self):
+        watchdog.reset()
+
+    def test_one_long_stretch_warns_once(self):
+        for f in range(300, 351):
+            watchdog.check_zero_swap(f, expected_faces=1, matched_swaps=0)
+        self.assertEqual(len(self.alerts), 1)
+        self.assertIn("(frames 300–304)", self.alerts[0])
+
+    def test_a_frame_gap_starts_a_new_streak(self):
+        for f in (10, 11, 12, 20, 21):
+            watchdog.check_zero_swap(f, expected_faces=1, matched_swaps=0)
+        self.assertEqual(self.alerts, [])
+
+    def test_two_threads_do_not_share_a_streak(self):
+        import threading
+        barrier = threading.Barrier(2)
+
+        def block(start):
+            for f in range(start, start + 3):
+                barrier.wait()
+                watchdog.check_zero_swap(f, expected_faces=1, matched_swaps=0)
+
+        ts = [threading.Thread(target=block, args=(s,)) for s in (100, 500)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        # 6 zero-swap frames in all, but no thread saw 5 consecutive ones.
+        self.assertEqual(self.alerts, [])
+
+    def test_reset_clears_every_threads_streak(self):
+        import threading
+        t = threading.Thread(target=lambda: [watchdog.check_zero_swap(f, 1, 0) for f in range(4)])
+        t.start()
+        t.join()
+        for f in range(4):
+            watchdog.check_zero_swap(f, 1, 0)
+        watchdog.reset()
+        watchdog.check_zero_swap(4, 1, 0)       # would be the 5th without the reset
+        self.assertEqual(self.alerts, [])
+
+
+class TestZeroSwapExpectsOnlyFacesTheModeSwaps(unittest.TestCase):
+    """`expected` used to be every Stage 2 face. In selected-person mode 3958 of 4104 flagged
+    frames held only people the user had not selected."""
+
+    @classmethod
+    def setUpClass(cls):
+        from roop.ProcessMgr import ProcessMgr
+        cls.PM = ProcessMgr
+
+    def _pm(self, mode, temporal, stashed=None, sources=1):
+        import threading
+        from types import SimpleNamespace
+        pm = SimpleNamespace(options=SimpleNamespace(swap_mode=mode),
+                             _temporal_faces=temporal, input_face_datas=[object()] * sources,
+                             _tls=threading.local())
+        pm._tls.zero_swap_expected = stashed
+        return pm
+
+    def test_faces_bound_to_sources_counts_only_selected_tracks(self):
+        faces = [{'_track_id': 1}, {'_track_id': 2}, {'_track_id': 3}, {}]
+        smap = {1: (0, None), 2: (None, None), 3: (1, None)}
+        self.assertEqual(self.PM._faces_bound_to_sources(faces, smap, {0}), 1)
+        self.assertEqual(self.PM._faces_bound_to_sources(faces, smap, {0, 1}), 2)
+        self.assertEqual(self.PM._faces_bound_to_sources(faces, {}, {0}), 0)
+
+    def test_selected_mode_uses_the_stashed_count(self):
+        pm = self._pm("selected", {7: [{}, {}]}, stashed=0)
+        self.assertEqual(self.PM._zero_swap_expected(pm, 7), 0)
+        pm = self._pm("selected", {7: [{}, {}]}, stashed=1)
+        self.assertEqual(self.PM._zero_swap_expected(pm, 7), 1)
+
+    def test_selected_mode_without_a_binding_expects_nothing(self):
+        pm = self._pm("selected", {7: [{}, {}]})
+        self.assertEqual(self.PM._zero_swap_expected(pm, 7), 0)
+
+    def test_every_face_modes_expect_what_stage2_found(self):
+        self.assertEqual(self.PM._zero_swap_expected(self._pm("all", {7: [{}, {}]}), 7), 2)
+        self.assertEqual(self.PM._zero_swap_expected(self._pm("all_input", {7: [{}, {}]}), 7), 1)
+        self.assertEqual(self.PM._zero_swap_expected(self._pm("first", {7: [{}, {}]}), 7), 1)
+        self.assertEqual(self.PM._zero_swap_expected(self._pm("all", {}), 7), 0)
+
+
 class TestWatchdogMaskCollapseAndJump(unittest.TestCase):
     """3. Mask Collapse & Seam Jump Detector."""
 
