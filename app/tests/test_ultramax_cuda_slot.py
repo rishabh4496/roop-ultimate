@@ -1,0 +1,139 @@
+"""UltraMaxCudaSlot / UltraMaxSlotPool (roop/processors/ultramax_cuda_slot.py) on a real ORT session.
+
+A tiny graph with UltraMax's IO signature -- x float16 [batch,3,8,8], w float32 scalar,
+y float16 with SYMBOLIC spatial dims (codeformer.fp16's output is [batch,3,?,?]) -- so the
+slot's fixed Torch output binding is exercised against a dynamic output, the case
+CUDA_EXECUTION_POLICY flags. y = x * w + 0.25 makes every input visible in the output.
+"""
+import os
+import sys
+import unittest
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP = os.path.dirname(HERE)
+if APP not in sys.path:
+    sys.path.insert(0, APP)
+
+from roop.processors.ultramax_cuda_slot import UltraMaxCudaSlot, UltraMaxSlotPool
+
+SHAPE = (1, 3, 8, 8)
+
+
+def _model_bytes():
+    import onnx
+    from onnx import TensorProto, helper
+    x = helper.make_tensor_value_info('x', TensorProto.FLOAT16, ['batch', 3, 8, 8])
+    w = helper.make_tensor_value_info('w', TensorProto.FLOAT, [])
+    y = helper.make_tensor_value_info('y', TensorProto.FLOAT16, ['batch', 3, 'h', 'w'])
+    nodes = [
+        helper.make_node('Cast', ['w'], ['w16'], to=TensorProto.FLOAT16),
+        helper.make_node('Mul', ['x', 'w16'], ['xw']),
+        helper.make_node('Add', ['xw', 'b'], ['y']),
+    ]
+    b = helper.make_tensor('b', TensorProto.FLOAT16, [], [0.25])
+    graph = helper.make_graph(nodes, 'um_sig', [x, w], [y], initializer=[b])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)])
+    model.ir_version = 8
+    return model.SerializeToString()
+
+
+def _session(providers):
+    import onnxruntime as ort
+    return ort.InferenceSession(_model_bytes(), providers=providers)
+
+
+def _expected(x, w):
+    return (x.astype(np.float16) * np.float16(w) + np.float16(0.25)).astype(np.float32)
+
+
+class HostFeed(unittest.TestCase):
+    """The route DirectML / ROCm / MPS / CPU sessions take."""
+
+    def test_cpu_session_is_not_cuda_and_infers_through_run(self):
+        slot = UltraMaxCudaSlot(_session(['CPUExecutionProvider']), input_shape=SHAPE,
+                                output_shape=SHAPE)
+        self.assertFalse(slot.is_cuda)
+        x = np.random.default_rng(0).uniform(-1, 1, SHAPE).astype(np.float16)
+        out = slot.infer_numpy(x, 0.5)
+        self.assertEqual(out.dtype, np.float32)
+        np.testing.assert_allclose(out, _expected(x, 0.5), atol=2e-3)
+        with self.assertRaises(RuntimeError):
+            slot.infer_cuda(None)
+
+    def test_a_closed_slot_refuses_work(self):
+        slot = UltraMaxCudaSlot(_session(['CPUExecutionProvider']), input_shape=SHAPE,
+                                output_shape=SHAPE)
+        slot.close()
+        with self.assertRaises(RuntimeError):
+            slot.infer_numpy(np.zeros(SHAPE, np.float16))
+
+    def test_pool_reuses_per_session_and_close_all_empties_it(self):
+        pool = UltraMaxSlotPool(max_slots=2)
+        a, b, c = (_session(['CPUExecutionProvider']) for _ in range(3))
+        sa = pool.get_or_create(a, input_shape=SHAPE, output_shape=SHAPE)
+        self.assertIs(pool.get_or_create(a, input_shape=SHAPE, output_shape=SHAPE), sa)
+        pool.get_or_create(b, input_shape=SHAPE, output_shape=SHAPE)
+        pool.get_or_create(c, input_shape=SHAPE, output_shape=SHAPE)   # evicts the oldest
+        self.assertTrue(sa._closed)
+        pool.close_all()
+        self.assertEqual(pool._slots, {})
+
+
+class CudaRoute(unittest.TestCase):
+    def setUp(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest('torch not installed')
+        if not torch.cuda.is_available():
+            self.skipTest('requires CUDA')
+        self.torch = torch
+
+    def _slot(self, graph):
+        opts = {'enable_cuda_graph': '1'} if graph else {}
+        sess = _session([('CUDAExecutionProvider', opts), 'CPUExecutionProvider'])
+        if 'CUDAExecutionProvider' not in sess.get_providers():
+            self.skipTest('CUDA EP unavailable in this process')
+        return UltraMaxCudaSlot(sess, input_shape=SHAPE, output_shape=SHAPE,
+                                enable_cuda_graph=graph)
+
+    def _check(self, graph):
+        torch = self.torch
+        slot = self._slot(graph)
+        self.assertTrue(slot.is_cuda)
+        in_ptr, out_ptr = slot._in_ptr, slot._out_ptr
+        rng = np.random.default_rng(1)
+        for i, w in enumerate((0.5, 0.5, 0.9, 0.1, 0.9)):
+            x = rng.uniform(-1, 1, SHAPE).astype(np.float16)
+            out = slot.infer_cuda(torch.from_numpy(x).cuda(), w)
+            self.assertEqual(out.dtype, torch.float32)
+            np.testing.assert_allclose(out.cpu().numpy(), _expected(x, w), atol=2e-3,
+                                       err_msg=f'call {i} (graph={graph}): stale or wrong output')
+        # The fixed buffers never moved, and the caller's result is not the slot's buffer.
+        self.assertEqual((slot._static_in.data_ptr(), slot._static_out.data_ptr()), (in_ptr, out_ptr))
+        self.assertNotEqual(out.data_ptr(), out_ptr)
+        slot.close()
+        self.assertIsNone(slot._static_out)
+
+    def test_plain_cuda_session_tracks_every_input(self):
+        self._check(graph=False)
+
+    def test_graphed_cuda_session_tracks_every_input_after_capture(self):
+        self._check(graph=True)
+
+    def test_non_finite_output_is_zeroed(self):
+        """The slot's documented sanitisation: NaN -> 0, +inf -> 1, -inf -> -1."""
+        torch = self.torch
+        slot = self._slot(graph=False)
+        x = np.zeros(SHAPE, np.float16)
+        x[0, 0, 0, 0], x[0, 0, 0, 1], x[0, 0, 0, 2] = np.nan, np.inf, -np.inf
+        out = slot.infer_cuda(torch.from_numpy(x).cuda(), 1.0).cpu().numpy()
+        self.assertEqual(out[0, 0, 0, 0], 0.0)
+        self.assertEqual(out[0, 0, 0, 1], 1.0)
+        self.assertEqual(out[0, 0, 0, 2], -1.0)
+
+
+if __name__ == '__main__':
+    unittest.main()

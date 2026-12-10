@@ -262,35 +262,24 @@ class TestBoostFixes(unittest.TestCase):
         self.assertEqual(tuple(fidelity_tensor.shape), ())
         self.assertEqual(fidelity_tensor.item(), 0.65)
 
-        # Test CUDA postprocess binding with simulated CUDA environment
-        mock_output = MagicMock()
-        with patch.object(UM, '_TORCH_CUDA', True), \
-             patch('torch.cuda.is_available', return_value=True), \
-             patch.dict('os.environ', {'ROOP_ZEROCOPY_ENHANCE': '0',
-                                       # current_stream is mocked below: a real stream
-                                       # context would try to restore the mock
-                                       'ROOP_ULTRAMAX_WORKER_STREAM': '0'}), \
-             patch('torch.cuda.current_stream'), \
-             patch('torch.from_numpy') as mock_from_numpy, \
-             patch('roop.processors.Enhance_UltraMax.ort_cuda_output_to_torch') as mock_out_to_torch:
-
-            mock_source = MagicMock()
-            mock_source.device = 'cpu'
-            mock_source.permute.return_value.flip.return_value.unsqueeze.return_value.div.return_value.sub.return_value.to.return_value.contiguous.return_value = MagicMock(shape=(1, 3, 512, 512), data_ptr=lambda: 123456)
-            mock_from_numpy.return_value.to.return_value = mock_source
-
-            mock_out_to_torch.return_value = torch.ones((1, 3, 512, 512), dtype=torch.float32)
-
-            frame = np.zeros((512, 512, 3), dtype=np.uint8)
-            enhancer._run_cuda_postprocess(frame, 512, frame)
-
-            # Confirm bind_input for w input received scalar shape ()
-            calls = enhancer.io_binding.bind_input.call_args_list
-            self.assertGreaterEqual(len(calls), 2)
-            w_call = calls[1]
-            # args: (name, device, device_id, element_type, shape, buffer_ptr)
-            w_shape = w_call[0][4]
-            self.assertEqual(w_shape, (), "Weight tensor bound to CUDA EP must have scalar shape ()")
+        # The fidelity weight is now bound by the UltraMaxCudaSlot (ultramax_cuda_slot.py), which
+        # sizes it from the session's own `w` input: the export's scalar [] must bind as ().
+        from types import SimpleNamespace
+        from roop.processors.ultramax_cuda_slot import UltraMaxCudaSlot
+        sess = MagicMock()
+        sess.get_inputs.return_value = [
+            SimpleNamespace(name='x', type='tensor(float16)', shape=['batch', 3, 512, 512]),
+            SimpleNamespace(name='w', type='tensor(float)', shape=[])]
+        sess.get_outputs.return_value = [
+            SimpleNamespace(name='y', type='tensor(float16)', shape=['batch', 3, 'h', 'w'])]
+        sess.get_providers.return_value = ['CPUExecutionProvider']
+        sess.run.return_value = [np.zeros((1, 3, 512, 512), np.float16)]
+        slot = UltraMaxCudaSlot(sess)
+        self.assertEqual(slot.w_in_shape, (), "Weight tensor must have scalar shape ()")
+        slot.infer_numpy(np.zeros((1, 3, 512, 512), np.float16), 0.65)
+        feed = sess.run.call_args.args[1]
+        self.assertEqual(feed['w'].shape, ())
+        self.assertAlmostEqual(float(feed['w']), 0.65, places=6)
 
     def test_fix6_tracking_prune_obs_and_other_real(self):
         """Fix 6: other_real stores lightweight bboxes, t['obs'] is popped, _interp_collides handles dict/obj."""

@@ -7,6 +7,23 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-10
 
+- **UltraMax inference goes through `UltraMaxSlotPool` (Stage 2 brief, adopted verbatim by owner decision).**
+  - **What changed.** New `roop/processors/ultramax_cuda_slot.py`. Every UltraMax session (TensorRT or CUDA EP, graphed or not) owns one `UltraMaxCudaSlot`. The slot has fixed Torch input / `w` / output buffers bound once, runs one graph-free warmup (`gpu_graph_id=-1`) before capture, and returns a fresh FP32 copy.
+  - **Other routes.** DirectML / ROCm / MPS / CPU use `infer_numpy`. `Release` calls `close_all()`.
+  - **Removed:** the graphed `FixedIOSlot` on a pinned thread, the zero-copy ring, the plain external binding, the TensorRT device-route refusal, and `ROOP_ULTRAMAX_TRT_RING`.
+  - **Policy.** This departs from three CUDA_EXECUTION_POLICY rules: a Torch output for a dynamic output, a graphed session run from worker threads, and `nan_to_num` ahead of the non-finite guard. The new last section of that file records each departure and its measurement.
+  - **Known trade-off.** A NaN face is no longer returned unenhanced; it is zeroed and passed on. Pinned by tests; only the collapse guard can still reject it.
+  - **Parity (RTX 4070).**
+    - `Run()` on 12 real crops: 0 difference vs the old route, on TensorRT (graphed) and on the CUDA EP.
+    - 4 threads give the same output as 1.
+    - The graph follows `w`.
+    - Real 300-frame render, threads 20, three arms (new / old / new): output video 0 difference on all 300 frames. 444 slot calls from 11 threads, 0 errors.
+  - **Found on the way, not changed.** Under the live `auto_bypass_restorer_native_swap: true` with hyperswap, every face of 320 px or less skips the restorer. The stock regression benchmark therefore calls UltraMax `Run()` 0 times (its baseline's `enhance` row is 0 as well) and cannot validate an enhancer change. `tools/ultramax_render_slot_count.py` patches the bypass off in its own process.
+  - **Tests.**
+    - New `tests/test_ultramax_cuda_slot.py`: a real ORT session with UltraMax's signature and a symbolic output, plain and graphed.
+    - UltraMax, Stage 2 and boost-fix tests rewritten for the slot route.
+    - Full suite: 8418 passed, 18 failed. 4 were these tests and are fixed. 13 fail identically at HEAD. 1 (`test_hardware_portability`, reads live VRAM/RAM) passes alone.
+
 - **UltraMax Stage 2: the audit's functional / numerical / sync / threading bugs fixed; mask composites mixed in linear light.** Full record: `docs/audit/ultramax_audit.md` section F.
   - **TensorRT takes the GPU route (B1).** A graphed TRT session was refused the device route, so every face went GPU→CPU→GPU→CPU. It now feeds its `FixedIOSlot` device-to-device on the slot's own stream (`run_device_streamed`); the slot owns every buffer, so no Torch pointer is bound. Ungraphed TRT external binding stays opt-in (`ROOP_ULTRAMAX_TRT_RING=1`). With CUDA, the host route runs the same GPU chain (one upload, one download); without CUDA it is pure CPU.
   - **Eye masks on the face's own eyes (B2).** They were drawn at FFHQ template eyes on an arcface crop, ~31 px low. They are now placed from `kps` through the crop's `_aligned_M`, sized by the crop's similarity scale, validated, with the template as fallback. CPU and GPU read identical patch-built masks.

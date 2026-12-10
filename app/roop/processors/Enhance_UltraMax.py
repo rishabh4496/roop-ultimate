@@ -219,11 +219,11 @@ import onnxruntime
 import roop.globals
 from roop.typing import Face, FaceSet, Frame
 from roop.processors.enhance_common import (looks_collapsed, sized, exclusive,
-                                            looks_collapsed_tensor,
-                                            ort_cuda_output_to_torch)
+                                            looks_collapsed_tensor)
 from roop.utilities import resolve_relative_path
 from roop import session_pool
 from roop.processors import graph_tune
+from roop.processors.ultramax_cuda_slot import UltraMaxSlotPool
 from roop.precision_policy import providers_for
 
 try:
@@ -305,13 +305,6 @@ class Enhance_UltraMax:
     model_template = 'ffhq_512'
 
     _SIZE = 512
-    # TensorRT + the zero-copy ring. The pre-ring external binding deadlocked the driver
-    # with several workers, so TensorRT stayed on the host path; the ring serialises
-    # each slot and leases sessions in one fixed order. Opt-in until a multi-worker
-    # stress run on the live engine clears it.
-    @staticmethod
-    def _trt_ring_enabled():
-        return os.environ.get('ROOP_ULTRAMAX_TRT_RING', '0').strip().lower() in ('1', 'on', 'true', 'yes')
 
     # How much of CODEFORMER'S OWN colour to keep. 0 = none of it: the network
     # supplies luminance and the swapper's crop supplies chrominance, which is
@@ -466,13 +459,16 @@ class Enhance_UltraMax:
         self.session = None
         self.io_binding = None
         self.pool = None          # SessionPool of (session, io_binding) slots
+        # Every inference goes through one UltraMaxCudaSlot per session (ultramax_cuda_slot.py):
+        # fixed-address Torch buffers bound once, so a CUDA graph replays the right addresses.
+        # Sized to the session pool in _initialize; emptied by Release.
+        self._slot_pool = UltraMaxSlotPool()
         self.graphed = False      # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
         self.model_inputs = None
         self.model_outputs = None
         self.in_dtype = np.float32
         self._lut = None
         self._faces = 0
-        self._ring_faces = 0
         self._lowband = 0
         # ``False`` means this ORT build/provider rejected binding its output
         # directly into a PyTorch CUDA allocation; avoid retrying per face.
@@ -565,8 +561,9 @@ class Enhance_UltraMax:
 
         # A CUDA graph when this GPU's one-time auto-tune measured it faster and identical
         # (processors/graph_tune.py), on whatever providers the canary settled on. A graphed
-        # session owns a fixed slot (image, fidelity weight and all three outputs bound for
-        # life, every buffer ORT-owned); the device path hands it its tensor device-to-device.
+        # session is built on the graph-enabled chain; its UltraMaxCudaSlot binds fixed Torch
+        # buffers once, runs one graph-free warmup (gpu_graph_id=-1) and captures on the first
+        # real call (ultramax_cuda_slot.py). No pinned thread is spawned for it.
         w_name = self.model_inputs[1].name
         w0 = {w_name: np.array(0.5, dtype=self._w_dtype)}
         plan, chain, dev_id = graph_tune.plan_for(
@@ -577,12 +574,7 @@ class Enhance_UltraMax:
         self._dev_index = int(dev_id or 0)
         if plan.use:
             def _build(_i=0):
-                sess = _session(chain)
-                slot = graph_tune.make_slot(plan, sess, self._SIZE, dev_id, extra_inputs=w0,
-                                            input_dtype=self.in_dtype)
-                slot.run(np.zeros((1, 3, self._SIZE, self._SIZE), self.in_dtype))
-                slot.w = 0.5
-                return (sess, slot)
+                return _bind(_session(chain))
             self.session, self.io_binding = _build()
 
         # uint8 -> the model's own dtype, normalised to [-1, 1], in one gather.
@@ -614,12 +606,17 @@ class Enhance_UltraMax:
                 self.pool = None
                 print(f"[UltraMax] multi-context pool unavailable ({e}); "
                       f"falling back to one session behind the GPU lock")
+        # One slot per leased session: never fewer slots than sessions, or a slot in use
+        # would be evicted (closed) by another worker's lease.
+        sessions = self.pool.size if (self.pool is not None and hasattr(self.pool, 'size')) else 1
+        self._slot_pool = UltraMaxSlotPool(max_slots=max(4, int(sessions)))
 
-    def _graph_weight(self, slot, value):
-        """Refill a graphed slot's fidelity weight, only when it changed."""
-        if getattr(slot, 'w', None) != value:
-            slot.set(self.model_inputs[1].name, np.array(value, dtype=self._w_dtype))
-            slot.w = value
+    def _slot(self, sess):
+        """This session's UltraMaxCudaSlot (built on its first lease). Call inside the lease."""
+        S = self._SIZE
+        return self._slot_pool.get_or_create(
+            sess, self._device_index(), (1, 3, S, S), (1, 3, S, S),
+            enable_cuda_graph=bool(self.graphed))
 
     @staticmethod
     def _fidelity():
@@ -656,7 +653,10 @@ class Enhance_UltraMax:
         if line:
             print(line, flush=True)
 
-        # Pool first: it holds the extra sessions AND a reference to the primary
+        # Slots first: each holds its session and fixed CUDA buffers, so a session the
+        # pool releases would otherwise stay alive through its slot.
+        self._slot_pool.close_all()
+        # Pool next: it holds the extra sessions AND a reference to the primary
         # pair, so dropping the primary while the pool still owns it would leave
         # live TensorRT contexts with no owner to free them.
         if self.pool is not None:
@@ -1457,18 +1457,15 @@ class Enhance_UltraMax:
         (no CUDA, the escape hatch, or a TensorRT session that would need an external
         Torch binding); the host route in `Run` then takes the face.
 
-        ROUTES. A GRAPHED session (graph_tune; on by default on the RTX 4070 /
-        TensorRT) owns every buffer in its `FixedIOSlot` and is fed device-to-device
-        on the slot's own non-blocking stream (`run_device_streamed`): nothing
-        Torch-owned is ever bound into ORT, which is the discipline the host route
-        `FixedIOSlot.run` already uses in every render. Until 2026-12-10 TensorRT
-        refused this route along with the external-binding ones below, so the first
-        face latched the host path and the GPU output went GPU -> CPU -> GPU -> CPU
-        (audit B1). The two external-binding routes (the zero-copy ring, and a plain
-        IOBinding of a Torch input) stay opt-in on TensorRT
-        (`ROOP_ULTRAMAX_TRT_RING=1`): the pre-ring external binding deadlocked the
-        driver with several workers there. On the CUDA EP (the RTX 3060 route, which
-        cannot capture a graph) they are the device route.
+        ROUTE (2026-12-10, UltraMax Stage 2 brief, owner decision). Every session,
+        graphed or not, TensorRT or CUDA EP, runs through its own UltraMaxCudaSlot
+        (`ultramax_cuda_slot.py`): fixed Torch input / weight / output buffers bound
+        once, one graph-free warmup before capture, the result copied into a fresh
+        FP32 tensor before the slot lock is released. This replaced the graphed
+        `FixedIOSlot` on a pinned thread, the zero-copy ring and the plain
+        external binding; it knowingly departs from CUDA_EXECUTION_POLICY (a Torch
+        pointer for this dynamic output, a graphed session run from worker threads).
+        The parity measured against the old routes is recorded there.
 
         HISTORY, AND WHY THIS IS NOT CLAIMED AS A RENDER-CLOCK WIN: isolated, the
         device route was 3.14x faster per face than the host one (92.92 -> 29.56 ms,
@@ -1486,80 +1483,19 @@ class Enhance_UltraMax:
             self._cuda_iob_available = False
             return None
         try:
-            uses_tensorrt = 'TensorrtExecutionProvider' in self.session.get_providers()
-        except (AttributeError, TypeError):
-            uses_tensorrt = False
-        from roop.optimized_processor import get_zero_copy_pool, zero_copy_enabled
-        dev_index = self._device_index()
-        graphed = bool(self.graphed)
-        ring = None if graphed else (get_zero_copy_pool(dev_index) if zero_copy_enabled() else None)
-        if uses_tensorrt and not graphed and not (ring is not None and self._trt_ring_enabled()):
-            self._cuda_iob_available = False
-            return None
-        try:
             dtype = torch.float16 if self.in_dtype == np.float16 else torch.float32
             source = torch.from_numpy(src512).to(self._torch_device(), dtype=torch.float32,
                                                  non_blocking=False)
             fval = self._fidelity()
-            w_torch = torch.float32 if self._w_dtype == np.float32 else torch.float64
-            in0, in1 = self.model_inputs[0].name, self.model_inputs[1].name
-            out_name = self.model_outputs[0].name
-            input_element = np.float16 if dtype == torch.float16 else np.float32
-            out_dtype = (torch.float16 if 'float16' in self.model_outputs[0].type
-                         else torch.float32)
+            # The slot copies this into its fixed input buffer; layout is handled by copy_.
+            x = (source.permute(2, 0, 1).flip(0).unsqueeze(0)
+                 .div(127.5).sub(1.0).to(dtype))
             output = None
-            if graphed:
-                x = (source.permute(2, 0, 1).flip(0).unsqueeze(0)
-                     .div(127.5).sub(1.0).to(dtype).contiguous())
-                with exclusive(self.pool, self._session_lock,
-                               (self.session, self.io_binding)) as (sess, iob):
-                    self._graph_weight(iob, fval)
-                    run = getattr(iob, 'run_device_streamed', None) or iob.run_device
-                    output = run(x, out_dtype)
-            elif ring is not None:
-                # Lock order everywhere: ring slot first, then the session lease.
-                # The slot's input is a dense tensor `slot.load` gathers into, and the
-                # output stays ORT-OWNED (`output_is_static=False`): a Torch pointer for
-                # this dynamic output is what striped the face. The fidelity weight is
-                # made INSIDE the lease, on the lessee's stream like the image -- it was
-                # made on the caller's stream before the lease switched streams.
-                with ring.lease(self._SIZE, dtype=dtype, out_dtype=out_dtype) as slot:
-                    slot.load(source.permute(2, 0, 1).flip(0).unsqueeze(0)
-                              .div(127.5).sub(1.0))
-                    fidelity = torch.tensor(fval, device=source.device, dtype=w_torch)
-                    with exclusive(self.pool, self._session_lock,
-                                   (self.session, self.io_binding)) as (sess, iob):
-                        output = slot.run(sess, iob, in0, out_name, dev_index,
-                                          output_is_static=False,
-                                          extra_inputs={in1: fidelity})
-                with self._lock:
-                    self._ring_faces += 1
-            else:
-                fidelity = torch.tensor(fval, device=source.device, dtype=w_torch)
-                # `.contiguous()` IS LOAD-BEARING. `permute` + `flip` leave a
-                # non-contiguous view, and `bind_input` is handed a raw
-                # `data_ptr()` -- ORT reads that pointer as though the tensor were
-                # contiguous, so without this the network receives transposed
-                # garbage that still decodes to a plausible finite image.
-                x = (source.permute(2, 0, 1).flip(0).unsqueeze(0)
-                     .div(127.5).sub(1.0).to(dtype).contiguous())
-                if torch.cuda.is_available():
-                    torch.cuda.current_stream().synchronize()
-                with exclusive(self.pool, self._session_lock,
-                               (self.session, self.io_binding)) as (sess, iob):
-                    if hasattr(iob, 'clear_binding_inputs'):
-                        iob.clear_binding_inputs()
-                    if hasattr(iob, 'clear_binding_outputs'):
-                        iob.clear_binding_outputs()
-                    iob.bind_input(in0, 'cuda', dev_index, input_element, tuple(x.shape), x.data_ptr())
-                    iob.bind_input(in1, 'cuda', dev_index, self._w_dtype, tuple(fidelity.shape),
-                                   fidelity.data_ptr())
-                    # ORT allocates and owns this. Do NOT pass a Torch pointer
-                    # here; see enhance_common.ort_cuda_output_to_torch.
-                    iob.bind_output(out_name, 'cuda', dev_index)
-                    sess.run_with_iobinding(iob)
-                    iob.synchronize_outputs()
-                    output = ort_cuda_output_to_torch(iob.get_outputs()[0], out_dtype)
+            with exclusive(self.pool, self._session_lock,
+                           (self.session, self.io_binding)) as (sess, _iob):
+                slot = self._slot(sess)
+                if slot.is_cuda:
+                    output = slot.infer_cuda(x, fval)
             if output is None:
                 # No CUDA runtime, or a device/shape the copy declined. The host
                 # path is the supported fallback, not an error -- but this latches
@@ -1608,37 +1544,15 @@ class Enhance_UltraMax:
         # indexing returns a fresh C-contiguous array, so the [None] that follows
         # is a free view and no extra copy is made.
         x = self._lut[src512.transpose(2, 0, 1)[::-1]][None]
-        w_fid = np.array([self._fidelity()], dtype=self._w_dtype)
-
-        in0, in1 = self.model_inputs[0].name, self.model_inputs[1].name
-        out_name = self.model_outputs[0].name
-
-        def _infer(sess, iob):
-            if isinstance(iob, graph_tune.FixedIOSlot):
-                self._graph_weight(iob, float(w_fid[0]))
-                return [iob.run(x)]
-            # `_run_cuda_postprocess` clears bindings before attempting its
-            # zero-copy path.  Rebind the compatibility output explicitly so a
-            # failed CUDA probe cannot poison this CPU fallback.
-            if hasattr(iob, 'clear_binding_inputs'):
-                iob.clear_binding_inputs()
-            if hasattr(iob, 'clear_binding_outputs'):
-                iob.clear_binding_outputs()
-            iob.bind_cpu_input(in0, x)
-            iob.bind_cpu_input(in1, w_fid)
-            iob.bind_output(out_name)
-            sess.run_with_iobinding(iob)
-            return iob.copy_outputs_to_cpu()
+        fval = self._fidelity()
 
         # An independent context per worker when pooled, else this processor's
         # own lock over its single session -- either way exclusive, and no wider
-        # than the model call. Input/output NAMES are identical across sessions
-        # built from one ONNX, so the cached lists stay valid for any lease.
+        # than the model call. DirectML / ROCm / MPS / CPU sessions, and a CUDA
+        # session whose device route declined the face, take the slot's host feed.
         with exclusive(self.pool, self._session_lock,
-                       (self.session, self.io_binding)) as (sess, iob):
-            ort_outs = _infer(sess, iob)
-        raw = ort_outs[0][0]
-        del ort_outs
+                       (self.session, self.io_binding)) as (sess, _iob):
+            raw = self._slot(sess).infer_numpy(x, fval)[0]
 
         # With CUDA, the host route's post-ops run as the device route's chain:
         # ONE upload of the network output (its own dtype, fp16 = 1.5 MB) and of the
@@ -1751,7 +1665,8 @@ class Enhance_UltraMax:
         colour = ("swapper chrominance" if c <= 0.0
                   else f"chrominance {c:g} toward CodeFormer's own")
         if self._cuda_iob_available:
-            path = 'CUDA tensor post-process' + (', graphed device route' if self.graphed else '')
+            path = ('CUDA slot device route' + (', CUDA graph' if self.graphed else '')
+                    + ', CUDA tensor post-process')
         else:
             path = 'compatibility host path'
         if gpu_post:
@@ -1759,6 +1674,5 @@ class Enhance_UltraMax:
         _dw = self._detail_weight()
         gate = (f"; swap low band + {_dw:g} x restorer detail on {lowband}" if _dw is not None
                 else "; full restorer output (legacy, low band not anchored to the swap)")
-        ring = f", {self._ring_faces} through the zero-copy ring" if self._ring_faces else ""
-        return (f"[UltraMax] {f} faces restored (codeformer.fp16, {path}{ring}, "
+        return (f"[UltraMax] {f} faces restored (codeformer.fp16, {path}, "
                 f"{colour}){gate}")

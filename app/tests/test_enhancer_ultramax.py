@@ -24,16 +24,27 @@ from roop.processors.enhance_common import (luma_only_recolour,
 
 
 def _fake_session(out_chw):
-    """A stand-in for the ONNX session: records the bound inputs, replays
-    `out_chw` as the model output."""
+    """A stand-in for the ONNX session: records the fed inputs (in ``iob.bound``),
+    replays `out_chw` as the model output. Its IO metadata is the w32 export's
+    (x float16 [batch,3,512,512], w float32 scalar, y float16 dynamic), and it
+    reports no GPU provider, so the UltraMaxCudaSlot takes its host feed
+    (``session.run``) -- the route DirectML / ROCm / MPS / CPU take."""
+    from types import SimpleNamespace
     iob = MagicMock()
     iob.bound = {}
-    iob.bind_cpu_input = MagicMock(side_effect=lambda n, v: iob.bound.__setitem__(n, v))
-    iob.bind_output = MagicMock()
-    iob.copy_outputs_to_cpu = MagicMock(return_value=[out_chw[None]])
+
+    def _run(names, feed):
+        iob.bound.update(feed)
+        return [out_chw[None]]
     sess = MagicMock()
+    sess.get_inputs.return_value = [
+        SimpleNamespace(name='x', type='tensor(float16)', shape=['batch', 3, 512, 512]),
+        SimpleNamespace(name='w', type='tensor(float)', shape=[])]
+    sess.get_outputs.return_value = [
+        SimpleNamespace(name='y', type='tensor(float16)', shape=['batch', 3, 'h', 'w'])]
+    sess.get_providers.return_value = ['CPUExecutionProvider']
+    sess.run = MagicMock(side_effect=_run)
     sess.io_binding = MagicMock(return_value=iob)
-    sess.run_with_iobinding = MagicMock()
     return sess, iob
 
 
@@ -183,22 +194,11 @@ class TestUltraMaxRun(unittest.TestCase):
         self.assertEqual(out.dtype, np.uint8)
         self.assertEqual(scale, 1)
 
-    def test_model_output_is_never_bound_into_torch_owned_memory(self):
-        """ORT must ALLOCATE AND OWN the output; we never hand it our pointer.
-
-        This is the invariant, and it is the whole reason the CUDA
-        post-process is safe under TensorRT. Handing ORT a Torch allocation via
-        the 7-argument `bind_output(name, dev, id, elem, shape, ptr)` form is
-        what produced finite-but-spatially-corrupt faces on ORT 1.23 / TRT 10 --
-        striped and ghosted, so no numerical guard can catch it. The response
-        used to be to refuse the CUDA path entirely whenever TensorRT was the
-        provider, which meant it never ran on a single face in production.
-
-        The three-argument form lets ORT own the allocation and is measured
-        bit-identical to the host path on TensorRT. So the test is no longer
-        "never bind anything" -- inputs are legitimately bound from Torch
-        memory -- it is specifically "never bind an OUTPUT POINTER".
-        """
+    def test_tensorrt_takes_the_slot_device_route(self):
+        """Since 2026-12-10 (UltraMax Stage 2 brief) every GPU session -- TensorRT included,
+        graphed or not -- runs through its UltraMaxCudaSlot. TensorRT used to be refused the
+        device route unless ROOP_ULTRAMAX_TRT_RING=1; that refusal and the flag are gone.
+        The slot's FP32 result is what the GPU post chain receives."""
         import torch
         if not torch.cuda.is_available():
             self.skipTest('requires CUDA')
@@ -206,44 +206,53 @@ class TestUltraMaxRun(unittest.TestCase):
         p._cuda_iob_available = None
         p.session.get_providers.return_value = ['TensorrtExecutionProvider',
                                                 'CUDAExecutionProvider']
-        frame = np.zeros((512, 512, 3), dtype=np.uint8)
-        saved = os.environ.get('ROOP_ULTRAMAX_TRT_RING')
-        os.environ['ROOP_ULTRAMAX_TRT_RING'] = '1'      # the only way TensorRT reaches the binding
-        try:
-            with patch.object(UM, '_TORCH_CUDA', True):
-                p._run_cuda_postprocess(frame, 512, frame)
-        finally:
-            if saved is None:
-                os.environ.pop('ROOP_ULTRAMAX_TRT_RING', None)
-            else:
-                os.environ['ROOP_ULTRAMAX_TRT_RING'] = saved
-        calls = p.io_binding.bind_output.call_args_list
-        # This loop used to run over an EMPTY list: the TensorRT refusal returned before any
-        # binding, so the invariant was never exercised under TensorRT at all.
-        self.assertGreaterEqual(len(calls), 1, 'the TensorRT path never reached bind_output')
-        self.assertGreaterEqual(p.io_binding.bind_input.call_count, 2)
-        for call_ in calls:
-            self.assertLessEqual(
-                len(call_.args), 3,
-                'bind_output was given a data pointer; ORT must own the output '
-                'allocation or TensorRT can return spatially corrupt faces')
-            self.assertNotIn('buffer_ptr', call_.kwargs)
+        slot = MagicMock()
+        slot.is_cuda = True
+        slot.infer_cuda.return_value = torch.full((1, 3, 512, 512), 0.1, device='cuda')
+        posted = {}
+        real_post = p._post_gpu
 
-    def test_tensorrt_stays_on_the_host_path_unless_the_ring_is_switched_on(self):
+        def _post(raw, source, geom):
+            posted['raw'] = raw
+            return real_post(raw, source, geom)
+        frame = np.full((512, 512, 3), 90, np.uint8)
+        with patch.object(UM, '_TORCH_CUDA', True), \
+                patch.object(p, '_slot', return_value=slot) as get_slot, \
+                patch.object(p, '_post_gpu', side_effect=_post):
+            result = p._run_cuda_postprocess(frame, 512, frame)
+        self.assertIsNotNone(result, 'TensorRT was refused the device route')
+        get_slot.assert_called_once_with(p.session)
+        self.assertEqual(slot.infer_cuda.call_count, 1)
+        x, fval = slot.infer_cuda.call_args.args
+        self.assertEqual(tuple(x.shape), (1, 3, 512, 512))
+        self.assertEqual(x.dtype, torch.float16)
+        self.assertAlmostEqual(fval, p._fidelity())
+        self.assertEqual(posted['raw'].data_ptr(), slot.infer_cuda.return_value[0].data_ptr())
+        self.assertIs(p._cuda_iob_available, True)
+
+    def test_release_closes_every_slot(self):
+        """Release must free the slots' fixed CUDA buffers and drop their sessions, or a
+        single-process test run keeps every UltraMax context it ever built."""
         p = self._make()
-        p._cuda_iob_available = None
-        p.session.get_providers.return_value = ['TensorrtExecutionProvider',
-                                                'CUDAExecutionProvider']
-        frame = np.zeros((512, 512, 3), dtype=np.uint8)
-        saved = os.environ.pop('ROOP_ULTRAMAX_TRT_RING', None)
-        try:
-            with patch.object(UM, '_TORCH_CUDA', True):
-                self.assertIsNone(p._run_cuda_postprocess(frame, 512, frame))
-        finally:
-            if saved is not None:
-                os.environ['ROOP_ULTRAMAX_TRT_RING'] = saved
-        self.assertEqual(p.io_binding.bind_output.call_count, 0)
-        self.assertIs(p._cuda_iob_available, False)
+        p.Run(None, None, np.zeros((512, 512, 3), np.uint8))
+        self.assertEqual(len(p._slot_pool._slots), 1)
+        slot = next(iter(p._slot_pool._slots.values()))
+        p.Release()
+        self.assertEqual(p._slot_pool._slots, {})
+        self.assertTrue(slot._closed)
+
+    def test_the_slot_pool_is_never_smaller_than_the_session_pool(self):
+        """A slot evicted while another worker holds its session's lease would be closed
+        under it ('UltraMaxCudaSlot has been closed')."""
+        p = self._make()
+        fakes = [_fake_session(np.zeros((3, 512, 512), np.float32))[0] for _ in range(6)]
+        for s in fakes:
+            p._slot(s)
+        self.assertEqual(len(p._slot_pool._slots), 4)    # default bound
+        from roop.processors.ultramax_cuda_slot import UltraMaxSlotPool
+        p._slot_pool = UltraMaxSlotPool(max_slots=max(4, len(fakes)))
+        slots = [p._slot(s) for s in fakes]
+        self.assertFalse(any(s._closed for s in slots))
 
     def test_cuda_input_is_contiguous_before_its_pointer_is_bound(self):
         """`bind_input` takes a RAW POINTER and reads it as contiguous.
@@ -363,15 +372,21 @@ class TestUltraMaxRun(unittest.TestCase):
         # With the fix on, the crop's blue comes through.
         self.assertGreater(int(on[:, :, 0].mean()) - int(on[:, :, 2].mean()), 60)
 
-    def test_non_finite_output_falls_back_to_the_unenhanced_crop(self):
-        """A half-precision graph is one overflow away from a black FACE:
-        np.clip does not remove NaN and uint8(NaN) is 0."""
-        out_chw = np.zeros((3, 512, 512), np.float32)
+    def test_the_slot_zeroes_non_finite_output_so_the_guard_no_longer_rejects_it(self):
+        """KNOWN TRADE-OFF, pinned so nobody reads the guard as live. Before 2026-12-10 a NaN
+        in the network output sent the face back unenhanced (the non-finite guard). The
+        UltraMaxCudaSlot adopted from the Stage 2 brief (owner decision: verbatim) runs
+        nan_to_num(nan=0, +-inf=+-1) on every result, so a NaN pixel reaches the post chain as
+        0 (mid-grey) and the face is NOT rejected. The guard still exists downstream; it no
+        longer sees a non-finite value from this route."""
+        rng = np.random.default_rng(3)
+        out_chw = np.clip(rng.normal(0.1, 0.25, (3, 512, 512)), -1, 1).astype(np.float32)
         out_chw[0, 5, 5] = np.nan
         p = self._make(out_chw)
         frame = np.full((512, 512, 3), 77, np.uint8)
         out, scale = p.Run(None, None, frame)
-        self.assertTrue(np.array_equal(out, frame))
+        self.assertFalse(np.array_equal(out, frame), 'the non-finite guard fired after all')
+        self.assertTrue(np.isfinite(out.astype(np.float32)).all())
         self.assertEqual(scale, 1)
 
     def test_fidelity_is_bound_from_globals_every_call(self):
@@ -380,7 +395,10 @@ class TestUltraMaxRun(unittest.TestCase):
         try:
             roop.globals.codeformer_fidelity = 0.83
             p.Run(None, None, np.zeros((512, 512, 3), np.uint8))
-            self.assertAlmostEqual(float(p.io_binding.bound['w'][0]), 0.83)
+            w = p.io_binding.bound['w']
+            self.assertEqual(w.shape, ())                 # the export's scalar `w`
+            self.assertEqual(w.dtype, np.float32)         # the w32 copy's dtype
+            self.assertAlmostEqual(float(w), 0.83, places=6)
         finally:
             roop.globals.codeformer_fidelity = old
 

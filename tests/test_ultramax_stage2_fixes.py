@@ -11,7 +11,7 @@ named and the property that now holds:
 - Eye masks on the face's own landmarks (the ~33 px offset on a swapper crop), the
   template fallback unchanged, and extreme yaw.
 - Linear-light, rounded mask composites (the dark matte-edge fringe).
-- Device index and the TensorRT route gate.
+- Device index and the TensorRT route (every GPU session through its UltraMaxCudaSlot since 2026-12-10).
 - The non-CUDA (DirectML / ROCm / MPS / CPU) path never touches CUDA.
 
 CUDA-only cases carry ``pytest.mark.gpu`` and skip without a device, so the light CI
@@ -419,19 +419,21 @@ class LinearLightComposite(unittest.TestCase):
         self.assertEqual(int(out[0, 0, 0]), 180)
 
 
-# ── the TensorRT route gate and the device index (audit B1, B4) ───────────────
+# ── the TensorRT route and the device index (audit B1, B4) ────────────────────
+# Since 2026-12-10 every GPU session runs through its UltraMaxCudaSlot
+# (roop/processors/ultramax_cuda_slot.py); the FixedIOSlot / ring / TRT_RING gate is gone.
 class _Slot:
-    """A stand-in for graph_tune.FixedIOSlot's device route."""
+    """A stand-in for UltraMaxCudaSlot's device route."""
+    is_cuda = True
+
     def __init__(self, value):
         self.value = value
-        self.w = None
         self.calls = 0
+        self.fidelity = None
 
-    def set(self, name, value):
-        self.w_set = float(np.asarray(value))
-
-    def run_device_streamed(self, x, out_dtype):
+    def infer_cuda(self, x, fidelity_w=0.5, out_buffer=None):
         self.calls += 1
+        self.fidelity = fidelity_w
         # A textured output (a flat one is, correctly, rejected as collapsed).
         g = torch.Generator(device=x.device).manual_seed(7)
         return (torch.rand((1, 3, 512, 512), generator=g, device=x.device) * 1.6 - 0.8 + self.value)
@@ -439,7 +441,7 @@ class _Slot:
 
 @pytest.mark.gpu
 @needs_cuda
-class TensorRTGraphedSessionTakesTheDeviceRoute(unittest.TestCase):
+class TensorRTSessionTakesTheSlotDeviceRoute(unittest.TestCase):
 
     def _make(self, graphed):
         p = _processor()
@@ -448,43 +450,47 @@ class TensorRTGraphedSessionTakesTheDeviceRoute(unittest.TestCase):
         p._dev_index = 0
         p.session = MagicMock()
         p.session.get_providers.return_value = ['TensorrtExecutionProvider', 'CUDAExecutionProvider']
-        p.io_binding = _Slot(0.2)
+        p.io_binding = MagicMock()
         p.model_inputs = [MagicMock(), MagicMock()]
         p.model_inputs[0].name, p.model_inputs[1].name = 'x', 'w'
         p.model_outputs = [MagicMock(type='tensor(float16)')]
         p.model_outputs[0].name = 'y'
+        p._fake_slot = _Slot(0.2)
         return p
+
+    def _route(self, p, src):
+        with patch.object(p, '_slot', return_value=p._fake_slot):
+            return p._run_cuda_postprocess(src, 512, src)
 
     def test_graphed_tensorrt_runs_on_the_gpu_and_counts(self):
         p = self._make(True)
         src = np.random.default_rng(0).integers(0, 256, (512, 512, 3), dtype=np.uint8)
-        with patch.dict(os.environ, {'ROOP_ULTRAMAX_TRT_RING': '0'}):
-            out = p._run_cuda_postprocess(src, 512, src)
+        out = self._route(p, src)
         self.assertIsNotNone(out, 'a graphed TensorRT session was refused the device route')
         (frame, scale), ok = out
         self.assertTrue(ok)
         self.assertEqual(frame.shape, (512, 512, 3))
-        self.assertEqual(p.io_binding.calls, 1)
+        self.assertEqual(p._fake_slot.calls, 1)
         self.assertIs(p._cuda_iob_available, True)
-        self.assertIn('CUDA tensor post-process, graphed device route', p.cost_summary())
+        self.assertIn('CUDA slot device route, CUDA graph', p.cost_summary())
 
-    def test_ungraphed_tensorrt_still_needs_the_ring_switch(self):
+    def test_ungraphed_tensorrt_takes_the_device_route_too(self):
+        """It needed ROOP_ULTRAMAX_TRT_RING=1 before the slot pool; there is no switch now."""
         p = self._make(False)
-        src = np.zeros((512, 512, 3), np.uint8)
-        with patch.dict(os.environ, {'ROOP_ULTRAMAX_TRT_RING': '0'}):
-            self.assertIsNone(p._run_cuda_postprocess(src, 512, src))
-        self.assertIs(p._cuda_iob_available, False)
+        src = np.random.default_rng(1).integers(0, 256, (512, 512, 3), dtype=np.uint8)
+        out = self._route(p, src)
+        self.assertIsNotNone(out)
+        self.assertEqual(p._fake_slot.calls, 1)
+        self.assertIs(p._cuda_iob_available, True)
+        self.assertNotIn('CUDA graph', p.cost_summary())
 
-    def test_the_ring_is_asked_for_this_processors_device(self):
+    def test_the_slot_is_built_for_this_processors_device(self):
         p = self._make(False)
-        p.session.get_providers.return_value = ['CUDAExecutionProvider']
         p._dev_index = 3
-        seen = []
-        import roop.optimized_processor as op
-        with patch.object(op, 'zero_copy_enabled', return_value=True), \
-                patch.object(op, 'get_zero_copy_pool', side_effect=lambda d: seen.append(d) or None):
-            p._run_cuda_postprocess(np.zeros((512, 512, 3), np.uint8), 512, None)
-        self.assertEqual(seen, [3])
+        with patch.object(p._slot_pool, 'get_or_create', return_value=p._fake_slot) as goc:
+            p._slot(p.session)
+        self.assertEqual(goc.call_args.args[1], 3)
+        self.assertEqual(goc.call_args.kwargs.get('enable_cuda_graph'), False)
 
 
 # ── real ORT CUDA IOBinding: tensor validity under many workers ──────────────
@@ -640,22 +646,38 @@ class EachWorkerPostProcessesOnItsOwnStream(unittest.TestCase):
 
 
 # ── the non-CUDA path (DirectML / ROCm / MPS / CPU) ─────────────────────────
+def _cpu_session(out_chw):
+    """A CPU-provider session with the w32 export's IO metadata; UltraMaxCudaSlot feeds it
+    through ``session.run`` (``infer_numpy``)."""
+    sess = MagicMock()
+    sess.get_inputs.return_value = [
+        types.SimpleNamespace(name='x', type='tensor(float)', shape=['batch', 3, 512, 512]),
+        types.SimpleNamespace(name='w', type='tensor(float)', shape=[])]
+    sess.get_outputs.return_value = [
+        types.SimpleNamespace(name='y', type='tensor(float)', shape=['batch', 3, 'h', 'w'])]
+    sess.get_providers.return_value = ['CPUExecutionProvider']
+    sess.run.return_value = [out_chw[None]]
+    return sess
+
+
 class NonCudaPathNeverTouchesCuda(unittest.TestCase):
 
-    def test_cpu_device_runs_the_cpu_chain(self):
+    def _cpu_processor(self, out_chw):
         p = Enhance_UltraMax()
         p.devicename = 'cpu'
         p.in_dtype = np.float32
         p._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0).astype(np.float32)
-        rng = np.random.default_rng(4)
-        out_chw = np.clip(rng.normal(0.1, 0.25, (3, 512, 512)), -1, 1).astype(np.float32)
-        iob = MagicMock()
-        iob.copy_outputs_to_cpu = MagicMock(return_value=[out_chw[None]])
-        p.session, p.io_binding = MagicMock(), iob
+        p.session, p.io_binding = _cpu_session(out_chw), MagicMock()
         p.model_inputs = [MagicMock(), MagicMock()]
         p.model_inputs[0].name, p.model_inputs[1].name = 'x', 'w'
         p.model_outputs = [MagicMock()]
         p.model_outputs[0].name = 'y'
+        return p
+
+    def test_cpu_device_runs_the_cpu_chain(self):
+        rng = np.random.default_rng(4)
+        out_chw = np.clip(rng.normal(0.1, 0.25, (3, 512, 512)), -1, 1).astype(np.float32)
+        p = self._cpu_processor(out_chw)
         face, _ = _face_in('arcface')
         crop = rng.integers(0, 256, (256, 256, 3), dtype=np.uint8)
 
@@ -668,24 +690,22 @@ class NonCudaPathNeverTouchesCuda(unittest.TestCase):
         self.assertEqual(out.shape, (512, 512, 3))
         self.assertEqual(out.dtype, np.uint8)
         self.assertEqual(scale, 2)
+        self.assertEqual(p.session.run.call_count, 1)        # through the slot's host feed
+        self.assertFalse(next(iter(p._slot_pool._slots.values())).is_cuda)
 
-    def test_cpu_nan_output_returns_the_unenhanced_crop(self):
-        p = Enhance_UltraMax()
-        p.devicename = 'cpu'
-        p.in_dtype = np.float32
-        p._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0).astype(np.float32)
-        out_chw = np.zeros((3, 512, 512), np.float32)
+    def test_cpu_nan_output_is_zeroed_by_the_slot_not_rejected(self):
+        """KNOWN TRADE-OFF (2026-12-10, owner decision to adopt the slot verbatim): the slot's
+        nan_to_num zeroes a NaN before the CPU chain's non-finite guard, which therefore no
+        longer returns the unenhanced crop. Pinned so the guard is not read as live."""
+        rng = np.random.default_rng(5)
+        out_chw = np.clip(rng.normal(0.1, 0.25, (3, 512, 512)), -1, 1).astype(np.float32)
         out_chw[0, 0, 0] = np.nan
-        iob = MagicMock()
-        iob.copy_outputs_to_cpu = MagicMock(return_value=[out_chw[None]])
-        p.session, p.io_binding = MagicMock(), iob
-        p.model_inputs = [MagicMock(), MagicMock()]
-        p.model_inputs[0].name, p.model_inputs[1].name = 'x', 'w'
-        p.model_outputs = [MagicMock()]
+        p = self._cpu_processor(out_chw)
         crop = np.full((512, 512, 3), 77, np.uint8)
         with patch.object(UM, '_TORCH_CUDA', False):
             out, scale = p.Run(None, None, crop)
-        np.testing.assert_array_equal(out, crop)
+        self.assertFalse(np.array_equal(out, crop))
+        self.assertEqual(scale, 1)
 
 
 if __name__ == '__main__':

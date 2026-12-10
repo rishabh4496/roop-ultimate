@@ -137,7 +137,7 @@ contiguous CUDA input and output tensors, each with a `torch.cuda.Event`.
 | A lease takes the slot's lock, runs on the thread's own CUDA stream, and `wait_event`s the slot's event; leaving it records the event | `lease` |
 | ORT runs on its OWN stream, so `wait_event` cannot order it against Torch: a host wait on `slot.ready` before the run and `synchronize_outputs()` after | `ZeroCopySlot.run` |
 | Everything handed to `bind_input` is dense: `load()` gathers a strided source with `copy_` | `ZeroCopySlot.load` |
-| A Torch-owned OUTPUT pointer only when the session declares the full static output shape (GPEN Realistic, RF++: measured byte-identical under TensorRT). A dynamic output (CodeFormer / UltraMax) stays ORT-owned, copied to a fresh Torch tensor — a Torch pointer there striped faces | `run(output_is_static=...)`, `enhance_common.ort_cuda_output_to_torch` |
+| A Torch-owned OUTPUT pointer only when the session declares the full static output shape (GPEN Realistic, RF++: measured byte-identical under TensorRT). A dynamic output (CodeFormer) stays ORT-owned, copied to a fresh Torch tensor — a Torch pointer there striped faces. Exception: UltraMax since 2026-12-10 binds a Torch output with an explicit `(1,3,512,512)` shape through `UltraMaxCudaSlot`, measured bit-identical to the ORT-owned route (section at the end) | `run(output_is_static=...)`, `enhance_common.ort_cuda_output_to_torch` |
 | Lock order is ring slot, then session lease (`exclusive`); a nested lease on one ring raises | `lease`, `_zero_copy_ready` callers |
 | The binding is cleared after every run, so a later host-path call cannot write into a slot it no longer holds; every host path rebinds its own output | `ZeroCopySlot.run` (`finally`), the three `Run()` host branches |
 | A ring that would leave less than the VRAM governor's margin (1.5 GB) free is built with fewer slots; `stats()` carries allocated / peak MiB | `_ring`, `stats` |
@@ -145,8 +145,9 @@ contiguous CUDA input and output tensors, each with a `torch.cuda.Event`.
 
 Wired: `Enhance_GPENRealistic`, `Enhance_RestoreFormerPPlus` (ONNX Runtime session; the opt-in
 native engine keeps the host path) — both default ON, `ROOP_ZEROCOPY_ENHANCE=0` returns them to
-the host path. `Enhance_UltraMax` uses the ring for its input; on TensorRT it stays on the host path
-unless `ROOP_ULTRAMAX_TRT_RING=1` (see `docs/perf/stage3_zero_copy_ring_2026-10-18.md`).
+the host path. `Enhance_UltraMax` no longer uses the ring: since 2026-12-10 it runs every session through
+its own `UltraMaxCudaSlot` (see "UltraMax slot pool" at the end of this file), and `ROOP_ULTRAMAX_TRT_RING`
+is gone.
 The compositor still takes NumPy, so ONE device-to-host copy of the finished uint8 face remains per
 face; removing it means changing the merger API, not the enhancers.
 
@@ -164,7 +165,7 @@ above (rejected, 23% slower), the GPEN-256 *network* gains. What the tune decide
 | GPEN-256 (GPEN 256, GPEN 256 Pro) | on, +10% | on, +13% |
 | GPEN-512 (GPEN, GPEN Ultimate, GPEN Realistic) | off: +3.1-3.5% single-threaded, -1.5 to -2.6% at 4 threads | off (+2%, and the output moved by 1.3e-3) |
 | CodeFormer (FP32 tier) | on since the float32-`w` copy (below): +8.8% tune, +7.0% `Run()` one thread, +2.5% at 4 threads | on, +6.9% |
-| UltraMax | on since the float32-`w` copy and its own batch-1 profile (below): +8.9% tune, +4.0% one thread, +10.5% at 4 threads | cannot capture |
+| UltraMax | on since the float32-`w` copy and its own batch-1 profile (below): +8.9% tune, +4.0% one thread, +10.5% at 4 threads. The tune still decides; since 2026-12-10 the graph is captured by `UltraMaxCudaSlot`, not a `FixedIOSlot` (section at the end) | cannot capture |
 | CodeFormer fp16 tier (same file as UltraMax) | **off by default** (`graph_tune.DEFAULT_OFF`): +6.1% on one thread, -9.4% / -15.0% at 4 threads in two runs | cannot capture |
 | GFPGAN, RestoreFormer++, Restore Ultra | off, under 5% | off, under 5% |
 
@@ -173,7 +174,7 @@ above (rejected, 23% slower), the GPEN-256 *network* gains. What the tune decide
 | A graph replays captured device addresses, so a graphed session owns one `FixedIOSlot`: EVERY input and output bound to one ORT-owned device buffer for life. It is never run through any other binding | `graph_tune.FixedIOSlot`; each processor's `Run` |
 | Outputs the model leaves symbolic (CodeFormer, RestoreFormer++) are sized from one plain run and stored with the verdict | `graph_tune.probe_outputs`, `decide` |
 | The slot's host copies run on its own NON-BLOCKING stream. `update_inplace` / `OrtValue.numpy()` copy on the legacy default stream, which stalls every other context | `FixedIOSlot._copy` |
-| The zero-copy ring (RestoreFormer++, GPEN Realistic, UltraMax) hands a graphed slot its tensor device-to-device. The output is copied out of the ORT-owned buffer, never bound into torch memory | `FixedIOSlot.run_device` |
+| The zero-copy ring (RestoreFormer++, GPEN Realistic; UltraMax until 2026-12-10) hands a graphed slot its tensor device-to-device. The output is copied out of the ORT-owned buffer, never bound into torch memory | `FixedIOSlot.run_device` |
 | Capture is enabled on the LEADING GPU provider only. In a TensorRT chain the CUDA EP fallback does not capture | `graph_tune.graph_providers` |
 | A graph is kept only if its output is finite and within 1e-3 of the plain output for the image AND for a changed value of every other input, and it is >= 5% faster. Under TensorRT a graph froze CodeFormer's fidelity weight (output off by 2.1 in [-1, 1], 52/255 per pixel); the check now refuses it | `graph_tune.measure`, `verdict` |
 | 5%, not 3%: the 512-px GPEN networks cleared 3% single-threaded and lost throughput at 4 threads | `graph_tune.MIN_GAIN` |
@@ -256,3 +257,45 @@ context.
 Same render: end-to-end 7.74 fps over 600 frames (wall 77.5 s; the timed render phase 13.58 fps), GPU util mean 48% /
 peak 93%, ~6 frames in flight. The pre-existing frame is unchanged: removing GPU work moves the clock, redistributing
 it does not. RTX 3060: not measured; TensorRT and the second stream are not admitted there (policy table above).
+
+## UltraMax slot pool (2026-12-10, RTX 4070)
+
+The UltraMax Stage 2 brief supplied `roop/processors/ultramax_cuda_slot.py` (`UltraMaxCudaSlot`,
+`UltraMaxSlotPool`) to be adopted verbatim, with all UltraMax inference routed through it. The owner chose that
+after the conflicts with this file were laid out. Every UltraMax session (TensorRT or CUDA EP, graphed or not)
+now owns one slot, created on its first lease. The slot holds fixed Torch input / `w` / output buffers bound once,
+runs one graph-free warmup (`gpu_graph_id=-1`) before the first real call captures, and copies the result into a
+fresh FP32 tensor before its lock is released. Non-GPU sessions (DirectML, ROCm, MPS, CPU) and a face the device
+route declines use `infer_numpy`. `Release` calls `close_all()` before the session pool is released. The slot pool
+is never smaller than the session pool.
+
+This replaced the graphed `FixedIOSlot` on a `_PinnedThread`, the zero-copy ring and the plain external binding,
+and departs from three rules above:
+
+| Rule above | What the slot does | Measured |
+|---|---|---|
+| A dynamic output stays ORT-owned (striped faces) | Binds a Torch output with the explicit shape `(1,3,512,512)` | Bit-identical, below |
+| A graphed session runs only through its `FixedIOSlot`, on one pinned thread | Runs the graphed TensorRT session from the calling worker thread. ORT records one graph per thread | Real render, below: 444 calls from 11 worker threads on 2 slots while the mask graphs ran, 0 errors, output bit-identical to the old route. Not measured: 600 frames, or a busier clip where more threads record at once |
+| UltraMax's non-finite guard returns the unenhanced face | `nan_to_num(nan=0, ±inf=±1)` on every result, so the guard no longer sees NaN from the network | Pinned by `test_the_slot_zeroes_non_finite_output_so_the_guard_no_longer_rejects_it`. Only the collapse guard can still reject a broken face |
+
+Parity, `Run()` on 12 real crops from `single/s1.mp4`, fidelity 0.5, one process per arm:
+- Null control (old route twice): difference 0 on both providers.
+- New route vs old route: mean 0.0000/255, max pixel 0, on TensorRT (graphed) and on the CUDA EP.
+- 4 threads x 3 shuffled rounds against each arm's own single-thread output: 0.
+- The graph follows `w`: at fidelity 0.9, graphed and plain gave difference 0. Against the 0.5 output: mean 1.91/255.
+- Per face, one thread: TensorRT 26.5 vs 25.5 ms; CUDA EP 133.0 vs 128.8 ms. Single timings only, not a speed claim.
+
+Render: the regression benchmark's real render (300 frames 1080p, threads 20, live config, TensorRT, UltraMax graphed),
+three arms new / old / new.
+- The restorer bypass was patched off in the harness only. With the live `auto_bypass_restorer_native_swap: true` and
+  hyperswap, every face of 320 px or less (all of this clip's) skips UltraMax. The stock regression run therefore
+  calls `Run()` 0 times, and its baseline's `enhance` row reads 0 calls too: it cannot validate an UltraMax change.
+- Each arm: `Run()` 444, swap 300/300. New arms: `infer_cuda` 444 from 11 threads, 2 slots, 0 errors, 0 non-finite raw
+  outputs.
+- Output video: new vs old 0 difference on all 300 frames; new vs new 0.
+- 7.69 / 7.67 fps new vs 7.51 old: one run each, not a speed claim.
+
+Harnesses: `tools/ultramax_slot_parity.py` + `tools/ultramax_slot_compare.py` (the parity runs above),
+`tools/ultramax_render_slot_count.py` + `tools/compare_render_frames.py` (the render arms), and
+`tests/test_ultramax_cuda_slot.py` (a real ORT session with UltraMax's IO signature and a symbolic output, plain and
+graphed CUDA EP). RTX 3060: not run.

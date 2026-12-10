@@ -101,6 +101,9 @@ ACCEPTED_SILENT = {
     'roop/processors/FaceSwapInsightFace.py': 1,
     'roop/openvino_runner.py': 1,   # _on_done: the error is stored and re-raised by the waiting thread
     'roop/processors/graph_tune.py': 1,   # _PinnedThread._loop: the error is handed back and re-raised by the caller
+    # Verbatim from the UltraMax Stage 2 brief (2026-12-10, owner decision): the async RunOptions
+    # fallback (None = the synchronous run) and the stream sync inside close().
+    'roop/processors/ultramax_cuda_slot.py': 2,
     'roop/processors/Mask_XSeg.py': 1,
     'roop/processors/face_enhancer.py': 1, 'roop/processors/face_swapper.py': 2,
     'roop/processors/frame/inference_engine.py': 4,
