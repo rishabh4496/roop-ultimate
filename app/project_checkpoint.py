@@ -257,6 +257,21 @@ def runtime_identity(payload: Mapping[str, Any], cfg: Any, effective_provider: A
     }
 
 
+def _pre_stage5_fingerprint(payload: Mapping[str, Any]) -> str:
+    """The fingerprint a checkpoint written before UltraMax Stage 5 (9222d54) carries.
+
+    Those payloads had no ultramax_* realism keys, and the enhancer ran at the
+    hard-coded defaults, so a key AT its default is the same render as the key
+    absent. `load()` and `_checkpoint_payload` now add the keys, which changed the
+    digest of every old checkpoint and made all of them fail resume. A key moved
+    off its default still changes the digest, as it should."""
+    from roop import render_policy
+    defaults = render_policy.ULTRAMAX_REALISM_DEFAULTS
+    legacy = {k: v for k, v in dict(payload or {}).items()
+              if not (k in defaults and type(v) is type(defaults[k]) and v == defaults[k])}
+    return fingerprint(legacy)
+
+
 def _normalize_settings_payload(payload: Mapping[str, Any] | None) -> dict:
     from roop import render_policy
     data = json.loads(json.dumps(dict(payload or {}), default=_json_default))
@@ -789,7 +804,8 @@ def validate(record: Mapping[str, Any], cfg: Any, current_payload: Mapping[str, 
 
     saved_payload = (record.get("settings") or {}).get("payload") or {}
     payload = current_payload if current_payload is not None else saved_payload
-    if fingerprint(payload) != (record.get("settings") or {}).get("fingerprint"):
+    saved_fp = (record.get("settings") or {}).get("fingerprint")
+    if fingerprint(payload) != saved_fp and _pre_stage5_fingerprint(payload) != saved_fp:
         reasons.append("processing settings differ from the checkpoint")
 
     saved_runtime = record.get("runtime") or {}

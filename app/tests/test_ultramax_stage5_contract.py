@@ -206,6 +206,28 @@ class TestUltraMaxStage5Contract(unittest.TestCase):
             for k, v in EXPECTED_DEFAULTS.items():
                 self.assertEqual(ckpt["settings"]["payload"][k], v)
 
+    def test_pre_stage5_checkpoint_still_validates(self):
+        """A checkpoint fingerprinted before Stage 5 had no ultramax_* keys; load() adds
+        them, which must not turn every old checkpoint into 'settings differ'."""
+        old_payload = {"swap_model": "realswap", "selected_enhancer": "UltraMax"}
+        record = {"settings": {"payload": dict(old_payload),
+                               "fingerprint": project_checkpoint.fingerprint(old_payload)}}
+        diff = "processing settings differ from the checkpoint"
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(project_checkpoint, "PROJECTS_DIR", tmp):
+                Path(project_checkpoint.project_path("old5")).write_text(json.dumps(record), encoding="utf-8")
+                loaded = project_checkpoint.load("old5")
+        self.assertIn("ultramax_texture_detail", loaded["settings"]["payload"])
+        self.assertNotIn(diff, project_checkpoint.validate(loaded, SimpleNamespace(), check_partial=False))
+        # The live payload of a Stage 5 client carries the keys at their defaults: same render.
+        live = dict(old_payload, **EXPECTED_DEFAULTS)
+        self.assertNotIn(diff, project_checkpoint.validate(loaded, SimpleNamespace(), current_payload=live,
+                                                           check_partial=False))
+        # A realism key moved off its default is a different render and must still be refused.
+        moved = dict(live, ultramax_grain_match=0.9)
+        self.assertIn(diff, project_checkpoint.validate(loaded, SimpleNamespace(), current_payload=moved,
+                                                        check_partial=False))
+
     def test_enhancer_routes_schema_and_sync(self):
         with (
             mock.patch.object(roop_globals, "ultramax_texture_detail", 0.42),
@@ -247,9 +269,20 @@ class TestUltraMaxStage5Contract(unittest.TestCase):
                 api_mod._validate_settings_payload({"ultramax_eye_protect": 0.65, "ultramax_local_color": False})
             )
 
-            cp = api_mod._checkpoint_payload({"swap_model": "realswap", "_project_id": "x"})
+            with mock.patch.object(roop_globals, "CFG", SimpleNamespace()):
+                cp = api_mod._checkpoint_payload({"swap_model": "realswap", "_project_id": "x"})
             for k, v in EXPECTED_DEFAULTS.items():
                 self.assertEqual(cp[k], v)
+            # A payload without the keys renders at config.yaml's values (_apply_enhancer_settings
+            # reads CFG), so the checkpoint must record those, or a resume renders a different look.
+            cfg = SimpleNamespace(ultramax_texture_detail=0.1, ultramax_grain_match=0.9,
+                                  ultramax_local_color=False, ultramax_eye_protect=0.2)
+            with mock.patch.object(roop_globals, "CFG", cfg):
+                cp = api_mod._checkpoint_payload({"swap_model": "realswap"})
+                api_mod._apply_enhancer_settings({"swap_model": "realswap"})
+            for k in EXPECTED_DEFAULTS:
+                self.assertEqual(cp[k], getattr(cfg, k))
+                self.assertEqual(getattr(roop_globals, k), cp[k])
 
             api_mod._apply_enhancer_settings(
                 {

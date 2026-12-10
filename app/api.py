@@ -763,7 +763,9 @@ def _checkpoint_payload(payload):
     from roop import render_policy
     cleaned = {key: value for key, value in (payload or {}).items()
                if not str(key).startswith("_") and key != "target_index"}
-    defaults = render_policy.ultramax_realism_settings(cleaned)
+    # cfg= as `_apply_enhancer_settings` does: a payload without the keys renders at
+    # the config.yaml values, so the checkpoint must record those, not the hard-coded ones.
+    defaults = render_policy.ultramax_realism_settings(cleaned, cfg=roop_globals.CFG)
     for k, v in defaults.items():
         if k not in cleaned or cleaned[k] is None:
             cleaned[k] = v
