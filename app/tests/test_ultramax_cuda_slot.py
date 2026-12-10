@@ -81,6 +81,26 @@ class HostFeed(unittest.TestCase):
         pool.close_all()
         self.assertEqual(pool._slots, {})
 
+    def test_pool_replaces_closed_slot_and_id_collision_slot(self):
+        pool = UltraMaxSlotPool(max_slots=2)
+        a = _session(['CPUExecutionProvider'])
+        s1 = pool.get_or_create(a, input_shape=SHAPE, output_shape=SHAPE)
+        s1.close()
+        s2 = pool.get_or_create(a, input_shape=SHAPE, output_shape=SHAPE)
+        self.assertIsNot(s2, s1)
+        self.assertFalse(s2._closed)
+
+        # Simulate Python id(session) reuse after an earlier session was GC'd
+        b = _session(['CPUExecutionProvider'])
+        stale_slot = pool.get_or_create(a, input_shape=SHAPE, output_shape=SHAPE)
+        pool._slots[(id(b), SHAPE)] = stale_slot
+        s3 = pool.get_or_create(b, input_shape=SHAPE, output_shape=SHAPE)
+        self.assertIsNot(s3, stale_slot)
+        self.assertTrue(stale_slot._closed)
+        self.assertIs(s3._session, b)
+        self.assertFalse(s3._closed)
+        pool.close_all()
+
 
 class SessionUserStreamDetection(unittest.TestCase):
     """Enhance_UltraMax._session_user_stream: read the session's own provider options."""
@@ -202,6 +222,47 @@ class CudaRoute(unittest.TestCase):
         self.assertEqual(out[0, 0, 0, 0], 0.0)
         self.assertEqual(out[0, 0, 0, 1], 1.0)
         self.assertEqual(out[0, 0, 0, 2], -1.0)
+
+    def test_warmup_falls_back_when_gpu_graph_id_config_entry_raises(self):
+        from unittest.mock import MagicMock
+        import roop.processors.ultramax_cuda_slot as mod
+
+        torch = self.torch
+        for use_user_stream in (False, True):
+            sess = MagicMock()
+            sess.get_providers.return_value = ['CUDAExecutionProvider']
+            inp0 = MagicMock(name='x', type='tensor(float16)', shape=[1, 3, 8, 8])
+            inp0.name = 'x'
+            inp1 = MagicMock(name='w', type='tensor(float)', shape=[])
+            inp1.name = 'w'
+            out0 = MagicMock(name='y', type='tensor(float16)', shape=[1, 3, 8, 8])
+            out0.name = 'y'
+            sess.get_inputs.return_value = [inp0, inp1]
+            sess.get_outputs.return_value = [out0]
+            io_binding = MagicMock()
+            sess.io_binding.return_value = io_binding
+
+            stream = torch.cuda.Stream() if use_user_stream else None
+            slot = UltraMaxCudaSlot(
+                sess,
+                input_shape=SHAPE,
+                output_shape=SHAPE,
+                use_user_stream=use_user_stream,
+                cuda_stream=stream,
+                enable_cuda_graph=True,
+            )
+
+            ro_instance = MagicMock()
+            ro_instance.add_run_config_entry.side_effect = RuntimeError('unsupported')
+            with unittest.mock.patch.object(mod.ort, 'RunOptions', return_value=ro_instance):
+                slot._run_warmup_if_needed()
+
+            self.assertTrue(slot._warmed_up)
+            sess.run_with_iobinding.assert_called_once_with(io_binding)
+            if not use_user_stream:
+                io_binding.synchronize_inputs.assert_called_once()
+                io_binding.synchronize_outputs.assert_called_once()
+            slot.close()
 
 
 if __name__ == '__main__':

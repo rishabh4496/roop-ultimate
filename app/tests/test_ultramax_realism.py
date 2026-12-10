@@ -143,6 +143,61 @@ class ModuleNumerics(unittest.TestCase):
         # measured 0.0009/255 max on the RTX 4070
         self.assertLess(float(np.abs(gpu - cpu).max()) * 255, 0.02)
 
+    @pytest.mark.gpu
+    @needs_cuda
+    def test_torch_feature_masks_match_numpy_and_sync_free_for_novel_landmarks(self):
+        enh, plate = _images(11)
+        e_t = torch.from_numpy(enh).cuda().float().permute(2, 0, 1)[None] / 255
+        p_t = torch.from_numpy(plate).cuda().float().permute(2, 0, 1)[None] / 255
+        lm_warm = np.array([[193, 240], [319, 240], [257, 314], [201, 371], [313, 371]], np.float32)
+        lm_novel = np.array([[182, 228], [328, 250], [252, 318], [198, 368], [308, 382]], np.float32)
+
+        for got_t, want_np in zip(R._build_feature_masks_torch(512, 512, e_t.device, lm_novel),
+                                  R.build_feature_masks_np(512, 512, lm_novel)):
+            np.testing.assert_allclose(got_t[0, 0].cpu().numpy(), want_np, atol=1e-5)
+
+        R.apply_ultramax_realism_torch(e_t, p_t, landmarks_5=lm_warm, target_face_px=300.0, bgr_io=True)
+        torch.cuda.synchronize()
+        torch.cuda.set_sync_debug_mode('error')
+        try:
+            out = R.apply_ultramax_realism_torch(e_t, p_t, landmarks_5=lm_novel, target_face_px=300.0, bgr_io=True)
+        finally:
+            torch.cuda.set_sync_debug_mode('default')
+        gpu = out[0].permute(1, 2, 0).cpu().numpy()
+        cpu = R.apply_ultramax_realism_numpy(enh.astype(np.float32) / 255,
+                                             plate.astype(np.float32) / 255,
+                                             landmarks_5=lm_novel, target_face_px=300.0, bgr_io=True)
+        self.assertLess(float(np.abs(gpu - cpu).max()) * 255, 0.02)
+
+    def test_eye_catchlight_boosts_monotonically_without_darkening(self):
+        h, w = 128, 128
+        lm5 = R._canonical_landmarks_5(h, w)
+        eye_m, _, _ = R.build_feature_masks_np(h, w, lm5)
+        # Bright specular highlight in enh around the left eye, darker target plate
+        enh = np.full((h, w, 3), 0.35, np.float32)
+        cx, cy = int(round(lm5[0, 0])), int(round(lm5[0, 1]))
+        enh[cy - 3 : cy + 4, cx - 3 : cx + 4] = 0.96
+        tgt = np.full((h, w, 3), 0.25, np.float32)
+        out_eye = R.apply_ultramax_realism_numpy(
+            enh, tgt, landmarks_5=lm5, texture_detail=0.0, grain_match=0.0,
+            local_color=True, eye_protect=1.0,
+        )
+        out_no_eye = R.apply_ultramax_realism_numpy(
+            enh, tgt, landmarks_5=lm5, texture_detail=0.0, grain_match=0.0,
+            local_color=True, eye_protect=0.0,
+        )
+        self.assertGreater(eye_m[cy, cx], 0.9)
+        self.assertGreater(float(out_eye[cy, cx].mean()), float(out_no_eye[cy, cx].mean()) + 0.04)
+        self.assertGreater(float(out_eye[cy, cx].mean()), 0.94)
+        if _CUDA:
+            out_eye_t = R.apply_ultramax_realism_torch(
+                torch.from_numpy(enh).cuda().permute(2, 0, 1)[None],
+                torch.from_numpy(tgt).cuda().permute(2, 0, 1)[None],
+                landmarks_5=lm5, texture_detail=0.0, grain_match=0.0,
+                local_color=True, eye_protect=1.0,
+            )
+            np.testing.assert_allclose(out_eye_t[0].permute(1, 2, 0).cpu().numpy(), out_eye, atol=1e-4)
+
 
 def _full_frame_masks(h, w, lm5):
     """The original whole-frame mask build (as shipped verbatim in 882f435)."""

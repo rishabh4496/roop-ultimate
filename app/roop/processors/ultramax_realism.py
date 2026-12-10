@@ -221,21 +221,6 @@ def build_feature_masks_np(
 # =============================================================================
 # PyTorch GPU-Native Path (Zero CPU Sync, FP32 Internal Math)
 # =============================================================================
-def _get_torch_oklab_matrices(device: Any) -> Tuple[Any, Any, Any, Any]:
-    key = str(device)
-    cached = _CACHE.matrices.get(key)
-    if cached is not None:
-        return cached
-    mats = (
-        torch.tensor(_M_RGB_TO_LMS, dtype=torch.float32, device=device),
-        torch.tensor(_M_LMS_TO_OKLAB, dtype=torch.float32, device=device),
-        torch.tensor(_M_OKLAB_TO_LMS, dtype=torch.float32, device=device),
-        torch.tensor(_M_LMS_TO_RGB, dtype=torch.float32, device=device),
-    )
-    _CACHE.matrices[key] = mats
-    return mats
-
-
 def _get_torch_gauss_1d(sigma: float, radius: int, channels: int, device: Any) -> Tuple[Any, Any]:
     key = (str(device), round(float(sigma), 3), int(radius), int(channels))
     cached = _CACHE.kernels.get(key)
@@ -284,25 +269,98 @@ def _linear_to_srgb_torch(x: Any) -> Any:
     )
 
 
-def _mat3_nchw(x: Any, m: Any) -> Any:
-    return F.conv2d(x, m.view(3, 3, 1, 1))
+def _mat3_nchw(x: Any, m: Tuple[Tuple[float, float, float], ...]) -> Any:
+    c0, c1, c2 = x[:, 0:1], x[:, 1:2], x[:, 2:3]
+    o0 = m[0][0] * c0 + m[0][1] * c1 + m[0][2] * c2
+    o1 = m[1][0] * c0 + m[1][1] * c1 + m[1][2] * c2
+    o2 = m[2][0] * c0 + m[2][1] * c1 + m[2][2] * c2
+    return torch.cat([o0, o1, o2], dim=1)
 
 
 def _srgb_to_oklab_torch(rgb: Any) -> Any:
-    m1, m2, _, _ = _get_torch_oklab_matrices(rgb.device)
     lin = _srgb_to_linear_torch(rgb)
-    lms = _mat3_nchw(lin, m1).clamp_min(0.0)
+    lms = _mat3_nchw(lin, _M_RGB_TO_LMS).clamp_min(0.0)
     lms_c = lms.clamp_min(1e-12).pow(1.0 / 3.0)
     lms_c = torch.where(lms > 0.0, lms_c, torch.zeros_like(lms_c))
-    return _mat3_nchw(lms_c, m2)
+    return _mat3_nchw(lms_c, _M_LMS_TO_OKLAB)
 
 
 def _oklab_to_srgb_torch(lab: Any) -> Any:
-    _, _, m2_inv, m1_inv = _get_torch_oklab_matrices(lab.device)
-    lms_c = _mat3_nchw(lab, m2_inv)
+    lms_c = _mat3_nchw(lab, _M_OKLAB_TO_LMS)
     lms = lms_c * lms_c * lms_c
-    lin = _mat3_nchw(lms, m1_inv)
+    lin = _mat3_nchw(lms, _M_LMS_TO_RGB)
     return _linear_to_srgb_torch(lin)
+
+
+def _get_torch_grid(h: int, w: int, device: Any) -> Tuple[Any, Any, Any]:
+    key = ("grid", str(device), h, w)
+    cached = _CACHE.canonical_masks.get(key)
+    if cached is not None:
+        _CACHE.canonical_masks.move_to_end(key)
+        return cached
+    yy = torch.arange(h, dtype=torch.float32, device=device).view(1, 1, h, 1)
+    xx = torch.arange(w, dtype=torch.float32, device=device).view(1, 1, 1, w)
+    r_face = torch.sqrt(((xx - w * 0.5) / (0.42 * w)) ** 2 + ((yy - h * 0.5) / (0.46 * h)) ** 2)
+    face_ell = 1.0 - _smoothstep_torch(0.75, 1.05, r_face)
+    val = (xx, yy, face_ell)
+    _CACHE.canonical_masks[key] = val
+    while len(_CACHE.canonical_masks) > _CACHE.max_entries:
+        _CACHE.canonical_masks.popitem(last=False)
+    return val
+
+
+def _build_feature_masks_torch(
+    h: int,
+    w: int,
+    device: Any,
+    landmarks_5: Optional[np.ndarray] = None,
+) -> Tuple[Any, Any, Any]:
+    if landmarks_5 is None:
+        tkey = ("canon", str(device), h, w)
+        cached = _CACHE.canonical_masks.get(tkey)
+        if cached is not None:
+            _CACHE.canonical_masks.move_to_end(tkey)
+            return cached
+        lm5 = _canonical_landmarks_5(h, w)
+    else:
+        tkey = None
+        lm5 = np.asarray(landmarks_5, dtype=np.float32)
+
+    xx, yy, face_ell = _get_torch_grid(h, w, device)
+    le, re, nose, lm, rm = lm5[0], lm5[1], lm5[2], lm5[3], lm5[4]
+    evx, evy = float(re[0] - le[0]), float(re[1] - le[1])
+    ipd = max(math.hypot(evx, evy), 0.12 * w)
+    cos_a, sin_a = evx / ipd, evy / ipd
+
+    def _rot_ell(cx: float, cy: float, rx: float, ry: float, feather: float) -> Any:
+        dx = xx - cx
+        dy = yy - cy
+        u = (dx * cos_a + dy * sin_a) * (1.0 / max(rx, 1.0))
+        v = (-dx * sin_a + dy * cos_a) * (1.0 / max(ry, 1.0))
+        r = torch.sqrt(u * u + v * v + 1e-8)
+        return 1.0 - _smoothstep_torch(1.0 - feather, 1.0 + feather, r)
+
+    eye_m = torch.maximum(
+        _rot_ell(float(le[0]), float(le[1]), 0.25 * ipd, 0.14 * ipd, 0.40),
+        _rot_ell(float(re[0]), float(re[1]), 0.25 * ipd, 0.14 * ipd, 0.40),
+    )
+    bsx, bsy = sin_a * (0.14 * ipd) * 0.4, -cos_a * (0.14 * ipd) * 0.4
+    eye_brow_excl = torch.maximum(
+        _rot_ell(float(le[0]) + bsx, float(le[1]) + bsy, 0.34 * ipd, 0.28 * ipd, 0.30),
+        _rot_ell(float(re[0]) + bsx, float(re[1]) + bsy, 0.34 * ipd, 0.28 * ipd, 0.30),
+    )
+    mcx, mcy = 0.5 * float(lm[0] + rm[0]), 0.5 * float(lm[1] + rm[1])
+    mw = max(math.hypot(float(rm[0] - lm[0]), float(rm[1] - lm[1])), 0.45 * ipd)
+    mouth_excl = _rot_ell(mcx, mcy, 0.68 * mw, 0.26 * ipd, 0.30)
+    nostril_excl = _rot_ell(float(nose[0]), float(nose[1]), 0.22 * ipd, 0.14 * ipd, 0.30)
+    grain_reg = (1.0 - torch.maximum(torch.maximum(eye_brow_excl, mouth_excl), nostril_excl)).clamp(0.0, 1.0)
+
+    res = (eye_m, grain_reg, face_ell)
+    if tkey is not None:
+        _CACHE.canonical_masks[tkey] = res
+        while len(_CACHE.canonical_masks) > _CACHE.max_entries:
+            _CACHE.canonical_masks.popitem(last=False)
+    return res
 
 
 def apply_ultramax_realism_torch(
@@ -328,19 +386,7 @@ def apply_ultramax_realism_torch(
             enh = enh.flip(1)
             tgt = tgt.flip(1)
 
-        tkey = (str(dev), h, w) if landmarks_5 is None else None
-        if tkey is not None and tkey in _CACHE.canonical_masks:
-            _CACHE.canonical_masks.move_to_end(tkey)
-            eye_m, grain_reg_m, face_ell_m = _CACHE.canonical_masks[tkey]
-        else:
-            em_np, gm_np, fe_np = build_feature_masks_np(h, w, landmarks_5)
-            eye_m = torch.from_numpy(em_np).to(dev, non_blocking=True).view(1, 1, h, w)
-            grain_reg_m = torch.from_numpy(gm_np).to(dev, non_blocking=True).view(1, 1, h, w)
-            face_ell_m = torch.from_numpy(fe_np).to(dev, non_blocking=True).view(1, 1, h, w)
-            if tkey is not None:
-                _CACHE.canonical_masks[tkey] = (eye_m, grain_reg_m, face_ell_m)
-                while len(_CACHE.canonical_masks) > _CACHE.max_entries:
-                    _CACHE.canonical_masks.popitem(last=False)
+        eye_m, grain_reg_m, face_ell_m = _build_feature_masks_torch(h, w, dev, landmarks_5)
 
         if valid_skin_mask is None:
             v_mask = face_ell_m
@@ -474,7 +520,7 @@ def apply_ultramax_realism_torch(
             w_eye = float(np.clip(eye_protect, 0.0, 1.0)) * eye_m
             catchlight = _smoothstep_torch(0.75, 0.92, L_enh) * w_eye
             L_eye_safe = (0.65 * L_out + 0.35 * L_enh).clamp(0.0, 1.0)
-            L_eye_safe = torch.maximum(L_eye_safe, catchlight * L_enh)
+            L_eye_safe = L_eye_safe + catchlight * (L_enh - L_eye_safe).clamp_min(0.0)
             ab_out = ab_matched * (1.0 - 0.65 * w_eye) + ab_enh * (0.65 * w_eye)
             L_out = L_out * (1.0 - w_eye) + L_eye_safe * w_eye
         else:
@@ -683,7 +729,8 @@ def apply_ultramax_realism_numpy(
     if eye_protect > 1e-4:
         we = float(np.clip(eye_protect, 0.0, 1.0)) * eye_m
         cl = _smoothstep_np(0.75, 0.92, L_enh) * we
-        Le_safe = np.maximum(np.clip(0.65 * L_out + 0.35 * L_enh, 0.0, 1.0), cl * L_enh)
+        Le_safe = np.clip(0.65 * L_out + 0.35 * L_enh, 0.0, 1.0)
+        Le_safe = Le_safe + cl * np.maximum(L_enh - Le_safe, 0.0)
         a_out = a_m * (1.0 - 0.65 * we) + a_enh * (0.65 * we)
         b_out = b_m * (1.0 - 0.65 * we) + b_enh * (0.65 * we)
         L_out = L_out * (1.0 - we) + Le_safe * we

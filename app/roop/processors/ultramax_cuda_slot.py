@@ -20,6 +20,8 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
+from roop.degrade import swallowed as _swallowed
+
 try:
     import torch
 except ImportError:  # pragma: no cover - CPU-only minimal envs
@@ -211,13 +213,27 @@ class UltraMaxCudaSlot:
         # (and first-inference TRT builds) settle BEFORE CUDA Graph capture begins.
         if ort is not None and self._enable_cuda_graph:
             ro_warmup = ort.RunOptions()
-            ro_warmup.add_run_config_entry("gpu_graph_id", "-1")
+            try:
+                ro_warmup.add_run_config_entry("gpu_graph_id", "-1")
+            except Exception as exc:
+                _swallowed(
+                    "ultramax_cuda_slot.warmup_gpu_graph_id",
+                    exc,
+                    "running warmup without gpu_graph_id=-1",
+                )
+                ro_warmup = None
             if self._use_user_stream and self._stream is not None:
                 with torch.cuda.stream(self._stream):
-                    self._session.run_with_iobinding(self._io_binding, ro_warmup)
+                    if ro_warmup is not None:
+                        self._session.run_with_iobinding(self._io_binding, ro_warmup)
+                    else:
+                        self._session.run_with_iobinding(self._io_binding)
             else:
                 self._io_binding.synchronize_inputs()
-                self._session.run_with_iobinding(self._io_binding, ro_warmup)
+                if ro_warmup is not None:
+                    self._session.run_with_iobinding(self._io_binding, ro_warmup)
+                else:
+                    self._session.run_with_iobinding(self._io_binding)
                 self._io_binding.synchronize_outputs()
         self._warmed_up = True
 
@@ -359,7 +375,9 @@ class UltraMaxSlotPool:
         with self._lock:
             slot = self._slots.get(key)
             if slot is not None:
-                return slot
+                if slot._session is session and not slot._closed:
+                    return slot
+                self._slots.pop(key).close()
             if len(self._slots) >= self._max_slots:
                 oldest_key = next(iter(self._slots))
                 self._slots.pop(oldest_key).close()
