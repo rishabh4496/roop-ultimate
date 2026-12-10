@@ -7,6 +7,15 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-10
 
+- **UltraMax: CUDA graph off. The graphed slot route aborted renders; the ungraphed one is faster.**
+  - **The defect (in 3087f97 / cbf9074).** The 600-frame A/B on `single/s7.mp4` (threads 20) aborted both graphed slot arms about 95 frames in. A worker's first call recorded UltraMax's per-thread CUDA graph in global capture mode, and every other thread's CUDA call failed (`operation not permitted when stream is capturing`). The swapper session fell to CPU and the render stopped on `ProviderAssertionError`. The 300-frame synthetic check had not hit it.
+  - **Fix.** UltraMax sessions are no longer built on a graph chain. `graph_tune` is not consulted, `self.graphed` is always False, and the slot runs without capture. A unit test pins it (`test_initialize_never_builds_a_cuda_graph`).
+  - **A/B, ABBA, 600 frames, slot without graph vs the old pinned-thread graphed route.**
+    - End to end: 12.20 / 12.14 vs 11.38 / 11.51 fps (+6.3% pooled; same-route spread 0.5% / 1.1%).
+    - Pipeline: +3.9%.
+    - Output video: 0 difference on all 600 frames.
+    - Swaps: 392/600 in every arm.
+    - One ABBA set; the reason for the gain is not measured. Details: CUDA_EXECUTION_POLICY.md, last section.
 - **UltraMax inference goes through `UltraMaxSlotPool` (Stage 2 brief, adopted verbatim by owner decision).**
   - **What changed.** New `roop/processors/ultramax_cuda_slot.py`. Every UltraMax session (TensorRT or CUDA EP, graphed or not) owns one `UltraMaxCudaSlot`. The slot has fixed Torch input / `w` / output buffers bound once, runs one graph-free warmup (`gpu_graph_id=-1`) before capture, and returns a fresh FP32 copy.
   - **Other routes.** DirectML / ROCm / MPS / CPU use `infer_numpy`. `Release` calls `close_all()`.

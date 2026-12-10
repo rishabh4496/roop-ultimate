@@ -463,7 +463,7 @@ class Enhance_UltraMax:
         # fixed-address Torch buffers bound once, so a CUDA graph replays the right addresses.
         # Sized to the session pool in _initialize; emptied by Release.
         self._ultramax_slot_pool = UltraMaxSlotPool()
-        self.graphed = False      # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
+        self.graphed = False      # always False since 2026-12-10: no UltraMax CUDA graph (see _initialize)
         self.model_inputs = None
         self.model_outputs = None
         self.in_dtype = np.float32
@@ -559,23 +559,24 @@ class Enhance_UltraMax:
                          else np.float32)
         self._w_dtype = codeformer_w32.fidelity_dtype(self.session)
 
-        # A CUDA graph when this GPU's one-time auto-tune measured it faster and identical
-        # (processors/graph_tune.py), on whatever providers the canary settled on. A graphed
-        # session is built on the graph-enabled chain; its UltraMaxCudaSlot binds fixed Torch
-        # buffers once, runs one graph-free warmup (gpu_graph_id=-1) and captures on the first
-        # real call (ultramax_cuda_slot.py). No pinned thread is spawned for it.
-        w_name = self.model_inputs[1].name
-        w0 = {w_name: np.array(0.5, dtype=self._w_dtype)}
-        plan, chain, dev_id = graph_tune.plan_for(
-            session_path, session_providers, _session, self.devicename,
-            name='ultramax', size=self._SIZE, tag='UltraMax',
-            extra_inputs=w0, input_dtype=self.in_dtype, plain_session=self.session)
-        self.graphed = plan.use
-        self._dev_index = int(dev_id or 0)
-        if plan.use:
-            def _build(_i=0):
-                return _bind(_session(chain))
-            self.session, self.io_binding = _build()
+        # NO CUDA GRAPH for UltraMax (2026-12-10). Its sessions run through UltraMaxCudaSlot from
+        # whichever render worker leases them, and ORT records a graph per CALLING THREAD in
+        # cudaStreamCaptureModeGlobal: the first call on each new worker records, and while it
+        # does every other thread's CUDA call fails ("operation not permitted when stream is
+        # capturing"). Measured: 600-frame s7.mp4 render, threads 20, 2 of 2 graphed slot arms
+        # aborted ~95 frames in (UltraMax TRT enqueue failed, ORT CUDA error 900, the swapper
+        # session fell to CPU -> ProviderAssertionError); the old pinned-thread route 0 of 2.
+        # The graph's gain (+4% one thread, +10.5% at 4, ~4% of a render job) is given up, so
+        # graph_tune is not consulted. The slot is built with enable_cuda_graph=False.
+        self.graphed = False
+        try:
+            self._dev_index = int(getattr(roop.globals, 'cuda_device_id', 0) or 0)
+        except (TypeError, ValueError):
+            self._dev_index = 0
+        if str(self.devicename or '').startswith('cuda') and graph_tune.gpu_capable(session_providers):
+            print('[UltraMax] CUDA graph off: the slot route runs from render workers, and a '
+                  'per-thread graph capture aborts other threads (CUDA_EXECUTION_POLICY.md)',
+                  flush=True)
 
         # uint8 -> the model's own dtype, normalised to [-1, 1], in one gather.
         self._lut = ((np.arange(256, dtype=np.float32) / 127.5) - 1.0).astype(self.in_dtype)
@@ -1497,14 +1498,14 @@ class Enhance_UltraMax:
         Torch binding); the host route in `Run` then takes the face.
 
         ROUTE (2026-12-10, UltraMax Stage 2 brief, owner decision). Every session,
-        graphed or not, TensorRT or CUDA EP, runs through its own UltraMaxCudaSlot
+        TensorRT or CUDA EP, runs through its own UltraMaxCudaSlot
         (`ultramax_cuda_slot.py`): fixed Torch input / weight / output buffers bound
-        once, one graph-free warmup before capture, the result copied into a fresh
-        FP32 tensor before the slot lock is released. This replaced the graphed
-        `FixedIOSlot` on a pinned thread, the zero-copy ring and the plain
-        external binding; it knowingly departs from CUDA_EXECUTION_POLICY (a Torch
-        pointer for this dynamic output, a graphed session run from worker threads).
-        The parity measured against the old routes is recorded there.
+        once, the result copied into a fresh FP32 tensor before the slot lock is
+        released. This replaced the graphed `FixedIOSlot` on a pinned thread, the
+        zero-copy ring and the plain external binding; it knowingly departs from
+        CUDA_EXECUTION_POLICY (a Torch pointer for this dynamic output). The sessions
+        are NOT graphed: a graphed session run from worker threads aborted renders
+        (see `_initialize`). The parity and the A/B are recorded in the policy.
 
         HISTORY, AND WHY THIS IS NOT CLAIMED AS A RENDER-CLOCK WIN: isolated, the
         device route was 3.14x faster per face than the host one (92.92 -> 29.56 ms,

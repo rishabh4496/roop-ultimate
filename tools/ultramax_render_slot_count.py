@@ -64,7 +64,13 @@ import roop.smart_restorer_bypass as _srb
 _srb.should_bypass_restorer = lambda *a, **k: False
 
 from roop.benchmark.regression import run_regression_cli
-rc = run_regression_cli(frames=300, threads=20)
+import argparse
+_ap = argparse.ArgumentParser()
+_ap.add_argument('--frames', type=int, default=300)
+_ap.add_argument('--clip', default=None, help='default: the regression benchmark clip')
+_ap.add_argument('--threads', type=int, default=20)
+_args = _ap.parse_args()
+rc = run_regression_cli(frames=_args.frames, clip=_args.clip, threads=_args.threads)
 print(f"[um-count] Run={stats['run']} Initialize={stats['init']} pid={os.getpid()}", flush=True)
 print(f"[slot-count] infer_cuda={stats['cuda']} infer_numpy={stats['numpy']} "
       f"threads={len(stats['threads'])} slots={len(stats['slots'])} "

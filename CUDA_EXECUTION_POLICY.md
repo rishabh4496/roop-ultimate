@@ -165,7 +165,7 @@ above (rejected, 23% slower), the GPEN-256 *network* gains. What the tune decide
 | GPEN-256 (GPEN 256, GPEN 256 Pro) | on, +10% | on, +13% |
 | GPEN-512 (GPEN, GPEN Ultimate, GPEN Realistic) | off: +3.1-3.5% single-threaded, -1.5 to -2.6% at 4 threads | off (+2%, and the output moved by 1.3e-3) |
 | CodeFormer (FP32 tier) | on since the float32-`w` copy (below): +8.8% tune, +7.0% `Run()` one thread, +2.5% at 4 threads | on, +6.9% |
-| UltraMax | on since the float32-`w` copy and its own batch-1 profile (below): +8.9% tune, +4.0% one thread, +10.5% at 4 threads. The tune still decides; since 2026-12-10 the graph is captured by `UltraMaxCudaSlot`, not a `FixedIOSlot` (section at the end) | cannot capture |
+| UltraMax | **off since 2026-12-10** (section at the end: a graphed slot run from render workers aborted renders). Before that, on since the float32-`w` copy and its own batch-1 profile (below): +8.9% tune, +4.0% one thread, +10.5% at 4 threads | cannot capture |
 | CodeFormer fp16 tier (same file as UltraMax) | **off by default** (`graph_tune.DEFAULT_OFF`): +6.1% on one thread, -9.4% / -15.0% at 4 threads in two runs | cannot capture |
 | GFPGAN, RestoreFormer++, Restore Ultra | off, under 5% | off, under 5% |
 
@@ -262,20 +262,21 @@ it does not. RTX 3060: not measured; TensorRT and the second stream are not admi
 
 The UltraMax Stage 2 brief supplied `roop/processors/ultramax_cuda_slot.py` (`UltraMaxCudaSlot`,
 `UltraMaxSlotPool`) to be adopted verbatim, with all UltraMax inference routed through it. The owner chose that
-after the conflicts with this file were laid out. Every UltraMax session (TensorRT or CUDA EP, graphed or not)
-now owns one slot, created on its first lease. The slot holds fixed Torch input / `w` / output buffers bound once,
-runs one graph-free warmup (`gpu_graph_id=-1`) before the first real call captures, and copies the result into a
-fresh FP32 tensor before its lock is released. Non-GPU sessions (DirectML, ROCm, MPS, CPU) and a face the device
+after the conflicts with this file were laid out. Every UltraMax session (TensorRT or CUDA EP) now owns one slot,
+created on its first lease. The slot holds fixed Torch input / `w` / output buffers bound once and copies the result
+into a fresh FP32 tensor before its lock is released. **UltraMax sessions are no longer graphed** (`self.graphed` is
+always False and `graph_tune` is not consulted): see the 600-frame A/B below. Non-GPU sessions (DirectML, ROCm, MPS, CPU) and a face the device
 route declines use `infer_numpy`. `Release` calls `close_all()` before the session pool is released. The slot pool
 is never smaller than the session pool.
 
 This replaced the graphed `FixedIOSlot` on a `_PinnedThread`, the zero-copy ring and the plain external binding,
-and departs from three rules above:
+and departs from two rules above (a third departure, a graphed session run from worker threads, was tried and
+withdrawn):
 
 | Rule above | What the slot does | Measured |
 |---|---|---|
 | A dynamic output stays ORT-owned (striped faces) | Binds a Torch output with the explicit shape `(1,3,512,512)` | Bit-identical, below |
-| A graphed session runs only through its `FixedIOSlot`, on one pinned thread | Runs the graphed TensorRT session from the calling worker thread. ORT records one graph per thread | Real render, below: 444 calls from 11 worker threads on 2 slots while the mask graphs ran, 0 errors, output bit-identical to the old route. Not measured: 600 frames, or a busier clip where more threads record at once |
+| A graphed session runs only through its `FixedIOSlot`, on one pinned thread | **Withdrawn.** First shipped running the graphed TensorRT session from the calling worker thread (3087f97, cbf9074) | The rule held. 300 frames of the synthetic clip: 444 calls from 11 threads, 0 errors. 600 frames of `single/s7.mp4`: 2 of 2 arms aborted ~95 frames in (below). Now not graphed |
 | UltraMax's non-finite guard returns the unenhanced face | `nan_to_num(nan=0, ±inf=±1)` on every result, so the guard no longer sees NaN from the network | Pinned by `test_the_slot_zeroes_non_finite_output_so_the_guard_no_longer_rejects_it`. Only the collapse guard can still reject a broken face |
 
 Parity, `Run()` on 12 real crops from `single/s1.mp4`, fidelity 0.5, one process per arm:
@@ -299,3 +300,28 @@ Harnesses: `tools/ultramax_slot_parity.py` + `tools/ultramax_slot_compare.py` (t
 `tools/ultramax_render_slot_count.py` + `tools/compare_render_frames.py` (the render arms), and
 `tests/test_ultramax_cuda_slot.py` (a real ORT session with UltraMax's IO signature and a symbolic output, plain and
 graphed CUDA EP). RTX 3060: not run.
+
+**600-frame A/B** (`single/s7.mp4`, threads 20, UltraMax forced onto every face, `ROOP_STAB_CHUNK_MB=1024`,
+ABBA new / old / old / new, one process per arm; old = the pinned-thread graphed `FixedIOSlot` route of 71a7a0c).
+
+First run, slot route WITH the graph: both new arms aborted about 95 frames into the timed render. A new worker's first
+call recorded UltraMax's graph; meanwhile UltraMax's TensorRT enqueue failed, ORT's CUDA EP hit error 900 (`operation
+not permitted when stream is capturing`), the swapper session fell to CPU, and the render stopped on
+`ProviderAssertionError`. This is the cross-thread capture failure in the graph rules above. Old arms: 11.08 / 11.57 fps,
+complete.
+
+Second run, slot route WITHOUT the graph:
+
+| Arm | Route | End-to-end fps | Pipeline fps | faces/s | Slot calls |
+|---|---|---:|---:|---:|---|
+| 1 | slot, no graph | 12.20 | 22.48 | 14.7 | 555 from 13 threads, 0 errors |
+| 2 | pinned-thread graph | 11.38 | 21.42 | 14.0 | - |
+| 3 | pinned-thread graph | 11.51 | 22.27 | 14.5 | - |
+| 4 | slot, no graph | 12.14 | 22.93 | 15.0 | 555 from 13 threads, 0 errors |
+
+- Pooled end to end: 12.17 vs 11.45 fps (+6.3%). Same-route spread: 0.5% new, 1.1% old. One ABBA set, not yet repeated.
+- Pipeline: +3.9%.
+- Every arm swapped 392/600 frames (`faces_seen` 495 in each), so both routes took one code path.
+- Output video: 0 difference on all 600 frames, new vs new, old vs old and old vs new.
+- Not measured: why the ungraphed slot route beats the graphed pinned-thread route. A plausible cause is that every
+  graphed call queued through the single pinned thread; it is unverified.

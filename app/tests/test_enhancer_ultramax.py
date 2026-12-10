@@ -126,6 +126,23 @@ class TestUltraMaxStartupCanary(unittest.TestCase):
         rebuilt.io_binding.assert_called_once()     # the live binding belongs to the session that is actually running
         primary.io_binding.assert_called_once()     # ... and the discarded one got only its original bind
 
+    def test_initialize_never_builds_a_cuda_graph(self):
+        """2026-12-10: the slot route runs UltraMax from render workers, and ORT records a graph
+        per calling thread in global capture mode; a 600-frame render aborted in 2 of 2 graphed
+        arms. No session may be built on a graph-enabled chain, and the tune is not consulted."""
+        primary = self._fake_trt_session('primary')
+        from roop.processors import graph_tune
+        with patch.object(graph_tune, 'plan_for', side_effect=AssertionError('graph tune consulted')):
+            p, _g, built = self._initialise(
+                lambda stem, s, f, pr, b: (s, list(pr), MagicMock(passed=True)), primary)
+        self.assertIs(p.session, primary)
+        self.assertFalse(p.graphed)
+        for chain in built:
+            for prov in chain or ():
+                opts = prov[1] if isinstance(prov, (tuple, list)) else {}
+                self.assertNotIn('trt_cuda_graph_enable', opts)
+                self.assertNotIn('enable_cuda_graph', opts)
+
     def test_concurrent_initialize_builds_the_engine_once(self):
         primary = self._fake_trt_session('primary')
         p, g, built = self._initialise(lambda stem, s, f, pr, b: (s, list(pr), MagicMock(passed=True)), primary, threads=6)
