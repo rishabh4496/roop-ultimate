@@ -7,6 +7,37 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-10
 
+- **UltraMax realism pass (Stage 3 brief): new `roop/processors/ultramax_realism.py`, verbatim; on by default; costs 11% end to end.**
+  - **What it does.** It runs last on UltraMax's finished face, on both chains: `apply_ultramax_realism_torch` on the CUDA routes (after `_post_gpu`, before the one download) and `apply_ultramax_realism_numpy` on the CPU chain (DirectML / ROCm / MPS / CPU). In Oklab it does three things:
+    - matches local illumination and chroma toward the target;
+    - adds pores from UltraMax's own mid band;
+    - adds sensor grain from the target's smooth skin.
+    It protects the eyes and catchlights throughout. The collapse and non-finite flags are read before it.
+  - **Inputs, verified against Stage 2's hand-off.**
+    - Layout: the post chain holds HWC BGR [0, 255], so the hook divides by 255, passes `bgr_io=True` and multiplies by 255 on the way back.
+    - Target: the **plate** crop (`target_face.aligned_img`, same geometry as the enhancer's input), not the swapped crop, which has no plate grain. The swapped crop is the fallback when the plate is missing; the summary line counts those faces.
+    - Landmarks: the face's 5 keypoints through `_aligned_M`, scaled to the 512 crop.
+    - Face size: `target_face_px` from `estimate_target_face_px(M scaled to 512, 512)`.
+    - Mask: `valid_skin_mask` is None. No occlusion or parser mask exists yet when the enhancer runs, so the module uses its own face ellipse.
+  - **Controls.** `roop.globals.ultramax_texture_detail` / `ultramax_grain_match` / `ultramax_local_color` / `ultramax_eye_protect`, read by getattr with defaults 0.42 / 0.30 / True / 0.65 until Stage 5 adds them to settings. `ROOP_ULTRAMAX_REALISM=0` turns the pass off (A/B lever). The pass is also off in the diagnostic `ROOP_ULTRAMAX_CHROMA=1` mode.
+  - **Checked.**
+    - The torch path is clean under `torch.cuda.set_sync_debug_mode('error')`.
+    - Torch vs NumPy: 0.0009/255 max.
+    - The `bgr_io` round trip is exact.
+    - On a real face, the GPU pass and the CPU pass agree to within 1 level.
+  - **Render A/B (RTX 4070, `single/s7.mp4`, 600 frames, threads 20, UltraMax forced onto every face, `ROOP_STAB_CHUNK_MB=1024`, ABBA on / off / off / on, `tools/ultramax_render_slot_count.py`).**
+    - Every arm: 555 `Run()` calls and 483/495 faces swapped.
+    - On arms: 555 realism passes, each with the plate and landmarks; `target_face_px` p50 594.
+    - End to end: on 10.04 / 10.89 fps vs off 11.72 / 11.78 (**-10.9% pooled**).
+    - Pipeline: 16.60 / 18.67 vs 21.19 / 21.54 (-17.5%); faces/s 10.8 / 12.2 vs 13.8 / 14.1.
+    - Spread: off arms 0.5%; on arms 8.5%.
+    - Output: on vs on and off vs off 0 difference on all 600 frames; on vs off mean 0.72/255 over the whole frame, max pixel 60, no banding.
+  - **Where the cost is (single-thread probe; not separated in a render).**
+    - With landmarks, `build_feature_masks_np` rebuilds the eye / grain masks on the CPU on every face: 37 ms. The whole torch call is 41 ms with landmarks vs 2.9 ms on the cached template masks.
+    - In the render the pass held its worker 114-133 ms per face.
+    - Not fixed here: the brief allowed edits only to the hook.
+  - **Behaviour change pinned by tests.** In the legacy full-restorer mode (`ultramax_swap_lowband=False` / `ROOP_ULTRAMAX_DETAIL_WEIGHT=off`), the network no longer decides the face's brightness on its own. The illumination match pulls the low band toward the target (ratio clamp 0.65-1.48 at ~76% strength). The three tests that pinned the old contract now run with the pass off and say why.
+  - **Tests.** New `app/tests/test_ultramax_realism.py` (12). RTX 3060: not run.
 - **UltraMax: CUDA graph off. The graphed slot route aborted renders; the ungraphed one is faster.**
   - **The defect (in 3087f97 / cbf9074).** The 600-frame A/B on `single/s7.mp4` (threads 20) aborted both graphed slot arms about 95 frames in. A worker's first call recorded UltraMax's per-thread CUDA graph in global capture mode, and every other thread's CUDA call failed (`operation not permitted when stream is capturing`). The swapper session fell to CPU and the render stopped on `ProviderAssertionError`. The 300-frame synthetic check had not hit it.
   - **Fix.** UltraMax sessions are no longer built on a graph chain. `graph_tune` is not consulted, `self.graphed` is always False, and the slot runs without capture. A unit test pins it (`test_initialize_never_builds_a_cuda_graph`).

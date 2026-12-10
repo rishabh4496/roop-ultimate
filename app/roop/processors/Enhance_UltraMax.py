@@ -224,6 +224,10 @@ from roop.utilities import resolve_relative_path
 from roop import session_pool
 from roop.processors import graph_tune
 from roop.processors.ultramax_cuda_slot import UltraMaxSlotPool
+from roop.processors.ultramax_realism import (apply_ultramax_realism_numpy,
+                                              apply_ultramax_realism_torch,
+                                              clear_ultramax_realism_cache,
+                                              estimate_target_face_px)
 from roop.precision_policy import providers_for
 
 try:
@@ -477,6 +481,8 @@ class Enhance_UltraMax:
         # Was hard-coded 0 at every Torch allocation and ORT binding.
         self._dev_index = None
         self._gpu_post_faces = 0
+        self._realism_faces = 0          # faces the realism pass ran on (both chains)
+        self._realism_swap_target = 0    # ... of them with the swapped crop as target (no plate)
         self._lock = threading.Lock()
         # Serialises Initialize / Release (engine compilation + context creation).
         self._init_lock = threading.RLock()
@@ -708,6 +714,8 @@ class Enhance_UltraMax:
         self.model_outputs = None
         self._lut = None
         self._drop_device_caches()
+        # This thread's realism kernels / masks (the cache is thread-local and bounded).
+        clear_ultramax_realism_cache()
 
     @classmethod
     def _drop_device_caches(cls):
@@ -1406,6 +1414,148 @@ class Enhance_UltraMax:
             restored = self._rebalance_eye_detail_gpu(restored, geom)
         return restored, flags
 
+    # ── REALISM PASS (UltraMax Stage 3 brief, 2026-12-10) ────────────────────
+    # `ultramax_realism.apply_ultramax_realism_*` (the brief's module, verbatim) runs LAST on the
+    # finished post chain: local illumination / chroma toward the PLATE, pores from UltraMax's own
+    # mid band, sensor grain from the plate's smooth skin, eye / catchlight protection. Both chains
+    # (CUDA tensors, and NumPy for DirectML / ROCm / MPS / CPU) call it; the network output and the
+    # collapse / non-finite flags are untouched (they are read before it).
+    #
+    # Inputs, as this processor holds them:
+    # - enhanced face: HWC **BGR**, [0, 255] (float32 tensor on CUDA, uint8 on the CPU chain). Stage
+    #   2 handed over CHW RGB in [-1, 1]; `_post_gpu` already flips and rescales it, so this is
+    #   /255 and `bgr_io=True` in, x255 out.
+    # - target: the PLATE crop (`target_face.aligned_img`, ProcessMgr's frame->crop warp of the
+    #   original frame, same geometry as this call's crop) resized to 512. `src512` is the SWAPPED
+    #   crop and has no plate grain; it is used only when the plate crop is missing or a different
+    #   shape (counted in `_realism_swap_target`).
+    # - valid_skin_mask: None. No occlusion / parser mask exists yet when the enhancer runs (the
+    #   mask stage follows it), so the module uses its own face ellipse.
+    # - landmarks: this face's 5 keypoints through `_aligned_M`, scaled to 512 (None -> template).
+    # - target_face_px: `estimate_target_face_px(M scaled to the 512 crop, 512)`.
+    # Controls: `roop.globals.ultramax_texture_detail` / `_grain_match` / `_local_color` /
+    # `_eye_protect` by getattr with the brief's defaults until Stage 5 exposes them.
+    # `ROOP_ULTRAMAX_REALISM=0` skips the pass (A/B lever). Off in the diagnostic chroma=1 mode, like
+    # the low-band and eye operators.
+    _REALISM_DEFAULTS = (('texture_detail', 0.42), ('grain_match', 0.30),
+                         ('local_color', True), ('eye_protect', 0.65))
+    _warned_realism = False
+
+    def _realism_context(self, target_face, input_size):
+        """Everything the realism pass needs for this face, or None when it is off."""
+        from roop.env import env_bool
+        if not env_bool('ROOP_ULTRAMAX_REALISM', True):
+            return None
+        if _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA) == 1.0:
+            return None
+        controls = {}
+        for name, default in self._REALISM_DEFAULTS:
+            value = getattr(roop.globals, 'ultramax_' + name, default)
+            if isinstance(default, bool):
+                controls[name] = bool(value)
+                continue
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                value = default
+            controls[name] = value if np.isfinite(value) else default
+        S = self._SIZE
+        plate = lm5 = None
+        face_px = 320.0      # the module's own default when the matrix is unknown
+        try:
+            ai = getattr(target_face, 'aligned_img', None) if target_face is not None else None
+            if (isinstance(ai, np.ndarray) and ai.ndim == 3 and ai.shape[2] == 3
+                    and ai.dtype == np.uint8 and ai.shape[0] == ai.shape[1] == input_size):
+                plate = (ai if ai.shape[0] == S else
+                         cv2.resize(ai, (S, S), interpolation=cv2.INTER_CUBIC))
+                plate = np.ascontiguousarray(plate)
+            M = getattr(target_face, '_aligned_M', None) if target_face is not None else None
+            if M is not None and input_size:
+                M512 = np.asarray(M, dtype=np.float64) * (S / float(input_size))
+                if M512.shape == (2, 3) and np.isfinite(M512).all():
+                    face_px = estimate_target_face_px(M512, S)
+                    kps = getattr(target_face, 'kps', None)
+                    if kps is not None:
+                        kps = np.asarray(kps, dtype=np.float64).reshape(-1, 2)
+                        if kps.shape[0] >= 5:
+                            pts = kps[:5] @ M512[:, :2].T + M512[:, 2]
+                            if (np.isfinite(pts).all() and pts.min() >= -0.25 * S
+                                    and pts.max() <= 1.25 * S):
+                                lm5 = pts.astype(np.float32)
+        except Exception as exc:  # a malformed face must never cost the frame its restore
+            _swallowed('roop/processors/Enhance_UltraMax.py:realism_context', exc, 'template realism inputs')
+        return dict(controls, plate=plate, landmarks_5=lm5, target_face_px=float(face_px))
+
+    def _realism_count(self, ctx):
+        with self._lock:
+            self._realism_faces += 1
+            if ctx['plate'] is None:
+                self._realism_swap_target += 1
+
+    @staticmethod
+    def _realism_warn_once(exc):
+        if not Enhance_UltraMax._warned_realism:
+            Enhance_UltraMax._warned_realism = True
+            print(f"[UltraMax] realism pass failed ({type(exc).__name__}: {exc}); "
+                  f"face kept without it", flush=True)
+
+    def _realism_gpu(self, restored, source, ctx):
+        """The realism pass on `_post_gpu`'s HWC BGR float32 [0, 255] tensor; same layout back."""
+        if ctx is None:
+            return restored
+        try:
+            dev = restored.device
+            plate = ctx['plate']
+            # non_blocking: a pageable upload is staged before the call returns, and this keeps
+            # the worker stream free of a host wait in the middle of the post chain.
+            tgt = (source if plate is None else
+                   torch.from_numpy(plate).to(dev, non_blocking=True).to(torch.float32))
+            inv = 1.0 / 255.0
+            out = apply_ultramax_realism_torch(
+                restored.permute(2, 0, 1).unsqueeze(0).mul(inv),
+                tgt.permute(2, 0, 1).unsqueeze(0).mul(inv),
+                valid_skin_mask=None,
+                landmarks_5=ctx['landmarks_5'],
+                target_face_px=ctx['target_face_px'],
+                texture_detail=ctx['texture_detail'],
+                grain_match=ctx['grain_match'],
+                local_color=ctx['local_color'],
+                eye_protect=ctx['eye_protect'],
+                bgr_io=True,
+            )
+            # Out-of-place: `out` is an inference tensor and the chain after this is not.
+            restored = out[0].permute(1, 2, 0).mul(255.0)
+            self._realism_count(ctx)
+        except Exception as exc:
+            _swallowed('roop/processors/Enhance_UltraMax.py:realism_gpu', exc, 'realism pass skipped')
+            self._realism_warn_once(exc)
+        return restored
+
+    def _realism_cpu(self, restored, src512, ctx):
+        """The realism pass on the CPU chain's uint8 HWC BGR face; rounded uint8 back."""
+        if ctx is None:
+            return restored
+        try:
+            tgt = src512 if ctx['plate'] is None else ctx['plate']
+            out = apply_ultramax_realism_numpy(
+                restored.astype(np.float32) * (1.0 / 255.0),
+                tgt.astype(np.float32) * (1.0 / 255.0),
+                valid_skin_mask=None,
+                landmarks_5=ctx['landmarks_5'],
+                target_face_px=ctx['target_face_px'],
+                texture_detail=ctx['texture_detail'],
+                grain_match=ctx['grain_match'],
+                local_color=ctx['local_color'],
+                eye_protect=ctx['eye_protect'],
+                bgr_io=True,
+            )
+            restored = np.rint(np.clip(out * 255.0, 0.0, 255.0)).astype(np.uint8)
+            self._realism_count(ctx)
+        except Exception as exc:
+            _swallowed('roop/processors/Enhance_UltraMax.py:realism_cpu', exc, 'realism pass skipped')
+            self._realism_warn_once(exc)
+        return restored
+
     def _finish_gpu(self, restored, flags, input_size, original_frame):
         """The one device->host boundary. ``((frame, scale), True)`` for a restored face,
         ``(sized(original_frame), False)`` when the flags reject it."""
@@ -1475,7 +1625,7 @@ class Enhance_UltraMax:
         stack.enter_context(torch.cuda.stream(stream))
         return stack
 
-    def _run_cuda_postprocess(self, src512, input_size, original_frame, geom=None):
+    def _run_cuda_postprocess(self, src512, input_size, original_frame, geom=None, realism=None):
         """The device route on this worker's own stream (see `_worker_stream`)."""
         if (self._cuda_iob_available is False or not
                 (_TORCH_CUDA and getattr(self, 'devicename', '') == 'cuda')):
@@ -1487,9 +1637,11 @@ class Enhance_UltraMax:
             import contextlib
             scope = contextlib.nullcontext()
         with scope:
-            return self._run_cuda_postprocess_on_stream(src512, input_size, original_frame, geom)
+            return self._run_cuda_postprocess_on_stream(src512, input_size, original_frame, geom,
+                                                        realism=realism)
 
-    def _run_cuda_postprocess_on_stream(self, src512, input_size, original_frame, geom=None):
+    def _run_cuda_postprocess_on_stream(self, src512, input_size, original_frame, geom=None,
+                                        realism=None):
         """Run the network with its output kept on the GPU, then `_post_gpu` / `_finish_gpu`.
 
         Returns ``(frame, scale)`` -- the restored face, or the unenhanced crop when the
@@ -1546,6 +1698,7 @@ class Enhance_UltraMax:
                 self._cuda_iob_available = False
                 return None
             restored, flags = self._post_gpu(output[0], source, geom)
+            restored = self._realism_gpu(restored, source, realism)
             result, ok = self._finish_gpu(restored, flags, input_size, original_frame)
             self._cuda_iob_available = True
             if ok:
@@ -1572,8 +1725,10 @@ class Enhance_UltraMax:
             src512 = temp_frame
         # Where THIS face's eyes are in the crop (None -> the template).
         geom = self._face_geometry(target_face, input_size)
+        realism = self._realism_context(target_face, input_size)
 
-        cuda_result = self._run_cuda_postprocess(src512, input_size, temp_frame, geom)
+        cuda_result = self._run_cuda_postprocess(src512, input_size, temp_frame, geom,
+                                                 realism=realism)
         if cuda_result is not None:
             (res_frame, scale), ok = cuda_result
             if ok:
@@ -1606,6 +1761,7 @@ class Enhance_UltraMax:
                     raw_t = torch.from_numpy(np.ascontiguousarray(raw)).to(dev)
                     src_t = torch.from_numpy(np.ascontiguousarray(src512)).to(dev).to(torch.float32)
                     restored_t, flags = self._post_gpu(raw_t, src_t, geom)
+                    restored_t = self._realism_gpu(restored_t, src_t, realism)
                     result, ok = self._finish_gpu(restored_t, flags, input_size, temp_frame)
                 if not ok:
                     return result
@@ -1689,6 +1845,7 @@ class Enhance_UltraMax:
         if chroma != 1.0 and self._eye_ops_enabled():
             restored = self._protect_swapped_eyes(restored, src512, geom)
             restored = self._rebalance_eye_detail(restored, geom)
+        restored = self._realism_cpu(restored, src512, realism)
 
         with self._lock:
             self._faces += 1
@@ -1699,6 +1856,7 @@ class Enhance_UltraMax:
     def cost_summary(self):
         with self._lock:
             f, lowband, gpu_post = self._faces, self._lowband, self._gpu_post_faces
+            realism, realism_swap = self._realism_faces, self._realism_swap_target
         if not f:
             return None
         c = _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA)
@@ -1714,5 +1872,7 @@ class Enhance_UltraMax:
         _dw = self._detail_weight()
         gate = (f"; swap low band + {_dw:g} x restorer detail on {lowband}" if _dw is not None
                 else "; full restorer output (legacy, low band not anchored to the swap)")
+        gate += (f"; realism pass on {realism}"
+                 + (f" ({realism_swap} against the swapped crop, no plate)" if realism_swap else ""))
         return (f"[UltraMax] {f} faces restored (codeformer.fp16, {path}, "
                 f"{colour}){gate}")

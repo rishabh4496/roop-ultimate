@@ -346,6 +346,10 @@ class TestUltraMaxRun(unittest.TestCase):
         self.assertGreater(int(out[:, :, 2].mean()), int(out[:, :, 0].mean()) + 60,
                            "the crop's red did not survive the restorer")
 
+    # Realism pass off: its local illumination match (UltraMax Stage 3, 2026-12-10) pulls the
+    # low band toward the target by design, so 'the network decides brightness' is a contract
+    # of the chain BEFORE it. The pass has its own tests (test_ultramax_realism.py).
+    @patch.dict(os.environ, {'ROOP_ULTRAMAX_REALISM': '0'})
     def test_the_networks_luminance_is_what_survives(self):
         """The other half of the same operator: it is the RESTORER that decides
         brightness. A bright network output must come back brighter than a dark
@@ -468,6 +472,10 @@ class TestUltraMaxRun(unittest.TestCase):
         self.assertLess(abs(float(bright.mean()) - float(dark.mean())), 10.0)
         self.assertLess(abs(float(bright.mean()) - float(frame.mean())), 12.0)
 
+    # Realism pass off: its local illumination match (UltraMax Stage 3, 2026-12-10) pulls the
+    # low band toward the target by design, so 'the network decides brightness' is a contract
+    # of the chain BEFORE it. The pass has its own tests (test_ultramax_realism.py).
+    @patch.dict(os.environ, {'ROOP_ULTRAMAX_REALISM': '0'})
     def test_legacy_paste_follows_the_network_again(self):
         frame = self._crop()
         roop.globals.ultramax_swap_lowband = False
@@ -475,6 +483,10 @@ class TestUltraMaxRun(unittest.TestCase):
         bright, _ = self._make(self._noise(shift=0.5)).Run(None, None, frame)
         self.assertGreater(float(bright.mean()), float(dark.mean()) + 60.0)
 
+    # Realism pass off: its local illumination match (UltraMax Stage 3, 2026-12-10) pulls the
+    # low band toward the target by design, so 'the network decides brightness' is a contract
+    # of the chain BEFORE it. The pass has its own tests (test_ultramax_realism.py).
+    @patch.dict(os.environ, {'ROOP_ULTRAMAX_REALISM': '0'})
     def test_env_off_is_the_legacy_paste_and_beats_the_setting(self):
         frame = self._crop()
         os.environ['ROOP_ULTRAMAX_DETAIL_WEIGHT'] = 'off'
