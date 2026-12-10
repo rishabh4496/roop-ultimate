@@ -16,25 +16,31 @@ SCAN_DIRS = [
     "react-ui-v2/src",
     "react-ui/src",
     "react-ui/mock-server",
+    "web_ui",
     "tests",
     "scripts",
     "tools",
+    ".githooks",
 ]
+EXTRA_ROOT_FILES = ["pinokio_batch_runner.py", "update_manifest.json", "pytest.ini", "conftest.py"]
+# Git hooks carry no extension (.githooks/pre-commit), so EXTS alone would skip the whole directory.
+EXTENSIONLESS_DIRS = {".githooks"}
+
 PATTERNS = {
     "ultramax_core": re.compile(
         r"ultramax|codeformer|chroma_transfer|eye_protect|bind_output|io_binding",
         re.IGNORECASE,
     ),
-    "cuda_graph_trt": re.compile(
-        r"cuda_graph|trt_cuda_graph|user_compute_stream|gpu_graph_id|ROOP_TRT_FP16|ROOP_STAB_STREAMING",
+    "cuda_graph_trt_tf32": re.compile(
+        r"cuda_graph|trt_cuda_graph|user_compute_stream|gpu_graph_id|ROOP_TRT_FP16|ROOP_STAB_STREAMING|allow_tf32|tf32|affine_grid",
         re.IGNORECASE,
     ),
-    "stabiliser_matte": re.compile(
-        r"stabilis|stabiliz|face_matte|enhancer_blend|enhancer_smooth|warpAffine|grid_sample",
+    "stabiliser_matte_lipsync": re.compile(
+        r"stabilis|stabiliz|face_matte|enhancer_blend|enhancer_smooth|warpAffine|grid_sample|cuda.*paste|lip_?sync",
         re.IGNORECASE,
     ),
-    "surfaces_config": re.compile(
-        r"recipe_matrix|distributed_render|start_legacy|default_config|update_manifest|render_policy",
+    "surfaces_config_controls": re.compile(
+        r"recipe_matrix|distributed_render|start_legacy|default_config|update_manifest|render_policy|render_controls|render_slot",
         re.IGNORECASE,
     ),
 }
@@ -90,42 +96,52 @@ def scan_repo() -> Dict[str, Any]:
     anchors: Dict[str, List[Dict[str, Any]]] = {k: [] for k in PATTERNS}
     sym_cache: Dict[Path, List[Dict[str, Any]]] = {}
 
+    files: List[Path] = []
     for d in SCAN_DIRS:
         base = ROOT / d
         if not base.exists():
             continue
         for path in sorted(base.rglob("*")):
             if (
-                path.suffix not in EXTS
+                not path.is_file()
                 or "node_modules" in path.parts
                 or "dist" in path.parts
                 or "__pycache__" in path.parts
             ):
                 continue
-            try:
-                lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-            except OSError:
-                continue
-            rel = str(path.relative_to(ROOT)).replace("\\", "/")
-            for name, rx in PATTERNS.items():
-                for idx, line in enumerate(lines, 1):
-                    if rx.search(line):
-                        if path.suffix == ".py" and path not in sym_cache:
-                            sym_cache[path] = _extract_py_symbols(path)
-                        symbol = (
-                            _enclosing_symbol(sym_cache[path], idx)
-                            if path.suffix == ".py"
-                            else "<non-py>"
-                        )
-                        anchors[name].append(
-                            {
-                                "file": rel,
-                                "line": idx,
-                                "symbol": symbol,
-                                "snippet": line.strip()[:120],
-                            }
-                        )
+            if path.suffix in EXTS or (d in EXTENSIONLESS_DIRS and not path.suffix):
+                files.append(path)
+    # Explicit top-level files: read whatever their extension (pytest.ini is not in EXTS).
+    files.extend(ROOT / rel for rel in EXTRA_ROOT_FILES if (ROOT / rel).is_file())
+
+    for path in files:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            continue
+        rel = str(path.relative_to(ROOT)).replace("\\", "/")
+        for name, rx in PATTERNS.items():
+            for idx, line in enumerate(lines, 1):
+                if rx.search(line):
+                    if path.suffix == ".py" and path not in sym_cache:
+                        sym_cache[path] = _extract_py_symbols(path)
+                    symbol = (
+                        _enclosing_symbol(sym_cache[path], idx)
+                        if path.suffix == ".py"
+                        else "<non-py>"
+                    )
+                    anchors[name].append(
+                        {
+                            "file": rel,
+                            "line": idx,
+                            "symbol": symbol,
+                            "snippet": line.strip()[:120],
+                        }
+                    )
     return {
+        # Filled in by hand on the handoff, not by the scan.
+        "package_root": "",
+        "lipsync_order": "",
         "contracts_present": contracts_status,
         "anchor_counts": {k: len(v) for k, v in anchors.items()},
         "anchors": anchors,
