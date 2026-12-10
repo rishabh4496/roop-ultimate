@@ -64,6 +64,7 @@ class _ThreadLocalCache(threading.local):
         self.kernels: OrderedDict = OrderedDict()
         self.matrices: Dict[str, Tuple[Any, Any, Any, Any]] = {}
         self.canonical_masks: OrderedDict = OrderedDict()
+        self.grids: OrderedDict = OrderedDict()
 
 
 _CACHE = _ThreadLocalCache(max_entries=16)
@@ -74,6 +75,7 @@ def clear_ultramax_realism_cache() -> None:
     _CACHE.kernels.clear()
     _CACHE.matrices.clear()
     _CACHE.canonical_masks.clear()
+    _CACHE.grids.clear()
 
 
 def _fp32_guard(device_type: str):
@@ -132,7 +134,22 @@ def build_feature_masks_np(
         _CACHE.canonical_masks.move_to_end(cache_key)
         return _CACHE.canonical_masks[cache_key]
 
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    # Per-(h, w) coordinate grids and the landmark-independent face ellipse are built once
+    # and reused (read-only) for every face; before this every face rebuilt both.
+    gkey = ("grid", h, w)
+    grid = _CACHE.grids.get(gkey)
+    if grid is None:
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        r_face = np.sqrt(((xx - w * 0.5) / (0.42 * w)) ** 2 + ((yy - h * 0.5) / (0.46 * h)) ** 2)
+        face_ell = (1.0 - _smoothstep_np(0.75, 1.05, r_face)).astype(np.float32)
+        grid = (yy, xx, face_ell)
+        _CACHE.grids[gkey] = grid
+        while len(_CACHE.grids) > 4:
+            _CACHE.grids.popitem(last=False)
+    else:
+        _CACHE.grids.move_to_end(gkey)
+    yy, xx, face_ell = grid
+
     lm5 = (
         _canonical_landmarks_5(h, w)
         if landmarks_5 is None
@@ -143,34 +160,52 @@ def build_feature_masks_np(
     ipd = max(float(np.hypot(eye_vec[0], eye_vec[1])), 0.12 * w)
     cos_a = float(eye_vec[0] / ipd)
     sin_a = float(eye_vec[1] / ipd)
+    # (cos_a, sin_a) is shorter than unit when ipd was floored; the ellipse then grows by 1/n.
+    rot_n = math.hypot(cos_a, sin_a)
 
-    def _rot_ell(center: np.ndarray, rx: float, ry: float, feather: float) -> np.ndarray:
-        dx = xx - center[0]
-        dy = yy - center[1]
-        u = (dx * cos_a + dy * sin_a) / max(rx, 1.0)
-        v = (-dx * sin_a + dy * cos_a) / max(ry, 1.0)
+    def _rot_ell_into(
+        out: np.ndarray, center: np.ndarray, rx: float, ry: float, feather: float
+    ) -> None:
+        """out = max(out, ellipse), evaluated only inside the ellipse's bounding box.
+
+        Outside the box r >= 1 + feather, where 1 - smoothstep is exactly 0, so the result
+        is bit-identical to evaluating the whole frame (same grid values, same op order).
+        """
+        rxe, rye = max(rx, 1.0), max(ry, 1.0)
+        cx, cy = float(center[0]), float(center[1])
+        if rot_n > 1e-3 and math.isfinite(cx) and math.isfinite(cy):
+            a = (1.0 + feather) * rxe / rot_n
+            b = (1.0 + feather) * rye / rot_n
+            cu, su = cos_a / rot_n, sin_a / rot_n
+            hx = math.hypot(a * cu, b * su) + 2.0
+            hy = math.hypot(a * su, b * cu) + 2.0
+            x0, x1 = max(int(math.floor(cx - hx)), 0), min(int(math.ceil(cx + hx)) + 1, w)
+            y0, y1 = max(int(math.floor(cy - hy)), 0), min(int(math.ceil(cy + hy)) + 1, h)
+            if x0 >= x1 or y0 >= y1:
+                return
+            sl = (slice(y0, y1), slice(x0, x1))
+        else:
+            sl = (slice(0, h), slice(0, w))
+        dx = xx[sl] - center[0]
+        dy = yy[sl] - center[1]
+        u = (dx * cos_a + dy * sin_a) / rxe
+        v = (-dx * sin_a + dy * cos_a) / rye
         r = np.sqrt(u * u + v * v + 1e-8)
-        return (1.0 - _smoothstep_np(1.0 - feather, 1.0 + feather, r)).astype(np.float32)
+        val = (1.0 - _smoothstep_np(1.0 - feather, 1.0 + feather, r)).astype(np.float32)
+        np.maximum(out[sl], val, out=out[sl])
 
-    eye_mask = np.maximum(
-        _rot_ell(le, 0.25 * ipd, 0.14 * ipd, 0.40),
-        _rot_ell(re, 0.25 * ipd, 0.14 * ipd, 0.40),
-    )
+    eye_mask = np.zeros((h, w), dtype=np.float32)
+    _rot_ell_into(eye_mask, le, 0.25 * ipd, 0.14 * ipd, 0.40)
+    _rot_ell_into(eye_mask, re, 0.25 * ipd, 0.14 * ipd, 0.40)
     brow_shift = np.array([sin_a, -cos_a], dtype=np.float32) * (0.14 * ipd)
-    eye_brow_excl = np.maximum(
-        _rot_ell(le + brow_shift * 0.4, 0.34 * ipd, 0.28 * ipd, 0.30),
-        _rot_ell(re + brow_shift * 0.4, 0.34 * ipd, 0.28 * ipd, 0.30),
-    )
+    excl = np.zeros((h, w), dtype=np.float32)
+    _rot_ell_into(excl, le + brow_shift * 0.4, 0.34 * ipd, 0.28 * ipd, 0.30)
+    _rot_ell_into(excl, re + brow_shift * 0.4, 0.34 * ipd, 0.28 * ipd, 0.30)
     mouth_c = 0.5 * (lm + rm)
     mouth_w = max(float(np.hypot(*(rm - lm))), 0.45 * ipd)
-    mouth_excl = _rot_ell(mouth_c, 0.68 * mouth_w, 0.26 * ipd, 0.30)
-    nostril_excl = _rot_ell(nose, 0.22 * ipd, 0.14 * ipd, 0.30)
-    grain_region = np.clip(
-        1.0 - np.maximum(np.maximum(eye_brow_excl, mouth_excl), nostril_excl), 0.0, 1.0
-    ).astype(np.float32)
-
-    r_face = np.sqrt(((xx - w * 0.5) / (0.42 * w)) ** 2 + ((yy - h * 0.5) / (0.46 * h)) ** 2)
-    face_ell = (1.0 - _smoothstep_np(0.75, 1.05, r_face)).astype(np.float32)
+    _rot_ell_into(excl, mouth_c, 0.68 * mouth_w, 0.26 * ipd, 0.30)
+    _rot_ell_into(excl, nose, 0.22 * ipd, 0.14 * ipd, 0.30)
+    grain_region = np.clip(1.0 - excl, 0.0, 1.0).astype(np.float32)
 
     res = (eye_mask, grain_region, face_ell)
     if cache_key is not None:

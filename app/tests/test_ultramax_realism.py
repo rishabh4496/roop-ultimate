@@ -144,6 +144,58 @@ class ModuleNumerics(unittest.TestCase):
         self.assertLess(float(np.abs(gpu - cpu).max()) * 255, 0.02)
 
 
+def _full_frame_masks(h, w, lm5):
+    """The original whole-frame mask build (as shipped verbatim in 882f435)."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    le, re, nose, lm, rm = lm5[0], lm5[1], lm5[2], lm5[3], lm5[4]
+    eye_vec = re - le
+    ipd = max(float(np.hypot(eye_vec[0], eye_vec[1])), 0.12 * w)
+    cos_a, sin_a = float(eye_vec[0] / ipd), float(eye_vec[1] / ipd)
+
+    def ell(center, rx, ry, feather):
+        dx, dy = xx - center[0], yy - center[1]
+        u = (dx * cos_a + dy * sin_a) / max(rx, 1.0)
+        v = (-dx * sin_a + dy * cos_a) / max(ry, 1.0)
+        r = np.sqrt(u * u + v * v + 1e-8)
+        return (1.0 - R._smoothstep_np(1.0 - feather, 1.0 + feather, r)).astype(np.float32)
+
+    eye = np.maximum(ell(le, 0.25 * ipd, 0.14 * ipd, 0.40), ell(re, 0.25 * ipd, 0.14 * ipd, 0.40))
+    bs = np.array([sin_a, -cos_a], dtype=np.float32) * (0.14 * ipd)
+    eb = np.maximum(ell(le + bs * 0.4, 0.34 * ipd, 0.28 * ipd, 0.30),
+                    ell(re + bs * 0.4, 0.34 * ipd, 0.28 * ipd, 0.30))
+    mw = max(float(np.hypot(*(rm - lm))), 0.45 * ipd)
+    mo = ell(0.5 * (lm + rm), 0.68 * mw, 0.26 * ipd, 0.30)
+    no = ell(nose, 0.22 * ipd, 0.14 * ipd, 0.30)
+    grain = np.clip(1.0 - np.maximum(np.maximum(eb, mo), no), 0.0, 1.0).astype(np.float32)
+    r_face = np.sqrt(((xx - w * 0.5) / (0.42 * w)) ** 2 + ((yy - h * 0.5) / (0.46 * h)) ** 2)
+    face = (1.0 - R._smoothstep_np(0.75, 1.05, r_face)).astype(np.float32)
+    return eye, grain, face
+
+
+class MaskBuildIsTheWholeFrameBuild(unittest.TestCase):
+    """Each ellipse is evaluated only inside its bounding box (37 ms -> 1.3 ms per face);
+    outside the box the whole-frame value is exactly 0, so the masks must be bit-identical."""
+
+    def test_bit_identical_across_poses_and_sizes(self):
+        rng = np.random.default_rng(7)
+        for h, w in ((512, 512), (256, 256), (384, 512)):
+            base = R._canonical_landmarks_5(h, w)
+            ctr = np.array([w / 2, h / 2])
+            cases = [base + rng.normal(0, 6, base.shape)]
+            for ang in (-1.1, -0.4, 0.5, 1.2):                     # rolled heads
+                c, s = np.cos(ang), np.sin(ang)
+                cases.append((base - ctr) @ np.array([[c, -s], [s, c]]).T + ctr)
+            near = base.copy(); near[1] = near[0] + 2.0             # ipd floored: non-unit axis
+            same = base.copy(); same[1] = same[0]                   # ipd 0
+            cases += [near, same, base + np.array([0.55 * w, -0.4 * h]),  # mostly off frame
+                      (base - ctr) * 1.8 + ctr, (base - ctr) * 0.3 + ctr]
+            for lm in cases:
+                lm = lm.astype(np.float32)
+                for got, want in zip(R.build_feature_masks_np(h, w, lm), _full_frame_masks(h, w, lm)):
+                    self.assertEqual(got.dtype, np.float32)
+                    self.assertTrue(np.array_equal(got, want), (h, w, lm.tolist()))
+
+
 # ── the hook's inputs ──────────────────────────────────────────────────────────
 class RealismContext(unittest.TestCase):
 

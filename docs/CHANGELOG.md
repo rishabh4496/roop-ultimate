@@ -7,6 +7,22 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-10
 
+- **UltraMax realism pass: the per-face mask build is 29x cheaper; the pass now costs 4.9% end to end (was 10.9%).**
+  - **The cost.** With real landmarks, `build_feature_masks_np` evaluated seven rotated ellipses and the face ellipse over the whole 512x512 crop on every face: 37.1 ms of CPU, holding the worker. The whole torch call was 41 ms vs 2.9 ms on the cached template masks.
+  - **The change (in the verbatim module, `ultramax_realism.py`).**
+    - Each ellipse is evaluated only inside its bounding box. The box comes from the semi-axes `(1 + feather) * r / n`, where `n` is the norm of `(cos_a, sin_a)`; `n` falls below 1 when the eye distance is floored. A 2 px margin is added.
+    - Outside the box `r >= 1 + feather`, so `1 - smoothstep` is exactly 0. The masks are bit-identical to the whole-frame build because the grid values and the op order are the same.
+    - The coordinate grids and the landmark-independent face ellipse are cached per `(h, w)` in the thread-local cache (at most 4 sizes; `clear_ultramax_realism_cache` releases them).
+  - **Checked.**
+    - Bit-identical to the old build on 900 random landmark sets across 512 / 256 / 384x512 crops: jittered, rolled +-1.2 rad, eye distance floored (non-unit axis), eye distance 0, mostly off frame, scaled 0.3-1.8x. A pinned test covers the same cases (`MaskBuildIsTheWholeFrameBuild`).
+    - Mask build 37.1 -> 1.3 ms; torch call with landmarks 41 -> 5.2 ms (one thread). Still clean under `set_sync_debug_mode('error')`; torch vs NumPy still 0.0009/255.
+  - **Render A/B (same setup as the entry below: RTX 4070, `single/s7.mp4`, 600 frames, threads 20, ABBA on / off / off / on).**
+    - End to end: on 11.80 / 11.89 fps vs off 12.54 / 12.37 (**-4.9% pooled**, was -10.9%).
+    - Pipeline: 21.18 / 21.55 vs 23.85 / 23.45 (-9.7%, was -17.5%).
+    - Host time in the pass: 45-46 ms per face (was 114-133 ms).
+    - Every on arm: 555 passes, each with the plate and landmarks.
+    - Output: the new on renders are bit-identical to the old code's on renders, and off vs off is 0.
+    - One outlier: the first on arm differed from the other five on renders (two on the old code, three on the new) in frames 573-599 only (mean 0.0188/255 over the clip, max pixel 17). It was the only render with a batch of 5 faces in the swap stage. A one-frame difference that the temporal smoothing carries to the end of the clip would look like this. Not traced further.
 - **UltraMax realism pass (Stage 3 brief): new `roop/processors/ultramax_realism.py`, verbatim; on by default; costs 11% end to end.**
   - **What it does.** It runs last on UltraMax's finished face, on both chains: `apply_ultramax_realism_torch` on the CUDA routes (after `_post_gpu`, before the one download) and `apply_ultramax_realism_numpy` on the CPU chain (DirectML / ROCm / MPS / CPU). In Oklab it does three things:
     - matches local illumination and chroma toward the target;
@@ -35,7 +51,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
   - **Where the cost is (single-thread probe; not separated in a render).**
     - With landmarks, `build_feature_masks_np` rebuilds the eye / grain masks on the CPU on every face: 37 ms. The whole torch call is 41 ms with landmarks vs 2.9 ms on the cached template masks.
     - In the render the pass held its worker 114-133 ms per face.
-    - Not fixed here: the brief allowed edits only to the hook.
+    - Not fixed here: the brief allowed edits only to the hook. Fixed later the same day (entry above: 37 -> 1.3 ms, -4.9% end to end).
   - **Behaviour change pinned by tests.** In the legacy full-restorer mode (`ultramax_swap_lowband=False` / `ROOP_ULTRAMAX_DETAIL_WEIGHT=off`), the network no longer decides the face's brightness on its own. The illumination match pulls the low band toward the target (ratio clamp 0.65-1.48 at ~76% strength). The three tests that pinned the old contract now run with the pass off and say why.
   - **Tests.** New `app/tests/test_ultramax_realism.py` (12). RTX 3060: not run.
 - **UltraMax: CUDA graph off. The graphed slot route aborted renders; the ungraphed one is faster.**
