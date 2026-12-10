@@ -5,6 +5,27 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-11
+
+- **UltraMax Stage 4: frequency-split enhancer stabiliser, Nyquist-prefiltered warp-back, linear-light face-matte fill.**
+  - **Enhancer stabiliser (`one_euro.EnhancerStabilizer`, `freq_split=`).** With UltraMax (or `ROOP_ENHANCER_FREQ_SPLIT=1` / `enhancer_freq_split`), the blend is applied to the LOW band only (sigma 3.2 px, `FrequencySplitEnhancerStabiliser.update_numpy`). The current frame's pores, lashes and catchlights pass through instead of being averaged over ~3 frames.
+    - The blend factor is computed exactly as before (motion, crop-wobble backoff, 30-frame keyframe refresh, structure release). It enters as `wobble_backoff = (1 - a) / (1 - alpha_fs)` with `alpha_fs` = the filter's still-face alpha, so the effective alpha is `a` exactly. The per-region release map enters as a new optional `alpha_map` on the helper.
+    - One helper instance per stabiliser: the parallel path's per-block instances keep independent state. No thread, worker or `ROOP_STAB_STREAMING` rule changed.
+    - Track key: `(track_id, seed number)`. A pruned track's low band is dropped with it.
+    - Reset: by `EnhancerStabilizer.reset()`, by `flush_pipeline_temporal_buffers` (the Stage 2 consumer's scene cut; shared + calling thread's instance), and in `release_resources` (teardown).
+    - Only the NumPy route is wired: the enhanced crop reaches the stabiliser on the host. `update_torch` has no caller.
+    - `update_numpy` now does the same arithmetic in fewer full-crop passes, and takes `max_value=255` to skip two rescales: 3e-5 levels from the original formula over 40 chained updates. Per face, single thread: +5.4 ms -> +1.8 ms over the scalar blend.
+  - **Warp-back (`procmgr_masking.paste_upscale`).** When the face is drawn below 0.92x of its crop (`estimate_target_face_px` on the final inverse warp), the crop (and the `blend_ratio` layer) is Gaussian-prefiltered to the destination's Nyquist (`nyquist_prefilter_for_warpback_np`) before the warp. The warp was already bicubic (`_paste_interp`). The float paste is clamped to [0, 255] and rounded after the warp. UltraMax by default; `ROOP_WARPBACK_PREFILTER=0/1`. Off = bit-identical (test).
+  - **Linear light.** The paste and mask composites were already linear-light (gamma 2.0, `linear_blend`, 2026-12-10). The exact sRGB curve stays opt-in (`ROOP_LINEAR_BLEND=exact`, through `linear_alpha_blend_np`) because of that entry's ~5% cost. The one code-value mix left on the face-matte boundary, `FaceMatte.fill` (region A background fill, itself opt-in via `ROOP_FACE_MATTE_FILL=1`), now mixes on the exact curve: 200 over 20 at 0.5 was 110, now 147.
+  - **Render check (RTX 4070, `single/s7.mp4`, 600 frames, threads 20, restorer bypass patched off so UltraMax runs on all 555 faces).**
+    - Every on arm: 555 frequency-split updates (stabiliser summary: `low band only (frequency split) on 464` of 464 blends). The prefilter ran on 18 faces: s7's faces are mostly larger than the 512 crop.
+    - Off arms: 0 updates.
+    - Teardown: after every render, `torch.cuda.memory_allocated` = 0 MiB (on and off alike), and 0 stabiliser instances alive.
+    - Speed, first ABBA (before the pass folding): on 10.41 / 10.67 vs off 11.04 / 11.00 fps (-4.4%).
+    - Speed, second ABBA (folded): on 10.89 / 10.39 vs off 10.82 / 10.20 (+1.2%, with the two off arms 6% apart). Not measurable at this resolution.
+    - Output: off vs off 0, on vs on 0 over 600 frames; on vs off mean 0.68/255, no banding. The largest difference (165 levels) is an eye catchlight, which the old whole-crop blend averaged.
+  - **Not run:** RTX 3060; a clip with small faces, where the prefilter would do most of its work.
+
 ## 2026-12-10
 
 - **UltraMax realism pass: the per-face mask build is 29x cheaper; the pass now costs 4.9% end to end (was 10.9%).**

@@ -48,6 +48,23 @@ def enabled():
         '0', 'off', 'false', 'no')
 
 
+def exact():
+    """ROOP_LINEAR_BLEND=exact: mix on the exact IEC 61966-2-1 curve
+    (ultramax_realism.linear_alpha_blend_np, Stage 4) instead of gamma 2.0.
+    Opt-in only: the 2026-12-10 measurement above (+1.6 ms per paste, ~5% of
+    the pipeline) is why gamma 2.0 is the default."""
+    return os.environ.get('ROOP_LINEAR_BLEND', '').strip().lower() == 'exact'
+
+
+def blend_exact(top, base, alpha):
+    """``blend`` on the exact sRGB curve: uint8 out, rounded. Same NaN rules."""
+    from roop.processors.ultramax_realism import linear_alpha_blend_np
+    a = _alpha3(alpha, top.shape)[:, :, :1]
+    t = _float_img(top) * (1.0 / 255.0)
+    b = _float_img(base) * (1.0 / 255.0)
+    return cv2.convertScaleAbs(linear_alpha_blend_np(t, b, a), alpha=255.0)
+
+
 # These run on every face of every frame from ~20 workers at once, where they are
 # bound by MEMORY BANDWIDTH, not arithmetic: every full-image pass counts. So the
 # range / NaN guards are one read-only `sum` (non-finite propagates through it) and
@@ -99,6 +116,8 @@ def blend(top, base, alpha):
     """
     if top.shape != base.shape:
         raise ValueError(f'top {top.shape} and base {base.shape} differ')
+    if exact():
+        return blend_exact(top, base, alpha)
     a3 = _alpha3(alpha, top.shape)
     if not enabled():
         t = top if top.dtype == np.uint8 else _float_img(top)

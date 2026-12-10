@@ -60,6 +60,7 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
         'occlusion_mask': False,
         'smart_skip_patches': False,
         'temporal_color': False,
+        'enhancer_stabilizer': False,
     }
 
     # 1. Flush face_swapper's global smoother, motion blur, and injected maskers
@@ -111,6 +112,24 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
                 flushed['temporal_color'] = True
             except Exception as _exc:
                 _swallowed("scene_detector.py:flush_temporal_color", _exc, "fallback continued")
+
+        # Enhancer stabiliser (incl. its Stage 4 frequency-split low-band state):
+        # the shared instance and, in the parallel-block path, the calling
+        # thread's own. A cut frame must never blend the previous shot's face.
+        enh = [getattr(mgr, 'enh_stabilizer', None)]
+        cur = getattr(mgr, '_cur_enh_stab', None)
+        if callable(cur):
+            try:
+                enh.append(cur())
+            except Exception as _exc:
+                _swallowed("scene_detector.py:flush_enh_stab_tls", _exc, "fallback continued")
+        for stab in {id(s): s for s in enh if s is not None}.values():
+            if hasattr(stab, 'reset'):
+                try:
+                    stab.reset()
+                    flushed['enhancer_stabilizer'] = True
+                except Exception as _exc:
+                    _swallowed("scene_detector.py:flush_enhancer_stabilizer", _exc, "fallback continued")
 
     return flushed
 

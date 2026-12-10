@@ -71,6 +71,25 @@ def _paste_interp():
     return _PASTE_INTERP.get(os.environ.get('ROOP_PASTE_INTERP', 'cubic').strip().lower(), cv2.INTER_CUBIC)
 
 
+_WARPBACK_COUNT = [0]
+
+
+def _count_warpback_prefilter():
+    """Count faces whose warp-back was Nyquist-prefiltered (Stage 4); say so once per process."""
+    with _MASK_WARN_LOCK:
+        _WARPBACK_COUNT[0] += 1
+        first = _WARPBACK_COUNT[0] == 1
+    if first:
+        print('[Paste] Nyquist prefilter before the downscaling warp-back is active '
+              '(ROOP_WARPBACK_PREFILTER=0 turns it off).', flush=True)
+
+
+def warpback_prefilter_count():
+    """Faces prefiltered before the warp-back in this process (harness / test read-out)."""
+    with _MASK_WARN_LOCK:
+        return _WARPBACK_COUNT[0]
+
+
 def _warn_once(key, message):
     """Print `message` the first time `key` occurs; count every occurrence."""
     with _MASK_WARN_LOCK:
@@ -626,6 +645,34 @@ class MaskingMixin:
             return None
         return canvas.astype(np.float32) / 255, cx0, cy0
 
+    def _warpback_prefilter_scale(self, IM, crop):
+        """crop -> frame scale of the warp-back when it is to be Nyquist-prefiltered, else None.
+
+        None unless on: ROOP_WARPBACK_PREFILTER=0/1 wins, else `roop.globals.warpback_prefilter`
+        when set, else on exactly when UltraMax is among this run's processors. Also None at
+        >= 0.92x (no real downscale) or for a malformed crop / matrix."""
+        env = os.environ.get('ROOP_WARPBACK_PREFILTER', '').strip().lower()
+        if env in ('0', 'off', 'false', 'no'):
+            return None
+        if env not in ('1', 'on', 'true', 'yes'):
+            g = getattr(roop.globals, 'warpback_prefilter', None)
+            if g is None:
+                procs = getattr(getattr(self, 'options', None), 'processors', None) or {}
+                if 'ultramax' not in procs:
+                    return None
+            elif not g:
+                return None
+        if crop is None or getattr(crop, 'ndim', 0) < 2:
+            return None
+        try:
+            from roop.processors.ultramax_realism import estimate_target_face_px
+            size = int(max(crop.shape[0], crop.shape[1]))
+            scale = estimate_target_face_px(cv2.invertAffineTransform(
+                np.asarray(IM, np.float64)), size) / float(size)
+        except (cv2.error, TypeError, ValueError):
+            return None
+        return scale if scale < 0.92 else None
+
     def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None):
         M_scale = M * scale_factor
         IM = cv2.invertAffineTransform(M_scale)
@@ -805,15 +852,40 @@ class MaskingMixin:
 
         roi_warp = str(os.environ.get('ROOP_BLEND_ROI_WARP', '1')).strip().lower() not in (
             '0', 'false', 'no', 'off')
+
+        # ── Stage 4: Nyquist prefilter before a DOWNSCALING warp-back ────────
+        # warpAffine samples the crop without antialiasing, so a 512 px restored
+        # face landing at ~150 px aliases its pores and lashes into moire and
+        # crawl. Blur to the destination's Nyquist first (sigma from the warp's
+        # own scale), only below 0.92x. The warp is already bicubic
+        # (_paste_interp); a float source can overshoot, so the paste is clamped
+        # to [0, 255] right after the warp. UltraMax by default (see
+        # _warpback_prefilter_scale); everything else is bit-unchanged.
+        _wb_scale = self._warpback_prefilter_scale(IM, upsk_face)
+        _wb_src = upsk_face
+        if _wb_scale is not None:
+            from roop.processors.ultramax_realism import nyquist_prefilter_for_warpback_np
+            _wb_f = upsk_face.astype(np.float32)
+            _wb_src = nyquist_prefilter_for_warpback_np(_wb_f, _wb_scale)
+            if _wb_src is _wb_f:            # sigma under 0.35 px (scale > ~0.77): nothing to do
+                _wb_src, _wb_scale = upsk_face, None
+            else:
+                _count_warpback_prefilter()
+
         if roi_warp:
             roi_IM = IM.copy()
             roi_IM[0, 2] -= x0
             roi_IM[1, 2] -= y0
             roi_size = (x1 - x0, y1 - y0)
             roi_paste = cv2.warpAffine(
-                upsk_face, roi_IM, roi_size,
+                _wb_src, roi_IM, roi_size,
                 flags=_paste_interp(),
                 borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+            if _wb_scale is not None:
+                # bicubic overshoot on a float source; rounded, so the paste stays integer-valued
+                # exactly as the uint8 warp made it (the blend layer below casts it to uint8)
+                np.clip(roi_paste, 0.0, 255.0, out=roi_paste)
+                np.rint(roi_paste, out=roi_paste)
             if upsk_face is not fake_face and getattr(self.options, 'blend_ratio', 1.0) < 0.999:
                 # IM is scaled to upsk_face's resolution — bring fake_face to
                 # the same size first, or the blend layer lands misaligned.
@@ -821,6 +893,9 @@ class MaskingMixin:
                     fake_face = cv2.resize(
                         fake_face, (upsk_face.shape[1], upsk_face.shape[0]),
                         interpolation=cv2.INTER_CUBIC)
+                if _wb_scale is not None:
+                    fake_face = np.clip(nyquist_prefilter_for_warpback_np(
+                        fake_face.astype(np.float32), _wb_scale) + 0.5, 0, 255).astype(np.uint8)
                 roi_fake = cv2.warpAffine(
                     fake_face, roi_IM, roi_size,
                     flags=_paste_interp(),
@@ -830,14 +905,19 @@ class MaskingMixin:
                     roi_fake, 1.0 - self.options.blend_ratio, 0).astype(np.float32)
         else:
             paste_face = cv2.warpAffine(
-                upsk_face, IM, (target_img.shape[1], target_img.shape[0]),
+                _wb_src, IM, (target_img.shape[1], target_img.shape[0]),
                 flags=_paste_interp(),
                 borderMode=cv2.BORDER_REPLICATE)
+            if _wb_scale is not None:
+                paste_face = np.clip(paste_face + 0.5, 0, 255).astype(np.uint8)
             if upsk_face is not fake_face and getattr(self.options, 'blend_ratio', 1.0) < 0.999:
                 if fake_face.shape[:2] != upsk_face.shape[:2]:
                     fake_face = cv2.resize(
                         fake_face, (upsk_face.shape[1], upsk_face.shape[0]),
                         interpolation=cv2.INTER_CUBIC)
+                if _wb_scale is not None:
+                    fake_face = np.clip(nyquist_prefilter_for_warpback_np(
+                        fake_face.astype(np.float32), _wb_scale) + 0.5, 0, 255).astype(np.uint8)
                 fake_face = cv2.warpAffine(
                     fake_face, IM, (target_img.shape[1], target_img.shape[0]),
                     flags=_paste_interp(),

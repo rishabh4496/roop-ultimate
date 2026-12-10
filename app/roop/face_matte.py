@@ -186,7 +186,17 @@ class FaceMatte:
         bg = self.fill_img
         if bg.shape[:2] != (h, w):
             bg = cv2.resize(bg, (w, h), interpolation=cv2.INTER_LINEAR)
-        out = crop.astype(np.float32) * (1.0 - a) + bg.astype(np.float32) * a
+        from roop import linear_blend
+        if linear_blend.enabled():
+            # Stage 4: mixed in LINEAR light (exact sRGB curve), not on code
+            # values -- a bright skin crop meeting a dark background fill used
+            # to leave a dark grey band along region A's soft edge. Exact at
+            # a = 0 and 1. ROOP_LINEAR_BLEND=0 restores the code-value mix.
+            from roop.processors.ultramax_realism import linear_alpha_blend_np
+            out = linear_alpha_blend_np(bg.astype(np.float32) * (1.0 / 255.0),
+                                        crop.astype(np.float32) * (1.0 / 255.0), a) * 255.0
+        else:
+            out = crop.astype(np.float32) * (1.0 - a) + bg.astype(np.float32) * a
         return np.clip(out + 0.5, 0, 255).astype(crop.dtype) if crop.dtype == np.uint8 else out.astype(crop.dtype)
 
 

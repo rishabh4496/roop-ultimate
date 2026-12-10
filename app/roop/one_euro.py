@@ -575,10 +575,27 @@ class EnhancerStabilizer:
 
     def __init__(self, strength=0.5, max_missing=8, match_scale=0.6, motion_beta=8.0,
                  release_floor=0.01, release_knee=0.02, release_sigma=1.5, release_size=64,
-                 shift_size=256, shift_floor_px=0.3, shift_beta=0.4, stats=None):
+                 shift_size=256, shift_floor_px=0.3, shift_beta=0.4, stats=None,
+                 freq_split=False):
         self.strength = float(min(max(strength, 0.0), 1.0))
         # strength 0 → light (base_cutoff 0.42), strength 1 → heavy (0.02)
         self.base_cutoff = 0.4 * (1.0 - self.strength) + 0.02
+        # Stage 4 frequency split (UltraMax default; ProcessMgr decides). The
+        # blend factor computed below -- motion, crop-wobble backoff, keyframe
+        # refresh, structure release -- is unchanged; only what it is applied to
+        # changes: the LOW band (illumination / shape, sigma 3.2 px) is averaged
+        # and the current frame's HIGH band (pores, lashes) passes through, so the
+        # smoothing no longer softens texture. One instance per stabiliser, so the
+        # per-block instances of the parallel path keep independent state.
+        self._freq = None
+        self._freq_seq = 0
+        if freq_split:
+            from roop.processors.ultramax_realism import FrequencySplitEnhancerStabiliser
+            # Its EMA alpha = this filter's steady (still-face) alpha, so
+            # wobble_backoff = 1 reproduces the scalar blend exactly and the
+            # warm-up derivation (warmup_frames) still holds.
+            self._freq = FrequencySplitEnhancerStabiliser(
+                alpha=max(0.15, _alpha(1.0, self.base_cutoff)))
         self.motion_beta = float(motion_beta)
         self.max_missing = int(max_missing)
         self.match_scale = float(match_scale)
@@ -593,7 +610,7 @@ class EnhancerStabilizer:
         # Shared across the per-block instances the parallel path builds, so the
         # end-of-run line counts the whole render (see summary_line).
         self.release_stats = stats if stats is not None else {}
-        for k in ('frames', 'released', 'shifted'):
+        for k in ('frames', 'released', 'shifted', 'freq_split'):
             self.release_stats.setdefault(k, 0)
         self.tracks = []   # [{prev(float32 crop), centroid, last_t}]
 
@@ -603,10 +620,30 @@ class EnhancerStabilizer:
         if n == 0:
             return ('[Stabilize] enhancer stabiliser: no matched face reached the blend; '
                     'it had no effect on this run')
-        return ('[Stabilize] enhancer stabiliser: %d blends, crop motion backed off %d (%.1f%%), '
+        line = ('[Stabilize] enhancer stabiliser: %d blends, crop motion backed off %d (%.1f%%), '
                 'structure released on %d (%.1f%%)'
                 % (n, st['shifted'], 100.0 * st['shifted'] / n,
                    st['released'], 100.0 * st['released'] / n))
+        if st.get('freq_split', 0):
+            line += '; low band only (frequency split) on %d' % st['freq_split']
+        return line
+
+    def _freq_blend(self, current, tr, a, a_map):
+        """The frequency-split form of `a * current + (1 - a) * previous`.
+
+        wobble_backoff carries the whole backoff signal: eff_alpha =
+        1 - (1 - alpha_fs) * w, so w = (1 - a) / (1 - alpha_fs) gives eff_alpha =
+        a exactly (a >= alpha_fs always: it is floored at the steady alpha). 1.0
+        = still face, full smoothing; 0.0 = severe crop wobble, no lag. The
+        structure-release map goes in as a per-region weight on the low band."""
+        fs = self._freq
+        w = 0.0 if fs.alpha >= 1.0 else (1.0 - a) / (1.0 - fs.alpha)
+        w = min(max(w, 0.0), 1.0)
+        amap = a_map if isinstance(a_map, np.ndarray) else None
+        out = fs.update_numpy(current, tr['fs_key'], wobble_backoff=w,
+                              alpha_map=amap, max_value=255.0)
+        self.release_stats['freq_split'] += 1
+        return out
 
     @staticmethod
     def _gray_small(img, size):
@@ -667,6 +704,8 @@ class EnhancerStabilizer:
 
     def reset(self):
         self.tracks = []
+        if self._freq is not None:
+            self._freq.reset()
 
     def apply(self, crop, kps, t, track_id=None):
         if crop is None:
@@ -718,18 +757,37 @@ class EnhancerStabilizer:
             current = crop.astype(np.float32)
             self.release_stats['frames'] += 1
             previous = tr['prev']
-            a = self._release(current, previous, a)
-            out = a * current + (1.0 - a) * previous
+            a_map = self._release(current, previous, a)
+            if self._freq is not None and 'fs_key' in tr:
+                out = self._freq_blend(current, tr, a, a_map)
+            else:
+                out = a_map * current + (1.0 - a_map) * previous
             tr['prev'] = out
             tr['centroid'] = centroid
             tr['last_t'] = t
-            self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
+            if self._freq is None:
+                self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
+            else:
+                kept = []
+                for x in self.tracks:
+                    if (t - x['last_t']) <= self.max_missing:
+                        kept.append(x)
+                    elif 'fs_key' in x:
+                        self._freq.reset(x['fs_key'])    # its low-band state goes with it
+                self.tracks = kept
             return np.clip(out, 0, 255).astype(np.uint8)
         # new / unmatched track — pass through and seed.
         seed = {'prev': crop.astype(np.float32), 'centroid': centroid, 'last_t': t,
                 'track_id': track_id, 'age': 0}
         if self.shift_beta > 0.0 and self.shift_size > 0:
             seed['gray'] = self._gray_small(crop, self.shift_size)
+        if self._freq is not None:
+            # Keyed by the face's track id, made unique per seed so a re-seeded
+            # track (crop size changed) never inherits another seed's low band.
+            self._freq_seq += 1
+            seed['fs_key'] = (track_id, self._freq_seq)
+            self._freq.update_numpy(seed['prev'], seed['fs_key'],
+                                    wobble_backoff=0.0, max_value=255.0)
         self.tracks.append(seed)
         return crop
 

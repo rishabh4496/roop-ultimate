@@ -730,8 +730,14 @@ class FrequencySplitEnhancerStabiliser:
         crop_nchw: Any,
         track_id: Any = 0,
         wobble_backoff: float = 1.0,
+        alpha_map: Any = None,
     ) -> Any:
-        """Apply temporal EMA strictly to low-frequency band on GPU; keep pores crisp."""
+        """Apply temporal EMA strictly to low-frequency band on GPU; keep pores crisp.
+
+        `alpha_map` (Stage 4, optional): a per-pixel blend weight broadcastable to the
+        crop (N, 1, H, W) that is used where it is ABOVE the scalar `eff_alpha` -- a
+        regional release (a moved nose edge takes the current low band while the
+        cheek keeps its smoothing). None = the scalar EMA exactly as before."""
         with torch.inference_mode(), _fp32_guard(crop_nchw.device.type):
             x = crop_nchw.float()
             low = _sep_blur_torch(x, sigma=self.split_sigma)
@@ -741,6 +747,9 @@ class FrequencySplitEnhancerStabiliser:
                 prev = self._ema_low.get(track_id)
                 if prev is None or prev.shape != low.shape or prev.device != low.device:
                     state = low.clone()
+                elif alpha_map is not None:
+                    prev.add_((low - prev) * alpha_map.float().clamp(min=eff_a, max=1.0))
+                    state = prev
                 else:
                     prev.lerp_(low, eff_a)
                     state = prev
@@ -756,21 +765,39 @@ class FrequencySplitEnhancerStabiliser:
         crop_hwc: np.ndarray,
         track_id: Any = 0,
         wobble_backoff: float = 1.0,
+        alpha_map: Optional[np.ndarray] = None,
+        max_value: float = 1.0,
     ) -> np.ndarray:
-        """NumPy/OpenCV parity frequency-split EMA for non-CUDA video renders."""
+        """NumPy/OpenCV parity frequency-split EMA for non-CUDA video renders.
+
+        `alpha_map`: optional (H, W) / (H, W, 1) per-pixel weight, used where it is
+        above the scalar `eff_alpha` (see update_torch). `max_value`: the top of the
+        crop's range (1.0 default; 255.0 lets a [0, 255] caller skip two rescale
+        passes -- the blur and the EMA are linear, so only the final clamp moves)."""
+        # Stage 4 speed: the same arithmetic in fewer full-crop passes (it runs on every
+        # face of every frame from ~20 workers, where memory passes are the cost):
+        # out = state + (x - low) = x + (state - low); every update builds a NEW state
+        # array (never mutated in place), so the stored state needs no defensive copy.
         x = crop_hwc.astype(np.float32, copy=False)
         low = _sep_blur_np(x, sigma=self.split_sigma)
-        high = x - low
         eff_a = self._eff_alpha(wobble_backoff)
         with self._lock:
             prev = self._ema_low.get(track_id)
             if prev is None or prev.shape != low.shape:
-                state = low.copy()
+                state = low
+            elif alpha_map is not None:
+                m = np.clip(np.asarray(alpha_map, dtype=np.float32), eff_a, 1.0)
+                if m.ndim == 2 and low.ndim == 3:
+                    m = m[:, :, None]
+                state = np.subtract(low, prev)
+                np.multiply(state, m, out=state)
+                np.add(state, prev, out=state)
             else:
-                state = (1.0 - eff_a) * prev + eff_a * low
+                state = cv2.addWeighted(prev, 1.0 - eff_a, low, eff_a, 0.0)
             self._ema_low[track_id] = state
             self._ema_low.move_to_end(track_id)
             while len(self._ema_low) > self._max_tracks:
                 self._ema_low.popitem(last=False)
-            out_low = state.copy()
-        return np.clip(out_low + high, 0.0, 1.0)
+        out = np.subtract(state, low)
+        np.add(out, x, out=out)
+        return np.clip(out, 0.0, float(max_value), out=out)

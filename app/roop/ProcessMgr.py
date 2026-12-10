@@ -79,6 +79,30 @@ import threading
 _local_tracking_context = threading.local()
 
 
+def _flag(name):
+    """True / False for an explicit 1/0 (on/off, true/false, yes/no) env value, None otherwise."""
+    v = os.environ.get(name, '').strip().lower()
+    if v in ('1', 'on', 'true', 'yes'):
+        return True
+    if v in ('0', 'off', 'false', 'no'):
+        return False
+    return None
+
+
+def _enhancer_freq_split_enabled(options):
+    """Stage 4: does the enhancer stabiliser blend the low band only?
+
+    ROOP_ENHANCER_FREQ_SPLIT=0/1 wins; else `roop.globals.enhancer_freq_split`
+    when set; else on exactly when UltraMax is among this run's processors."""
+    env = _flag('ROOP_ENHANCER_FREQ_SPLIT')
+    if env is not None:
+        return env
+    g = getattr(roop.globals, 'enhancer_freq_split', None)
+    if g is not None:
+        return bool(g)
+    return 'ultramax' in (getattr(options, 'processors', None) or {})
+
+
 def _owned_fallback_frame(frame):
     """Snapshot the unswapped target before processors can mutate it in place."""
     try:
@@ -1220,7 +1244,13 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             # One stats dict for every per-block instance, so the end-of-run
             # line (_report_smoother_summaries) counts the whole render.
             _es_stats = {}
-            self._enh_stab_factory = lambda: EnhancerStabilizer(strength=_st, stats=_es_stats)
+            # Stage 4: frequency-split blend (low band only) -- default on for
+            # UltraMax, `enhancer_freq_split` (globals) opts any enhancer in or
+            # out, ROOP_ENHANCER_FREQ_SPLIT=0/1 overrides both (A/B lever). It
+            # changes only what each instance blends: no thread or worker rule.
+            _fs = _enhancer_freq_split_enabled(options)
+            self._enh_stab_factory = lambda: EnhancerStabilizer(strength=_st, stats=_es_stats,
+                                                                freq_split=_fs)
             self.enh_stabilizer = self._enh_stab_factory()
         else:
             self.enh_stabilizer = None
@@ -7932,6 +7962,10 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             self._temporal_compositing.reset()
         if getattr(self, '_temporal_quality', None) is not None:
             self._temporal_quality.reset()
+        # Teardown: the enhancer stabiliser's per-track history (and its
+        # frequency-split low-band state) must not outlive the render.
+        if getattr(self, 'enh_stabilizer', None) is not None:
+            self.enh_stabilizer.reset()
         self._track_assignments = None
         self._track_source_map = None
         self._precomputed_kps = None
