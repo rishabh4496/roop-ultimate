@@ -462,7 +462,7 @@ class Enhance_UltraMax:
         # Every inference goes through one UltraMaxCudaSlot per session (ultramax_cuda_slot.py):
         # fixed-address Torch buffers bound once, so a CUDA graph replays the right addresses.
         # Sized to the session pool in _initialize; emptied by Release.
-        self._slot_pool = UltraMaxSlotPool()
+        self._ultramax_slot_pool = UltraMaxSlotPool()
         self.graphed = False      # this GPU's auto-tune kept a CUDA graph (processors/graph_tune.py)
         self.model_inputs = None
         self.model_outputs = None
@@ -609,14 +609,51 @@ class Enhance_UltraMax:
         # One slot per leased session: never fewer slots than sessions, or a slot in use
         # would be evicted (closed) by another worker's lease.
         sessions = self.pool.size if (self.pool is not None and hasattr(self.pool, 'size')) else 1
-        self._slot_pool = UltraMaxSlotPool(max_slots=max(4, int(sessions)))
+        self._ultramax_slot_pool = UltraMaxSlotPool(max_slots=max(4, int(sessions)))
 
     def _slot(self, sess):
         """This session's UltraMaxCudaSlot (built on its first lease). Call inside the lease."""
         S = self._SIZE
-        return self._slot_pool.get_or_create(
+        stream = self._session_user_stream(sess)
+        return self._ultramax_slot_pool.get_or_create(
             sess, self._device_index(), (1, 3, S, S), (1, 3, S, S),
+            use_user_stream=stream is not None, cuda_stream=stream,
             enable_cuda_graph=bool(self.graphed))
+
+    def _session_user_stream(self, sess):
+        """The ORT session's own ``user_compute_stream`` as a Torch stream, or None.
+
+        When a session was BUILT with a user compute stream, the slot can order the caller's
+        stream against it (wait_stream / record_stream) instead of host-synchronising every
+        call. Session creation is not changed here (CUDA_EXECUTION_POLICY): no session in this
+        app sets one today (`has_user_compute_stream` is '0' in every provider dump), so this
+        returns None and the slot runs its explicit-sync path. Read once per session.
+        """
+        key = id(sess)
+        cache = self.__dict__.setdefault('_user_stream_cache', {})
+        if key in cache:
+            return cache[key]
+        stream = None
+        if _TORCH_CUDA:
+            try:
+                opts = sess.get_provider_options() or {}
+            except (AttributeError, TypeError, RuntimeError):
+                opts = {}
+            if not isinstance(opts, dict):
+                opts = {}
+            for prov in ('TensorrtExecutionProvider', 'CUDAExecutionProvider'):
+                o = opts.get(prov) or {}
+                if not isinstance(o, dict) or str(o.get('has_user_compute_stream', '0')) != '1':
+                    continue
+                try:
+                    ptr = int(str(o.get('user_compute_stream', '0')), 0)
+                except ValueError:
+                    ptr = 0
+                if ptr:
+                    stream = torch.cuda.ExternalStream(ptr, device=self._torch_device())
+                    break
+        cache[key] = stream
+        return stream
 
     @staticmethod
     def _fidelity():
@@ -655,7 +692,9 @@ class Enhance_UltraMax:
 
         # Slots first: each holds its session and fixed CUDA buffers, so a session the
         # pool releases would otherwise stay alive through its slot.
-        self._slot_pool.close_all()
+        self._ultramax_slot_pool.close_all()
+        # Keyed by id(session): a released session's id can be reused by the next build.
+        self.__dict__.pop('_user_stream_cache', None)
         # Pool next: it holds the extra sessions AND a reference to the primary
         # pair, so dropping the primary while the pool still owns it would leave
         # live TensorRT contexts with no owner to free them.

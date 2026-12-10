@@ -8,6 +8,7 @@ CUDA_EXECUTION_POLICY flags. y = x * w + 0.25 makes every input visible in the o
 import os
 import sys
 import unittest
+import unittest.mock
 
 import numpy as np
 
@@ -81,6 +82,45 @@ class HostFeed(unittest.TestCase):
         self.assertEqual(pool._slots, {})
 
 
+class SessionUserStreamDetection(unittest.TestCase):
+    """Enhance_UltraMax._session_user_stream: read the session's own provider options."""
+
+    def _p(self):
+        import roop.processors.Enhance_UltraMax as UM
+        return UM, UM.Enhance_UltraMax()
+
+    def test_no_user_stream_means_the_explicit_sync_path(self):
+        from unittest.mock import MagicMock
+        UM, p = self._p()
+        sess = MagicMock()
+        sess.get_provider_options.return_value = {
+            'TensorrtExecutionProvider': {'has_user_compute_stream': '0', 'user_compute_stream': '0'},
+            'CUDAExecutionProvider': {'has_user_compute_stream': '0'}}
+        self.assertIsNone(p._session_user_stream(sess))
+        slot = MagicMock()
+        with unittest.mock.patch.object(p._ultramax_slot_pool, 'get_or_create', return_value=slot) as goc:
+            p._slot(sess)
+        self.assertIs(goc.call_args.kwargs['use_user_stream'], False)
+        self.assertIsNone(goc.call_args.kwargs['cuda_stream'])
+
+    def test_a_session_without_provider_options_is_not_an_error(self):
+        from unittest.mock import MagicMock
+        _UM, p = self._p()
+        sess = MagicMock()
+        sess.get_provider_options.side_effect = RuntimeError('not built')
+        self.assertIsNone(p._session_user_stream(sess))
+
+    def test_the_cache_is_dropped_on_release(self):
+        from unittest.mock import MagicMock
+        _UM, p = self._p()
+        sess = MagicMock()
+        sess.get_provider_options.return_value = {}
+        p._session_user_stream(sess)
+        self.assertIn(id(sess), p._user_stream_cache)
+        p._release()
+        self.assertNotIn('_user_stream_cache', p.__dict__)
+
+
 class CudaRoute(unittest.TestCase):
     def setUp(self):
         try:
@@ -122,6 +162,35 @@ class CudaRoute(unittest.TestCase):
 
     def test_graphed_cuda_session_tracks_every_input_after_capture(self):
         self._check(graph=True)
+
+    def test_user_compute_stream_session_orders_streams_and_tracks_inputs(self):
+        """A session BUILT with an ORT user_compute_stream: the slot runs on that stream
+        (wait_stream / record_stream, no per-call host sync) and every call still gets its
+        own output -- two distinct inputs give two distinct, correct outputs."""
+        torch = self.torch
+        stream = torch.cuda.Stream()
+        sess = _session([('CUDAExecutionProvider', {'user_compute_stream': str(stream.cuda_stream)}),
+                         'CPUExecutionProvider'])
+        if 'CUDAExecutionProvider' not in sess.get_providers():
+            self.skipTest('CUDA EP unavailable in this process')
+        opts = sess.get_provider_options()['CUDAExecutionProvider']
+        self.assertEqual(opts.get('has_user_compute_stream'), '1')
+        import roop.processors.Enhance_UltraMax as UM
+        p = UM.Enhance_UltraMax()
+        found = p._session_user_stream(sess)
+        self.assertIsNotNone(found, 'the session user stream was not detected')
+        self.assertEqual(found.cuda_stream, stream.cuda_stream)
+        slot = UltraMaxCudaSlot(sess, input_shape=SHAPE, output_shape=SHAPE,
+                                use_user_stream=True, cuda_stream=found, enable_cuda_graph=False)
+        rng = np.random.default_rng(2)
+        outs = []
+        for w in (0.5, 0.5):
+            x = rng.uniform(-1, 1, SHAPE).astype(np.float16)
+            out = slot.infer_cuda(torch.from_numpy(x).cuda(), w).cpu().numpy()
+            np.testing.assert_allclose(out, _expected(x, w), atol=2e-3)
+            outs.append(out)
+        self.assertGreater(float(np.abs(outs[0] - outs[1]).max()), 0.1)
+        slot.close()
 
     def test_non_finite_output_is_zeroed(self):
         """The slot's documented sanitisation: NaN -> 0, +inf -> 1, -inf -> -1."""

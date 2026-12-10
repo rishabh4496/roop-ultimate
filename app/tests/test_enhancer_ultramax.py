@@ -235,10 +235,10 @@ class TestUltraMaxRun(unittest.TestCase):
         single-process test run keeps every UltraMax context it ever built."""
         p = self._make()
         p.Run(None, None, np.zeros((512, 512, 3), np.uint8))
-        self.assertEqual(len(p._slot_pool._slots), 1)
-        slot = next(iter(p._slot_pool._slots.values()))
+        self.assertEqual(len(p._ultramax_slot_pool._slots), 1)
+        slot = next(iter(p._ultramax_slot_pool._slots.values()))
         p.Release()
-        self.assertEqual(p._slot_pool._slots, {})
+        self.assertEqual(p._ultramax_slot_pool._slots, {})
         self.assertTrue(slot._closed)
 
     def test_the_slot_pool_is_never_smaller_than_the_session_pool(self):
@@ -248,9 +248,9 @@ class TestUltraMaxRun(unittest.TestCase):
         fakes = [_fake_session(np.zeros((3, 512, 512), np.float32))[0] for _ in range(6)]
         for s in fakes:
             p._slot(s)
-        self.assertEqual(len(p._slot_pool._slots), 4)    # default bound
+        self.assertEqual(len(p._ultramax_slot_pool._slots), 4)    # default bound
         from roop.processors.ultramax_cuda_slot import UltraMaxSlotPool
-        p._slot_pool = UltraMaxSlotPool(max_slots=max(4, len(fakes)))
+        p._ultramax_slot_pool = UltraMaxSlotPool(max_slots=max(4, len(fakes)))
         slots = [p._slot(s) for s in fakes]
         self.assertFalse(any(s._closed for s in slots))
 

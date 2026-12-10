@@ -487,7 +487,7 @@ class TensorRTSessionTakesTheSlotDeviceRoute(unittest.TestCase):
     def test_the_slot_is_built_for_this_processors_device(self):
         p = self._make(False)
         p._dev_index = 3
-        with patch.object(p._slot_pool, 'get_or_create', return_value=p._fake_slot) as goc:
+        with patch.object(p._ultramax_slot_pool, 'get_or_create', return_value=p._fake_slot) as goc:
             p._slot(p.session)
         self.assertEqual(goc.call_args.args[1], 3)
         self.assertEqual(goc.call_args.kwargs.get('enable_cuda_graph'), False)
@@ -691,7 +691,7 @@ class NonCudaPathNeverTouchesCuda(unittest.TestCase):
         self.assertEqual(out.dtype, np.uint8)
         self.assertEqual(scale, 2)
         self.assertEqual(p.session.run.call_count, 1)        # through the slot's host feed
-        self.assertFalse(next(iter(p._slot_pool._slots.values())).is_cuda)
+        self.assertFalse(next(iter(p._ultramax_slot_pool._slots.values())).is_cuda)
 
     def test_cpu_nan_output_is_zeroed_by_the_slot_not_rejected(self):
         """KNOWN TRADE-OFF (2026-12-10, owner decision to adopt the slot verbatim): the slot's
