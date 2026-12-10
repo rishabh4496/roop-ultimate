@@ -172,16 +172,36 @@ class UltraMaxHookRestoresTheRealMouth(unittest.TestCase):
 
 
 class ProcessMgrStampsTheMatrix(unittest.TestCase):
-    """The enhancer reads `_aligned_M` off the face; ProcessMgr must set it beside
-    `aligned_img` (same try, same space) and clear it after the enhancer returns."""
+    """The enhancer reads `aligned_img` and `_aligned_M` off the face it is handed.
 
-    def test_stamp_and_clear_sit_with_aligned_img(self):
+    Since 2026-12-10 ProcessMgr hands it a PRIVATE view carrying both (same try,
+    same space) instead of writing them onto the shared Face and resetting them
+    after Run(): a Face reachable from two workers could read the other worker's
+    crop, and an exception in Run() skipped the reset."""
+
+    def test_the_view_carries_both_and_the_shared_face_is_untouched(self):
+        from insightface.app.common import Face
+        from roop.ProcessMgr import _face_view_for_enhancer
+        kps = np.arange(10, dtype=np.float32).reshape(5, 2)
+        face = Face(bbox=np.array([1, 2, 3, 4], np.float32), kps=kps, det_score=0.9)
+        crop = np.zeros((256, 256, 3), np.uint8)
+        M = np.eye(2, 3)
+        view = _face_view_for_enhancer(face, crop, M)
+        self.assertIsInstance(view, Face)
+        self.assertIs(view.aligned_img, crop)
+        self.assertIs(view["_aligned_M"], M)
+        self.assertIs(view.kps, kps)                    # same objects, not re-wrapped copies
+        self.assertIsNone(face.aligned_img)             # the shared face never saw the crop
+        self.assertNotIn("_aligned_M", face)
+
+    def test_processmgr_runs_the_enhancer_on_the_view(self):
         src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "app", "roop", "ProcessMgr.py"), encoding="utf-8").read()
-        i = src.index("target_face.aligned_img = _ctx if _use_ctx else aligned_img")
-        self.assertIn("target_face._aligned_M = _M_e if _use_ctx else M", src[i:i + 600])
-        j = src.index("target_face.aligned_img = None", i)
-        self.assertIn("target_face._aligned_M = None", src[j:j + 200])
+        i = src.index("_enh_face = _face_view_for_enhancer(")
+        self.assertIn("_ctx if _use_ctx else aligned_img", src[i:i + 300])
+        self.assertIn("_M_e if _use_ctx else M", src[i:i + 300])
+        self.assertIn("p.Run(_fs, _enh_face, enh_input)", src[i:i + 1200])
+        self.assertNotIn("target_face.aligned_img = _ctx", src)
 
 
 if __name__ == "__main__":

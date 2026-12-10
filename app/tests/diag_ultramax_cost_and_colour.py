@@ -73,6 +73,12 @@ ms_pre, x = t(lambda: um._lut[src512.transpose(2, 0, 1)[::-1]][None])
 w_fid = np.array([g.codeformer_fidelity], dtype=np.float64)
 in0, in1 = um.model_inputs[0].name, um.model_inputs[1].name
 def _inf():
+    # A graphed session (graph_tune.FixedIOSlot) owns its buffers and has no
+    # bind_cpu_input; feed it through run(), as Run() itself does.
+    from roop.processors import graph_tune
+    if isinstance(um.io_binding, graph_tune.FixedIOSlot):
+        um._graph_weight(um.io_binding, float(w_fid[0]))
+        return [um.io_binding.run(x)]
     um.io_binding.bind_cpu_input(in0, x)
     um.io_binding.bind_cpu_input(in1, w_fid)
     um.session.run_with_iobinding(um.io_binding)

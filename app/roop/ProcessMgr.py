@@ -34,6 +34,7 @@ from roop.face_util import offaxis_deg, swap_template_points
 from roop.face_analyser import FaceTracker, canonicalize_face_alignment
 from roop.lipsync_audio import frame_time
 from roop import mouth_custody
+from roop import linear_blend as _linear_blend
 import roop.util_ffmpeg as util_ffmpeg
 from roop.utilities import compute_cosine_distance, get_device, str_to_class
 import roop.vr_util as vr
@@ -557,6 +558,32 @@ def _compose_affine(A, B):
     A3 = np.vstack([np.asarray(A, dtype=np.float64), [0.0, 0.0, 1.0]])
     B3 = np.vstack([np.asarray(B, dtype=np.float64), [0.0, 0.0, 1.0]])
     return (A3 @ B3)[:2, :]
+
+
+def _face_view_for_enhancer(face, aligned_img, aligned_M):
+    """A private shallow view of ``face`` carrying this call's crop and frame->crop matrix.
+
+    The enhancer reads ``aligned_img`` / ``_aligned_M`` (Stage 7 mouth / occlusion,
+    UltraMax's eye placement). Writing them onto the shared Face meant a face
+    reachable from two worker threads could hand one worker the other's crop, and
+    an exception in ``Run()`` left both stale on the face. The view copies the
+    item table without re-running insightface's ``Face.__setattr__`` (which would
+    re-wrap list values), so every other attribute is the same object as the
+    original's. A non-dict face (a test double) gets the attributes set directly.
+    """
+    if isinstance(face, dict):
+        view = face.__class__.__new__(face.__class__)
+        dict.update(view, face)
+        state = getattr(face, '__dict__', None)
+        if state:
+            view.__dict__.update(state)
+        for key, value in (('aligned_img', aligned_img), ('_aligned_M', aligned_M)):
+            dict.__setitem__(view, key, value)
+            object.__setattr__(view, key, value)
+        return view
+    face.aligned_img = aligned_img
+    face._aligned_M = aligned_M
+    return face
 
 
 def _with_unit_embedding(inputface, unit):
@@ -6945,19 +6972,37 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 else:
                     with _prof('enhance'), _gpu_guard(pooled=_enh_excl, owner='enhance'):
                         _fs = self.input_face_datas[face_index] if (0 <= face_index < len(self.input_face_datas)) else (self.input_face_datas[0] if self.input_face_datas else None)
+                        # The crop and the frame->crop similarity travel on a PRIVATE shallow
+                        # view of the face. They used to be written onto the shared Face and
+                        # reset after Run(): a Face reachable from two workers (cached /
+                        # gap-filled tracks) could read the other worker's crop, and an
+                        # exception inside Run() skipped the reset and left a stale crop
+                        # and matrix on the face for every later reader.
+                        _enh_face = target_face
                         if target_face is not None:
                             try:
                                 _use_ctx = bool(_realign and '_ctx' in locals() and _ctx is not None)
-                                target_face.aligned_img = _ctx if _use_ctx else aligned_img
                                 # The frame->aligned_img similarity: landmarks on this face are
                                 # FRAME pixels, so any enhancer-side mouth/occlusion work needs it.
-                                target_face._aligned_M = _M_e if _use_ctx else M
+                                _enh_face = _face_view_for_enhancer(
+                                    target_face, _ctx if _use_ctx else aligned_img,
+                                    _M_e if _use_ctx else M)
                             except Exception as _aligned_err:
                                 _swallowed("roop/ProcessMgr.py:aligned_img", _aligned_err)
-                        enhanced_frame, scale_factor = p.Run(_fs, target_face, enh_input)
-                        if target_face is not None and hasattr(target_face, 'aligned_img'):
-                            target_face.aligned_img = None
-                            target_face._aligned_M = None
+                                _enh_face = target_face
+                        try:
+                            enhanced_frame, scale_factor = p.Run(_fs, _enh_face, enh_input)
+                        finally:
+                            if (_enh_face is target_face and target_face is not None
+                                    and hasattr(target_face, 'aligned_img')):
+                                # Only a non-dict face was written directly; reset it
+                                # even when Run() raised.
+                                try:
+                                    target_face.aligned_img = None
+                                    target_face._aligned_M = None
+                                except Exception as _reset_err:
+                                    _swallowed("roop/ProcessMgr.py:aligned_img_reset", _reset_err)
+                            del _enh_face
                         try:
                             from roop import watchdog
                             _cur_fidx = getattr(self._tls, 'frame_idx', None)
@@ -7208,8 +7253,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
 
                     if np.any(combined_can > 0):
                         c3 = combined_can[:, :, np.newaxis]
-                        fake_frame = (fake_frame.astype(np.float32) * (1.0 - c3) +
-                                      aligned_img.astype(np.float32) * c3).astype(np.uint8)
+                        # Linear light, rounded (roop.linear_blend): the brush edge
+                        # was an sRGB code-value mix floored to uint8, a dark fringe.
+                        fake_frame = _linear_blend.blend(aligned_img, fake_frame, c3)
                         if enhanced_frame is not None:
                             eh, ew = enhanced_frame.shape[:2]
                             if (eh, ew) != (subsample_size, subsample_size):
@@ -7219,8 +7265,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                                       interpolation=cv2.INTER_CUBIC)
                             else:
                                 c3e, orig_enh = c3, aligned_img
-                            enhanced_frame = (enhanced_frame.astype(np.float32) * (1.0 - c3e) +
-                                              orig_enh.astype(np.float32) * c3e).astype(np.uint8)
+                            enhanced_frame = _linear_blend.blend(orig_enh, enhanced_frame, c3e)
                 except Exception as e:
                     bar_write(f"[ProcessMgr] Canonical mask application failed: {e}")
 
@@ -7257,8 +7302,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
 
                     if np.any(combined_can > 0):
                         c3 = combined_can[:, :, np.newaxis]
-                        fake_frame = (fake_frame.astype(np.float32) * (1.0 - c3) +
-                                      aligned_img.astype(np.float32) * c3).astype(np.uint8)
+                        # Linear light, rounded (roop.linear_blend): the brush edge
+                        # was an sRGB code-value mix floored to uint8, a dark fringe.
+                        fake_frame = _linear_blend.blend(aligned_img, fake_frame, c3)
                         if enhanced_frame is not None:
                             eh, ew = enhanced_frame.shape[:2]
                             if (eh, ew) != (subsample_size, subsample_size):
@@ -7268,8 +7314,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                                       interpolation=cv2.INTER_CUBIC)
                             else:
                                 c3e, orig_enh = c3, aligned_img
-                            enhanced_frame = (enhanced_frame.astype(np.float32) * (1.0 - c3e) +
-                                              orig_enh.astype(np.float32) * c3e).astype(np.uint8)
+                            enhanced_frame = _linear_blend.blend(orig_enh, enhanced_frame, c3e)
                 except Exception as e:
                     bar_write(f"[ProcessMgr] Warp-based mask application failed: {e}")
 

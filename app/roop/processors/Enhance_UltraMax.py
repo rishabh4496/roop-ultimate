@@ -219,8 +219,7 @@ import onnxruntime
 import roop.globals
 from roop.typing import Face, FaceSet, Frame
 from roop.processors.enhance_common import (looks_collapsed, sized, exclusive,
-                                            luma_only_recolour,
-                                            luma_only_recolour_tensor,
+                                            looks_collapsed_tensor,
                                             ort_cuda_output_to_torch)
 from roop.utilities import resolve_relative_path
 from roop import session_pool
@@ -349,14 +348,34 @@ class Enhance_UltraMax:
     _EYE_BALANCE_TRIGGER = 1.12
     _EYE_BALANCE_MAX = 0.55
     _STRUCTURE_SHARPEN = 0.18
-    # Registered FFHQ eye geometry does not change from face to face.  Holding
-    # two 512-square float masks costs 2 MiB/device and avoids rebuilding and
-    # blurring them in every restorer invocation.
+    # ── EYE GEOMETRY (fixed 2026-12-10) ─────────────────────────────────────
+    # The eye masks used to be drawn at the FFHQ-512 TEMPLATE's eye points. With
+    # `enhancer_align: false` (the shipped default) the crop UltraMax receives is the
+    # SWAPPER's crop, not an FFHQ one: hyperswap/inswapper's arcface crop has its eyes
+    # at y~206 of 512 against FFHQ's 240 and a 12% larger face; realswap's
+    # arcface_112_v2 crop a 28% larger one. So the protection ellipses sat ~33 px low,
+    # on the lower lids and cheeks, and missed the upper lids. They are now placed on
+    # the face's OWN eye landmarks, mapped through the frame->crop matrix ProcessMgr
+    # hands over (`_aligned_M`), and sized by the face's scale in this crop against an
+    # FFHQ fit of the same landmarks -- which also follows a turned or pitched head,
+    # where real eyes leave the template points. The template stays the fallback when
+    # a face carries no landmarks / matrix (tests, stills, benches).
+    #
+    # Masks are assembled from one cached, pre-blurred PATCH per ellipse size, placed
+    # by integer translation and unioned with max(): identical to drawing both
+    # ellipses on one canvas and blurring it wherever the two feathers do not overlap
+    # (every frontal face); on an extreme yaw where they do, max() is the soft union.
+    _MASK_CACHE_MAX = 16
+    _PATCH_CACHE_MAX = 256      # small ellipse patches (tens of KB); one per face size
     _eye_mask_cache = {}
     _rebalance_mask_cache = {}
     _eye_mask_cpu_cache = {}
     _rebalance_mask_cpu_cache = {}
+    _patch_cache = {}
+    _patch_gpu_cache = {}
+    _template_geom_cache = {}
     _gaussian_1d_cache = {}
+    _warned_gpu_post = False
 
     _warned_colour = False
     _warned_lowband = False
@@ -458,6 +477,10 @@ class Enhance_UltraMax:
         # ``False`` means this ORT build/provider rejected binding its output
         # directly into a PyTorch CUDA allocation; avoid retrying per face.
         self._cuda_iob_available = None
+        # The CUDA device ORT and Torch share (graph_tune.plan_for / roop.globals.cuda_device_id).
+        # Was hard-coded 0 at every Torch allocation and ORT binding.
+        self._dev_index = None
+        self._gpu_post_faces = 0
         self._lock = threading.Lock()
         # Serialises Initialize / Release (engine compilation + context creation).
         self._init_lock = threading.RLock()
@@ -551,6 +574,7 @@ class Enhance_UltraMax:
             name='ultramax', size=self._SIZE, tag='UltraMax',
             extra_inputs=w0, input_dtype=self.in_dtype, plain_session=self.session)
         self.graphed = plan.use
+        self._dev_index = int(dev_id or 0)
         if plan.use:
             def _build(_i=0):
                 sess = _session(chain)
@@ -597,6 +621,32 @@ class Enhance_UltraMax:
             slot.set(self.model_inputs[1].name, np.array(value, dtype=self._w_dtype))
             slot.w = value
 
+    @staticmethod
+    def _fidelity():
+        """CodeFormer's fidelity weight `w`, finite and in [0, 1] (0.5 when unset or unreadable).
+
+        Read straight from roop.globals it reached the network unchecked: a NaN or a
+        string from a hand-edited config became a NaN face or an exception per face.
+        """
+        try:
+            v = float(getattr(roop.globals, 'codeformer_fidelity', 0.5))
+        except (TypeError, ValueError):
+            return 0.5
+        if not np.isfinite(v):
+            return 0.5
+        return min(1.0, max(0.0, v))
+
+    def _device_index(self):
+        if self._dev_index is not None:
+            return int(self._dev_index)
+        try:
+            return int(getattr(roop.globals, 'cuda_device_id', 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def _torch_device(self):
+        return torch.device('cuda', self._device_index())
+
     def Release(self):
         with self._init_lock:
             self._release()
@@ -617,6 +667,20 @@ class Enhance_UltraMax:
         self.model_inputs = None
         self.model_outputs = None
         self._lut = None
+        self._drop_device_caches()
+
+    @classmethod
+    def _drop_device_caches(cls):
+        """Free every class-level CUDA tensor (mask canvases, patches, conv taps).
+
+        They are rebuilt on demand, and they are class-level, so without this they
+        outlived `release_resources()`: the cancel sign-off measured 40.7 MB still
+        allocated after a stop (its bound is 16). Entries a worker stream may still
+        be reading are safe to drop: every reader recorded its stream (`_mark_use`).
+        """
+        for cache in (cls._eye_mask_cache, cls._rebalance_mask_cache, cls._patch_gpu_cache,
+                      cls._gaussian_1d_cache, cls._kernel_cache):
+            cache.clear()
 
     @classmethod
     def _blur_gpu(cls, image, sigma, radius=None):
@@ -637,10 +701,13 @@ class Enhance_UltraMax:
             if radius is None:
                 radius = (int(round(sigma * 4 * 2 + 1)) | 1) // 2
             radius = max(1, int(radius))
-            axis = torch.arange(-radius, radius + 1, dtype=torch.float32,
-                                device=image.device)
-            kernel = torch.exp(-0.5 * (axis / sigma) ** 2)
-            cached = (kernel / kernel.sum(), radius)
+            # Built on the HOST and uploaded: a pageable copy has completed when
+            # `.to()` returns, so a worker on another stream that finds this entry
+            # can never read taps that a device kernel has not finished writing.
+            axis = np.arange(-radius, radius + 1, dtype=np.float64)
+            kernel = np.exp(-0.5 * (axis / sigma) ** 2)
+            kernel = torch.from_numpy((kernel / kernel.sum()).astype(np.float32)).to(image.device)
+            cached = (kernel, radius)
             cls._gaussian_1d_cache[key] = cached
         kernel_1d, radius = cached
         nchw = image.permute(2, 0, 1).unsqueeze(0)
@@ -655,92 +722,317 @@ class Enhance_UltraMax:
         return _F.conv2d(_F.pad(tmp, (0, 0, radius, radius), mode='reflect'),
                          vertical, groups=channels)[0].permute(1, 2, 0)
 
+    # ── eye geometry (see the EYE GEOMETRY note at the class constants) ────────
     @classmethod
-    def _eye_masks_cpu(cls, shape):
-        """Return feathered outer/core eye masks on CPU, cached by shape and template."""
-        cache_key = (shape[0], shape[1], cls.model_template, cls._SIZE)
-        cached = cls._eye_mask_cpu_cache.get(cache_key)
+    def _template_geometry(cls):
+        """``(eye_centres (2, 2) float32, sep)`` of the TEMPLATE in the 512 crop, or None."""
+        key = (cls.model_template, cls._SIZE)
+        if key in cls._template_geom_cache:
+            return cls._template_geom_cache[key]
+        geom = None
+        try:
+            from roop.face_util import swap_template_points
+            pts = np.asarray(swap_template_points(cls._SIZE, cls.model_template), dtype=np.float32)
+            if pts.shape[0] >= 2:
+                sep = float(np.linalg.norm(pts[1] - pts[0]))
+                if np.isfinite(sep) and sep >= 2.0:
+                    geom = (np.ascontiguousarray(pts[:2]), sep)
+        except (ImportError, KeyError, TypeError, ValueError) as exc:
+            _swallowed('roop/processors/Enhance_UltraMax.py:template_geometry', exc, 'no eye operators')
+        cls._template_geom_cache[key] = geom
+        return geom
+
+    @classmethod
+    def _face_geometry(cls, target_face, input_size):
+        """THIS face's eye centres in the 512 crop and its eye scale, or None.
+
+        Centres: the face's own two eye keypoints (FRAME pixels) through the
+        frame->crop matrix ProcessMgr sets for this call (`_aligned_M`, which maps into
+        the `input_size` crop Run() was handed), scaled to 512. Scale: the template's
+        eye separation times how much larger this face is in this crop than in an
+        FFHQ-512 fit of the same five landmarks (the ratio of the two similarity
+        scales) -- so a turned head keeps its eye size instead of shrinking with the
+        foreshortened separation. None when anything is missing, non-finite or
+        implausible (scale outside 0.5-2x, a centre off the crop by more than a
+        quarter), and the template geometry is used instead.
+        """
+        if target_face is None:
+            return None
+        try:
+            kps = getattr(target_face, 'kps', None)
+            M = getattr(target_face, '_aligned_M', None)
+            if kps is None or M is None or not input_size:
+                return None
+            kps = np.asarray(kps, dtype=np.float64).reshape(-1, 2)
+            M = np.asarray(M, dtype=np.float64)
+            if kps.shape[0] < 5 or M.shape != (2, 3):
+                return None
+            kps = kps[:5]
+            if not (np.isfinite(kps).all() and np.isfinite(M).all()):
+                return None
+            tmpl = cls._template_geometry()
+            if tmpl is None:
+                return None
+            S = float(cls._SIZE)
+            k = S / float(input_size)
+            eyes = (kps[:2] @ M[:, :2].T + M[:, 2]) * k
+            s_crop = np.sqrt(abs(np.linalg.det(M[:, :2]))) * k
+            from roop.face_util import estimate_norm
+            M_t = np.asarray(estimate_norm(kps, cls._SIZE, mode=cls.model_template), dtype=np.float64)
+            s_tmpl = np.sqrt(abs(np.linalg.det(M_t[:, :2])))
+            if not (np.isfinite(s_crop) and np.isfinite(s_tmpl)) or s_tmpl <= 1e-9:
+                return None
+            ratio = s_crop / s_tmpl
+            if not (0.5 <= ratio <= 2.0) or not np.isfinite(eyes).all():
+                return None
+            if eyes.min() < -0.25 * S or eyes.max() > 1.25 * S:
+                return None
+            return (eyes.astype(np.float32), float(tmpl[1] * ratio))
+        except Exception as exc:  # a malformed face must never cost the frame its restore
+            _swallowed('roop/processors/Enhance_UltraMax.py:face_geometry', exc, 'template eye geometry')
+            return None
+
+    @classmethod
+    def _geometry(cls, geom):
+        return geom if geom is not None else cls._template_geometry()
+
+    @classmethod
+    def _eye_centres(cls, geom):
+        eyes, sep = geom
+        lift = cls._PROTECT_EYE_LIFT * sep
+        return tuple((int(round(float(e[0]))), int(round(float(e[1] - lift)))) for e in eyes[:2])
+
+    @classmethod
+    def _cache_put(cls, cache, key, value):
+        if len(cache) >= cls._MASK_CACHE_MAX:
+            # Template keys are re-inserted on their next use; landmark keys rarely repeat.
+            cache.clear()
+        cache[key] = value
+        return value
+
+    @classmethod
+    def _patch(cls, rx, ry, blur):
+        """One ellipse, pre-feathered, on a patch wide enough that the blur sees only zeros
+        beyond it: ``(feathered float32, filled-ellipse float32, centre (x, y))``.
+
+        ``blur``: ``('k', k)`` = ``GaussianBlur((k, k), 0)``; ``('s', sigma)`` =
+        ``GaussianBlur((0, 0), sigma)`` (float input: OpenCV's ksize is
+        ``cvRound(sigma*8 + 1) | 1``).
+        """
+        key = (int(rx), int(ry), blur)
+        cached = cls._patch_cache.get(key)
         if cached is not None:
             return cached
-        from roop.face_util import swap_template_points
-        pts = np.asarray(swap_template_points(cls._SIZE, cls.model_template), dtype=np.float32)
-        if pts.shape[0] < 2:
-            return None, None
-        sep = float(np.linalg.norm(pts[1] - pts[0]))
-        if not np.isfinite(sep) or sep < 2.0:
-            return None, None
-        outer_x = max(1, int(round(cls._PROTECT_EYE_OUTER_X * sep)))
-        outer_y = max(1, int(round(cls._PROTECT_EYE_OUTER_Y * sep)))
-        core_x = max(1, int(round(cls._PROTECT_EYE_CORE_X * sep)))
-        core_y = max(1, int(round(cls._PROTECT_EYE_CORE_Y * sep)))
-        lift = cls._PROTECT_EYE_LIFT * sep
-        outer_np = np.zeros(shape, dtype=np.float32)
-        core_np = np.zeros(shape, dtype=np.float32)
-        for eye in pts[:2]:
-            center = (int(round(float(eye[0]))),
-                      int(round(float(eye[1] - lift))))
-            cv2.ellipse(outer_np, center, (outer_x, outer_y), 0, 0, 360, 1.0, -1)
-            cv2.ellipse(core_np, center, (core_x, core_y), 0, 0, 360, 1.0, -1)
+        if blur[0] == 'k':
+            radius = int(blur[1]) // 2
+        else:
+            radius = (int(round(float(blur[1]) * 8 + 1)) | 1) // 2
+        pad = radius + 2
+        h, w = 2 * (int(ry) + pad) + 1, 2 * (int(rx) + pad) + 1
+        centre = (int(rx) + pad, int(ry) + pad)
+        filled = np.zeros((h, w), dtype=np.float32)
+        cv2.ellipse(filled, centre, (int(rx), int(ry)), 0, 0, 360, 1.0, -1)
+        if blur[0] == 'k':
+            feathered = cv2.GaussianBlur(filled, (int(blur[1]), int(blur[1])), 0)
+        else:
+            feathered = cv2.GaussianBlur(filled, (0, 0), float(blur[1]))
+        return cls._cache_put(cls._patch_cache, key, (feathered, filled, centre))
+
+    @staticmethod
+    def _patch_window(canvas_hw, patch_hw, patch_centre, centre):
+        """Canvas and patch slices for a patch whose ``patch_centre`` lands on ``centre``."""
+        H, W = canvas_hw
+        h, w = patch_hw
+        x0, y0 = centre[0] - patch_centre[0], centre[1] - patch_centre[1]
+        cx0, cy0, cx1, cy1 = max(0, x0), max(0, y0), min(W, x0 + w), min(H, y0 + h)
+        if cx1 <= cx0 or cy1 <= cy0:
+            return None
+        return ((slice(cy0, cy1), slice(cx0, cx1)),
+                (slice(cy0 - y0, cy1 - y0), slice(cx0 - x0, cx1 - x0)))
+
+    @classmethod
+    def _place_max(cls, canvas, patch, patch_centre, centre):
+        win = cls._patch_window(canvas.shape[:2], patch.shape[:2], patch_centre, centre)
+        if win is None:
+            return
+        (cy, cx), (py, px) = win
+        if isinstance(canvas, np.ndarray):
+            np.maximum(canvas[cy, cx], patch[py, px], out=canvas[cy, cx])
+        else:
+            region = canvas[cy, cx]
+            region.copy_(torch.maximum(region, patch[py, px]))
+
+    @classmethod
+    def _eye_params(cls, sep):
         k = max(1, int(round(cls._PROTECT_EYE_FEATHER * sep)))
         if k % 2 == 0:
             k += 1
-        outer_np = cv2.GaussianBlur(outer_np, (k, k), 0)
-        core_np = cv2.GaussianBlur(core_np, (k, k), 0)
-        cached = (outer_np, core_np)
-        cls._eye_mask_cpu_cache[cache_key] = cached
-        return cached
+        return (max(1, int(round(cls._PROTECT_EYE_OUTER_X * sep))),
+                max(1, int(round(cls._PROTECT_EYE_OUTER_Y * sep))),
+                max(1, int(round(cls._PROTECT_EYE_CORE_X * sep))),
+                max(1, int(round(cls._PROTECT_EYE_CORE_Y * sep))), k)
 
     @classmethod
-    def _rebalance_masks_cpu(cls, shape):
-        """Return selection and feathered masks for eye rebalancing on CPU, cached."""
-        cache_key = (shape[0], shape[1], cls.model_template, cls._SIZE)
+    def _rebalance_params(cls, sep):
+        # The sigma sits on a 1/32 px grid so faces of nearly the same size share one
+        # cached patch (a fresh sigma per face was a fresh blocking upload per face).
+        # Template value: 4.4065 -> 4.40625, a 0.007% change.
+        return (max(1, int(round(0.28 * sep))), max(1, int(round(0.15 * sep))),
+                round(max(1.0, 0.035 * sep) * 32.0) / 32.0)
+
+    @classmethod
+    def _eye_masks_cpu(cls, shape, geom=None):
+        """Feathered outer/core eye masks on CPU for ``geom`` (template when None), cached."""
+        geom = cls._geometry(geom)
+        if geom is None:
+            return None, None
+        ox, oy, cx_, cy_, k = cls._eye_params(geom[1])
+        centres = cls._eye_centres(geom)
+        cache_key = (int(shape[0]), int(shape[1]), centres, ox, oy, cx_, cy_, k)
+        cached = cls._eye_mask_cpu_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        po, _, pco = cls._patch(ox, oy, ('k', k))
+        pc, _, pcc = cls._patch(cx_, cy_, ('k', k))
+        outer_np = np.zeros((int(shape[0]), int(shape[1])), dtype=np.float32)
+        core_np = np.zeros_like(outer_np)
+        for centre in centres:
+            cls._place_max(outer_np, po, pco, centre)
+            cls._place_max(core_np, pc, pcc, centre)
+        return cls._cache_put(cls._eye_mask_cpu_cache, cache_key, (outer_np, core_np))
+
+    @classmethod
+    def _rebalance_masks_cpu(cls, shape, geom=None):
+        """Per-eye selection and feathered masks for the rebalance pass on CPU, cached."""
+        geom = cls._geometry(geom)
+        if geom is None:
+            return None, None
+        rx, ry, sigma = cls._rebalance_params(geom[1])
+        centres = cls._eye_centres(geom)
+        cache_key = (int(shape[0]), int(shape[1]), centres, rx, ry, sigma)
         cached = cls._rebalance_mask_cpu_cache.get(cache_key)
         if cached is not None:
             return cached
-        from roop.face_util import swap_template_points
-        pts = np.asarray(swap_template_points(cls._SIZE, cls.model_template), dtype=np.float32)
-        if pts.shape[0] < 2:
-            return None, None
-        sep = float(np.linalg.norm(pts[1] - pts[0]))
-        if not np.isfinite(sep) or sep < 2.0:
-            return None, None
-        rx = max(1, int(round(0.28 * sep)))
-        ry = max(1, int(round(0.15 * sep)))
+        feathered, filled, pc = cls._patch(rx, ry, ('s', sigma))
         selects, masks = [], []
-        for eye in pts[:2]:
-            m = np.zeros(shape, dtype=np.float32)
-            center = (int(round(float(eye[0]))),
-                      int(round(float(eye[1] - cls._PROTECT_EYE_LIFT * sep))))
-            cv2.ellipse(m, center, (rx, ry), 0, 0, 360, 1.0, -1)
-            selects.append(m > 0.5)
-            masks.append(cv2.GaussianBlur(m, (0, 0), max(1.0, 0.035 * sep)))
-        cached = (selects, masks)
-        cls._rebalance_mask_cpu_cache[cache_key] = cached
-        return cached
+        for centre in centres:
+            sel = np.zeros((int(shape[0]), int(shape[1])), dtype=np.float32)
+            fea = np.zeros_like(sel)
+            cls._place_max(sel, filled, pc, centre)
+            cls._place_max(fea, feathered, pc, centre)
+            selects.append(sel > 0.5)
+            masks.append(fea)
+        return cls._cache_put(cls._rebalance_mask_cpu_cache, cache_key, (selects, masks))
+
+    _SOBEL_X = ((1., 0., -1.), (2., 0., -2.), (1., 0., -1.))
+    _LUMA_W = (0.114, 0.587, 0.299)          # BGR weights of the luminance transfer
+    _kernel_cache = {}
 
     @classmethod
-    def _eye_masks_gpu(cls, image):
-        """Return feathered outer/core eye masks entirely on the active GPU."""
-        cache_key = (str(image.device), image.shape[0], image.shape[1],
-                     cls.model_template, cls._PROTECT_EYE_OUTER_X,
-                     cls._PROTECT_EYE_OUTER_Y, cls._PROTECT_EYE_CORE_X,
-                     cls._PROTECT_EYE_CORE_Y, cls._PROTECT_EYE_LIFT,
-                     cls._PROTECT_EYE_FEATHER)
-        cached = cls._eye_mask_cache.get(cache_key)
+    def _kernel_gpu(cls, like, values):
+        """A 1x1x3x3 conv kernel on ``like``'s device, uploaded ONCE.
+
+        `like.new_tensor(values)` is a pageable host->device copy, and a blocking copy
+        synchronises the stream -- on every call, inside the eye operators, i.e. on
+        every face, on the legacy default stream every worker shares.
+        """
+        key = (str(like.device), values)
+        k = cls._kernel_cache.get(key)
+        if k is None:
+            k = torch.tensor(values, dtype=torch.float32, device=like.device)
+            if k.numel() == 9:
+                k = k.view(1, 1, 3, 3)
+            cls._kernel_cache[key] = k
+        return k if k.dtype == like.dtype else k.to(like.dtype)
+
+    @classmethod
+    def _gpu_cache_get(cls, cache, key):
+        """A cached device mask, ordered after the kernels that built it.
+
+        The masks are assembled with asynchronous kernels on the BUILDING worker's
+        stream and then read by any worker. Each entry carries an event recorded
+        after its build; a reader's stream waits on it (no host sync) so a hit can
+        never read a half-written mask, whatever stream either thread is on.
+        """
+        hit = cache.get(key)
+        if hit is None:
+            return None
+        value, event = hit
+        if event is not None:
+            torch.cuda.current_stream().wait_event(event)
+        cls._mark_use(value)
+        return value
+
+    @staticmethod
+    def _mark_use(value):
+        """Tell the caching allocator THIS stream reads ``value`` (a tensor or a tuple of them).
+
+        Cached device tensors are built on one worker's stream and read on others; when an
+        entry is evicted its memory must not be handed out again until every reader's
+        queued kernels are done. `record_stream` is exactly that contract.
+        """
+        items = value if isinstance(value, (tuple, list)) else (value,)
+        for t in items:
+            if torch is not None and isinstance(t, torch.Tensor) and t.is_cuda:
+                t.record_stream(torch.cuda.current_stream(t.device))
+
+    @classmethod
+    def _gpu_cache_put(cls, cache, key, value, device):
+        event = None
+        try:
+            event = torch.cuda.Event()
+            event.record(torch.cuda.current_stream(device))
+        except (RuntimeError, AttributeError, TypeError):
+            event = None
+        cls._cache_put(cache, key, (value, event))
+        return value
+
+    @classmethod
+    def _patch_gpu(cls, device, rx, ry, blur):
+        """`_patch` resident on ``device`` (uploaded once per size): (feathered, filled, centre)."""
+        key = (str(device), int(rx), int(ry), blur)
+        cached = cls._patch_gpu_cache.get(key)
+        if cached is not None:
+            cls._mark_use(cached[:2])
+            return cached
+        feathered, filled, centre = cls._patch(rx, ry, blur)
+        if len(cls._patch_gpu_cache) >= cls._PATCH_CACHE_MAX:
+            cls._patch_gpu_cache.clear()        # safe: every reader marked its use
+        # Pageable uploads: complete when `.to()` returns, so no event is needed.
+        value = (torch.from_numpy(feathered).to(device), torch.from_numpy(filled).to(device), centre)
+        cls._patch_gpu_cache[key] = value
+        return value
+
+    @classmethod
+    def _eye_masks_gpu(cls, image, geom=None):
+        """Feathered outer/core eye masks on the image's GPU, from the same patches as the CPU."""
+        geom = cls._geometry(geom)
+        if geom is None:
+            return None, None
+        ox, oy, cx_, cy_, k = cls._eye_params(geom[1])
+        centres = cls._eye_centres(geom)
+        H, W = int(image.shape[0]), int(image.shape[1])
+        cache_key = (str(image.device), H, W, centres, ox, oy, cx_, cy_, k)
+        cached = cls._gpu_cache_get(cls._eye_mask_cache, cache_key)
         if cached is not None:
             return cached
-        outer_np, core_np = cls._eye_masks_cpu((int(image.shape[0]), int(image.shape[1])))
-        if outer_np is None:
-            return None, None
-        masks = (torch.from_numpy(outer_np).to(image.device).clamp(0, 1),
-                 torch.from_numpy(core_np).to(image.device).clamp(0, 1))
-        cls._eye_mask_cache[cache_key] = masks
-        return masks
+        po, _, pco = cls._patch_gpu(image.device, ox, oy, ('k', k))
+        pc, _, pcc = cls._patch_gpu(image.device, cx_, cy_, ('k', k))
+        outer = torch.zeros((H, W), dtype=torch.float32, device=image.device)
+        core = torch.zeros_like(outer)
+        for centre in centres:
+            cls._place_max(outer, po, pco, centre)
+            cls._place_max(core, pc, pcc, centre)
+        # Cached for landmark geometry too: the crop is aligned on these same landmarks,
+        # so a face's integer eye centres repeat frame after frame. Eviction is safe
+        # across worker streams because every hit records its stream (`_mark_use`).
+        value = (outer.clamp_(0, 1), core.clamp_(0, 1))
+        return cls._gpu_cache_put(cls._eye_mask_cache, cache_key, value, image.device)
 
     @classmethod
-    def _protect_swapped_eyes_gpu(cls, restored, source):
+    def _protect_swapped_eyes_gpu(cls, restored, source, geom=None):
         """CUDA equivalent of `_protect_swapped_eyes` for HWC float tensors."""
-        outer, core = cls._eye_masks_gpu(restored)
+        outer, core = cls._eye_masks_gpu(restored, geom)
         if outer is None:
             return restored
         src_blur = cls._blur_gpu(source, 0.8)
@@ -760,7 +1052,7 @@ class Enhance_UltraMax:
             return torch.floor(v / 32768.0).clamp(0, 255).unsqueeze(-1)
         src_gray = _cv_gray(source)
         out_gray = _cv_gray(restored)
-        sobel_x = restored.new_tensor(((1., 0., -1.), (2., 0., -2.), (1., 0., -1.))).view(1, 1, 3, 3)
+        sobel_x = cls._kernel_gpu(restored, cls._SOBEL_X)
         sobel_y = sobel_x.transpose(2, 3)
         def grad(gray):
             n = gray.permute(2, 0, 1).unsqueeze(0)
@@ -794,10 +1086,11 @@ class Enhance_UltraMax:
         return (base + detail.unsqueeze(-1) * restored_detail).clamp(0, 255)
 
     @classmethod
-    def _protect_swapped_eyes(cls, restored, source):
+    def _protect_swapped_eyes(cls, restored, source, geom=None):
         """Preserve RealSwap's eye/eyelash structure after UltraMax restore.
 
-        Both arrays are in the same FFHQ-512 crop space.  A soft union of the
+        Both arrays are in the same 512 crop space; ``geom`` places the eyes
+        (`_face_geometry`; the FFHQ template when None).  A soft union of the
         two eye ellipses restore the swapped crop as the geometry base.  A
         gradient-agreement gate transfers only aligned high-frequency detail
         from UltraMax; it never directly blends competing generated eye edges.
@@ -807,7 +1100,7 @@ class Enhance_UltraMax:
         if restored.shape != source.shape or restored.ndim != 3:
             return restored
         try:
-            outer, core = cls._eye_masks_cpu(restored.shape[:2])
+            outer, core = cls._eye_masks_cpu(restored.shape[:2], geom)
             if outer is None:
                 return restored
             # Keep the swapped crop's geometry, but do not simply paste its
@@ -875,92 +1168,88 @@ class Enhance_UltraMax:
             return restored
 
     @classmethod
-    def _rebalance_masks_gpu(cls, image, sep, pts):
-        """Selection and feathered masks for the rebalance pass, built once.
+    def _rebalance_masks_gpu(cls, image, geom=None):
+        """Stacked per-eye selection (float 0/1) and feathered masks on the image's GPU.
 
-        Same reasoning as `_eye_masks_gpu`: `cv2.ellipse` fills a polygon
-        approximation, so these are built with cv2 and uploaded rather than
-        rasterised analytically. They depend only on the template and the crop
-        size, so the cost is paid once per run, not once per face.
+        Built from the same cached patches as `_rebalance_masks_cpu`, so both paths
+        read identical masks: ``(selects (2, H, W), feathers (2, H, W))``.
         """
-        key = (str(image.device), int(image.shape[0]), int(image.shape[1]),
-               cls.model_template, round(sep, 4))
-        cached = cls._rebalance_mask_cache.get(key)
+        geom = cls._geometry(geom)
+        if geom is None:
+            return None, None
+        rx, ry, sigma = cls._rebalance_params(geom[1])
+        centres = cls._eye_centres(geom)
+        H, W = int(image.shape[0]), int(image.shape[1])
+        key = (str(image.device), H, W, centres, rx, ry, sigma)
+        cached = cls._gpu_cache_get(cls._rebalance_mask_cache, key)
         if cached is not None:
             return cached
-        rx = max(1, int(round(0.28 * sep)))
-        ry = max(1, int(round(0.15 * sep)))
-        shape = (int(image.shape[0]), int(image.shape[1]))
-        selects, feathers = [], []
-        for eye in pts[:2]:
-            m = np.zeros(shape, dtype=np.float32)
-            center = (int(round(float(eye[0]))),
-                      int(round(float(eye[1] - cls._PROTECT_EYE_LIFT * sep))))
-            cv2.ellipse(m, center, (rx, ry), 0, 0, 360, 1.0, -1)
-            selects.append(torch.from_numpy(m > 0.5).to(image.device))
-            feathers.append(torch.from_numpy(
-                cv2.GaussianBlur(m, (0, 0), max(1.0, 0.035 * sep))).to(image.device))
-        cached = (selects, feathers)
-        cls._rebalance_mask_cache[key] = cached
-        return cached
+        feathered, filled, pc = cls._patch_gpu(image.device, rx, ry, ('s', sigma))
+        sel = torch.zeros((len(centres), H, W), dtype=torch.float32, device=image.device)
+        fea = torch.zeros_like(sel)
+        for i, centre in enumerate(centres):
+            cls._place_max(sel[i], filled, pc, centre)
+            cls._place_max(fea[i], feathered, pc, centre)
+        sel = (sel > 0.5).to(torch.float32)
+        return cls._gpu_cache_put(cls._rebalance_mask_cache, key, (sel, fea), image.device)
+
+    # cv2.Laplacian(ksize=3) is the Sobel second-derivative sum, NOT the 4-neighbour
+    # kernel: [[2, 0, 2], [0, -8, 0], [2, 0, 2]]. The CUDA twin used [[0,1,0],[1,-4,1],[0,1,0]]
+    # until 2026-12-10, so the two paths scored eye sharpness differently and could
+    # disagree on whether -- and how hard -- to lift an eye.
+    _LAPLACIAN_K3 = ((2., 0., 2.), (0., -8., 0.), (2., 0., 2.))
 
     @classmethod
-    def _rebalance_eye_detail_gpu(cls, image):
+    def _rebalance_eye_detail_gpu(cls, image, geom=None):
         """CUDA equivalent of `_rebalance_eye_detail` for an HWC float tensor.
 
-        This operator was absent from the CUDA post-process entirely, so the
-        two paths differed by a whole stage as well as by their arithmetic.
+        No host synchronisation: the two aperture scores, the decision to fire and
+        the gain stay on the device (it used to read each score with `.item()` and
+        select pixels with boolean indexing -- three stalls per face). When the
+        operator does not fire the gain is 0 and the image comes back unchanged.
         """
         if image.ndim != 3 or image.shape[0] != cls._SIZE or image.shape[1] != cls._SIZE:
             return image
         try:
-            from roop.face_util import swap_template_points
-            pts = np.asarray(swap_template_points(cls._SIZE, cls.model_template),
-                             dtype=np.float32)
-            if pts.shape[0] < 2:
+            selects, feathers = cls._rebalance_masks_gpu(image, geom)
+            if selects is None or selects.shape[0] < 2:
                 return image
-            sep = float(np.linalg.norm(pts[1] - pts[0]))
-            if not np.isfinite(sep) or sep < 2.0:
-                return image
-            selects, feathers = cls._rebalance_masks_gpu(image, sep, pts)
             gray = (image[:, :, 0] * 3735.0 + image[:, :, 1] * 19235.0
                     + image[:, :, 2] * 9798.0 + 16384.0)
             gray = torch.floor(gray / 32768.0).clamp(0, 255)
-            lap_k = image.new_tensor(((0., 1., 0.), (1., -4., 1.), (0., 1., 0.))).view(1, 1, 3, 3)
+            lap_k = cls._kernel_gpu(image, cls._LAPLACIAN_K3)
             padded = _F.pad(gray.view(1, 1, *gray.shape), (1, 1, 1, 1), mode='reflect')
             lap = torch.abs(_F.conv2d(padded, lap_k))[0, 0]
-            scores = []
-            for sel in selects:
-                vals = lap[sel]
-                scores.append(float(vals.mean().item()) if vals.numel() else 0.0)
-            lo = int(np.argmin(scores))
-            hi = int(np.argmax(scores))
-            if scores[lo] <= 0.0 or scores[hi] <= scores[lo] * cls._EYE_BALANCE_TRIGGER:
-                return image
-            gain = min(cls._EYE_BALANCE_MAX,
-                       max(0.0, (scores[hi] - scores[lo]) / scores[hi]))
-            if gain <= 0.0:
-                return image
+            counts = selects.sum(dim=(1, 2))
+            scores = (selects * lap.unsqueeze(0)).sum(dim=(1, 2)) / counts.clamp_min(1.0)
+            scores = torch.where(counts > 0, scores, torch.zeros_like(scores))
+            # Values via min()/max(), the index via argmin(): `scores[lo]` with a 0-d CUDA
+            # index tensor is an implicit `.item()`, i.e. a host sync.
+            lo = torch.argmin(scores)
+            s_lo, s_hi = scores.min(), scores.max()
+            fire = (s_lo > 0.0) & (s_hi > s_lo * cls._EYE_BALANCE_TRIGGER)
+            gain = ((s_hi - s_lo) / s_hi.clamp_min(1e-12)).clamp(0.0, cls._EYE_BALANCE_MAX)
+            gain = torch.where(fire, gain, torch.zeros_like(gain))
             blur = cls._blur_gpu(image, 0.75)
-            m = (feathers[lo] * gain).unsqueeze(-1)
+            m = (feathers.index_select(0, lo.view(1))[0] * gain).unsqueeze(-1)
             return torch.clamp(image + m * (image - blur), 0.0, 255.0)
         except (RuntimeError, TypeError, ValueError, ImportError):
             return image
 
     @classmethod
-    def _rebalance_eye_detail(cls, image):
+    def _rebalance_eye_detail(cls, image, geom=None):
         """Lift only the softer eye when the two apertures are imbalanced.
 
         RealSwap can produce one eye with materially less local contrast than
         the other (especially on a near-lateral pose).  A symmetric sharpen
-        amplifies halos, so compare the two template apertures and sharpen the
-        weaker one only, using a low-gain feathered mask.
+        amplifies halos, so compare the two eye apertures (``geom``; the template
+        when None) and sharpen the weaker one only, using a low-gain feathered mask.
         """
         if image.ndim != 3 or image.shape[0] != cls._SIZE or image.shape[1] != cls._SIZE:
             return image
         try:
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32)
-            selects, masks = cls._rebalance_masks_cpu(gray.shape)
+            selects, masks = cls._rebalance_masks_cpu(gray.shape, geom)
             if selects is None:
                 return image
             lap = np.abs(cv2.Laplacian(gray, cv2.CV_32F, ksize=3))
@@ -979,119 +1268,279 @@ class Enhance_UltraMax:
             base = image.astype(np.float32)
             blur = cv2.GaussianBlur(base, (0, 0), 0.75)
             m = (masks[lo] * gain)[:, :, None]
-            return np.clip(base + m * (base - blur), 0.0, 255.0).astype(np.uint8)
+            # Rounded, not truncated: `astype(uint8)` floors, a -0.5 level bias on every lifted pixel.
+            return np.rint(np.clip(base + m * (base - blur), 0.0, 255.0)).astype(np.uint8)
         except (cv2.error, TypeError, ValueError, ImportError):
             return image
 
     # ── run ──────────────────────────────────────────────────────────────────
-    def _run_cuda_postprocess(self, src512, input_size, original_frame):
-        """Run ORT I/O binding and all UltraMax post-ops on CUDA tensors.
+    @staticmethod
+    def _luma_transfer_gpu(restored, source, chroma=0.0):
+        """The restorer's LUMINANCE on the source crop's CHROMINANCE, gamut-safe.
 
-        ORT 1.23 does not implement DLPack for CUDA OrtValues.  Instead, bind
-        the model output to a pre-allocated Torch CUDA allocation: ORT writes
-        the tensor directly and PyTorch owns it immediately afterwards.  This
-        keeps the model output, chroma transfer, low-band recombination and eye
-        protection on one device with no ORT->NumPy round-trip.
+        `enhance_common.luma_only_recolour(_tensor)` adds the luminance difference to
+        all three channels and clips each one: on a near-white specular or a
+        near-black shadow ONE channel saturates first, so the pixel misses its target
+        luminance and its hue bends (deep shadows went blue / green, highlights lost
+        their tint unevenly). Here the output is the target luminance plus the
+        source's chroma offsets scaled by the largest k <= 1 that keeps every channel
+        in [0, 255]: identical (k = 1) to the old result wherever nothing would clip,
+        and otherwise the same luminance with saturation reduced instead of hue
+        bent. Every division is guarded; the offsets sum to zero under the luma
+        weights, so the output luminance is exactly the restorer's.
 
-        Returns ``None`` only when the installed provider rejects that binding;
-        the established host path then remains the compatibility fallback.
+        UltraMax-only on purpose: the shared helper keeps its result for GPEN
+        Realistic and GPEN 256 Pro.
+        """
+        # Few, fat ops on purpose: this runs per face from ~20 workers, and each torch op
+        # costs ~10-30 us of GIL-held dispatch -- more than its GPU time at 512 x 512.
+        w = Enhance_UltraMax._kernel_gpu(restored, Enhance_UltraMax._LUMA_W).view(3, 1)
+        y = (restored @ w).clamp_(0.0, 255.0)               # H x W x 1
+        c = source - source @ w                             # chroma offsets, sum to 0 under w
+        # Largest k <= 1 keeping y + k*c in [0, 255] per channel. A clamped denominator
+        # stands in for "only channels that move that way": a channel with c ~ 0 gives a
+        # huge ratio that never wins the min (and k*c is ~0 there anyway).
+        eps = 1e-4
+        k_hi = ((255.0 - y) / c.clamp_min(eps)).amin(dim=-1, keepdim=True)
+        k_lo = (y / (-c).clamp_min(eps)).amin(dim=-1, keepdim=True)
+        k = torch.minimum(k_hi, k_lo).clamp_(0.0, 1.0)
+        out = torch.addcmul(y, k, c)
+        if chroma > 0.0:
+            out = torch.lerp(out, restored, chroma)
+        return out.clamp_(0.0, 255.0)
 
-        MEASURED, AND THE THROUGHPUT RESULT IS NEGATIVE -- READ BEFORE
-        "OPTIMISING" ANYTHING ELSE HERE. Isolated, this path is 3.14x faster
-        per face than the host one (92.92 -> 29.56 ms, RTX 4070 / TensorRT,
-        40 warm calls). End to end it is worth NOTHING:
+    @staticmethod
+    def _luma_transfer_cpu(restored, source, chroma=0.0):
+        """`_luma_transfer_gpu` for uint8 HWC BGR arrays (the non-CUDA path); rounded uint8."""
+        r = restored.astype(np.float32)
+        s = source.astype(np.float32)
+        wts = np.array([0.114, 0.587, 0.299], dtype=np.float32)
+        y_r = r @ wts
+        y_s = s @ wts
+        c = s - y_s[:, :, None]
+        y = np.clip(y_r, 0.0, 255.0)[:, :, None]
+        eps = 1e-4
+        k_hi = np.where(c > eps, (255.0 - y) / np.where(c > eps, c, 1.0), np.inf)
+        k_lo = np.where(c < -eps, y / np.where(c < -eps, -c, 1.0), np.inf)
+        k = np.clip(np.minimum(k_hi.min(axis=-1), k_lo.min(axis=-1)), 0.0, 1.0)[:, :, None]
+        out = y + k * c
+        if chroma > 0.0:
+            out = (1.0 - chroma) * out + chroma * r
+        return np.rint(np.clip(out, 0.0, 255.0)).astype(np.uint8)
 
-            600 frames of double/d1.mp4, UltraMax + realswap + RealityUX,
-            threads 10, counterbalanced host/CUDA/CUDA/host, null control first
+    def _post_gpu(self, raw, source, geom):
+        """Every UltraMax post-op on CUDA tensors, with no host synchronisation.
 
-            null control    4.65 / 4.77 fps   (2.6% spread)
-            host arms       4.54 / 4.68       mean 4.61
-            CUDA arms       4.54 / 4.70       mean 4.62   -> +0.2%, NOT RESOLVABLE
+        ``raw``: the network output, CHW RGB in [-1, 1], any float dtype, on the
+        device. ``source``: the 512 crop, HWC BGR float32 [0, 255]. Returns the
+        restored HWC BGR float32 [0, 255] and a bool tensor ``(non_finite,
+        collapsed)`` that `_finish_gpu` reads once, after the final download --
+        instead of the three `.item()` stalls this used to take before any post-op.
+        Both the device route and the host route run exactly this chain, so the
+        two no longer differ (the host route used to round to uint8 after the
+        colour transfer and TRUNCATE after the sharpen, then re-upload).
+        """
+        restored = raw.flip(0).permute(1, 2, 0).to(torch.float32)
+        non_finite = ~torch.isfinite(restored).all()
+        # torch.clamp keeps NaN, so a NaN would ride the blurs into every
+        # neighbour; zero it here -- the face is rejected by the flag regardless.
+        restored = torch.nan_to_num(restored, nan=0.0, posinf=1.0, neginf=-1.0)
+        restored = restored.clamp(-1.0, 1.0).add(1.0).mul(127.5)
+        flags = torch.stack((non_finite, looks_collapsed_tensor(restored, source)))
+        chroma = _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA)
+        if chroma != 1.0:
+            restored = self._luma_transfer_gpu(restored, source, chroma)
+        _ss = self._structure_sharpen()
+        if _ss > 0.0:
+            restored = (restored + _ss * (restored - self._blur_gpu(restored, 0.8))).clamp(0, 255)
+        _dw = self._detail_weight()
+        if _dw is not None and chroma != 1.0:
+            _lb = self._lowband_blend_gpu(restored, source, _dw)
+            if _lb is not restored:
+                with self._lock:
+                    self._lowband += 1
+            restored = _lb
+        if chroma != 1.0 and self._eye_ops_enabled():
+            # Both operators, in the host path's order, on THIS face's eyes.
+            restored = self._protect_swapped_eyes_gpu(restored, source, geom)
+            restored = self._rebalance_eye_detail_gpu(restored, geom)
+        return restored, flags
 
-        The arithmetic says why, and it was predictable: 63.4 ms/face saved
-        over 361 faces is 22.9 s of THREAD time, which across 10 workers is
-        2.29 s of wall clock against a 130 s render -- a 1.76% ceiling before
-        anything else is considered. +0.2% is consistent with that ceiling.
-        The host work was already parallel and was never the wall-clock
-        limiter. GPU sat at ~25% in every arm, so the render is not GPU-bound
-        either; it is bound by serialisation, not by this stage.
+    def _finish_gpu(self, restored, flags, input_size, original_frame):
+        """The one device->host boundary. ``((frame, scale), True)`` for a restored face,
+        ``(sized(original_frame), False)`` when the flags reject it."""
+        scale = 1
+        if restored.shape[1] < input_size:
+            restored = _F.interpolate(restored.permute(2, 0, 1).unsqueeze(0),
+                                      size=(input_size, input_size), mode='bicubic',
+                                      align_corners=False)[0].permute(1, 2, 0)
+        else:
+            scale = max(1, int(restored.shape[1] / input_size))
+        # Clamp BEFORE the cast: bicubic overshoots [0, 255], and `.to(uint8)` does not
+        # saturate an out-of-range float -- it wraps (256 -> 0), a black speckle on every
+        # bright edge of a crop larger than 512.
+        host = restored.clamp(0.0, 255.0).round().to(torch.uint8).cpu().numpy()
+        non_finite, collapsed = (bool(v) for v in flags.cpu().tolist())
+        if non_finite:
+            print('[UltraMax] non-finite output - using unenhanced frame (FP16 overflow?)')
+            return sized(original_frame, input_size), False
+        if collapsed:
+            print('[UltraMax] output collapsed (flat) - using unenhanced frame')
+            return sized(original_frame, input_size), False
+        return (host, scale), True
 
-        This path is kept because it is CORRECT and strictly cheaper, not
-        because it is faster: it is bit-identical to the host path on a real
-        aligned crop, it removes 63 ms/face of host CPU work that contends
-        with everything else on the machine, and getting here fixed three
-        genuine defects (see the note below, `.contiguous()`, and the eye
-        operators' parity). It is NOT evidence that moving more OpenCV to the
-        GPU will pay -- the opposite; see the 2026-06-27 verdict that rejected
-        exactly that, and the standing rule that a stage's share of thread
-        time is not a speedup budget.
+    @staticmethod
+    def _stage7(restored, src512, target_face, tag):
+        try:
+            from roop.pipeline_manager import PipelineManager
+            orig_crop = getattr(target_face, 'aligned_img', None)
+            if orig_crop is None:
+                orig_crop = src512
+            restored, _ = PipelineManager.get_instance().process_enhancer_crop(
+                enhanced_crop=restored,
+                original_crop=orig_crop,
+                target_face=target_face,
+            )
+        except Exception as _st7_err:
+            _swallowed(f"roop/processors/Enhance_UltraMax.py:stage7_{tag}", _st7_err, "stage7 fallback")
+        return restored
+
+    _STREAM_TLS = threading.local()
+
+    def _worker_stream(self):
+        """This worker's own non-blocking CUDA stream on this processor's device, as a context.
+
+        Every GPU op of a face -- the upload, the post chain, the final download -- is
+        queued here, so the one host wait per face (`_finish_gpu`'s `.cpu()`) waits for
+        THIS face's kernels only. On the legacy default stream, which every worker and
+        every other GPU stage share, that wait also drained whatever 19 other workers
+        had queued (measured: the GPU post chain ran 3.5% slower end to end there than
+        the CPU chain it replaced). `Mask_FaceParser` uses the same pattern.
+        `ROOP_ULTRAMAX_WORKER_STREAM=0` runs on the current stream instead (A/B lever).
+        """
+        import contextlib
+        from roop.env import env_bool
+        if not env_bool('ROOP_ULTRAMAX_WORKER_STREAM', True):
+            return contextlib.nullcontext()
+        dev = self._device_index()
+        tls = Enhance_UltraMax._STREAM_TLS
+        streams = getattr(tls, 'streams', None)
+        if streams is None:
+            streams = tls.streams = {}
+        stream = streams.get(dev)
+        if stream is None:
+            stream = streams[dev] = torch.cuda.Stream(device=dev)
+        stack = contextlib.ExitStack()
+        stack.enter_context(torch.cuda.device(dev))
+        stack.enter_context(torch.cuda.stream(stream))
+        return stack
+
+    def _run_cuda_postprocess(self, src512, input_size, original_frame, geom=None):
+        """The device route on this worker's own stream (see `_worker_stream`)."""
+        if (self._cuda_iob_available is False or not
+                (_TORCH_CUDA and getattr(self, 'devicename', '') == 'cuda')):
+            return None
+        try:
+            scope = self._worker_stream()
+        except Exception as exc:
+            _swallowed('roop/processors/Enhance_UltraMax.py:worker_stream', exc, 'current stream')
+            import contextlib
+            scope = contextlib.nullcontext()
+        with scope:
+            return self._run_cuda_postprocess_on_stream(src512, input_size, original_frame, geom)
+
+    def _run_cuda_postprocess_on_stream(self, src512, input_size, original_frame, geom=None):
+        """Run the network with its output kept on the GPU, then `_post_gpu` / `_finish_gpu`.
+
+        Returns ``(frame, scale)`` -- the restored face, or the unenhanced crop when the
+        output was non-finite or collapsed -- or ``None`` when this route is unavailable
+        (no CUDA, the escape hatch, or a TensorRT session that would need an external
+        Torch binding); the host route in `Run` then takes the face.
+
+        ROUTES. A GRAPHED session (graph_tune; on by default on the RTX 4070 /
+        TensorRT) owns every buffer in its `FixedIOSlot` and is fed device-to-device
+        on the slot's own non-blocking stream (`run_device_streamed`): nothing
+        Torch-owned is ever bound into ORT, which is the discipline the host route
+        `FixedIOSlot.run` already uses in every render. Until 2026-12-10 TensorRT
+        refused this route along with the external-binding ones below, so the first
+        face latched the host path and the GPU output went GPU -> CPU -> GPU -> CPU
+        (audit B1). The two external-binding routes (the zero-copy ring, and a plain
+        IOBinding of a Torch input) stay opt-in on TensorRT
+        (`ROOP_ULTRAMAX_TRT_RING=1`): the pre-ring external binding deadlocked the
+        driver with several workers there. On the CUDA EP (the RTX 3060 route, which
+        cannot capture a graph) they are the device route.
+
+        HISTORY, AND WHY THIS IS NOT CLAIMED AS A RENDER-CLOCK WIN: isolated, the
+        device route was 3.14x faster per face than the host one (92.92 -> 29.56 ms,
+        RTX 4070 / TensorRT, 40 warm calls); end to end, 600 frames of
+        double/d1.mp4, threads 10, counterbalanced, it read +0.2% (null control
+        2.6% spread), because the host work was already parallel and was never the
+        wall-clock limiter. It is kept because it is correct and strictly cheaper.
         """
         if (self._cuda_iob_available is False or not
                 (_TORCH_CUDA and getattr(self, 'devicename', '') == 'cuda')):
             return None
         # Escape hatch, and the lever an A/B needs to measure this at all.
-        # Defaults ON: the CUDA chain is measured bit-identical to the host
-        # path on a real aligned crop, so there is no reason for a user to be
-        # opted out of it by default.
         if os.environ.get('ROOP_ULTRAMAX_CUDA_POST', '1').strip().lower() in (
                 '0', 'off', 'false', 'no'):
             self._cuda_iob_available = False
             return None
-        # TensorRT dynamic CodeFormer: multi-worker execution with external PyTorch
-        # CUDA I/O binding can deadlock the CUDA driver / TRT execution stream.
-        # Use the verified, artifact-free host I/O binding path under TensorRT EP.
         try:
             uses_tensorrt = 'TensorrtExecutionProvider' in self.session.get_providers()
         except (AttributeError, TypeError):
             uses_tensorrt = False
         from roop.optimized_processor import get_zero_copy_pool, zero_copy_enabled
-        ring = get_zero_copy_pool(0) if zero_copy_enabled() else None
-        if uses_tensorrt and not (ring is not None and self._trt_ring_enabled()):
+        dev_index = self._device_index()
+        graphed = bool(self.graphed)
+        ring = None if graphed else (get_zero_copy_pool(dev_index) if zero_copy_enabled() else None)
+        if uses_tensorrt and not graphed and not (ring is not None and self._trt_ring_enabled()):
             self._cuda_iob_available = False
             return None
         try:
             dtype = torch.float16 if self.in_dtype == np.float16 else torch.float32
-            source = torch.from_numpy(src512).to('cuda', dtype=torch.float32, non_blocking=False)
-            fidelity = torch.tensor(float(getattr(roop.globals, 'codeformer_fidelity', 0.5)),
-                                    device=source.device,
-                                    dtype=torch.float32 if self._w_dtype == np.float32 else torch.float64)
+            source = torch.from_numpy(src512).to(self._torch_device(), dtype=torch.float32,
+                                                 non_blocking=False)
+            fval = self._fidelity()
+            w_torch = torch.float32 if self._w_dtype == np.float32 else torch.float64
             in0, in1 = self.model_inputs[0].name, self.model_inputs[1].name
             out_name = self.model_outputs[0].name
             input_element = np.float16 if dtype == torch.float16 else np.float32
             out_dtype = (torch.float16 if 'float16' in self.model_outputs[0].type
                          else torch.float32)
-            if self.graphed:
+            output = None
+            if graphed:
                 x = (source.permute(2, 0, 1).flip(0).unsqueeze(0)
                      .div(127.5).sub(1.0).to(dtype).contiguous())
-                fval = float(getattr(roop.globals, 'codeformer_fidelity', 0.5))
                 with exclusive(self.pool, self._session_lock,
                                (self.session, self.io_binding)) as (sess, iob):
                     self._graph_weight(iob, fval)
-                    output = iob.run_device(x, out_dtype)
+                    run = getattr(iob, 'run_device_streamed', None) or iob.run_device
+                    output = run(x, out_dtype)
             elif ring is not None:
                 # Lock order everywhere: ring slot first, then the session lease.
-                # The slot's input is a dense tensor `slot.load` gathers into (the
-                # contiguity trap below is closed once, there), and the output stays
-                # ORT-OWNED -- `output_is_static=False` -- because a Torch pointer
-                # for this dynamic output is what striped the face. The returned
-                # tensor is a fresh Torch copy, so the lease ends before the post-ops.
+                # The slot's input is a dense tensor `slot.load` gathers into, and the
+                # output stays ORT-OWNED (`output_is_static=False`): a Torch pointer for
+                # this dynamic output is what striped the face. The fidelity weight is
+                # made INSIDE the lease, on the lessee's stream like the image -- it was
+                # made on the caller's stream before the lease switched streams.
                 with ring.lease(self._SIZE, dtype=dtype, out_dtype=out_dtype) as slot:
                     slot.load(source.permute(2, 0, 1).flip(0).unsqueeze(0)
                               .div(127.5).sub(1.0))
+                    fidelity = torch.tensor(fval, device=source.device, dtype=w_torch)
                     with exclusive(self.pool, self._session_lock,
                                    (self.session, self.io_binding)) as (sess, iob):
-                        output = slot.run(sess, iob, in0, out_name, 0,
+                        output = slot.run(sess, iob, in0, out_name, dev_index,
                                           output_is_static=False,
                                           extra_inputs={in1: fidelity})
                 with self._lock:
                     self._ring_faces += 1
             else:
+                fidelity = torch.tensor(fval, device=source.device, dtype=w_torch)
                 # `.contiguous()` IS LOAD-BEARING. `permute` + `flip` leave a
                 # non-contiguous view, and `bind_input` is handed a raw
                 # `data_ptr()` -- ORT reads that pointer as though the tensor were
                 # contiguous, so without this the network receives transposed
-                # garbage. It still returns a plausible finite image, so the only
-                # symptom was the collapse guard rejecting the face.
+                # garbage that still decodes to a plausible finite image.
                 x = (source.permute(2, 0, 1).flip(0).unsqueeze(0)
                      .div(127.5).sub(1.0).to(dtype).contiguous())
                 if torch.cuda.is_available():
@@ -1102,71 +1551,33 @@ class Enhance_UltraMax:
                         iob.clear_binding_inputs()
                     if hasattr(iob, 'clear_binding_outputs'):
                         iob.clear_binding_outputs()
-                    iob.bind_input(in0, 'cuda', 0, input_element, tuple(x.shape), x.data_ptr())
-                    iob.bind_input(in1, 'cuda', 0, self._w_dtype, tuple(fidelity.shape), fidelity.data_ptr())
+                    iob.bind_input(in0, 'cuda', dev_index, input_element, tuple(x.shape), x.data_ptr())
+                    iob.bind_input(in1, 'cuda', dev_index, self._w_dtype, tuple(fidelity.shape),
+                                   fidelity.data_ptr())
                     # ORT allocates and owns this. Do NOT pass a Torch pointer
-                    # here; see the note above for what that cost.
-                    iob.bind_output(out_name, 'cuda', 0)
+                    # here; see enhance_common.ort_cuda_output_to_torch.
+                    iob.bind_output(out_name, 'cuda', dev_index)
                     sess.run_with_iobinding(iob)
                     iob.synchronize_outputs()
                     output = ort_cuda_output_to_torch(iob.get_outputs()[0], out_dtype)
             if output is None:
-                # No CUDA runtime, or a device/shape the copy declined. The
-                # host path below is the supported fallback, not an error -
-                # but this latches for the rest of the session, so say so
-                # (ort_cuda_output_to_torch already named the cause).
+                # No CUDA runtime, or a device/shape the copy declined. The host
+                # path is the supported fallback, not an error -- but this latches
+                # for the rest of the session, so say so.
                 _swallowed('roop/processors/Enhance_UltraMax.py:cuda_post_latch',
                            RuntimeError('ORT CUDA output was not copied to Torch'),
                            'CUDA post-process is off for this session; compatibility host path')
                 self._cuda_iob_available = False
                 return None
-            restored = output[0].flip(0).permute(1, 2, 0).to(torch.float32)
-            if not bool(torch.isfinite(restored).all().item()):
-                print('[UltraMax] non-finite CUDA output - using unenhanced frame')
-                return sized(original_frame, input_size)
-            restored = restored.clamp(-1.0, 1.0).add(1.0).mul(127.5)
-            source_std = source.std()
-            if bool((source_std > 8.0).item()) and bool((restored.std() < source_std * 0.35).item()):
-                print('[UltraMax] CUDA output collapsed (flat) - using unenhanced frame')
-                return sized(original_frame, input_size)
-            chroma = _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA)
-            if chroma != 1.0:
-                restored = luma_only_recolour_tensor(restored, source, chroma)
-            _ss = self._structure_sharpen()
-            if _ss > 0.0:
-                restored = (restored + _ss *
-                            (restored - self._blur_gpu(restored, 0.8))).clamp(0, 255)
-            _dw = self._detail_weight()
-            if _dw is not None and chroma != 1.0:
-                _lb = self._lowband_blend_gpu(restored, source, _dw)
-                if _lb is not restored:
-                    with self._lock:
-                        self._lowband += 1
-                restored = _lb
-            if chroma != 1.0 and self._eye_ops_enabled():
-                # Both operators, in the host path's order. `_rebalance_eye_detail`
-                # was absent from this chain entirely, so enabling the CUDA path
-                # without it would have silently dropped a stage.
-                restored = self._protect_swapped_eyes_gpu(restored, source)
-                restored = self._rebalance_eye_detail_gpu(restored)
-            scale = 1
-            if restored.shape[1] < input_size:
-                restored = _F.interpolate(restored.permute(2, 0, 1).unsqueeze(0),
-                                          size=(input_size, input_size), mode='bicubic',
-                                          align_corners=False)[0].permute(1, 2, 0)
-            else:
-                scale = max(1, int(restored.shape[1] / input_size))
-            # One intentional egress boundary remains because the surrounding
-            # merger/writer API is NumPy today.  No intermediate CPU copy is
-            # made between ONNX output, chroma, low band, and eye protection.
-            with self._lock:
-                self._faces += 1
+            restored, flags = self._post_gpu(output[0], source, geom)
+            result, ok = self._finish_gpu(restored, flags, input_size, original_frame)
             self._cuda_iob_available = True
-            return restored.round().to(torch.uint8).cpu().numpy(), scale
+            if ok:
+                with self._lock:
+                    self._faces += 1
+            return result, ok
         except Exception as _degrade_error:
-            # Old ORT builds expose CUDA OrtValues but not DLPack.  Fall back to
-            # the established CPU binding path rather than failing a render.
-            _swallowed("roop/processors/Enhance_UltraMax.py:1352", _degrade_error, "fallback continued")
+            _swallowed("roop/processors/Enhance_UltraMax.py:cuda_post", _degrade_error, "fallback continued")
             self._cuda_iob_available = False
             return None
 
@@ -1183,30 +1594,21 @@ class Enhance_UltraMax:
             src512 = cv2.resize(temp_frame, (S, S), interpolation=cv2.INTER_CUBIC)
         else:
             src512 = temp_frame
+        # Where THIS face's eyes are in the crop (None -> the template).
+        geom = self._face_geometry(target_face, input_size)
 
-        cuda_result = self._run_cuda_postprocess(src512, input_size, temp_frame)
+        cuda_result = self._run_cuda_postprocess(src512, input_size, temp_frame, geom)
         if cuda_result is not None:
-            res_frame, scale = cuda_result
-            try:
-                from roop.pipeline_manager import PipelineManager
-                orig_crop = getattr(target_face, 'aligned_img', None)
-                if orig_crop is None:
-                    orig_crop = src512
-                res_frame, _ = PipelineManager.get_instance().process_enhancer_crop(
-                    enhanced_crop=res_frame,
-                    original_crop=orig_crop,
-                    target_face=target_face,
-                )
-            except Exception as _st7_err:
-                _swallowed("roop/processors/Enhance_UltraMax.py:stage7_cuda", _st7_err, "stage7 fallback")
+            (res_frame, scale), ok = cuda_result
+            if ok:
+                res_frame = self._stage7(res_frame, src512, target_face, 'cuda')
             return res_frame, scale
 
         # One gather: uint8 BGR HWC -> model dtype RGB CHW in [-1, 1]. Fancy
         # indexing returns a fresh C-contiguous array, so the [None] that follows
         # is a free view and no extra copy is made.
         x = self._lut[src512.transpose(2, 0, 1)[::-1]][None]
-        w_fid = np.array([getattr(roop.globals, 'codeformer_fidelity', 0.5)],
-                         dtype=self._w_dtype)
+        w_fid = np.array([self._fidelity()], dtype=self._w_dtype)
 
         in0, in1 = self.model_inputs[0].name, self.model_inputs[1].name
         out_name = self.model_outputs[0].name
@@ -1235,11 +1637,39 @@ class Enhance_UltraMax:
         with exclusive(self.pool, self._session_lock,
                        (self.session, self.io_binding)) as (sess, iob):
             ort_outs = _infer(sess, iob)
-
-        # CHW RGB -> HWC BGR, contiguous and float32, in one copy.
-        hwc = np.ascontiguousarray(ort_outs[0][0][::-1].transpose(1, 2, 0),
-                                   dtype=np.float32)
+        raw = ort_outs[0][0]
         del ort_outs
+
+        # With CUDA, the host route's post-ops run as the device route's chain:
+        # ONE upload of the network output (its own dtype, fp16 = 1.5 MB) and of the
+        # uint8 crop, ONE download of the finished face. This used to post-process on
+        # the CPU (colour transfer, a 5.6 ms sharpen), upload BOTH crops, low-band +
+        # eyes on the GPU, and download -- a GPU -> CPU -> GPU -> CPU round trip.
+        if _TORCH_CUDA and getattr(self, 'devicename', '') == 'cuda':
+            try:
+                dev = self._torch_device()
+                with self._worker_stream():
+                    raw_t = torch.from_numpy(np.ascontiguousarray(raw)).to(dev)
+                    src_t = torch.from_numpy(np.ascontiguousarray(src512)).to(dev).to(torch.float32)
+                    restored_t, flags = self._post_gpu(raw_t, src_t, geom)
+                    result, ok = self._finish_gpu(restored_t, flags, input_size, temp_frame)
+                if not ok:
+                    return result
+                restored, scale = result
+                with self._lock:
+                    self._faces += 1
+                    self._gpu_post_faces += 1
+                return self._stage7(restored, src512, target_face, 'host_gpu'), scale
+            except Exception as exc:
+                if not Enhance_UltraMax._warned_gpu_post:
+                    Enhance_UltraMax._warned_gpu_post = True
+                    print(f"[UltraMax] GPU post-process failed ({type(exc).__name__}: {exc}); "
+                          f"CPU post-process used", flush=True)
+                _swallowed('roop/processors/Enhance_UltraMax.py:host_gpu_post', exc, 'CPU post-process')
+
+        # ── CPU post-process (no CUDA: DirectML / ROCm / MPS / CPU) ─────────
+        # CHW RGB -> HWC BGR, contiguous and float32, in one copy.
+        hwc = np.ascontiguousarray(raw[::-1].transpose(1, 2, 0), dtype=np.float32)
 
         # np.clip does NOT remove NaN and uint8(NaN) is 0, so one overflowed
         # value paints a pixel black and a saturated graph paints the whole FACE
@@ -1256,120 +1686,76 @@ class Enhance_UltraMax:
         np.maximum(hwc, -1.0, out=hwc)
         restored = cv2.convertScaleAbs(hwc, alpha=127.5, beta=127.5)
 
-        # NOT `is_usable` here: this array is uint8 and np.isfinite is always
-        # True on an integer dtype, so that call could never fire. Non-finite is
-        # already caught by the sum() above, on the float. The failure that
-        # survives the cast is a precision COLLAPSE — finite values, dynamic
-        # range gone — which is how GFPGAN's FP16 engine failed, and this is a
-        # half-precision graph too.
+        # On the uint8 result: the failure that survives the cast is a precision
+        # COLLAPSE — finite values, dynamic range gone — which is how GFPGAN's
+        # FP16 engine failed, and this is a half-precision graph too.
         if looks_collapsed(restored, src512):
             print("[UltraMax] output collapsed (flat) — using unenhanced frame")
             return sized(temp_frame, input_size)
 
         # ── PALE SKIN ───────────────────────────────────────────────────
-        # CodeFormer's own chrominance is dropped in favour of the crop's. This
-        # is the same operator GPEN Realistic and GPEN 256 Pro have always run,
-        # and its absence here is the whole of the reported difference: those
-        # two drift 0.31 and 0.38 against the input while this drifted 2.51,
-        # less red (LAB a -0.96), brighter (L +2.22) and desaturated (x0.958).
-        # It cannot cost detail — a luminance-only edit keeps every
-        # high-frequency variation the network drew — and it is measured at
-        # 0.27 ms against the 25.5 ms the network itself costs.
-        try:
-            restored = luma_only_recolour(
-                restored, src512,
-                _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA))
-        except cv2.error as e:
-            # Say so once. A colour fix that silently no-ops leaves a plausible
-            # image carrying the exact pale cast it exists to remove.
-            if not Enhance_UltraMax._warned_colour:
-                Enhance_UltraMax._warned_colour = True
-                print(f"[UltraMax] colour fix skipped: {e}", flush=True)
+        # CodeFormer's own chrominance is dropped in favour of the crop's (the
+        # "PALE SKIN" section of the module docstring), gamut-safe so a highlight
+        # or a deep shadow keeps its hue (`_luma_transfer_gpu`).
+        chroma = _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA)
+        if chroma != 1.0:
+            try:
+                restored = self._luma_transfer_cpu(restored, src512, chroma)
+            except (cv2.error, ValueError) as e:
+                # Say so once. A colour fix that silently no-ops leaves a plausible
+                # image carrying the exact pale cast it exists to remove.
+                if not Enhance_UltraMax._warned_colour:
+                    Enhance_UltraMax._warned_colour = True
+                    print(f"[UltraMax] colour fix skipped: {e}", flush=True)
 
-        # CodeFormer's mixed-precision output is numerically valid but can be
-        # slightly soft at small eye, nose, and lip contours after the 512->
-        # frame resize.  Recover a restrained structural edge response before
-        # the periocular protection pass; this is an unsharp lift, not a second
-        # generated face, and its low gain avoids recreating the old halo.
+        # A restrained structural edge response before the periocular pass; an
+        # unsharp lift, not a second generated face. Rounded, not truncated.
         _ss = self._structure_sharpen()
         if _ss > 0.0:
             base = restored.astype(np.float32)
             blur = cv2.GaussianBlur(base, (0, 0), 0.8)
-            restored = np.clip(base + _ss * (base - blur),
-                               0.0, 255.0).astype(np.uint8)
+            restored = np.rint(np.clip(base + _ss * (base - blur),
+                                       0.0, 255.0)).astype(np.uint8)
 
-        # Do this after the colour pass: the protected source pixels should
-        # retain the same chroma as the rest of the swapped crop, while the
-        # restored cheeks/nose keep UltraMax's luminance and detail.
-        # The diagnostic chroma=1 mode is intentionally bit-faithful to the
-        # raw CodeFormer output for precision comparisons; do not apply the
-        # visual eye-protection/rebalance operators in that mode.
-        did_gpu_post = False
-        if _TORCH_CUDA and getattr(self, 'devicename', '') == 'cuda':
+        # The diagnostic chroma=1 mode is intentionally faithful to the raw
+        # CodeFormer output for precision comparisons; do not apply the visual
+        # low-band / eye operators in that mode.
+        _dw = self._detail_weight()
+        if _dw is not None and chroma != 1.0:
             try:
-                res_t = torch.from_numpy(restored).to('cuda', dtype=torch.float32, non_blocking=False)
-                src_t = torch.from_numpy(src512).to('cuda', dtype=torch.float32, non_blocking=False)
-                _dw = self._detail_weight()
-                if _dw is not None and _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA) != 1.0:
-                    _lb = self._lowband_blend_gpu(res_t, src_t, _dw)
-                    if _lb is not res_t:
-                        with self._lock:
-                            self._lowband += 1
-                    res_t = _lb
-                if (_env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA) != 1.0
-                        and self._eye_ops_enabled()):
-                    res_t = self._protect_swapped_eyes_gpu(res_t, src_t)
-                    res_t = self._rebalance_eye_detail_gpu(res_t)
-                restored = res_t.clamp(0, 255).round().to(torch.uint8).cpu().numpy()
-                did_gpu_post = True
-            except Exception as _gpu_err:
-                did_gpu_post = False
-
-        if not did_gpu_post:
-            _dw = self._detail_weight()
-            if _dw is not None and _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA) != 1.0:
-                try:
-                    from roop import enhance_blend
-                    restored = enhance_blend.frequency_blend(src512, restored, weight=_dw)
-                    with self._lock:
-                        self._lowband += 1
-                except Exception as exc:
-                    if not Enhance_UltraMax._warned_lowband:
-                        Enhance_UltraMax._warned_lowband = True
-                        print(f"[UltraMax] low-band recombination failed ({type(exc).__name__}: {exc}); "
-                              f"full restorer output used", flush=True)
-            if (_env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA) != 1.0
-                    and self._eye_ops_enabled()):
-                restored = self._protect_swapped_eyes(restored, src512)
-                restored = self._rebalance_eye_detail(restored)
+                from roop import enhance_blend
+                restored = enhance_blend.frequency_blend(src512, restored, weight=_dw)
+                with self._lock:
+                    self._lowband += 1
+            except Exception as exc:
+                if not Enhance_UltraMax._warned_lowband:
+                    Enhance_UltraMax._warned_lowband = True
+                    print(f"[UltraMax] low-band recombination failed ({type(exc).__name__}: {exc}); "
+                          f"full restorer output used", flush=True)
+        if chroma != 1.0 and self._eye_ops_enabled():
+            restored = self._protect_swapped_eyes(restored, src512, geom)
+            restored = self._rebalance_eye_detail(restored, geom)
 
         with self._lock:
             self._faces += 1
-        try:
-            from roop.pipeline_manager import PipelineManager
-            orig_crop = getattr(target_face, 'aligned_img', None)
-            if orig_crop is None:
-                orig_crop = src512
-            restored, _ = PipelineManager.get_instance().process_enhancer_crop(
-                enhanced_crop=restored,
-                original_crop=orig_crop,
-                target_face=target_face,
-            )
-        except Exception as _st7_err:
-            _swallowed("roop/processors/Enhance_UltraMax.py:stage7_cpu", _st7_err, "stage7 fallback")
+        restored = self._stage7(restored, src512, target_face, 'cpu')
         return sized(restored, input_size)
 
     # ── reporting ────────────────────────────────────────────────────────────
     def cost_summary(self):
         with self._lock:
-            f, lowband = self._faces, self._lowband
+            f, lowband, gpu_post = self._faces, self._lowband, self._gpu_post_faces
         if not f:
             return None
         c = _env_float('ROOP_ULTRAMAX_CHROMA', self._CHROMA)
         colour = ("swapper chrominance" if c <= 0.0
                   else f"chrominance {c:g} toward CodeFormer's own")
-        path = ('CUDA tensor post-process' if self._cuda_iob_available
-                else 'compatibility host path')
+        if self._cuda_iob_available:
+            path = 'CUDA tensor post-process' + (', graphed device route' if self.graphed else '')
+        else:
+            path = 'compatibility host path'
+        if gpu_post:
+            path += f', GPU post-ops on {gpu_post} of them'
         _dw = self._detail_weight()
         gate = (f"; swap low band + {_dw:g} x restorer detail on {lowband}" if _dw is not None
                 else "; full restorer output (legacy, low band not anchored to the swap)")

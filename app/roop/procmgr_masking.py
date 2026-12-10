@@ -20,6 +20,7 @@ import numpy as np
 import roop.globals
 from roop import mask_roi
 from roop import grain_match
+from roop import linear_blend
 from roop.typing import Frame, Face
 from roop.face_util import clamp_cut_values, kps_pose_ratios
 from roop.nonfrontal import nonfrontal_score
@@ -905,9 +906,15 @@ class MaskingMixin:
                 )
             except Exception as exc:
                 _swallowed("roop/procmgr_masking.py:compositing_engine", exc, "compositing engine fallback")
-                blended_roi = roi_matte * roi_paste + (1.0 - roi_matte) * roi_target
+                blended_roi = None
         else:
-            blended_roi = roi_matte * roi_paste + (1.0 - roi_matte) * roi_target
+            blended_roi = None
+        if blended_roi is None:
+            # The default composite, mixed in LINEAR LIGHT and rounded (roop.linear_blend):
+            # an sRGB code-value mix darkened every soft matte edge that meets a contrasting
+            # occluder, and the truncating cast below took another 0.5 level off the same
+            # band. Exact wherever the matte is 0 or 1.
+            blended_roi = linear_blend.blend(roi_paste, roi_target, roi_matte)
 
         # ProcessMgr supplies an accumulating destination that is already
         # private from the original plate.  Re-copying that entire frame here
@@ -921,7 +928,12 @@ class MaskingMixin:
             out_img = target_img
         else:
             out_img = target_img.copy()
-        out_img[y0:y1, x0:x1] = np.clip(blended_roi, 0, 255).astype(np.uint8)
+        if blended_roi.dtype == np.uint8:
+            out_img[y0:y1, x0:x1] = blended_roi
+        else:
+            # Round, never truncate: `astype(uint8)` floors and darkens every partial pixel.
+            out_img[y0:y1, x0:x1] = cv2.convertScaleAbs(
+                np.clip(np.nan_to_num(blended_roi, nan=0.0), 0, 255))
 
         if self.options.show_face_area_overlay:
             overlay = np.zeros_like(target_img, dtype=np.uint8)
@@ -1800,14 +1812,12 @@ class MaskingMixin:
             np.multiply(result, inv_mask, out=result)
             return np.uint8(result)
 
-        if (img_mask.dtype == np.float32 and frame_resized.dtype == target.dtype == np.uint8
+        if (frame_resized.dtype == target.dtype == np.uint8
                 and target.ndim == 3 and target.shape[2] == 3 and frame_resized.shape == target.shape):
-            weights = cv2.merge((img_mask, img_mask, img_mask))
-            inverse = cv2.merge((inv_mask, inv_mask, inv_mask))
-            result = cv2.multiply(target, inverse, dtype=cv2.CV_32F)
-            overlay = cv2.multiply(frame_resized, weights, dtype=cv2.CV_32F)
-            cv2.add(result, overlay, dst=result)
-            return result.astype(np.uint8)
+            # Linear light, rounded (roop.linear_blend): the XSeg / RealityUX / SAM 2
+            # occluder edge is exactly where the sRGB code-value mix drew a dark fringe,
+            # and the truncating cast darkened the same band by another 0.5 level.
+            return linear_blend.blend(frame_resized, target, img_mask)
 
         # One destination buffer and two in-place multiplies instead of three
         # full-crop temporaries from chained broadcasting expressions.
@@ -1816,7 +1826,7 @@ class MaskingMixin:
         overlay = frame_resized.astype(np.float32)
         np.multiply(overlay, img_mask, out=overlay)
         result += overlay
-        return np.uint8(result)
+        return cv2.convertScaleAbs(np.clip(np.nan_to_num(result, nan=0.0), 0, 255))
 
     def create_mouth_mask(self, face:Face, frame:Frame, mask_offsets=None):
         mouth_cutout = None

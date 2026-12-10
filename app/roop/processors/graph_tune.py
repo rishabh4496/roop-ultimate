@@ -360,6 +360,50 @@ class FixedIOSlot:
         torch.cuda.current_stream(src.device).synchronize()
         return self._call(lambda: self._run_device(lib, src, nbytes, out_dtype))
 
+    def run_device_streamed(self, x_t, out_dtype=None):
+        """``run_device`` with stream-local ordering only.
+
+        ``run_device`` copies with synchronous ``cudaMemcpy`` on the legacy default stream and
+        then ``ort_cuda_output_to_torch``, which calls ``torch.cuda.synchronize()``: a DEVICE-WIDE
+        wait, inside the session lease, for every other worker's detector / swapper / mask
+        kernels. With a one-context pool every worker queues on that lease, so the wait
+        lengthens the serialised section for all of them. This route keeps the discipline the
+        host route ``run`` already uses in production: both copies (device-to-device here) go
+        on the slot's own non-blocking stream and only that stream is waited on.
+
+        Ordering, all stream-local: the output tensor is allocated on the caller's stream and
+        that stream is synchronised BEFORE the slot thread writes it, which covers both the
+        input having been written and any earlier kernel still reading the block the caching
+        allocator recycled. The slot stream is synchronised before ORT runs and again before
+        the tensor is returned. Both buffers stay ORT-owned (no Torch pointer is ever bound).
+
+        Falls back to ``run_device`` when the slot has no private stream (device other than 0,
+        or no CUDA runtime). Returns None when the sizes disagree.
+        """
+        import torch
+        if not self._copier():
+            return self.run_device(x_t, out_dtype)
+        src = x_t.contiguous()
+        nbytes = int(self.x.tensor_size_in_bytes())
+        if src.numel() * src.element_size() != nbytes or np.dtype(self._x_dtype).itemsize != src.element_size():
+            return None
+        out = torch.empty(tuple(self.y.shape()), dtype=out_dtype or src.dtype, device=src.device)
+        out_bytes = int(self.y.tensor_size_in_bytes())
+        if out.numel() * out.element_size() != out_bytes:
+            return None
+        torch.cuda.current_stream(src.device).synchronize()
+        return self._call(lambda: self._run_device_streamed(src, out, nbytes, out_bytes))
+
+    def _run_device_streamed(self, src, out, nbytes, out_bytes):
+        with self._lock:
+            if not self._copy(self.x.data_ptr(), src.data_ptr(), nbytes, 3):
+                return None
+            self.session.run_with_iobinding(self.iob)
+            self.iob.synchronize_outputs()
+            if not self._copy(out.data_ptr(), self.y.data_ptr(), out_bytes, 3):
+                return None
+            return out
+
     def _run_device(self, lib, src, nbytes, out_dtype):
         import ctypes
         import torch

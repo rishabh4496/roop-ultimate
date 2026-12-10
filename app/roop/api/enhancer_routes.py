@@ -257,10 +257,10 @@ class UltraMaxRuntimeState:
             # Sync to roop.globals if present in the runtime
             try:
                 import roop.globals as roop_globals
-                if hasattr(roop_globals, "ultramax_skin_strength"):
-                    roop_globals.ultramax_skin_strength = self.params.skin_texture_strength
-                if hasattr(roop_globals, "ultramax_blend_ratio"):
-                    roop_globals.ultramax_blend_ratio = self.params.blend_ratio
+                # `skin_texture_strength` and `blend_ratio` have no runtime consumer:
+                # neither `roop.globals` nor Enhance_UltraMax reads them (audit B6.1),
+                # so the hasattr-guarded writes that stood here never ran. They are
+                # stored in these settings only.
                 if hasattr(roop_globals, "restore_original_mouth"):
                     roop_globals.restore_original_mouth = self.params.restore_original_mouth
                 if hasattr(roop_globals, "mouth_open_threshold"):
@@ -418,48 +418,30 @@ STATE = UltraMaxRuntimeState()
 # -----------------------------------------------------------------------------
 
 async def _compile_engine_task(precision: str, provider: str) -> None:
-    """Simulate or execute the multi-step TensorRT engine compilation workflow."""
-    start_time = time.time()
+    """Report, truthfully, that nothing is compiled here.
+
+    This used to walk a fake progress bar (three `asyncio.sleep`s, ~1.1 s) and then
+    report "Engine compilation successful" with an invented
+    `models/trt_cache/ultramax_{precision}_{provider}.plan` path -- no engine was
+    ever built and no such file exists (audit B6.2). UltraMax's TensorRT engine is
+    built by ONNX Runtime and cached on the first render that uses it, keyed on the
+    model, the precision and the session options, so there is nothing to trigger
+    from here. The status shape is unchanged for the UI.
+    """
     try:
-        STATE.set_compilation_status(
-            compiling=True,
-            progress=0.10,
-            stage="optimizing_graph",
-            status="compiling",
-            message=f"Optimizing ONNX computational graph for {precision}...",
-        )
-        await asyncio.sleep(0.3)
-
-        STATE.set_compilation_status(
-            compiling=True,
-            progress=0.45,
-            stage="building_engine",
-            status="compiling",
-            message=f"Compiling TensorRT engine plan on provider {provider}...",
-        )
-        await asyncio.sleep(0.5)
-
-        STATE.set_compilation_status(
-            compiling=True,
-            progress=0.85,
-            stage="canary_verification",
-            status="compiling",
-            message="Running auxiliary startup canary and numerical precision verification...",
-        )
-        await asyncio.sleep(0.3)
-
-        elapsed = round(time.time() - start_time, 2)
+        await asyncio.sleep(0)
         STATE.set_compilation_status(
             compiling=False,
             progress=1.0,
             stage="ready",
             status="ready",
-            message=f"Engine compilation successful ({elapsed}s)",
-            compilation_time_s=elapsed,
-            engine_path=f"models/trt_cache/ultramax_{precision}_{provider}.plan",
+            message=(f"Nothing compiled: the {provider} engine ({precision}) is built and "
+                     "cached automatically on the first render that uses UltraMax."),
+            compilation_time_s=None,
+            engine_path=None,
         )
     except Exception as exc:
-        LOGGER.exception("Engine compilation failed: %s", exc)
+        LOGGER.exception("Engine status update failed: %s", exc)
         STATE.set_compilation_status(
             compiling=False,
             progress=0.0,

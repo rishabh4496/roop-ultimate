@@ -100,10 +100,14 @@ class MaskIsDerivedOncePerFace(unittest.TestCase):
         self.assertIsNotNone(helper)
         self.assertIn('cv2.resize(img_mask', helper.group(0))
 
-    def test_mask_composite_keeps_float32_rounding_then_byte_truncation(self):
+    def test_mask_composite_resizes_then_mixes_in_linear_light(self):
+        """Since 2026-12-10 the composite mixes in (gamma-2.0) linear light and rounds
+        (roop.linear_blend), where it mixed sRGB code values and truncated -- the dark
+        fringe at every soft occluder edge. The resize contract is unchanged."""
         from types import SimpleNamespace
         import cv2
         import numpy as np
+        from roop import linear_blend
         from roop.procmgr_masking import MaskingMixin
 
         rng = np.random.default_rng(4)
@@ -111,9 +115,8 @@ class MaskIsDerivedOncePerFace(unittest.TestCase):
         target = rng.integers(0, 256, (96, 112, 3), np.uint8)
         mask = rng.random(plate.shape[:2], dtype=np.float32)
         dst_size = target.shape[1], target.shape[0]
-        weights = cv2.resize(mask, dst_size)[:, :, None]
-        expected = (target.astype(np.float32) * (1.0 - weights)
-                    + cv2.resize(plate, dst_size).astype(np.float32) * weights).astype(np.uint8)
+        weights = cv2.resize(mask, dst_size)
+        expected = linear_blend.blend(cv2.resize(plate, dst_size), target, weights)
         mgr = MaskingMixin()
         mgr.options = SimpleNamespace(show_face_masking=False)
         np.testing.assert_array_equal(mgr._composite_mask(mask, plate, target), expected)

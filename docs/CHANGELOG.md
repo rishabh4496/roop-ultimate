@@ -5,6 +5,40 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-10
+
+- **UltraMax Stage 2: the audit's functional / numerical / sync / threading bugs fixed; mask composites mixed in linear light.** Full record: `docs/audit/ultramax_audit.md` section F.
+  - **TensorRT takes the GPU route (B1).** A graphed TRT session was refused the device route, so every face went GPU→CPU→GPU→CPU. It now feeds its `FixedIOSlot` device-to-device on the slot's own stream (`run_device_streamed`); the slot owns every buffer, so no Torch pointer is bound. Ungraphed TRT external binding stays opt-in (`ROOP_ULTRAMAX_TRT_RING=1`). With CUDA, the host route runs the same GPU chain (one upload, one download); without CUDA it is pure CPU.
+  - **Eye masks on the face's own eyes (B2).** They were drawn at FFHQ template eyes on an arcface crop, ~31 px low. They are now placed from `kps` through the crop's `_aligned_M`, sized by the crop's similarity scale, validated, with the template as fallback. CPU and GPU read identical patch-built masks.
+  - **No per-face host syncs (B3).** Finite / collapse flags stay on the device until the one download. Rebalance scoring is sync-free. Each worker post-processes on its own non-blocking stream (`ROOP_ULTRAMAX_WORKER_STREAM=0` = old). The chain is clean under `torch.cuda.set_sync_debug_mode('error')`.
+  - **Device index and lease (B4).** Device 0 is no longer hard-coded. The fidelity tensor is made inside the ring lease and sanitised (finite, [0, 1]).
+  - **Shared Face no longer mutated (B5.1).** The enhancer gets a private view carrying `aligned_img` / `_aligned_M`.
+  - **Numerics.**
+    - NaN is zeroed before the blurs and rejected by flag.
+    - Clamp before the uint8 cast after the >512 bicubic upsample (it wrapped 256→0).
+    - Gamut-safe luminance transfer: no hue bend at highlights and shadows. UltraMax only; GPEN keeps the shared helper.
+    - Rounded, not truncated, after the sharpen and the rebalance.
+    - The GPU rebalance used the 4-neighbour Laplacian where the CPU uses `cv2.Laplacian(ksize=3)`.
+    - Gaussian taps are host-built, so they are exact and complete before any other stream reads them.
+    - Cached device masks are event-ordered and `record_stream`-protected, and dropped on `Release` (they had kept 40.7 MB allocated after a cancel; the bound is 16).
+  - **Composites in linear light.** The matte paste, the XSeg / RealityUX / SAM 2 composite and the paint / erase brush mixed sRGB code values and truncated: a dark fringe at every soft occluder edge (black/white at 0.5 gave 128; skin/hair 120). New `roop/linear_blend.py` mixes in gamma 2.0 and rounds:
+    - black/white now gives 180, skin/hair 134; it is exact at α 0 and 1 for every code pair;
+    - the exact sRGB curve was measured and rejected (9.4 vs 4.0 ms per 512² composite, ~+1.5 ms per paste / mask call in the render);
+    - `ROOP_LINEAR_BLEND=0` restores the sRGB mix, for A/B only.
+  - **REST / diagnostics (B6).** `/api/enhancer/ultramax/compile` no longer fakes a build or invents a `.plan` path. Dead writes to two nonexistent globals were removed. The diag script runs on a graphed slot; the bench script runs on short clips.
+  - **Measured (RTX 4070, s7.mp4, 600 frames, threads 20, counterbalanced, 5 v 5 pooled):**
+    - e2e 13.17 vs 13.37 fps (98.6%; 98.1% of the audit's Stage 1 13.43);
+    - Stage 3 pipeline 27.64 vs 28.57 (96.7%; 99.3% of Stage 1);
+    - HEAD arms alone span 5%.
+  - **The remaining cost is GIL dispatch:** the GPU chain is 1.7 ms of GPU but 7.5 ms of host dispatch per face, and the swap / mask network calls slow by 2–4 ms in a GIL-bound Stage 3.
+  - **Not measured:** the final code's own set (8.4 → 7.5 ms dispatch trim and the release drop) was stopped by host memory pressure.
+  - **Quality.** `face_ssim_mean` vs the golden falls 0.9707 → 0.9641, which fails the 0.97 gate. The change is at the eyes: the swap's lash line is kept where CodeFormer's soft lid was. The golden was recorded with the misplaced masks and was **not** updated. 0 NaN / speckle (4 black pixels in 600 frames).
+  - **Tests.** New `tests/test_ultramax_stage2_fixes.py` (37 tests, including 8 threads × 40 calls through a real ORT CUDA IOBinding slot and a 2-slot pool). UltraMax set: 372 passed. Full suite: 8413 passed, 16 failed:
+    - 13 fail identically at HEAD;
+    - 1 was this change, and is fixed (the cancel VRAM bound);
+    - 2 are order / load flakes that pass alone.
+  - **Untouched:** Restore Ultra, GPEN Realistic, GPEN 256 Pro, the TRT engine cache keys (no session, provider or precision option changed).
+
 ## 2026-12-09
 
 - **Zero-swap watchdog flood was the watchdog, not missed swaps; mask ghost outlines came from the face-matte smoother; `mask_flow_warp` now defaults ON.**

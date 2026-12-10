@@ -33,9 +33,14 @@ from roop.processors.Enhance_UltraMax import Enhance_UltraMax
 
 CLIP = os.environ.get('PROF_CLIP', fixtures.clip('inverted/s1.mp4'))
 cap = cv2.VideoCapture(CLIP)
-cap.set(cv2.CAP_PROP_POS_FRAMES, 300)
+# Frame 300, or the middle of a shorter clip (s1.mp4 has 206 frames: a fixed 300
+# read nothing and crashed on `frm[...]` with a NoneType error).
+_n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+cap.set(cv2.CAP_PROP_POS_FRAMES, 300 if _n > 300 or _n <= 0 else _n // 2)
 ok, frm = cap.read()
 cap.release()
+if not ok or frm is None:
+    raise SystemExit(f'could not read a frame from {CLIP}')
 crop = cv2.resize(frm[200:700, 100:600], (256, 256))
 
 cf = Enhance_CodeFormer()
