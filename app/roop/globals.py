@@ -137,9 +137,37 @@ restore_ultra_inner_only = False
 restore_ultra_profile = 'QUALITY'
 restore_ultra_adaptive_strength = True
 restore_ultra_identity_guard = True
+def _ultramax_env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name, '').strip()
+    if not raw:
+        return default
+    try:
+        val = float(raw)
+    except ValueError:
+        return default
+    if not (val == val) or val in (float('inf'), float('-inf')):
+        return default
+    return max(0.0, min(1.0, val))
+
+
+def _ultramax_env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name, '').strip().lower()
+    if not raw:
+        return default
+    if raw in ('1', 'true', 'yes', 'on'):
+        return True
+    if raw in ('0', 'false', 'no', 'off'):
+        return False
+    return default
+
+
 # UltraMax recombination; see roop/processors/Enhance_UltraMax.py (LOW BAND FROM THE SWAP).
 ultramax_swap_lowband = True
 ultramax_detail_weight = 0.75
+ultramax_texture_detail = _ultramax_env_float('ROOP_ULTRAMAX_TEXTURE_DETAIL', 0.42)
+ultramax_grain_match = _ultramax_env_float('ROOP_ULTRAMAX_GRAIN_MATCH', 0.30)
+ultramax_local_color = _ultramax_env_bool('ROOP_ULTRAMAX_LOCAL_COLOR', True)
+ultramax_eye_protect = _ultramax_env_float('ROOP_ULTRAMAX_EYE_PROTECT', 0.65)
 # Signed radius in frame pixels applied to the landmark contour.  Positive
 # values dilate the contour, negative values erode it.  Zero preserves the
 # established hull path.

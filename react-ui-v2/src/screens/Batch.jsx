@@ -6,6 +6,7 @@ import { useRun } from '../engine/run';
 import { buildQueueJob, readiness } from '../engine/payload';
 import { Panel, NumberTicker } from '../fx/effects';
 import { notify } from '../ui/controls';
+import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { BulkBar, CheckBox, Empty } from './a/Controls';
 import JobDrawer from './a/JobDrawer';
 import SplitPane from './a/SplitPane';
@@ -239,6 +240,7 @@ export default function Batch() {
               title={everyTitle} onClick={queueEvery}>
               <Layers size={15} /> Queue every target ({studio.targets.length})
             </button>
+            <UltraMaxRealismSection className="mt-3" testId="batch-ultramax-realism" />
           </Panel>
           <Panel title="Totals">
             <div className="grid grid-cols-2 gap-2">

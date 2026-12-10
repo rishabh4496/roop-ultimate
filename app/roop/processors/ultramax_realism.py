@@ -21,7 +21,10 @@ import math
 import threading
 from typing import Any, Dict, Optional, Tuple
 
-import cv2
+try:
+    import cv2
+except ImportError:  # pragma: no cover - CPU light CI fallback
+    cv2 = None  # type: ignore
 import numpy as np
 
 try:
@@ -488,13 +491,61 @@ def apply_ultramax_realism_torch(
 def _sep_blur_np(img: np.ndarray, sigma: float, radius: Optional[int] = None) -> np.ndarray:
     r = max(1, int(round(3.0 * sigma))) if radius is None else int(radius)
     ksize = 2 * r + 1
-    return cv2.GaussianBlur(
-        img,
-        (ksize, ksize),
-        sigmaX=float(sigma),
-        sigmaY=float(sigma),
-        borderType=cv2.BORDER_REPLICATE,
-    )
+    if cv2 is not None:
+        return cv2.GaussianBlur(
+            img,
+            (ksize, ksize),
+            sigmaX=float(sigma),
+            sigmaY=float(sigma),
+            borderType=cv2.BORDER_REPLICATE,
+        )
+    s = max(float(sigma), 1e-4)
+    ax = np.arange(-r, r + 1, dtype=np.float32)
+    k = np.exp(-0.5 * (ax / s) ** 2)
+    k /= k.sum()
+    arr = np.asarray(img, dtype=np.float32)
+    is_2d = arr.ndim == 2
+    work = arr[..., None] if is_2d else arr
+    pad_y = np.pad(work, ((r, r), (0, 0), (0, 0)), mode="edge")
+    tmp = sum(k[i] * pad_y[i : i + work.shape[0]] for i in range(ksize))
+    pad_x = np.pad(tmp, ((0, 0), (r, r), (0, 0)), mode="edge")
+    out = sum(k[i] * pad_x[:, i : i + work.shape[1]] for i in range(ksize))
+    return out[..., 0] if is_2d else out
+
+
+def _resize_np(arr: np.ndarray, out_h: int, out_w: int) -> np.ndarray:
+    if cv2 is not None:
+        interp = cv2.INTER_AREA if (out_h < arr.shape[0] or out_w < arr.shape[1]) else cv2.INTER_LINEAR
+        return cv2.resize(arr, (out_w, out_h), interpolation=interp)
+    src = np.asarray(arr, dtype=np.float32)
+    is_2d = src.ndim == 2
+    work = src[..., None] if is_2d else src
+    in_h, in_w, ch = work.shape
+    if in_h == out_h and in_w == out_w:
+        return src
+    ys = np.linspace(0.0, max(in_h - 1, 0), out_h, dtype=np.float32)
+    xs = np.linspace(0.0, max(in_w - 1, 0), out_w, dtype=np.float32)
+    y0 = np.floor(ys).astype(np.intp)
+    x0 = np.floor(xs).astype(np.intp)
+    y1 = np.minimum(y0 + 1, max(in_h - 1, 0))
+    x1 = np.minimum(x0 + 1, max(in_w - 1, 0))
+    wy = (ys - y0)[:, None, None]
+    wx = (xs - x0)[None, :, None]
+    out = (
+        (1.0 - wy) * (1.0 - wx) * work[np.ix_(y0, x0)]
+        + (1.0 - wy) * wx * work[np.ix_(y0, x1)]
+        + wy * (1.0 - wx) * work[np.ix_(y1, x0)]
+        + wy * wx * work[np.ix_(y1, x1)]
+    ).astype(np.float32)
+    return out[..., 0] if is_2d else out
+
+
+def _erode_np(mask: np.ndarray, ksize: int) -> np.ndarray:
+    if cv2 is not None:
+        return cv2.erode(mask, np.ones((ksize, ksize), np.uint8), borderType=cv2.BORDER_REPLICATE)
+    pad = ksize // 2
+    padded = np.pad(np.asarray(mask, dtype=np.float32), pad, mode="edge")
+    return np.lib.stride_tricks.sliding_window_view(padded, (ksize, ksize)).min(axis=(-2, -1))
 
 
 def _srgb_to_linear_np(x: np.ndarray) -> np.ndarray:
@@ -544,7 +595,7 @@ def apply_ultramax_realism_numpy(
         if vm.ndim == 3:
             vm = vm[..., 0]
         if vm.shape[:2] != (h, w):
-            vm = cv2.resize(vm, (w, h), interpolation=cv2.INTER_LINEAR)
+            vm = _resize_np(vm, h, w)
         v_mask = np.clip(np.nan_to_num(vm, nan=0.0), 0.0, 1.0)
 
     scale_gain = compute_scale_gain(target_face_px)
@@ -560,13 +611,13 @@ def apply_ultramax_realism_numpy(
     L_tgt = tgt_lab[..., 0]
 
     if local_color and color_strength > 1e-4:
-        w_eroded = cv2.erode(v_mask, np.ones((5, 5), np.uint8), borderType=cv2.BORDER_REPLICATE)
+        w_eroded = _erode_np(v_mask, 5)
         w_stat = w_eroded * (1.0 - 0.85 * eye_m)
         w_sum = float(w_stat.sum())
         if w_sum > 16.0:
-            w_ds = cv2.resize(w_stat, (64, 64), interpolation=cv2.INTER_AREA)
-            e_ds = cv2.resize(enh_lab * w_stat[..., None], (64, 64), interpolation=cv2.INTER_AREA)
-            t_ds = cv2.resize(tgt_lab * w_stat[..., None], (64, 64), interpolation=cv2.INTER_AREA)
+            w_ds = _resize_np(w_stat, 64, 64)
+            e_ds = _resize_np(enh_lab * w_stat[..., None], 64, 64)
+            t_ds = _resize_np(tgt_lab * w_stat[..., None], 64, 64)
             wb = _sep_blur_np(w_ds, 3.5, 9)
             em = _sep_blur_np(e_ds, 3.5, 9)
             tm = _sep_blur_np(t_ds, 3.5, 9)
@@ -574,16 +625,8 @@ def apply_ultramax_realism_numpy(
             gt = (tgt_lab * w_stat[..., None]).sum(axis=(0, 1)) / (w_sum + 1e-6)
             conf = np.clip(wb / (wb + 0.04), 0.0, 1.0)[..., None]
             den = np.maximum(wb, 1e-4)[..., None]
-            eloc = cv2.resize(
-                conf * (em / den) + (1.0 - conf) * ge[None, None, :],
-                (w, h),
-                interpolation=cv2.INTER_LINEAR,
-            )
-            tloc = cv2.resize(
-                conf * (tm / den) + (1.0 - conf) * gt[None, None, :],
-                (w, h),
-                interpolation=cv2.INTER_LINEAR,
-            )
+            eloc = _resize_np(conf * (em / den) + (1.0 - conf) * ge[None, None, :], h, w)
+            tloc = _resize_np(conf * (tm / den) + (1.0 - conf) * gt[None, None, :], h, w)
             ir = np.clip((tloc[..., 0] + 0.06) / (eloc[..., 0] + 0.06), 0.65, 1.48)
             hroll = 1.0 - 0.65 * _smoothstep_np(0.78, 0.96, L_enh)
             L_m = np.clip(L_enh * (1.0 + (ir - 1.0) * (0.85 * color_strength) * hroll), 0.0, 1.0)
@@ -633,7 +676,7 @@ def apply_ultramax_realism_numpy(
             sgate = np.exp(-0.5 * se)
             tg = 0.022 * np.tanh(b_hi_t / 0.022)
             eg = 0.022 * np.tanh(b_hi_e / 0.022)
-            vg = cv2.erode(v_mask, np.ones((3, 3), np.uint8), borderType=cv2.BORDER_REPLICATE)
+            vg = _erode_np(v_mask, 3)
             L_tex = L_tex + eff_g * (tg - 0.35 * eg) * (vg * grain_reg_m * sgate)
 
     L_out = np.clip(L_tex, 0.0, 1.0)
@@ -793,7 +836,11 @@ class FrequencySplitEnhancerStabiliser:
                 np.multiply(state, m, out=state)
                 np.add(state, prev, out=state)
             else:
-                state = cv2.addWeighted(prev, 1.0 - eff_a, low, eff_a, 0.0)
+                state = (
+                    cv2.addWeighted(prev, 1.0 - eff_a, low, eff_a, 0.0)
+                    if cv2 is not None
+                    else (prev * (1.0 - eff_a) + low * eff_a).astype(np.float32)
+                )
             self._ema_low[track_id] = state
             self._ema_low.move_to_end(track_id)
             while len(self._ema_low) > self._max_tracks:

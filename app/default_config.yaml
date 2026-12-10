@@ -155,6 +155,10 @@ trt_auxiliary_streams: -1
 trt_builder_optimization_level: 3
 trt_cuda_graph: false
 trt_precision: mixed
+ultramax_eye_protect: 0.65
+ultramax_grain_match: 0.30
+ultramax_local_color: true
+ultramax_texture_detail: 0.42
 upright_remeasure: auto
 upscale_after_swap: false
 upscale_model_after: fsr_x2

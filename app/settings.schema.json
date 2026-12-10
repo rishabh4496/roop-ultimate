@@ -753,6 +753,22 @@
       "default": 0.75,
       "type": "float"
     },
+    "ultramax_texture_detail": {
+      "default": 0.42,
+      "type": "float"
+    },
+    "ultramax_grain_match": {
+      "default": 0.3,
+      "type": "float"
+    },
+    "ultramax_local_color": {
+      "default": true,
+      "type": "bool"
+    },
+    "ultramax_eye_protect": {
+      "default": 0.65,
+      "type": "float"
+    },
     "stabilize_landmarks": {
       "default": true,
       "type": "bool"

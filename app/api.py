@@ -760,8 +760,14 @@ _PROJECT_ID_KEY = "_project_id"
 
 def _checkpoint_payload(payload):
     """Remove dispatch-only fields before binding settings to a project."""
-    return {key: value for key, value in (payload or {}).items()
-            if not str(key).startswith("_") and key != "target_index"}
+    from roop import render_policy
+    cleaned = {key: value for key, value in (payload or {}).items()
+               if not str(key).startswith("_") and key != "target_index"}
+    defaults = render_policy.ultramax_realism_settings(cleaned)
+    for k, v in defaults.items():
+        if k not in cleaned or cleaned[k] is None:
+            cleaned[k] = v
+    return cleaned
 
 
 def _project_sources():
@@ -1490,6 +1496,9 @@ _SETTINGS_FLOAT_RANGES = {
     "blend_ratio": (0.0, 1.0),
     "codeformer_fidelity": (0.0, 1.0),
     "ultramax_detail_weight": (0.0, 1.0),
+    "ultramax_texture_detail": (0.0, 1.0),
+    "ultramax_grain_match": (0.0, 1.0),
+    "ultramax_eye_protect": (0.0, 1.0),
     "merger_sharpness_headroom": (0.25, 3.0),
     "pupil_gaze_retention": (0.0, 1.0),
     "micro_expression_restore": (0.0, 1.0),
@@ -1518,6 +1527,8 @@ def _validate_settings_payload(values: dict):
         value = values[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= float(value) <= hi:
             return f"{key} must be a number between {lo} and {hi}"
+    if "ultramax_local_color" in values and not isinstance(values["ultramax_local_color"], bool):
+        return "ultramax_local_color must be a boolean"
     return None
 
 
@@ -4880,6 +4891,11 @@ def _apply_enhancer_settings(payload):
             val = caster(payload.get(key, fallback))
         except (TypeError, ValueError):
             val = default
+        setattr(roop_globals, key, val)
+
+    from roop import render_policy
+    realism = render_policy.ultramax_realism_settings(payload, cfg=roop_globals.CFG)
+    for key, val in realism.items():
         setattr(roop_globals, key, val)
 
 

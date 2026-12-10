@@ -119,6 +119,10 @@ export interface RestorationSlice {
     tileDiffusionSteps: number;
     restoreUltraDetailWeight: number;
     ultramaxDetailWeight: number;
+    ultramaxTextureDetail?: number;
+    ultramaxGrainMatch?: number;
+    ultramaxLocalColor?: boolean;
+    ultramaxEyeProtect?: number;
   };
   grainCloser: {
     grainMatch: number;

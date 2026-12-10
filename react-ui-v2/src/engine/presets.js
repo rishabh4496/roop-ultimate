@@ -11,11 +11,12 @@ import { QUICK_RECIPES } from '@engine/components/faceswap/recipes.js';
 import { labelFor, fmtWithUnit } from '@engine/components/settingsDiff.js';
 
 export const PIPELINE_KEYS = ['swap_model', 'selected_enhancer', 'mask_engine', 'detector_engine', 'subsample_upscale', 'color_transfer_mode'];
+export const ULTRAMAX_REALISM_KEYS = ['ultramax_texture_detail', 'ultramax_grain_match', 'ultramax_local_color', 'ultramax_eye_protect'];
 export const LOOK_KEYS = ['blend_ratio', 'max_face_distance', 'face_mask_blend', 'merger_sharpen', 'face_detector_threshold'];
 
 /** Every key a preset, an A/B slot or a history step may carry. */
 export const PRESET_KEYS = Array.from(new Set([
-  ...PIPELINE_KEYS, ...LOOK_KEYS,
+  ...PIPELINE_KEYS, ...LOOK_KEYS, ...ULTRAMAX_REALISM_KEYS,
   ...QUICK_RECIPES.flatMap((r) => Object.keys(r.patch)),
 ]));
 const PRESET_KEY_SET = new Set(PRESET_KEYS);
@@ -40,7 +41,9 @@ const META_LIST = {
 /** Float ranges the engine enforces on POST /api/settings (api.py _SETTINGS_FLOAT_RANGES). */
 const RANGE = {
   face_detector_threshold: [0, 1], max_face_distance: [0, 2], blend_ratio: [0, 1],
-  codeformer_fidelity: [0, 1], ultramax_detail_weight: [0, 1], pupil_gaze_retention: [0, 1], micro_expression_restore: [0, 1],
+  codeformer_fidelity: [0, 1], ultramax_detail_weight: [0, 1],
+  ultramax_texture_detail: [0, 1], ultramax_grain_match: [0, 1], ultramax_eye_protect: [0, 1],
+  pupil_gaze_retention: [0, 1], micro_expression_restore: [0, 1],
 };
 
 const NEAR = 1e-6;

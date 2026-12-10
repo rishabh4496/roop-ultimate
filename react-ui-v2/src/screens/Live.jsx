@@ -4,6 +4,7 @@ import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { Panel, SplitText } from '../fx/effects';
 import { Select, Slider, Switch, notify } from '../ui/controls';
+import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { SplitPane, ResizeBox } from './b/Splitter';
 import { Spark } from './b/Chart';
 import LiveFrame from './b/LiveFrame';
@@ -176,6 +177,7 @@ export default function Live() {
                 </div>
               )}
             </fieldset>
+            <UltraMaxRealismSection className="mt-3" testId="live-ultramax-realism" disabled={locked} />
             {!sources.length && <div className="mt-2 text-[12px] text-[var(--warn)]">Add a face to the Studio's cast first: that is who you become.</div>}
             {processing && <div className="mt-2 text-[12px] text-[var(--warn)]">A render is running: the live camera needs the GPU, so it cannot start until the render ends.</div>}
             <div className="mt-3 flex gap-2">

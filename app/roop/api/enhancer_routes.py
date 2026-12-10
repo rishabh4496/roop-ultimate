@@ -113,6 +113,28 @@ class UltraMaxParameters(BaseModel):
         le=5,
         description="Morphological erosion kernel size for occlusion mask (1 - 5)",
     )
+    ultramax_texture_detail: float = Field(
+        default=0.42,
+        ge=0.0,
+        le=1.0,
+        description="High-frequency skin texture detail weight for UltraMax realism (0.0 - 1.0)",
+    )
+    ultramax_grain_match: float = Field(
+        default=0.30,
+        ge=0.0,
+        le=1.0,
+        description="Plate film/sensor grain matching weight for UltraMax realism (0.0 - 1.0)",
+    )
+    ultramax_local_color: bool = Field(
+        default=True,
+        description="Enable local Oklab illumination and chroma transfer in UltraMax realism",
+    )
+    ultramax_eye_protect: float = Field(
+        default=0.65,
+        ge=0.0,
+        le=1.0,
+        description="Iris/sclera/eyelash preservation weight in UltraMax realism (0.0 - 1.0)",
+    )
 
     @field_validator("skin_texture_strength", "eye_clarity")
     @classmethod
@@ -121,7 +143,14 @@ class UltraMaxParameters(BaseModel):
             raise ValueError("Value must be between 0.0 and 2.0")
         return round(float(v), 4)
 
-    @field_validator("teeth_detail_weight", "lip_detail_weight", "blend_ratio")
+    @field_validator(
+        "teeth_detail_weight",
+        "lip_detail_weight",
+        "blend_ratio",
+        "ultramax_texture_detail",
+        "ultramax_grain_match",
+        "ultramax_eye_protect",
+    )
     @classmethod
     def validate_unit_range(cls, v: float) -> float:
         if not (0.0 <= v <= 1.0):
@@ -165,6 +194,10 @@ class UltraMaxUpdateParameters(BaseModel):
     mouth_open_threshold: Optional[float] = Field(default=None, ge=0.05, le=0.5)
     enable_xseg_occlusion: Optional[bool] = None
     occlusion_erosion: Optional[int] = Field(default=None, ge=1, le=5)
+    ultramax_texture_detail: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    ultramax_grain_match: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    ultramax_local_color: Optional[bool] = None
+    ultramax_eye_protect: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
 
 class EngineCompilationStatus(BaseModel):
@@ -269,6 +302,14 @@ class UltraMaxRuntimeState:
                     roop_globals.enable_xseg_occlusion = self.params.enable_xseg_occlusion
                 if hasattr(roop_globals, "occlusion_erosion"):
                     roop_globals.occlusion_erosion = self.params.occlusion_erosion
+                if hasattr(roop_globals, "ultramax_texture_detail"):
+                    roop_globals.ultramax_texture_detail = float(self.params.ultramax_texture_detail)
+                if hasattr(roop_globals, "ultramax_grain_match"):
+                    roop_globals.ultramax_grain_match = float(self.params.ultramax_grain_match)
+                if hasattr(roop_globals, "ultramax_local_color"):
+                    roop_globals.ultramax_local_color = bool(self.params.ultramax_local_color)
+                if hasattr(roop_globals, "ultramax_eye_protect"):
+                    roop_globals.ultramax_eye_protect = float(self.params.ultramax_eye_protect)
             except Exception as exc:
                 swallowed("enhancer_routes.sync_globals", exc)
 

@@ -21,6 +21,62 @@ build the dense 1-stage baseline (`tests/verify_three_stage_pipeline.py`). Neith
 from typing import Any, Dict, Mapping, Optional
 
 
+ULTRAMAX_REALISM_DEFAULTS: Dict[str, Any] = {
+    'ultramax_texture_detail': 0.42,
+    'ultramax_grain_match': 0.30,
+    'ultramax_local_color': True,
+    'ultramax_eye_protect': 0.65,
+}
+
+
+def _coerce_unit_float(value: Any, fallback: float) -> float:
+    if value is None or isinstance(value, bool):
+        return fallback
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    if parsed != parsed or parsed in (float('inf'), float('-inf')):
+        return fallback
+    return max(0.0, min(1.0, parsed))
+
+
+def _coerce_bool(value: Any, fallback: bool) -> bool:
+    if value is None:
+        return fallback
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        norm = value.strip().lower()
+        if norm in ('1', 'true', 'yes', 'on'):
+            return True
+        if norm in ('0', 'false', 'no', 'off'):
+            return False
+    return fallback
+
+
+def ultramax_realism_settings(
+    payload: Optional[Mapping[str, Any]] = None,
+    cfg: Any = None,
+) -> Dict[str, Any]:
+    """Return normalized UltraMax realism settings with backward-compatible defaults."""
+    payload = payload or {}
+    out: Dict[str, Any] = {}
+    for key, default in ULTRAMAX_REALISM_DEFAULTS.items():
+        cfg_default = getattr(cfg, key, default) if cfg is not None else default
+        if isinstance(default, bool):
+            fb = _coerce_bool(cfg_default, default)
+            raw = payload.get(key, fb)
+            out[key] = _coerce_bool(raw, fb)
+        else:
+            fb = _coerce_unit_float(cfg_default, float(default))
+            raw = payload.get(key, fb)
+            out[key] = _coerce_unit_float(raw, fb)
+    return out
+
+
 def streaming_render_flags(payload: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     payload = payload or {}
     return {

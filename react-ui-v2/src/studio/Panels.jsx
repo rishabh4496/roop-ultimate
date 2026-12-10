@@ -10,6 +10,7 @@ import { PIPELINE_KEYS, LOOK_KEYS } from '../engine/presets';
 import { clipFxOf, clipKeyOf } from '../engine/payload';
 import { PipelineBeams } from '../fx/effects';
 import { notify } from '../ui/controls';
+import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { Section, SettingSelect, SettingSlider, RSelect, RSlider, Ctl } from './panels/ui';
 import './panels/keys';
 
@@ -43,6 +44,7 @@ export function PipelinePanel() {
         <SettingSelect setting="subsample_upscale" label="Swap resolution" options={meta?.upscale || []} />
         <SettingSelect setting="color_transfer_mode" label="Colour match" options={meta?.color_transfer_modes || []} />
       </div>
+      <UltraMaxRealismSection className="mt-3" testId="studio-ultramax-realism" />
     </Section>
   );
 }

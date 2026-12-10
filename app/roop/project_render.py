@@ -48,7 +48,7 @@ def _checkpoint_from_project(document: dict, project_path: str, cfg: Any) -> dic
     }
     output = copy.deepcopy(document.get("render") or {})
     output.setdefault("directory", os.path.dirname(os.path.abspath(project_path)))
-    payload = copy.deepcopy(document.get("settings") or {})
+    payload = copy.deepcopy(inputs.get("settings") or {})
     project_id = _safe_id(document, project_path)
     record = {
         "schema_version": project_checkpoint.PROJECT_SCHEMA_VERSION,

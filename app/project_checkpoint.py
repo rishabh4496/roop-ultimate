@@ -257,6 +257,16 @@ def runtime_identity(payload: Mapping[str, Any], cfg: Any, effective_provider: A
     }
 
 
+def _normalize_settings_payload(payload: Mapping[str, Any] | None) -> dict:
+    from roop import render_policy
+    data = json.loads(json.dumps(dict(payload or {}), default=_json_default))
+    defaults = render_policy.ultramax_realism_settings(data)
+    for k, v in defaults.items():
+        if k not in data or data[k] is None:
+            data[k] = v
+    return data
+
+
 def new_project(*, job_id: str | None, name: str, payload: Mapping[str, Any],
                 sources: list[dict], target: dict, frame_start: int,
                 frame_end: int, output: dict, cfg: Any,
@@ -265,7 +275,7 @@ def new_project(*, job_id: str | None, name: str, payload: Mapping[str, Any],
                 app_version: str = "") -> dict:
     now = time.time()
     project_id = uuid.uuid4().hex[:16]
-    payload_copy = json.loads(json.dumps(dict(payload), default=_json_default))
+    payload_copy = _normalize_settings_payload(payload)
     record = {
         "schema_version": PROJECT_SCHEMA_VERSION,
         "id": project_id,
@@ -318,7 +328,16 @@ def save(record: Mapping[str, Any]) -> dict:
 
 def load(project_id: str) -> dict:
     with open(project_path(project_id), encoding="utf-8") as fh:
-        return json.load(fh)
+        record = json.load(fh)
+    settings_box = record.get("settings")
+    if isinstance(settings_box, dict) and isinstance(settings_box.get("payload"), dict):
+        from roop import render_policy
+        payload = settings_box["payload"]
+        defaults = render_policy.ultramax_realism_settings(payload)
+        for k, v in defaults.items():
+            if k not in payload or payload[k] is None:
+                payload[k] = v
+    return record
 
 
 def list_projects() -> list[dict]:

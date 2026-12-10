@@ -240,6 +240,10 @@ let appSettings: Record<string, any> = {
   theme_dark: 'Default',
   theme_light: 'Glass Light',
   selected_enhancer: 'UltraMax',
+  ultramax_texture_detail: 0.42,
+  ultramax_grain_match: 0.30,
+  ultramax_local_color: true,
+  ultramax_eye_protect: 0.65,
   swap_model: 'realswap',
   mask_engine: 'RealityUX',
   // 3-stage pipeline controls (react-ui PipelineControls.jsx); the same names and defaults as app/settings.py.
@@ -2809,7 +2813,22 @@ async function startServer() {
   });
 
   // ── UltraMax Enhancer REST Controls ─────────────────────────────────
-  let ultramaxParams = {
+  let ultramaxParams: {
+    skin_texture_strength: number;
+    eye_clarity: number;
+    teeth_detail_weight: number;
+    lip_detail_weight: number;
+    blend_ratio: number;
+    batch_size: number;
+    precision_mode: string;
+    provider: string;
+    restore_original_mouth: boolean;
+    mouth_open_threshold: number;
+    ultramax_texture_detail?: number;
+    ultramax_grain_match?: number;
+    ultramax_local_color?: boolean;
+    ultramax_eye_protect?: number;
+  } = {
     skin_texture_strength: 1.0,
     eye_clarity: 1.0,
     teeth_detail_weight: 0.5,
@@ -2820,6 +2839,10 @@ async function startServer() {
     provider: 'tensorrt',
     restore_original_mouth: false,
     mouth_open_threshold: 0.35,
+    ultramax_texture_detail: 0.42,
+    ultramax_grain_match: 0.30,
+    ultramax_local_color: true,
+    ultramax_eye_protect: 0.65,
   };
 
   app.get('/api/enhancer/ultramax/settings', (req, res) => {

@@ -1450,15 +1450,24 @@ class Enhance_UltraMax:
             return None
         controls = {}
         for name, default in self._REALISM_DEFAULTS:
-            value = getattr(roop.globals, 'ultramax_' + name, default)
+            env_key = 'ROOP_ULTRAMAX_' + name.upper()
+            raw_env = os.environ.get(env_key, '').strip()
             if isinstance(default, bool):
-                controls[name] = bool(value)
+                if raw_env:
+                    controls[name] = env_bool(env_key, default)
+                else:
+                    value = getattr(roop.globals, 'ultramax_' + name, default)
+                    if isinstance(value, str):
+                        controls[name] = value.strip().lower() in ('1', 'true', 'yes', 'on')
+                    else:
+                        controls[name] = bool(value)
                 continue
+            value = raw_env if raw_env else getattr(roop.globals, 'ultramax_' + name, default)
             try:
                 value = float(value)
             except (TypeError, ValueError):
                 value = default
-            controls[name] = value if np.isfinite(value) else default
+            controls[name] = max(0.0, min(1.0, value)) if np.isfinite(value) else default
         S = self._SIZE
         plate = lm5 = None
         face_px = 320.0      # the module's own default when the matrix is unknown

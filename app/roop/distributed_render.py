@@ -396,6 +396,10 @@ def _project_for_chunk(document: dict, project_path: str, source: str,
     item["checkpoint"] = {"sequence": 0, "safe_frame": 0, "next_frame": 0, "segments": []}
     item["render"] = {"directory": str(Path(output).parent), "filename": Path(output).name}
     item["settings"] = copy.deepcopy(item.get("settings") or {})
+    from roop import render_policy as _rp
+    for _k, _v in _rp.ultramax_realism_settings(item["settings"]).items():
+        if _k not in item["settings"] or item["settings"][_k] is None:
+            item["settings"][_k] = _v
     item["settings"].update({"skip_audio": True, "keep_frames": False,
                              "wait_after_extraction": False})
     # Stage 17. The slice is stream-copied `-an` and starts at its own frame 0, so a worker that lip-syncs would find no

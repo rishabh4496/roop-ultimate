@@ -1187,6 +1187,10 @@ class Settings:
         # old full-restorer paste. Measured in Enhance_UltraMax (-54% temporal shimmer at 0.75).
         self.ultramax_swap_lowband = bool(self.default_get(data, 'ultramax_swap_lowband', True))
         self.ultramax_detail_weight = float(self.default_get(data, 'ultramax_detail_weight', 0.75))
+        self.ultramax_texture_detail = float(self.default_get(data, 'ultramax_texture_detail', 0.42))
+        self.ultramax_grain_match = float(self.default_get(data, 'ultramax_grain_match', 0.30))
+        self.ultramax_local_color = bool(self.default_get(data, 'ultramax_local_color', True))
+        self.ultramax_eye_protect = float(self.default_get(data, 'ultramax_eye_protect', 0.65))
         # Dense-landmark smoothing. Rides on stabilize_face: the kps filter above
         # left `landmark_2d_106` raw, and that array is what the paste matte's
         # outline is drawn from, so the crop was stabilised while its own edge
@@ -1615,6 +1619,10 @@ class Settings:
             'restore_ultra_identity_guard': self.restore_ultra_identity_guard,
             'ultramax_swap_lowband': self.ultramax_swap_lowband,
             'ultramax_detail_weight': self.ultramax_detail_weight,
+            'ultramax_texture_detail': self.ultramax_texture_detail,
+            'ultramax_grain_match': self.ultramax_grain_match,
+            'ultramax_local_color': self.ultramax_local_color,
+            'ultramax_eye_protect': self.ultramax_eye_protect,
             'stabilize_landmarks': self.stabilize_landmarks,
             'stabilize_hf_texture': self.stabilize_hf_texture,
             'stabilize_hf_texture_weight': self.stabilize_hf_texture_weight,

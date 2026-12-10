@@ -18,7 +18,7 @@ export const SECTIONS = {
   run: { title: 'Render', labels: ['Start render', 'Batch queue', 'Range In Out whole clip', 'Output format', 'Video codec', 'Video quality CRF', 'File name template', 'Notify when done', 'Pre-flight', 'Estimate', 'Suggest settings'] },
   people: { title: 'People', labels: ['Who gets swapped', 'Map all to selected source', 'Swap all', 'Leave all untouched', 'Scan', 'Capture faces', 'Group', 'Rename person', 'Merge'] },
   tools: { title: 'Tools', labels: ['Mask brush', 'Roto zones', 'Pins identity lock', 'Blend identities', 'Scene overrides', 'Parameter curves', 'Reference compare'] },
-  pipeline: { title: 'Pipeline', labels: ['Swapper', 'Restorer', 'Mask', 'Detector', 'Swap resolution', 'Colour match'] },
+  pipeline: { title: 'Pipeline', labels: ['Swapper', 'Restorer', 'Mask', 'Detector', 'Swap resolution', 'Colour match', 'UltraMax Realism', 'Texture detail', 'Grain match', 'Local color transfer', 'Eye protection'] },
   look: { title: 'Look', labels: ['Blend', 'Identity distance', 'Mask feather', 'Sharpen', 'Detection threshold'] },
   audio: { title: 'Audio & mouth', labels: ['Mouth mode', 'Lip-sync model', 'External audio', 'Audio offset'] },
 };

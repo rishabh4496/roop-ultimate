@@ -86,6 +86,16 @@ def _asset_from_checkpoint(item: Mapping[str, Any], project_path: str, kind: str
     return asset
 
 
+def _with_ultramax_defaults(settings: Mapping[str, Any] | None) -> dict:
+    from roop import render_policy
+    data = copy.deepcopy(dict(settings or {}))
+    defaults = render_policy.ultramax_realism_settings(data)
+    for k, v in defaults.items():
+        if k not in data or data[k] is None:
+            data[k] = v
+    return data
+
+
 def from_checkpoint(record: Mapping[str, Any], project_path: str, *, name: str | None = None) -> dict:
     """Convert the runtime checkpoint into a portable user-facing project."""
     inputs = record.get("inputs") or {}
@@ -93,7 +103,7 @@ def from_checkpoint(record: Mapping[str, Any], project_path: str, *, name: str |
     sources = [_asset_from_checkpoint(item, project_path, "source") for item in inputs.get("sources") or []]
     target = inputs.get("target") or {}
     target_asset = _asset_from_checkpoint(target, project_path, "target")
-    payload = copy.deepcopy((record.get("settings") or {}).get("payload") or {})
+    payload = _with_ultramax_defaults((record.get("settings") or {}).get("payload") or {})
     timeline = {
         "frame_start": int(inputs.get("frame_start", 0) or 0),
         "frame_end": int(inputs.get("frame_end", 0) or 0),
@@ -151,7 +161,7 @@ def to_checkpoint_payload(document: Mapping[str, Any], project_path: str) -> dic
     return {
         "id": document.get("id"),
         "name": document.get("name"),
-        "settings": copy.deepcopy(document.get("settings") or {}),
+        "settings": _with_ultramax_defaults(document.get("settings") or {}),
         "sources": sources,
         "target": target,
         "frame_start": int((document.get("timeline") or {}).get("frame_start", 0) or 0),
@@ -163,6 +173,7 @@ def to_checkpoint_payload(document: Mapping[str, Any], project_path: str) -> dic
 
 def save_project(path: str, document: Mapping[str, Any], *, journal: bool = True) -> dict:
     value = copy.deepcopy(dict(document))
+    value["settings"] = _with_ultramax_defaults(value.get("settings") or {})
     value["format"] = PROJECT_FORMAT
     value["project_version"] = PROJECT_VERSION
     value["updated_at"] = time.time()
@@ -191,6 +202,7 @@ def load_project(path: str, *, recover: bool = True) -> dict:
         raise ValueError("invalid or newer .roop project after recovery") from None
     if value.get("format") != PROJECT_FORMAT or version > PROJECT_VERSION:
         raise ValueError("invalid or newer .roop project after recovery")
+    value["settings"] = _with_ultramax_defaults(value.get("settings") or {})
     return value
 
 
