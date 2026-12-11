@@ -52,11 +52,14 @@ export const GRID_KINDS = [
   { id: 'mask', label: 'Mask', key: 'mask_engine', list: 'mask_engines', defaults: ['None', 'DFL XSeg', 'Face Occluder', 'Face Parser (BiSeNet)'] },
   { id: 'swapper', label: 'Swapper', key: 'swap_model', list: 'swap_models', defaults: ['inswapper', 'reswapper', 'hyperswap', 'simswap'] },
   { id: 'upscale', label: 'Upscale', key: null, list: null, defaults: ['esrganx2', 'esrganx4'] },
+  // Two settings x three values on the face crop, in one request: see sweep.js. It has no variant list.
+  { id: 'sweep', label: 'Sweep 3×3', key: null, list: null, defaults: [] },
 ];
 export const kindOf = (id) => GRID_KINDS.find((k) => k.id === id) || GRID_KINDS[0];
 
 /** The values a kind may take: the engine's own list from /api/meta (upscale: the fixed table above). */
 export function optionsFor(kind, meta) {
+  if (kind.id === 'sweep') return [];
   if (kind.id === 'upscale') return UPSCALER_VALUES;
   const list = meta?.[kind.list];
   return Array.isArray(list) && list.length ? list : kind.defaults;

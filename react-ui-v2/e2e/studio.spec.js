@@ -95,6 +95,65 @@ test('grid renders one pane per enhancer, mask, swapper and upscaler, and Use ap
   expect(v2.errors).toEqual([]);
 });
 
+test('grid sweep 3x3 sends two axes in one request, maps the threshold key, and Use applies a tile', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  await page.getByTestId('mode-grid').click();
+  await page.getByTestId('pv-grid-kind-sweep').click();
+  const tiles = page.getByTestId('pv-sweep-tile');
+  await expect(tiles).toHaveCount(9);
+  await expect(page.locator('[data-testid="pv-sweep"] img[data-pv-src="swap"]')).toHaveCount(9);
+  const sweeps = () => v2.bodiesOf('/api/preview/sweep');
+  await expect.poll(() => sweeps().length).toBeGreaterThan(0);
+  expect(sweeps().at(-1)).toEqual(expect.objectContaining({
+    x_param: 'blend_ratio', x_values: [0.4, 0.75, 1], y_param: 'mask_erode_dilate_radius', y_values: [-8, 0, 8],
+    frame: expect.any(Number), processing_selection: expect.any(Object),
+  }));
+  // The sweep makes its own swaps: the frame preview is not requested beside it.
+  const previews = v2.bodiesOf('/api/preview').length;
+
+  // Similarity threshold is sent as the key the swap reads (face_distance), not max_face_distance.
+  await page.getByTestId('pv-sweep-param-x').selectOption('max_face_distance');
+  await expect.poll(() => sweeps().at(-1).x_param).toBe('face_distance');
+  expect(sweeps().at(-1).x_values).toEqual([0.45, 0.65, 0.85]);
+  await expect(page.getByTestId('pv-sweep-colhead').first()).toContainText('Similarity threshold');
+
+  // A typed value re-sweeps; a parameter already on the other axis swaps the axes.
+  const xv2 = page.getByTestId('pv-sweep-axis-x').getByLabel('X value 2');
+  await xv2.fill('0.7');
+  await xv2.press('Enter');
+  await expect.poll(() => sweeps().at(-1).x_values).toEqual([0.45, 0.7, 0.85]);
+  await page.getByTestId('pv-sweep-param-y').selectOption('max_face_distance');
+  await expect(page.getByTestId('pv-sweep-param-x')).toHaveValue('mask_erode_dilate_radius');
+  await expect.poll(() => sweeps().at(-1).y_param).toBe('face_distance');
+  await page.getByTestId('pv-sweep-swap').click();
+  await expect(page.getByTestId('pv-sweep-param-x')).toHaveValue('max_face_distance');
+
+  // Restore Ultra's weight says when it cannot act.
+  await page.getByTestId('pv-sweep-param-y').selectOption('restore_ultra_detail_weight');
+  await expect(page.getByTestId('pv-sweep-warn-y')).toContainText('Restore Ultra');
+
+  // Use on the centre tile applies both values under their SETTING names.
+  await expect.poll(() => sweeps().at(-1).y_param).toBe('restore_ultra_detail_weight');
+  await expect(page.locator('[data-testid="pv-sweep"] img[data-pv-src="swap"]')).toHaveCount(9);
+  await tiles.nth(4).getByTestId('pv-sweep-use').click();
+  await expect.poll(() => v2.bodiesOf('/api/settings').some((b) => b.max_face_distance === 0.7 && b.restore_ultra_detail_weight === 0.65)).toBe(true);
+  await expect(tiles.nth(4)).toHaveClass(/pv-pane-cur/);
+
+  // Run forces a fresh sweep; the toolbar zoom drives the sweep's own view.
+  const n = sweeps().length;
+  await page.getByTestId('pv-sweep-run').click();
+  await expect.poll(() => sweeps().length).toBe(n + 1);
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(page.getByTestId('pv-zoom-chip')).not.toContainText('Fit');
+  expect(v2.bodiesOf('/api/preview').length).toBe(previews);
+
+  // Leaving the sweep brings the frame preview back.
+  await page.getByTestId('pv-grid-kind-enhancer').click();
+  await expect(page.getByTestId('pv-sweep')).toHaveCount(0);
+  await expect.poll(() => v2.bodiesOf('/api/preview').length).toBeGreaterThan(previews);
+  expect(v2.errors).toEqual([]);
+});
+
 test('dragging on the timeline strip moves the playhead', async ({ page, v2 }) => {
   await readyStudio(page, v2);
   const strip = page.getByTestId('timeline-strip');

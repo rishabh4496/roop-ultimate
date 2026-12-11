@@ -15,6 +15,8 @@ import { Stage, WipeHandle, useViewSel } from './preview/Stage';
 import { QuadView, ReferenceView } from './preview/Panes';
 import { GridBar, GridView } from './preview/GridView';
 import { useGridPanes, useGridPrefs, kindOf, optionsFor } from './preview/grid';
+import { SweepView } from './preview/SweepView';
+import { useSweep } from './preview/sweep';
 import Toolbar from './preview/Toolbar';
 import Guides from './preview/Guides';
 import Loupe from './preview/Loupe';
@@ -98,21 +100,29 @@ function Loaded({ scrubbing, target }) {
   const [latency, setLatency] = useState(null);
   const [rawNonce, setRawNonce] = useState(0);
   const [rawFailed, setRawFailed] = useState(false);
-  const pannable = useViewSel(view, (v) => v.info.pannable);
+  // The Grid mode's 3x3 sweep shows nine same-size face crops, not the frame: it has its own zoom model,
+  // and while it is up the toolbar, the zoom keys and the gestures drive that one (`zv`).
+  const [sweepView] = useState(() => new PreviewView());
+  const gridKindId = useGridPrefs((g) => g.kind);
+  const sweepOn = previewMode === 'grid' && gridKindId === 'sweep' && !scrubbing;
+  const zv = sweepOn ? sweepView : view;
+  const pannable = useViewSel(zv, (v) => v.info.pannable);
 
   useEffect(() => () => view.dispose(), [view]);
+  useEffect(() => () => sweepView.dispose(), [sweepView]);
 
   // One scheduler for target changes, scrubbing and the end of a render.
   const deps = JSON.stringify([s.previewRevision, frame, selectedTarget, previewMode, s.targetMediaId, s.faceMapping, s.selectedTargetPersonId, s.selTargetFace,
     s.selectedSource, s.sources.length, s.targetPersonIds, s.settings, mask.version, clipFxOf(s), s.identityBlend]);
   useEffect(() => {
-    if (scrubbing || processing) return undefined;
+    // The sweep makes its own nine swaps; the frame's swap preview would only queue in front of them.
+    if (scrubbing || processing || sweepOn) return undefined;
     const studio = useStudio.getState();
     const h = setTimeout(() => {
       if (!useRun.getState().progress.processing) studio.requestPreview();
     }, 220);
     return () => { clearTimeout(h); studio.cancelPreview(); };
-  }, [deps, scrubbing, processing]);
+  }, [deps, scrubbing, processing, sweepOn]);
 
   // A different target starts at Fit.
   const lastTarget = useRef(selectedTarget);
@@ -146,7 +156,7 @@ function Loaded({ scrubbing, target }) {
   const faces = !showRaw && preview.frame === frame && !quad && !refView && !grid ? (preview.faces || []).map(asCorners) : [];
 
   // ── comparison grid ────────────────────────────────────────────────────────
-  const gridKind = kindOf(useGridPrefs((g) => g.kind));
+  const gridKind = kindOf(gridKindId);
   const gridSel = useGridPrefs((g) => g.sel);
   const gridValues = useMemo(() => {
     const legal = optionsFor(gridKind, s.meta);
@@ -154,7 +164,8 @@ function Loaded({ scrubbing, target }) {
   }, [gridKind, gridSel, s.meta]);
   // Upscale panes upscale the viewport's own preview of THIS frame (1.0: one swap, then N upscales).
   const gridBase = preview.image && preview.frame === frame && !preview.loading ? preview.image : null;
-  const gridPanes = useGridPanes({ enabled: grid && !processing, kind: gridKind, values: gridValues, frame, deps, base: gridBase });
+  const gridPanes = useGridPanes({ enabled: grid && !sweepOn && !processing, kind: gridKind, values: gridValues, frame, deps, base: gridBase });
+  const sweep = useSweep({ enabled: sweepOn && !processing, frame, deps });
 
   const onNat = (e) => {
     const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
@@ -187,7 +198,8 @@ function Loaded({ scrubbing, target }) {
       // The pane under the pointer, in the mode it belongs to (the ref outlives a switch between Quad and Grid).
       const last = activePane.current || '';
       const pane = quad ? (['orig', 'swap', 'diff', 'mask'].includes(last) ? last : 'swap')
-        : grid ? (/^g[0-3]$/.test(last) ? last : 'g0') : null;
+        : sweepOn ? (/^s[0-8]$/.test(last) ? last : 's0')
+          : grid ? (/^g[0-3]$/.test(last) ? last : 'g0') : null;
       const blob = await captureBlob(canvasRef.current, { pane, x: pointer.current.x, y: pointer.current.y });
       if (copy) {
         await copyBlob(blob);
@@ -201,7 +213,7 @@ function Loaded({ scrubbing, target }) {
     } catch (e) {
       notify(e?.message || 'Could not capture the frame', 'error');
     }
-  }, [quad, grid, previewMode, frame, target.name]);
+  }, [quad, grid, sweepOn, previewMode, frame, target.name]);
 
   // ── fullscreen ─────────────────────────────────────────────────────────────
   const canFullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
@@ -230,13 +242,13 @@ function Loaded({ scrubbing, target }) {
   const act = (a) => {
     const p = usePvPrefs.getState();
     switch (a) {
-      case 'fit': view.setMode('fit'); break;
-      case 'fill': view.setMode('fill'); break;
-      case 'zoom100': view.setPercent(100); break;
-      case 'zoom200': view.setPercent(200); break;
-      case 'zoom400': view.setPercent(400); break;
-      case 'zoomin': view.zoomBy(1.25); break;
-      case 'zoomout': view.zoomBy(1 / 1.25); break;
+      case 'fit': zv.setMode('fit'); break;
+      case 'fill': zv.setMode('fill'); break;
+      case 'zoom100': zv.setPercent(100); break;
+      case 'zoom200': zv.setPercent(200); break;
+      case 'zoom400': zv.setPercent(400); break;
+      case 'zoomin': zv.zoomBy(1.25); break;
+      case 'zoomout': zv.zoomBy(1 / 1.25); break;
       case 'fullscreen': if (canFullscreen) toggleFullscreen(); break;
       case 'snapshot': grab(false); break;
       case 'loupe': p.toggle('loupe'); break;
@@ -257,7 +269,7 @@ function Loaded({ scrubbing, target }) {
   }, []);
   useViewportKeys(rootRef, space, (a) => actRef.current(a), (down) => { if (down) prefetchOriginal(); setPeek(down); });
 
-  const gestures = useGestures(view, canvasRef, space);
+  const gestures = useGestures(zv, canvasRef, space);
   const onCanvasMove = (e) => { pointer.current.x = e.clientX; pointer.current.y = e.clientY; gestures.onPointerMove(e); };
 
   // Drop media
@@ -286,10 +298,10 @@ function Loaded({ scrubbing, target }) {
       data-bg={prefs.bg}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}
       data-testid="viewport">
-      <Toolbar view={view} previewMode={previewMode} onMode={s.setPreviewMode} fullscreen={fs} canFullscreen={canFullscreen}
+      <Toolbar view={zv} previewMode={previewMode} onMode={s.setPreviewMode} fullscreen={fs} canFullscreen={canFullscreen}
         flicker={flicker} onFlicker={() => { prefetchOriginal(); setFlicker((f) => !f); }}
         onSnapshot={() => grab(false)} onCopy={() => grab(true)} canCopy={canCopyImage()} onFullscreen={toggleFullscreen} />
-      {previewMode === 'grid' && <GridBar status={{ busy: gridBusy, done: gridDone, total: gridValues.length, processing, scrubbing }} />}
+      {previewMode === 'grid' && <GridBar status={{ busy: gridBusy, done: gridDone, total: gridValues.length, processing, scrubbing }} sweep={sweep} />}
 
       <div ref={canvasRef} className={`pv-canvas ${pannable ? 'pv-pannable' : ''}`} data-testid="viewport-canvas"
         onPointerDownCapture={gestures.onPointerDownCapture} onPointerDown={gestures.onPointerDown} onPointerMove={onCanvasMove}
@@ -360,7 +372,8 @@ function Loaded({ scrubbing, target }) {
         {quad && preview.image && (
           <QuadView view={view} nat={nat} rawUrl={rawUrl} swapSrc={preview.image} mask={mask} hasRoto={clipFxOf(s).roto.length > 0} frame={frame} activePane={activePane} />
         )}
-        {grid && nat.w > 0 && (
+        {sweepOn && <SweepView view={sweepView} sweep={sweep} paused={processing} activePane={activePane} />}
+        {grid && !sweepOn && nat.w > 0 && (
           <GridView view={view} nat={nat} kind={gridKind} values={gridValues} panes={gridPanes} rawUrl={rawUrl} activePane={activePane} paused={processing} />
         )}
         {refView && preview.image && (
@@ -368,7 +381,7 @@ function Loaded({ scrubbing, target }) {
             wipe={wipe} orient={prefs.orient} onWipe={setWipe} />
         )}
 
-        {(grid ? gridBusy > 0 : preview.loading) && <div className="scanline" aria-hidden="true" />}
+        {(sweepOn ? sweep.loading : grid ? gridBusy > 0 : preview.loading) && <div className="scanline" aria-hidden="true" />}
         {stale && <div className="pv-skel" aria-hidden="true" />}
 
         {showRaw && rawFailed && (
@@ -414,7 +427,7 @@ function Loaded({ scrubbing, target }) {
             : preview.image ? <span className="text-[var(--fg-dim)]">no face on this frame</span> : null}
         </div>}
 
-        {prefs.minimap && pannable && nat.w > 0 && <Minimap view={view} src={mainSrc} nat={nat} />}
+        {prefs.minimap && pannable && nat.w > 0 && !sweepOn && <Minimap view={view} src={mainSrc} nat={nat} />}
         {prefs.loupe && <Loupe hostRef={canvasRef} />}
       </div>
     </div>

@@ -19,7 +19,19 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
     - The pane that matches the current setting is marked "in use".
     - The choice persists in `localStorage` `roop.v2.preview.grid`.
   - **Tests.** e2e: `react-ui-v2/e2e/studio.spec.js` "grid renders one pane per…" (mock). `/api/preview_upscale` was added to `V2_MUST_HAVE`.
-  - **Not run:** against the real engine. A render was in progress on the RTX 4070 the whole session, so no live preview was requested. Not ported: 1.0's 3x3 Parameter Sweep (`/api/preview/sweep`).
+  - **Not run:** against the real engine. A render was in progress on the RTX 4070 the whole session, so no live preview was requested.
+- **React UI 2.0: 1.0's Parameter Sweep (3×3) as the Grid mode's "Sweep 3×3" kind.**
+  - **What it does.** Two settings, three values each, in one `/api/preview/sweep` request. The engine swaps the face nine times, detecting and aligning once. The 3×3 shows the X values across and the Y values down. Each tile has a Use button that applies both of its values, and the tile matching the current settings is marked "in use".
+  - **Zoom.** The nine crops have their own `PreviewView`, so zoom and pan move all nine together. While the sweep is up, the toolbar zoom, the zoom keys and the gestures drive that view. Focus buttons frame the face, the eyes or the mouth (from the endpoint's `face_coordinates`). `gestures.js`'s middle-button / Space+drag pan read the view from its first render, so it now reads the live view through a ref.
+  - **When it runs.** On its own when the frame, the settings or the axes change (debounced 650 ms), never while scrubbing or rendering. **Run** forces a fresh sweep. The frame's own swap preview is not requested while the sweep is up, so it never queues in front of the nine swaps. Results are cached by request hash. The base values of the two swept keys are left out of the hash, so applying a tile does not re-run nine identical swaps.
+  - **Parameters**, checked against `api.preview_sweep` on 2026-12-11 (the endpoint had no tests):
+    - Blend, mask erode/dilate, Restore Ultra detail, specular recovery, skin warmth and gaze follow are set per tile through `roop.globals`.
+    - Swapper reaches `ProcessOptions` per tile and uses the engine's own list. 1.0 offered "ghost", which is not a model.
+    - **Similarity threshold did nothing in 1.0**: the endpoint wrote `max_face_distance` into the tile payload, but the swap reads `face_distance`, so all nine tiles were identical. 2.0 sends `face_distance` and applies the chosen value back as `max_face_distance`.
+    - **Mask Feather (`face_mask_blend`) is left out.** The endpoint applies mask offsets once, from the base payload, before the tile loop, so every tile gets the same feather. That needs an engine fix.
+    - Restore Ultra detail shows a warning unless the enhancer is Restore Ultra: `_restore_ultra_recombine` is the only reader.
+  - **Known, not fixed:** after a sweep, the swept `roop.globals` values keep the last tile's values. The next `/api/preview` or `/api/swap` resets all six of them from its own payload (api.py 5160-5216 and 5935-6008), so this was judged harmless. It was not measured.
+  - **Tests.** e2e "grid sweep 3x3 sends two axes…" (mock); `/api/preview/sweep` was added to `V2_MUST_HAVE`. **Not run** against the real engine, for the same reason as above.
 
 - **UltraMax Stage 4: frequency-split enhancer stabiliser, Nyquist-prefiltered warp-back, linear-light face-matte fill.**
   - **Enhancer stabiliser (`one_euro.EnhancerStabilizer`, `freq_split=`).** With UltraMax (or `ROOP_ENHANCER_FREQ_SPLIT=1` / `enhancer_freq_split`), the blend is applied to the LOW band only (sigma 3.2 px, `FrequencySplitEnhancerStabiliser.update_numpy`). The current frame's pores, lashes and catchlights pass through instead of being averaged over ~3 frames.

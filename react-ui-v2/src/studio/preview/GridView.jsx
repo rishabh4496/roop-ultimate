@@ -5,6 +5,7 @@ import { notify } from '../../ui/controls';
 import { Stage } from './Stage';
 import { Popover } from './Toolbar';
 import { GRID_KINDS, MAX_PANES, kindOf, labelOf, optionsFor, useGridPrefs } from './grid';
+import { SweepControls } from './SweepView';
 
 // The Grid mode: the frame rendered once per chosen variant of ONE setting, up to four panes. The bar
 // under the toolbar picks what to compare and which variants; the panes are Stages registered with the
@@ -73,7 +74,7 @@ function BarStatus({ busy, done, total, processing, scrubbing }) {
   return <span className={`pv-grid-status tnum ${cls}`} aria-live="polite" data-testid="pv-grid-status">{text}</span>;
 }
 
-export function GridBar({ status }) {
+export function GridBar({ status, sweep }) {
   const meta = useStudio((s) => s.meta);
   const settings = useStudio((s) => s.settings);
   const kindId = useGridPrefs((g) => g.kind);
@@ -91,10 +92,15 @@ export function GridBar({ status }) {
       <div className="pv-grp" role="radiogroup" aria-label="Compare">
         {GRID_KINDS.map((k) => (
           <button key={k.id} type="button" role="radio" aria-checked={k.id === kind.id} className={`chip pv-mode ${k.id === kind.id ? 'on' : ''}`}
-            onClick={() => setKind(k.id)} title={k.id === 'upscale' ? 'Upscale: the swap preview upscaled by each model' : `${k.label}: the frame rendered with each ${k.label.toLowerCase()}`}
+            onClick={() => setKind(k.id)} title={k.id === 'upscale' ? 'Upscale: the swap preview upscaled by each model'
+              : k.id === 'sweep' ? 'Sweep: two settings x three values each, on the face (nine swaps in one request)'
+                : `${k.label}: the frame rendered with each ${k.label.toLowerCase()}`}
             data-testid={`pv-grid-kind-${k.id}`}>{k.label}</button>
         ))}
       </div>
+      {kind.id === 'sweep' ? (
+        <SweepControls sweep={sweep} processing={status?.processing} scrubbing={status?.scrubbing} />
+      ) : (<>
       <div className="pv-grp pv-grid-chosen" aria-label="Panes">
         {chosen.map((v, i) => (
           <span key={v} className={`chip on pv-grid-chip ${isCurrent(kind, v, settings) ? 'pv-grid-cur' : ''}`} data-testid="pv-grid-chip">
@@ -112,6 +118,7 @@ export function GridBar({ status }) {
         <Plus size={13} /><span>Variants</span>
       </button>
       {menu && <AddMenu kind={kind} options={options} chosen={chosen} onClose={() => setMenu(false)} />}
+      </>)}
     </div>
   );
 }

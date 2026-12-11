@@ -21,6 +21,10 @@ export function useGestures(view, canvasRef, space) {
   const pan = useRef(null);
   const pinch = useRef(null);
   const suppress = useRef(false);
+  // The Viewport swaps the view (the Grid mode's sweep has its own). onPointerDownCapture is memoised once
+  // and reaches startPan from its first render, so startPan reads the live view through this ref.
+  const live = useRef(view);
+  live.current = view;
 
   useEffect(() => {
     const el = canvasRef.current;
@@ -41,7 +45,7 @@ export function useGestures(view, canvasRef, space) {
 
   const startPan = (e, now) => {
     const el = canvasRef.current;
-    const hit = regAt(view, el, e.target);
+    const hit = regAt(live.current, el, e.target);
     if (!hit) return;
     pan.current = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, started: false, reg: hit.reg };
     if (now) beginPan(e.pointerId);
