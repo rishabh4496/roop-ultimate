@@ -1,6 +1,6 @@
 // The Studio's resizable workspace: draggable and keyboard-resizable gutters that persist, folding side
 // columns, layout presets, and a viewport that fills its slot at every size.
-import { test, expect, readyStudio } from './fixtures.js';
+import { test, expect, readyStudio, PNG_1X1 } from './fixtures.js';
 
 const box = async (loc) => (await loc.boundingBox());
 
@@ -84,4 +84,50 @@ test('the viewport zooms to 1:1 pixels and back to fit, and the zoom chip says w
   await page.getByTestId('pv-fit').click();
   await expect(page.getByTestId('pv-zoom-chip')).toContainText(/Fit/);
   expect(v2.errors).toEqual([]);
+});
+
+test('a long Media bin scrolls with full-height rows instead of squashing them on top of each other', async ({ page, v2 }) => {
+  // 11 media in a capped list used to overlap at ~22 px a row: the rows are .tile (overflow: hidden),
+  // which lets a flex item shrink below its content (2026-12-12 report).
+  await readyStudio(page, v2);
+  const before = await page.locator('[data-testid="targets"] .st-trow').count();
+  const long = (i) => `A rather long clip name number ${i} - studio take with several words to wrap ${i}.mp4`;
+  const files = Array.from({ length: 11 }, (_, i) => ({ name: long(i + 1), mimeType: 'video/mp4', buffer: PNG_1X1 }));
+  await page.locator('[data-testid="targets"] input[type=file]').setInputFiles(files);
+  const rows = page.locator('[data-testid="targets"] .st-trow');
+  await expect(rows).toHaveCount(before + 11);
+  try {
+    const list = page.locator('[data-testid="targets"] .st-targets');
+    const lb = await box(list);
+    expect(lb.height, 'the list keeps a usable height').toBeGreaterThan(200);
+    const sh = await list.evaluate((el) => [el.scrollHeight, el.clientHeight]);
+    expect(sh[0], 'the list scrolls rather than fitting every row').toBeGreaterThan(sh[1]);
+    const boxes = await rows.evaluateAll((els) => els.map((el) => {
+      const r = el.getBoundingClientRect();
+      const t = el.querySelector('.rounded-lg').getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, h: r.height, thumbTop: t.top, thumbBottom: t.bottom };
+    }));
+    for (let i = 0; i < boxes.length; i += 1) {
+      expect(boxes[i].h, `row ${i} keeps its height`).toBeGreaterThanOrEqual(50);
+      expect(boxes[i].thumbBottom, `row ${i} contains its thumbnail`).toBeLessThanOrEqual(boxes[i].bottom + 0.5);
+      if (i) expect(boxes[i].top, `row ${i} starts below row ${i - 1}`).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 0.5);
+    }
+    const name = rows.last().locator('.st-tname');
+    const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(lines, 'a long name gets two lines, not one cut line').toBe(2);
+    if (process.env.V2_SHOTS) {
+      await page.locator('[data-testid="targets"]').screenshot({ path: `${process.env.V2_SHOTS}/media-top.png` });
+      await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await page.waitForTimeout(300);
+      await page.locator('[data-testid="targets"]').screenshot({ path: `${process.env.V2_SHOTS}/media-bottom.png` });
+    }
+  } finally {
+    // The mock keeps its media between tests: put the bin back as it was.
+    await page.evaluate(async (n) => {
+      for (let k = 0; k < n; k += 1) {
+        const st = await (await fetch('/api/state')).json();
+        await fetch('/api/target/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ index: st.targets.length - 1 }) });
+      }
+    }, 11);
+  }
 });

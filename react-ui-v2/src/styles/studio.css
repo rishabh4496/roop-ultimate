@@ -161,8 +161,14 @@
 .st-angle-person:hover, .st-angle-person:focus-visible, .st-angle-person.is-on { opacity: 1; }
 
 /* ── Media bin ─────────────────────────────────────────────────────────────── */
-.st-targets { display: flex; flex-direction: column; gap: 0.375rem; max-height: 260px; padding-right: 4px; overflow-y: auto; border-radius: 12px; }
-.st-trow { content-visibility: auto; contain-intrinsic-size: auto 56px; }
+/* Rows are .tile (overflow: hidden), which drops a flex item's automatic min-height to 0: in a
+   capped column every row shrank to fit and 11 media overlapped at ~22 px each. Rows never shrink;
+   the list scrolls instead. */
+.st-targets { display: flex; flex-direction: column; gap: 6px; max-height: min(52vh, 460px); padding: 2px 4px 2px 2px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; border-radius: 12px; }
+.st-trow { flex: none; min-height: 52px; content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.st-trow:hover { transform: none; }  /* the tile lift is clipped by the scroll box */
+.st-tname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; }
+.st-tmeta { margin-top: 3px; }
 .st-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 .st-recent-icon { color: var(--fg-faint); }
 .st-recent-chip { display: inline-flex; align-items: center; max-width: 100%; border-radius: 7px; border: 1px solid var(--rule); background: rgba(255, 255, 255, 0.025); }

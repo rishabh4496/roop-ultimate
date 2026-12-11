@@ -85,9 +85,9 @@ export function TargetsPanel() {
                   <FrameImg src={frameUrl(i, inOutOf(t).a, Math.max(160, THUMB_W[thumb] * 2))} loading="lazy" className="h-full w-full object-cover" />
                   <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 font-mono text-[9.5px] text-white">{video ? `${t.frames}f` : 'img'}</span>
                 </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-[12.5px] font-semibold text-white" title={t.name}>{t.name}</span>
-                  <span className="flex min-w-0 items-center gap-1 font-mono text-[10.5px] text-[var(--fg-faint)]" title={t.color_badge || undefined}>
+                <span className="min-w-0 flex-1">
+                  <span className="st-tname text-[12.5px] font-semibold text-white" title={t.name}>{t.name}</span>
+                  <span className="st-tmeta flex min-w-0 items-center gap-1 font-mono text-[10.5px] text-[var(--fg-faint)]" title={t.color_badge || undefined}>
                     {video ? <Film size={11} className="shrink-0" /> : <ImageIcon size={11} className="shrink-0" />}
                     <span className="truncate">{video ? `${t.fps ? Number(t.fps).toFixed(t.fps % 1 ? 2 : 0) : '?'} fps` : 'still'}{t.color_badge ? ` · ${t.color_badge}` : ''}</span>
                     {dups.includes(i) && <span className="st-dup st-dup-inline" title="Same name, length and frame rate as an earlier media">dup</span>}
