@@ -20,6 +20,7 @@ import { useSweep } from './preview/sweep';
 import Toolbar from './preview/Toolbar';
 import Guides from './preview/Guides';
 import Loupe from './preview/Loupe';
+import Scopes from './preview/Scopes';
 import Minimap from './preview/Minimap';
 import { useGestures } from './preview/gestures';
 import { useViewportKeys } from './preview/keys';
@@ -429,6 +430,7 @@ function Loaded({ scrubbing, target }) {
 
         {prefs.minimap && pannable && nat.w > 0 && !sweepOn && <Minimap view={view} src={mainSrc} nat={nat} />}
         {prefs.loupe && <Loupe hostRef={canvasRef} />}
+        {prefs.scopes && !grid && !sweepOn && <Scopes swapSrc={preview.image && preview.frame === frame ? preview.image : null} origSrc={rawUrl} />}
       </div>
     </div>
   );

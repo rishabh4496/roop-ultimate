@@ -1,6 +1,6 @@
 import React, { memo, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Trash2, ScanFace, Users, Eraser, ArrowRight, Crosshair, Check, X, Pencil, Loader2, ScanSearch, Combine, WifiOff, UserCheck, UserX, Shuffle } from 'lucide-react';
+import { Trash2, ScanFace, Users, Eraser, ArrowRight, Crosshair, Check, X, Pencil, Loader2, ScanSearch, Combine, WifiOff, UserCheck, UserX, Shuffle, Library } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
 import { useRun } from '../../engine/run';
 import { sourceNameAt } from '../../engine/payload';
@@ -145,6 +145,9 @@ export function PeoplePanel() {
           onClick={() => { if (!people.length || window.confirm('Scan the clip and capture everyone from scratch?\n\nThis replaces the people you already have.')) act.autoCapture(); }}>
           {busy === 'people' ? <Loader2 size={14} className="animate-spin" /> : <ScanSearch size={14} />} Scan
         </button>
+        <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy === 'people' || !hasTargets} data-testid="people-facebank" aria-label="Face Bank: cluster everyone in the clip"
+          title="Face Bank: scan the clip across scenes, cluster every face into people by likeness and use each one's best frame (replaces the people here)"
+          onClick={() => { if (!people.length || window.confirm('Scan the clip with Face Bank?\n\nIt clusters everyone in the clip into people and replaces the people you already have.')) act.faceBank(); }}><Library size={14} /></button>
         {view.targetFaces.length > 1 && (
           <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy === 'people'} aria-label="Group the captured faces into people" title="Group the captured faces into people by likeness" data-testid="people-autogroup" onClick={() => act.autoGroup()}><Combine size={14} /></button>
         )}

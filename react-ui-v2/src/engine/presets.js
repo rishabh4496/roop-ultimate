@@ -15,10 +15,26 @@ export const PIPELINE_KEYS = ['swap_model', 'selected_enhancer', 'mask_engine', 
 export const ULTRAMAX_REALISM_KEYS = ['ultramax_texture_detail', 'ultramax_grain_match', 'ultramax_local_color', 'ultramax_eye_protect'];
 export const LOOK_KEYS = ['blend_ratio', 'max_face_distance', 'face_mask_blend', 'merger_sharpen', 'face_detector_threshold'];
 
+// React UI 1.0's Quality Profiles that the quick recipes do not already cover (QualityProfilesModal.jsx). 1.0
+// showed an fps and ms/frame for each; those were constants, never measured, so they are not carried over.
+// Every key here has a reader in the engine (grep'd 2026-12-11); 1.0's string distances are numbers here.
+export const PROFILE_PATCHES = {
+  cinematic: {
+    swap_model: 'realswap', selected_enhancer: 'UltraMax', mask_engine: 'RealityUX', subsample_upscale: '512px',
+    max_face_distance: 0.75, num_swap_steps: 1, blend_ratio: 1.0, face_mask_blend: 12, swap_model_mask_strength: 0,
+    detail_transfer_strength: 0.4, color_match_after_enhance: true, merger_degrade: 0, merger_hist_match: 0.4,
+    merger_grain_match: 0.45, merger_sharpen: 0.35, stabilize_enhancer_strength: 0.25,
+  },
+  // 1.0 wrote 'CodeFormer'; /api/meta lists 'Codeformer' (roop/core.py normalises the other spelling), so fitToMeta would drop it.
+  group: { selected_enhancer: 'Codeformer', max_face_distance: 0.75, track_identities: true },
+  lowvram: { selected_enhancer: 'Restoreformer++' },
+};
+
 /** Every key a preset, an A/B slot or a history step may carry. */
 export const PRESET_KEYS = Array.from(new Set([
   ...PIPELINE_KEYS, ...LOOK_KEYS, ...ULTRAMAX_REALISM_KEYS,
   ...QUICK_RECIPES.flatMap((r) => Object.keys(r.patch)),
+  ...Object.values(PROFILE_PATCHES).flatMap((p) => Object.keys(p)),
 ]));
 const PRESET_KEY_SET = new Set(PRESET_KEYS);
 export const isPresetKey = (key) => PRESET_KEY_SET.has(key);
@@ -118,7 +134,10 @@ export const BUILTIN_PRESETS = [
   { id: 'balanced', name: 'Balanced', hint: 'The shipped look: UltraMax, LCT colour, light grain and sharpening. Safe on a 6 GB card.', recipe: 'natural', recommended: true },
   { id: 'max', name: 'Max quality', hint: 'realswap at 512 px with Restore Ultra keeping identity. Slowest; wants 8 GB+ of VRAM.', recipe: 'fidelity', heavy: true },
   { id: 'occlusion', name: 'Hands & motion', hint: 'RealityUX + Face Occluder, XSeg occlusion, flow-warped masks, permissive matching.', recipe: 'occlusion' },
-].map((p) => ({ ...p, patch: recipe(p.recipe)?.patch || {} }));
+  { id: 'cinematic', name: 'Cinematic', hint: '1.0 profile: realswap at 512 px, UltraMax, RealityUX mask, pore detail, grain and histogram match. Wants 8 GB+.', profile: 'cinematic', heavy: true },
+  { id: 'group', name: 'Group scenes', hint: '1.0 profile: Codeformer restorer, strict matching (0.75) and identity tracking across people.', profile: 'group' },
+  { id: 'lowvram', name: 'Low VRAM', hint: '1.0 profile: Restoreformer++ as the restorer, nothing else changed. For 8 GB cards and under.', profile: 'lowvram' },
+].map((p) => ({ ...p, patch: (p.profile ? PROFILE_PATCHES[p.profile] : recipe(p.recipe)?.patch) || {} }));
 
 /** Built-ins fitted to this engine; presets whose every key was dropped are left out. */
 export function builtinPresets(meta) {

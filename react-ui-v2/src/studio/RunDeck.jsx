@@ -16,6 +16,7 @@ import { peopleOf, mappedSource } from './people';
 import { Section, Ctl } from './panels/ui';
 import OutputControls from './panels/OutputControls';
 import { LiveStats, LastRun } from './panels/RunLive';
+import { RunMonitor, TimingReportButton, useCollectFrameTiming } from './panels/RunMonitor';
 
 const fmtEta = (ms) => {
   if (!ms || ms < 0) return '—';
@@ -165,6 +166,7 @@ export default function RunDeck() {
   })));
   const queue = useQueue({ notify });
   const p = useRun((r) => r.progress);
+  useCollectFrameTiming(!!p.processing);
   const busy = useRun((r) => r.busy);
   const start = useRun((r) => r.start);
   const fraction = useTelemetryStore((s) => selectRenderProgress(s).fraction);
@@ -210,6 +212,7 @@ export default function RunDeck() {
           <i style={{ width: `${(fraction || 0) * 100}%` }} />
         </div>
         <LiveStats />
+        <RunMonitor />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><NotifyToggle /><RunControls /></div>
       </Section>
     );
@@ -242,7 +245,7 @@ export default function RunDeck() {
       </Ctl>
       <OutputControls />
       <NotifyToggle />
-      <LastRun />
+      <div className="flex flex-wrap items-center gap-2"><LastRun /><TimingReportButton /></div>
       {outputLabel(p.output) && <div className="mt-2 truncate font-mono text-[11px] text-[var(--fg-faint)]" title={outputLabel(p.output)}>last output · {outputLabel(p.output)}</div>}
       {outputPath(p.output) && <div className="mt-2"><QualityReport path={outputPath(p.output)} /></div>}
       <Ctl label="Suggest settings"><ClipAdvisor /></Ctl>

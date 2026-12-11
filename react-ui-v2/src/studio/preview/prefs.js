@@ -26,6 +26,9 @@ const SCHEMA = {
   minimap: bool(true),
   orient: oneOf('v', ['v', 'h']),
   flickerHz: oneOf(2, FLICKER_HZ),
+  scopes: bool(false),
+  scopeKind: oneOf('parade', ['parade', 'luma', 'vector']),
+  scopeSide: oneOf('swap', ['swap', 'orig']),
 };
 
 const defaults = () => Object.fromEntries(Object.entries(SCHEMA).map(([k, s]) => [k, s.d]));

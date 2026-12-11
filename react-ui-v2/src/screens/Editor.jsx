@@ -6,6 +6,7 @@ import { Select, Slider, notify } from '../ui/controls';
 import { SplitPane } from './b/Splitter';
 import WipeCompare from './b/WipeCompare';
 import { bytes } from './a/format';
+import ClipFrame from '../ui/ClipFrame';
 
 // ── Editor: media tools that run no swap ─────────────────────────────────────
 //   Transform  - resize / rotate / crop / fps, and replace + slip the audio (/api/extras/apply)
@@ -187,12 +188,13 @@ function VideoToFaceset({ detectors }) {
         call('add', async () => {
           const r = await postFiles('/api/facemgr/add', [f], { detector, restore: 'false' }, { timeout: 0 });
           if (!r.video) throw new Error('That file has no video track. Use the Face Manager for stills.');
-          setVideo({ name: f.name, frames: Math.max(1, r.frames || 1) }); setFrame(1); setCount((r.faces || []).length); setBuilt(null);
+          setVideo({ name: f.name, frames: Math.max(1, r.frames || 1), at: Date.now() }); setFrame(1); setCount((r.faces || []).length); setBuilt(null);
         });
       }} />
       {video && (
         <div className="mt-3 space-y-2.5">
           <div className="font-mono text-[11.5px] text-[var(--fg-dim)]">{video.name} · {video.frames} frames · <b className="text-[var(--accent-2)]">{count}</b> faces cut</div>
+          <ClipFrame frame={frame} clip={video} />
           <Slider label="Frame" value={frame} min={1} max={video.frames} step={1} onChange={setFrame} />
           <div className="flex gap-2">
             <button type="button" className="btn flex-1" disabled={!!busy} onClick={() => call('cut', async () => { const r = await postJSON('/api/facemgr/cut', { frame, detector, restore: false }, { timeout: 0 }); setCount((r.faces || []).length); setBuilt(null); notify(`Faces cut from frame ${frame}`); })}>

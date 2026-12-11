@@ -6,6 +6,7 @@ import { notify } from '../ui/controls';
 import { useStudio, currentTarget, isVideoTarget } from '../engine/studio';
 import { timecode, frameUrl, hueOf } from './people';
 import FrameImg from '../ui/FrameImg';
+import AudioLanes from './AudioLane';
 import { DIRECT_PARAMS } from '@engine/components/faceswap/curves/curveModel.js';
 import { describeOverride } from '@engine/components/faceswap/timeline/overrides.js';
 import { clipFxOf, clipKeyOf, inOutOf } from '../engine/payload';
@@ -63,13 +64,26 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
 
   // Tracks (scene cuts + presence lanes)
   const [tracks, setTracks] = useState(null);
+  const [tracksNonce, setTracksNonce] = useState(0);
+  const [scanning, setScanning] = useState(false);
   useEffect(() => {
     if (!video || !mediaId) { setTracks(null); return undefined; }
     let alive = true;
     getJSON(`/api/target/timeline_tracks?media_id=${encodeURIComponent(mediaId)}`, { timeout: 8000 })
       .then((t) => { if (alive) setTracks(t); }).catch(() => { if (alive) setTracks(null); });
     return () => { alive = false; };
-  }, [video, mediaId, sel]);
+  }, [video, mediaId, sel, tracksNonce]);
+
+  // 1.0's "scan presence": the Face Bank scan with apply:false clusters everyone in the clip for the
+  // presence lanes without touching the captured people.
+  const scanPresence = async () => {
+    setScanning(true);
+    try {
+      const r = await postJSON('/api/target/face_bank', { index: sel, target_media_id: mediaId, apply: false }, { timeout: 0 });
+      if (r?.count === 0 || r?.message) notify(r.message || 'No faces found in this clip', 'warn');
+      setTracksNonce((n) => n + 1);
+    } catch (e) { notify(e.message, 'error'); } finally { setScanning(false); }
+  };
 
   // Filmstrip frames
   const thumbs = useMemo(() => {
@@ -275,8 +289,15 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
         </div>
       )}
       {video && !presence.length && (
-        <div className="mt-1.5 text-[11.5px] text-[var(--fg-faint)]">Presence lanes appear once the engine has scanned this clip for people.</div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--fg-faint)]">
+          Presence lanes appear once the engine has scanned this clip for people.
+          <button type="button" className="btn btn-ghost btn-sm" disabled={scanning} onClick={scanPresence} data-testid="tl-scan-presence"
+            title="Scan the clip and cluster everyone in it (the Face Bank scan, up to 90 s); the people you captured are left as they are">
+            {scanning ? 'Scanning…' : 'Scan for people'}
+          </button>
+        </div>
       )}
+      {video && <AudioLanes mediaId={mediaId} clipSeconds={total / fps} dubPath={fx.audio?.override_audio_path || ''} />}
       {video && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="cutlist-export">
           <span className="text-[11px] text-[var(--fg-faint)]">Cut list for your editor{presence.length ? ` (${presence.length} ${presence.length === 1 ? 'person' : 'people'}, In to Out)` : ' (source only: no presence lanes yet)'}:</span>

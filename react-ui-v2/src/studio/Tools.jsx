@@ -14,6 +14,7 @@ import { Section } from './panels/ui';
 import { useStudioUi, sectionHits } from './panels/uiStore';
 import { Slider, Switch, Select, notify } from '../ui/controls';
 import { exportMask } from './Overlays';
+import KeyframeEditor, { useTrackReadout, readoutLine, angleToNext } from './KeyframeEditor';
 import { peopleOf, mappedSource, asCorners, personOfPreviewId } from './people';
 
 // ── The studio's precision tools ─────────────────────────────────────────────
@@ -129,6 +130,9 @@ function BlendTab() {
   const ids = s.sources.map((_, i) => sourceIdAt(s, i));
   const comp = (id) => b.components.find((c) => c.source_id === id);
   const set = (patch) => s.setIdentityBlend({ ...b, ...patch });
+  const [openKf, setOpenKf] = useState(null);
+  const readout = useTrackReadout(b);
+  const labelOf = (id) => sourceNameAt(s, ids.indexOf(id)) || id.slice(0, 6);
   const toggle = (id) => {
     const has = comp(id);
     if (!has && b.components.length >= MAX_BLEND_SOURCES) { notify(`At most ${MAX_BLEND_SOURCES} identities`, 'warn'); return; }
@@ -160,16 +164,28 @@ function BlendTab() {
               if (r.full) notify('Keyframe limit reached', 'warn'); else set({ keyframes: r.list });
             }}><Plus size={12} /> Key at f{s.frame}</button>
         </div>
-        {b.keyframes.map((k) => (
-          <div key={k.frame_index} className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px]">
+        {b.keyframes.map((k, ki) => (
+          <React.Fragment key={k.frame_index}>
+          <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px]" data-testid="kf-row">
             <button type="button" className="chip" onClick={() => s.setFrame(uiFrameOf(k))}>f{uiFrameOf(k)}</button>
-            <span className="min-w-0 flex-1 truncate text-[var(--fg-dim)]">{Object.entries(k.weights || {}).map(([id, w]) => `${sourceNameAt(s, ids.indexOf(id)) || id.slice(0, 6)} ${Math.round(w)}%`).join(' · ')}</span>
+            <button type="button" className={`min-w-0 flex-1 truncate rounded px-1 text-left text-[var(--fg-dim)] hover:bg-white/[0.05] ${openKf === k.frame_index ? 'bg-white/[0.06] text-white' : ''}`}
+              aria-expanded={openKf === k.frame_index} title="Edit this keyframe's shares and easing" data-testid="kf-open"
+              onClick={() => setOpenKf(openKf === k.frame_index ? null : k.frame_index)}>
+              {Object.entries(k.weights || {}).map(([id, w]) => `${labelOf(id)} ${Math.round(w)}%`).join(' · ')}
+            </button>
+            {angleToNext(readout, k.frame_index) != null && <span className="shrink-0 text-[var(--fg-faint)]" title="Angle between this keyframe's identity and the next one's" data-testid="kf-angle">{angleToNext(readout, k.frame_index).toFixed(1)}°→</span>}
             <select className="select !h-6 !py-0 !pl-1.5 !pr-6 text-[11px]" style={{ width: 'auto' }} value={k.curve} aria-label="Curve" onChange={(e) => set({ keyframes: updateKeyframe(b.keyframes, k.frame_index, { curve: e.target.value }) })}>
               {CURVES.map((c) => <option key={c} value={c}>{CURVE_LABELS[c]}</option>)}
             </select>
             <button type="button" className="btn btn-ghost btn-sm btn-icon !h-6 !w-6" aria-label="Remove keyframe" onClick={() => set({ keyframes: removeKeyframe(b.keyframes, k.frame_index) })}><X size={12} /></button>
           </div>
+          {openKf === k.frame_index && (
+            <KeyframeEditor keyframe={k} nextKeyframe={b.keyframes[ki + 1]} components={b.components} labelOf={labelOf}
+              onUpdate={(patch) => set({ keyframes: updateKeyframe(b.keyframes, k.frame_index, patch) })} />
+          )}
+          </React.Fragment>
         ))}
+        {readout && <div className={`mt-1.5 font-mono text-[10.5px] ${readout.error ? 'text-[var(--warn)]' : 'text-[var(--fg-faint)]'}`} data-testid="kf-readout" title="The engine's reading of the keyframed identity track">{readoutLine(readout)}</div>}
       </div>
       <BlendExport blend={b} frame={s.frame} />
       {s.blendDiag && <div className={`font-mono text-[11px] ${s.blendDiag.error || s.blendDiag.warning ? 'text-[var(--warn)]' : 'text-[var(--fg-faint)]'}`}>{s.blendDiag.error || s.blendDiag.warning || s.blendDiag.message || (s.blendDiag.cosine_to_each ? `similarity ${s.blendDiag.cosine_to_each.map((c) => c.toFixed(2)).join(' / ')}` : 'blend accepted')}</div>}

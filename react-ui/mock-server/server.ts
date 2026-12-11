@@ -1407,8 +1407,10 @@ async function startServer() {
     });
   });
 
+  // The real route (routes_diagnostics.py) answers the ROOP_PROFILE stage accumulators: {enabled, stages[]}.
+  // The mock reports them off, as a default engine does; active_profile/telemetry stay for the hardware panel.
   app.get('/api/system/profile', (req, res) => {
-    res.json({ active_profile: activeHardwareProfile, telemetry: getHardwareTelemetry() });
+    res.json({ enabled: false, stages: [], active_profile: activeHardwareProfile, telemetry: getHardwareTelemetry() });
   });
 
   app.post('/api/system/profile', (req, res) => {

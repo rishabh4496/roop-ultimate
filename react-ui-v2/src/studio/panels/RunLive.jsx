@@ -35,6 +35,47 @@ function useSystemPoll(active) {
   return sys;
 }
 
+// GPU and CPU busy over the run (1.0's DiagnosticsPanel meters): /api/system/telemetry's gpu_util comes from
+// nvidia-smi (cached 5 s engine-side), cpu_percent from psutil. A GPU well under full while a render runs means
+// the limit is elsewhere (decode, the GIL, locks), which wants the opposite fix to a GPU-bound run.
+const LOAD_SAMPLES = 60;
+function useLoadHistory(sys) {
+  const [hist, setHist] = useState({ gpu: [], cpu: [] });
+  useEffect(() => {
+    if (!sys) return;
+    const g = Number(sys.gpu_util);
+    const c = Number(sys.cpu_percent);
+    setHist((h) => ({
+      gpu: Number.isFinite(g) && sys.gpu_util != null ? [...h.gpu, g].slice(-LOAD_SAMPLES) : h.gpu,
+      cpu: Number.isFinite(c) && sys.cpu_percent != null ? [...h.cpu, c].slice(-LOAD_SAMPLES) : h.cpu,
+    }));
+  }, [sys]);
+  if (!hist.gpu.length && !hist.cpu.length) return null;
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  return { ...hist, gpuAvg: avg(hist.gpu), cpuAvg: avg(hist.cpu) };
+}
+
+export function loadVerdict(gpuAvg, n) {
+  if (gpuAvg == null || n < 5) return '';
+  if (gpuAvg >= 85) return 'GPU-bound: the models are the limit';
+  if (gpuAvg < 60) return 'GPU waiting: the limit is decode, CPU or locks, not the models';
+  return '';
+}
+
+function LoadLine({ load }) {
+  const verdict = loadVerdict(load.gpuAvg, load.gpu.length);
+  return (
+    <div className="mt-2" data-testid="run-load">
+      {load.gpu.length > 1 && <Sparkline values={load.gpu} mean={load.gpuAvg} height={24} label="GPU busy percentage over the last three minutes" />}
+      <div className="st-spark-cap">
+        {load.gpuAvg != null && <>GPU busy {Math.round(load.gpu[load.gpu.length - 1])}% · avg {Math.round(load.gpuAvg)}%</>}
+        {load.cpuAvg != null && <>{load.gpuAvg != null ? ' · ' : ''}CPU {Math.round(load.cpu[load.cpu.length - 1])}%</>}
+        {verdict && <span className="ml-1 text-[var(--fg-dim)]" data-testid="run-load-verdict">· {verdict}</span>}
+      </div>
+    </div>
+  );
+}
+
 /** The trace, per-stage progress, per-frame latency split and memory gauges of a running render. */
 export function LiveStats() {
   const samples = useRunStats((s) => s.samples);
@@ -43,6 +84,7 @@ export function LiveStats() {
   const ioText = useTelemetryStore((s) => videoIoTextOf(s.run));
   const startedAt = useTelemetryStore((s) => s.run.started_at);
   const sys = useSystemPoll(true);
+  const load = useLoadHistory(sys);
   const stat = summarise(samples);
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => { const h = setInterval(() => setNow(Date.now() / 1000), 1000); return () => clearInterval(h); }, []);
@@ -101,6 +143,7 @@ export function LiveStats() {
           <Gauge label="RAM" used={ramGb} total={sys?.ram_total} />
         </div>
       )}
+      {load && <LoadLine load={load} />}
       {ioText && <div className="st-note mt-1.5" title="Where video decode and encode really ran">{ioText}</div>}
     </div>
   );

@@ -7,6 +7,23 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-11
 
+- **React UI 2.0: the last of 1.0, except the provider benchmark.** Each port reads only numbers the engine measures. Where 1.0 showed a constant or a wrong figure, that part was not carried over (listed under each item).
+  - **Render monitors** (`studio/panels/RunMonitor.jsx`, under the Render deck while a render runs; tabs Frame / Head pose / Per frame / Stages, only the open tab polls):
+    - **Frame:** `/api/live_frame?seq=` keyed on `live_seq` (poll and socket), double-buffered so a refetch never blanks. Watching raises the engine's publish rate from one per 3 s to two per second, 3.7 ms of encode each at 1080p (`roop/live_preview.py`), so it is on by default.
+    - **Head pose:** 1.0's `headPoseModel.js` over `/api/trajectory/pose`, asked at most twice a second and only when the frame moved.
+    - **Per frame:** every telemetry push's `latency_ms` (one 10 s window) is kept for the run; the table shows now / avg / p95 / max per stage and **Timing report** downloads the windows, the run summary and the settings as JSON (also after the run, next to "last run"). **1.0's flamegraph filled missing stages with constants** (`DEFAULT_LATENCY_MS`: swap 13.5 ms, restore 18.2 ms…) and drew them as if measured; 2.0 shows only stages the engine reported.
+    - **Stages:** `/api/system/profile` (ROOP_PROFILE=1 accumulators); when off it says how to turn it on. The mock answered this route with the hardware profile; it now answers the engine's `{enabled, stages}` shape.
+    - **GPU load line** in the live stats: `gpu_util` / `cpu_percent` from `/api/system/telemetry` over the last three minutes, with 1.0's reading of it (under 60% busy = the limit is decode, CPU or locks; 85%+ = GPU-bound).
+  - **Scopes** (`studio/preview/Scopes.jsx`, `scopeMath.js`; toolbar button and the view menu): RGB parade, luma waveform and Cb/Cr vectorscope of the swap preview or the original frame, drawn once per image (1.0 redrew every animation frame). Fixed from 1.0:
+    - its vectorscope drew the bar targets and the 123° skin line with sin/cos swapped, putting the skin line in the green-blue quadrant. The targets are now computed from the 75% bars (R 103°, Yl 175°, G 230°, Cy 283°, B 355°, Mg 50°);
+    - its "skin alignment" was ×2.2 and clamped to 65-99%, so it never read below 65%. 2.0 shows the plain share of coloured pixels within ±15° of the line (skin swatches pale to deep measured 123-144°).
+    - 1.0's `SkinToneScope.jsx` was never mounted anywhere, so there was nothing of it to port.
+  - **Timeline audio rows** (`studio/AudioLane.jsx`): the clip's waveform (`/api/target/waveform`, retried while the engine builds the envelope) and, when the Audio panel replaces the audio, the dub's (`/api/audio/waveform`) on the same time axis, with the length difference.
+  - **Face Bank:** a People button (`/api/target/face_bank`, DBSCAN, `apply: true`, replaces the people) and, on the timeline when there are no presence lanes, **Scan for people** (`apply: false`, as 1.0's timeline).
+  - **Video to faceset:** the Editor and the Face Manager now show the frame under the slider (`/api/facemgr/frame`, asked after 200 ms of rest; it is a full-size decode). Both cut blind before.
+  - **Identity keyframes** (Blend tab, `studio/KeyframeEditor.jsx`): per-keyframe shares, a draggable / arrow-key bezier with 1.0's four presets, the angle to the next keyframe on each row, and the engine's track readout (`/api/identity/keyframes/evaluate`: largest step, hold cuts, skipped keyframes).
+  - **Quality profiles:** 2.0's Presets drawer already saves, applies, imports and exports. 1.0's three profiles the quick recipes do not cover are built-ins now: Cinematic, Group scenes, Low VRAM (`engine/presets.js` `PROFILE_PATCHES`, fitted to `/api/meta` like the others). Not carried over: 1.0's fps and ms/frame per profile (constants). **1.0's "Multi-Person Ensemble" wrote `CodeFormer`**; `/api/meta` lists `Codeformer` (`roop/core.py` renames the other spelling), so 2.0 uses that.
+  - **Tests:** `react-ui-v2/e2e/ports.spec.js` (7, mock). The keyframe test removes its keyframes, because the mock keeps the blend and `tools.spec` adds the first one. **Not run** against the real engine or with the GPU suite: a render held the RTX 4070 throughout.
 - **React UI 2.0: comparison Grid mode (1.0's Enhancer / Mask / Swapper / Upscale grids).** 2.0 had no counterpart to these grids.
   - **Where it is.** A sixth viewport mode, **Grid**, sits next to Quad (toolbar, and `mode:grid` / "Compare: grid…" in Ctrl+K). A bar under the toolbar picks what to compare and up to 4 variants, from the engine's own `/api/meta` lists (enhancers, mask_engines, swap_models). Upscale uses 1.0's upscaler table, restated in `studio/preview/grid.js` because 2.0 may not import `FaceSwap.jsx`.
   - **Panes.** Each pane is a `Stage` on the viewport's `PreviewView`, so zoom and pan are shared and the panes stay pixel-aligned, as in Quad. Layouts: 1 pane = one; 2 = side by side (stacked below 520 px); 3-4 = 2x2.
@@ -47,7 +64,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
     - **Frontal thumbnails** (`/api/source/refresh_thumbs`).
     - The mock's `add-folder` took no files (`upload.none()`), so it now takes them as the engine does.
   - **Blend tab: Export .fsz.** 1.0's Identity Blender "Export as .fsz" (`/api/identity/export_fsz`). With keyframes, it exports the identity at the playhead.
-  - **Not ported yet:**
+  - **Not ported in this step** (all but the provider benchmark followed the same day; see the entry above):
     - the render-time monitors: live frame peek (`/api/live_frame`), head-pose HUD (`/api/trajectory/pose`), diagnostics profile (`/api/system/profile`) and the per-frame flamegraph;
     - the broadcast and skin-tone scopes;
     - the provider benchmark (`/api/settings/benchmark_*`; it needs an idle GPU);

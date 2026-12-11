@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Sparkles, Image as ImageIcon, SplitSquareHorizontal, LayoutGrid, Columns2, Rows2, Maximize, Minimize, Grid3x3, Camera, Copy,
-  Pipette, Repeat, Info, ZoomIn, ZoomOut, Ellipsis, Check, Grid2x2,
+  Pipette, Repeat, Info, ZoomIn, ZoomOut, Ellipsis, Check, Grid2x2, Activity,
 } from 'lucide-react';
 import { usePvPrefs, anyGuide, ASPECTS, BACKDROPS, FLICKER_HZ } from './prefs';
 import { useViewSel } from './Stage';
@@ -82,6 +82,7 @@ function ViewPanel({ onClose }) {
           options={BACKDROPS.map((b) => [b, b[0].toUpperCase() + b.slice(1)])} />
         <Row label="Face labels" on={p.labels} onChange={(v) => set({ labels: v })} testid="pv-labels" />
         <Row label="Pixel loupe" hint="8x, L" on={p.loupe} onChange={(v) => set({ loupe: v })} testid="pv-loupe-toggle" />
+        <Row label="Scopes" hint="parade, waveform, vectorscope" on={p.scopes} onChange={(v) => set({ scopes: v })} testid="pv-scopes-row" />
         <Row label="Navigator" hint="when zoomed in" on={p.minimap} onChange={(v) => set({ minimap: v })} testid="pv-minimap-toggle" />
         <Row label="Info overlay" on={p.hud} onChange={(v) => set({ hud: v })} testid="pv-hud-toggle" />
         <div className="pv-sub">Compare</div>
@@ -148,6 +149,7 @@ export default function Toolbar({ view, previewMode, onMode, fullscreen, canFull
     previewMode === 'swap' && { id: 'flicker', label: `Flicker original / swap at ${prefs.flickerHz} Hz`, icon: Repeat, pressed: flicker, prio: 3, run: onFlicker },
     { id: 'guides', label: 'Guides and view options', short: 'G toggles guides', icon: Grid3x3, pressed: menu === 'view' || (prefs.guidesOn && anyGuide(prefs)), prio: 7.5, menu: 'view' },
     { id: 'loupe', label: 'Pixel loupe (8x)', short: 'L', icon: Pipette, pressed: prefs.loupe, prio: 4, run: () => prefs.toggle('loupe') },
+    { id: 'scopes', label: 'Scopes: RGB parade, waveform, vectorscope', icon: Activity, pressed: prefs.scopes, prio: 3.5, run: () => prefs.toggle('scopes') },
     { id: 'snap', label: 'Save the shown frame as PNG', icon: Camera, prio: 6, run: onSnapshot },
     canCopy && { id: 'copy', label: 'Copy the shown frame to the clipboard', icon: Copy, prio: 5, run: onCopy },
     { id: 'hud', label: 'Info overlay', icon: Info, pressed: prefs.hud, prio: 2, run: () => prefs.toggle('hud') },

@@ -280,3 +280,35 @@
 @media (prefers-reduced-motion: reduce) {
   .st-chev, .st-preset, .st-stages .bar > i { transition: none; }
 }
+
+/* Render monitors (RunMonitor.jsx): live frame, head pose, per-frame timing, ROOP_PROFILE stages. */
+.st-mon { margin-top: 12px; border-top: 1px solid var(--rule); padding-top: 10px; }
+.st-mon-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; }
+.st-mon-cap { font-size: 11px; line-height: 1.45; color: var(--fg-faint); margin-top: 4px; }
+.st-peek { position: relative; margin: 0; border-radius: 10px; overflow: hidden; background: #000; border: 1px solid var(--rule); }
+.st-peek img { display: block; width: 100%; height: auto; max-height: 320px; object-fit: contain; }
+.st-peek-empty { aspect-ratio: 16 / 9; display: grid; place-items: center; font-size: 11.5px; color: var(--fg-faint); }
+.st-peek-badge { position: absolute; top: 6px; left: 6px; padding: 1px 6px; border-radius: 6px; font: 600 10px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; color: #fff; background: color-mix(in oklab, var(--danger) 75%, transparent); }
+.st-peek-badge.is-paused { background: color-mix(in oklab, var(--warn) 70%, transparent); }
+.st-peek figcaption { position: absolute; right: 6px; bottom: 5px; font: 10.5px/1.4 var(--font-mono); color: rgba(255,255,255,.75); text-shadow: 0 1px 2px #000; }
+.st-pose-face { margin-top: 6px; padding: 7px 8px; border: 1px solid var(--rule); border-radius: 9px; background: rgba(0,0,0,.2); }
+.st-pose-bar { position: relative; height: 5px; margin-top: 3px; border-radius: 3px; background: rgba(255,255,255,.08); }
+.st-pose-bar b { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.3); }
+.st-pose-bar i { position: absolute; top: -2px; width: 3px; height: 9px; border-radius: 2px; background: #fff; transform: translateX(-50%); }
+.st-mon-table { width: 100%; table-layout: fixed; border-collapse: collapse; font: 11px/1.5 var(--font-mono); color: var(--fg-dim); }
+.st-mon-table th { text-align: left; font-weight: 500; color: var(--fg-faint); padding: 0 4px 2px 0; }
+.st-mon-table th:first-child { width: 38%; }
+.st-mon-table td { padding: 1px 4px 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-mon-share { display: inline-block; width: 34px; height: 4px; margin-right: 5px; vertical-align: middle; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; }
+.st-mon-share i { display: block; height: 100%; background: var(--accent); }
+.st-lat-dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 2px; background: var(--c, var(--fg-faint)); }
+
+/* Timeline audio rows (AudioLane.jsx). */
+.tl-lane.tl-wave-lane { position: relative; height: 28px; display: flex; align-items: center; overflow: hidden; }
+.tl-wave { display: block; }
+.tl-wave-note { padding-left: 6px; font-size: 10.5px; color: var(--fg-faint); }
+
+/* Identity keyframe editor (KeyframeEditor.jsx). */
+.kf-editor { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; padding: 8px; border-radius: 10px; border: 1px solid var(--rule); background: rgba(0,0,0,.25); }
+.kf-sub { margin-bottom: 4px; font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--fg-faint); }
+.kf-bezier { flex: none; touch-action: none; user-select: none; border-radius: 8px; border: 1px solid var(--rule); background: rgba(0,0,0,.3); }

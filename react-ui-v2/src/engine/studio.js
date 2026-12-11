@@ -481,6 +481,24 @@ export const useStudio = create((set, get) => ({
       return res;
     } catch (e) { notify(e.message, 'error'); return null; } finally { set({ busy: '' }); }
   },
+  /**
+   * 1.0's Face Bank: scan the clip across scenes (up to 90 s), cluster every embedding into people (DBSCAN)
+   * and make each cluster a target person with its best frame as the thumbnail. Replaces the people.
+   */
+  faceBank: async () => {
+    const s = get();
+    set({ busy: 'people' });
+    try {
+      const res = await postJSON('/api/target/face_bank', { index: s.selectedTarget, target_media_id: s.targetMediaId, clustering_method: 'dbscan', apply: true }, { timeout: 0 });
+      set({ ...contextPatch(res), selTargetFace: 0 });
+      if (!res.count) { notify(res.message || 'Face Bank found no faces in this clip', 'warn'); return res; }
+      const n = Array.isArray(res.characters) && res.characters.length ? res.characters.length : res.count;
+      if (n > 1) get().setSetting('face_detection_mode', 'Selected people');
+      const cuts = Number(res.scene_cuts_count) > 0 ? ` across ${res.scene_cuts_count + 1} scenes` : '';
+      notify(`Face Bank found ${n} ${n === 1 ? 'person' : 'people'}${cuts}`, 'success');
+      return res;
+    } catch (e) { notify(e.message, 'error'); return null; } finally { set({ busy: '' }); }
+  },
   /** Re-group every captured face into people by embedding. */
   autoGroup: async () => {
     set({ busy: 'people' });

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ClipFrame from '../ui/ClipFrame';
 import { Upload, Scissors, Trash2, Eraser, PackageCheck, Download, Loader2, Sparkles, FlaskConical, Save, Eye, ShieldOff, FolderInput, CheckCheck, Check } from 'lucide-react';
 import { getJSON, postFile, postFiles, postJSON, fileUrl } from '@engine/api';
 import { useStudio } from '../engine/studio';
@@ -106,7 +107,7 @@ function Builder({ detectors, onChanged, focus, setFocus }) {
         call('add', async () => {
           const r = await postFiles('/api/facemgr/add', files, { detector, restore: String(restore) }, { timeout: 0 });
           apply(r); setBuilt(null); setPicked(new Set());
-          if (r.video) { setVideo({ name: files[0].name, frames: Math.max(1, r.frames || 1) }); setFrame(1); }
+          if (r.video) { setVideo({ name: files[0].name, frames: Math.max(1, r.frames || 1), at: Date.now() }); setFrame(1); }
         });
       }} />
       <input ref={fsz} type="file" accept=".fsz" className="hidden" onChange={(e) => {
@@ -117,6 +118,7 @@ function Builder({ detectors, onChanged, focus, setFocus }) {
       {video && (
         <div className="mt-3 rounded-xl border border-[var(--rule)] bg-black/30 p-2.5">
           <div className="mb-1 font-mono text-[11px] text-[var(--fg-dim)]">{video.name} · {video.frames} frames</div>
+          <div className="mb-2"><ClipFrame frame={frame} clip={video} /></div>
           <Slider label="Frame" value={frame} min={1} max={video.frames} step={1} onChange={setFrame} />
           <button type="button" className="btn btn-sm mt-1 w-full" disabled={!!busy} onClick={() => call('cut', async () => { apply(await postJSON('/api/facemgr/cut', { frame, detector, restore }, { timeout: 0 })); setPicked(new Set()); notify(`Faces cut from frame ${frame}`); })}>
             {busy === 'cut' ? <Loader2 size={13} className="animate-spin" /> : <Scissors size={13} />} Cut faces from frame {frame}
