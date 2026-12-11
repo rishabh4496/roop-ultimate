@@ -13,6 +13,8 @@ import { PreviewView } from './preview/view';
 import { usePvPrefs, anyGuide } from './preview/prefs';
 import { Stage, WipeHandle, useViewSel } from './preview/Stage';
 import { QuadView, ReferenceView } from './preview/Panes';
+import { GridBar, GridView } from './preview/GridView';
+import { useGridPanes, useGridPrefs, kindOf, optionsFor } from './preview/grid';
 import Toolbar from './preview/Toolbar';
 import Guides from './preview/Guides';
 import Loupe from './preview/Loupe';
@@ -27,6 +29,7 @@ import { captureBlob, canCopyImage, copyBlob, downloadBlob } from './preview/sam
 //   * Original  - the untouched frame and its faces (what you pick people on);
 //   * Compare   - original and swap with a wipe divider you drag (vertical or horizontal);
 //   * Quad / Ref - four aligned panes / the swap against a reference render.
+//   * Grid      - the frame once per chosen enhancer / mask engine / swapper / upscaler (1.0's grids).
 // While the playhead is being dragged it shows raw frames (a cheap JPEG GET) and asks for the swap once
 // you let go, so scrubbing never queues swap inference. Clicking a face makes it a target person (or
 // selects the person it already is).
@@ -132,12 +135,26 @@ function Loaded({ scrubbing, target }) {
   const quad = previewMode === 'quad' && !showRaw;
   const refView = previewMode === 'reference' && !showRaw;
   const compare = previewMode === 'compare' && !showRaw;
+  // The grid does not wait for the main swap: its panes make their own requests (upscale aside, which
+  // upscales the main swap). While scrubbing it gives way to raw frames, as every mode does.
+  const grid = previewMode === 'grid' && !scrubbing;
   const showOrig = previewMode === 'swap' && !showRaw && (peek || (flicker && phase));
   const people = useMemo(() => peopleOf(s), [s.targetPersonIds, s.targetGroups, s.targetNames, s.targetFaces]); // eslint-disable-line react-hooks/exhaustive-deps
   // Preview faces carry the engine's person RANK, not the stable id (people.personOfPreviewId).
   const personAt = useCallback((i) => personOfPreviewId(people, s, preview.personIds?.[i]), [people, s.targetGroups, s.targetPersonIds, preview.personIds]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Quad / Ref draw their own panes; the stage's reticles and tags would float over them.
-  const faces = !showRaw && preview.frame === frame && !quad && !refView ? (preview.faces || []).map(asCorners) : [];
+  // Quad / Ref / Grid draw their own panes; the stage's reticles and tags would float over them.
+  const faces = !showRaw && preview.frame === frame && !quad && !refView && !grid ? (preview.faces || []).map(asCorners) : [];
+
+  // ── comparison grid ────────────────────────────────────────────────────────
+  const gridKind = kindOf(useGridPrefs((g) => g.kind));
+  const gridSel = useGridPrefs((g) => g.sel);
+  const gridValues = useMemo(() => {
+    const legal = optionsFor(gridKind, s.meta);
+    return (gridSel[gridKind.id] || []).filter((v) => legal.includes(v));
+  }, [gridKind, gridSel, s.meta]);
+  // Upscale panes upscale the viewport's own preview of THIS frame (1.0: one swap, then N upscales).
+  const gridBase = preview.image && preview.frame === frame && !preview.loading ? preview.image : null;
+  const gridPanes = useGridPanes({ enabled: grid && !processing, kind: gridKind, values: gridValues, frame, deps, base: gridBase });
 
   const onNat = (e) => {
     const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
@@ -167,20 +184,24 @@ function Loaded({ scrubbing, target }) {
   // ── snapshot / copy ────────────────────────────────────────────────────────
   const grab = useCallback(async (copy) => {
     try {
-      const blob = await captureBlob(canvasRef.current, { pane: quad ? activePane.current : null, x: pointer.current.x, y: pointer.current.y });
+      // The pane under the pointer, in the mode it belongs to (the ref outlives a switch between Quad and Grid).
+      const last = activePane.current || '';
+      const pane = quad ? (['orig', 'swap', 'diff', 'mask'].includes(last) ? last : 'swap')
+        : grid ? (/^g[0-3]$/.test(last) ? last : 'g0') : null;
+      const blob = await captureBlob(canvasRef.current, { pane, x: pointer.current.x, y: pointer.current.y });
       if (copy) {
         await copyBlob(blob);
         notify('Frame copied to the clipboard');
       } else {
         const base = String(target.name || 'frame').replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_');
-        const name = `roop-${base}-f${frame}-${quad ? activePane.current : previewMode}.png`;
+        const name = `roop-${base}-f${frame}-${pane ? `${previewMode}-${pane}` : previewMode}.png`;
         downloadBlob(blob, name);
         notify(`Saved ${name}`);
       }
     } catch (e) {
       notify(e?.message || 'Could not capture the frame', 'error');
     }
-  }, [quad, previewMode, frame, target.name]);
+  }, [quad, grid, previewMode, frame, target.name]);
 
   // ── fullscreen ─────────────────────────────────────────────────────────────
   const canFullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
@@ -224,7 +245,7 @@ function Loaded({ scrubbing, target }) {
         else p.set({ guidesOn: true, ...(anyGuide(p) ? {} : { thirds: true }) });
         break;
       default:
-        if (a?.startsWith('mode:') && ['swap', 'original', 'compare', 'quad', 'reference'].includes(a.slice(5))) useStudio.getState().setPreviewMode(a.slice(5));
+        if (a?.startsWith('mode:') && ['swap', 'original', 'compare', 'quad', 'reference', 'grid'].includes(a.slice(5))) useStudio.getState().setPreviewMode(a.slice(5));
     }
   };
   const actRef = useRef(act);
@@ -253,7 +274,10 @@ function Loaded({ scrubbing, target }) {
   // Matching the word anywhere counted those twice: 2 faces read "3 swapped".
   const swapped = Object.entries(audit).filter(([k]) => /^swapped/i.test(k)).reduce((a, [, v]) => a + v, 0);
   const refused = Object.entries(audit).filter(([k]) => /^(refused|skipped)/i.test(k)).reduce((a, [, v]) => a + v, 0);
-  const stale = !!preview.image && preview.loading && !scrubbing;
+  // The grid's panes show their own progress; the main swap reloading behind them is not news there.
+  const stale = !!preview.image && preview.loading && !scrubbing && !grid;
+  const gridBusy = grid ? gridValues.filter((v) => gridPanes[v]?.loading).length : 0;
+  const gridDone = grid ? gridValues.filter((v) => gridPanes[v]?.src && !gridPanes[v]?.loading).length : 0;
   const wipeStyle = compare ? { '--pv-wipe': `${wipe}%` } : undefined;
   const wipeAttrs = compare ? { 'data-pv-wipe': '', 'data-pv-orient': prefs.orient } : {};
 
@@ -265,6 +289,7 @@ function Loaded({ scrubbing, target }) {
       <Toolbar view={view} previewMode={previewMode} onMode={s.setPreviewMode} fullscreen={fs} canFullscreen={canFullscreen}
         flicker={flicker} onFlicker={() => { prefetchOriginal(); setFlicker((f) => !f); }}
         onSnapshot={() => grab(false)} onCopy={() => grab(true)} canCopy={canCopyImage()} onFullscreen={toggleFullscreen} />
+      {previewMode === 'grid' && <GridBar status={{ busy: gridBusy, done: gridDone, total: gridValues.length, processing, scrubbing }} />}
 
       <div ref={canvasRef} className={`pv-canvas ${pannable ? 'pv-pannable' : ''}`} data-testid="viewport-canvas"
         onPointerDownCapture={gestures.onPointerDownCapture} onPointerDown={gestures.onPointerDown} onPointerMove={onCanvasMove}
@@ -272,7 +297,7 @@ function Loaded({ scrubbing, target }) {
         <span className="viewport-corner tl" /><span className="viewport-corner tr" />
         <span className="viewport-corner bl" /><span className="viewport-corner br" />
 
-        <Stage view={view} nat={nat} main className={`${quad || refView ? 'pv-hide' : ''} ${stale ? 'pv-stale' : ''}`} style={wipeStyle} {...wipeAttrs}>
+        <Stage view={view} nat={nat} main className={`${quad || refView || grid ? 'pv-hide' : ''} ${stale ? 'pv-stale' : ''}`} style={wipeStyle} {...wipeAttrs}>
           {compare ? (
             <>
               <FrameImg src={rawUrl} alt="Original frame" className={FILL} draggable={false} data-pv-src="orig" />
@@ -335,12 +360,15 @@ function Loaded({ scrubbing, target }) {
         {quad && preview.image && (
           <QuadView view={view} nat={nat} rawUrl={rawUrl} swapSrc={preview.image} mask={mask} hasRoto={clipFxOf(s).roto.length > 0} frame={frame} activePane={activePane} />
         )}
+        {grid && nat.w > 0 && (
+          <GridView view={view} nat={nat} kind={gridKind} values={gridValues} panes={gridPanes} rawUrl={rawUrl} activePane={activePane} paused={processing} />
+        )}
         {refView && preview.image && (
           <ReferenceView view={view} nat={nat} reference={s.reference} frame={frame} fps={target.fps} swapSrc={preview.image}
             wipe={wipe} orient={prefs.orient} onWipe={setWipe} />
         )}
 
-        {preview.loading && <div className="scanline" aria-hidden="true" />}
+        {(grid ? gridBusy > 0 : preview.loading) && <div className="scanline" aria-hidden="true" />}
         {stale && <div className="pv-skel" aria-hidden="true" />}
 
         {showRaw && rawFailed && (
@@ -353,7 +381,9 @@ function Loaded({ scrubbing, target }) {
         )}
 
         {/* HUD */}
-        {prefs.hud && (
+        {/* In Grid the panes carry their own captions and timings; the frame HUD and the status line
+            would sit on pane 1's caption and its Use button, so the grid bar reports instead. */}
+        {prefs.hud && !grid && (
           <div className="hud pv-hud" data-testid="viewport-hud">
             <span className="text-[var(--accent-2)]">F</span><span className="tnum">{frame}</span>
             <span className="text-[var(--fg-faint)]">/ {target.frames || 1}</span>
@@ -368,7 +398,7 @@ function Loaded({ scrubbing, target }) {
           <span className="hud pv-ab" data-testid="pv-ab">{previewMode === 'reference' ? 'ref' : 'original'} {prefs.orient === 'h' ? '↕' : '↔'} {previewMode === 'reference' ? 'live' : 'swap'}</span>
         )}
         {showOrig && <span className="hud pv-ab" data-testid="pv-ab">{flicker ? 'original · flicker A/B' : 'original · held'}</span>}
-        <div className="hud pv-status" data-testid="viewport-status">
+        {!grid && <div className="hud pv-status" data-testid="viewport-status">
           {processing ? <span className="text-[var(--warn)]">render running — preview paused</span>
             : preview.error ? (
               <>
@@ -382,7 +412,7 @@ function Loaded({ scrubbing, target }) {
             : !s.sources.length ? <span className="text-[var(--warn)]">add a source face to see the swap</span>
             : faces.length ? <span><Users size={12} className="mr-1 inline" />{faces.length} face{faces.length > 1 ? 's' : ''}{swapped ? <> · <span className="text-[var(--ok)]">{swapped} swapped</span></> : ''}{refused ? <> · <span className="text-[var(--warn)]">{refused} refused</span></> : ''}</span>
             : preview.image ? <span className="text-[var(--fg-dim)]">no face on this frame</span> : null}
-        </div>
+        </div>}
 
         {prefs.minimap && pannable && nat.w > 0 && <Minimap view={view} src={mainSrc} nat={nat} />}
         {prefs.loupe && <Loupe hostRef={canvasRef} />}

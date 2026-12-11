@@ -7,6 +7,20 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-11
 
+- **React UI 2.0: comparison Grid mode (1.0's Enhancer / Mask / Swapper / Upscale grids).** 2.0 had no counterpart to these grids.
+  - **Where it is.** A sixth viewport mode, **Grid**, sits next to Quad (toolbar, and `mode:grid` / "Compare: grid…" in Ctrl+K). A bar under the toolbar picks what to compare and up to 4 variants, from the engine's own `/api/meta` lists (enhancers, mask_engines, swap_models). Upscale uses 1.0's upscaler table, restated in `studio/preview/grid.js` because 2.0 may not import `FaceSwap.jsx`.
+  - **Panes.** Each pane is a `Stage` on the viewport's `PreviewView`, so zoom and pan are shared and the panes stay pixel-aligned, as in Quad. Layouts: 1 pane = one; 2 = side by side (stacked below 520 px); 3-4 = 2x2.
+  - **What each pane renders.**
+    - Enhancer, mask and swapper panes each make one `/api/preview`, with the varied key applied AFTER the scene override and curves (`buildPreviewPayload(..., { override })`). A scene override of the same key cannot make two panes render the same thing.
+    - Upscale panes upscale the viewport's own swap preview through `/api/preview_upscale` (one swap + N upscales, as in 1.0).
+    - Panes render one at a time. A frame, setting or selection change aborts the run in flight. Results are cached by request hash (24 entries).
+  - **Added beyond 1.0.**
+    - Every pane has a **Use** button that applies its value. For Upscale, that sets `upscale_after_swap` + `upscale_model_after`.
+    - The pane that matches the current setting is marked "in use".
+    - The choice persists in `localStorage` `roop.v2.preview.grid`.
+  - **Tests.** e2e: `react-ui-v2/e2e/studio.spec.js` "grid renders one pane per…" (mock). `/api/preview_upscale` was added to `V2_MUST_HAVE`.
+  - **Not run:** against the real engine. A render was in progress on the RTX 4070 the whole session, so no live preview was requested. Not ported: 1.0's 3x3 Parameter Sweep (`/api/preview/sweep`).
+
 - **UltraMax Stage 4: frequency-split enhancer stabiliser, Nyquist-prefiltered warp-back, linear-light face-matte fill.**
   - **Enhancer stabiliser (`one_euro.EnhancerStabilizer`, `freq_split=`).** With UltraMax (or `ROOP_ENHANCER_FREQ_SPLIT=1` / `enhancer_freq_split`), the blend is applied to the LOW band only (sigma 3.2 px, `FrequencySplitEnhancerStabiliser.update_numpy`). The current frame's pores, lashes and catchlights pass through instead of being averaged over ~3 frames.
     - The blend factor is computed exactly as before (motion, crop-wobble backoff, 30-frame keyframe refresh, structure release). It enters as `wobble_backoff = (1 - a) / (1 - alpha_fs)` with `alpha_fs` = the filter's still-face alpha, so the effective alpha is `a` exactly. The per-region release map enters as a new optional `alpha_map` on the helper.

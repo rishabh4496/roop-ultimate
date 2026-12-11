@@ -93,6 +93,8 @@ V2_MUST_HAVE = {
     "/api/timeline/export_otio": "export an OpenTimelineIO timeline",
     "/api/runtime_estimate": "estimate how long a render takes",
     "/api/advisor": "suggest settings for a clip",
+    # 2026-12-11: 1.0's Upscale Grid (the viewport Grid mode upscales the swap preview per pane).
+    "/api/preview_upscale": "compare AI upscalers side by side in the viewport grid",
 }
 
 # React UI 1.0's visual signature: its shared surface classes, its type and accent, and links that

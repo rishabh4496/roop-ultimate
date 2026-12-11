@@ -195,10 +195,16 @@ export function planBlocked(s, plan) {
   return null;
 }
 
-/** The /api/preview body for `frame` (1-based). `swap: false` asks for the untouched frame + face boxes. */
-export function buildPreviewPayload(s, { frame = 1, swap = true } = {}) {
+/**
+ * The /api/preview body for `frame` (1-based). `swap: false` asks for the untouched frame + face boxes.
+ * `override` is applied AFTER the scene override and curves: the viewport grid varies one setting per pane
+ * (an enhancer, a mask engine, a swapper), and a scene override of that same key must not win over the
+ * pane's own value, or two panes would render the same thing under different captions.
+ */
+export function buildPreviewPayload(s, { frame = 1, swap = true, override = null } = {}) {
   // Scrubbing shows the scene override and the curves in force at this frame.
-  const body = buildEnginePayload({ ...s, settings: settingsAtFrame(s, frame) });
+  const atFrame = settingsAtFrame(s, frame);
+  const body = buildEnginePayload({ ...s, settings: override ? { ...atFrame, ...override } : atFrame });
   return {
     ...body,
     index: s.selectedTarget ?? 0,

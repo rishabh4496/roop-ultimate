@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Sparkles, Image as ImageIcon, SplitSquareHorizontal, LayoutGrid, Columns2, Rows2, Maximize, Minimize, Grid3x3, Camera, Copy,
-  Pipette, Repeat, Info, ZoomIn, ZoomOut, Ellipsis, Check,
+  Pipette, Repeat, Info, ZoomIn, ZoomOut, Ellipsis, Check, Grid2x2,
 } from 'lucide-react';
 import { usePvPrefs, anyGuide, ASPECTS, BACKDROPS, FLICKER_HZ } from './prefs';
 import { useViewSel } from './Stage';
@@ -16,13 +16,14 @@ export const MODES = [
   { id: 'compare', label: 'Compare', icon: SplitSquareHorizontal, tip: 'Compare: drag the divider, or focus it and use the arrow keys' },
   { id: 'quad', label: 'Quad', icon: LayoutGrid },
   { id: 'reference', label: 'Ref', icon: Columns2 },
+  { id: 'grid', label: 'Grid', icon: Grid2x2, tip: 'Grid: this frame with up to four enhancers, mask engines, swappers or upscalers side by side' },
 ];
 
 const SLOT = 34;
 const tip = (label, short) => (short ? `${label} (${short})` : label);
 
-/** A floating panel under the toolbar. Esc or a press outside closes it. */
-function Popover({ onClose, label, className = '', children }) {
+/** A floating panel under the toolbar (or the grid bar). Esc or a press outside closes it. */
+export function Popover({ onClose, label, className = '', children }) {
   const ref = useRef(null);
   // Never taller than the room left in the viewport box (it clips overflow).
   useLayoutEffect(() => {
@@ -154,7 +155,7 @@ export default function Toolbar({ view, previewMode, onMode, fullscreen, canFull
   ].filter(Boolean);
 
   // How many fit inline: toolbar width minus modes, zoom group and padding.
-  const modesW = tw >= 760 ? 340 : 160;
+  const modesW = tw >= 760 ? 400 : 190;
   const rest = tw - 16 - modesW - 120 - 12;
   const all = Math.floor(rest / SLOT) >= items.length;
   const slots = all ? items.length : Math.max(0, Math.floor((rest - SLOT) / SLOT));

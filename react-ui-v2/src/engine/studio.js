@@ -76,7 +76,7 @@ export const useStudio = create((set, get) => ({
   frame: 1,
   preview: EMPTY_PREVIEW,
   previewRevision: 0,           // refresh even when re-selecting the same target and frame
-  previewMode: 'swap',          // swap | original | compare
+  previewMode: 'swap',          // swap | original | compare | quad | reference | grid
   busy: '',                     // the action in flight, for spinners
   tool: 'pick',                 // viewport tool: pick | mask | roto | pin
   brush: { size: 28, erase: false },

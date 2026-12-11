@@ -44,6 +44,57 @@ test('compare shows the wipe and quad shows four live panes', async ({ page, v2 
   expect(v2.errors).toEqual([]);
 });
 
+test('grid renders one pane per enhancer, mask, swapper and upscaler, and Use applies a pane', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  await page.getByTestId('mode-grid').click();
+  await expect(page.getByTestId('pv-gridbar')).toBeVisible();
+  const panes = page.getByTestId('pv-grid-pane');
+  const sent = (key) => [...new Set(v2.bodiesOf('/api/preview').map((b) => b[key]))];
+
+  // Enhancer (1.0's defaults): four panes, each its own request with only the enhancer varied.
+  await expect(panes).toHaveCount(4);
+  const enh = ['None', 'GPEN', 'Restoreformer++', 'GFPGAN'];
+  await expect.poll(() => enh.every((v) => sent('selected_enhancer').includes(v))).toBe(true);
+  for (const b of v2.bodiesOf('/api/preview').filter((x) => enh.includes(x.selected_enhancer))) expect(b.enhancer).toBe(b.selected_enhancer);
+  await expect(page.locator('[data-testid="pv-grid"] img[data-pv-src="swap"]')).toHaveCount(4);
+
+  // Removing a pane leaves three; the Variants menu adds one back.
+  await page.getByRole('button', { name: 'Remove GFPGAN' }).click();
+  await expect(panes).toHaveCount(3);
+  await page.getByTestId('pv-grid-add').click();
+  await page.getByTestId('pv-grid-menu').getByRole('menuitemcheckbox', { name: 'Codeformer', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(panes).toHaveCount(4);
+  await expect(page.getByTestId('pv-grid-chip').last()).toContainText('Codeformer');
+
+  // Use applies that pane's value to the real setting.
+  await panes.nth(1).getByTestId('pv-grid-use').click();
+  await expect.poll(() => v2.bodiesOf('/api/settings').some((b) => b.selected_enhancer === 'GPEN')).toBe(true);
+  await expect(panes.nth(1)).toHaveClass(/pv-pane-cur/);
+
+  // Mask and swapper vary their own key.
+  await page.getByTestId('pv-grid-kind-mask').click();
+  await expect.poll(() => ['DFL XSeg', 'Face Occluder'].every((v) => sent('mask_engine').includes(v))).toBe(true);
+  await page.getByTestId('pv-grid-kind-swapper').click();
+  await expect.poll(() => ['inswapper', 'reswapper', 'hyperswap', 'simswap'].every((v) => sent('swap_model').includes(v))).toBe(true);
+
+  // Upscale upscales the swap preview once per model instead of re-running the swap.
+  await page.getByTestId('pv-grid-kind-upscale').click();
+  await expect(panes).toHaveCount(2);
+  await expect.poll(() => v2.bodiesOf('/api/preview_upscale').map((b) => b.subtype).sort()).toEqual(expect.arrayContaining(['esrganx2', 'esrganx4']));
+  expect(v2.bodiesOf('/api/preview_upscale').every((b) => typeof b.image === 'string' && b.image.length > 0)).toBe(true);
+
+  // The choice survives a reload; leaving the mode removes the grid.
+  await page.reload();
+  await readyStudio(page, v2);
+  await page.getByTestId('mode-grid').click();
+  await expect(page.getByTestId('pv-grid-kind-upscale')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('mode-swap').click();
+  await expect(page.getByTestId('pv-grid')).toHaveCount(0);
+  await expect(page.getByTestId('pv-gridbar')).toHaveCount(0);
+  expect(v2.errors).toEqual([]);
+});
+
 test('dragging on the timeline strip moves the playhead', async ({ page, v2 }) => {
   await readyStudio(page, v2);
   const strip = page.getByTestId('timeline-strip');

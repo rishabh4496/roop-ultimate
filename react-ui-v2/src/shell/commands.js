@@ -56,6 +56,8 @@ export function useCommands({ screens, screen, go, toggleTerminal }) {
     pre('pv-compare', 'Compare: wipe original and swap', 'mode:compare');
     pre('pv-quad', 'Compare: four-up', 'mode:quad');
     pre('pv-reference', 'Compare against the reference output', 'mode:reference');
+    pre('pv-grid', 'Compare: grid of enhancers, mask engines, swappers or upscalers', 'mode:grid',
+      { keywords: ['viewport', 'preview', 'grid', 'enhancer', 'mask', 'swapper', 'upscale'] });
     pre('pv-fit', 'Zoom to fit', 'fit', { hint: HINTS['pv-fit']() });
     pre('pv-100', 'Zoom to 100%', 'zoom100', { hint: HINTS['pv-100']() });
     pre('pv-in', 'Zoom in', 'zoomin', { hint: HINTS['pv-in']() });
