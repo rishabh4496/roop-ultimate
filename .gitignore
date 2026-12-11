@@ -117,3 +117,6 @@ temp_fs_inspect/
 app/scratch/
 *.npy
 test_gpen256pro_out.png
+
+# Render outputs from benchmark runs (~95 MB each)
+benchmarks/*.mp4

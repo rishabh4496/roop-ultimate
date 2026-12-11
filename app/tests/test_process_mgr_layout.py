@@ -58,7 +58,11 @@ class ProcessMgrBoundaryTest(unittest.TestCase):
                      and node.name == "BatchProcessingMixin")
         methods = [node.name for node in mixin.body
                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        self.assertEqual(["run_batch_inmem"], methods)
+        # One public entry point. Its body may sit in one private method: run_batch_inmem wraps
+        # _run_batch_inmem in recognizer_adaface.render_scope() so the crop policy lasts exactly
+        # one render (test_recognition_crop_keypoints overrides that body as its seam).
+        self.assertEqual(["run_batch_inmem"], [m for m in methods if not m.startswith("_")])
+        self.assertLessEqual(set(m for m in methods if m.startswith("_")), {"_run_batch_inmem"})
 
 
 if __name__ == "__main__":
