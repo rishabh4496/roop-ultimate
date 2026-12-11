@@ -1323,9 +1323,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             self._face_matte_stats_obj = _FMStats()      # per run, like the F2a counters
             _fm_counts = self._face_matte_stats_obj.d
             try:
-                _fm_alpha = float(os.environ.get('ROOP_FACE_MATTE_SMOOTH_ALPHA', '0.3'))
+                _fm_alpha = float(os.environ.get('ROOP_FACE_MATTE_SMOOTH_ALPHA', '0.55'))
             except ValueError:
-                _fm_alpha = 0.3
+                _fm_alpha = 0.55
             _fm_alpha = min(1.0, max(0.05, _fm_alpha))
             # 0 = the pre-2026-12-09 unlimited EMA (see MatteSmoother "REACH").
             try:
@@ -4472,11 +4472,23 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 def _claim_priority(f):
                     is_interp = bool(f.get('_interpolated')) if isinstance(f, dict) else False
                     tid = f.get('_track_id') if isinstance(f, dict) else None
+                    mapped_src = (
+                        track_source_index(track_source_map.get(tid))
+                        if tid is not None else None
+                    )
                     has_locked_track = (
                         tid is not None
-                        and track_source_index(track_source_map.get(tid)) in allowed_source_indices
+                        and mapped_src in allowed_source_indices
                     )
-                    tier = (2 if is_interp else 0) + (0 if has_locked_track else 1)
+                    known_unbound_track = (
+                        tid is not None
+                        and tid in track_source_map
+                        and mapped_src is None
+                    )
+                    if known_unbound_track:
+                        tier = 4 if is_interp else 3
+                    else:
+                        tier = (2 if is_interp else 0) + (0 if has_locked_track else 1)
                     return (tier, _dist_to_any_person(f))
 
                 if len(faces) > 1:
@@ -4530,6 +4542,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     tid = face.get('_track_id') if isinstance(face, dict) else None
                     exact = (track_source_index(track_source_map.get(tid))
                              if tid is not None else None)
+                    known_unbound = (tid is not None
+                                     and tid in track_source_map
+                                     and exact is None)
                     if exact not in allowed_source_indices:
                         exact = None
                     if exact is not None and tid in claimed_track_ids:
@@ -4537,7 +4552,12 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
 
                     best_j, best_cost = -1, float('inf')
                     gate_passed = []
-                    if exact is None and entries:
+                    # A track the whole-clip pre-pass already evaluated and left
+                    # unbound (`NO SOURCE`) must not spatially hijack another
+                    # person's entry (especially when contact contamination
+                    # waives the appearance gate below). It falls through cleanly
+                    # to the per-frame threshold matcher (which skips dirty crops).
+                    if exact is None and not known_unbound and entries:
                         bb = face.bbox
                         c = np.array([(bb[0] + bb[2]) * 0.5, (bb[1] + bb[3]) * 0.5], np.float32)
                         for j, entry in enumerate(entries):
@@ -4886,6 +4906,14 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                 if (self.options.selected_index if single_person
                                     else rank.get(g, 0)) == vetoed_track_src}
                         best_g, best_d = None, id_threshold
+                        if (tid is not None
+                                and tid in (getattr(self, '_over_gate_tracks', None) or ())):
+                            # Long established bystander tracks whose clean mean exceeded
+                            # id_threshold must clear the strict confirmation floor on
+                            # per-frame fallback instead of flickering on tail noise.
+                            _cap = getattr(self, '_over_gate_fallback_cap', None)
+                            if _cap is not None:
+                                best_d = min(best_d, float(_cap))
                         # Why each candidate dropped out, because four different
                         # failures used to arrive at the same audit bucket and it
                         # was reported as "over match threshold" for all of them.
@@ -6845,19 +6873,30 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     try:
                         from roop import watchdog
                         _cur_fidx = getattr(self._tls, 'frame_idx', None)
-                        # One baseline per face AND per mask processor: its track id, else its
-                        # coarse bbox cell. The occluder is injected after the face-mask engine,
-                        # so every face passes through here twice per frame with masks of
-                        # different resolution; sharing a baseline compared one against the other.
-                        _wd_key = self._temporal_track_id(target_face)
-                        if _wd_key is None:
-                            _bb = getattr(target_face, 'bbox', None)
-                            _wd_key = (('bbox',) + tuple(int(v) // 64 for v in _bb[:2])
-                                       if _bb is not None else ('face', face_index))
-                        watchdog.check_mask_geometry(
-                            _cur_fidx if _cur_fidx is not None else 0, _img_mask,
-                            stream_key=(_wd_key, face_index, getattr(p, 'processorname', None)),
-                            engine=getattr(p, 'processorname', None))
+                        _yield_rec = getattr(self._tls, '_occ_yielded_to_rux', None)
+                        _is_occ_yield = (
+                            getattr(p, 'processorname', None) == 'mask_occluder'
+                            and _yield_rec is not None
+                            and target_face is not None
+                            and _yield_rec[0] == id(target_face)
+                            and _yield_rec[1] == _cur_fidx
+                        )
+                        if _is_occ_yield:
+                            self._tls._occ_yielded_to_rux = None
+                        else:
+                            # One baseline per face AND per mask processor: its track id, else its
+                            # coarse bbox cell. The occluder is injected after the face-mask engine,
+                            # so every face passes through here twice per frame with masks of
+                            # different resolution; sharing a baseline compared one against the other.
+                            _wd_key = self._temporal_track_id(target_face)
+                            if _wd_key is None:
+                                _bb = getattr(target_face, 'bbox', None)
+                                _wd_key = (('bbox',) + tuple(int(v) // 64 for v in _bb[:2])
+                                           if _bb is not None else ('face', face_index))
+                            watchdog.check_mask_geometry(
+                                _cur_fidx if _cur_fidx is not None else 0, _img_mask,
+                                stream_key=(_wd_key, face_index, getattr(p, 'processorname', None)),
+                                engine=getattr(p, 'processorname', None))
                     except Exception:
                         pass
                 if self._stab_history is not None and _img_mask is not None:
@@ -7968,6 +8007,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             self.enh_stabilizer.reset()
         self._track_assignments = None
         self._track_source_map = None
+        self._over_gate_tracks = None
+        self._over_gate_fallback_cap = None
         self._precomputed_kps = None
         self._lipsync_audio = None
         self._memory_stage_log = []

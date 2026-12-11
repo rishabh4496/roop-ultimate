@@ -203,6 +203,26 @@ def test_protections_beyond_the_silhouette_survive_the_release():
     assert keep[126:136, 182:190].max() < 0.05            # the swap's nose below it is still owned
 
 
+def test_soft_dip_inside_feature_core_is_released_while_enclosed_occluder_stays():
+    """Soft profile highlight dips (kt < 0.5) inside the mouth/nose feature core
+    are released to the swap while enclosed occluders (kt >= 0.5) remain kept."""
+    plate = _img(_face(10))
+    swap = _img(_face(22))
+    tk = seg(plate)
+    lm = np.zeros((106, 2), np.float32)
+    lm[:] = (110, 128)
+    # Place mouth core landmarks around (125, 165) deep inside the face core
+    mouth_pts = [(118, 162), (132, 162), (132, 170), (118, 170), (125, 166)]
+    for idx, pt in zip([52, 55, 61, 65, 68, 70], mouth_pts + [(125, 166)]):
+        lm[idx] = pt
+    tk[163:169, 120:130] = 0.25                          # soft highlight inside mouth core
+    tk[95:115, 95:115] = 1.0                              # enclosed occluder outside mouth
+    m = build_matte(plate, swap, yaw_deg=80.0, segment=seg, target_keep=tk, landmarks_crop=lm)
+    keep = m.keep(tk)
+    assert keep[164:168, 121:129].max() < 0.05
+    assert keep[97:113, 97:113].min() > 0.99
+
+
 def test_the_background_fill_is_opt_in():
     plate = _img(_face(22))
     swap = _passthrough_swap(plate)

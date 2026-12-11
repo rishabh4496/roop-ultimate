@@ -308,14 +308,27 @@ def build_matte(plate_crop: np.ndarray, swap_crop: np.ndarray, *, yaw_deg: float
         return FaceMatte.none('silhouettes disagree too much')
 
     sig = EDGE_SIGMA_256 * n / 256.0
+    pad = max(1, int(round(FEATURE_PAD_FRAC * n)))
+    lm = None
+    if landmarks_crop is not None:
+        lm = np.asarray(landmarks_crop, np.float32) * (n / float(plate_crop.shape[0]))
+    F_raw = _feature_cores(lm, (n, n), pad)
+    F = F_raw & (Tf | Sf)
+
     # Ownership follows the swap's own face probability wherever the target's
     # verdict is only its silhouette: outside the target's solid core (its outer
     # RIM_PX included - XSeg's soft edge there kept 30-50% plate where the swap's
-    # face carries on), within the band. Full strength inside the swap's face; the
-    # only ramp is the swap segmentation's own edge, so a 1 px strip is owned.
+    # face carries on), within the band, plus soft target-XSeg dips (kt < 0.5,
+    # away from any enclosed occluder) inside the nose/mouth feature cores.
     rim = max(1, int(round(RIM_FRAC_256 * n / 256.0)))
-    outer = (d_in <= rim) | ~Tf
-    fs = np.clip((0.5 - ks) / 0.4 + 0.5, 0.0, 1.0)        # 0 at keep 0.7, 1 at keep 0.3
+    holes = Tf & ~T
+    if holes.any():
+        holes = cv2.dilate(
+            holes.astype(np.uint8),
+            np.ones((2 * rim + 1, 2 * rim + 1), np.uint8),
+        ) > 0
+    outer = (d_in <= rim) | ~Tf | ((F_raw | (ks < 0.25)) & T & ~holes)
+    fs = np.clip((0.7 - ks) / 0.25, 0.0, 1.0)              # 0 at keep 0.7, 1 at keep 0.45
     own_b = fs * (outer & (d_out <= band)).astype(np.float32) * s
     if protect is not None:
         pr = np.squeeze(np.asarray(protect, np.float32))
@@ -340,11 +353,6 @@ def build_matte(plate_crop: np.ndarray, swap_crop: np.ndarray, *, yaw_deg: float
 
     # What the paste matte must reach: region B, region A, and the feature cores
     # inside the target face, so the paste feather never crosses nose/lips/eyes.
-    pad = max(1, int(round(FEATURE_PAD_FRAC * n)))
-    lm = None
-    if landmarks_crop is not None:
-        lm = np.asarray(landmarks_crop, np.float32) * (n / float(plate_crop.shape[0]))
-    F = _feature_cores(lm, (n, n), pad) & (Tf | Sf)
     core = (B | (A if fill_alpha is not None else False) | F | (own_b > 0.5 * s)).astype(np.float32)
     extend = np.clip(cv2.GaussianBlur(core, (0, 0), sig), 0.0, 1.0)
     extend = np.maximum(extend, core) * s
@@ -444,8 +452,13 @@ class MatteSmoother:
                     p_own = p_own * g_own
                 if g_ext is not None:
                     p_ext = p_ext * g_ext
-                own = a * own + (1.0 - a) * p_own
-                ext = a * ext + (1.0 - a) * p_ext
+                # Let rising ownership claim moving profile nose/lip edges promptly
+                # instead of dragging stale un-owned plate halo behind a turning head.
+                a_rise = max(a, 0.7)
+                a_own = np.where(own > p_own, a_rise, a).astype(np.float32)
+                a_ext = np.where(ext > p_ext, a_rise, a).astype(np.float32)
+                own = a_own * own + (1.0 - a_own) * p_own
+                ext = a_ext * ext + (1.0 - a_ext) * p_ext
                 self.stats['smoothed'] = self.stats.get('smoothed', 0) + 1
         self._prev[key] = (t, np.asarray(M, np.float64).copy(), own, ext)
         matte.own_swap = own if own.max() > 0.01 else None

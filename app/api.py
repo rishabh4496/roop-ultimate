@@ -3990,6 +3990,15 @@ def target_auto_angles(payload: dict = Body(...)):
         if len(scored) == 1 and not other_embeddings and best_d > LONE_ACCEPT:
             rejected['unguarded frame'] += 1
             return None
+        # Do not bank a face whose recognition crop is contaminated by an
+        # adjacent person (e.g., kissing/cheek-to-cheek): otherwise that mixed
+        # embedding enters the angle bank and matches the bystander later.
+        if len(faces) > 1:
+            from roop import face_contact
+            face_contact.annotate(faces)
+            if face_contact.unreliable(best_f):
+                rejected['contact crop'] += 1
+                return None
         kps = getattr(best_f, 'kps', None)
         pose_bin = _pose_bin(kps) if kps is not None else None
         if pose_bin is None:

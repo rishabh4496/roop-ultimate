@@ -135,8 +135,15 @@ def nonfrontal_routing_enabled():
     return nonfrontal_mask_mode() == 'auto'
 
 
-def _region_owner_in_crop(region, orig_frame, matrix, shape):
-    """Warp face-overlap ownership from full-frame coordinates into crop space."""
+def _region_owner_in_crop(region, orig_frame, matrix, shape, src_shape=None):
+    """Warp face-overlap ownership from full-frame coordinates into crop space.
+
+    ``matrix`` maps full-frame coordinates into ``src_shape`` (defaulting to
+    ``shape`` when omitted).  When the target mask crop ``shape`` differs in
+    resolution from ``src_shape`` (for example RealityUX returning a 512x512
+    mask for a 256x256 swap crop), scale the affine output rows to match
+    ``shape`` instead of warping into the top-left quadrant.
+    """
     if region is None or orig_frame is None or matrix is None or shape is None:
         return None
     try:
@@ -154,7 +161,13 @@ def _region_owner_in_crop(region, orig_frame, matrix, shape):
         sx0, sy0 = x0 - int(region.x0), y0 - int(region.y0)
         owner[y0:y1, x0:x1] = own[sy0:sy0 + (y1 - y0), sx0:sx0 + (x1 - x0)]
         ch, cw = int(shape[0]), int(shape[1])
-        return cv2.warpAffine(owner, np.asarray(matrix, dtype=np.float32),
+        mat = np.array(matrix, dtype=np.float32, copy=True)
+        if src_shape is not None and len(src_shape) >= 2:
+            sh, sw = int(src_shape[0]), int(src_shape[1])
+            if sh > 0 and sw > 0 and (ch != sh or cw != sw):
+                mat[0, :] *= float(cw) / float(sw)
+                mat[1, :] *= float(ch) / float(sh)
+        return cv2.warpAffine(owner, mat,
                               (cw, ch), flags=cv2.INTER_LINEAR,
                               borderMode=cv2.BORDER_CONSTANT, borderValue=1.0)
     except Exception as _degrade_error:
@@ -1697,7 +1710,21 @@ class MaskingMixin:
                     M=M,
                     orig_frame=orig_frame,
                 )
+                if bool(getattr(roop.globals, 'enable_xseg_occlusion', False)):
+                    try:
+                        self._tls._last_rux_occ = (
+                            id(target_face) if target_face is not None else None,
+                            getattr(self._tls, 'frame_idx', None),
+                            np.squeeze(np.asarray(img_mask, dtype=np.float32)).copy(),
+                        )
+                    except Exception as _rux_err:
+                        _swallowed("roop/procmgr_masking.py:last_rux_occ", _rux_err, "skipping RUX mask snapshot")
+                        self._tls._last_rux_occ = None
+                else:
+                    self._tls._last_rux_occ = None
             else:
+                if p_name not in ('mask_occluder', 'mask_xseg3'):
+                    self._tls._last_rux_occ = None
                 img_mask = processor.Run(frame, self.options.masking_text)
                 if p_name == 'mask_xseg' and mask_guided_filter_enabled():
                     with _prof('mask_refine'):
@@ -1705,12 +1732,41 @@ class MaskingMixin:
 
         # Specific improvement for the occluder family: threshold and blur to
         # prevent ghosting (xseg_3 shares the face_occluder output convention).
+        self._tls._occ_yielded_to_rux = None
         if p_name in ('mask_occluder', 'mask_xseg3'):
             if p_name == 'mask_occluder':
                 binary_mask = (img_mask > 0.35).astype(np.float32)
                 k = _edge_blur_kernel(M, frame.shape, img_mask.shape)
                 img_mask = (cv2.GaussianBlur(binary_mask, (k, k), 0) if k > 1
                             else binary_mask)
+                # Guard against face_occluder.onnx collapsing on profile / kissing
+                # faces when Mask_RealityUX already ran with DFL XSeg occlusion.
+                _rux_rec = getattr(self._tls, '_last_rux_occ', None)
+                if (_rux_rec is not None and target_face is not None
+                        and _rux_rec[0] == id(target_face)
+                        and _rux_rec[1] == getattr(self._tls, 'frame_idx', None)):
+                    _rux_arr = _rux_rec[2]
+                    _occ_arr = np.squeeze(np.asarray(img_mask, dtype=np.float32))
+                    _rux_keep = float((_rux_arr < 0.5).sum()) / max(1, _rux_arr.size)
+                    _occ_keep = float((_occ_arr < 0.5).sum()) / max(1, _occ_arr.size)
+                    from roop import face_contact
+                    _turned_or_contact = face_contact.unreliable(target_face)
+                    if not _turned_or_contact:
+                        try:
+                            from roop.face_analyser import face_yaw_pitch
+                            _yaw, _ = face_yaw_pitch(target_face)
+                            if abs(float(_yaw)) >= 25.0:
+                                _turned_or_contact = True
+                        except Exception as _yp_err:
+                            _swallowed("roop/procmgr_masking.py:occ_yaw", _yp_err, "yaw check skipped")
+                    if _turned_or_contact or (_rux_keep > 0.12 and _occ_keep < 0.65 * _rux_keep):
+                        # Trust Mask_RealityUX's XSeg + FaceParser segmentation instead
+                        # of letting face_occluder erase profile/kissing cheeks or jaws.
+                        img_mask = np.zeros_like(img_mask, dtype=np.float32)
+                        self._tls._occ_yielded_to_rux = (
+                            id(target_face),
+                            getattr(self._tls, 'frame_idx', None),
+                        )
             else:
                 # Stage 7: Confidence-aware smoothstep refinement & photographic edge guided filtering
                 # replaces hard >0.35 thresholding which caused mask popping and edge shimmer.
@@ -1813,7 +1869,7 @@ class MaskingMixin:
         # Enforce per-face ownership before temporal observation. A neighboring
         # face therefore becomes an explicit restore region for this face's
         # mask, preventing mask leakage and cross-face blending at the source.
-        _owner = _region_owner_in_crop(region, orig_frame, M, img_mask.shape)
+        _owner = _region_owner_in_crop(region, orig_frame, M, img_mask.shape, src_shape=frame.shape)
         if _owner is not None:
             _restore = 1.0 - _owner
             _mask_arr = np.asarray(img_mask, dtype=np.float32)

@@ -2115,9 +2115,11 @@ class TrackingMixin:
                 strong = d <= assign_max
                 if not strong and _TRACK_ASSIGN_MIN_OBS > 0:
                     # The mean failed, but check whether enough of this
-                    # track's OWN individual frames independently pass the
-                    # same gate — see _TRACK_ASSIGN_MIN_OBS for why that is
-                    # trustworthy evidence even where the blurred mean is not.
+                    # track's OWN individual frames are unambiguous direct
+                    # matches (<= minobs_gate, capped at gate_floor) — not
+                    # borderline <= assign_max noise that can rescue a
+                    # bystander track over hundreds of frames.
+                    minobs_gate = min(assign_max, gate_floor) if gate_floor > 0 else assign_max
                     hits = 0
                     hit_frames = []
                     for f_idx, face in (t.get('obs') or {}).items():
@@ -2132,7 +2134,7 @@ class TrackingMixin:
                         # clean mean decisively says it is somebody else.
                         if face_contact.unreliable(face):
                             continue
-                        if min(compute_cosine_distance(e, oe) for e in embs) <= assign_max:
+                        if min(compute_cosine_distance(e, oe) for e in embs) <= minobs_gate:
                             hits += 1
                             hit_frames.append(f_idx)
                             if hits >= _TRACK_ASSIGN_MIN_OBS:
@@ -2141,7 +2143,7 @@ class TrackingMixin:
                                     break
                     if strong and _DEBUG_MATCH:
                         print(f"[MINOBS] track {t['id']} rescued for group {g} "
-                              f"(mean d={d:.2f} > gate {assign_max:.2f}) by "
+                              f"(mean d={d:.2f} > gate {assign_max:.2f}, minobs<={minobs_gate:.2f}) by "
                               f"{hits} clean frame(s): {hit_frames}", flush=True)
                 if strong and bystanders is not None:
                     # Closer to a registered bystander than to this person: not
@@ -2589,6 +2591,22 @@ class TrackingMixin:
                 inherited[tid] = (claimant, -1.0)  # negative distance = elimination, not a distance
                 person_tracks.setdefault(target_g, []).append(tid)
                 person_assigned_frames[target_g].update(t_frames)
+
+        over_gate = set()
+        for t in tracks:
+            tid = t['id']
+            if track_src.get(tid) is not None:
+                continue
+            n_clean = int((t.get('ada_n') if identity_active else t.get('emb_n')) or 0)
+            if n_clean < _BYSTANDER_MIN_OBS:
+                continue
+            dists = [photo_d[(tid, g)] for g in persons if (tid, g) in photo_d]
+            if dists and min(dists) > identity_threshold:
+                over_gate.add(tid)
+        self._over_gate_tracks = frozenset(over_gate)
+        self._over_gate_fallback_cap = (
+            min(identity_threshold, gate_floor) if gate_floor > 0 else identity_threshold
+        )
 
         return track_src, assign_max, refused_margin, inherited
 

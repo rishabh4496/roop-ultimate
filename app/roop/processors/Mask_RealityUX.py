@@ -183,7 +183,21 @@ def _non_target_keep_mask(mask_shape, crop_shape, M, non_targets, target_face=No
         return out
     sx, sy = w / float(cw), h / float(ch)
     for ntf in non_targets:
-        bbox = getattr(ntf, "bbox", None)
+        nlm = ntf.get("landmark_2d_106") if isinstance(ntf, dict) else getattr(ntf, "landmark_2d_106", None)
+        if nlm is None:
+            nlm = ntf.get("landmark_3d_68") if isinstance(ntf, dict) else getattr(ntf, "landmark_3d_68", None)
+        drew_hull = False
+        if nlm is not None:
+            n_pts = _frame_pts_to_crop(nlm, M)
+            if n_pts is not None and len(n_pts) >= 5:
+                n_scaled = n_pts * np.array([sx, sy], np.float32)
+                n_scaled = np.clip(n_scaled, -4.0 * max(h, w), 5.0 * max(h, w))
+                n_hull = cv2.convexHull(np.round(n_scaled).astype(np.int32))
+                cv2.fillConvexPoly(out, n_hull, 255)
+                drew_hull = True
+        if drew_hull:
+            continue
+        bbox = ntf.get("bbox") if isinstance(ntf, dict) else getattr(ntf, "bbox", None)
         if bbox is None or len(bbox) < 4:
             continue
         x1, y1, x2, y2 = [float(v) for v in bbox[:4]]
@@ -520,6 +534,10 @@ class Mask_RealityUX():
                     eroded_f = eroded_occ.astype(np.float32) / 255.0
                     feathered_occ = _scaled_blur(eroded_f, 9, 2.0, _s)
                     feathered_occ = np.clip(feathered_occ, 0.0, 1.0)
+                    # Cap blur bleed by raw XSeg weight so Stage-7 cannot creep
+                    # inward past the profile contour into soft lips/nose or
+                    # trip FaceMatte's non-XSeg extra protection floor.
+                    feathered_occ = np.minimum(feathered_occ, xseg_mask)
 
                     # In RealityUX mask convention, 1.0 = keep original, 0.0 = swap.
                     # Overlaying occluding objects cleanly preserves them in foreground
