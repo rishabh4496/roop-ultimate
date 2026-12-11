@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { UserPlus, Library, Eraser, X, Check, ClipboardPaste, LayoutGrid, Trash2, CopyX, WifiOff, ChevronDown, RefreshCw, Loader2, Users, ExternalLink } from 'lucide-react';
+import { UserPlus, Library, Eraser, X, Check, ClipboardPaste, LayoutGrid, Trash2, CopyX, WifiOff, ChevronDown, RefreshCw, Loader2, Users, ExternalLink, Images, ScanFace } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
 import { useLibrary } from '../../screens/a/useLibrary';
 import { useRun } from '../../engine/run';
@@ -102,6 +102,7 @@ export function CastPanel({ onOpenLibrary }) {
   const thumb = useStudioUi((s) => s.thumb);
   const setThumb = useStudioUi((s) => s.setThumb);
   const input = useRef(null);
+  const setInput = useRef(null);
   const grid = useRef(null);
   const anchor = useRef(null);
   const [over, setOver] = useState(false);          // files hovering over the cast
@@ -236,7 +237,21 @@ export function CastPanel({ onOpenLibrary }) {
           <button type="button" className="btn btn-ghost btn-sm ml-auto" onClick={() => removeMany(imageDups)}>Remove repeats</button>
         </div>
       )}
-      <input ref={input} type="file" multiple accept="image/*,.fsz" className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setInput.current?.click()} data-testid="cast-add-set"
+          title="Pick several photos of the SAME person: they become one face with several angles, and the swap picks the best angle per frame (instead of one cast face per photo)">
+          <Images size={12} /> One person, several photos
+        </button>
+        {info.some((x) => Number(x?.count) > 1) && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => useStudio.getState().frontalThumbs()} data-testid="cast-frontal-thumbs"
+            title="Set each multi-angle face's thumbnail to its most frontal photo">
+            <ScanFace size={12} /> Frontal thumbnails
+          </button>
+        )}
+      </div>
+      <input ref={input} type="file" multiple accept="image/*,.fsz" className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} data-testid="cast-add-input" />
+      <input ref={setInput} type="file" multiple accept="image/*" className="hidden" aria-label="Photos of one person"
+        onChange={(e) => { useStudio.getState().addSourceSet(Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'))); e.target.value = ''; }} data-testid="cast-add-set-input" />
       <CastLibrary onOpenLibrary={onOpenLibrary} />
     </Section>
   );

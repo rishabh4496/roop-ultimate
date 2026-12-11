@@ -1,14 +1,16 @@
 // Building blocks of the Studio's side panels: the collapsible, filterable Section; controls that know
 // their machine default (a dot when changed, double-click the label or press the reset icon);
 // and the small charts of the render deck.
-import React, { createContext, useContext, useEffect, useId, useMemo } from 'react';
-import { ChevronDown, RotateCcw } from 'lucide-react';
+import React, { createContext, useContext, useEffect, useId, useMemo, useState } from 'react';
+import { ChevronDown, Info, RotateCcw } from 'lucide-react';
 import { Panel } from '../../fx/effects';
 import { useStudio } from '../../engine/studio';
 import { changedFromDefault, sameValue } from '../../engine/presets';
-import { useStudioUi, SECTIONS, sectionHits, matchText } from './uiStore';
+import { useStudioUi, SECTIONS, sectionHits, matchText, isOpen } from './uiStore';
 
 const FilterCtx = createContext(null);
+/** The control filter's hits for the enclosing Section ({ query, titleMatch, labels }), or null with no filter. */
+export const useFilterHits = () => useContext(FilterCtx);
 
 /**
  * One filterable control: hidden while the filter is active and neither the section title nor this
@@ -26,7 +28,7 @@ export function Ctl({ label, children }) {
  * `pinned` sections are never hidden by the filter (the Render section while a render runs).
  */
 export function Section({ id, title, accent, actions, beam = false, pinned = false, keys, className = '', bodyClass = 'p-3', children, ...rest }) {
-  const stored = useStudioUi((s) => s.open[id] !== false);
+  const stored = useStudioUi((s) => isOpen(s, id));
   const query = useStudioUi((s) => s.filter);
   const toggle = useStudioUi((s) => s.toggle);
   const settings = useStudio((s) => s.settings);
@@ -63,18 +65,39 @@ function ResetButton({ label, defaultText, onReset }) {
   );
 }
 
+/**
+ * 1.0's long help ("info"): a small (i) after the label that opens the text under the control. Kept
+ * out of sight until asked for: 1.0's notes run to a paragraph, and a column of them buries the sliders.
+ */
+function useInfo(info, label) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (!info) return { button: null, text: null };
+  return {
+    button: (
+      <button type="button" className={`st-info-btn ${open ? 'on' : ''}`} aria-expanded={open} aria-controls={open ? id : undefined}
+        aria-label={`About ${label}`} title={open ? 'Hide the note' : 'What this does'} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
+        onDoubleClick={(e) => e.stopPropagation()} data-testid="info-toggle">
+        <Info size={11} aria-hidden="true" />
+      </button>
+    ),
+    text: open ? <div id={id} className="field-hint st-info" data-testid="info-text">{info}</div> : null,
+  };
+}
+
 /** Double-clicking the label of a changed control resets it. */
 const resetOnLabel = (changed, onReset) => (e) => { if (changed && onReset && e.target.closest?.('label')) onReset(); };
 
-export function RSlider({ label, value, min = 0, max = 1, step = 0.01, onChange, format, hint, changed = false, onReset, defaultText }) {
+export function RSlider({ label, value, min = 0, max = 1, step = 0.01, onChange, format, hint, info, changed = false, onReset, defaultText }) {
   const id = useId();
+  const note = useInfo(info, label);
   const v = Number.isFinite(Number(value)) ? Number(value) : min;
   const fill = `${((v - min) / (max - min || 1)) * 100}%`;
   return (
     <Ctl label={label}>
       <div className="st-ctl" data-changed={changed ? 'true' : undefined} onDoubleClick={resetOnLabel(changed, onReset)}>
         <div className="flex items-center justify-between gap-2">
-          <label className="field-label !mb-0" htmlFor={id}>{label}</label>
+          <span className="flex min-w-0 items-center gap-1"><label className="field-label !mb-0" htmlFor={id}>{label}</label>{note.button}</span>
           <span className="flex items-center gap-1">
             {changed && onReset && <ResetButton label={label} defaultText={defaultText} onReset={onReset} />}
             <span className="font-mono text-[11.5px] text-[var(--accent-2)] tnum">{format ? format(v) : v}</span>
@@ -82,6 +105,7 @@ export function RSlider({ label, value, min = 0, max = 1, step = 0.01, onChange,
         </div>
         <input id={id} type="range" className="range" min={min} max={max} step={step} value={v} style={{ '--fill': fill }} onChange={(e) => onChange(Number(e.target.value))} />
         {hint && <div className="field-hint">{hint}</div>}
+        {note.text}
       </div>
     </Ctl>
   );
@@ -89,8 +113,9 @@ export function RSlider({ label, value, min = 0, max = 1, step = 0.01, onChange,
 
 const asOption = (o) => (typeof o === 'object' ? o : { value: o, label: String(o) });
 
-export function RSelect({ label, value, options = [], onChange, hint, changed = false, onReset, defaultText, className = '' }) {
+export function RSelect({ label, value, options = [], onChange, hint, info, changed = false, onReset, defaultText, className = '' }) {
   const id = useId();
+  const note = useInfo(info, label);
   const grouped = options.length && options.some((o) => o && o.group);
   const flat = (grouped ? options.flatMap((g) => g.options) : options).map(asOption);
   const known = flat.some((o) => String(o.value) === String(value ?? ''));
@@ -98,7 +123,7 @@ export function RSelect({ label, value, options = [], onChange, hint, changed = 
     <Ctl label={label}>
       <div className={`st-ctl ${className}`} data-changed={changed ? 'true' : undefined} onDoubleClick={resetOnLabel(changed, onReset)}>
         <div className="mb-1 flex items-center justify-between gap-2">
-          <label className="field-label !mb-0" htmlFor={id}>{label}</label>
+          <span className="flex min-w-0 items-center gap-1"><label className="field-label !mb-0" htmlFor={id}>{label}</label>{note.button}</span>
           {changed && onReset && <ResetButton label={label} defaultText={defaultText} onReset={onReset} />}
         </div>
         <select id={id} className="select" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
@@ -108,6 +133,30 @@ export function RSelect({ label, value, options = [], onChange, hint, changed = 
             : flat.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         {hint && <div className="field-hint mt-1">{hint}</div>}
+        {note.text}
+      </div>
+    </Ctl>
+  );
+}
+
+/** An on/off setting row: the label (with 1.0's note behind (i)), the switch, the changed marker and reset. */
+export function RSwitch({ label, checked, onChange, hint, info, changed = false, onReset, defaultText, testId }) {
+  const note = useInfo(info, label);
+  return (
+    <Ctl label={label}>
+      <div className="st-ctl" data-changed={changed ? 'true' : undefined}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="field-label !mb-0 truncate" title={label}>{label}</span>{note.button}
+          </span>
+          <span className="flex shrink-0 items-center gap-1">
+            {changed && onReset && <ResetButton label={label} defaultText={defaultText} onReset={onReset} />}
+            <button type="button" role="switch" aria-checked={!!checked} aria-label={label} className={`switch ${checked ? 'on' : ''}`}
+              onClick={() => onChange(!checked)} data-testid={testId}><i /></button>
+          </span>
+        </div>
+        {hint && <div className="field-hint">{hint}</div>}
+        {note.text}
       </div>
     </Ctl>
   );
@@ -135,6 +184,38 @@ export function SettingSelect({ setting, fallback, label, ...rest }) {
   const value = stored ?? fallback;
   const changed = def !== undefined && !sameValue(setting, value, def);
   return <RSelect label={label} value={value} onChange={(v) => set(setting, v)} changed={changed} onReset={() => set(setting, def)} defaultText={def !== undefined ? String(def) : undefined} {...rest} />;
+}
+
+/** A switch bound to one setting. */
+export function SettingSwitch({ setting, fallback, label, ...rest }) {
+  const stored = useStudio((s) => s.settings?.[setting]);
+  const set = useStudio((s) => s.setSetting);
+  const def = useDefault(setting);
+  const value = !!(stored ?? fallback);
+  const changed = def !== undefined && !sameValue(setting, value, !!def);
+  return <RSwitch label={label} checked={value} onChange={(v) => set(setting, v)} changed={changed} onReset={() => set(setting, def)} defaultText={def === undefined ? undefined : def ? 'on' : 'off'} testId={`switch-${setting}`} {...rest} />;
+}
+
+/** A text setting, committed on blur or Enter (not per keystroke: each commit is a settings write and a preview). */
+export function SettingText({ setting, fallback = '', label, placeholder, info }) {
+  const stored = useStudio((s) => s.settings?.[setting]);
+  const set = useStudio((s) => s.setSetting);
+  const value = String(stored ?? fallback ?? '');
+  const [draft, setDraft] = useState(value);
+  const id = useId();
+  const note = useInfo(info, label);
+  useEffect(() => { setDraft(value); }, [value]);
+  const commit = () => { if (draft !== value) set(setting, draft); };
+  return (
+    <Ctl label={label}>
+      <div className="st-ctl">
+        <span className="mb-1 flex items-center gap-1"><label className="field-label !mb-0" htmlFor={id}>{label}</label>{note.button}</span>
+        <input id={id} className="input" value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }} data-testid={`text-${setting}`} />
+        {note.text}
+      </div>
+    </Ctl>
+  );
 }
 
 // ── Charts ───────────────────────────────────────────────────────────────────

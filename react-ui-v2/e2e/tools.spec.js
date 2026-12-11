@@ -58,6 +58,16 @@ test('every precision tool is drawn, listed and carried by the preview request',
     await page.getByTestId('tool-blend').getByRole('button', { name: /Key at/ }).click();
     await expect(page.getByTestId('tool-blend')).toContainText(/Keyframes · 1/);
     await expect.poll(() => v2.posted('/api/identity/blend')).toBe(true);
+    // 1.0's "Export as .fsz": with a keyframe it is the identity at the playhead (0-based frame_index).
+    const exp = page.getByTestId('blend-export');
+    await exp.getByLabel('Preset name').fill('Ana x Bo');
+    await exp.getByRole('button', { name: /Export/ }).click();
+    await expect.poll(() => v2.bodiesOf('/api/identity/export_fsz').length).toBe(1);
+    const body = v2.bodiesOf('/api/identity/export_fsz')[0];
+    expect(body.name).toBe('Ana x Bo');
+    expect(body.recipe.enabled).toBe(true);
+    expect(body.recipe.components.length).toBeGreaterThanOrEqual(2);
+    expect(Number.isInteger(body.frame_index)).toBe(true);
   });
 
   await test.step('the tools panel says the render is cut into pieces, and the timeline has tool lanes', async () => {

@@ -12,6 +12,8 @@ import { PipelineBeams } from '../fx/effects';
 import { notify } from '../ui/controls';
 import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { Section, SettingSelect, SettingSlider, RSelect, RSlider, Ctl } from './panels/ui';
+import { Items, valueOf } from './panels/FineTune';
+import { LIPSYNC_ITEMS } from './panels/fineTuneSpec';
 import './panels/keys';
 
 // The cast, media and people panels live in ./panels; re-exported so the Studio imports them from here.
@@ -67,7 +69,7 @@ export function LookPanel() {
   );
 }
 
-const AUDIO_KEYS = ['mouth_custody_mode', 'lipsync_model'];
+const AUDIO_KEYS = ['mouth_custody_mode', 'lipsync_model', ...LIPSYNC_ITEMS.map((i) => i.key)];
 
 export function AudioPanel() {
   const view = useStudio(useShallow((s) => ({ clipFx: s.clipFx, targetMediaId: s.targetMediaId, selectedTarget: s.selectedTarget })));
@@ -105,6 +107,7 @@ export function AudioPanel() {
           changed={defaultMode !== null && mode !== defaultMode} onReset={() => act.setSettings(modePatch(defaultMode))} defaultText={defaultMode ? MODE_LABELS[defaultMode] : undefined}
           onChange={(value) => act.setSettings(modePatch(value))} />
         {mode === 'audio_driven_sync' && <SettingSelect setting="lipsync_model" fallback="wav2lip" label="Lip-sync model" options={lipsyncModels} />}
+        {mode === 'audio_driven_sync' && <Items items={LIPSYNC_ITEMS} v={(k) => valueOf(settings, k)} />}
         <Ctl label="External audio">
           <div className="flex flex-wrap items-center gap-2">
             <input ref={input} type="file" accept={AUDIO_ACCEPT} hidden onChange={upload} aria-label="External audio file" />

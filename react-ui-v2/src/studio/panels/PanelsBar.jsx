@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Search, X, ChevronsDownUp, ChevronsUpDown, Undo2, Redo2, SlidersHorizontal, GitCompareArrows } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
 import { describeStep } from '../../engine/presets';
-import { useStudioUi, FILTERABLE_IDS, SECTION_IDS, sectionHits } from './uiStore';
+import { useStudioUi, FILTERABLE_IDS, SECTION_IDS, sectionHits, isOpen } from './uiStore';
 import { DiffDialog, PresetsDrawer, SetupsDrawer } from './Presets';
 import { stepSettings } from './keys';
 import { notify } from '../../ui/controls';
@@ -15,7 +15,7 @@ export default function PanelsBar() {
   const query = useStudioUi((s) => s.filter);
   const setFilter = useStudioUi((s) => s.setFilter);
   const setAll = useStudioUi((s) => s.setAll);
-  const anyOpen = useStudioUi((s) => SECTION_IDS.some((id) => s.open[id] !== false));
+  const anyOpen = useStudioUi((s) => SECTION_IDS.some((id) => isOpen(s, id)));
   const past = useStudio((s) => s.hist.past);
   const future = useStudio((s) => s.hist.future);
   const active = useStudio((s) => s.activeSlot);

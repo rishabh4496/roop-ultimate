@@ -777,8 +777,22 @@ async function startServer() {
     });
   });
 
-  app.post('/api/source/add-folder', upload.none(), (req, res) => {
-    res.json({ source_faces: sourceThumbs, source_faces_info: sourceInfo });
+  // As api.source_add_folder: the uploaded images (field `files`) become ONE multi-angle source faceset.
+  app.post('/api/source/add-folder', upload.array('files'), (req, res) => {
+    const files = req.files as Express.Multer.File[] || [];
+    if (!files.length) {
+      res.json({ source_faces: sourceThumbs, source_faces_info: sourceInfo, error: 'no faces found in the reference images' });
+      return;
+    }
+    const idx = sourceThumbs.length;
+    const name = files[0].originalname.replace(/\.[^.]+$/, '');
+    sourceThumbs.push(createSampleFaceSvg(name, `${files.length} reference images`, '#1e293b', '#334155', idx + 10));
+    sourceInfo.push({
+      index: idx, id: `/mock/facesets/${name}-set`, name, path: files[0].originalname, width: 512, height: 512,
+      count: files.length, poses: ['Frontal', 'Left', 'Right'].slice(0, Math.min(3, files.length)),
+      angles: { pitch: 0, yaw: 0, roll: 0 }, quality: 0.94, landmarks: 106,
+    });
+    res.json({ source_faces: sourceThumbs, source_faces_info: sourceInfo, selected_source_index: selectedSourceIndex });
   });
 
   app.post('/api/source/remove', (req, res) => {

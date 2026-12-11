@@ -6,6 +6,7 @@ import RunDeck from './RunDeck';
 import ToolsPanel from './Tools';
 import PanelsBar from './panels/PanelsBar';
 import { AudioPanel, CastPanel, TargetsPanel, AnglePanel, PeoplePanel, PipelinePanel, LookPanel } from './Panels';
+import FineTunePanels from './panels/FineTune';
 import { Panel } from '../fx/effects';
 import { Gutter, useElementSize, useMedia, useWindowHeight } from '../ui/Split';
 import { useStudio, currentTarget } from '../engine/studio';
@@ -225,6 +226,7 @@ export default function Studio({ onOpenLibrary }) {
         <PipelinePanel />
         <LookPanel />
         {target?.frames > 1 && <AudioPanel />}
+        <FineTunePanels />
       </div>
       {rc && <Rail side="right" label="Render and tools" Icon={PanelRightOpen} onExpand={() => commit({ rc: false })} />}
     </div>

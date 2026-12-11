@@ -32,6 +32,31 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
     - Restore Ultra detail shows a warning unless the enhancer is Restore Ultra: `_restore_ultra_recombine` is the only reader.
   - **Known, not fixed:** after a sweep, the swept `roop.globals` values keep the last tile's values. The next `/api/preview` or `/api/swap` resets all six of them from its own payload (api.py 5160-5216 and 5935-6008), so this was judged harmless. It was not measured.
   - **Tests.** e2e "grid sweep 3x3 sends two axes…" (mock); `/api/preview/sweep` was added to `V2_MUST_HAVE`. **Not run** against the real engine, for the same reason as above.
+  - **Fix (same day, before push):** the Skin warmth axis swept −0.5 / 0 / 0.5, but the engine's scale is −100…100 (`procmgr_color._apply_skin_photometric_controls` clips to it and divides by 100), so the tiles differed by 0.5%. It now sweeps −50 / 0 / 50 over −100…100, as 1.0's slider.
+- **React UI 2.0: the rest of 1.0 that 2.0 could not reach.** The v1 → v2 inventory was built by diffing the API routes each client calls and the engine settings each one can write. Before this, 2.0 had no control for 83 settings that 1.0 edits; they kept whatever 1.0 or a preset last saved.
+  - **Fine-tune sections in the Studio's right column** (`studio/panels/FineTune.jsx`, spec in `fineTuneSpec.js`). These are 1.0's Inspector groups: Detection, Masking, Restoration & colour, Temporal, Eyes mouth & expression, Expression & gaze fidelity, and Pose angle & system. They are closed until opened.
+    - **Structure:** the conditions follow 1.0 (a child control shows only while its switch is on). So do the sub-groups (1.0's Disclosures) and the composite controls: parser regions with per-region grow, linked mask padding, restoration tiers, and the four temporal modes from 1.0's `temporalModes.js`, read back to "custom" when they no longer match.
+    - **Labels, help text and ranges are 1.0's, word for word.** `inspectorHelp.js` is generated from 1.0's JSX: 115 controls, 97 help notes. The notes sit behind an (i) on each label.
+    - **Behaviour:** every control has v2's changed marker and reset, is found by the control filter (including inside closed sections and sub-groups), and is covered by undo/redo.
+    - **Lip-sync:** 1.0's audio-driven lip-sync options (co-articulation mode, mouth cavity restore, jaw strength) are in Audio & mouth.
+  - **Every ported key has an engine reader:** each was grepped to `app/roop` on 2026-12-11.
+    - **Not ported:** 1.0's "VFX multi-pass" toggles (`vfx_multi_pass`, `vfx_export_matte`, `vfx_export_crops`): nothing reads them.
+    - **Not ported:** 1.0's colour-grading panel. Its lift/gamma/gain sliders write `lift_m`/`gamma_m`/`gain_m`, which nothing reads. Temperature, tint, vibrance and skin protect are copied onto `roop.globals` but have no reader either. Its LUT loader stores `file.name`, a bare name a browser upload gives, which the encoder cannot open.
+  - **Cast panel:**
+    - **One person, several photos:** 1.0's "add folder" (`/api/source/add-folder`) builds one multi-angle face instead of one cast face per photo.
+    - **Frontal thumbnails** (`/api/source/refresh_thumbs`).
+    - The mock's `add-folder` took no files (`upload.none()`), so it now takes them as the engine does.
+  - **Blend tab: Export .fsz.** 1.0's Identity Blender "Export as .fsz" (`/api/identity/export_fsz`). With keyframes, it exports the identity at the playhead.
+  - **Not ported yet:**
+    - the render-time monitors: live frame peek (`/api/live_frame`), head-pose HUD (`/api/trajectory/pose`), diagnostics profile (`/api/system/profile`) and the per-frame flamegraph;
+    - the broadcast and skin-tone scopes;
+    - the provider benchmark (`/api/settings/benchmark_*`; it needs an idle GPU);
+    - the timeline audio waveform (`/api/target/waveform`, `/api/audio/waveform`);
+    - video-to-faceset in the Editor (`/api/facemgr/frame`);
+    - the target face bank in People (`/api/target/face_bank`);
+    - the identity keyframe readout (`/api/identity/keyframes/evaluate`);
+    - quality profiles.
+  - **Tests:** e2e "fine-tune: …", "cast: several photos…", and the blend export step in tools.spec. The full v2 e2e suite passes (72), as does the light pytest suite (2934). **Not run** against the real engine or with the GPU suite: a render held the GPU the whole session.
 
 - **UltraMax Stage 4: frequency-split enhancer stabiliser, Nyquist-prefiltered warp-back, linear-light face-matte fill.**
   - **Enhancer stabiliser (`one_euro.EnhancerStabilizer`, `freq_split=`).** With UltraMax (or `ROOP_ENHANCER_FREQ_SPLIT=1` / `enhancer_freq_split`), the blend is applied to the LOW band only (sigma 3.2 px, `FrequencySplitEnhancerStabiliser.update_numpy`). The current frame's pores, lashes and catchlights pass through instead of being averaged over ~3 frames.

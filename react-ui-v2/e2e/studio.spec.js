@@ -22,7 +22,7 @@ test('Studio applies the chosen lip-sync model and external track to the clip', 
 test('adding a source image grows the cast', async ({ page, v2 }) => {
   await openScreen(page, 'studio');
   const before = await page.locator('[data-testid="cast"] .tile').count();
-  await page.locator('[data-testid="cast"] input[type=file]').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  await page.getByTestId('cast-add-input').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: PNG_1X1 });
   await expect(page.locator('[data-testid="cast"] .tile')).toHaveCount(before + 1);
   expect(v2.errors).toEqual([]);
 });
@@ -270,5 +270,96 @@ test('Reference offers only this kind of media, the open clip\'s own renders fir
   expect((await list.innerText()).split('\n').map((s) => s.trim()).filter(Boolean)).toEqual([
     'RENDERS OF THIS CLIP', `${stem}_new.mp4`, `${stem}_old.mp4`, 'OTHER RENDERS', 'aaa_other_clip.mp4',
   ]);
+  expect(v2.errors).toEqual([]);
+});
+
+test('fine-tune: 1.0\'s Inspector settings are in the Studio, write the engine\'s keys, and undo', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  const settingsPosts = () => v2.bodiesOf('/api/settings');
+  const posted = (pred) => expect.poll(() => settingsPosts().some(pred), { timeout: 5_000 }).toBe(true);
+
+  // Closed until opened: seven long sections would push Pipeline and Look off the column.
+  const temporalToggle = page.getByTestId('section-toggle-temporal');
+  await expect(temporalToggle).toHaveAttribute('aria-expanded', 'false');
+  await temporalToggle.click();
+  const temporal = page.getByTestId('ft-temporal');
+
+  // A temporal mode is 1.0's patch (faceswap/temporalModes.js), and the control reads it back.
+  await temporal.getByTestId('ft-temporal-balanced').click();
+  await posted((b) => b.stabilize_method === 'ema' && b.stabilize_hf_texture === false && b.stabilize_mask === true);
+  await expect(temporal.getByTestId('ft-temporal-balanced')).toHaveAttribute('aria-checked', 'true');
+
+  // A child control shows only while its parent switch is on; turning one off makes the mode "custom".
+  await expect(temporal.getByText('Mask flicker reduction strength')).toBeVisible();
+  await temporal.getByTestId('switch-stabilize_mask').click();
+  await posted((b) => b.stabilize_mask === false);
+  await expect(temporal.getByText('Mask flicker reduction strength')).toHaveCount(0);
+  await expect(temporal.getByTestId('ft-temporal-note')).toContainText('Custom:');
+
+  // Ctrl+Z walks it back (the Fine-tune keys are in the settings history).
+  await page.locator('body').click({ position: { x: 2, y: 2 } });
+  await page.keyboard.press('Control+z');
+  await posted((b) => b.stabilize_mask === true);
+
+  // Detection: the resolution also sets default_det_size, as 1.0 did; 1.0's measured note is behind (i).
+  await page.getByTestId('section-toggle-detection').click();
+  const detection = page.getByTestId('ft-detection');
+  await detection.getByTestId('ft-group-Advanced detector tuning').click();
+  await detection.getByLabel('Face detection resolution', { exact: true }).selectOption('512');
+  await posted((b) => b.face_detector_size === '512' && b.default_det_size === true);
+  const resolution = detection.locator('.st-ctl', { has: page.getByLabel('Face detection resolution', { exact: true }) });
+  await resolution.getByTestId('info-toggle').click();
+  await expect(resolution.getByTestId('info-text')).toContainText('1.30x faster');
+
+  // Masking: RealityUX shows its own switches; the parser pills need Face Parser. (Set explicitly: the mock
+  // server's settings persist from earlier tests in this file.)
+  const pipeline = page.getByTestId('pipeline');
+  await pipeline.getByLabel('Mask', { exact: true }).selectOption('RealityUX');
+  await page.getByTestId('section-toggle-masking').click();
+  const masking = page.getByTestId('ft-masking');
+  await expect(masking.getByText('Restore original mouth aperture (MAR gated)')).toBeVisible();
+  await expect(masking.getByTestId('ft-parser')).toHaveCount(0);
+  await pipeline.getByLabel('Mask', { exact: true }).selectOption('Face Parser (BiSeNet)');
+  await masking.getByTestId('ft-region-hair').click();
+  await posted((b) => Array.isArray(b.parser_regions) && b.parser_regions.includes('hair') && b.parser_regions.includes('skin'));
+  // Linked padding writes all four sides with one slider.
+  await masking.getByTestId('ft-padding').getByRole('slider').press('ArrowRight');
+  await posted((b) => b.mask_top > 0 && b.mask_top === b.mask_bottom && b.mask_left === b.mask_right && b.mask_top === b.mask_left);
+
+  // Restoration: UltraMax shows its own detail controls; a tier switches the restorer.
+  await pipeline.getByLabel('Restorer', { exact: true }).selectOption('UltraMax');
+  await page.getByTestId('section-toggle-restoration').click();
+  const restoration = page.getByTestId('ft-restoration');
+  await expect(restoration.getByText('UltraMax detail', { exact: true })).toBeVisible();
+  await restoration.getByTestId('ft-tier-balanced').click();
+  await posted((b) => b.selected_enhancer === 'Codeformer' && b.codeformer_fidelity === 0.6 && b.restoration_mode === 'balanced');
+  await expect(restoration.getByText('CodeFormer fidelity weight')).toBeVisible();
+  await expect(restoration.getByText('UltraMax detail', { exact: true })).toHaveCount(0);
+
+  // The control filter reaches into a closed section and a closed sub-group.
+  await page.getByLabel('Filter controls').fill('mouth mask edge');
+  await expect(page.getByTestId('ft-masking').getByText('Mouth mask edge blend')).toBeVisible();
+  await expect(page.getByTestId('ft-pose')).toHaveCount(0);
+  await page.getByLabel('Filter controls').fill('');
+
+  // Nothing ported writes a key the engine's settings do not have (a mock round trip would hide that).
+  const written = new Set(settingsPosts().flatMap((b) => Object.keys(b)));
+  expect([...written].filter((k) => k.startsWith('vfx_'))).toEqual([]);
+  expect(v2.errors).toEqual([]);
+});
+
+test('cast: several photos of one person become one multi-angle face; frontal thumbnails (1.0\'s add folder)', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  const before = await page.locator('[data-cast-tile]').count();
+  await page.getByTestId('cast-add-set-input').setInputFiles([
+    { name: 'ana-front.png', mimeType: 'image/png', buffer: PNG_1X1 },
+    { name: 'ana-left.png', mimeType: 'image/png', buffer: PNG_1X1 },
+    { name: 'ana-right.png', mimeType: 'image/png', buffer: PNG_1X1 },
+  ]);
+  await expect.poll(() => v2.posted('/api/source/add-folder')).toBe(true);
+  expect(v2.posted('/api/source/add'), 'not one cast face per photo').toBe(false);
+  await expect(page.locator('[data-cast-tile]')).toHaveCount(before + 1);
+  await page.getByTestId('cast-frontal-thumbs').click();
+  await expect.poll(() => v2.posted('/api/source/refresh_thumbs')).toBe(true);
   expect(v2.errors).toEqual([]);
 });

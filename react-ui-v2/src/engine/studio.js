@@ -213,6 +213,28 @@ export const useStudio = create((set, get) => ({
       notify(`Added ${files.length} source image${files.length > 1 ? 's' : ''} to the cast`);
     } catch (e) { notify(e.message, 'error'); } finally { set({ busy: '' }); }
   },
+  /**
+   * Several photos of ONE person become one multi-angle faceset (1.0's "add folder",
+   * POST /api/source/add-folder), instead of one cast face per photo.
+   */
+  addSourceSet: async (files) => {
+    if (!files?.length) return;
+    set({ busy: 'sources' });
+    try {
+      const res = await postFiles('/api/source/add-folder', files, undefined, { timeout: 0 });
+      if (res?.error) throw new Error(res.error);
+      await get().refresh();
+      notify(`Built one multi-angle face from ${files.length} reference image${files.length > 1 ? 's' : ''}`);
+    } catch (e) { notify(e.message, 'error'); } finally { set({ busy: '' }); }
+  },
+  /** Each multi-angle face's thumbnail becomes its most frontal photo (1.0's "Frontal thumb"). */
+  frontalThumbs: async () => {
+    try {
+      await postJSON('/api/source/refresh_thumbs', {});
+      await get().refresh();
+      notify('Each multi-angle face now shows its most frontal photo', 'info');
+    } catch (e) { notify(e.message, 'error'); }
+  },
   removeSource: (index) => get().removeSources([index]),
   /** Remove several cast faces (highest index first so the rest keep theirs); explicit person mappings follow. */
   removeSources: async (indices) => {

@@ -2,6 +2,7 @@
 // thumbnail size, recent target paths, and the control filter. Persisted under roop.v2.studio.*.
 // Every stored value is validated; nothing read back is trusted.
 import { create } from 'zustand';
+import { FINE_TUNE, sectionLabels } from './fineTuneSpec';
 
 const KEY = 'roop.v2.studio.ui';
 export const THUMB_SIZES = ['sm', 'md', 'lg'];
@@ -20,7 +21,10 @@ export const SECTIONS = {
   tools: { title: 'Tools', labels: ['Mask brush', 'Roto zones', 'Pins identity lock', 'Blend identities', 'Scene overrides', 'Parameter curves', 'Reference compare'] },
   pipeline: { title: 'Pipeline', labels: ['Swapper', 'Restorer', 'Mask', 'Detector', 'Swap resolution', 'Colour match', 'UltraMax Realism', 'Texture detail', 'Grain match', 'Local color transfer', 'Eye protection'] },
   look: { title: 'Look', labels: ['Blend', 'Identity distance', 'Mask feather', 'Sharpen', 'Detection threshold'] },
-  audio: { title: 'Audio & mouth', labels: ['Mouth mode', 'Lip-sync model', 'External audio', 'Audio offset'] },
+  audio: { title: 'Audio & mouth', labels: ['Mouth mode', 'Lip-sync model', 'External audio', 'Audio offset', 'Audio/Visual Co-articulation Mode', 'Mouth Cavity & Teeth Restoration (BiSeNet)', 'Jaw Co-articulation Strength'] },
+  // React UI 1.0's Inspector groups (./fineTune.js). Closed until opened: seven long sections open at once
+  // would push Pipeline and Look off the bottom of the column.
+  ...Object.fromEntries(FINE_TUNE.map((s) => [s.id, { title: s.title, labels: sectionLabels(s), closed: true }])),
 };
 export const SECTION_IDS = Object.keys(SECTIONS);
 export const FILTERABLE_IDS = SECTION_IDS.filter((id) => SECTIONS[id].filterable !== false);
@@ -60,7 +64,7 @@ export const useStudioUi = create((set, get) => ({
   ...read(),
   filter: '',
   setFilter: (filter) => set({ filter }),
-  toggle: (id) => { set((s) => ({ open: { ...s.open, [id]: s.open[id] === false } })); write(get()); },
+  toggle: (id) => { set((s) => ({ open: { ...s.open, [id]: !isOpen(s, id) } })); write(get()); },
   setAll: (open) => { set({ open: Object.fromEntries(SECTION_IDS.map((id) => [id, open])) }); write(get()); },
   setThumb: (thumb) => { if (THUMB_SIZES.includes(thumb)) { set({ thumb }); write(get()); } },
   pushRecentPath: (paths) => {
@@ -72,5 +76,5 @@ export const useStudioUi = create((set, get) => ({
   forgetRecentPath: (path) => { set((s) => ({ recentPaths: s.recentPaths.filter((p) => p !== path) })); write(get()); },
 }));
 
-/** Open state of section `id` (sections are open until closed). */
-export const isOpen = (s, id) => s.open[id] !== false;
+/** Open state of section `id`: what was last chosen, else open (or closed, for a `closed` section). */
+export const isOpen = (s, id) => (typeof s.open[id] === 'boolean' ? s.open[id] : !SECTIONS[id]?.closed);

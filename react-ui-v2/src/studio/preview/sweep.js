@@ -28,7 +28,9 @@ export const SWEEP_PARAMS = [
   { id: 'restore_ultra_detail_weight', label: 'Restore Ultra detail', min: 0, max: 1, step: 0.05, defaults: [0.25, 0.65, 1],
     needs: (st) => (st?.selected_enhancer === 'Restore Ultra' ? null : 'acts only with the Restore Ultra enhancer') },
   { id: 'specular_highlight_recovery', label: 'Specular recovery', min: 0, max: 1, step: 0.05, defaults: [0, 0.5, 1] },
-  { id: 'skin_tone_warmth', label: 'Skin warmth', min: -1, max: 1, step: 0.05, defaults: [-0.5, 0, 0.5] },
+  // The engine's scale is -100..100 (procmgr_color.py clips to it and divides by 100), as 1.0's slider;
+  // a -1..1 sweep moved it by 1% and gave nine identical tiles.
+  { id: 'skin_tone_warmth', label: 'Skin warmth', min: -100, max: 100, step: 5, defaults: [-50, 0, 50] },
   { id: 'expression_gaze_follow', label: 'Gaze follow', min: 0, max: 1, step: 0.05, defaults: [0, 0.5, 1] },
   { id: 'max_face_distance', wire: 'face_distance', label: 'Similarity threshold', min: 0.2, max: 1, step: 0.05, defaults: [0.45, 0.65, 0.85] },
   { id: 'swap_model', label: 'Swapper', list: 'swap_models', defaults: ['realswap', 'inswapper', 'hyperswap'] },

@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Brush, Eraser, Check, PenTool, Pin, Blend, Clapperboard, Spline, SplitSquareHorizontal, Trash2, Plus, X, Layers } from 'lucide-react';
-import { getJSON } from '@engine/api';
+import { Brush, Eraser, Check, PenTool, Pin, Blend, Clapperboard, Spline, SplitSquareHorizontal, Trash2, Plus, X, Layers, Save } from 'lucide-react';
+import { getJSON, postJSON } from '@engine/api';
 import { setMode, setFeather, setRange, describe as describeZone, MODE_COLOR } from '@engine/components/faceswap/rotoModel.js';
 import { makePin, addPin, removePin } from '@engine/components/faceswap/identityLock.js';
 import { BLEND_MODES, BLEND_MODE_LABELS, MAX_BLEND_SOURCES } from '@engine/components/faceswap/identityBlend.js';
-import { addKeyframe, removeKeyframe, updateKeyframe, seedWeightsAt, CURVES, CURVE_LABELS, uiFrameOf } from '@engine/components/faceswap/identityKeyframes.js';
+import { addKeyframe, removeKeyframe, updateKeyframe, seedWeightsAt, CURVES, CURVE_LABELS, uiFrameOf, frameIndexOf } from '@engine/components/faceswap/identityKeyframes.js';
 import { OVERRIDE_FIELDS, addOverride, updateOverride, removeOverride, describeOverride, overrideAt } from '@engine/components/faceswap/timeline/overrides.js';
 import { DIRECT_PARAMS, INTERPS, INTERP_LABELS, addKey, removeKey, setInterp, setValue, evaluate, clampValue, curveIneffective } from '@engine/components/faceswap/curves/curveModel.js';
 import { swapperOptions } from '@engine/components/faceswap/pipelineRules.js';
@@ -171,7 +171,34 @@ function BlendTab() {
           </div>
         ))}
       </div>
+      <BlendExport blend={b} frame={s.frame} />
       {s.blendDiag && <div className={`font-mono text-[11px] ${s.blendDiag.error || s.blendDiag.warning ? 'text-[var(--warn)]' : 'text-[var(--fg-faint)]'}`}>{s.blendDiag.error || s.blendDiag.warning || s.blendDiag.message || (s.blendDiag.cosine_to_each ? `similarity ${s.blendDiag.cosine_to_each.map((c) => c.toFixed(2)).join(' / ')}` : 'blend accepted')}</div>}
+    </div>
+  );
+}
+
+/**
+ * Save the blend as a .fsz preset in the faceset library (1.0's Identity Blender "Export as .fsz",
+ * POST /api/identity/export_fsz). With keyframes, it is the identity at the playhead.
+ */
+function BlendExport({ blend, frame }) {
+  const [name, setName] = useState('Blended identity');
+  const [busy, setBusy] = useState(false);
+  const keyed = blend.keyframes.length > 0 && blend.components.length >= 2;
+  const save = async () => {
+    setBusy(true);
+    try {
+      const res = await postJSON('/api/identity/export_fsz', { recipe: { ...blend, enabled: true }, frame_index: keyed ? frameIndexOf(frame) : null, name: name.trim() }, { timeout: 0 });
+      notify(`Saved "${res.saved}.fsz" to the faceset library${keyed ? ` (the identity at frame ${frame})` : ''}`);
+    } catch (e) { notify(e.message || 'Could not export the blend', 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex items-center gap-1.5" data-testid="blend-export">
+      <input className="input !h-7 min-w-0 flex-1 text-[12px]" value={name} onChange={(e) => setName(e.target.value)} aria-label="Preset name" />
+      <button type="button" className="btn btn-sm" disabled={busy || !blend.components.length || !name.trim()} onClick={save}
+        title={keyed ? `Saves the composite identity at frame ${frame} as a .fsz preset` : 'Saves the composite identity as a .fsz preset in the faceset library'}>
+        <Save size={12} /> {busy ? 'Saving…' : keyed ? `Export f${frame}` : 'Export .fsz'}
+      </button>
     </div>
   );
 }
