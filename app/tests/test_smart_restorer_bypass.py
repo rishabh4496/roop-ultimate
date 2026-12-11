@@ -160,9 +160,12 @@ class TestSwapperRegistryAndDynamicTrt(unittest.TestCase):
         self.assertEqual(precision_policy.PRECISION_OVERRIDES.get("2d106det"), "fp32")
         self.assertEqual(precision_policy.PRECISION_OVERRIDES.get("1k3d68"), "fp32")
 
-        # FP16 enabled in face_engine SWAP_PRECISION
+        # FP16 enabled in face_engine SWAP_PRECISION. HyperSwap 256 is "auto": the AOT FP16 engine first,
+        # true FP32 only if that build fails (the 2026-09-28 measurement, swapper.py; face_engine's
+        # test_launcher pins the fallback). A bare "fp16" there cannot batch (onnx_batch.batched_model).
         for model in ("alpha_256", "hyperswap_1a_256", "hyperswap_1a_512", "reswapper_128", "reswapper_256"):
-            self.assertIn("fp16", SWAP_PRECISION.get(model, ()), f"fp16 not enabled for {model}")
+            allowed = ("fp16", "auto") if model.endswith("_256") and model.startswith("hyperswap") else ("fp16",)
+            self.assertIn(SWAP_PRECISION.get(model), allowed, f"fp16 not enabled for {model}")
 
         # FP8 implemented in provider precisions
         self.assertIn("fp8", precision_policy._IMPLEMENTED_PROVIDER_PRECISIONS)

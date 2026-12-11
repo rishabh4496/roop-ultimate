@@ -139,6 +139,11 @@ SWAP_PRECISION: dict[str, str] = {name: "fp32" for name in SWAP_MODELS}
 for k in list(SWAP_MODELS.keys()):
     if any(m in k for m in ("hyperswap", "alpha", "reswapper")):
         SWAP_PRECISION[k] = "fp16"
+# HyperSwap 256 stays on "auto" (the measured choice above). f95b5fd (2026-10-22) pinned it to
+# "fp16" with the newer swappers, unmeasured; a pinned fp16 cannot use the batched graph
+# (onnx_batch.batched_model: InstanceNorm), so every HyperSwap render fell back to one face per
+# call, and the launcher stopped building the AOT engine / its fp32 fallback.
+SWAP_PRECISION.update({k: "auto" for k in SWAP_MODELS if k in ("hyperswap_1a_256", "hyperswap_1b_256", "hyperswap_1c_256")})
 SWAP_PRECISION["inswapper_128"] = "fp16"
 
 

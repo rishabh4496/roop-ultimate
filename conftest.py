@@ -60,6 +60,44 @@ def pytest_configure(config):
         "insightface, model files). CI runs with -m 'not gpu'.")
     if LIGHT and not any(isinstance(f, _HeavyImportSkips) for f in sys.meta_path):
         sys.meta_path.insert(0, _HeavyImportSkips())
+    _opt_out_of_ecoqos()
+
+
+def _opt_out_of_ecoqos():
+    """Run the suite at the speed the app runs at, whether or not its window has focus.
+
+    The app opts out of Windows 11 EcoQoS power throttling at startup (roop/keep_awake.py,
+    boost_process_priority); a bare pytest did not. Started from a background terminal the suite was
+    throttled onto efficiency cores, and the latency guards measured that instead of the code:
+    measured 2026-12-12 on the i9-14900K, GPUSCRFDDetector.detect_cuda at 1080p 3.73 ms throttled vs
+    1.97 ms opted out (decode 1.30 vs 0.60 ms: 44 small launches, host-bound), so
+    test_1080p_latency_on_rtx_4070 and test_ultra_quality's overhead budgets failed while the same
+    code passed on 2026-12-09. Only the throttling opt-out: the priority raise is the app's choice
+    for a render, not something a 40-minute test run should do to the desktop.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel32.GetCurrentProcess.argtypes = []
+        kernel32.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
+        kernel32.SetProcessInformation.restype = ctypes.c_int
+
+        class _State(ctypes.Structure):
+            _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
+
+        # ProcessPowerThrottling (4); control EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION, state 0 = disabled.
+        state = _State(1, 0x1 | 0x4, 0)
+        if not kernel32.SetProcessInformation(kernel32.GetCurrentProcess(), 4,
+                                              ctypes.cast(ctypes.byref(state), ctypes.c_void_p),
+                                              ctypes.sizeof(state)):
+            sys.stderr.write(f"[conftest] EcoQoS opt-out failed (error {ctypes.get_last_error()}); "
+                             "latency tests may read slow from a background terminal\n")
+    except Exception as exc:  # noqa: BLE001 - never break collection over a scheduling hint
+        sys.stderr.write(f"[conftest] EcoQoS opt-out skipped: {exc}\n")
 
 
 class HeavyImportBlocked(ImportError, pytest.skip.Exception):

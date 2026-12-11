@@ -155,7 +155,17 @@ def _fake_smi(answers):
 def test_a_pinned_worker_s_hardware_profile_reads_its_own_card(monkeypatch):
     """The VRAM tier, pools, batches and fp32-vs-mixed come from this profile. nvidia-smi's figures replace torch's,
     and `--id=0` used to read physical GPU 0 (24 GB) for a worker running on GPU 1 (8 GB)."""
+    from roop import backend_manager
     from roop import runtime_optimizer as ro
+    # profile() asks canonical_provider_decision('auto'), which with torch hidden is "no CUDA -> cpu" and is CACHED
+    # for the process (with the preflight). Left behind, every later Settings() on this real GPU derived the CPU
+    # thread count: test_hardware_portability's tier test read 3 instead of 20 in the full suite (2026-12-11).
+    # Registered first, so it runs after monkeypatch has put torch back.
+    from roop import gpu_preflight
+    monkeypatch.setattr(backend_manager, "_CANONICAL_STATE_CACHE", dict(backend_manager._CANONICAL_STATE_CACHE))
+    monkeypatch.setattr(backend_manager, "_probe_cache", dict(backend_manager._probe_cache))
+    monkeypatch.setattr(backend_manager, "_PROVIDER_DEGRADATIONS", list(backend_manager._PROVIDER_DEGRADATIONS))
+    monkeypatch.setattr(gpu_preflight, "_PREFLIGHT_CACHE", gpu_preflight._PREFLIGHT_CACHE)
     monkeypatch.setitem(sys.modules, "torch", None)   # no real CUDA init under a fake mask; nvidia-smi alone answers
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", DEVICES[1]["uuid"])
     monkeypatch.setattr(ro.HardwareProfiler, "_command", staticmethod(_fake_smi({

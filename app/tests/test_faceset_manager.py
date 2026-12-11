@@ -80,7 +80,10 @@ def forbid(name):
 class Base(unittest.TestCase):
     def setUp(self):
         fm.clear_cache()
-        self._dir = tempfile.TemporaryDirectory()
+        # ignore_cleanup_errors: on Windows a scanner/indexer briefly holding a just-deleted file makes
+        # rmtree raise WinError 145 ("directory is not empty") after every assertion has passed. Seen
+        # 2026-12-11 in a long run; the test passes alone. A leftover temp dir is not a test failure.
+        self._dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self._dir.cleanup)
         self.dir = self._dir.name
 

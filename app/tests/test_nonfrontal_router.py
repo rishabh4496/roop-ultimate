@@ -499,7 +499,7 @@ class TestWiring(unittest.TestCase):
         from roop.ProcessMgr import ProcessMgr
         self.assertIn("NonFrontalRouter", inspect.getsource(ProcessMgr.__init__))
         self.assertIn("_nonfrontal_router.reset",
-                      inspect.getsource(ProcessMgr.run_batch_inmem),
+                      inspect.getsource(ProcessMgr._run_batch_inmem),
                       "state would leak between clips")
 
     def test_process_face_publishes_early(self):

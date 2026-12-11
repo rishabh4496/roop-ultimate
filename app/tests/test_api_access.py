@@ -269,7 +269,12 @@ class LauncherCarriesTheToken(unittest.TestCase):
         self.assertIn("share_token: \"{{input.event[2] || ''}}\"", start)
         menu = self._launcher("pinokio.js")
         self.assertIn("share_token: share_token", menu)
-        self.assertIn("/?token=${share_token}", menu)
+        # Since 2.0 (432ddbf) every UI link goes through open_ui(path), which appends the token, so
+        # the 2.0 default and the 1.0 link both hand the browser its cookie.
+        self.assertIn('?token=${share_token}', menu)
+        self.assertIn('let open_ui = (path) => `${local.url}${path}${share_token ? `?token=${share_token}` : ""}`', menu)
+        self.assertIn("href: open_ui(default_path)", menu)
+        self.assertIn('href: open_ui("/v1/")', menu)
         for name in ("stop.js", "pause.js", "resume.js"):
             self.assertIn('headers: { Authorization: "Bearer {{args.share_token}}" }', self._launcher(name))
 
