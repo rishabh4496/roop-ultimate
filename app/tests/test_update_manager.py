@@ -1,4 +1,6 @@
 import copy
+import io
+from contextlib import redirect_stdout
 import tempfile
 import unittest
 from pathlib import Path
@@ -364,8 +366,57 @@ class SyncBranchTests(unittest.TestCase):
             self._commit(author, "remote")
             self._git(author, "push", "origin", "work")
             before = self._git(device, "rev-parse", "HEAD")
-            self.assertEqual(self._sync(device), 1)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self._sync(device), 1)
             self.assertEqual(self._git(device, "rev-parse", "HEAD"), before)
+            # update.js stops on this line; without it the update went on to rebuild the old code.
+            self.assertIn("[update] FAIL", out.getvalue())
+
+    def test_a_branch_that_main_has_overtaken_moves_the_device_to_main(self):
+        """The 2026-12-12 report: a device left on perf/sustained-throughput (stopped 2026-10-12)
+        followed that branch forever while main went 230 commits on."""
+        with tempfile.TemporaryDirectory() as directory:
+            author, device = self._scenario(Path(directory))
+            self._git(author, "checkout", "main")
+            self._git(author, "merge", "--ff-only", "work")
+            self._commit(author, "newer-on-main")
+            self._git(author, "push", "origin", "main")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self._sync(device), 0)
+            self.assertEqual(self._git(device, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+            self.assertEqual(self._git(device, "rev-parse", "HEAD"), self._git(author, "rev-parse", "HEAD"))
+            self.assertTrue((device / "newer-on-main").exists())
+            self.assertIn("behind 'main'", out.getvalue())
+
+    def test_a_branch_level_with_main_stays_put(self):
+        with tempfile.TemporaryDirectory() as directory:
+            author, device = self._scenario(Path(directory))
+            self._git(author, "push", "origin", "work:main")       # main == work
+            self.assertEqual(self._sync(device), 0)
+            self.assertEqual(self._git(device, "rev-parse", "--abbrev-ref", "HEAD"), "work")
+
+    def test_local_edits_to_tracked_files_are_stashed_not_lost_and_do_not_block(self):
+        with tempfile.TemporaryDirectory() as directory:
+            author, device = self._scenario(Path(directory))
+            (author / "b").write_text("b, changed upstream", encoding="utf-8")
+            self._git(author, "commit", "-am", "upstream edit of b")
+            self._git(author, "push", "origin", "work")
+            (device / "b").write_text("b, edited on the device (an npm lockfile rewrite)", encoding="utf-8")
+            self.assertEqual(self._sync(device), 0)
+            self.assertEqual(self._git(device, "rev-parse", "HEAD"), self._git(author, "rev-parse", "HEAD"))
+            self.assertEqual((device / "b").read_text(encoding="utf-8"), "b, changed upstream")
+            stash = self._git(device, "stash", "list")
+            self.assertIn("roop-update", stash)
+            self.assertIn("edited on the device", self._git(device, "show", "stash@{0}:b"))
+
+    def test_update_js_stops_when_the_sync_fails(self):
+        text = (Path(update_manager.ROOT) / "update.js").read_text(encoding="utf-8")
+        sync = text[text.index("python update_manager.py sync"):]
+        sync = sync[:sync.index("}, {")]
+        self.assertIn("[update\\\\] FAIL", sync)
+        self.assertIn("break: true", sync)
 
 
 if __name__ == "__main__":

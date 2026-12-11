@@ -54,6 +54,15 @@ class V2IsServedUnderItsPrefix(unittest.TestCase):
         self.assertIn('Roop Ultimate 2.0', response.text)
         self.assertIn('/v2/assets/', response.text)
 
+    def test_the_app_page_is_revalidated_so_an_update_shows_at_once(self):
+        """After an Update rebuilt the UI, a browser holding index.html by heuristic freshness showed
+        the previous version (2026-12-12). The page must be revalidated every load; the hashed assets
+        it names may stay cached, since a rebuild renames them."""
+        for path in ('/v2/', '/v2/studio', '/'):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200, path)
+            self.assertEqual(response.headers.get('cache-control'), 'no-cache', path)
+
     def test_bare_prefix_redirects_to_the_slash_form(self):
         response = self.client.get('/v2', follow_redirects=False)
         self.assertEqual(response.status_code, 307)

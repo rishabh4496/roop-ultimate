@@ -934,19 +934,38 @@ ALL_BRANCHES_REFSPEC = "+refs/heads/*:refs/remotes/origin/*"
 DEFAULT_BRANCH = "main"
 
 
+def _git_ok(*args: str) -> bool:
+    """Exit status of a git command as a bool (for predicates such as merge-base --is-ancestor)."""
+    try:
+        _git(*args)
+        return True
+    except UpdateError:
+        return False
+
+
 def sync_branch() -> int:
-    """Move this checkout to the newest commit of the branch it is ON.
+    """Move this checkout to the newest code: its own branch, or `main` when that is newer.
 
-    update.js used to run `git checkout main && git pull origin main`, so every
-    device was pinned to `main` however far ahead the working branch was (18
-    commits on 2026-10-12), and a device that was on the working branch was
-    switched BACK to the stale `main`. The clone's fetch refspec was also the
-    single-branch `+refs/heads/main:...`, so even a fetch of another branch
-    never produced or advanced `origin/<branch>`.
+    History:
+    - update.js used to run `git checkout main && git pull origin main`, so every device was pinned to
+      `main` however far ahead the working branch was (18 commits on 2026-10-12), and the clone's
+      single-branch refspec meant a fetch never produced or advanced `origin/<branch>`.
+    - 2026-10-12 (e6f6941) made it follow the branch the checkout is ON. Then a device left on a
+      branch that stopped moving followed THAT forever: `perf/sustained-throughput` stayed at
+      e6f6941 while main went 230 commits on, and "Update" on that device kept showing the
+      2026-10-12 app (reported 2026-12-12).
+    - A failure printed "Sync failed" and returned 1, but Pinokio does not stop a script on an exit
+      code, so update.js went on to rebuild the OLD code and finished as if it had updated.
 
-    Falls back to `main` only when the checkout is detached or its branch does
-    not exist on the remote. `--ff-only`: a diverged device fails loudly rather
-    than getting a surprise merge commit.
+    Now:
+    - the branch on origin is followed unless `main` contains all of it and more (the branch is
+      merely behind main): then the device moves to `main`. A branch with commits of its own (a
+      working branch ahead of main) is still followed;
+    - detached, or a branch origin does not have: `main` (as before);
+    - edits to TRACKED files (an `npm install` fallback rewrites package-lock.json) used to make the
+      fast-forward refuse; they are stashed first, never discarded (`git stash list` shows them);
+    - a checkout with local COMMITS that origin does not have still fails rather than merging, and
+      every failure prints `[update] FAIL`, which update.js stops on.
     """
     try:
         if ALL_BRANCHES_REFSPEC not in _git(
@@ -954,24 +973,55 @@ def sync_branch() -> int:
             _git("config", "--add", "remote.origin.fetch", ALL_BRANCHES_REFSPEC)
             print(f"Widened the fetch refspec to {ALL_BRANCHES_REFSPEC}")
         _git("fetch", "--prune", "origin")
-        branch = _git("rev-parse", "--abbrev-ref", "HEAD", check=False)
-        on_remote = bool(branch and branch != "HEAD" and _git(
-            "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}", check=False))
+        before = _git("rev-parse", "--short", "HEAD", check=False)
+        start = _git("rev-parse", "--abbrev-ref", "HEAD", check=False)
+        on_remote = bool(start and start != "HEAD" and _git(
+            "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{start}", check=False))
+        branch = start
         if not on_remote:
-            print(f"Checkout is on {branch or 'an unknown ref'!r}, which origin does not "
+            print(f"Checkout is on {start or 'an unknown ref'!r}, which origin does not "
                   f"have; following {DEFAULT_BRANCH!r} instead")
             branch = DEFAULT_BRANCH
+        elif start != DEFAULT_BRANCH and _git(
+                "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{DEFAULT_BRANCH}", check=False) \
+                and _behind_default(f"origin/{start}", f"origin/{DEFAULT_BRANCH}"):
+            print(f"Branch {start!r} on origin is behind {DEFAULT_BRANCH!r} (which has all of it and "
+                  f"more); following {DEFAULT_BRANCH!r} instead")
+            branch = DEFAULT_BRANCH
+
+        dirty = _git("status", "--porcelain", "--untracked-files=no", check=False)
+        if dirty:
+            stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
+            _git("stash", "push", "-m", f"roop-update {stamp}: local edits to tracked files")
+            print(f"Local edits to tracked files were stashed, not discarded "
+                  f"(git stash list: 'roop-update {stamp}'):")
+            for line in dirty.splitlines()[:20]:
+                print(f"  {line}")
+
+        if branch != start:
             _git("checkout", branch)
         _git("branch", f"--set-upstream-to=origin/{branch}", branch)
-        before = _git("rev-parse", "--short", "HEAD", check=False)
         _git("merge", "--ff-only", f"origin/{branch}")
         after = _git("rev-parse", "--short", "HEAD", check=False)
+        target = _git("rev-parse", "--short", f"origin/{branch}", check=False)
+        if after != target:
+            raise UpdateError(f"HEAD is {after} but origin/{branch} is {target}")
     except UpdateError as exc:
         print(f"Sync failed: {exc}")
+        print("[update] FAIL: the code was NOT updated, so the app would still be the old version. "
+              "Fix the message above (a checkout with local commits must be pushed or reset by hand) "
+              "and run Update again.")
         return 1
     print(f"Branch {branch}: {before} -> {after}"
           + ("" if before != after else " (already current)"))
     return 0
+
+
+def _behind_default(branch_ref: str, default_ref: str) -> bool:
+    """`default_ref` has every commit of `branch_ref` and at least one more."""
+    if _git("rev-parse", branch_ref, check=False) == _git("rev-parse", default_ref, check=False):
+        return False
+    return _git_ok("merge-base", "--is-ancestor", branch_ref, default_ref)
 
 
 def main(argv: Iterable[str] | None = None) -> int:

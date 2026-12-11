@@ -12,12 +12,18 @@ module.exports = {
       message: ["python install_state.py stage --stage git_update"]
     }
   }, {
-    // Follow the branch this checkout is on (not a hard-coded main) and fetch
-    // every branch; see update_manager.sync_branch.
+    // Follow the branch this checkout is on, or main when that branch is only
+    // behind main; see update_manager.sync_branch. Stop here when the code did
+    // not move: Pinokio ignores exit codes, and the steps below used to rebuild
+    // the OLD code and finish as if the update had worked.
     method: "shell.run",
     params: {
       path: "app",
-      message: ["python update_manager.py sync"]
+      message: ["python update_manager.py sync"],
+      on: [{
+        event: "/\\[update\\] FAIL/",
+        break: true
+      }]
     }
   }, {
     method: "shell.run",

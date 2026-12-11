@@ -7452,17 +7452,22 @@ def _serve_index(request, index=None):
     applies to loopback too: the Pinokio sidebar link carries the token.
     """
     index = index or _UI_INDEX
+    # `no-cache` = revalidate on every load (the ETag answers 304 when nothing changed). Without it a
+    # browser kept index.html by heuristic freshness after an Update rebuilt the UI and showed the
+    # previous version until a hard refresh (2026-12-12). The hashed /assets files keep their default
+    # caching: a rebuild gives them new names.
+    nocache = {"Cache-Control": "no-cache"}
     policy = _api_access.get_policy()
     if not policy.share:
-        return _FileResponse(index)
+        return _FileResponse(index, headers=nocache)
     query_token = _api_access.token_from_request_query(request.url.query)
     if query_token is not None and policy.token_ok(query_string=request.url.query):
-        response = _FileResponse(index)
+        response = _FileResponse(index, headers=nocache)
         response.set_cookie(_api_access.TOKEN_COOKIE, policy.token, httponly=True,
                             samesite="strict", path="/")
         return response
     if policy.token_ok(cookie_header=request.headers.get("cookie")):
-        return _FileResponse(index)
+        return _FileResponse(index, headers=nocache)
     return _HTMLResponse(status_code=401, content=_api_access.TOKEN_PAGE)
 
 
