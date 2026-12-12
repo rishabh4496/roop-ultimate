@@ -24,6 +24,7 @@ shared cache directory at once on a cold cache.
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left, bisect_right
 import copy
 import json
 import os
@@ -159,10 +160,16 @@ class Chunk:
     start_time: Fraction
     end_time: Fraction
     first_packet_hash: str = ""
+    decode: Chunk | None = None
+    post_roll: int = 0
 
     @property
     def frames(self) -> int:
         return self.end_frame - self.start_frame
+
+    @property
+    def pre_roll(self) -> int:
+        return self.start_frame - self.decode.start_frame if self.decode else 0
 
 
 def _run(command: list[str], *, timeout: int | None = None,
@@ -201,7 +208,8 @@ def _probe(path: str, *, packets: bool = False) -> dict:
 
 def plan_chunks(path: str, target_seconds: float | None = 10.0,
                 frame_start: int = 0, frame_end: int = 0,
-                n_chunks: int | None = None, n_workers: int | None = None) -> tuple[list[Chunk], str, Fraction]:
+                n_chunks: int | None = None, n_workers: int | None = None,
+                halo: int = 0) -> tuple[list[Chunk], str, Fraction]:
     """Scan encoded packets, never decoded frames; fail on non-CFR or unsafe trim.
 
     FFprobe's K flag is a random-access indication, not a proof of an H.264
@@ -264,9 +272,26 @@ def plan_chunks(path: str, target_seconds: float | None = 10.0,
     edges.append(end)
     if any(not ordered[index].get("data_hash") for index in edges[:-1]):
         raise ValueError("ffprobe did not provide keyframe packet hashes")
-    chunks = [Chunk(n, a, b, times[a], times[b] if b < len(times) else times[-1] + period,
-                    ordered[a].get("data_hash", ""))
-              for n, (a, b) in enumerate(zip(edges, edges[1:]))]
+    keyframes = sorted(k for k in keys if frame_start <= k < end) + [end]
+
+    def chunk_at(n, a, b, decode=None, post_roll=0):
+        start_hash = ordered[a].get("data_hash", "")
+        if not start_hash:
+            raise ValueError("ffprobe did not provide the halo's keyframe packet hash")
+        return Chunk(n, a, b, times[a], times[b] if b < len(times) else times[-1] + period,
+                     start_hash, decode, post_roll)
+
+    chunks = []
+    for n, (a, b) in enumerate(zip(edges, edges[1:])):
+        decode = None
+        post_roll = min(max(0, halo), end - b)
+        if halo > 0:
+            low = keyframes[bisect_right(keyframes, max(frame_start, a - halo)) - 1]
+            high = keyframes[bisect_left(keyframes, b + post_roll)]
+            if (low, high) != (a, b):
+                # Keep complete decode GOPs even when look-ahead ends within one.
+                decode = chunk_at(n, low, high)
+        chunks.append(chunk_at(n, a, b, decode, post_roll))
     return chunks, codec, rate
 
 
@@ -386,9 +411,10 @@ def _project_for_chunk(document: dict, project_path: str, source: str,
             kind="source", asset_id=ref.get("id"))}
         for ref in item["media"].get("sources", [])]
     item["timeline"]["frame_start"] = 0
-    item["timeline"]["frame_end"] = chunk.frames
+    decode_frames = chunk.pre_roll + chunk.frames + chunk.post_roll
+    item["timeline"]["frame_end"] = decode_frames
     item["automation"] = copy.deepcopy(item.get("automation") or {})
-    item["automation"]["in_out"] = {"in": 0, "out": chunk.frames}
+    item["automation"]["in_out"] = {"in": 0, "out": decode_frames}
     # Absolute-frame automation cannot be silently applied to local chunks.
     for name in ("keyframes", "fidelity_ramps", "mask_parameters"):
         if item["automation"].get(name):
@@ -408,8 +434,10 @@ def _project_for_chunk(document: dict, project_path: str, source: str,
     mode = item["settings"].get("mouth_custody_mode") or (
         "audio_driven_sync" if item["settings"].get("lipsync_enabled") else "off")
     if mode == "audio_driven_sync":
-        driving = item["settings"].get("override_audio_path") or item["settings"].get("lipsync_audio_path") or source
-        item["settings"].update({"override_audio_path": driving, "lipsync_frame_offset": int(chunk.start_frame)})
+        driving = (item["settings"].get("override_audio_path") or item["settings"].get("lipsync_audio_path")
+                   or project_io.resolve_media(original_target, project_path))
+        item["settings"].update({"override_audio_path": driving,
+                                 "lipsync_frame_offset": chunk.start_frame - chunk.pre_roll})
     # A project file is private to the worker; don't reuse an old checkpoint.
     project_io.save_project(destination, item, journal=False)
 
@@ -468,7 +496,7 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     chunks, codec, rate = plan_chunks(source, target_seconds,
                                       int(timeline.get("frame_start") or 0),
                                       int(timeline.get("frame_end") or 0),
-                                      n_workers=ram_workers)
+                                      n_workers=ram_workers, halo=12)
     n_workers = parallel_workers(len(slots), len(chunks), available_gb, worker_ram_gb)
     if n_workers < min(len(slots), len(chunks)):
         print(f"[Distributed] {len(slots)} worker slot(s) but only {n_workers} run at once: "
@@ -515,7 +543,7 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
                 sliced = str(root / f"{name}_source.mp4")
                 rendered = str(root / f"{name}_render.mp4")
                 child_project = str(root / f"{name}.roop")
-                copy_slice(source, chunk, codec, sliced)
+                copy_slice(source, chunk.decode or chunk, codec, sliced)
                 _project_for_chunk(document, project_path, sliced, chunk, rendered, child_project)
                 env = os.environ.copy()
                 if lean:
@@ -525,6 +553,9 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
                 # NVML (and nvidia-smi) number GPUs in PCI order; make CUDA agree, so any integer index means one card.
                 env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
                 env["PYTHONIOENCODING"] = "utf-8"
+                if chunk.pre_roll or chunk.post_roll:
+                    env["ROOP_DISTRIBUTED_EMIT"] = f"{chunk.pre_roll}:{chunk.pre_roll + chunk.frames}"
+                    env["ROOP_RESUME"] = "0"  # writer cursor is relative to the emitted window
                 command = [sys.executable, str(app_dir / "run.py"), "--project", child_project,
                            "--render", "--output", rendered, "--cuda_device_id", "0"]
                 t_chunk = time.perf_counter()

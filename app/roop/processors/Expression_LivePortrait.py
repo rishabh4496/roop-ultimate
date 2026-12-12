@@ -784,11 +784,11 @@ class Expression_LivePortrait:
                  f"retargeting models could not be loaded: {e}")
             return False
 
-    def _eye_ratio(self, sessions, lmk_in):
+    def _eye_ratio(self, sessions, lmk_in, landmark_filter=None, role=None):
         with _substage('landmark'):
             pts = np.asarray(self._run(sessions, "landmark", {"input": lmk_in})[2],
                              np.float32).reshape(-1, 2) * LANDMARK_SIZE
-        return eye_close_ratio(pts)
+        return eye_close_ratio(pts if landmark_filter is None else landmark_filter(role, pts))
 
     def _front_half(self, sessions, src_in, drv_in):
         """appearance(swapped), motion(swapped), motion(target).
@@ -868,7 +868,7 @@ class Expression_LivePortrait:
             (gaze is not None and float(gaze) != 0.0) or bool(blink)
 
     def infer(self, prepared, strength: float = 1.0, region: str = "all",
-              use_stitching: bool = True, gaze=None, blink: bool = False):
+              use_stitching: bool = True, gaze=None, blink: bool = False, landmark_filter=None):
         """The session runs. Returns the raw network output, or None.
 
         This is the only part that touches the GPU, so it is the only part the
@@ -883,8 +883,11 @@ class Expression_LivePortrait:
             return None
         try:
             return self._infer_once(prepared, strength, region, use_stitching,
-                                    gaze, blink)
+                                    gaze, blink, landmark_filter)
         except Exception as e:
+            from roop.gpu_recovery import is_fatal_cuda_error
+            if is_fatal_cuda_error(e):
+                raise
             # io_binding is the one part here that depends on the provider
             # honouring device-to-device chaining. If it ever throws, drop to the
             # plain path for the rest of the session and retry this face rather
@@ -897,15 +900,17 @@ class Expression_LivePortrait:
                       f"falling back to host round-trip for the rest of the run.")
                 try:
                     return self._infer_once(prepared, strength, region, use_stitching,
-                                            gaze, blink)
+                                            gaze, blink, landmark_filter)
                 except Exception as e2:
+                    if is_fatal_cuda_error(e2):
+                        raise
                     _swallowed("roop/processors/Expression_LivePortrait.py:717", e2, "fallback continued")
                     e = e2
             _say(f"[Expression] LivePortrait restore failed: {e}")
             return None
 
     def _infer_once(self, prepared, strength, region, use_stitching,
-                    gaze=None, blink=False):
+                    gaze=None, blink=False, landmark_filter=None):
         src_in, drv_in = prepared[:2]
         lmk = prepared[2:4] if len(prepared) >= 4 else None
         with self._leased() as sessions:
@@ -923,8 +928,8 @@ class Expression_LivePortrait:
             # MLP maps the swapped face's lid opening to the TARGET's, measured
             # on both crops by the landmarker the MLP was trained against.
             if blink and lmk is not None and self._ensure_blink(sessions):
-                c_src = self._eye_ratio(sessions, lmk[0])
-                c_tgt = self._eye_ratio(sessions, lmk[1])
+                c_src = self._eye_ratio(sessions, lmk[0], landmark_filter, 'swap')
+                c_tgt = self._eye_ratio(sessions, lmk[1], landmark_filter, 'target')
                 n = x_d.shape[1]
                 w = keypoint_weights(n, strength, gaze, region)
                 w_eye = float(np.mean([w[i] for i in EYE_INDICES if i < n]))

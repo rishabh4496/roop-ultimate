@@ -659,7 +659,8 @@ def build_session_with_fallback(build, providers, tag: str = "model"):
             # silently, and must not be swallowed into the next attempt.
             from roop import predictor
             predictor.verify_built(session, chain, tag)
-            return session, chain
+            from roop.trt_health import guard_session
+            return guard_session(session, providers=chain, tag=tag), chain
     if first_error is not None:
         raise first_error
     raise RuntimeError(f"{tag}: no usable execution provider chain")

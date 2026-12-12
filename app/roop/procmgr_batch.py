@@ -57,6 +57,10 @@ def stage3_encoded_this_run(sequential_count, writer):
     return None
 
 
+def should_emit_frame(window, index):
+    return window is None or window[0] <= index < window[1]
+
+
 class BatchProcessingMixin:
     """Own the per-clip batch lifecycle separately from face operations."""
 
@@ -348,10 +352,13 @@ class BatchProcessingMixin:
         # been safe at full width.
         _want_temporal_identity = _temporal_identity_enabled
         _want_temporal_occlusion = _temporal_occlusion_enabled
+        from roop.temporal_stabilizer import enabled as _stage2_enabled
+        _hf_needs_order = (_stage2_enabled() and getattr(getattr(self, '_hf_stabilizer', None), 'enabled', False)
+                           and not (_want_kps_stab or _want_mask_stab or _want_enh_stab))
         _want_temporal_ordered = (_want_temporal_identity or _want_temporal_occlusion
                                   or _target_appearance_enabled
                                   or _temporal_compositing_enabled
-                                  or _temporal_quality_enabled)
+                                  or _temporal_quality_enabled or _hf_needs_order)
         # 3x, i.e. warm-up overhead capped at 33%. Below that the priming costs
         # more than the extra workers return, measured both ways on this fixture.
         self._stab_min_block_multiple = 3 if _want_temporal_ordered else 1
@@ -359,7 +366,9 @@ class BatchProcessingMixin:
                               and (_want_kps_stab or _want_enh_stab or _want_mask_stab
                                or _want_temporal_ordered)
                               and threads > 1 and _parallel_ok)
-        _two_pass_ok = os.environ.get('ROOP_STAB_2PASS', '1') != '0'
+        _two_pass_ok = (os.environ.get('ROOP_STAB_2PASS', '1') != '0'
+                        and not (_stage2_enabled() and _want_kps_stab
+                                 and getattr(self.options, 'stabilize_method', 'one_euro') == 'one_euro'))
         # 2-pass smooths sequentially in pass 1 and then swaps ROUND-ROBIN in
         # pass 2. That is fine for a kps filter, whose work is finished before
         # pass 2 begins, and useless here: the output history advances during the
@@ -378,6 +387,7 @@ class BatchProcessingMixin:
             _label = ('TemporalIdentity' if _want_temporal_identity
                       else 'TemporalOcclusion' if _want_temporal_occlusion
                       else 'TemporalCompositing' if _temporal_compositing_enabled
+                      else 'Texture carry' if _hf_needs_order
                       else 'TemporalQuality')
             print(f'[{_label}] ordered output history and no parallel-block '
                   f'path available: this run gets ONE worker instead of '
@@ -826,6 +836,13 @@ class BatchProcessingMixin:
         # bounded worker count above. GPU context limits do not force the host
         # writer/compositor to collapse to one worker.
         self.total_frames = frame_count
+        self._distributed_emit = None
+        raw_emit = os.environ.get('ROOP_DISTRIBUTED_EMIT')
+        if raw_emit:
+            start, end = map(int, raw_emit.split(':'))
+            if not 0 <= start < end <= frame_count:
+                raise ValueError(f'invalid distributed output window {raw_emit} for {frame_count} frames')
+            self._distributed_emit = (start, end)
         self.num_threads = threads
         self.processing_threads = self.num_threads
         _configure_opencv_worker_threads(self.num_threads)
@@ -1265,6 +1282,9 @@ class BatchProcessingMixin:
                         else:
                             if not failed and bool(roop.globals.processing) and getattr(self, 'total_frames', None):
                                 expected_count = int(self.total_frames)
+                                if self._distributed_emit is not None:
+                                    start, end = self._distributed_emit
+                                    expected_count = end - start
                                 encoded_count = stage3_encoded_this_run(
                                     getattr(self, '_encoded_frame_count', None), writer)
                                 if encoded_count is not None and expected_count > 0:

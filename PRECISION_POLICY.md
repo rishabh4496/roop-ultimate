@@ -204,6 +204,8 @@ TensorRT removed -> every accelerated provider removed (TensorRT, CUDA, ROCm, MI
 if even CPU fails. `strict_session` deliberately does **not** retry (a swallowed exception left stale state in the swapper's FP32 rebuild). Every step is
 recorded by `record_provider_degradation(..., model=...)` and reported in `/api/runtime/state` -> `sections.PROVIDER.values.downgrades`.
 
+The A-tier Stage 2 runtime guard operates after admission. It replays an unhealthy TensorRT inference on the CUDA EP using the same ONNX model and input. Startup canaries sample the primary provider directly, so a successful runtime replay cannot pass an unhealthy TensorRT engine through a fidelity gate.
+
 ### Optimisation profiles
 
 `trt_shape_profile.resolve_profile` reads each graph and binds `trt_profile_{min,opt,max}_shapes` only for inputs that have a dynamic dimension. Measured on the

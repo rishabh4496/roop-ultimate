@@ -7,6 +7,8 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-12
 
+- **Stage 2 temporal stabilization.** Video uses adaptive track geometry, symmetric offline smoothing, and flow-guided mask history that releases newly occluded pixels. GOP workers warm up on input frames they do not encode. Unhealthy TensorRT operations replay on CUDA before the frame is written. Verification and hardware gates are recorded in [Pipeline State §5](PIPELINE_STATE.md#5-stage-2--temporal-stabilization-and-execution-resilience).
+
 - **Stage 1: a hand over the face, a head turn, or two people crossing no longer drop the swap or give a face the wrong source.** Full record: `docs/PIPELINE_STATE.md` §4.
   - **Method:** three scenarios (5-frame hand occlusion, 0->70->0 head turn, two faces crossing) run through the real pre-pass and the real `swap_faces` decision. The head-turn distances are the medians measured on `roop-keep/angle.mp4`.
   - **Hand over the face** (`procmgr_tracking._absorb_occlusion_fragments`): when the detector kept the face under the hand but its embedding was wrecked, those frames became a track of their own and got no source, so all 5 went out unswapped. A fragment of up to 15 frames inside one established track's hole is now folded back into that track, with guards: the host must resume, the geometry must join at both ends, no cut, appearance veto, exactly one host, no better-fitting other track. Absorbed frames never feed the host's identity. Audit: `of those, carried through an occlusion`. `ROOP_TRACK_OCC_ABSORB=0` disables it.

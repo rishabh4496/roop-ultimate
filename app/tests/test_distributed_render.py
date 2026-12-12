@@ -50,6 +50,29 @@ def test_non_keyframe_trim_rejected(tmp_path, monkeypatch):
         dist.plan_chunks("unused", frame_end=9)
 
 
+def test_gop_halo_decodes_context_and_writes_only_the_logical_window(tmp_path):
+    from roop.procmgr_batch import should_emit_frame
+
+    source = tmp_path / "source.mp4"
+    dist._run([dist.ffmpeg_binary(), "-v", "error", "-f", "lavfi", "-i",
+               "testsrc2=size=128x128:rate=24:duration=3", "-c:v", "libx264",
+               "-g", "12", "-keyint_min", "12", "-sc_threshold", "0",
+               "-bf", "2", str(source)])
+    chunks, codec, _ = dist.plan_chunks(str(source), n_chunks=3, halo=12)
+    assert [(c.frames, c.pre_roll, c.post_roll) for c in chunks] == [
+        (24, 0, 12), (24, 12, 12), (24, 12, 0)]
+    middle = chunks[1]
+    sliced = tmp_path / "middle.mp4"
+    dist.copy_slice(str(source), middle.decode, codec, str(sliced))
+    assert dist._count(str(sliced)) == 48
+    assert dist._first_nal_is_idr(str(sliced), codec)
+
+    window = (middle.pre_roll, middle.pre_roll + middle.frames)
+    emitted = [middle.decode.start_frame + i for i in range(middle.decode.frames)
+               if should_emit_frame(window, i)]
+    assert emitted == list(range(24, 48))
+
+
 def test_vfr_rejected(monkeypatch):
     monkeypatch.setattr(dist, "_probe", lambda *a, **kw: {
         "streams": [{"codec_name": "hevc", "avg_frame_rate": "20/1"}],

@@ -1560,17 +1560,25 @@ class FaceSwapInsightFace():
         unpoisoned shot at TensorRT instead of inheriting a CUDA-only session
         that a batch-shape problem, not a real TRT failure, forced onto them.
         """
-        is_batch1 = feed[self.image_input_name].shape[0] <= 1
+        batch_size = feed[self.image_input_name].shape[0]
+        is_batch1 = batch_size <= 1
         native = getattr(self, '_native', None)
         if native is not None and is_batch1:
-            try:
+            from roop.trt_health import cuda_replay_session, run_with_cuda_replay, validate
+
+            def native_run():
                 outs = native.run(feed)
                 return [outs[native.outputs.index(n)] for n in self._native_order]
-            except Exception as error:
-                self._native = None
-                print(f"[swap] native {self._native_tier} engine failed "
-                      f"({type(error).__name__}: {error}); back on ORT for this run.",
-                      flush=True)
+
+            def cuda_run():
+                with self._rebuild_lock:
+                    session = getattr(self, '_native_cuda_replay', None)
+                    if session is None:
+                        session = self._native_cuda_replay = cuda_replay_session(
+                            self._model_arg, self._swap_providers)
+                return validate(session.run(self._native_order, feed), reject_zero=False)
+
+            return run_with_cuda_replay(f'swapper:{self.loaded_model_key}:native', native_run, cuda_run)
         def _run(session):
             # A graphed session (graph_tune) is only ever run through its own
             # fixed slot: a replay reads the device addresses it captured.
@@ -1599,11 +1607,13 @@ class FaceSwapInsightFace():
                     return bound
             return session.run(None, feed)
         trt_was_disabled = getattr(self, '_trt_disabled', False)
+        from roop.trt_health import allow_batch_split
         try:
-            if self.pool is not None:
-                with self.pool.lease() as sess:
-                    return _run(sess)
-            return _run(self.model_swap_insightface)
+            with nullcontext() if is_batch1 else allow_batch_split(batch_size):
+                if self.pool is not None:
+                    with self.pool.lease() as sess:
+                        return _run(sess)
+                return _run(self.model_swap_insightface)
         except Exception as exc:
             if is_fatal_cuda_error(exc) or trt_was_disabled:
                 raise
@@ -2656,6 +2666,7 @@ class FaceSwapInsightFace():
         if getattr(self, '_native', None) is not None:
             self._native.release()
             self._native = None
+        self._native_cuda_replay = None
         if getattr(self, '_io_bindings', None) is not None:
             self._io_bindings.clear()
         self._graph_slots = {}

@@ -313,13 +313,14 @@ class SmoothingBehaviour(unittest.TestCase):
         self.assertLess(lag, 3.0, lag)
 
     def test_a_registered_cut_resets_the_filter(self):
-        left, right = _kps(0.0, cx=300.0), _kps(0.0, cx=900.0)
+        # A nearly stationary face across a cut isolates the explicit shot
+        # boundary signal from the automatic bbox teleport reset.
+        left, right = _kps(0.0, cx=300.0), _kps(0.0, cx=302.0)
         raw = {i: (left if i < 20 else right) for i in range(40)}
         with_cut = _smoothed(raw, cuts={20})
         without = _smoothed(raw, cuts=())
         np.testing.assert_allclose(with_cut[20], right.astype(np.float64), atol=1e-3)
-        # without the reset the filter drags 10% of the old position into the new shot
-        self.assertGreater(np.abs(without[20] - right).max(), 30.0)
+        self.assertGreater(np.abs(without[20] - right).max(), 0.25)
 
 
 if __name__ == '__main__':

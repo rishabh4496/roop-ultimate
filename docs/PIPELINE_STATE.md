@@ -1,6 +1,7 @@
 # Roop Ultimate — Refactoring & Upgrade Pipeline State
 
-**Current Gate:** `Stage 1 = COMPLETE` (missed swaps and on/off swapping; record in §4), 2026-12-12  
+**Current Gate:** `Stage 2 = IMPLEMENTED` (temporal stabilization and execution resilience; record in §5), 2026-12-12
+
 **Stage 0 constraint (historic):** no application source was edited during Stage 0. §2–§3 are the Stage 0 findings as written then; §4 is what Stage 1 changed, measured and decided.
 
 ---
@@ -11,12 +12,12 @@
 |---|---|---|---|
 | **Stage 0** | Exhaustive Codebase Forensic Audit, Reference Architecture Extraction, Data Contracts & Existing-Feature Addendum | **COMPLETE** | `docs/SWAP_FORENSIC_AUDIT.md`, `docs/A_TIER_ARCHITECTURE_SPEC.md`, `docs/PIPELINE_STATE.md` |
 | **Stage 1** | Missed swaps and on/off swapping: detector cascade, pose, persistent tracking through occlusion, pose-aware identity, per-person source order, pre-pass to main-pass track custody *(scope as re-issued 2026-12-12; the Stage 0 plan's TRT-fallback and `LM68_PROBE` items were not part of it, see §4.4)* | **COMPLETE** | `app/tests/test_stage1_swap_continuity.py` (28 pass): 0 unswapped frames through a 5-frame hand occlusion and a 0->70->0 head turn, 0 identity swaps between crossing faces; each control fails with its fix off. Regression benchmark PASS. Full record §4. |
-| **Stage 2** | Persistent Tracking, Async `TemporalFaceTracker` Lead Sync, Track-Veto Double-Jeopardy Fix, VFR Seek Alignment & Landmark Smoothing (`lm68` + `autorotate`) | **PENDING** | 600-frame counterbalanced A/B + jitter/dropout audit (`test_performance_regression.py`) |
+| **Stage 2** | Adaptive per-track geometry and similarity alignment, forward-backward pre-pass, flow-guided mask and crop stabilization, GOP halo, TensorRT-to-CUDA per-operation replay | **IMPLEMENTED** | `tests/test_temporal_stabilizer.py` and the production-path checks in §5 |
 | **Stage 3** | Swapper Contract, `.dfm` ONNX Adapter (`ModelRegistry`) & MediaPipe+Delaunay Profile Piecewise Warp (`\|yaw\| >= 42°`) | **PENDING** | `swap_canary` SSIM >= 0.98 + 45–90° yaw silhouette fidelity test |
 | **Stage 4** | Unified `MaskBundle`, `xseg3_optimizer` Affine Mapping, BiSeNet/Occlusion/Clip2Seg Fixes & `MaskStabilizer` Single-Pass Keying | **PENDING** | Occlusion/hair/glasses mask IoU & 0 double-filter verification |
-| **Stage 5** | Restorer Bypass Consistency, `UltraMaxCudaSlot` Finite Ordering Fix, Dual-Restorer Clarity Path, LivePortrait Post-Hook & HiFace Static/Dynamic Wrinkles | **PENDING** | FP16 collapse canary (`PSNR > 48 dB`, `Cosine > 0.9995`) + expression/wrinkle retention A/B |
+| **Stage 5** | Restorer Bypass Consistency, `UltraMaxCudaSlot` Finite Ordering Fix, Dual-Restorer Clarity Path, LivePortrait Post-Hook & HiFace Static/Dynamic Wrinkles. TensorRT frame replay is covered in §5. | **PENDING** | FP16 collapse canary (`PSNR > 48 dB`, `Cosine > 0.9995`) + expression/wrinkle retention A/B |
 | **Stage 6** | Skin-Masked Color (`MKL/LCT/RCT`), Relighting & Multiband Compositing, Seeded Grain & Optical-Flow Motion Blur, `temporal_compositing`/`temporal_quality` Fixes | **PENDING** | Pixel determinism noise floor <= `0.7142/255` mean, zero 64x64 matte smear |
-| **Stage 7** | Distributed GOP 12-Frame Pre-Roll/Post-Roll Overlap Halos, Sliced Automation Unlock & React UI 2.0 Parity / Offline Bundle Guard | **PENDING** | Multi-GPU chunk boundary seam invariance test + UI 2.0 `verify:offline` + `test_standalone_install.py` |
+| **Stage 7** | Distributed seam validation, Sliced Automation Unlock & React UI 2.0 Parity / Offline Bundle Guard. GOP overlap implementation is covered in §5. | **PENDING** | Multi-GPU chunk boundary seam invariance test + UI 2.0 `verify:offline` + `test_standalone_install.py` |
 
 ---
 
@@ -174,3 +175,25 @@ Also covered: every absorption guard (stranger who never leaves, cut in the hole
 Not in this stage (from the Stage 0 plan's Stage 1 row): per-frame TRT -> CUDA session rebuild for masks / enhancers / detectors (audit §4), and tightening `LM68_PROBE` 12 -> 4. Neither caused a missed swap or on/off frame in the scenarios or the footage above. They remain open for the stage that takes up execution resilience.
 
 New switches (A/B only; both default on): `ROOP_TRACK_OCC_ABSORB=0`, `ROOP_TRACK_OCC_ABSORB_MAX=<frames>`, `ROOP_TRACK_POSE_WEIGHT=0`.
+
+## 5. Stage 2 — Temporal stabilization and execution resilience
+
+### 5.1 Render integration
+
+- **Geometry.** `temporal_stabilizer.TemporalStabilizer` owns causal One-Euro state per track. A shared cutoff follows five-point motion and smooths the bounding box, pose, swap weight when supplied, and available 5-, 68-, 106- and 203-point landmarks. Full-frame histogram and pixel MAD detect cuts, and a bbox jump releases a single track. LivePortrait's optional 203-point blink landmarks advance in crop space with separate histories for the swap and target crops.
+- **Offline look-ahead.** `procmgr_tracking._build_temporal_faces` passes each pre-pass track to `smooth_track`. It uses symmetric forward-backward passes over contiguous shot segments and retains the filtered affine with the pre-pass face. `ProcessMgr.process_face` uses that same affine for crop sampling and paste. Scale and rotation are filtered as log scale and unwrapped angle alongside translation, with sample aspect ratio restored after reconstruction. Explicit EMA, Kalman and pre-pass filter selections retain their established paths.
+- **Masks and crop texture.** `one_euro.MaskStabilizer` computes backward DIS flow on the aligned plate and reprojects the prior soft mask. Photometric residual and sampling bounds control the local carry. Each mask processor has its own per-track history. A cut, missing track or teleport drops the stale history. The existing `stabilize_hf_texture` toggle applies to the enhanced crop when present and to the swap crop otherwise. The final paste matte consumes a supplied `swap_weight`.
+- **GOP overlap.** `distributed_render.plan_chunks` extends each child decode to include leading context from an IDR at least 12 frames before the chunk where the project trim allows it, plus up to 12 look-ahead frames. The reader and inference process the halo. All three in-memory writers emit the logical output window, so each chunk starts its own encoded GOP and the parent keeps the original frame and audio timeline.
+- **Execution.** `trt_health` validates host and bound device outputs before model-specific postprocessing. Errors, elapsed deadlines, and invalid tensors trigger a CUDA replay of the same feeds and bindings. CUDA admission is verified and a failure on both providers is raised through the frame dispatcher. The first failure per operation is logged. The ORT watchdog requests cooperative termination. A non-returning native or driver kernel may still require a process restart.
+
+### 5.2 Verification
+
+- The seeded tests pass the 80% static variance gate on 5/68/106/203 points. The five-point reduction is **93.70% causal** and **96.89% offline**. Peak error on an 8 px/frame pan with concurrent rotation is **1.101 px**, with **zero bleed frames** at a cut or teleport. Tests also verify forward/backward symmetry, a shear-free affine, immediate synthetic hand release and state expiry across 50,001 frames.
+- The GOP fixture stream-copies a 48-frame decode chunk with B-frames and verifies that its output window emits exactly the middle 24 source frames. The execution tests inject TensorRT exceptions, timeout, NaN, Inf and zero tensors. The RTX 4070 test verifies that a live TensorRT zero tensor triggers a CUDA replay into the original bound device buffer.
+- A headless render on one RTX 4070 processed 60 and 72 frames for two logical chunks of 48 frames. Both outputs began on an IDR, and stream-copy concat produced exactly 96 frames. Stage 4 verified the emitted range and wrote each chunk into its requested workspace.
+- RTX 4070 regression (20 threads, 300-frame fixture) passed with 300/300 decided and visibly changed frames and 0.9911 mean face SSIM against the existing golden.
+- The isolated CPU probe used a 1080p frame, three dense landmark sets and one 256×256 mask for 600 frames per case. Median overhead was **0.45 ms** for the static guide and **2.20 ms** for a moving, textured guide (p95 1.02 and 2.99 ms). The moving case exceeds the 1.5 ms target.
+- The earlier 64 px guide implementation passed both enabled arms of a 600-frame RTX 4070 ABBA run with 600/600 visibly changed frames. End-to-end fps was 14.58 / 13.38 / 14.85 / 14.51, with a 14.48 / 14.57 null. The enabled runs took 5 and 1 seconds to finalize, so the end-to-end effect was unresolved. Each arm processed 744 face instances including block warm-up. The final 96 px guide reuses one flow grid across mask stages.
+- The final 96 px build also passed the 600-frame RTX 4070 regression with **600/600** decided and visibly changed frames and **0.9916** mean face SSIM. The live setup was HyperSwap, GPEN 256, RealityUX and RetinaFace R50 on TensorRT. The harness requested 20 threads and the runtime used eight stabilization workers with identical 24-frame blocks across the benchmark arms.
+
+`ROOP_TEMPORAL_STABILIZER=0` selects the prior temporal path for A/B checks. The CUDA guard, watchdog and distributed overlap are independent. The 3060 hardware gate and two-physical-GPU seam validation remain open. Timeline automation rebasing and the Stage 5 restorer redesign remain in their own stages.

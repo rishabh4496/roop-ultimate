@@ -226,6 +226,8 @@ class OnnxSpecSwapper(BaseFaceSwapper):
             self.providers = resolve_providers(execution_provider)
             self.session = onnxruntime.InferenceSession(model_path, session_options,
                                                         providers=self.providers)
+            from roop.trt_health import guard_session
+            self.session = guard_session(self.session, model_path, self.providers)
 
         if self.embedding_mode == "normed_emap":
             import onnx

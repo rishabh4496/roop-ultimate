@@ -261,7 +261,9 @@ def _check_engine(session: Any,
         per_case: Dict[str, float] = {}
         for (kind, seed), feed in zip(_CASES, feeds):
             ref_out = reference.run(None, feed)[0]
-            got_out = session.run(None, feed)[0]
+            from roop.trt_health import measure_primary
+            with measure_primary():
+                got_out = session.run(None, feed)[0]
             per_case[f"{kind}{seed}"] = round(_compare(got_out, ref_out), 5)
     except Exception as exc:
         _swallowed("roop/swap_canary.py:check_engine", exc, "canary skipped")

@@ -138,6 +138,8 @@ class BoundStaticSession:
         self._in_pin = {n: torch.empty(shapes[n], dtype=tdt[self._in_dtype[n]]).pin_memory() for n in self.input_names}
         self._out_pin = {n: torch.empty(out_shapes[n], dtype=tdt[self._out_dtype[n]]).pin_memory() for n in self.output_names}
 
+        from roop.trt_health import guard_session, measure_primary
+        self.session = guard_session(self.session, str(model_path), chain)
         self._binding = self.session.io_binding()
         for n in self.input_names:
             t = self._in_dev[n]
@@ -147,8 +149,9 @@ class BoundStaticSession:
             self._binding.bind_output(n, 'cuda', self.device_id, self._out_dtype[n], list(t.shape), t.data_ptr())
 
         # Warm-up on zeros: builds/loads the engine, and (graph mode) lets ORT capture the graph.
-        for _ in range(max(1, warmup_runs)):
-            self._enqueue()
+        with measure_primary():
+            for _ in range(max(1, warmup_runs)):
+                self._enqueue()
         self.stream.synchronize()
 
     @property

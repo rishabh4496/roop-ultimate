@@ -1124,6 +1124,15 @@ class HighFrequencyFlowStabilizer:
             self._order.clear()
         self._counts.clear()
 
+    def expire(self, frame_index, track_id=None):
+        with self._lock:
+            for key in list(self._states):
+                if (self._states[key]['frame_index'] < frame_index - 1
+                        or (track_id is not None and key[1] in
+                            (track_id, (track_id, False), (track_id, True)))):
+                    self._states.pop(key)
+                    self._order.remove(key)
+
     # -- block-parallel lifecycle -------------------------------------------
     def warmup_frames(self, eps=0.01):
         """The carried fraction is `weight`, so the current frame enters with

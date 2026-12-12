@@ -151,9 +151,12 @@ def render_project(project_path: str, *, output: str | None = None, cfg: Any = N
         StartupPhase.MODEL_RUNTIME_INIT, execute_model_runtime_init, cfg)
 
     routes_projects._load_into_runtime(record)
-    globals_.output_path = record.get("output", {}).get("directory") or globals_.output_path
+    output_directory = (record.get("output") or {}).get("directory")
+    globals_.output_path = output_directory or globals_.output_path
     globals_._project_output_file = (record.get("output") or {}).get("filename") or None
-    response = api._start_existing_project(record["id"], (record.get("settings") or {}).get("payload") or {})
+    response = api._start_existing_project(
+        record["id"], (record.get("settings") or {}).get("payload") or {},
+        output_directory=output_directory)
     if not isinstance(response, dict) or response.get("status") != "started":
         print(f"[Project] could not start render: {response}", file=sys.stderr)
         return 2

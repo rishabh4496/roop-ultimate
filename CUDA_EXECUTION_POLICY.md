@@ -21,6 +21,12 @@ TensorRT `-1` auxiliary-stream setting continues to delegate to TensorRT when
 the user has not selected a bounded value; the new runtime profile records the
 bounded recommendation without silently overriding that explicit setting.
 
+### Frame inference recovery
+
+The A-tier Stage 2 guard in `roop/trt_health.py` checks TensorRT outputs before they leave the session or fixed I/O slot. GPU buffers are checked on-device and the guard reads the resulting health flag. Failed calls are replayed on a lazily created CUDA EP session on the same device, using the original host feeds or a reconstructed binding to the caller's device buffers. CUDA graph capture stays on the primary path. A CUDA replay completes before the caller consumes its result and does not use a device-wide synchronization. The first failure for an operation is logged.
+
+The ORT deadline defaults to 30 seconds and can be set with `ROOP_TRT_FRAME_TIMEOUT`. The watchdog requests ORT termination and replay begins after the primary call relinquishes its buffers. Native TensorRT has no comparable cancellation hook. A stuck driver or kernel can prevent the operation from returning. If CUDA replay fails, the frame dispatcher raises the failure instead of letting the writer emit an original frame.
+
 ## Candidate audit
 
 | Candidate | Shape/dependency audit | Action |

@@ -836,6 +836,8 @@ class MaskingMixin:
                 _composite_plan = None
 
         # Save 2D mask before reshape — used by show_face_area_overlay
+        if isinstance(target_face, dict) and target_face.get('swap_weight') is not None:
+            img_matte *= np.clip(float(target_face['swap_weight']), 0.0, 1.0)
         mask_2d = img_matte.copy() if self.options.show_face_area_overlay else None
 
         img_matte = np.reshape(img_matte, [img_matte.shape[0], img_matte.shape[1], 1])
@@ -1818,8 +1820,15 @@ class MaskingMixin:
                 if getattr(_ms, 'flow_warp', False):
                     # mask_flow_warp: the aligned ORIGINAL crop is the flow
                     # guide (never `target`, see test_mask_reuse).
+                    flow_args = {}
+                    if getattr(_ms, 'confidence_flow', False):
+                        tid = self._temporal_track_id(target_face)
+                        if tid is None and isinstance(target_face, dict):
+                            tid = target_face.get('_stage2_track')
+                        flow_args['track_id'] = (p_name, tid) if tid is not None else None
+                        self._tls.stage2_mask_done = True
                     img_mask = _ms.apply(img_mask, kps, self._cur_stab_t(),
-                                         guide=frame)
+                                         guide=frame, **flow_args)
                 else:
                     img_mask = _ms.apply(img_mask, kps, self._cur_stab_t())
 

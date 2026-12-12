@@ -693,7 +693,7 @@ def adaptive_alignment_matrix(kps: np.ndarray, image_size: int, mode: str = "arc
 
 
 def canonicalize_face_alignment(image: Frame, face: Any, image_size: int, mode: str,
-                                dst: Optional[np.ndarray] = None):
+                                dst: Optional[np.ndarray] = None, matrix=None):
     """Align once to the swap model's training template, at every head angle.
 
     A similarity fit already removes roll without squeezing either axis.
@@ -722,7 +722,7 @@ def canonicalize_face_alignment(image: Frame, face: Any, image_size: int, mode: 
     R, inv_R, applied = build_canonical_rotation_matrix(center, roll_deg, threshold_deg=45.0)
 
     yaw, pitch = face_yaw_pitch(face)
-    paste_matrix = estimate_norm(kps, image_size, mode)
+    paste_matrix = estimate_norm(kps, image_size, mode) if matrix is None else matrix
     inv_paste = cv2.invertAffineTransform(paste_matrix)
 
     if dst is not None:

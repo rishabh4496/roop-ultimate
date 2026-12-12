@@ -554,7 +554,8 @@ def build_tensorrt_session(
     except Exception:
         del session
         raise
-    return session
+    from roop.trt_health import guard_session
+    return guard_session(session, str(path), providers, path.stem)
 
 
 def build_trt_session(

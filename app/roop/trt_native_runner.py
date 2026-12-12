@@ -219,11 +219,15 @@ class NativeSession:
     is the one place a per-layer FP32 island can live, because the ORT TensorRT provider has no per-layer precision.
     """
 
-    def __init__(self, engine_path: str, device_id: int = 0, input_name: str = "input"):
+    def __init__(self, engine_path: str, device_id: int = 0, input_name: str = "input",
+                 onnx_path=None, providers=()):
         self.engine_path = engine_path      # aux_canary keys its verdict on this file's content
         self.engine = NativeEngine(engine_path, device_id)
         self._in = _Meta(input_name, self.engine.in_shape)
         self._out = _Meta("output", self.engine.out_shape)
+        self._onnx_path = onnx_path
+        self._providers = providers
+        self._cuda_replay = None
 
     def get_inputs(self):
         return [self._in]
@@ -243,14 +247,24 @@ class NativeSession:
         Until this existed the opt-in native engine was the one restorer path no canary could check: it has no ORT session to hand
         to ``aux_canary.check_session``, and the processors skipped the canary for it.
         """
-        x = next(iter(feed.values()))
-        return [self.engine.run(x.astype("float32", copy=False).reshape(self.engine.in_shape))]
+        x = next(iter(feed.values())).astype("float32", copy=False).reshape(self.engine.in_shape)
+        if self._onnx_path is None:
+            return [self.engine.run(x)]
+        from roop.trt_health import cuda_replay_session, run_with_cuda_replay, validate
+
+        def replay():
+            if self._cuda_replay is None:
+                self._cuda_replay = cuda_replay_session(self._onnx_path, self._providers)
+            name = self._cuda_replay.get_inputs()[0].name
+            return validate(self._cuda_replay.run(None, {name: x})[:1], reject_zero=False)
+
+        return run_with_cuda_replay(self._onnx_path, lambda: [self.engine.run(x)], replay)
 
     def io_binding(self):
         return _Binding(self)
 
     def run_with_iobinding(self, binding):
-        binding._y = self.engine.run(binding._x.astype("float32", copy=False).reshape(self.engine.in_shape))
+        binding._y = self.run(None, {self._in.name: binding._x})[0]
 
     def close(self):
         if self.engine is not None:

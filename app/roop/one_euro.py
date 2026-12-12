@@ -823,7 +823,7 @@ class MaskStabilizer(EnhancerStabilizer):
     """
 
     def __init__(self, *args, fast_restore_alpha=0.0, flow_warp=False,
-                 flow_stats=None, **kwargs):
+                 flow_stats=None, confidence_flow=False, **kwargs):
         super().__init__(*args, **kwargs)
         try:
             self.fast_restore_alpha = min(1.0, max(0.0, float(fast_restore_alpha)))
@@ -849,6 +849,10 @@ class MaskStabilizer(EnhancerStabilizer):
         # the stored crop is from further back than a flow field can bridge,
         # and the plain EMA (the pre-existing behaviour) is used instead.
         self.flow_warp = bool(flow_warp)
+        self.confidence_flow = self.flow_warp and confidence_flow
+        self._guide_frame = None
+        self._guide_cache = {}
+        self._reprojection_cache = {}
         self._flow = None
         if self.flow_warp:
             from roop.occlusion_mask import TemporalMaskSmoother
@@ -877,12 +881,32 @@ class MaskStabilizer(EnhancerStabilizer):
         if self._flow is None or guide is None:
             return None
         try:
+            if self.confidence_flow:
+                import cv2
+                size = min(96, self._flow.flow_size)
+                small = cv2.resize(guide, (size, size), interpolation=cv2.INTER_LINEAR)
+                small = np.clip(small, 0, 255).astype(np.uint8) if small.dtype != np.uint8 else small
+                return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
             return self._flow._observation(guide, self._flow.flow_size)
         except Exception as exc:
             from roop.degrade import swallowed
             swallowed("roop/one_euro.py:MaskStabilizer._flow_gray", exc,
                       "flow warp declined for this face")
             return None
+
+    def expire(self, t, track_id=None):
+        if self.confidence_flow:
+            if t != self._guide_frame or track_id is not None:
+                self._guide_frame = t
+                self._guide_cache.clear()
+                self._reprojection_cache.clear()
+
+            def track_key(tr):
+                key = tr['track_id']
+                return key[1] if isinstance(key, tuple) else key
+
+            self.tracks = [tr for tr in self.tracks if 0 <= t - tr['last_t'] <= 1
+                           and (track_id is None or track_key(tr) != track_id)]
 
     def apply(self, mask, kps, t, guide=None, track_id=None):
         """`guide` is the aligned crop the mask was computed from (BGR, any
@@ -892,6 +916,15 @@ class MaskStabilizer(EnhancerStabilizer):
         kps = np.asarray(kps, dtype=np.float32)
         if kps.shape != (5, 2):
             return mask
+        self.expire(t)
+        face_key = track_id[1] if isinstance(track_id, tuple) else track_id
+        guide_key = (id(guide), face_key) if face_key is not None else None
+        if self.confidence_flow and guide_key is not None:
+            if guide_key not in self._guide_cache:
+                self._guide_cache[guide_key] = self._flow_gray(guide)
+            gray = self._guide_cache[guide_key]
+        else:
+            gray = self._flow_gray(guide)
         centroid = kps.mean(axis=0)
         size = max(float(np.ptp(kps[:, 0])), float(np.ptp(kps[:, 1])), 1.0)
 
@@ -924,7 +957,41 @@ class MaskStabilizer(EnhancerStabilizer):
             a = _alpha(t_e, cutoff)
             current = mask.astype(np.float32)
             previous = tr['prev']
-            gray = self._flow_gray(guide)
+            if self.confidence_flow:
+                prev_gray = tr.get('gray')
+                out = current
+                if gray is not None and prev_gray is not None and t - tr['last_t'] == 1:
+                    import cv2
+                    from roop.temporal_stabilizer import flow_reprojection
+                    try:
+                        if cv2.norm(gray, prev_gray, cv2.NORM_INF) <= 2:
+                            out = cv2.addWeighted(current, a, previous, 1.0 - a, 0)
+                        else:
+                            key = (guide_key, id(prev_gray), current.shape[:2])
+                            pair = self._reprojection_cache.get(key) if guide_key is not None else None
+                            if pair is None:
+                                flow = self._flow._dense_flow(gray, prev_gray)
+                                pair = flow_reprojection(current.shape[:2], gray, prev_gray, flow)
+                                if guide_key is not None:
+                                    self._reprojection_cache[key] = pair
+                            grid, photo_confidence = pair
+                            warped = cv2.remap(previous, grid, None, cv2.INTER_LINEAR)
+                            confidence = photo_confidence.copy()
+                            # Positive delta restores newly occluded plate pixels.
+                            delta = cv2.subtract(warped, current)
+                            release = cv2.bitwise_and(cv2.compare(delta, -0.35, cv2.CMP_LT),
+                                                      cv2.compare(confidence, 0.9, cv2.CMP_LT))
+                            confidence[release != 0] = 0
+                            cv2.multiply(delta, confidence, dst=delta, scale=1.0 - a)
+                            out = cv2.add(current, delta)
+                        out = out.reshape(mask.shape)
+                        self.flow_stats['applied'] += 1
+                    except cv2.error:
+                        self.flow_stats['reset'] += 1
+                else:
+                    self.flow_stats['declined'] += 1
+                tr.update(prev=out, gray=gray, centroid=centroid, last_t=t)
+                return out
             if self.flow_warp:
                 prev_gray = tr.get('gray')
                 if gray is not None and prev_gray is not None and t - tr['last_t'] == 1:
@@ -974,6 +1041,6 @@ class MaskStabilizer(EnhancerStabilizer):
             self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
             return np.clip(out, 0.0, 1.0).astype(np.float32)
         self.tracks.append({'prev': mask.astype(np.float32), 'centroid': centroid,
-                            'last_t': t, 'gray': self._flow_gray(guide),
+                            'last_t': t, 'gray': gray,
                             'track_id': track_id})
         return mask

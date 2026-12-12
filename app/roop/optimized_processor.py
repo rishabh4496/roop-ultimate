@@ -1443,7 +1443,8 @@ def create_onnx_session(
                 )
                 del session
                 continue
-            return session
+            from roop.trt_health import guard_session
+            return guard_session(session, str(model_path), candidate)
         except Exception as error:
             _swallowed("roop/optimized_processor.py:1058", error, "fallback continued")
             last_error = error

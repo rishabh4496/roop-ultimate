@@ -81,7 +81,8 @@ class Enhance_RestoreFormerPPlus():
 
             def _build_native(_i=0):    # the opt-in native engine replaces the ORT builder, pool extras included
                 from roop.trt_native_runner import NativeSession
-                sess = NativeSession(native_engine)
+                sess = NativeSession(native_engine, device_id=int(getattr(roop.globals, 'cuda_device_id', 0)),
+                                     onnx_path=model_path, providers=session_providers)
                 print('[Session] enhancer:restoreformer++ file=%s provider=TensorrtNativeEngine trt_fp16=islands '
                       'input=input:1x3x512x512' % os.path.basename(native_engine), flush=True)
                 return (sess, sess.io_binding())

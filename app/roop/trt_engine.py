@@ -111,6 +111,8 @@ class TensorRTInferenceSession:
         from roop.trt_build_guard import around_trt_build
         with around_trt_build("trt_engine:" + os.path.basename(model_path)):
             self.session = ort.InferenceSession(self.model_path, sess_options=sess_options, providers=providers)
+        from roop.trt_health import guard_session
+        self.session = guard_session(self.session, self.model_path, providers)
         self.active_providers = self.session.get_providers()
         logger.info("Session bound with providers: %s", self.active_providers)
         if self.active_providers[:1] != [_TRT_EP]:

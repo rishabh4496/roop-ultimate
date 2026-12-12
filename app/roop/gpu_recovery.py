@@ -17,11 +17,8 @@ WHAT THIS DOES, AND WHAT IT DELIBERATELY DOES NOT
            corrupt context after `cudaErrorIllegalAddress`) fails identically alone, so it keeps the existing path:
            log, count, write the original. A shape-binding error is classified and counted separately so the audit
            names it; it is not retried.
-  not built  a per-frame switch to a secondary execution provider. A CPU session of the swapper or a restorer is a
-           second multi-hundred-MB model load (seconds per face), and the project decided against a runtime ladder
-           on purpose (`create_strictly_accelerated_session` builds once; a session that came up on CPU while CUDA
-           was requested was an invisible 10-50x slowdown until `assert_session_providers`). The build-time ladder
-           `backend_manager.build_session_with_fallback` is unchanged.
+  custody  `trt_health` replays an unhealthy TensorRT operation on CUDA. The frame gate checks its outcome even
+           when an optional processor catches the exception. A double-provider failure stops the render.
   cannot   shrink an ONNX Runtime arena. ORT keeps freed blocks in its own arena (kNextPowerOfTwo); only the torch
            allocator (the zero-copy ring, GPEN / RF++ / UltraMax GPU post-processing, SAM 2) is emptied here.
 
@@ -122,7 +119,7 @@ def is_fatal_cuda_error(exc: Optional[BaseException]) -> bool:
     if exc is None:
         return False
     for err in _iter_cause_chain(exc):
-        if type(err).__name__ == "ProviderAssertionError":
+        if type(err).__name__ in ("ProviderAssertionError", "TensorRTReplayError"):
             return True
         text = f"{type(err).__name__}: {err}".lower()
         if any(m in text for m in _FATAL_CUDA_MARKERS):
@@ -267,12 +264,20 @@ def run_frame(first: Callable[[], Any], retry: Optional[Callable[[], Any]] = Non
     another worker may be blocked on that only this frame would have produced (the stabilisation warm-up dedup slot),
     or the drain would wait for a frame that is waiting for us.
     """
+    from roop.trt_health import frame_scope
+
+    def checked(fn):
+        with frame_scope():
+            return fn()
+
     if not enabled():
-        return first()
+        return checked(first)
     with gate.shared():
         try:
-            return first()
+            return checked(first)
         except Exception as exc:                              # noqa: BLE001 - classified below, else re-raised
+            if type(exc).__name__ == "TensorRTReplayError":
+                raise
             kind = classify(exc)
             if kind is None:
                 raise
@@ -295,7 +300,7 @@ def run_frame(first: Callable[[], Any], retry: Optional[Callable[[], Any]] = Non
         with _lock:
             _counts["flush"] += 1
         try:
-            result = (retry or first)()
+            result = checked(retry or first)
         except Exception as again:                            # noqa: BLE001 - the original is the informative one
             _note("failed_after_retry", again)
             swallowed(f"gpu_recovery.{site}", again, "retry alone also failed; the original frame is written",

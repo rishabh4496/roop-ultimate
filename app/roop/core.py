@@ -1946,13 +1946,17 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method) -> No
                         # half way deleted the only complete copy and the job still read COMPLETED.
                         from roop import finalize_output
                         from roop import synthetic_label as _synth
+                        emit_start, emit_end = v.startframe, v.endframe
+                        emit_window = getattr(process_mgr, '_distributed_emit', None)
+                        if emit_window is not None:
+                            emit_start, emit_end = (v.startframe + i for i in emit_window)
                         _fin = finalize_output.finalize_render(
                             video_file_name, destination,
                             audio_source=None if skip_audio else audio_source,
                             video_source=v.filename,
                             audio_offset_ms=float(getattr(roop.globals, 'audio_offset_ms', 0.0) or 0.0),
-                            trim_start=v.startframe, trim_end=v.endframe,
-                            expected_frames=int(v.endframe - v.startframe),
+                            trim_start=emit_start, trim_end=emit_end,
+                            expected_frames=int(emit_end - emit_start),
                             skip_audio=skip_audio, stopped=stopped,
                             # The label goes in through the mux, so Stage 4 verifies the labelled file (a remux
                             # after verification dropped the audio's end edit: 5-21 ms of overrun, 2026-12-08).

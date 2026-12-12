@@ -331,6 +331,10 @@ def _build_face_analyser():
     _guard_aux_models(fa, _bundle_chains)
     _offload_aux_models(fa)
     _graph_bundle_models(fa, _bundle_chains, _built_sessions)
+    from roop.trt_health import guard_session
+    for model in (*fa.models.values(), fa.lm68_model):
+        if model is not None:
+            model.session = guard_session(getattr(model, 'session', None))
     _probe_analyser(fa, _requested_providers)
     try:
         from roop.model_lifecycle import register_model_lifecycle, format_shape_from_session

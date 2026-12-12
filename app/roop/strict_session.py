@@ -341,4 +341,5 @@ def create_strictly_accelerated_session(
             device_id = int(_options(entry)["device_id"])
             break
     _announce(label, model, chain, active, chain, device_id)
-    return session
+    from roop.trt_health import guard_session
+    return guard_session(session, model, chain, label)

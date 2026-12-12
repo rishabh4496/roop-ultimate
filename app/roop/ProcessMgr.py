@@ -56,7 +56,7 @@ from roop.temporal_quality import (TemporalQualityController, make_observation,
 from roop.adaptive_enhancer import evaluate_face_frame
 from roop.procmgr_tiling import PixelBoostMixin
 from roop.procmgr_tracking import TrackingMixin, track_source_index
-from roop.procmgr_batch import BatchProcessingMixin
+from roop.procmgr_batch import BatchProcessingMixin, should_emit_frame
 from roop.procmgr_stabilization import StabilizationSchedulingMixin
 from roop.face_overlap import build_regions as build_face_regions, FaceRegion
 from roop import face_contact
@@ -1328,10 +1328,12 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     fast_restore_alpha=_fast_restore,
                     flow_warp=_flow_warp, flow_stats=_flow_stats, guided=_guided)
             else:
+                from roop.temporal_stabilizer import enabled as _stage2_enabled
                 self._mask_stab_factory = lambda: MaskStabilizer(
                     strength=_mst, motion_beta=0.0,
                     fast_restore_alpha=_fast_restore,
-                    flow_warp=_flow_warp, flow_stats=_flow_stats)
+                    flow_warp=_flow_warp, flow_stats=_flow_stats,
+                    confidence_flow=_stage2_enabled())
             self.mask_stabilizer = self._mask_stab_factory()
         else:
             self.mask_stabilizer = None
@@ -1533,7 +1535,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         if getattr(self, '_want_hf_stabilize', False):
             _has_enhancer = any(getattr(p, 'type', None) == 'enhance'
                                 for p in newprocessors)
-            self._hf_stabilizer.enabled = _has_enhancer
+            from roop.temporal_stabilizer import enabled as _stage2_enabled
+            self._hf_stabilizer.enabled = _has_enhancer or _stage2_enabled()
             print('[HFStabilize] request=%s enhancer_processors=%s active=%s '
                   'backend=%s vram_filter=%s' % (
                       bool(self._want_hf_stabilize),
@@ -1543,7 +1546,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                       getattr(self._hf_stabilizer, 'backend', 'unknown'),
                       getattr(self._hf_stabilizer, 'vram_filter', 'unknown')),
                   flush=True)
-            if not _has_enhancer:
+            if not self._hf_stabilizer.enabled:
                 print('[HFStabilize] stabilize_hf_texture is on but no enhancer '
                       'is in the chain; the filter has nothing to damp and '
                       'stays off.', flush=True)
@@ -2203,7 +2206,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 if frame is not None:
                     try:
                         with _prof('encode'):
-                            if self.output_to_file:
+                            if self.output_to_file and should_emit_frame(
+                                    getattr(self, '_distributed_emit', None), nextindex - 1):
                                 self.videowriter.write_frame(frame)
                                 self._encoded_frame_count = (getattr(self, '_encoded_frame_count', None) or 0) + 1
                             if self.output_to_cam:
@@ -2351,7 +2355,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             # that table read 0.0/None while the sequential path reported 0.79s
             # and 759 fps for the identical arm.
             with _prof('encode'):
-                if self.output_to_file:
+                if self.output_to_file and should_emit_frame(
+                        getattr(self, '_distributed_emit', None), frame_idx):
                     self.videowriter.write_frame(frame)
                 if self.output_to_cam:
                     self.streamwriter.WriteToStream(frame)
@@ -2818,7 +2823,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                 continue
                             if not roop.globals.processing:
                                 continue
-                            if self.output_to_file:
+                            if self.output_to_file and should_emit_frame(
+                                    getattr(self, '_distributed_emit', None), gi):
                                 # Same reason as the decode probe above: the stage
                                 # table had no `encode` row on the stabilized path.
                                 with _prof('encode'):
@@ -4102,6 +4108,18 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         (see AdaptiveLandmarkSmoother, note (c)), so they cannot settle at
         different rates and open a sliver of untouched plate during motion.
         """
+        if isinstance(face, dict) and face.get('_stage2_geometry'):
+            return
+        engine = getattr(self._tls, 'stage2_stabilizer', None)
+        if (engine is not None and isinstance(face, dict) and face.get('bbox') is not None
+                and getattr(self.options, 'stabilize_method', 'one_euro') == 'one_euro'):
+            track_id = self._temporal_track_id(face)
+            if track_id is None:
+                track_id = engine.associate(face['bbox'])
+            face['_stage2_track'] = track_id
+            with _prof('stage2_geometry'):
+                engine.geometry(track_id, face, getattr(self.options, 'stabilize_landmarks', True))
+            return
         ks = self._cur_kps_stab()
         if ks is None:
             return
@@ -4190,11 +4208,29 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             )
             _ = self._trajectory.get_frame(frame_idx)
         cuts = getattr(self, '_shot_boundaries', None)
-        if cuts and frame_idx is not None and frame_idx in cuts:
+        cut = bool(cuts and frame_idx is not None and frame_idx in cuts)
+        if stabilize and self._stab_active and frame_idx is not None:
+            from roop.temporal_stabilizer import TemporalStabilizer, enabled
+            if enabled():
+                engine = getattr(self._tls, 'stage2_stabilizer', None)
+                if engine is None or frame_idx == 0:
+                    engine = self._tls.stage2_stabilizer = TemporalStabilizer(
+                        getattr(self, '_video_fps', 30),
+                        getattr(self.options, 'stabilize_min_cutoff', 0.05),
+                        getattr(self.options, 'stabilize_beta', 0.02))
+                cut = engine.begin_frame(frame, frame_idx, cut)
+                mask = self._cur_mask_stab()
+                if getattr(mask, 'confidence_flow', False):
+                    mask.expire(self._cur_stab_t())
+                hf = self._temporal_engine('hf_stabilizer')
+                if hf is not None and hf.enabled:
+                    hf.expire(frame_idx)
+        if cut:
             from roop.scene_detector import flush_pipeline_temporal_buffers
             flush_pipeline_temporal_buffers(self)
             for _stab in (self._cur_kps_stab(), self._cur_enh_stab(), self._cur_mask_stab(),
-                          self.kps_stabilizer, self.enh_stabilizer, self.mask_stabilizer):
+                          self.kps_stabilizer, self.enh_stabilizer, self.mask_stabilizer,
+                          self._cur_matte_smooth(), self._temporal_engine('hf_stabilizer')):
                 if _stab is not None and hasattr(_stab, 'reset'):
                     _stab.reset()
         do_kps_stab = stabilize and self._stab_active and self._cur_kps_stab() is not None
@@ -6118,6 +6154,26 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
 
         rotation_action = None
         applied_rotation_action = None
+        engine = getattr(self._tls, 'stage2_stabilizer', None)
+        if (engine is not None and isinstance(target_face, dict) and target_face.get('bbox') is not None
+                and target_face.get('_stage2_track') is None and self._temporal_track_id(target_face) is None):
+            tid = engine.associate(target_face['bbox'])
+            if engine.observe_face(tid, target_face) is not None:
+                target_face['_stage2_track'] = tid
+        if isinstance(target_face, dict) and target_face.get('_stage2_reset'):
+            tid = self._temporal_track_id(target_face)
+            if tid is None:
+                tid = target_face.get('_stage2_track')
+            engine = getattr(self._tls, 'stage2_stabilizer', None)
+            if engine is not None and target_face.get('_stage2_geometry'):
+                engine.tracks.pop(tid, None)
+            mask = self._cur_mask_stab()
+            if tid is not None and getattr(mask, 'confidence_flow', False):
+                mask.expire(self._cur_stab_t(), tid)
+            hf = self._temporal_engine('hf_stabilizer')
+            idx = getattr(self._tls, 'frame_idx', None)
+            if tid is not None and idx is not None and hf is not None and hf.enabled:
+                hf.expire(idx, tid)
         if roop.globals.autorotate_faces:
             rotation_action = self.rotation_action(target_face, frame)
             if rotation_action is not None:
@@ -6190,10 +6246,25 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         with _prof('alignment'):
             from roop.buffer_pool import get_crop_buffer
             crop_dst = get_crop_buffer(subsample_size)
+            stable_matrix = None
+            if applied_rotation_action is None and isinstance(target_face, dict):
+                if target_face.get('_stabilized_template') == (swap_template, subsample_size):
+                    stable_matrix = target_face.get('_stabilized_affine')
+                engine = getattr(self._tls, 'stage2_stabilizer', None)
+                track = target_face.get('_stage2_track')
+                if (stable_matrix is None and engine is not None and track in engine.tracks
+                        and getattr(self.options, 'stabilize_face', False)
+                        and getattr(self.options, 'stabilize_method', 'one_euro') == 'one_euro'):
+                    from roop.face_util import estimate_norm
+                    sar = float(getattr(roop.globals, 'video_sar', 1.0) or 1.0)
+                    sar = sar if abs(sar - 1.0) > 0.005 else 1.0
+                    raw = estimate_norm(engine.raw_kps(track), subsample_size, swap_template, sar=sar)
+                    stable_matrix = engine.affine(track, raw, sar=sar)
             # The composed paste affine includes inverse roll, so alpha blending
             # returns to original target coordinates without a second resample.
             aligned_img, M, _alignment = canonicalize_face_alignment(
-                plate, target_face, subsample_size, swap_template, dst=crop_dst)
+                plate, target_face, subsample_size, swap_template, dst=crop_dst,
+                **({'matrix': stable_matrix} if stable_matrix is not None else {}))
         fake_frame = aligned_img
         target_face.matrix = M
         _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
@@ -6259,13 +6330,16 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         import math as _math
         tgt_yaw_deg   = 0.0
         tgt_pitch_deg = 0.0
-        _pose5 = solve_pose_5pt(getattr(target_face, 'kps', None))
+        _pose5 = (target_face.get('_stabilized_pose')
+                  if applied_rotation_action is None and isinstance(target_face, dict) else None)
+        if _pose5 is None:
+            _pose5 = solve_pose_5pt(getattr(target_face, 'kps', None))
         if _pose5 is not None:
             tgt_yaw_deg, tgt_pitch_deg = float(_pose5[0]), float(_pose5[1])
         try:
             target_face['_adaptive_yaw'] = tgt_yaw_deg
             target_face['_adaptive_pitch'] = tgt_pitch_deg
-            target_face['_adaptive_roll'] = float(_alignment['roll'])
+            target_face['_adaptive_roll'] = float(_pose5[2] if _pose5 is not None else _alignment['roll'])
         except Exception as _degrade_error:
             _swallowed("roop/ProcessMgr.py:5415", _degrade_error, "fallback continued")
             pass
@@ -6962,6 +7036,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 # instead of filtering an already-composited result twice.
                 _pre_mask_fake = fake_frame
                 _pre_mask_enhanced = enhanced_frame
+                self._tls.stage2_mask_done = False
                 with _prof('mask'), _gpu_guard(pooled=getattr(p, 'pool', None) is not None, owner='mask'):  # mask: lock-free when pooled
                     # Defer both target composites until the mask stabilizer has
                     # finished. Otherwise the raw composites are immediately
@@ -6989,12 +7064,17 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                                        target_face, M, _head_angles)
                 _ms = self._cur_mask_stab()
                 if (self._stab_active and _ms is not None and _img_mask is not None
-                        and rotation_action is None):
+                        and rotation_action is None and not self._tls.stage2_mask_done):
                     with _prof('stabilize'):
+                        _mask_tid = self._temporal_track_id(target_face)
+                        if getattr(_ms, 'confidence_flow', False):
+                            if _mask_tid is None and isinstance(target_face, dict):
+                                _mask_tid = target_face.get('_stage2_track')
+                            _mask_tid = (p.processorname, _mask_tid) if _mask_tid is not None else None
                         _img_mask = _ms.apply(
                             _img_mask, target_face.kps, self._cur_stab_t(),
                             guide=aligned_img,
-                            track_id=self._temporal_track_id(target_face))
+                            track_id=_mask_tid)
                 # Stage 11 inclusion zones: where the user has drawn "swap here", the occluder mask
                 # (1 = restore the plate) is cancelled before it is composited. Frame-space geometry
                 # warped into this crop by the same affine the swap used; skipped under autorotate,
@@ -7317,13 +7397,22 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         # registered to this one and the flow would be solved between two
         # different frames of reference.
         _hf = self._temporal_engine('hf_stabilizer')
-        if (_hf is not None and _hf.enabled and enhanced_frame is not None
-                and rotation_action is None):
+        if (_hf is not None and _hf.enabled and rotation_action is None
+                and (enhanced_frame is not None
+                     or (getattr(self._tls, 'stage2_stabilizer', None) is not None
+                         and fake_frame is not None))):
             with _prof('stabilize'):
-                enhanced_frame = _hf.stabilize(
-                    enhanced_frame,
-                    track_id=self._temporal_track_id(target_face),
+                _hf_tid = self._temporal_track_id(target_face)
+                if _hf_tid is None and isinstance(target_face, dict):
+                    _hf_tid = target_face.get('_stage2_track')
+                _hf_crop = _hf.stabilize(
+                    enhanced_frame if enhanced_frame is not None else fake_frame,
+                    track_id=(_hf_tid, enhanced_frame is not None) if _hf_tid is not None else None,
                     frame_index=getattr(self._tls, 'frame_idx', None))
+                if enhanced_frame is None:
+                    fake_frame = _hf_crop
+                else:
+                    enhanced_frame = _hf_crop
 
         # ── Expression restore ────────────────────────────────────────────────
         # Put the target's own expression back on the swapped face. Runs AFTER
@@ -7356,15 +7445,25 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     # the GPU. Same split as the swap path above, which keeps
                     # prepare_crop_frame / normalize_swap_frame outside the guard.
                     _prepared = restorer.prepare(_crop, aligned_img, _bk)
+                    _landmark_kwargs = {}
+                    _stage2 = getattr(self._tls, 'stage2_stabilizer', None)
+                    _tid = self._temporal_track_id(target_face)
+                    if _tid is None and isinstance(target_face, dict):
+                        _tid = target_face.get('_stage2_track')
+                    if _bk and _stage2 is not None and _tid is not None:
+                        _landmark_kwargs['landmark_filter'] = lambda role, points: _stage2.crop_landmarks(
+                            _tid, role, points)
                     with _gpu_guard(pooled=restorer.self_excluding, owner='expression'):
                         _raw = restorer.infer(_prepared, _ex, _region,
-                                              gaze=_gz, blink=_bk)
+                                              gaze=_gz, blink=_bk, **_landmark_kwargs)
                     _crop = restorer.finish(_raw, _crop)
                 if enhanced_frame is not None:
                     enhanced_frame = _crop
                 else:
                     fake_frame = _crop
             except Exception as e:
+                if _gpu_recovery.is_fatal_cuda_error(e):
+                    raise
                 bar_write(f"[ProcessMgr] expression restore failed: {e}")
 
         # ── Skin detail transfer ──────────────────────────────────────────────

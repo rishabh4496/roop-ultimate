@@ -112,8 +112,8 @@ class ProjectIoTests(unittest.TestCase):
         started, events = [], []
         fake_api = types.SimpleNamespace(
             _progress={"processing": False, "error": ""},
-            _start_existing_project=lambda pid, payload: (
-                started.append((pid, payload)) or {"status": "started"}))
+            _start_existing_project=lambda pid, payload, *, output_directory: (
+                started.append((pid, payload, output_directory)) or {"status": "started"}))
         fake_routes = types.SimpleNamespace(
             _load_into_runtime=lambda record: events.append("load"))
         machine = types.SimpleNamespace(
@@ -136,7 +136,7 @@ class ProjectIoTests(unittest.TestCase):
             # config, and BEFORE the project loads: otherwise the render stays on the
             # module default (CUDA, fp32) and silently writes original frames.
             self.assertEqual(events, [("phase", "MODEL_RUNTIME_INIT", (cfg,)), "load"])
-            self.assertEqual(started, [("headless-1", {"swap_model": "hyperswap"})])
+            self.assertEqual(started, [("headless-1", {"swap_model": "hyperswap"}, str(self.root / "out"))])
             self.assertEqual(globals_.output_path, str(self.root / "out"))
             self.assertEqual(globals_._project_output_file, "clip.mp4")
         finally:

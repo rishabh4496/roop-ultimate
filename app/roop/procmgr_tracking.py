@@ -568,6 +568,9 @@ class TrackingMixin:
             expected = _people_expected()
             return bool(expected) and len(faces) < expected
 
+        from roop.trt_health import frame_scope
+
+        @frame_scope()
         def _run_detect(fr, crop_bbox, expected_count=None, rescue_ok=True,
                         rotation_action=None):
             def _cache_identity_embeddings(faces):
@@ -1316,7 +1319,9 @@ class TrackingMixin:
                 # come out of the finally block and mask the real failure.
                 reader = _t
             from roop.scene_detector import ContentAwareSceneDetector, flush_pipeline_temporal_buffers
+            from roop.temporal_stabilizer import TemporalStabilizer, enabled as stage2_enabled
             _scene_tracker = ContentAwareSceneDetector()
+            _stage2_scene = TemporalStabilizer() if stage2_enabled() else None
             idx = 0
             prev_idx = None
             scanned_count = 0
@@ -1386,7 +1391,10 @@ class TrackingMixin:
                 # or later out of the in-flight queue (it is keyed by frame
                 # index, not by when it runs).
                 if _scene_tracker is not None and isinstance(frame, np.ndarray):
-                    if _scene_tracker.observe_frame(frame, idx):
+                    cut = _scene_tracker.observe_frame(frame, idx)
+                    if _stage2_scene is not None:
+                        cut = _stage2_scene.begin_frame(frame, idx, cut)
+                    if cut:
                         shot_boundaries.add(idx)
                         flush_pipeline_temporal_buffers(self)
                         # Freeing the previous shot's cached frames here is the
@@ -3366,10 +3374,16 @@ class TrackingMixin:
         frame are sorted by x so ordering matches get_all_faces."""
         from roop.one_euro import OneEuroFilter
         from roop import orientation
+        from roop import temporal_stabilizer
         stab_on = bool(getattr(self.options, 'stabilize_face', False))
         method = getattr(self.options, 'stabilize_method', 'one_euro')
         mc = float(getattr(self.options, 'stabilize_min_cutoff', 0.05))
         bt = float(getattr(self.options, 'stabilize_beta', 0.02))
+        stage2 = (stab_on and method == 'one_euro' and temporal_stabilizer.enabled()
+                  and not os.environ.get('ROOP_PREPASS_FILTER'))
+        swapper = next((p for p in getattr(self, 'processors', ()) if p.type == 'swap'), None)
+        crop_size = max(getattr(self.options, 'subsample_size', 128),
+                        getattr(swapper, 'model_output_size', 128))
         out = {}
         # Per-track summary lines from the coupled landmark smoother, reported
         # once at the end of the pre-pass. Collected rather than printed inline
@@ -3558,7 +3572,16 @@ class TrackingMixin:
                           f"{len(too_big)} gap(s) over the {gap_max}-frame limit "
                           f"(missed frames: {sum(too_big)}, worst: {sorted(too_big, reverse=True)[:5]})")
 
-            if stab_on:
+            if stage2:
+                self._prepass_filter = 'one_euro'
+                with _prof('stage2_geometry'):
+                    temporal_stabilizer.smooth_track(
+                        merged, cuts, getattr(self, '_video_fps', None) or 24.0,
+                        template=getattr(swapper, 'model_template', 'arcface'), size=crop_size,
+                        sar=float(getattr(roop.globals, 'video_sar', 1.0) or 1.0),
+                        landmarks=getattr(self.options, 'stabilize_landmarks', True),
+                        min_cutoff=mc, beta=bt)
+            elif stab_on:
                 # Per-track sequential smoothing. Explicit local dictionaries keep
                 # each track's filter state cleanly isolated and resettable.
                 _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0

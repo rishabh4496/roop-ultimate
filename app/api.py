@@ -1078,7 +1078,7 @@ def _set_processing_project_state(project_id, state_value, error=""):
                   force=True)
 
 
-def _start_existing_project(project_id, payload):
+def _start_existing_project(project_id, payload, *, output_directory=None):
     """Start a validated project using its existing durable identity."""
     if _progress["processing"]:
         return JSONResponse(status_code=409, content={"message": "already processing"})
@@ -1097,7 +1097,9 @@ def _start_existing_project(project_id, payload):
     _progress.update({"processing": True, "paused": False, "pause_requested": False,
                       "progress": 0.0, "desc": "Starting…", "error": ""})
     resumed["_project_id"] = str(project_id)
-    threading.Thread(target=_run_swap, args=(resumed,), daemon=True).start()
+    threading.Thread(target=_run_swap, args=(resumed,),
+                     kwargs={'output_directory': output_directory} if output_directory else {},
+                     daemon=True).start()
     return {"status": "started", "project_id": str(project_id)}
 
 no_face_choices = ["Use untouched original frame", "Retry rotated", "Skip Frame",
@@ -5753,7 +5755,7 @@ def trigger_swap(payload: dict = Body(...)):
     return response
 
 
-def _run_swap(payload):
+def _run_swap(payload, *, output_directory=None):
     from ui.main import prepare_environment
     from roop.core import batch_process_regular
 
@@ -5904,6 +5906,8 @@ def _run_swap(payload):
         _log_normalized_selection(processing_request, "render")
         payload["processing_selection"] = processing_request.get("processing_selection")
         prepare_environment()
+        if output_directory:
+            roop_globals.output_path = output_directory
         # A project with committed segments owns its partial output. Clearing
         # the output directory here would destroy the only safe resume prefix.
         has_checkpoint = False

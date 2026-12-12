@@ -554,9 +554,10 @@ def check_session(stem: str, session, model_file: str,
     """
     from roop import pipeline_status
     from roop.trt_build_guard import around_trt_build
+    from roop.trt_health import measure_primary
     with pipeline_status.stage(pipeline_status.STAGE_RUNNING_CANARY, model=stem,
                                precision=pipeline_status.session_precision(session)), \
-            around_trt_build("canary:" + stem):
+            around_trt_build("canary:" + stem), measure_primary():
         return _check_session(stem, session, model_file, reference_factory)
 
 
@@ -717,6 +718,8 @@ def guard(stem: str, session, model_file: str, providers: Sequence[Any],
 
     Returns (session, providers actually used, the verdict that decided). A skipped check keeps the session untouched.
     """
+    from roop.trt_health import guard_session
+    session = guard_session(session, model_file, providers, stem)
     first = check_session(stem, session, model_file)
     tag = first.tag
     if not first.ran:
@@ -740,7 +743,7 @@ def guard(stem: str, session, model_file: str, providers: Sequence[Any],
             if again.passed is not False:
                 print("[AuxCanary] %s: running on the TensorRT FP32 engine instead" % stem, flush=True)
                 _record_downgrade(stem, "tensorrt-fp16", "tensorrt-fp32", first.reason)
-                return rebuilt, fp32, again
+                return guard_session(rebuilt, model_file, fp32, stem), fp32, again
             print("[AuxCanary] %s: the TensorRT FP32 engine failed too - %s" % (stem, again.reason), flush=True)
         except Exception as exc:
             _swallowed("roop/aux_canary.py:guard", exc, "TensorRT FP32 rebuild failed; using CUDA/CPU")

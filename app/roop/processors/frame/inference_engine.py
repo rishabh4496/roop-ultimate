@@ -412,8 +412,9 @@ class OptimizedInferenceSession:
         self._binding = None
         self._outputs: Dict[str, Any] = {}
         self._staging: Dict[str, Any] = {}
-        self.session = session
-        return session
+        from roop.trt_health import guard_session
+        self.session = guard_session(session, model_arg, self.providers)
+        return self.session
 
     def _check_provider(self) -> None:
         active = self.session.get_providers()
