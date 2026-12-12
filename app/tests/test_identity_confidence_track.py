@@ -1,0 +1,152 @@
+"""The identity-confidence gate must not blink a bound person's face off frame by frame.
+
+Reported 2026-12-12: "the swapped face flickers on and off when the target face is moving or an
+object is interacting". Measured on s1.mp4 (one person, a hand sweeping across a moving face, 206
+frames) with the live config (`identity_confidence_threshold: 0.7`, i.e. cosine distance 0.30):
+the steady stretches read 0.20-0.29 from the captured face, every blurred / hand-covered / zooming
+frame rose to 0.31-0.84, and ALL 27 frames over 0.30 were left unswapped while every frame under it
+swapped: runs of 3-9 frames, 12 on/off transitions, on tracks the pre-pass had bound to the person
+with means at 0.05-0.30. The gate read only the current frame's embedding.
+
+The rule pinned here: on a face whose track is bound to the person, the bar is cleared by the frame
+OR by the track's mean identity. A track whose mean misses the bar is refused exactly as before, and
+the rule never removes a swap.
+
+These drive the real `ProcessMgr.swap_faces` identity-lock branch; only the compositor (what gets
+pasted) and the source resolver (which faceset a person maps to) are stubbed. No GPU, no detector.
+"""
+import os
+import sys
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+APP = os.path.dirname(HERE)
+for _p in (APP, HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+THRESHOLD = 0.7          # the reporting user's identity_confidence_threshold
+PERSON = np.array([1.0, 0.0, 0.0, 0.0])
+
+
+def _at_distance(d):
+    """A unit vector at cosine distance `d` from PERSON (drifting along an unused axis)."""
+    cos = 1.0 - d
+    return np.array([cos, 0.0, float(np.sqrt(max(0.0, 1.0 - cos * cos))), 0.0])
+
+
+def _face(d_frame, track_id=7):
+    from insightface.app.common import Face
+    f = Face(bbox=np.array([40.0, 20.0, 88.0, 76.0], np.float32),
+             kps=np.array([[55, 40], [73, 40], [64, 50], [57, 62], [71, 62]], np.float32),
+             det_score=0.95, embedding=_at_distance(d_frame).astype(np.float32))
+    f['_track_id'] = track_id
+    return f
+
+
+def _manager(face, d_track, threshold=THRESHOLD):
+    from roop.ProcessMgr import ProcessMgr
+    from insightface.app.common import Face
+    pm = ProcessMgr(progress=MagicMock())
+    pm.options = SimpleNamespace(swap_mode="selected", selected_index=0, face_distance_threshold=0.75,
+                                 sources_in_person_order=False)
+    pm.identity_confidence_threshold = threshold
+    pm._temporal_mode = True
+    pm._temporal_faces = {0: [face]}
+    pm._temporal_covered = 10
+    pm._track_mode = True
+    mean = _at_distance(d_track).astype(np.float32)
+    centre = np.array([64.0, 48.0], np.float32)
+    pm._track_assignments = {0: [(centre, 0, mean)]}
+    pm._track_source_map = {7: (0, mean)}
+    pm.target_face_datas = [Face(embedding=PERSON.astype(np.float32))]
+    pm.target_face_groups = [0]
+    pm.selected_target_groups = {0}
+    pm.input_face_datas = [SimpleNamespace(faces=[object()])]
+    return pm
+
+
+class _Run:
+    """swap_faces on frame 0, returning (faces handed to the compositor, audit buckets hit)."""
+
+    def __call__(self, pm):
+        from roop import procmgr_runtime as rt
+        pasted = []
+
+        def composite(pending, plate, temp_frame, bystanders=None):
+            pasted.extend(pending)
+            return temp_frame
+
+        rt._audit_reset()
+        frame = np.zeros((96, 128, 3), np.uint8)
+        with patch.object(type(pm), "_composite_faces", side_effect=composite, autospec=False), \
+                patch.object(type(pm), "_resolve_target_person_source", lambda self, g, r: r):
+            pm.swap_faces(frame, frame_idx=0)
+        return pasted, {k: v for k, v in rt._audit.items() if v}
+
+
+run = _Run()
+
+
+class AHardFrameOnABoundTrackIsSwapped(unittest.TestCase):
+
+    def test_blurred_frame_carried_by_a_confident_track(self):
+        """The reported case: frame at 0.45 (past the 0.30 bar), track mean at 0.05."""
+        from roop.procmgr_runtime import AUDIT_CONF_BY_TRACK
+        pasted, audit = run(_manager(_face(0.45), d_track=0.05))
+        self.assertEqual(len(pasted), 1, audit)
+        self.assertEqual(pasted[0][0], 0)
+        self.assertEqual(audit.get(AUDIT_CONF_BY_TRACK), 1)
+        self.assertNotIn('skipped (below identity confidence threshold)', audit)
+
+    def test_the_old_frame_only_gate_refused_it(self):
+        """Proves the test discriminates: with the track term off this is the flicker."""
+        with patch("roop.ProcessMgr._ID_CONF_TRACK", False):
+            pasted, audit = run(_manager(_face(0.45), d_track=0.05))
+        self.assertEqual(pasted, [])
+        self.assertGreaterEqual(audit.get('skipped (below identity confidence threshold)', 0), 1)
+
+
+class TheSettingStillProtectsAgainstAWrongTrack(unittest.TestCase):
+
+    def test_track_whose_mean_misses_the_bar_is_refused(self):
+        """A bystander-like track (mean 0.45) gets no help from the track term."""
+        pasted, audit = run(_manager(_face(0.45), d_track=0.45))
+        self.assertEqual(pasted, [])
+        self.assertGreaterEqual(audit.get('skipped (below identity confidence threshold)', 0), 1)
+
+    def test_a_clean_frame_needs_no_track(self):
+        """Under the bar on its own: swapped, and not counted as carried."""
+        from roop.procmgr_runtime import AUDIT_CONF_BY_TRACK
+        pasted, audit = run(_manager(_face(0.10), d_track=0.45))
+        self.assertEqual(len(pasted), 1, audit)
+        self.assertNotIn(AUDIT_CONF_BY_TRACK, audit)
+
+    def test_gate_off_swaps_everything_on_the_track(self):
+        pasted, _ = run(_manager(_face(0.45), d_track=0.45, threshold=0.0))
+        self.assertEqual(len(pasted), 1)
+
+
+class TrackIdentityDistance(unittest.TestCase):
+
+    def test_reads_both_binding_shapes(self):
+        from roop.ProcessMgr import ProcessMgr
+        from insightface.app.common import Face
+        targets = [Face(embedding=PERSON.astype(np.float32))]
+        mean = _at_distance(0.2)
+        self.assertAlmostEqual(ProcessMgr._track_identity_distance((0, mean), targets), 0.2, places=5)
+        self.assertAlmostEqual(ProcessMgr._track_identity_distance(((1, 2), 0, mean), targets), 0.2, places=5)
+
+    def test_unmeasurable_is_none(self):
+        from roop.ProcessMgr import ProcessMgr
+        self.assertIsNone(ProcessMgr._track_identity_distance(None, []))
+        self.assertIsNone(ProcessMgr._track_identity_distance((0, None), []))
+        self.assertIsNone(ProcessMgr._track_identity_distance((0, _at_distance(0.2)), []))
+
+
+if __name__ == "__main__":
+    unittest.main()

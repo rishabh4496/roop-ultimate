@@ -64,7 +64,7 @@ from roop import recognizer_adaface as _ada
 from roop.target_selection import (normalize_target_selection, resolve_processing_selection,
                                    selection_group_ids)
 from roop import live_preview as _live_preview
-from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, VERIFY_MIN_OFFAXIS, VERIFY_SWAP, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, LOCK_MIN_DET, set_runtime_monitor, set_detailed_profiler
+from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_CONF_BY_TRACK, VERIFY_MIN_OFFAXIS, VERIFY_SWAP, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, LOCK_MIN_DET, set_runtime_monitor, set_detailed_profiler
 from roop.stage_profiler import StageProfiler
 from roop.runtime_optimizer import RuntimeOptimizer, RuntimeMonitor, SafeAdaptiveController
 from roop.runtime_scheduler import UnifiedRuntimeScheduler
@@ -267,6 +267,11 @@ _PARTIAL_MISS_RESCUE = os.environ.get('ROOP_NO_PARTIAL_MISS_RESCUE', '0') != '1'
 # gate-passing candidate) are completely unaffected. Kill switch for a clean
 # A/B and as an escape hatch.
 _TRACK_ENTRY_IDENTITY = os.environ.get('ROOP_TRACK_ENTRY_IDENTITY', '1') != '0'
+
+# The identity-confidence gate on a tracked face also accepts the TRACK's mean
+# identity (see the gate in swap_faces). 0 = the frame-only gate, which drops a
+# bound person's face on every blurred or occluded frame. A/B switch only.
+_ID_CONF_TRACK = os.environ.get('ROOP_ID_CONF_TRACK', '1') != '0'
 
 
 
@@ -4793,6 +4798,33 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                   f"src={src_index} claimed={sorted(claimed)}"
                                   + (f" VETO: {veto}" if veto else ""))
 
+                    # Identity-confidence gate on a TRACKED face. This face sits on
+                    # a track the whole-clip pre-pass bound to this person, so the
+                    # gate is judged on the track's identity as well as on this
+                    # frame's: the frame passes if EITHER clears the bar.
+                    #
+                    # It used to read this frame's embedding alone, and that is
+                    # the on/off flicker on a moving or occluded face (2026-12-12).
+                    # Measured on s1.mp4 (one person, a hand sweeping across a
+                    # moving face, live config at threshold 0.7 = distance 0.30):
+                    # the steady stretches sit at 0.20-0.29 from the captured face,
+                    # every frame of blur, hand or zoom rises to 0.31-0.84, and ALL
+                    # 27 frames over 0.30 were left unswapped while every frame
+                    # under it swapped -- runs of 3-9 frames, 12 on/off transitions
+                    # in 206 frames, on tracks whose means sat at 0.05-0.30. Same
+                    # defect as ROOP_TRACK_VETO_SINGLE (removed 2026-08-03): a
+                    # durable binding re-litigated on the noisiest measurement.
+                    #
+                    # The track mean is the cleaner reading of WHO the track is, so
+                    # it can carry a hard frame; it cannot refuse an easy one (the
+                    # rule only ever adds swaps), and a bystander's track whose mean
+                    # misses the bar is refused exactly as before, which is what the
+                    # setting is for. Untracked faces (the per-frame fallback below)
+                    # keep the frame-only test: nothing else vouches for them.
+                    # The track mean is w600k, the metric the track was built and
+                    # bound with, whatever recogniser drives the frame test.
+                    # ROOP_ID_CONF_TRACK=0 restores the frame-only gate.
+                    conf_by_track = False
                     if src_index is not None:
                         id_conf_thresh = getattr(self, 'identity_confidence_threshold', 0.0)
                         if id_conf_thresh <= 0.0:
@@ -4800,8 +4832,17 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         if id_conf_thresh > 0.0:
                             d_own_check = _dist_to_source(face, src_index)
                             if d_own_check is not None and (1.0 - d_own_check) < id_conf_thresh:
-                                _audit_hit('skipped (below identity confidence threshold)')
-                                src_index = None
+                                d_track = (self._track_identity_distance(
+                                               track_source_map.get(tid) if exact is not None
+                                               else (entries[best_j] if best_j >= 0 else None),
+                                               [self.target_face_datas[ti]
+                                                for ti in rank_to_tis.get(src_index, ())])
+                                           if _ID_CONF_TRACK else None)
+                                if d_track is not None and (1.0 - d_track) >= id_conf_thresh:
+                                    conf_by_track = True
+                                else:
+                                    _audit_hit('skipped (below identity confidence threshold)')
+                                    src_index = None
 
                     # The lock carries a RECOGNISABLE face through blur and pose,
                     # so it waives the distance veto -- which also lets it carry
@@ -4851,6 +4892,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     if src_index is not None:
                         _audit_hit('swapped (identity lock)')
                         _audit_swapped_gapfill(face)
+                        if conf_by_track:
+                            _audit_hit(AUDIT_CONF_BY_TRACK)
                         claimed_sources_in_frame.add(src_index)
                         pending.append((src_index, face))
                         num_faces_found += 1
@@ -5547,6 +5590,32 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     (rx0, ry0, rx1, ry1), frame[ry0:ry1, rx0:rx1].copy())
         except Exception as _degrade_error:
             _swallowed("roop/ProcessMgr.py:5084", _degrade_error, "fallback continued")
+            return None
+
+    @staticmethod
+    def _track_identity_distance(binding, person_targets):
+        """Cosine distance from a track's MEAN identity to the closest captured
+        angle of a person, or None when it cannot be measured.
+
+        `binding` is how the face reached its source: a `_track_source_map`
+        value `(source, mean)` on the exact track-id path, or a
+        `_track_assignments` entry `(centre, source, mean)` on the spatial one.
+        The mean is the w600k vector the pre-pass bound the track with, so the
+        captured angles are read on w600k too, whichever recogniser is active.
+        """
+        try:
+            if not isinstance(binding, (tuple, list)) or len(binding) < 2:
+                return None
+            mean = binding[-1]
+            if mean is None:
+                return None
+            ds = [compute_cosine_distance(t.embedding, mean)
+                  for t in person_targets
+                  if getattr(t, 'embedding', None) is not None]
+            ds = [float(d) for d in ds if d is not None and np.isfinite(d)]
+            return min(ds) if ds else None
+        except Exception as _degrade_error:
+            _swallowed("ProcessMgr._track_identity_distance", _degrade_error, "frame-only gate")
             return None
 
     @staticmethod

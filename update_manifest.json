@@ -52,11 +52,11 @@
     "app/provision_runtime.py": "adc1dd66ee9bb2b995050e196c628b46c213de095e217b24df04b8dcbf7bdb7d",
     "app/requirements.txt": "9da96b92e8018ff8ac6350b7d4f69608ee44039c51197bd5e935493d8eaf7192",
     "app/update_health.py": "7e9323cee2b05a60f14b8c71970263c6904209dfffb0f64333c30f9342f1304e",
-    "app/update_manager.py": "f938d42e7f46751a35e80dbc1eb9d53f073b39a10d4f32db7f00f6b60ad9e656",
+    "app/update_manager.py": "1cb7e22a0b1af74d1f59dc20e91f2fa50d8ea8e4937ba3661661bf1e77cf3b9b",
     "react-ui/package-lock.json": "b4c0ca82d1fad70fdb39209ff84c8f949671ec0bc7c2739db60f8f43ca9ab87d",
     "react-ui/package.json": "67143ee4696a870b4104e8e3211e5ac89de39f00282f4704885274bdb219ca90",
     "scripts/fix_tensorrt.js": "1084ea447a5076b65469ca2b4824142245946908620c0c11d960531f5a0721ac",
     "torch.js": "fc11d982a64ed659e0fe8f40e46bb11d163afb5262ed8a6784dc9d2e4c534006",
-    "update.js": "ee01bd40affcbd06b6d8cacd9aa772cbeb403dcf385713aee651776afba74acb"
+    "update.js": "915ed310a887b5665285bca88d1b0f71df18aabb388b5ee5e57479613dc07cd4"
   }
 }

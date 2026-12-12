@@ -893,6 +893,15 @@ def _audit_hit(key, n=1):
 AUDIT_SWAPPED_GAPFILL = '  of those SWAPPED, gap-filled'
 # Registered below, once AUDIT_CHILD_OF exists.
 
+# A face on a track the pre-pass bound to the person, whose OWN frame embedding
+# fell under identity_confidence_threshold while the track's mean identity
+# cleared it, so it was swapped on the track's evidence. Before 2026-12-12 every
+# one of these was refused, which is the on/off flicker on a moving or occluded
+# face (see ProcessMgr's identity-confidence gate). Same rule as above: never
+# starts with "swapped".
+AUDIT_CONF_BY_TRACK = ('  of those SWAPPED, frame under the identity-confidence bar '
+                       '(carried by its track)')
+
 # Discarded after the fact by the outcome check, so it is visible rather than
 # silently missing from the output.
 AUDIT_SWAP_MOVED = 'discarded: the swap put the face somewhere it was not'
@@ -947,6 +956,7 @@ AUDIT_CHILD_OF = {
     '  of those, partly behind an object (masked, still swapped)':
         AUDIT_SWAP_TOTAL,
     AUDIT_SWAPPED_GAPFILL: AUDIT_SWAP_TOTAL,
+    AUDIT_CONF_BY_TRACK: AUDIT_SWAP_TOTAL,
 }
 AUDIT_CHILD_OF.update({child: parent
                        for parent, child in AUDIT_BOUND_CHILD.items()})
