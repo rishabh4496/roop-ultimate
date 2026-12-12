@@ -54,6 +54,8 @@ def track_source_index(binding):
         return binding[0] if binding else None
     return binding
 
+from roop.procmgr_runtime import (_TRACK_OCC_ABSORB, _TRACK_OCC_ABSORB_MAX, _TRACK_POSE_WEIGHT,
+                                  _POSE_W_FULL_DEG, _POSE_W_ZERO_DEG, _POSE_W_FLOOR)
 from roop.procmgr_runtime import (_DEBUG_MATCH, _TRACK_EMB_MAX, _TRACK_ASSIGN_MAX,
                                   _TRACK_ASSIGN_MARGIN, _TRACK_ASSIGN_FLOOR,
                                   _TRACK_ASSIGN_FLOOR_ADAFACE,
@@ -120,6 +122,37 @@ def no_source_reason(dd, near, assign_max):
     if near > assign_max:
         return 'over the gate'
     return 'refused by margin/concurrency'
+
+
+def identity_weight(face):
+    """How much one observation counts toward its track's IDENTITY mean (0..1].
+
+    1.0 up to _POSE_W_FULL_DEG of yaw, then linearly down to _POSE_W_FLOOR at
+    _POSE_W_ZERO_DEG and flat beyond, read off the 5 keypoints (solve_pose_5pt
+    convention, see roop/head_pose.py). A face with no usable keypoints, or
+    with weighting disabled, counts 1.0 -- exactly the old unweighted mean.
+    See _TRACK_POSE_WEIGHT in roop/procmgr_runtime.py for why.
+    """
+    if not _TRACK_POSE_WEIGHT:
+        return 1.0
+    kps = getattr(face, 'kps', None)
+    if kps is None:
+        return 1.0
+    try:
+        from roop.head_pose import head_pose_from_kps
+        hp = head_pose_from_kps(kps)
+    except Exception as _exc:                       # a malformed test double, not a real face
+        _swallowed("roop/procmgr_tracking.py:identity_weight", _exc, "unweighted")
+        return 1.0
+    if hp is None or not np.isfinite(hp.yaw):
+        return 1.0
+    a = abs(float(hp.yaw))
+    if a <= _POSE_W_FULL_DEG:
+        return 1.0
+    if a >= _POSE_W_ZERO_DEG:
+        return _POSE_W_FLOOR
+    t = (a - _POSE_W_FULL_DEG) / (_POSE_W_ZERO_DEG - _POSE_W_FULL_DEG)
+    return float(1.0 - t * (1.0 - _POSE_W_FLOOR))
 
 
 def _readahead_depth(cap, budget_mb=256.0, lo=4, hi=16):
@@ -962,6 +995,7 @@ class TrackingMixin:
                         _lm = getattr(face, 'kps', None)
                     _pose = getattr(face, 'pose', None)
                     _mask = getattr(face, 'mask', None)
+                    _w0 = identity_weight(face)
                     best = {
                         'id': next_id,
                         'bbox': bbox,
@@ -976,6 +1010,10 @@ class TrackingMixin:
                         'emb_sum': emb.astype(np.float64).copy(),
                         'emb_n': 1,
                         'emb_mean': emb.copy(),
+                        # The pose-weighted twin of emb_sum/emb_n, read only by
+                        # the identity finalisation after the scan.
+                        'id_wsum': emb.astype(np.float64) * _w0,
+                        'id_w': _w0,
                         'ada_sum': (None if dirty or ada_emb is None
                                     else np.asarray(ada_emb, dtype=np.float64).copy()),
                         'ada_n': (0 if dirty or ada_emb is None else 1),
@@ -1086,6 +1124,9 @@ class TrackingMixin:
                             best['emb_sum'] = emb.astype(np.float64).copy()
                             best['emb_n'] = 1
                             best['emb_mean'] = emb.copy()
+                            _w = identity_weight(face)
+                            best['id_wsum'] = emb.astype(np.float64) * _w
+                            best['id_w'] = _w
                             best['emb_dirty'] = False
                         else:
                             # Outlier filter: only update mean embedding if clean enough (distance <= 0.5)
@@ -1095,6 +1136,10 @@ class TrackingMixin:
                                 best['emb_mean'] = ((1.0 - alpha) * best['emb_mean'] + alpha * emb).astype(np.float32)
                                 best['emb_sum'] += emb
                                 best['emb_n'] += 1
+                                if best.get('id_wsum') is not None:
+                                    _w = identity_weight(face)
+                                    best['id_wsum'] = best['id_wsum'] + emb.astype(np.float64) * _w
+                                    best['id_w'] = float(best.get('id_w') or 0.0) + _w
                         if ada_emb is not None:
                             if best.get('emb_dirty') or not best.get('ada_n'):
                                 best['ada_sum'] = np.asarray(ada_emb, dtype=np.float64).copy()
@@ -1557,6 +1602,20 @@ class TrackingMixin:
         if stitch_alias:
             per_frame = {f: [(c, stitch_alias.get(tid, tid)) for (c, tid) in lst]
                          for f, lst in per_frame.items()}
+        # Then a fragment lying INSIDE a track's hole (a hand over a face that
+        # stayed put) is folded back into it -- after stitching, so a hole is
+        # judged on the chained track, and before the identity finalisation,
+        # which it deliberately does not feed. See _absorb_occlusion_fragments.
+        tracks, occ_alias = self._absorb_occlusion_fragments(tracks, per_frame, cuts=shot_boundaries)
+        self._occ_absorbed = (len(occ_alias), sum(len(lst) for lst in per_frame.values()
+                                                  for (_c, tid) in lst if tid in occ_alias))
+        if occ_alias:
+            per_frame = {f: [(c, occ_alias.get(tid, tid)) for (c, tid) in lst]
+                         for f, lst in per_frame.items()}
+            print(f'[Track] {self._occ_absorbed[0]} occlusion fragment(s) ({self._occ_absorbed[1]} frame(s)) '
+                  f'folded into the track they interrupt: detected through an occlusion, too changed '
+                  f'to associate, on the track\'s path at both ends. ROOP_TRACK_OCC_ABSORB=0 disables.',
+                  flush=True)
         # Finalize each track's identity vector: replace the ONLINE EMA (alpha
         # 0.25, i.e. effectively the last ~10 observations) with the TRUE mean
         # over every accepted observation. The EMA is right for association
@@ -1573,7 +1632,14 @@ class TrackingMixin:
             for t in tracks:
                 n = int(t.get('emb_n') or 0)
                 if n > 1 and t.get('emb_sum') is not None:
-                    t['emb_mean'] = (np.asarray(t['emb_sum'], np.float64) / float(n)).astype(np.float32)
+                    # Pose-weighted when every observation was weighted (see
+                    # identity_weight); bit-identical to the plain mean when all
+                    # weights are 1.0.
+                    _wt = float(t.get('id_w') or 0.0)
+                    if t.get('id_wsum') is not None and _wt > 0.0:
+                        t['emb_mean'] = (np.asarray(t['id_wsum'], np.float64) / _wt).astype(np.float32)
+                    else:
+                        t['emb_mean'] = (np.asarray(t['emb_sum'], np.float64) / float(n)).astype(np.float32)
 
         # Captured-target identity assignment must use the same recogniser on
         # both sides. Temporal continuity still uses the established w600k
@@ -1887,6 +1953,13 @@ class TrackingMixin:
             if src.get('emb_sum') is not None and dst.get('emb_sum') is not None:
                 dst['emb_sum'] = np.asarray(dst['emb_sum'], np.float64) + np.asarray(src['emb_sum'], np.float64)
                 dst['emb_n'] = int(dst.get('emb_n') or 0) + int(src.get('emb_n') or 0)
+                if dst.get('id_wsum') is not None and src.get('id_wsum') is not None:
+                    dst['id_wsum'] = (np.asarray(dst['id_wsum'], np.float64)
+                                      + np.asarray(src['id_wsum'], np.float64))
+                    dst['id_w'] = float(dst.get('id_w') or 0.0) + float(src.get('id_w') or 0.0)
+                else:
+                    dst.pop('id_wsum', None)        # one side unweighted: fall back to emb_sum
+                    dst.pop('id_w', None)
             src_ada_n = int(src.get('ada_n') or 0)
             if src_ada_n and src.get('ada_sum') is not None:
                 if int(dst.get('ada_n') or 0) and dst.get('ada_sum') is not None:
@@ -1908,6 +1981,140 @@ class TrackingMixin:
                 dst['bbox'] = src.get('bbox')       # the chain's latest position
                 dst['vel'] = src.get('vel')
 
+        return [t for t in tracks if int(t.get('id')) not in alias], alias
+
+    @staticmethod
+    def _absorb_occlusion_fragments(tracks, per_frame, cuts=None):
+        """Fold a fragment that sits INSIDE another track's hole back into it.
+
+        Returns ``(tracks, alias)`` like `_stitch_tracks`. See _TRACK_OCC_ABSORB in
+        roop/procmgr_runtime.py for the failure this closes (a hand over a face that
+        stays put: the detection survives, its embedding does not).
+
+        A fragment F is absorbed into host H only when ALL hold:
+          * H has detections on both sides of F and none during it (F fills a
+            hole of H), and that hole is at most _TRACK_OCC_ABSORB_MAX frames;
+          * no cut falls inside the hole;
+          * F starts where H left off and ends where H resumes -- the stitch
+            distance and size bars, checked at BOTH ends;
+          * F's mean is not past the stitch appearance veto from H's;
+          * F is not recognisably somebody else the scan tracked: no other
+            established track explains it better and within association range;
+          * exactly one host qualifies.
+        The absorbed observations are marked ``_occlusion_carry`` and contribute
+        position only: H's identity sums are not touched, so the frames that broke
+        the track cannot drag the identity it is bound by.
+        """
+        if not _TRACK_OCC_ABSORB or len(tracks) < 2 or not per_frame:
+            return tracks, {}
+        import bisect
+        cuts = cuts or set()
+        by_id = {int(t.get('id')): t for t in tracks}
+        frames_of, centre_at = {}, {}
+        for f, lst in per_frame.items():
+            for (c, tid) in lst:
+                tid = int(tid)
+                if tid not in by_id:
+                    continue
+                frames_of.setdefault(tid, []).append(int(f))
+                centre_at[(tid, int(f))] = np.asarray(c, np.float32).reshape(-1)[:2]
+        for v in frames_of.values():
+            v.sort()
+
+        def _width_of(t):
+            bb = t.get('first_bbox')
+            if bb is None:
+                bb = t.get('bbox')
+            if bb is None:
+                return None
+            bb = np.asarray(bb, np.float32)
+            return max(1.0, float(bb[2] - bb[0]))
+
+        def _geom(t, f):
+            """(centre, width) of track `t` at frame `f`: its observed box when the
+            scan kept observations, else the per-frame centroid and its first width."""
+            fc = (t.get('obs') or {}).get(f)
+            bb = getattr(fc, 'bbox', None) if fc is not None else None
+            if bb is not None:
+                bb = np.asarray(bb, np.float32)
+                return (np.array([(bb[0] + bb[2]) * 0.5, (bb[1] + bb[3]) * 0.5], np.float32),
+                        max(1.0, float(bb[2] - bb[0])))
+            c = centre_at.get((int(t.get('id')), f))
+            w = _width_of(t)
+            if c is None or w is None:
+                return None
+            return c, w
+
+        def _joins(ga, gb):
+            if ga is None or gb is None:
+                return False
+            (ca, wa), (cb, wb) = ga, gb
+            if max(wa, wb) / max(1e-6, min(wa, wb)) > _TRACK_STITCH_SIZE:
+                return False
+            return float(np.linalg.norm(ca - cb)) / (0.5 * (wa + wb)) <= _TRACK_STITCH_DIST
+
+        def _cos(a, b):
+            if a is None or b is None:
+                return None
+            return float(compute_cosine_distance(a, b))
+
+        alias = {}
+        order = sorted(tracks, key=lambda t: (int(t.get('first_seen', 0)), int(t.get('id', 0))))
+        for frag in order:
+            fid = int(frag.get('id'))
+            ff = frames_of.get(fid)
+            if not ff or len(ff) > _TRACK_OCC_ABSORB_MAX:
+                continue
+            f_first, f_last = ff[0], ff[-1]
+            hosts = []
+            for hid, hf in frames_of.items():
+                if hid == fid or hid in alias or len(hf) < 4:
+                    continue
+                k = bisect.bisect_left(hf, f_first)
+                if k == 0 or k >= len(hf):
+                    continue
+                a, b = hf[k - 1], hf[k]
+                if b <= f_last:
+                    continue                    # H is seen DURING F: not a hole
+                if b - a - 1 > _TRACK_OCC_ABSORB_MAX:
+                    continue
+                if cuts and any(a < c <= b for c in cuts):
+                    continue
+                host = by_id[hid]
+                if not (_joins(_geom(host, a), _geom(frag, f_first))
+                        and _joins(_geom(frag, f_last), _geom(host, b))):
+                    continue
+                d_host = _cos(frag.get('emb_mean'), host.get('emb_mean'))
+                if d_host is not None and d_host > _TRACK_STITCH_EMB:
+                    continue
+                hosts.append((hid, d_host))
+            if len(hosts) != 1:
+                continue                        # none, or ambiguous: leave it alone
+            hid, d_host = hosts[0]
+            # Recognisably somebody else? Another established track that explains
+            # the fragment better AND within association range says so.
+            if d_host is not None:
+                someone_else = False
+                for oid, other in by_id.items():
+                    if oid in (fid, hid) or oid in alias or int(other.get('emb_n') or 0) < 3:
+                        continue
+                    d_o = _cos(frag.get('emb_mean'), other.get('emb_mean'))
+                    if d_o is not None and d_o < d_host and d_o <= (_TRACK_EMB_MAX or 0.7):
+                        someone_else = True
+                        break
+                if someone_else:
+                    continue
+            host = by_id[hid]
+            for f_idx, fc in (frag.get('obs') or {}).items():
+                try:
+                    fc['_occlusion_carry'] = True
+                except TypeError:
+                    setattr(fc, '_occlusion_carry', True)
+                host.setdefault('obs', {})[f_idx] = fc
+            alias[fid] = hid
+            frames_of[hid] = sorted(frames_of[hid] + ff)
+        if not alias:
+            return tracks, {}
         return [t for t in tracks if int(t.get('id')) not in alias], alias
 
     def _resolve_target_person_source(self, group_id: int, rank_idx: int) -> Optional[int]:

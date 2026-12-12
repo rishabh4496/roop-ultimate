@@ -64,7 +64,7 @@ from roop import recognizer_adaface as _ada
 from roop.target_selection import (normalize_target_selection, resolve_processing_selection,
                                    selection_group_ids)
 from roop import live_preview as _live_preview
-from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_CONF_BY_TRACK, VERIFY_MIN_OFFAXIS, VERIFY_SWAP, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, LOCK_MIN_DET, set_runtime_monitor, set_detailed_profiler
+from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_CONF_BY_TRACK, AUDIT_OCC_CARRY, VERIFY_MIN_OFFAXIS, VERIFY_SWAP, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, LOCK_MIN_DET, set_runtime_monitor, set_detailed_profiler
 from roop.stage_profiler import StageProfiler
 from roop.runtime_optimizer import RuntimeOptimizer, RuntimeMonitor, SafeAdaptiveController
 from roop.runtime_scheduler import UnifiedRuntimeScheduler
@@ -537,7 +537,25 @@ def _detect_face_in_roi(frame: np.ndarray, last_bbox: np.ndarray):
         faces = get_all_faces(crop) or []
         if not faces:
             return None
-        face = min(faces, key=lambda f: f.bbox[0])
+        # The face being recovered is the one where `last_bbox` was, not the
+        # leftmost in the crop: with 50% padding a neighbour is often in it too,
+        # and `min(bbox[0])` handed back the bystander (audit M6). Judge in crop
+        # coordinates, where last_bbox maps by the same offset and scale.
+        _lb = np.array([(x1 - rx1) * scale, (y1 - ry1) * scale,
+                        (x2 - rx1) * scale, (y2 - ry1) * scale], np.float32)
+        _lc = np.array([(_lb[0] + _lb[2]) * 0.5, (_lb[1] + _lb[3]) * 0.5], np.float32)
+
+        def _closeness(f):
+            bb = np.asarray(f.bbox, np.float32)
+            ix = max(0.0, min(bb[2], _lb[2]) - max(bb[0], _lb[0]))
+            iy = max(0.0, min(bb[3], _lb[3]) - max(bb[1], _lb[1]))
+            inter = ix * iy
+            union = ((bb[2] - bb[0]) * (bb[3] - bb[1]) + (_lb[2] - _lb[0]) * (_lb[3] - _lb[1]) - inter)
+            iou = inter / union if union > 0 else 0.0
+            dc = float(np.hypot((bb[0] + bb[2]) * 0.5 - _lc[0], (bb[1] + bb[3]) * 0.5 - _lc[1]))
+            return (-iou, dc)
+
+        face = min(faces, key=_closeness)
     except Exception as _degrade_error:
         _swallowed("roop/ProcessMgr.py:478", _degrade_error, "fallback continued")
         return None
@@ -1917,6 +1935,60 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         # Assume ordered until a dispatch loop says otherwise, so a previous
         # round-robin run cannot leave the next one permanently un-coasted.
         self._dispatch_ordered = True
+
+    def _cast_slots(self, faces):
+        """`all_input` source slot for each pre-pass face, or None to keep list order.
+
+        `all_input` gives the n-th person the n-th source. The pre-pass hands a
+        frame's faces over sorted by their CURRENT x (_build_temporal_faces), and
+        the loop used the list index as the source, so the source belonged to a
+        screen position, not to a person. Scripted on the real pre-pass + real
+        swap_faces: two people crossing swapped sources at the crossing and kept
+        them (16 of 30 frames on the wrong person), and while one was hidden the
+        other took source 0 (4 frames). The live tracker path already sorts by
+        track id for the same reason.
+
+        Slots are given to TRACKS, once per clip, in order of appearance: a track
+        takes the lowest slot not held by a track whose span (first..last frame,
+        gap-filled holes included) covers the frame it appears on; tracks that
+        appear on the same frame are taken left to right. So two people present
+        from the start are 0/1 left to right exactly as before; a hidden person's
+        slot is not given away; a slot is reused only after its holder's track
+        has ended (a cut that retires the tracks re-deals left to right). A face
+        without a track id (none is expected from the pre-pass) returns None and
+        the frame keeps the old list order.
+        """
+        tids = [f.get('_track_id') if isinstance(f, dict) else None for f in faces]
+        if any(t is None for t in tids) or len(set(tids)) != len(tids):
+            return None
+        temporal = self._temporal_faces or {}
+        cache = getattr(self, '_cast_order_cache', None)
+        if cache is None or cache[0] is not temporal:
+            span, appear = {}, {}
+            for f_idx in sorted(temporal):
+                for fc in temporal[f_idx] or ():
+                    t = fc.get('_track_id') if isinstance(fc, dict) else None
+                    if t is None:
+                        continue
+                    if t not in span:
+                        span[t] = [f_idx, f_idx]
+                        appear.setdefault(f_idx, []).append((float(fc.bbox[0]), t))
+                    else:
+                        span[t][1] = f_idx
+            slot = {}
+            for f_idx in sorted(appear):
+                for _x, t in sorted(appear[f_idx], key=lambda e: (e[0], e[1])):
+                    held = {slot[u] for u in slot if span[u][0] <= f_idx <= span[u][1]}
+                    k = 0
+                    while k in held:
+                        k += 1
+                    slot[t] = k
+            cache = (temporal, slot)
+            self._cast_order_cache = cache
+        slot = cache[1]
+        if any(t not in slot for t in tids):
+            return None
+        return [slot[t] for t in tids]
 
     def _dispatch_tracker(self):
         """Return ``(tracker, may_coast)`` for the worker calling this.
@@ -3596,6 +3668,12 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         if mode == "all":
             return n
         if mode == "all_input":
+            # Pre-pass faces take their PERSON's slot (_cast_slots), so the faces
+            # expected are those whose person has a source, not the first n.
+            _slots_of = getattr(self, '_cast_slots', None)
+            slots = _slots_of(list(temporal.get(frame_idx) or ())) if (n and _slots_of) else None
+            if slots is not None:
+                return sum(1 for s in slots if s < len(self.input_face_datas))
             return min(n, len(self.input_face_datas))
         if mode == "first":
             return min(n, 1)
@@ -4285,6 +4363,17 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 else:
                     _audit_hit('refused: no valid selected source', len(faces))
 
+            elif self.options.swap_mode == "all_input" and _tfaces and self._cast_slots(faces) is not None:
+                # Pre-pass faces: the source follows the PERSON (see _cast_slots).
+                _audit_hit('faces seen', len(faces))
+                for face, slot in zip(faces, self._cast_slots(faces)):
+                    num_faces_found += 1
+                    if slot < len(self.input_face_datas):
+                        pending.append((slot, face))
+                        _audit_hit('swapped (nth person -> nth source)')
+                        _audit_swapped_gapfill(face)
+                    else:
+                        _audit_hit('refused: no source faceset for that person')
             elif self.options.swap_mode == "all_input":
                 _audit_hit('faces seen', len(faces))
                 for i, face in enumerate(faces):
@@ -4516,6 +4605,14 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     dirty = face_contact.unreliable(face)
                     if dirty:
                         _audit_hit('  of those, crop shared with the face beside it')
+                    # Detected THROUGH an occlusion and folded back into the track
+                    # it interrupts by the pre-pass (procmgr_tracking.
+                    # _absorb_occlusion_fragments): its geometry was checked on the
+                    # track's path at both ends, but its embedding is the hand, so
+                    # -- like a shared crop -- the identity vetoes stand down.
+                    carried = bool(isinstance(face, dict) and face.get('_occlusion_carry'))
+                    if carried:
+                        _audit_hit(AUDIT_OCC_CARRY)
 
                     if _DEBUG_MATCH:
                         for g, tis in persons.items():
@@ -4698,7 +4795,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                             if src_index in claimed_sources_in_frame:
                                 veto = 'source already used this frame'
                                 veto_kind = VETO_SOURCE_REUSED
-                            elif dirty:
+                            elif dirty or carried:
                                 # Every remaining test below is a comparison of
                                 # THIS frame's embedding against the captured
                                 # people, and on a shared crop it reliably says
@@ -8055,6 +8152,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         self.last_swapped_frame = None
         self.face_masks = {}
         self._temporal_faces = None
+        self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
         self.stage2_frame_plan = {}
         self._stage0 = None
         self._reset_dispatch_tracker()

@@ -644,6 +644,48 @@ _TRACK_STITCH_EMB = float(os.environ.get('ROOP_TRACK_STITCH_EMB', '1.05'))
 _TRACK_STITCH_AMBIG = float(os.environ.get('ROOP_TRACK_STITCH_AMBIG', '0.6'))
 
 
+# ── A fragment INSIDE a track's hole is the same face, occluded (2026-12-12) ──
+# Stitching above chains fragments END to START. The case it cannot see is a hand
+# (or a microphone, a cup) passing over a face that stays where it is: the
+# detector keeps the box, but the embedding under the hand is 0.85-1.0 from the
+# person, past the association gate, so those frames start a fragment of their
+# own -- while the person's track waits, matches again the moment the hand has
+# gone, and is left with a hole exactly where the fragment sits. The fragment
+# is too far from any captured face to be bound, and the hole cannot be gap-filled
+# because a real detection (the fragment's) occupies it. Measured on the scripted
+# pre-pass + the real swap_faces decision: a 5-frame hand left 5 of 5 frames
+# unswapped, where losing the detection outright left 0 (gap-fill covers that).
+#
+# The fragment is folded into the track when the evidence is two-ended: it lies
+# wholly inside one track's hole, starts where the track left off and ends where
+# it resumes (the stitch distance and size bars, both ends), no cut is crossed,
+# and it is not recognisably anybody else the scan tracked. A stranger who takes
+# the person's place never qualifies -- the person's track has to come back.
+# The absorbed frames carry position only: never the track's identity mean.
+# ROOP_TRACK_OCC_ABSORB=0 disables it; _MAX is the longest hole considered.
+_TRACK_OCC_ABSORB = os.environ.get('ROOP_TRACK_OCC_ABSORB', '1').strip().lower() not in ('0', 'off', 'false')
+_TRACK_OCC_ABSORB_MAX = int(os.environ.get('ROOP_TRACK_OCC_ABSORB_MAX', '15') or '15')
+
+
+# ── A track's IDENTITY is read off its frontal frames (2026-12-12) ────────────
+# A track's identity mean (finalised after the scan, used to bind the track to a
+# person and to carry hard frames past the identity-confidence gate) averaged
+# every accepted observation equally. A head turn drags it: on a scripted
+# 0->70->0 deg turn whose frontal frames sit 0.15-0.25 from the person, the
+# profile frames pulled the mean far enough that, under the identity-confidence
+# setting this install runs (0.7), the track was refused binding and 26 of 30
+# frames went unswapped. The embedder is least reliable exactly where the head is
+# turned, so a turned frame now counts for less: full weight up to POSE_W_FULL
+# degrees of yaw, falling linearly to POSE_W_FLOOR at POSE_W_ZERO. A track that is
+# all-frontal or all-profile gets the same mean as before (uniform weights), and
+# the ONLINE association EMA is untouched -- it should follow what the face looks
+# like now. ROOP_TRACK_POSE_WEIGHT=0 restores the unweighted mean.
+_TRACK_POSE_WEIGHT = os.environ.get('ROOP_TRACK_POSE_WEIGHT', '1').strip().lower() not in ('0', 'off', 'false')
+_POSE_W_FULL_DEG = 30.0
+_POSE_W_ZERO_DEG = 60.0
+_POSE_W_FLOOR = 0.1
+
+
 # ── Judging a leftover fragment against the TRACK instead of the photo ───────
 # Every gate above compares a track's mean to the CAPTURED STILLS, and that
 # comparison has a floor nothing can lower: the same person's turned or
@@ -901,6 +943,11 @@ AUDIT_SWAPPED_GAPFILL = '  of those SWAPPED, gap-filled'
 # starts with "swapped".
 AUDIT_CONF_BY_TRACK = ('  of those SWAPPED, frame under the identity-confidence bar '
                        '(carried by its track)')
+
+# A face detected through an occlusion and folded back into its track by the
+# pre-pass (procmgr_tracking._absorb_occlusion_fragments); its identity vetoes
+# stand down the way a shared crop's do.
+AUDIT_OCC_CARRY = '  of those, carried through an occlusion'
 
 # Discarded after the fact by the outcome check, so it is visible rather than
 # silently missing from the output.

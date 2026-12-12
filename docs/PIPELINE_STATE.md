@@ -1,7 +1,7 @@
 # Roop Ultimate — Refactoring & Upgrade Pipeline State
 
-**Current Gate:** `Stage 0 = COMPLETE` (Read-Only Forensic Audit, Baseline & Architecture Freeze)  
-**Active Constraint:** Zero application source edits permitted during Stage 0. All findings below reflect directly inspected source files prior to Stage 1–7 execution.
+**Current Gate:** `Stage 1 = COMPLETE` (missed swaps and on/off swapping; record in §4), 2026-12-12  
+**Stage 0 constraint (historic):** no application source was edited during Stage 0. §2–§3 are the Stage 0 findings as written then; §4 is what Stage 1 changed, measured and decided.
 
 ---
 
@@ -10,7 +10,7 @@
 | Stage | Scope | Status | Verification Gate |
 |---|---|---|---|
 | **Stage 0** | Exhaustive Codebase Forensic Audit, Reference Architecture Extraction, Data Contracts & Existing-Feature Addendum | **COMPLETE** | `docs/SWAP_FORENSIC_AUDIT.md`, `docs/A_TIER_ARCHITECTURE_SPEC.md`, `docs/PIPELINE_STATE.md` |
-| **Stage 1** | Detection Rescue Fixes, `lm68_lazy` Cadence & Per-Frame TRT / Mask / Enhancer Fallback Resilience | **PENDING** | `pytest -m "not gpu"` + regression swap-rate check (`d1/d4` 600 frames) |
+| **Stage 1** | Missed swaps and on/off swapping: detector cascade, pose, persistent tracking through occlusion, pose-aware identity, per-person source order, pre-pass to main-pass track custody *(scope as re-issued 2026-12-12; the Stage 0 plan's TRT-fallback and `LM68_PROBE` items were not part of it, see §4.4)* | **COMPLETE** | `app/tests/test_stage1_swap_continuity.py` (28 pass): 0 unswapped frames through a 5-frame hand occlusion and a 0->70->0 head turn, 0 identity swaps between crossing faces; each control fails with its fix off. Regression benchmark PASS. Full record §4. |
 | **Stage 2** | Persistent Tracking, Async `TemporalFaceTracker` Lead Sync, Track-Veto Double-Jeopardy Fix, VFR Seek Alignment & Landmark Smoothing (`lm68` + `autorotate`) | **PENDING** | 600-frame counterbalanced A/B + jitter/dropout audit (`test_performance_regression.py`) |
 | **Stage 3** | Swapper Contract, `.dfm` ONNX Adapter (`ModelRegistry`) & MediaPipe+Delaunay Profile Piecewise Warp (`\|yaw\| >= 42°`) | **PENDING** | `swap_canary` SSIM >= 0.98 + 45–90° yaw silhouette fidelity test |
 | **Stage 4** | Unified `MaskBundle`, `xseg3_optimizer` Affine Mapping, BiSeNet/Occlusion/Clip2Seg Fixes & `MaskStabilizer` Single-Pass Keying | **PENDING** | Occlusion/hair/glasses mask IoU & 0 double-filter verification |
@@ -89,3 +89,88 @@ To prevent duplication of already-built features in Stages 1–7, every listed s
 | **Clean-Room Spec #3: MediaPipe + Delaunay Piecewise Warp** | `docs/A_TIER_ARCHITECTURE_SPEC.md §3.3` | Conditional profile activation (`\|yaw\| >= 42°`) inside crop ROI using offline 468/478-pt mesh + fixed canonical triangle topology + perimeter border anchors. |
 | **Clean-Room Spec #4: `.dfm` Model Loading** | `docs/A_TIER_ARCHITECTURE_SPEC.md §3.4` | Clean-room ONNX inference adapter probing `in_face`/`morph_value`/`out_celeb_face*mask` tensors, registered in `ModelRegistry`, exporting native masks to `MaskBundle`, verified by `swap_canary`. |
 | **Clean-Room Spec #5: Distributed GOP 12-Frame Overlap Halos** | `docs/A_TIER_ARCHITECTURE_SPEC.md §3.5` | IDR-aligned `>=12` frame pre-roll warm-up + `<=12` frame post-roll tail in `distributed_render.py`, keeping lossless IDR `-c:v copy` concat while eliminating cold-start seam pops and unlocking timecode-offset automation. |
+
+---
+
+## 4. Stage 1 Record — Missed Swaps & On/Off Swapping (2026-12-12)
+
+Scope as re-issued on 2026-12-12: eliminate frames where a visible target face is left unswapped (missed swaps) and runs where the swap flickers on and off. Method: build the three verification scenarios first, drive them through the **real** pre-pass (`_precompute_tracks` -> `_stitch_tracks` -> occlusion absorption -> `_assign_track_sources` -> `_build_temporal_faces`) and the **real** `ProcessMgr.swap_faces` decision, find what actually fails, fix that, then check the fixes on real footage.
+
+### 4.1 Defects found by the scenarios, and fixed
+
+| # | Defect (measured before the fix) | Fix | Site |
+|---|---|---|---|
+| S1-1 | **A hand over the face dropped the swap for the whole occlusion.** When the detector keeps the face under the hand but its embedding is wrecked (0.90-1.00 from the person), the pre-pass split those 5 frames into a track of their own. The track-assignment gate refused it a source, so **5/5 occluded frames went out unswapped** (`no track entry matched`). With `identity_confidence_threshold` 0.7 (this install) the result was the same. | **Occlusion absorption.** A fragment of at most `ROOP_TRACK_OCC_ABSORB_MAX` (15) frames lying entirely inside a hole of one established track is folded into that track. Conditions: the host resumes after the hole; geometry joins at both ends (`_TRACK_STITCH_SIZE` / `_TRACK_STITCH_DIST`); no shot cut in the hole; appearance under the stitch veto (`_TRACK_STITCH_EMB`); exactly one candidate host; and no other established track explains the fragment better. Absorbed frames are marked `_occlusion_carry`. They do **not** feed the host's identity, and the identity-lock vetoes stand down on them, as they already do for `face_contact.unreliable` faces. Audit line: `of those, carried through an occlusion`. `ROOP_TRACK_OCC_ABSORB=0` disables it. | `procmgr_tracking.py` `_absorb_occlusion_fragments` (call right after the stitch); `ProcessMgr.py` identity-lock branch (`carried`); `procmgr_runtime.py` constants |
+| S1-2 | **A head turn could lose the swap under the identity-confidence gate.** The track's identity mean weighted every frame equally, so a turn into profile pulled the mean toward the profile frames. With the per-frame distances measured on `roop-keep/angle.mp4` (live detector and recogniser, 311 faces: median 0.149 at \|yaw\| 0-15, 0.189 at 15-30, 0.273 at 30-45, 0.311 at 45-60, 0.565 past 60) and idconf 0.7 (bar 0.30), a 0->70->0 turn left **14 of 30 frames unswapped**. | **Pose-weighted track identity.** Each observation enters the track's identity sum with weight 1.0 at \|yaw\| <= 30, falling linearly to 0.1 at >= 60 (`identity_weight`, yaw from `head_pose.head_pose_from_kps`). It applies in the pre-pass sums, the stitch merge and the TRUEMEAN finalisation. It is **bit-identical** to the old mean when every frame is frontal (tested). The online EMA is unchanged. `ROOP_TRACK_POSE_WEIGHT=0` disables it. | `procmgr_tracking.py` `identity_weight`, `_consume`, `_stitch_tracks`, TRUEMEAN block |
+| S1-3 | **`all_input` gave sources by list position, so crossing faces swapped identities.** Source *n* went to the *n*-th face of the frame's face list, an order that follows the screen. Two people crossing paths: **16 of 30 frames had a face carrying the other person's source** (17 when one is hidden behind the other). | **Per-person slots.** Each pre-pass track gets the lowest slot not held by a live track, in order of first appearance (same-frame ties left to right). Source *n* goes to the person in slot *n* for that person's whole life. Faces with no track (live detection) keep the old list order. The zero-swap watchdog now expects only faces whose person has a source. | `ProcessMgr.py` `_cast_slots`, `all_input` branch, `_zero_swap_expected`; cache cleared at the three release sites in `procmgr_batch.py` and in `ProcessMgr.py` |
+| S1-4 | **ROI re-detection returned the leftmost face in the crop** (audit M6), not the face on the box that was lost. With a bystander at the crop edge, the lost face was replaced by the bystander. | The crop's faces are matched to the last box (max IoU, then nearest centre). | `ProcessMgr.py` `_detect_face_in_roi` |
+
+### 4.2 Requirement-by-requirement verdict
+
+"Existed" means the code is named and a passing test covers it (tests run in this stage, see §4.3). "Not built" items are listed with the measurement or reason behind them.
+
+**Req 1 — detector cascade and rotation-aware fallback**
+- Primary detector on GPU/TensorRT, selectable SCRFD 10G/2.5G or RetinaFace: **existed** (`face_util._detect_faces_raw`, `detector_engine` setting). This install runs `retinaface_r50` by the user's choice. Tests: `test_detector_resolution_options.py`, `test_retinaface_gpu_engine.py`.
+- Fallback cascade only on frames where a face drops out: **existed**. Rescue passes `face_util._rescue_upscaled` / `_rescue_downscaled` / `_rescue_padded` / `_rescue_clahe` / `_rescue_rotated` (`face_util.py` :1170-1412); ROI re-detection around the predicted box (`face_util.get_all_faces_in_roi` :901, `ProcessMgr._detect_face_in_roi` :500, M6 fixed as S1-4); Kalman coast (`tracker.FaceTracker`, `MAX_COAST_FRAMES = 15`). Tests: `test_detect_overrides.py`, `test_detection_interaction_improvements.py`, `test_tracker_coasting.py`, `test_stage8_roi_derotation.py`, new `RoiRedetect`.
+- Second detector (RetinaFace / YOLO-Face) in the cascade, and a ±30/±60 rotated probe: **measured, not built.** Faceset faces rotated 0-180° in 15° steps: `retinaface_r50` detects every angle on both the full path and the ROI path. SCRFD's raw pass misses 45-75° and 120-180° on one face, but its full path (with the existing rescues) recovers every angle. Close-ups at 400-1150 px, centred and clipped by the frame edge: both detectors find every face. No miss was found for a second detector or an intermediate-angle probe to recover, so either would only add cost.
+- Soft-NMS across detectors: **not built.** Only one detector runs per frame, so there are no cross-detector duplicates to merge. Within-detector NMS exists (`nms.nms_keep`, `bind_instance_nms`; `test_nms.py`). A face detected twice is reported in the pre-pass table ("THE SAME FACE, detected twice", seen on `angle.mp4` track 1).
+- Audit M1 (`_detect_faces_raw` forces 640, so `_rescue_downscaled`'s 320 is a no-op): **confirmed real, left unchanged.** No miss was measured on close-ups (above).
+
+**Req 2 — dense landmarks and 3D head pose**
+- 5-point + 2D-106 + 3D-68 landmarks and yaw/pitch/roll: **existed** (InsightFace `landmark_2d_106` / `landmark_3d_68`, lazy lm68; `head_pose.head_pose_from_kps` / `solve_pose_5pt`). Tests: `test_head_pose.py`, `test_landmark_symmetry.py`. Stage 1 now uses the pose for identity weighting (S1-2).
+- Confidence-weighted fusion of occluded-side landmarks by 3D pose projection past 35° yaw: **not built.** It moves the alignment and mask of every profile swap. That is a pixel change that needs the fidelity A/B in `PRECISION_POLICY.md`. And no missed swap or on/off frame in this stage traced to landmark instability. It belongs with the Stage 3 profile warp (`|yaw| >= 42°`), where the same landmarks drive the warp.
+
+**Req 3 — persistent tracker**
+- Kalman box state + IoU / composite association: **existed** (`tracker.FaceTracker`; pre-pass Hungarian over IoU/appearance in `_precompute_tracks`). Tests: `test_face_tracker.py`, `test_tracker_coasting.py`, `test_association_cost.py`, `test_track_assignment.py`.
+- Identity updated only on good frames: **existed** for contact / blur (`emb_dirty` reset, `face_contact.unreliable`). **Built** for pose (S1-2: profile frames count at 0.1).
+- Acquire / hold hysteresis: **existed** as distance gates. Acquire = track assignment `_TRACK_EMB_MAX` 0.7 and match threshold 0.75; hold = `ROOP_SELECTED_HOLD` 0.95 and track veto `ROOP_TRACK_VETO` 0.85 (`selected_routing.compute_selected_assignment`). Tests: `test_selected_track_hold.py`, `test_identity_lock.py`. **Not retuned to the requested 0.42-0.48 / 0.24-0.30 similarity** (distance 0.52-0.58 / 0.70-0.76). That is tighter than the current hold, and a tighter hold can only remove swaps. AGENTS.md also requires the measured distribution before moving a gate, and none of this stage's failures came from the gate values.
+- Occlusion grace window: **existed** as gap-fill (`ROOP_TEMPORAL_GAP` 10) plus Kalman coast (15) plus flow bridge (`test_track_gapfill.py`, `test_flow_gapfill.py`), but only for a face the detector *lost*. **Built:** S1-1 covers a face the detector *kept* with a wrecked embedding, up to 15 frames.
+- Ramp `swap_weight` 0->1 over 3 frames on entry/exit: **not built.** None existed. After S1-1..3 the scenarios have no on/off inside a track: a track is swapped whole or not at all. So a ramp would only act at track starts and ends. Those are shot cuts (where a ramp would show 2 frames of half-original face, a new flicker) and edge entries (where it cannot be seen). The off frames left on `s1.mp4` are 1-2-frame fragments at cuts (§4.3), which a ramp would make visible rather than remove.
+
+**Req 4 — multi-angle source identity bank:** **existed.** V2 `.fsz` with nine yaw bins and a 3×3 yaw/pitch matrix (`faceset_v2.POSE_BINS`, `get_pose_matched_embedding` :1264 with top-3 slerp, `slerp_vectors` :1230), `FaceSet.get_pose_matched_embedding` :164, `FaceSet.select_pose_aware_reference` :359 used by the main pass (`ProcessMgr.py` :6403) and the pre-pass (`procmgr_tracking.py` :3871), `stage0_preflight` per-cell table. Tests: `test_faceset_v2.py`, `test_facemgr_v2_banking.py::test_get_pose_matched_embedding_gpu_slerp`, `test_stage0_preflight.py` (185 pass together).
+
+**Req 5 — pre-pass / main-pass track custody:** **existed.** The pre-pass writes `_temporal_faces[frame]` (faces stamped `_track_id`) and `_track_source_map {track: (source, identity mean)}`. The main pass reads them, not a fresh detection, wherever the pre-pass covered the frame. Tests: `test_temporal_faces_replay.py`, `test_identity_confidence_track.py`, `test_prepass_interval_pipeline.py`. Stage 1 adds two fields to that contract: `_occlusion_carry` (S1-1), and per-person slots derived from it (S1-3).
+
+### 4.3 Verification
+
+**Gate tests — `app/tests/test_stage1_swap_continuity.py`, 28 pass.** Each scenario runs the real pre-pass and real `swap_faces` on scripted detections; only the detector and the compositor are stood in.
+
+| Scenario | Result | Control (fix off) |
+|---|---|---|
+| (a) 5-frame hand occlusion, detection lost | 0 unswapped | — (gap-fill already covered it) |
+| (a) 5-frame hand occlusion, detection kept with embedding at 0.90 / 1.00 | 0 unswapped, 5 carried | absorption off: frames 10-14 unswapped |
+| (a) same, `identity_confidence_threshold` 0.7 | 0 unswapped | — |
+| (b) 0->70->0 turn, measured `angle.mp4` distances | 0 unswapped | — |
+| (b) same, detector loses the face past 60° | 0 unswapped | — |
+| (b) same, idconf 0.7 | 0 unswapped | pose weighting off: >= 10 unswapped (14 in the probe) |
+| (c) two faces crossing, `selected` and `all_input`, both visible | 0 identity swaps, 0 misses | old `all_input` order: >= 10 wrong frames (16 in the probe) |
+| (c) same, one face hidden behind the other for 4 frames | 0 identity swaps, 0 misses | — |
+
+Also covered: every absorption guard (stranger who never leaves, cut in the hole, fragment explained by another established track, off the host's path, past the appearance veto, two possible hosts, switch off); host identity not fed by absorbed frames; `identity_weight` curve; bit-identical track mean on an all-frontal clip; `_cast_slots` order, late entrant, slot reuse; the watchdog expectation; ROI re-detect returning the face on the last box.
+
+**Existing suites around the touched code:** 36 files (tracking, stitch, re-ID, gap-fill, association, identity lock / confidence / pins, bystander veto, selected hold, pre-pass, temporal replay, NMS, ROI derotation, head pose, shot boundaries): **530 pass, 0 fail.** Identity bank / pose / preflight files: **185 pass.** Watchdog files: **72 pass** (one existing test called `_zero_swap_expected` unbound on a bare namespace; the slot lookup is optional there).
+
+**Real footage** (live config: hyperswap, GPEN 256, RealityUX, TensorRT, `retinaface_r50`, idconf 0.7; `tests/two_face_video.py`; new vs `ROOP_TRACK_OCC_ABSORB=0 ROOP_TRACK_POSE_WEIGHT=0`):
+- `single/s1.mp4` (hand sweeping a moving face, 206 frames): **201/205 swapped (98.0%), 6 on/off transitions in both arms.** The fixes change nothing here: the 12-12 track-mean fix already carries s1's occlusion frames. The off frames are 1-2-frame fragments at cuts (6, 120-121, 158) refused by the assignment gate.
+- `angle.mp4` (head turn through the back of the head, 381 frames): **304/312 swapped (97.4%), 4 transitions in both arms; 0 wrong faceset.** All 8 unswapped frames (277-300) are detections on the **back of the head** (checked visually: skull and ear, no face). Leaving them alone is correct, and the absorption's appearance veto is what stops them being pulled into the person's track (track 1, 0.87 from the person). The real track means here are 0.03-0.05, so pose weighting does not change them.
+
+**Regression benchmark** (`python run.py --benchmark --benchmark-mode regression`, 300 frames 1080p, RTX 4070): **PASS** against the HEAD baseline recorded this morning (20261212-135846). 300/300 swapped, face SSIM mean 0.9916 / min 0.9891 (unchanged), fps 9.49 -> 10.27 (run-to-run noise, not a speed claim).
+
+**`all_input` on real two-person footage** (`double/d1`-`d6`, first 600 frames, real pre-pass, `retinaface_r50`; a decision probe, not a render). Count of tracks whose source changes during their life: old list order **d1: 1 track (175 frames: person 0 drops from source 0 to source 1 when the second person enters on their left), d4: 2 tracks (23 frames)**; per-person slots **0 on every clip**. d2, d3, d5, d6: identical (both people in shot from the first frame, so slots = left to right = the old order).
+
+**Full suite** (`app/env/Scripts/python.exe -m pytest` from the repo root, 46 min): **8545 passed, 0 failed**, 34 skipped, 12 xfailed, 1331 subtests passed.
+
+### 4.4 Modified files (exact)
+
+| File | Change |
+|---|---|
+| `app/roop/procmgr_runtime.py` | `_TRACK_OCC_ABSORB`, `_TRACK_OCC_ABSORB_MAX`, `_TRACK_POSE_WEIGHT`, `_POSE_W_FULL_DEG` / `_POSE_W_ZERO_DEG` / `_POSE_W_FLOOR`, `AUDIT_OCC_CARRY` |
+| `app/roop/procmgr_tracking.py` | `identity_weight`; weighted identity sums in `_consume`, `_stitch_tracks` and TRUEMEAN; new `_absorb_occlusion_fragments` and its call after the stitch (prints `[Track] N occlusion fragment(s) ... folded into the track they interrupt`) |
+| `app/roop/ProcessMgr.py` | identity-lock branch honours `_occlusion_carry`; `_cast_slots` + `all_input` per-person branch; `_zero_swap_expected` follows the slots; `_detect_face_in_roi` picks the face on the last box; slot cache cleared on release |
+| `app/roop/procmgr_batch.py` | slot cache cleared at the three release sites |
+| `app/tests/test_stage1_swap_continuity.py` | new, 28 tests |
+| `docs/PIPELINE_STATE.md`, `docs/CHANGELOG.md` | this record |
+
+Not in this stage (from the Stage 0 plan's Stage 1 row): per-frame TRT -> CUDA session rebuild for masks / enhancers / detectors (audit §4), and tightening `LM68_PROBE` 12 -> 4. Neither caused a missed swap or on/off frame in the scenarios or the footage above. They remain open for the stage that takes up execution resilience.
+
+New switches (A/B only; both default on): `ROOP_TRACK_OCC_ABSORB=0`, `ROOP_TRACK_OCC_ABSORB_MAX=<frames>`, `ROOP_TRACK_POSE_WEIGHT=0`.

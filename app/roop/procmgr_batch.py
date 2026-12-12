@@ -263,6 +263,7 @@ class BatchProcessingMixin:
             or _temporal_state_enabled or _temporal_compositing_enabled
             or _temporal_quality_enabled)
         self._temporal_faces = None
+        self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
         self.stage2_frame_plan = {}
         self._temporal_covered = 0
         # A ProcessMgr instance can render more than one clip.  Never let a
@@ -1061,6 +1062,7 @@ class BatchProcessingMixin:
                 _prepass_failed = True
                 self._temporal_mode = False
                 self._temporal_faces = None
+                self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
                 self.stage2_frame_plan = {}
                 self._temporal_covered = 0
                 self._log_memory_stage('phase3:temporal-prepass-fallback')
@@ -1290,6 +1292,7 @@ class BatchProcessingMixin:
             self._precomputed_kps = None
             self._temporal_mode = False
             self._temporal_faces = None
+            self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
             self.stage2_frame_plan = {}
             self._temporal_covered = 0
             self._track_assignments = None
