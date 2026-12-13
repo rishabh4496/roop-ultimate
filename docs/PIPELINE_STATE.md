@@ -1,6 +1,6 @@
 # Roop Ultimate — Refactoring & Upgrade Pipeline State
 
-**Current Gate:** `Stage 4 = IMPLEMENTED` (hybrid compositing and camera matching, §7), 2026-12-13
+**Current Gate:** `Stage 5 = IMPLEMENTED` (restorer flicker, 3-stage parity, 12 GB budget, §8), 2026-12-14
 
 **Stage 0 constraint (historic):** no application source was edited during Stage 0. §2–§3 are the Stage 0 findings as written then; §4 is what Stage 1 changed, measured and decided.
 
@@ -15,7 +15,7 @@
 | **Stage 2** | Adaptive per-track geometry and similarity alignment, forward-backward pre-pass, flow-guided mask and crop stabilization, GOP halo, TensorRT-to-CUDA per-operation replay | **IMPLEMENTED** | `tests/test_temporal_stabilizer.py` and the production-path checks in §5 |
 | **Stage 3** | Swapper contract, `.dfm` ONNX adapter, TensorRT FP32 islands + strict-FP32 replay, identity strength, far-cheek feather, optional dense piecewise warp *(scope as re-issued 2026-12-13)* | **IMPLEMENTED** | `app/tools/stage3_trt_parity_gate.py`: 20 real crops, 4 models x 3 arms, max per-crop MAE < 2.0/255 and 0 non-finite: all shipped arms PASS (worst 0.366/255); the unguarded native arm FAILS at 12.8/255, which is what the islands fix. Regression benchmark PASS. Full record §6. |
 | **Stage 4** | Hybrid masking, masked color and lighting, expression detail and camera-matched compositing | **IMPLEMENTED** | Synthetic occlusion IoU, extreme tones, odd-ROI halo and RTX 4070 render. Real-world visual and RTX 3060 validation remain open. |
-| **Stage 5** | Restorer Bypass Consistency, `UltraMaxCudaSlot` Finite Ordering Fix, Dual-Restorer Clarity Path, LivePortrait Post-Hook & HiFace Static/Dynamic Wrinkles. Stage 4 covers target wrinkle modulation in §7. TensorRT frame replay is covered in §5. | **PENDING** | FP16 collapse canary (`PSNR > 48 dB`, `Cosine > 0.9995`) + expression/wrinkle retention A/B |
+| **Stage 5** | Restorer flicker (CodeFormer / GPEN / GFPGAN / Restore Ultra / UltraMax), Stage 1 -> 2 -> 3 frame parity and shared trajectory record, 12 GB VRAM budget *(scope as re-issued 2026-12-13; the Stage 0 plan's Stage 5 items -- `UltraMaxCudaSlot` ordering, uniform bypass, dual restorer, LivePortrait/HiFace -- are carried over, see §8.4)* | **IMPLEMENTED** | `app/tools/stage5_gate.py`, 500 frames 1080p, RTX 4070: card VRAM peak <= 9.54 GB (GPEN 512) for every restorer, 0 unswapped of 364 visible faces, 0 spurious, 0/500 frame-stamp misaligned at every range start/middle/end; UltraMax flicker -18% (frequency split off). Regression benchmark PASS bit-identical (PSNR 100 dB). Full record §8. |
 | **Stage 6** | Optical-flow motion blur and `temporal_compositing`/`temporal_quality` fixes. Stage 4 covers skin-masked color, relighting, multiband blending and seeded grain in §7. | **PENDING** | Pixel determinism noise floor <= `0.7142/255` mean, zero 64x64 matte smear |
 | **Stage 7** | Distributed seam validation, Sliced Automation Unlock & React UI 2.0 Parity / Offline Bundle Guard. GOP overlap implementation is covered in §5. | **PENDING** | Multi-GPU chunk boundary seam invariance test + UI 2.0 `verify:offline` + `test_standalone_install.py` |
 
@@ -355,3 +355,125 @@ Pose with the `swap_contour_morph` slider).
 - The first RTX 4070 run visibly swapped 300/300 frames. Against the Stage 3 golden it missed the face SSIM and PSNR thresholds at 0.9688 and 33.3261 dB. Stage 4 settings now form part of the regression look signature, and the legacy signature is available through legacy compositing. The dedicated 600-frame RTX 4070 repeat passed against its Stage 4 baseline with 600/600 visibly changed frames and mean and minimum face SSIM of 1.000. The mask, color, camera and pyramid stages each recorded 894 calls including overlap warm-up. Reports are in `.roop/regression/runs/20261213-224030/` and `.roop/regression/runs/20261213-224553/`.
 - On the 206-frame real hand-sweep clip (`single/s1.mp4`), both modes decided 200/206 swaps. Stage 4 crossed the benchmark's 4/255 whole-face mean-change threshold on 183/204 evaluable frames and legacy on 193/204. Side-by-side inspection of frames that crossed the threshold only in legacy showed swapped features still visible behind the hand in Stage 4. Reports are in `.roop/regression/runs/20261213-224802/` and `.roop/regression/runs/20261213-224935/`.
 - Broader validation across real occluders and lighting, perceptual indistinguishability from native footage and the physical RTX 3060 profile remain open. XSeg3, Clip2Seg and SAM refinements from the original roadmap remain in their existing engines.
+
+---
+
+## 8. Stage 5 — Restorer flicker, 3-stage parity, 12 GB budget (2026-12-14)
+
+*Scope as re-issued 2026-12-13: restorer flicker (CodeFormer / GPEN / GFPGAN / Restore Ultra / UltraMax), the Stage 1 -> 2 -> 3 hand-off, and the 12 GB VRAM budget. The Stage 0 plan's Stage 5 items (`UltraMaxCudaSlot` nan ordering, uniform restorer bypass, dual-restorer clarity path, LivePortrait / HiFace wrinkles) were not part of it and are carried over, not done.*
+
+### 8.1 The gate: `app/tools/stage5_gate.py`
+
+- **Clip** (`.pinokio-sessions/stage5/stage5_gate_clip.mp4`, built once): 500 frames 1080p. Frames 0-59, 210-249 and 450-499 are `testsrc2` (no face). 60-209 is `s5` scaled from 4K, and 250-449 is `d1`. Ground-truth active ranges: 60-209 and 250-449.
+- **Frame index:** every frame carries a 16-bit barcode (bottom-left, 24 px blocks), stamped on the source and read back from the output. This makes index alignment a fact rather than a PSNR guess. A static background had tied the PSNR matcher at -1 in v0.
+- **Measures:**
+  - **Card peak VRAM:** NVML, 50 ms; on WDDM the per-process figure is 0.
+  - **fps:** 500 / wall time.
+  - **Unswapped faces:** source detector boxes (score >= 0.5, >= 48 px) whose output differs from the source by <= 4/255.
+  - **Spurious swaps:** swap-log frames outside the active ranges.
+  - **Stamp misalignment** and the swapped count per range, plus the decoded stamps ±2 frames at the start, middle and end of each range.
+  - **Flicker:** the motion-compensated high band (σ 1.5) temporal change inside the face boxes, output minus source (`flicker_excess`). Flow (DIS medium) is computed on the SOURCE, so it is the same for every arm.
+- **Detail** (`app/tools/stage5_detail.py`): the mean |high band| in the same boxes. This catches a "flicker fix" that only blurs.
+- **Determinism:** two null runs of the same config gave identical flicker (0.1039 / 0.1039), so differences below 0.001 are real but small.
+
+### 8.2 Results (RTX 4070 12 GB, live config, `--threads 20`)
+
+All arms: **0 unswapped of 364 visible faces, 0 spurious, 0 stamp-misaligned of 500, 150/150 + 200/200 swapped in range**. At every range edge, each frame decoded its own stamp (58..62 -> 58..62, etc.).
+
+| Arm | Flicker excess | Detail (src 1.613) | fps | Card VRAM peak MB (base) |
+|---|---|---|---|---|
+| GPEN 256, live config (shipped) | **0.1039** | 1.692 | 7.89-8.28 | 7,992 (2,952) |
+| No restorer | 0.1118 | 1.676 | 8.63 | 6,939 (2,557) |
+| CodeFormer w 0.55 | 0.1269 | 1.727 | 6.87 | 8,135 (2,572) |
+| CodeFormer w 0.8 | 0.1209 | 1.734 | 6.52 | 8,483 (2,908) |
+| GFPGAN | 0.1096 | 1.704 | 6.33 | 8,720 (2,646) |
+| GPEN 512 | 0.1078 | 1.721 | 6.62 | **9,544** (2,628) |
+| Restore Ultra | 0.1003 | 1.570 | 7.42 | 8,652 (2,561) |
+| UltraMax, before (freq split on) | 0.1453 | 1.744 | 7.50 | 9,025 (2,606) |
+| **UltraMax, shipped (freq split off)** | **0.1189** | 1.715 | 6.90 | 9,342 (2,978) |
+
+- **VRAM:**
+  - Every peak is card-wide and includes 2.6-3.0 GB used by other processes before the render.
+  - The worst case, GPEN 512 at 9.54 GB, is under the 10.5 GB gate.
+- **Model switching** (`app/tools/stage5_switch_probe.py`):
+  - Six back-to-back 40-frame renders in one process switched enhancer and swapper.
+  - Card memory after each render: 1,724 / 1,758 / 1,776 / 1,843 / 1,781 / 1,781 MB. Memory is freed between jobs and does not grow.
+- **Regression benchmark:**
+  - The Stage 4 compositing keys changed the signature, so there was no stored baseline.
+  - I recorded this tree as the baseline, then ran HEAD (6047b99, the changes stashed) against it.
+  - Result: **PASS, face SSIM 1.0, face PSNR 100 dB, fps 9.75 -> 9.81**. The live output is bit-identical to before Stage 5.
+
+### 8.3 Requirement verdicts
+
+**1a. Warp-space restoration: already true, so no change.** There is one restorer call site, `ProcessMgr.process_face` -> `p.Run(_fs, _enh_face, enh_input)`. It is given the aligned swap crop, which is the same smoothed alignment `M` the paste inverts. Every `Enhance_*.Run` resizes that crop to its native size (512 for CodeFormer / GFPGAN / GPEN 512). None of them sees a detector box.
+
+**1b. Flow-guided residual blending: built as an option (`ROOP_HF_FLOW_BAND=residual`), measured worse, default unchanged.**
+- **What already existed:** `HighFrequencyFlowStabilizer` (`temporal_smoother.py`) already does what the requirement describes:
+  - flow-warps (DIS) the previous frames' high band into the current crop;
+  - blends three frames with a temporal bilateral;
+  - releases on a forward-backward cycle mask and a photometric mask, which are the motion and occlusion alpha.
+- **What was added:** with `base=` it carries the restorer residual `restored - swap` instead of `crop - blur(crop)`.
+- **Measured:** GPEN 256 0.1100 vs 0.1039; CodeFormer 0.1273 vs 0.1269. The residual band lets the swap's own high band pass unfiltered.
+- **Fixed:** the filter's summary under-counted. Each scene cut called `reset()` on a block clone whose counters are shared, so a 364-face run reported "applied 8/8". It had run on 457/476 faces.
+  - `flush_state()` now clears the history only, in `scene_detector.flush_pipeline_temporal_buffers` and the ProcessMgr cut loop.
+  - `reset()` still clears everything.
+  - The same split was applied to `AdaptiveLandmarkSmoother`.
+
+**UltraMax flicker: fixed by turning a Stage 4 default off.**
+- **Cause:** with UltraMax, `FrequencySplitEnhancerStabiliser` smoothed only the low band and passed the current frame's high band through. That is exactly where UltraMax's pore and lash boil lives.
+- **Measured:** frequency split off: 0.1453 -> 0.1189 (-18%), detail -1.7% (1.744 -> 1.715, still above the source's 1.613).
+  - The realism pass off: 0.1375.
+  - HF weight 0.4: 0.1416.
+- **Default:** `_enhancer_freq_split_enabled` now defaults off for every restorer; `ROOP_ENHANCER_FREQ_SPLIT=1` brings it back.
+
+**CodeFormer: not fixed. Its remaining excess is inside the model.**
+- **The enhancer stabiliser releases on most blends:** 85.8-89.9% at "structure released", because CodeFormer redraws coarse structure every frame.
+- **Guided release, built then removed:** structure release read from the restorer's input (the swap crop) instead of its output. A unit test showed it smooths a hallucinated feature and passes a real mouth opening. On the gate it changed nothing: CodeFormer 0.1266 vs 0.1269, UltraMax 0.1437 vs 0.1453, GPEN 256 0.1047 vs 0.1039, Restore Ultra 0.1002 vs 0.1003.
+  - So on this footage the release is not what keeps CodeFormer's excess; what does is unverified.
+  - It was removed rather than shipped as an inert flag.
+- **Fidelity:** w 0.8 gives 0.1209 vs 0.1269 at w 0.55, with more detail (1.734 vs 1.727). That is a user choice, so the default was not changed.
+
+**1c. Per-region restorer weights: built, default neutral.**
+- **Mechanism:** `roop/restore_regions.py` with the settings `restore_eye_weight` / `restore_mouth_weight` / `restore_skin_weight` (default 1.0; v2 Fine-tune, shown with a restorer).
+  - The pasted crop is `swap + W * (restored - swap)`.
+  - Eye and mouth ellipses come from the crop's 5 keypoints, feathered (σ 0.06 × eye distance).
+  - All 1.0 computes nothing.
+- **Tests:** `test_stage5_restore_regions.py` (7).
+- **Measured:** skin 0.7 = flicker 0.1100 vs 0.1039, so lowering the skin weight does not reduce flicker on this clip. It is an appearance control.
+
+**1d. Ordering: verified, with one difference on the legacy path.**
+- **RealityUX / Stage 4 compositor (the default):** swap -> restore -> region weights -> enhancer stabiliser -> HF stabiliser -> paste_upscale: blend -> `crop_grade` (colour and lighting) -> `camera_match` (acuity, deficit grain) -> `laplacian_blend`. This is the requested order.
+- **Legacy masks (no compositor):** a colour transfer also runs BEFORE the restorer, as well as `color_match_after_enhance` after it. Grain is added by `apply_merger_post`, absolute rather than deficit. Not changed: it is not the default path, and moving it changes every legacy output.
+- **Test:** `test_stage5_restore_order.py` (3) pins both orders and that Stage 4 skips the legacy colour and grain.
+- **UltraMax's realism pass** adds grain and local colour inside the restorer, before the temporal filters. On the legacy path with merger grain on, that grain is added twice (not measured).
+
+**2a. One versioned trajectory record: partly built.**
+- `TrajectoryCache` (`FORMAT_VERSION 1`) already carries track id, smoothed `M` / `M_inv` and pose per face row.
+- Stage 1's active ranges now ride in the same record, in the rows' absolute frame base: `meta['active_ranges']`, `None` = whole window. The checkpoint entry `save()` returns carries them. Test: `test_trajectory_cache.py -k active_ranges` (2).
+- **`swap_weight` has no producer:** it is only read at `procmgr_masking.py:891`, so there is nothing to cache.
+- **Stage 3 does not read the trajectory record:** it reads the pre-pass faces directly (`test_stage3_does_not_read_it` pins this). Making it the single hand-off is a larger change than this gate needed.
+
+**2b. Frame-index parity: verified.** 0/500 stamp-misaligned and 0 source stamp errors on every arm. Every frame ±2 around each range's start, middle and end decoded as itself. 0 swaps outside the ranges and 150/150 + 200/200 inside. Stage 1 <-> Stage 2 parity was already enforced by `stage2_plan.check`. The clip is CFR; VFR was not re-tested here (see the release sign-off memory: VFR was fixed 10-27).
+
+**3a. `ModelMemoryManager`: not built. The existing pieces were measured instead.**
+- `vram_governor.admit()` budgets each job before any session is built: swapper, detector, masks, enhancer, swap batch and NVDEC surfaces.
+- It holds the projected peak under 90% of the card and the user margin (1.5 GB), stepping down the batch, pool widths and GPEN size.
+- Processors dropped from the options are `Release()`d in `initialize`, and `core.release_resources` calls `torch.cuda.empty_cache()` at job end.
+- Measured peaks stay under 10.5 GB for every restorer, and memory returns to baseline between jobs.
+- A separate manager with a fixed 9.5 GB cap would duplicate this and would not be per-card.
+
+**3b. 3-thread ring: already exists. Separate CUDA streams: not built.**
+- The ring is reader (`read_frames_thread`, NVDEC) -> worker pool -> writer (`write_frames_thread`, NVENC `-rc vbr -cq 14 -preset p5 -tune hq`).
+- With and without `-b:v 0` the gate encode was identical (8.78 Mbit/s, 51.16 dB), so grain is not bitrate-capped.
+- Separate H2D / compute / D2H streams were not built: Stage 3 is GIL-bound, not copy-bound (GPU 33-51% busy in the 12-08 profiles; 38% mean in this regression run).
+
+### 8.4 Not done
+
+- **RTX 3060:** no run.
+- **Acceptance length:** the gate is 500 frames as specified, not the repo's 600-frame acceptance length.
+- **Not re-tested here:** VFR sources; the legacy-path double grain with UltraMax.
+- **Carried over from the Stage 0 plan's Stage 5:**
+  - `UltraMaxCudaSlot` finite-check ordering;
+  - uniform restorer bypass;
+  - dual-restorer clarity path;
+  - LivePortrait / HiFace wrinkles.

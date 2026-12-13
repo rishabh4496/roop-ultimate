@@ -5,6 +5,20 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-14
+
+- **Stage 5: restorer flicker, 3-stage frame parity, 12 GB budget.** Full record: [Pipeline State §8](PIPELINE_STATE.md#8-stage-5--restorer-flicker-3-stage-parity-12-gb-budget-2026-12-14).
+  - **UltraMax flickers 18% less.** The Stage 4 frequency split, which smoothed only the low band and passed the current high band through, is now off by default for every restorer (`ROOP_ENHANCER_FREQ_SPLIT=1` restores it). On the 500-frame gate: excess flicker 0.145 -> 0.119, face detail -1.7% (still above the source).
+  - **Per-region restorer weights** (`restore_eye_weight` / `restore_mouth_weight` / `restore_skin_weight`, default 1.0 = unchanged; v2 Fine-tune): the pasted crop is `swap + W * (restored - swap)` per region.
+  - **The trajectory record carries Stage 1's active ranges** (`meta['active_ranges']`, absolute frames).
+  - **HF stabiliser summary fixed:** scene cuts reset the shared counters, so it reported "applied 8/8" on a 364-face run that applied 457/476. Cuts now call `flush_state()` (history only).
+  - **New gate** `app/tools/stage5_gate.py`: 500 frames 1080p with a per-frame barcode. On every restorer: card VRAM peak <= 9.54 GB, 0 unswapped of 364 visible faces, 0 frames misaligned, 0 swaps outside the active ranges.
+  - **Measured, not shipped:**
+    - the restorer-residual band for the flow stabiliser (`ROOP_HF_FLOW_BAND=residual`): worse;
+    - structure release guided by the restorer input: no change, removed.
+  - **CodeFormer's remaining flicker is not fixed.**
+  - **Live config output is bit-identical** to before (regression PASS, PSNR 100 dB).
+
 ## 2026-12-13
 
 - **Stage 3: swapper contract, TensorRT FP32 islands, profile geometry.** Full record: [Pipeline State §6](PIPELINE_STATE.md#6-stage-3--swapper-contract-tensorrt-hardening-profile-geometry-2026-12-13).

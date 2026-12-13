@@ -337,10 +337,15 @@ class AdaptiveLandmarkSmoother:
             self._states.pop(self._order.pop(0), None)
 
     def reset(self):
+        """Job start: per-track state AND the run's tallies."""
+        self.flush_state()
+        self._counts.clear()
+
+    def flush_state(self):
+        """Scene cut: drop the tracks, keep the tallies the end-of-render summary reads."""
         with self._lock:
             self._states.clear()
             self._order.clear()
-        self._counts.clear()
 
     @staticmethod
     def _extent(kps):
@@ -1119,10 +1124,17 @@ class HighFrequencyFlowStabilizer:
                 / np.maximum(w.sum(axis=0)[..., None], 1e-4))
 
     def reset(self):
+        """Job start: per-track state AND the run's tallies."""
+        self.flush_state()
+        self._counts.clear()
+
+    def flush_state(self):
+        """Scene cut: drop every track's carried band, keep the run's tallies. A cut used to call `reset()`,
+        which also zeroed the counters the end-of-render summary reads, so a clip with cuts reported only the
+        faces after its last cut (the Stage 5 gate clip: "applied 8/8" for 364 faces)."""
         with self._lock:
             self._states.clear()
             self._order.clear()
-        self._counts.clear()
 
     def expire(self, frame_index, track_id=None):
         with self._lock:
@@ -1158,8 +1170,15 @@ class HighFrequencyFlowStabilizer:
         return clone
 
     # -- the filter ---------------------------------------------------------
-    def stabilize(self, crop, track_id=None, frame_index=None):
+    def stabilize(self, crop, track_id=None, frame_index=None, base=None):
         """Return the crop with its high-frequency layer temporally carried.
+
+        `base` (Stage 5, residual band): the crop the restorer was GIVEN (the swap crop, any size; resized to
+        `crop` bicubic). When passed, the band carried is the restorer's own residual `crop - base` instead of
+        `crop - blur(crop)`, so only what the restorer hallucinated (pores, lashes, teeth edges) is temporally
+        locked and the swap's own detail passes through untouched. The flow, the contiguity / cycle /
+        photometric guards and the bilateral blend are the same. A track's state is per band: switching band
+        mid-track re-seeds (the shapes differ only by key).
 
         Never raises; a crop that failed to stabilize is returned unchanged and
         counted.
@@ -1174,10 +1193,18 @@ class HighFrequencyFlowStabilizer:
                 self._counts.bump('skipped_no_key')
                 return crop
 
-            key = ('track', track_id)
             cur_f = cur.astype(np.float32)
-            low = cv2.GaussianBlur(cur_f, (0, 0), sigmaX=self.hf_sigma,
-                                   sigmaY=self.hf_sigma)
+            if base is not None and np.asarray(base).ndim == 3:
+                key = ('track', track_id, 'residual')
+                low = np.asarray(base)
+                if low.shape[:2] != cur.shape[:2]:
+                    low = cv2.resize(low, (cur.shape[1], cur.shape[0]), interpolation=cv2.INTER_CUBIC)
+                low = low.astype(np.float32)
+                self._counts.bump('residual_band')
+            else:
+                key = ('track', track_id)
+                low = cv2.GaussianBlur(cur_f, (0, 0), sigmaX=self.hf_sigma,
+                                       sigmaY=self.hf_sigma)
             hf = cur_f - low
             small = self._observation(cur)
             out = cur

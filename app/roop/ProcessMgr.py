@@ -27,6 +27,7 @@ from roop import orientation
 from roop import stage0_preflight as _stage0
 from roop import runtime_banner as _runtime_banner
 from roop import baseline_probe as _bp
+from roop import restore_regions
 from roop import synthetic_label as _synthetic_label
 from roop import selected_routing
 from roop.face_util import estimate_norm, solve_pose_5pt, solve_pose_jaw_5pt
@@ -89,18 +90,38 @@ def _flag(name):
     return None
 
 
+def _hf_band_residual():
+    """Stage 5: does the flow-guided HF stabiliser carry the restorer's residual (restored - swap) instead of
+    the crop's sigma-1 band? ROOP_HF_FLOW_BAND=residual/hf wins; else `roop.globals.hf_flow_band`, else the
+    config's `hf_flow_band`."""
+    v = (os.environ.get('ROOP_HF_FLOW_BAND', '').strip().lower()
+         or str(getattr(roop.globals, 'hf_flow_band', None)
+                or getattr(getattr(roop.globals, 'CFG', None), 'hf_flow_band', None)
+                or 'hf').strip().lower())
+    return v == 'residual'
+
+
 def _enhancer_freq_split_enabled(options):
     """Stage 4: does the enhancer stabiliser blend the low band only?
 
     ROOP_ENHANCER_FREQ_SPLIT=0/1 wins; else `roop.globals.enhancer_freq_split`
-    when set; else on exactly when UltraMax is among this run's processors."""
+    when set; else OFF for every restorer.
+
+    It was on by default with UltraMax (Stage 4, to keep the smoothing from
+    softening pores). Measured on the Stage 5 gate clip (500 frames 1080p, live
+    config, motion-compensated high-band flicker in excess of the source's):
+    UltraMax 0.145 with the split, 0.119 without (no restorer: 0.112), for 1.7%
+    less face high-band energy (1.744 -> 1.715; source 1.613). Passing the
+    current frame's high band through is passing the restorer's pore boil
+    through, which was the larger part of UltraMax's flicker. `options` is kept
+    for the signature."""
     env = _flag('ROOP_ENHANCER_FREQ_SPLIT')
     if env is not None:
         return env
     g = getattr(roop.globals, 'enhancer_freq_split', None)
     if g is not None:
         return bool(g)
-    return 'ultramax' in (getattr(options, 'processors', None) or {})
+    return False
 
 
 def _owned_fallback_frame(frame):
@@ -4255,7 +4276,10 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                           self.kps_stabilizer, self.enh_stabilizer, self.mask_stabilizer,
                           self._cur_matte_smooth(), self._temporal_engine('hf_stabilizer')):
                 if _stab is not None and hasattr(_stab, 'reset'):
-                    _stab.reset()
+                    # A cut drops the carried state; an engine whose tallies are shared with its
+                    # per-block clones (HF stabiliser, landmark smoother) keeps them, or the
+                    # end-of-render summary counts only the faces after the last cut (Stage 5).
+                    getattr(_stab, 'flush_state', _stab.reset)()
         do_kps_stab = stabilize and self._stab_active and self._cur_kps_stab() is not None
         # 2-pass parallel stabilization: replace kps with the value precomputed
         # for this frame in pass 1 instead of running the (stateful) stabilizer.
@@ -7475,6 +7499,20 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         self._angle_route_stats.add('far_eye_damped')
                     except Exception as e:
                         bar_write(f"[ProcessMgr] far-eye damping failed: {e}")
+                # Stage 5 per-region restorer weights: swap + W * (restored - swap), W = eyes / mouth /
+                # skin from the crop's own keypoints (roop/restore_regions.py). All three at 1.0 (the
+                # default) is a no-op that computes nothing. Before the temporal stabilisers, so they
+                # smooth what is actually pasted.
+                if enhanced_frame is not None and fake_frame is not None:
+                    _rw = restore_regions.weights_from(roop.globals)
+                    if not restore_regions.is_neutral(_rw):
+                        try:
+                            with _prof('restore_regions'):
+                                _k = cv2.transform(np.asarray(target_face.kps, dtype=np.float32)[None], M)[0]
+                                _k = _k * (enhanced_frame.shape[1] / float(fake_frame.shape[1]))
+                                enhanced_frame = restore_regions.apply(enhanced_frame, fake_frame, _k, _rw)
+                        except Exception as e:
+                            bar_write(f"[ProcessMgr] restorer region weights failed: {e}")
 
         if _raw_slot is not None:
             _raw_cache.publish(_raw_slot, {
@@ -7519,7 +7557,11 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 _hf_crop = _hf.stabilize(
                     enhanced_frame if enhanced_frame is not None else fake_frame,
                     track_id=(_hf_tid, enhanced_frame is not None) if _hf_tid is not None else None,
-                    frame_index=getattr(self._tls, 'frame_idx', None))
+                    frame_index=getattr(self._tls, 'frame_idx', None),
+                    # Stage 5: carry the restorer's own residual (restored - swap) rather than
+                    # the crop's sigma-1 band, when a restorer ran (roop/temporal_smoother.py).
+                    base=(fake_frame if (enhanced_frame is not None and _hf_band_residual())
+                          else None))
                 if enhanced_frame is None:
                     fake_frame = _hf_crop
                 else:

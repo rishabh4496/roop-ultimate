@@ -167,6 +167,7 @@ ADDED_AFTER_REGISTRY = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine'
                         'perf_pinned_buffers', 'temporal_step', 'enhance_min_face_px',
                         'identity_confidence_threshold',
                         'swap_identity_strength', 'dense_piecewise_warp', 'swap_contour_morph',
+                        'restore_eye_weight', 'restore_mouth_weight', 'restore_skin_weight',
                         'hf_flow_backend', 'hf_flow_vram', 'hf_flow_weights',
                         'hf_flow_cycle_sigma', 'hf_flow_bilateral_sigma',
                         'hdr_pipeline', 'hdr_source_transfer', 'hdr_source_primaries',

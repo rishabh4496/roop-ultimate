@@ -135,9 +135,10 @@ class TestFreqSplitSwitch:
         monkeypatch.setattr(G, 'enhancer_freq_split', glob, raising=False)
         return PM._enhancer_freq_split_enabled(types.SimpleNamespace(processors=processors))
 
-    def test_default_follows_ultramax(self, monkeypatch):
+    def test_default_is_off_even_with_ultramax(self, monkeypatch):
+        """Stage 5: the split passed UltraMax's pore boil through (gate flicker 0.145 vs 0.119 without)."""
         pytest.importorskip('torch')
-        assert self._on(monkeypatch, {'faceswap': {}, 'ultramax': {}}) is True
+        assert self._on(monkeypatch, {'faceswap': {}, 'ultramax': {}}) is False
         assert self._on(monkeypatch, {'faceswap': {}, 'gpen_256_pro': {}}) is False
 
     def test_global_and_env_override(self, monkeypatch):

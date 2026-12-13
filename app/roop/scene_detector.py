@@ -84,7 +84,7 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
         landmark_smoother = getattr(mgr, '_landmark_smoother', None)
         if landmark_smoother is not None and hasattr(landmark_smoother, 'reset'):
             try:
-                landmark_smoother.reset()
+                getattr(landmark_smoother, 'flush_state', landmark_smoother.reset)()
                 flushed['landmark_smoother'] = True
             except Exception as _exc:
                 _swallowed("scene_detector.py:flush_landmark_smoother", _exc, "fallback continued")
@@ -92,7 +92,8 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
         hf_stabilizer = getattr(mgr, '_hf_stabilizer', None)
         if hf_stabilizer is not None and hasattr(hf_stabilizer, 'reset'):
             try:
-                hf_stabilizer.reset()
+                # state only: the run's tallies feed the end-of-render summary
+                getattr(hf_stabilizer, 'flush_state', hf_stabilizer.reset)()
                 flushed['hf_stabilizer'] = True
             except Exception as _exc:
                 _swallowed("scene_detector.py:flush_hf_stabilizer", _exc, "fallback continued")

@@ -68,9 +68,10 @@ RATCHET = [
      'GAP, not a target: crop drift under the bar must not grow past 40 px (measured 30.4)'),
     ('r_align_rotation', 'alignment.rotation_max', '<=', 40.0,
      'GAP, not a target: crop rotation under the bar must not grow past 40 deg (measured 33.0)'),
-    ('r_flicker_d2', 'flicker.d2_bar', '<=', 1.6,
-     'second-order luma derivative on swapped skin, levels (measured 1.21; no-bar 0.54)'),
-    ('r_flicker_de', 'flicker.de_max', '<=', 1.1, 'skin LAB dE vs the no-bar render, max (measured 0.91, mean 0.39)'),
+    ('r_flicker_d2', 'flicker.d2_bar', '<=', 1.0,
+     'second-order luma derivative on swapped skin, levels (measured 0.72 since Stage 4, was 1.21; no-bar 0.42)'),
+    ('r_flicker_de', 'flicker.de_max', '<=', 0.4,
+     'skin LAB dE vs the no-bar render, max (measured 0.21, mean 0.09 since the Stage 4 compositor; was 0.91 / 0.39)'),
 ]
 
 # BRIEF entries the pipeline does not meet, each with the measured reason.
@@ -79,7 +80,6 @@ KNOWN_MISSES = {
     't1_bystander_mse_behind': 'a faint halo (<= 5 levels, ~42 px/frame) where the target-in-front swap meets the bystander',
     't2_translation': 'the 5-keypoint detector itself moves with the bar: crop drift up to 30 px (Stage 17 fixes all lost end to end)',
     't2_rotation': 'same: up to 33 deg while the bar crosses the eyes',
-    't3_delta_e': 'skin colour differs from the no-bar render by up to 0.91 dE on the worst frame (mean 0.39)',
 }
 
 

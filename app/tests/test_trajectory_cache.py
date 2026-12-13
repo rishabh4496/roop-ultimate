@@ -462,3 +462,30 @@ def test_the_route_answers_from_the_active_cache():
         assert client.get('/api/trajectory/pose?frame=-1').status_code == 422
     finally:
         tc.clear_active()
+
+
+# ── Stage 5: the active ranges ride in the same versioned record ────────────────────────────────────
+@pytest.mark.parametrize('ranges, origin, want', [
+    ([(2, 9), (15, 20)], 100, [[102, 109], [115, 120]]),   # Stage 1 ranges are window-relative; rows are absolute
+    (None, 0, None),                                        # Stage 1 did not run: the whole window was active
+])
+def test_the_sealed_trajectory_states_the_active_ranges_in_its_own_frame_base(monkeypatch, ranges, origin, want):
+    import types
+    import roop.globals as G
+    from roop.procmgr_tracking import TrackingMixin
+    monkeypatch.setattr(G, '_stage_cache', None, raising=False)
+    faces = {origin + f: v for f, v in _faces(30).items()}
+    pm = types.SimpleNamespace(_temporal_faces=faces, _active_ranges=ranges, _video_fps=25.0)
+    try:
+        cache = TrackingMixin._seal_trajectory(pm, origin, 30)
+        assert cache is not None and pm._trajectory is cache
+        assert cache.meta['active_ranges'] == want
+        assert cache.meta['version'] == tc.FORMAT_VERSION
+        with tempfile.TemporaryDirectory() as d:
+            entry = cache.save(os.path.join(d, 'traj.npy'))
+        assert entry['active_ranges'] == want                  # the checkpoint record carries it
+        if want:
+            for a, b in want:                                  # every active frame has its trajectory rows
+                assert a in cache and b in cache
+    finally:
+        tc.clear_active()

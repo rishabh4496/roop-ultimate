@@ -3074,6 +3074,12 @@ class TrackingMixin:
                 cache = _tc.TrajectoryCache.build(
                     faces, frame_start=origin, sar=float(getattr(roop.globals, 'video_sar', 1.0) or 1.0),
                     fps=getattr(self, '_video_fps', None), total_frames=frame_count)
+            # Stage 5: Stage 1's active ranges ride in the same versioned record, in the rows' frame base
+            # (ABSOLUTE decoder frames), so the trajectory file states which frames all three stages
+            # worked on. None = Stage 1 did not run (the whole window was active).
+            _ranges = getattr(self, '_active_ranges', None)
+            cache.meta['active_ranges'] = (None if _ranges is None else
+                                           [[origin + int(a), origin + int(b)] for a, b in _ranges])
             self._trajectory = cache
             _tc.set_active(cache, getattr(stage_cache, 'project_id', None))
             if cache is not None:

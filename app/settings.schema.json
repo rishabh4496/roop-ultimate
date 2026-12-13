@@ -1269,6 +1269,30 @@
         "kind": "value"
       }
     },
+    "restore_eye_weight": {
+      "default": 1.0,
+      "type": "float",
+      "env": {
+        "var": "ROOP_RESTORE_EYE_WEIGHT",
+        "kind": "value"
+      }
+    },
+    "restore_mouth_weight": {
+      "default": 1.0,
+      "type": "float",
+      "env": {
+        "var": "ROOP_RESTORE_MOUTH_WEIGHT",
+        "kind": "value"
+      }
+    },
+    "restore_skin_weight": {
+      "default": 1.0,
+      "type": "float",
+      "env": {
+        "var": "ROOP_RESTORE_SKIN_WEIGHT",
+        "kind": "value"
+      }
+    },
     "temporal_compositing": {
       "default": false,
       "type": "bool"

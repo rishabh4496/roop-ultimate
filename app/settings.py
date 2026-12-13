@@ -206,6 +206,9 @@ ENV_SETTINGS = (
     ('swap_identity_strength', 'ROOP_SWAP_IDENTITY_STRENGTH', 'value'),
     ('dense_piecewise_warp', 'ROOP_DENSE_PIECEWISE_WARP', 'bool'),
     ('swap_contour_morph', 'ROOP_SWAP_CONTOUR_MORPH', 'value'),
+    ('restore_eye_weight', 'ROOP_RESTORE_EYE_WEIGHT', 'value'),
+    ('restore_mouth_weight', 'ROOP_RESTORE_MOUTH_WEIGHT', 'value'),
+    ('restore_skin_weight', 'ROOP_RESTORE_SKIN_WEIGHT', 'value'),
     ('process_priority', 'ROOP_PRIORITY', 'priority'),
 )
 
@@ -219,6 +222,7 @@ LIVE_ENV_SETTINGS = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine',
                      'prepass_detect_interval', 'prepass_landmark_filter',
                      'identity_confidence_threshold', 'swap_identity_strength',
                      'dense_piecewise_warp', 'swap_contour_morph',
+                     'restore_eye_weight', 'restore_mouth_weight', 'restore_skin_weight',
                      'hdr_pipeline', 'hdr_source_transfer', 'hdr_source_primaries',
                      'hdr_output_codec')
 
@@ -1280,6 +1284,11 @@ class Settings:
         # Stage 3 addendum: dense piecewise warp of the swap crop onto target geometry (roop/dense_warp.py).
         self.dense_piecewise_warp = bool(self.default_get(data, 'dense_piecewise_warp', False))
         self.swap_contour_morph = float(self.default_get(data, 'swap_contour_morph', 1.0))
+        # Stage 5: per-region restorer weights, swap + W * (restored - swap) (roop/restore_regions.py).
+        # All 1.0 = the restorer's output unchanged.
+        self.restore_eye_weight = float(self.default_get(data, 'restore_eye_weight', 1.0))
+        self.restore_mouth_weight = float(self.default_get(data, 'restore_mouth_weight', 1.0))
+        self.restore_skin_weight = float(self.default_get(data, 'restore_skin_weight', 1.0))
         # Phase 12 adaptive temporal paste-back. Opt-in to preserve existing
         # look settings and the historical linear compositor by default.
         self.temporal_compositing = self.default_get(data, 'temporal_compositing', False)
@@ -1690,6 +1699,9 @@ class Settings:
             'swap_identity_strength': float(self.swap_identity_strength),
             'dense_piecewise_warp': bool(self.dense_piecewise_warp),
             'swap_contour_morph': float(self.swap_contour_morph),
+            'restore_eye_weight': float(self.restore_eye_weight),
+            'restore_mouth_weight': float(self.restore_mouth_weight),
+            'restore_skin_weight': float(self.restore_skin_weight),
             'temporal_compositing': self.temporal_compositing,
             'temporal_compositing_strength': self.temporal_compositing_strength,
             'temporal_compositing_mask_alpha': self.temporal_compositing_mask_alpha,

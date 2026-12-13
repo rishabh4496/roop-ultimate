@@ -134,6 +134,9 @@ export const FINE_TUNE = [
       { key: 'tile_diffusion_strength', when: (v) => TILE_DIFFUSION(v('selected_enhancer')) },
       { key: 'tile_diffusion_steps', when: (v) => TILE_DIFFUSION(v('selected_enhancer')) },
       { key: 'enhancer_align', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
+      { key: 'restore_eye_weight', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
+      { key: 'restore_mouth_weight', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
+      { key: 'restore_skin_weight', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
       { key: 'color_match_after_enhance', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
       { group: 'Texture & grain', items: [
         { key: 'merger_grain_match', label: 'Grain match' },
