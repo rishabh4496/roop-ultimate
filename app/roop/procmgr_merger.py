@@ -205,7 +205,7 @@ def _cfg(name, default=0.0):
 
 class MergerMixin:
     # ── the chain ─────────────────────────────────────────────────────────
-    def apply_merger_post(self, face_img, orig_crop, appearance=None):
+    def apply_merger_post(self, face_img, orig_crop, appearance=None, *, stage4=False):
         """Run the enabled merger ops, in DFL's order, on the merged crop.
 
         `face_img` = swapped (and possibly enhanced) crop, `orig_crop` = the
@@ -215,10 +215,10 @@ class MergerMixin:
 
         Returns `face_img` ITSELF, not a copy, when every knob is neutral.
         """
-        hist = _cfg('merger_hist_match')
+        hist = 0.0 if stage4 else _cfg('merger_hist_match')
         sharp = _cfg('merger_sharpen')
         motion = _cfg('merger_motion_blur')
-        grain = _cfg('merger_grain_match')
+        grain = 0.0 if stage4 else _cfg('merger_grain_match')
         degrade = _cfg('merger_degrade')
         clarity = _cfg('merger_clarity')
         if appearance is not None:

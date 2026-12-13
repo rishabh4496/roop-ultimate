@@ -4876,6 +4876,8 @@ def _apply_surgical_settings(payload):
     reason: preview and render must apply them identically.
     """
     cfg = roop_globals.CFG
+    from roop.stage4_settings import values as stage4_values
+    roop_globals.stage4_overrides = stage4_values(payload, cfg)
     roop_globals.restore_original_mouth = bool(payload.get(
         "restore_original_mouth", getattr(cfg, "restore_original_mouth", False)))
     roop_globals.enable_xseg_occlusion = bool(payload.get(

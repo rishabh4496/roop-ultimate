@@ -170,7 +170,14 @@ def engine_list(mapped) -> List[str]:
 
 
 def config_signature(cfg) -> Dict[str, object]:
-    return {key: getattr(cfg, key, None) for key in SIGNATURE_KEYS}
+    from roop.stage4_settings import values
+
+    signature = {key: getattr(cfg, key, None) for key in SIGNATURE_KEYS}
+    compositing = values({}, cfg)
+    if (compositing['compositing_mode'] != 'legacy'
+            and 'RealityUX' in (signature['mask_engine'], signature['mask_engine_2'])):
+        signature.update(compositing)
+    return signature
 
 
 def signature_hash(signature: dict) -> str:

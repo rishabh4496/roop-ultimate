@@ -837,6 +837,182 @@
       "default": "lct",
       "type": "str"
     },
+    "compositing_mode": {
+      "default": "multiband",
+      "type": "str"
+    },
+    "stage4_color_mode": {
+      "default": "DFL_MKL",
+      "type": "str"
+    },
+    "multiband_laplacian_levels": {
+      "default": 4,
+      "type": "int"
+    },
+    "mask_erode_dilate": {
+      "default": 0,
+      "type": "int"
+    },
+    "mask_gaussian_blur": {
+      "default": 2.0,
+      "type": "float"
+    },
+    "occluder_size": {
+      "default": 0,
+      "type": "int"
+    },
+    "stage4_lighting_strength": {
+      "default": 0.6,
+      "type": "float"
+    },
+    "dynamic_detail_strength": {
+      "default": 0.35,
+      "type": "float"
+    },
+    "stage4_acuity_strength": {
+      "default": 0.65,
+      "type": "float"
+    },
+    "stage4_grain_strength": {
+      "default": 1.0,
+      "type": "float"
+    },
+    "mask_fade_top": {
+      "default": 0,
+      "type": "int"
+    },
+    "mask_fade_bottom": {
+      "default": 0,
+      "type": "int"
+    },
+    "mask_fade_left": {
+      "default": 0,
+      "type": "int"
+    },
+    "mask_fade_right": {
+      "default": 0,
+      "type": "int"
+    },
+    "grade_skin_red": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_skin_green": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_skin_blue": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_skin_exposure": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_skin_saturation": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_eyebrows_red": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_eyebrows_green": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_eyebrows_blue": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_eyebrows_exposure": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_eyebrows_saturation": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_lips_red": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_lips_green": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_lips_blue": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_lips_exposure": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_lips_saturation": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_hair_red": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_hair_green": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_hair_blue": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_hair_exposure": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "grade_hair_saturation": {
+      "default": 0.0,
+      "type": "float"
+    },
+    "preserve_skin": {
+      "default": false,
+      "type": "bool"
+    },
+    "preserve_eyebrows": {
+      "default": false,
+      "type": "bool"
+    },
+    "preserve_eyes": {
+      "default": false,
+      "type": "bool"
+    },
+    "preserve_nose": {
+      "default": false,
+      "type": "bool"
+    },
+    "preserve_upper_lip": {
+      "default": false,
+      "type": "bool"
+    },
+    "preserve_inner_mouth": {
+      "default": true,
+      "type": "bool"
+    },
+    "preserve_lower_lip": {
+      "default": false,
+      "type": "bool"
+    },
+    "preserve_hair": {
+      "default": true,
+      "type": "bool"
+    },
+    "preserve_glasses": {
+      "default": true,
+      "type": "bool"
+    },
+    "preserve_neck": {
+      "default": true,
+      "type": "bool"
+    },
     "skin_tone_warmth": {
       "default": 0.0,
       "type": "float"

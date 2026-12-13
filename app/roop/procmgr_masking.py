@@ -686,7 +686,7 @@ class MaskingMixin:
             return None
         return scale if scale < 0.92 else None
 
-    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None):
+    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None):
         M_scale = M * scale_factor
         IM = cv2.invertAffineTransform(M_scale)
 
@@ -698,100 +698,131 @@ class MaskingMixin:
         # number of warps happen, one of them just has a different matrix.
         IM, face_landmarks = self._scale_paste(IM, upsk_face.shape, face_landmarks)
 
-        img_matte = np.zeros((upsk_face.shape[0], upsk_face.shape[1]), dtype=np.uint8)
+        if stage4 is not None:
+            from roop.compositor import crop_grade, warp_matte
+            from roop.mask_engine import fit_mask
 
-        w = img_matte.shape[1]
-        h = img_matte.shape[0]
-        if mask_offsets is None:
-            mask_offsets = [0, 0, 0, 0, 20.0, 10.0]
-        top = int(mask_offsets[0] * h)
-        bottom = int(h - (mask_offsets[1] * h))
-        left = int(mask_offsets[2] * w)
-        right = int(w - (mask_offsets[3] * w))
-        # Ellipse avoids rectangular corners that create visible box seams
-        cx = (left + right) // 2
-        cy = (top + bottom) // 2
-        ax = max(1, (right - left) // 2)
-        ay = max(1, (bottom - top) // 2)
-        cv2.ellipse(img_matte, (cx, cy), (ax, ay), 0, 0, 360, 255, -1)
-
-        # ...and the swap model's own mask, where it emits one.
-        mm_matte = self._model_mask_matte(model_mask, model_mask_weight,
-                                          img_matte.shape, IM, target_img.shape)
-
-        # The matte lives on a canvas that starts at frame position (mox, moy). On the fast path below that canvas is
-        # the face's neighbourhood; otherwise it is the whole frame at (0, 0), exactly as before.
-        mox = moy = 0
-        _canvas = None
-        if self._matte_roi_eligible(region, mm_matte, temporal_compositor, target_face):
-            _canvas = self._matte_roi(img_matte, IM, target_img.shape, face_landmarks, face_kps, mask_offsets)
-        if _canvas is not None:
+            alpha = stage4.alpha
+            if model_mask is not None and model_mask_weight > 0:
+                alpha = alpha * (1.0 - model_mask_weight * (1.0 - fit_mask(model_mask)))
+            # Protection belongs to the original plate coordinates even when
+            # output_face_scale moves the generated face about its center.
+            crop_to_frame = cv2.invertAffineTransform(M * (alpha.shape[1] / stage4.aligned_plate.shape[1]))
+            _canvas = warp_matte(alpha, crop_to_frame, target_img.shape,
+                                 full_frame=self.options.show_face_area_overlay)
+            if _canvas is None:
+                return target_img
             img_matte, mox, moy = _canvas
+            mm_matte = None
+            temporal_compositor = None
+
+            shape = upsk_face.shape[:2]
+            ratio = getattr(self.options, 'blend_ratio', 1.0)
+            if fake_face is not upsk_face and ratio < .999:
+                base = (cv2.resize(fake_face, shape[::-1], interpolation=cv2.INTER_CUBIC)
+                        if fake_face.shape[:2] != shape else fake_face)
+                upsk_face = cv2.addWeighted(upsk_face, ratio, base, 1.0 - ratio, 0)
+            crop_kps = (cv2.transform(np.asarray(face_kps, np.float32)[None], M_scale)[0]
+                        if face_kps is not None else None)
+            with _prof('stage4_color'):
+                upsk_face = crop_grade(upsk_face, stage4.aligned_plate, stage4.masks,
+                                       alpha, crop_kps, stage4.settings)
+            fake_face = upsk_face
         else:
-            img_matte = cv2.warpAffine(img_matte, IM, (target_img.shape[1], target_img.shape[0]), flags=cv2.INTER_LINEAR, borderValue=0.0)
-            img_matte[:1, :] = img_matte[-1:, :] = img_matte[:, :1] = img_matte[:, -1:] = 0
+            img_matte = np.zeros((upsk_face.shape[0], upsk_face.shape[1]), dtype=np.uint8)
 
-            # Constrain mask to actual face outline using landmark convex hull.
-            # For angled/profile faces this prevents the warped ellipse from covering
-            # background regions where the swap model put grey fill pixels.
-            if face_landmarks is not None:
-                lm_mask = self.create_landmark_mask(face_landmarks, target_img.shape, mask_offsets[4], kps=face_kps)
-                img_matte = np.minimum(img_matte, lm_mask)
+            w = img_matte.shape[1]
+            h = img_matte.shape[0]
+            if mask_offsets is None:
+                mask_offsets = [0, 0, 0, 0, 20.0, 10.0]
+            top = int(mask_offsets[0] * h)
+            bottom = int(h - (mask_offsets[1] * h))
+            left = int(mask_offsets[2] * w)
+            right = int(w - (mask_offsets[3] * w))
+            # Ellipse avoids rectangular corners that create visible box seams
+            cx = (left + right) // 2
+            cy = (top + bottom) // 2
+            ax = max(1, (right - left) // 2)
+            ay = max(1, (bottom - top) // 2)
+            cv2.ellipse(img_matte, (cx, cy), (ax, ay), 0, 0, 360, 255, -1)
 
-            img_matte = self.blur_area(img_matte, mask_offsets[4])
-            img_matte = img_matte.astype(np.float32) / 255
+            # ...and the swap model's own mask, where it emits one.
+            mm_matte = self._model_mask_matte(model_mask, model_mask_weight,
+                                              img_matte.shape, IM, target_img.shape)
 
-        # Stage 3 far-cheek feather (roop/profile_feather.py): past 55 deg of yaw
-        # the far-side hull edge is the silhouette against the background, and the
-        # uniform blur above leaves ~50% swap alpha on it. Ramp the matte to 0 AT
-        # that edge instead. Before `extend`, so the swap's own nose / lips on a
-        # turned face are still unioned in below.
-        if target_face is not None and face_landmarks is not None and face_kps is not None:
-            try:
-                from roop import profile_feather as _pf
-                _pf_scale = _pf.strength()
-                if _pf_scale > 0.0:
-                    from roop.face_analyser import face_yaw_pitch
-                    _pf_yaw, _ = face_yaw_pitch(target_face)
-                    if _pf.yaw_gain(_pf_yaw) > 0.0:
-                        _pf_w = _pf.far_cheek_weight(face_landmarks, face_kps, cv2.invertAffineTransform(IM),
-                                                     upsk_face.shape[:2], _pf_yaw, _pf_scale)
-                        if _pf_w is not None:
-                            img_matte = _pf.apply_to_canvas(img_matte, _pf_w, IM, (mox, moy))
-                            _pf.APPLIED[0] += 1
-            except Exception as _pf_err:
-                _swallowed("roop/procmgr_masking.py:far_cheek", _pf_err, "far-cheek feather skipped")
+            # The matte lives on a canvas that starts at frame position (mox, moy). On the fast path below that canvas is
+            # the face's neighbourhood; otherwise it is the whole frame at (0, 0), exactly as before.
+            mox = moy = 0
+            _canvas = None
+            if self._matte_roi_eligible(region, mm_matte, temporal_compositor, target_face):
+                _canvas = self._matte_roi(img_matte, IM, target_img.shape, face_landmarks, face_kps, mask_offsets)
+            if _canvas is not None:
+                img_matte, mox, moy = _canvas
+            else:
+                img_matte = cv2.warpAffine(img_matte, IM, (target_img.shape[1], target_img.shape[0]), flags=cv2.INTER_LINEAR, borderValue=0.0)
+                img_matte[:1, :] = img_matte[-1:, :] = img_matte[:, :1] = img_matte[:, -1:] = 0
 
-        # roop.face_matte: the matte above is the TARGET's hull, feathered. On a
-        # turned face the swap owns pixels beyond it (its own nose and lips) and
-        # the feather runs across the features; `extend` (crop space, 0..1) is
-        # what the swap must at least get there. Unioned AFTER the feather, so it
-        # adds coverage and never sharpens the existing ramp; BEFORE the
-        # neighbour/ownership trims below, so those still win.
-        if extend is not None:
-            img_matte = self._union_crop_matte(img_matte, extend, upsk_face.shape, IM, mox, moy)
+                # Constrain mask to actual face outline using landmark convex hull.
+                # For angled/profile faces this prevents the warped ellipse from covering
+                # background regions where the swap model put grey fill pixels.
+                if face_landmarks is not None:
+                    lm_mask = self.create_landmark_mask(face_landmarks, target_img.shape, mask_offsets[4], kps=face_kps)
+                    img_matte = np.minimum(img_matte, lm_mask)
 
-        # Phase 12 keeps the canonical matte in a tiny per-track EMA before it
-        # is warped. This is the only stateful mask operation; all downstream
-        # trimming remains authoritative for overlap and occlusion.
-        if (temporal_compositor is not None
-                and getattr(temporal_compositor, 'enabled', False)
-                and track_id is not None):
-            try:
-                confidence = (target_face.get('_temporal_confidence', 1.0)
-                              if isinstance(target_face, dict) else
-                              getattr(target_face, '_temporal_confidence', 1.0))
-                img_matte = temporal_compositor.stabilize_mask(
-                    track_id, img_matte, frame_index=frame_index,
-                    confidence=confidence, motion=motion,
-                    occlusion=occlusion_score)
-            except Exception as exc:
-                # Temporal compositing is a quality layer. A malformed optional
-                # track field must leave the established matte usable -- but
-                # not silently: falling back to the legacy paste on every face
-                # is indistinguishable from the feature having no effect.
-                _swallowed("roop/procmgr_masking.py:534", exc, "fallback continued")
-                warn_compositing_fallback('mask stabilisation', exc)
+                img_matte = self.blur_area(img_matte, mask_offsets[4])
+                img_matte = img_matte.astype(np.float32) / 255
+
+            # Stage 3 far-cheek feather (roop/profile_feather.py): past 55 deg of yaw
+            # the far-side hull edge is the silhouette against the background, and the
+            # uniform blur above leaves ~50% swap alpha on it. Ramp the matte to 0 AT
+            # that edge instead. Before `extend`, so the swap's own nose / lips on a
+            # turned face are still unioned in below.
+            if target_face is not None and face_landmarks is not None and face_kps is not None:
+                try:
+                    from roop import profile_feather as _pf
+                    _pf_scale = _pf.strength()
+                    if _pf_scale > 0.0:
+                        from roop.face_analyser import face_yaw_pitch
+                        _pf_yaw, _ = face_yaw_pitch(target_face)
+                        if _pf.yaw_gain(_pf_yaw) > 0.0:
+                            _pf_w = _pf.far_cheek_weight(face_landmarks, face_kps, cv2.invertAffineTransform(IM),
+                                                         upsk_face.shape[:2], _pf_yaw, _pf_scale)
+                            if _pf_w is not None:
+                                img_matte = _pf.apply_to_canvas(img_matte, _pf_w, IM, (mox, moy))
+                                _pf.APPLIED[0] += 1
+                except Exception as _pf_err:
+                    _swallowed("roop/procmgr_masking.py:far_cheek", _pf_err, "far-cheek feather skipped")
+
+            # roop.face_matte: the matte above is the TARGET's hull, feathered. On a
+            # turned face the swap owns pixels beyond it (its own nose and lips) and
+            # the feather runs across the features; `extend` (crop space, 0..1) is
+            # what the swap must at least get there. Unioned AFTER the feather, so it
+            # adds coverage and never sharpens the existing ramp; BEFORE the
+            # neighbour/ownership trims below, so those still win.
+            if extend is not None:
+                img_matte = self._union_crop_matte(img_matte, extend, upsk_face.shape, IM, mox, moy)
+
+            # Phase 12 keeps the canonical matte in a tiny per-track EMA before it
+            # is warped. This is the only stateful mask operation; all downstream
+            # trimming remains authoritative for overlap and occlusion.
+            if (temporal_compositor is not None
+                    and getattr(temporal_compositor, 'enabled', False)
+                    and track_id is not None):
+                try:
+                    confidence = (target_face.get('_temporal_confidence', 1.0)
+                                  if isinstance(target_face, dict) else
+                                  getattr(target_face, '_temporal_confidence', 1.0))
+                    img_matte = temporal_compositor.stabilize_mask(
+                        track_id, img_matte, frame_index=frame_index,
+                        confidence=confidence, motion=motion,
+                        occlusion=occlusion_score)
+                except Exception as exc:
+                    # Temporal compositing is a quality layer. A malformed optional
+                    # track field must leave the established matte usable -- but
+                    # not silently: falling back to the legacy paste on every face
+                    # is indistinguishable from the feature having no effect.
+                    _swallowed("roop/procmgr_masking.py:534", exc, "fallback continued")
+                    warn_compositing_fallback('mask stabilisation', exc)
 
         # Cut this face's matte back where another face in the frame owns the
         # pixels (see roop.face_overlap). AFTER the feather deliberately: the
@@ -973,7 +1004,8 @@ class MaskingMixin:
         # correction is full strength at the rim and exactly zero where alpha
         # saturates -- the identity region is bit-unchanged. Only the low band
         # moves, so no target texture is copied onto the face.
-        _rim = float(getattr(roop.globals, 'boundary_illumination_strength', 0.0) or 0.0)
+        _rim = (0.0 if stage4 is not None else
+                float(getattr(roop.globals, 'boundary_illumination_strength', 0.0) or 0.0))
         if _rim > 0.0:
             try:
                 from roop.temporal_smoother import boundary_illumination_match
@@ -992,7 +1024,7 @@ class MaskingMixin:
         # roop.grain_match). A no-op, and bit-identical, whenever the paste is already at least as noisy as the plate,
         # which is every clip measured so far: the swap sits ~4x ABOVE a delivered plate's floor.
         # ROOP_GRAIN_MATCH=0 turns it off.
-        _grain = grain_match.strength()
+        _grain = 0.0 if stage4 is not None else grain_match.strength()
         if _grain > 0.0:
             try:
                 roi_paste, _ = grain_match.match(
@@ -1006,7 +1038,26 @@ class MaskingMixin:
 
         _compositing_engine = str(os.environ.get('ROOP_COMPOSITING_ENGINE', '0')).strip().lower() not in (
             '0', 'false', 'no', 'off')
-        if _composite_plan is not None:
+        if stage4 is not None:
+            from roop.compositor import camera_match, laplacian_blend
+
+            crop_roi = crop_to_frame.copy()
+            crop_roi[:, 2] -= (x0, y0)
+            samples = np.stack((stage4.masks.skin, stage4.masks.neck), axis=-1).astype(np.float32)
+            roi_samples = cv2.warpAffine(samples, crop_roi, (x1 - x0, y1 - y0),
+                                         flags=cv2.INTER_LINEAR)
+            skin = (roi_samples[..., 0] >= .999) & (roi_matte[..., 0] > .8)
+            plate_roi = stage4.plate[y0:y1, x0:x1].astype(np.float32)
+            with _prof('stage4_camera'):
+                roi_paste = camera_match(
+                    roi_paste, plate_roi, skin, roi_samples[..., 1] >= .999,
+                    acuity=stage4.settings.acuity, grain=stage4.settings.grain,
+                    seed=grain_match._seed(frame_index, track_id, (x0, y0)))
+            with _prof('stage4_composite'):
+                blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
+                               if stage4.settings.mode == 'multiband' else
+                               linear_blend.blend(roi_paste, roi_target, roi_matte))
+        elif _composite_plan is not None:
             blended_roi = composite_multiband(
                 roi_paste.astype(np.uint8), roi_target.astype(np.uint8),
                 roi_matte[:, :, 0], _composite_plan).astype(np.float32)

@@ -389,6 +389,16 @@ class Mask_RealityUX():
         if session_pool.detmask_pooling_enabled():
             self.pool = True
 
+    def RunLayers(self, crop, keywords=''):
+        """Return the raw XSeg keep mask and BiSeNet labels on the same crop."""
+        if self._executor is not None:
+            future = self._executor.submit(self._timed_labels, crop)
+            xseg = _to_2d(self._xseg.Run(crop, keywords))
+            with _prof('wait_parse'):
+                return xseg, future.result()
+        labels = self._timed_labels(crop) if self._parser_enabled else None
+        return _to_2d(self._xseg.Run(crop, keywords)), labels
+
     def Run(
         self,
         img1: Frame,
@@ -415,27 +425,13 @@ class Mask_RealityUX():
         if occlusion_erosion is None:
             occlusion_erosion = int(getattr(roop.globals, 'occlusion_erosion', 3))
 
+        xseg_mask, labels = self.RunLayers(img1, keywords)
         if not self._parser_enabled:
-            xseg_mask = _to_2d(self._xseg.Run(img1, keywords)).astype(np.float32)
+            xseg_mask = xseg_mask.astype(np.float32)
             self._telemetry_tls.face_keep = (img1, xseg_mask)
             self._telemetry_tls.face_protect = None
             combined = xseg_mask.copy()
-            labels = None
         else:
-            # XSeg and BiSeNet's raw label inference are independent, stateless
-            # calls into separate ONNX sessions (each with its own pool when
-            # pooling is on) -- run them concurrently instead of paying for both
-            # sequentially. ORT's actual inference releases the GIL, so this is
-            # real wall-clock overlap, not just Python-level interleaving.
-            if self._executor is not None:
-                future = self._executor.submit(self._timed_labels, img1)
-                xseg_mask = _to_2d(self._xseg.Run(img1, keywords))
-                with _prof('wait_parse'):
-                    labels = future.result()
-            else:
-                labels = self._parser.RunLabels(img1)
-                xseg_mask = _to_2d(self._xseg.Run(img1, keywords))
-
             # Classes BiSeNet is allowed to subtract from XSeg's swap region:
             # non-face accessories/features -- ears(7,8,9), cloth(16), hair(17), hat(18).
             # Background class (0) is NEVER subtracted from the XSeg face region because

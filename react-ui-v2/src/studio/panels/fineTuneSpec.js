@@ -43,6 +43,12 @@ export function restorationTierOf(enhancer) {
 const TILE_DIFFUSION = (e) => e === 'Tile Diffusion Synthesizer' || e === 'Tile Diffusion';
 const HAS_ENHANCER = (e) => !!e && e !== 'None';
 
+const isRealityUX = (v) => v('mask_engine') === 'RealityUX' || v('mask_engine_2') === 'RealityUX';
+export const hybrid = (v) => isRealityUX(v) && v('compositing_mode') !== 'legacy';
+export const HYBRID_COLOR_MODES = ['DFL_MKL', 'HM_MVGD_CFG', 'RCT', 'LAB_Reinhard', 'SOT', 'IDT', 'none'];
+const plateRegions = ["skin","eyebrows","eyes","nose","upper_lip","inner_mouth","lower_lip","hair","glasses","neck"];
+const gradeChannels = ["red","green","blue","exposure","saturation"];
+
 export const FINE_TUNE = [
   {
     id: 'detection',
@@ -67,13 +73,25 @@ export const FINE_TUNE = [
     title: 'Masking',
     items: [
       { key: 'mask_engine_2', options: (meta) => meta?.mask_engines || [] },
+      { key: 'compositing_mode', options: [
+        { value: 'multiband', label: 'Laplacian pyramid' },
+        { value: 'soft_alpha', label: 'Soft alpha' },
+        { value: 'legacy', label: 'Legacy' },
+      ], when: isRealityUX },
+      { key: 'multiband_laplacian_levels', when: (v) => hybrid(v) && v('compositing_mode') === 'multiband' },
+      { group: 'Hybrid matte', items: [
+        ...['occluder_size', 'mask_erode_dilate', 'mask_gaussian_blur',
+          'mask_fade_top', 'mask_fade_bottom', 'mask_fade_left', 'mask_fade_right']
+          .map((key) => ({ key, when: hybrid })),
+        ...plateRegions.map((region) => ({ key: `preserve_${region}`, when: hybrid })),
+      ] },
       { custom: 'parser', keys: ['parser_regions', 'parser_region_grow'], when: (v) => startsWith('Face Parser')(v('mask_engine')) },
       { key: 'mask_clip_text', text: true, label: 'Objects to mask & restore', placeholder: 'cup,hands,hair', when: (v) => v('mask_engine') === 'Clip2Seg' },
       { key: 'sam2_model_size', options: (meta) => meta?.sam2_model_sizes || ['tiny', 'small', 'base_plus', 'large'], when: (v) => v('mask_engine') === 'Segment Anything 2 (tracked)' },
       { key: 'restore_original_mouth', when: (v) => v('mask_engine') === 'RealityUX' },
       { key: 'mouth_open_threshold', when: (v) => v('mask_engine') === 'RealityUX' && isOn(v('restore_original_mouth')) },
-      { key: 'enable_xseg_occlusion', when: (v) => v('mask_engine') === 'RealityUX' },
-      { key: 'occlusion_erosion', when: (v) => v('mask_engine') === 'RealityUX' && isOn(v('enable_xseg_occlusion')) },
+      { key: 'enable_xseg_occlusion', when: (v) => isRealityUX(v) && !hybrid(v) },
+      { key: 'occlusion_erosion', when: (v) => isRealityUX(v) && !hybrid(v) && isOn(v('enable_xseg_occlusion')) },
       { key: 'glasses_frame_protect' },
       { key: 'show_mask_offsets' },
       { custom: 'padding', keys: ['mask_top', 'mask_bottom', 'mask_left', 'mask_right'] },
@@ -95,6 +113,15 @@ export const FINE_TUNE = [
     id: 'restoration',
     title: 'Restoration & colour',
     items: [
+      { group: 'Color & camera match', items: [
+        ...['stage4_lighting_strength', 'dynamic_detail_strength', 'stage4_acuity_strength', 'stage4_grain_strength']
+          .map((key) => ({ key, when: hybrid })),
+      ] },
+      ...Object.entries({ skin: 'Skin', eyebrows: 'Eyebrows', lips: 'Lips', hair: 'Hair' })
+        .map(([region, group]) => ({
+          group: `${group} grading`,
+          items: gradeChannels.map((channel) => ({ key: `grade_${region}_${channel}`, when: hybrid })),
+        })),
       { key: 'num_swap_steps' },
       { custom: 'tiers', keys: ['restoration_mode', 'selected_enhancer', 'codeformer_fidelity'] },
       { key: 'restore_ultra_frequency_blend', when: (v) => v('selected_enhancer') === 'Restore Ultra' },
@@ -117,7 +144,7 @@ export const FINE_TUNE = [
         { key: 'merger_degrade' },
       ] },
       { group: 'Colour & skin tone', items: [
-        { key: 'merger_hist_match', when: (v) => (v('color_transfer_mode') || 'none') !== 'none' },
+        { key: 'merger_hist_match', when: (v) => !hybrid(v) && (v('color_transfer_mode') || 'none') !== 'none' },
         { key: 'skin_tone_warmth' },
         { key: 'saturation_match' },
         { key: 'specular_highlight_recovery' },

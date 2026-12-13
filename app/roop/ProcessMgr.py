@@ -1119,6 +1119,10 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
     def initialize(self, input_faces, target_faces, options):
         self.input_face_datas = input_faces
         self.target_face_datas = target_faces
+        from roop import stage4_settings
+        self.stage4_settings = stage4_settings.Stage4Settings.from_values(
+            stage4_settings.values(getattr(roop.globals, 'stage4_overrides', {}),
+                                   getattr(roop.globals, 'CFG', None)))
         # Small-face restorer gate (ROOP_ENHANCE_MIN_FACE_PX, 0 = off). One per
         # run: it carries per-track hysteresis and the skip counters that the
         # end-of-render summary reads.
@@ -6170,6 +6174,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         # never reach the next face's paste.
         self._tls.face_matte = None
         self._tls.face_matte_filled = False
+        self._tls._last_rux_occ = None
 
         rotation_action = None
         applied_rotation_action = None
@@ -6248,6 +6253,13 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         _vs = self._verify_before(plate, target_face)
 
         # ── Model output size (inswapper uses 128 × 128) ─────────────────────
+        stage4 = getattr(self, 'stage4_settings', None)
+        if (stage4 is None or stage4.mode == 'legacy' or not any(
+                p.processorname == 'mask_realityux' for p in self.processors)):
+            stage4 = None
+        stage4_bundle = None
+        stage4_keep = None
+        stage4_brush = None
         swap_p = next((p for p in self.processors if p.type == 'swap'), None)
         model_output_size = getattr(swap_p, 'model_output_size', 128)
 
@@ -7021,12 +7033,13 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 
                 # Dynamic color tone correction: transfer target crop's skin tone
                 # and lighting highlights/shadows to the swapped face.
-                try:
-                    with _prof('lighting'):
-                        fake_frame = self.apply_color_transfer(
-                            fake_frame, aligned_img, appearance=_target_appearance)
-                except Exception as e:
-                    bar_write(f"[ProcessMgr] Face color transfer failed: {e}")
+                if stage4 is None:
+                    try:
+                        with _prof('lighting'):
+                            fake_frame = self.apply_color_transfer(
+                                fake_frame, aligned_img, appearance=_target_appearance)
+                    except Exception as e:
+                        bar_write(f"[ProcessMgr] Face color transfer failed: {e}")
                 
                 scale_factor = 0.0
                 # ── Defrontalize after swap (Option 2) ────────────────────────
@@ -7094,6 +7107,39 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 # Keep the pre-mask crops: if the temporal filter changes the
                 # weight field, rebuild the composite from the same raw inputs
                 # instead of filtering an already-composited result twice.
+                if stage4 is not None and p.processorname == 'mask_realityux':
+                    from roop.mask_engine import SIZE, anatomy, build_mask
+                    from roop.procmgr_masking import _stamp_occlusion_state
+                    matrix = M * (SIZE / aligned_img.shape[1])
+                    boundary, taper = anatomy(getattr(target_face, 'landmark_2d_106', None),
+                                              target_face.kps, matrix, _head_angles()[0])
+                    with _prof('mask'), _gpu_guard(pooled=getattr(p, 'pool', None) is not None, owner='mask'):
+                        xseg_keep, labels = p.RunLayers(aligned_img)
+                    self._tls._last_rux_occ = (id(target_face), getattr(self._tls, 'frame_idx', None),
+                                               xseg_keep)
+                    _stamp_occlusion_state(target_face, xseg_keep, matrix)
+                    mask_stab = self._cur_mask_stab()
+                    track = _temporal_tid
+                    if track is None:
+                        track = target_face.get('_stage2_track')
+                    stabilize = None
+                    if (track is not None and self._stab_active and mask_stab is not None
+                            and rotation_action is None):
+                        # A distinct layer key retains separate histories. The
+                        # stabilizer shares photometric flow for this guide.
+                        def stabilize(layer, keep):
+                            key = ('stage4_' + layer, track)
+                            return mask_stab.apply(keep, target_face.kps, self._cur_stab_t(),
+                                                   guide=aligned_img, track_id=key)
+                    with _prof('stage4_mask'):
+                        stage4_bundle = build_mask(
+                            1.0 - xseg_keep, labels, boundary, taper=taper,
+                            preserve=stage4.preserve, erode_dilate=stage4.erode_dilate,
+                            border_fade=stage4.border_fade, gaussian_blur=stage4.gaussian_blur,
+                            occluder_size=stage4.occluder_size, stabilize=stabilize)
+                    _img_mask = 1.0 - stage4_bundle.final_alpha
+                    continue
+
                 _pre_mask_fake = fake_frame
                 _pre_mask_enhanced = enhanced_frame
                 self._tls.stage2_mask_done = False
@@ -7118,7 +7164,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     # segment (it reuses that engine's XSeg of the plate), and
                     # applied to every engine's mask below.
                     _fm = None
-                    if _img_mask is not None and rotation_action is None:
+                    if stage4 is None and _img_mask is not None and rotation_action is None:
                         with _prof('face_matte'):
                             _fm = self._face_matte_for(p, aligned_img, _pre_mask_fake,
                                                        target_face, M, _head_angles)
@@ -7170,7 +7216,12 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 # The mask calls above deliberately returned the raw targets.
                 # Composite exactly once per target, after optional temporal
                 # filtering, so no quality path observes the pre-filter mask.
-                if _img_mask is not None:
+                if stage4 is not None and _img_mask is not None:
+                    from roop.mask_engine import fit_mask
+                    extra_keep = fit_mask(_img_mask)
+                    stage4_keep = (extra_keep if stage4_keep is None else
+                                   np.maximum(stage4_keep, extra_keep))
+                if stage4 is None and _img_mask is not None:
                     fake_frame = self._composite_mask(
                         _img_mask, aligned_img, _pre_mask_fake)
                     if _pre_mask_enhanced is not None:
@@ -7555,7 +7606,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         # first one also feeds the enhancer a better-exposed input, which is
         # worth keeping, and how much the restorer actually moves the grade
         # depends on the footage.
-        if getattr(roop.globals, 'color_match_after_enhance', False) and enhanced_frame is not None:
+        if (stage4 is None and getattr(roop.globals, 'color_match_after_enhance', False)
+                and enhanced_frame is not None):
             try:
                 ref = aligned_img
                 if ref.shape[:2] != enhanced_frame.shape[:2]:
@@ -7571,7 +7623,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 bar_write(f"[ProcessMgr] Post-enhance color match failed: {e}")
 
         # ── Neural Environment Re-lighting and Normal Harmonization ───────────
-        if getattr(roop.globals, 'light_harmonizer', False):
+        if stage4 is None and getattr(roop.globals, 'light_harmonizer', False):
             try:
                 from roop.light_harmonizer import apply_light_harmonization
                 with _prof('lighting'):
@@ -7597,10 +7649,10 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         try:
             if enhanced_frame is not None:
                 enhanced_frame = self.apply_merger_post(
-                    enhanced_frame, aligned_img, appearance=_target_appearance)
+                    enhanced_frame, aligned_img, appearance=_target_appearance, stage4=stage4 is not None)
             else:
                 fake_frame = self.apply_merger_post(
-                    fake_frame, aligned_img, appearance=_target_appearance)
+                    fake_frame, aligned_img, appearance=_target_appearance, stage4=stage4 is not None)
         except Exception as e:
             bar_write(f"[ProcessMgr] Merger post-op failed: {e}")
 
@@ -7645,7 +7697,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     if inc_can is not None:
                         combined_can = combined_can * (1.0 - inc_can)
 
-                    if np.any(combined_can > 0):
+                    if stage4 is not None:
+                        stage4_brush = combined_can
+                    elif np.any(combined_can > 0):
                         c3 = combined_can[:, :, np.newaxis]
                         # Linear light, rounded (roop.linear_blend): the brush edge
                         # was an sRGB code-value mix floored to uint8, a dark fringe.
@@ -7694,7 +7748,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     if inc_can is not None:
                         combined_can = combined_can * (1.0 - inc_can)
 
-                    if np.any(combined_can > 0):
+                    if stage4 is not None:
+                        stage4_brush = combined_can
+                    elif np.any(combined_can > 0):
                         c3 = combined_can[:, :, np.newaxis]
                         # Linear light, rounded (roop.linear_blend): the brush edge
                         # was an sRGB code-value mix floored to uint8, a dark fringe.
@@ -7829,7 +7885,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     enhanced_frame = cv2.addWeighted(
                         enhanced_frame, 0.55, fake_frame, 0.45, 0.0)
 
-                if ('rerun_occlusion_analysis' in _corrections
+                if (stage4 is None and 'rerun_occlusion_analysis' in _corrections
                         and _img_mask is not None):
                     _mask_p = next((mp for mp in self.processors
                                     if getattr(mp, 'type', None) == 'mask'), None)
@@ -7846,7 +7902,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         if _rerun_mask is not None:
                             _img_mask = _rerun_mask
 
-                if 'reblend_previous_mask' in _corrections and _img_mask is not None:
+                if (stage4 is None and 'reblend_previous_mask' in _corrections
+                        and _img_mask is not None):
                     _alpha = _quality_mgr.correct_mask(
                         _quality_tid, 1.0 - np.asarray(_img_mask, dtype=np.float32))
                     _img_mask = 1.0 - _alpha
@@ -7972,14 +8029,33 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 _swallowed('roop/ProcessMgr.py:smart_skip_cache', _exc, 'patch cache update skipped')
 
         _matte_extend = getattr(getattr(self._tls, 'face_matte', None), 'extend', None)
+        stage4_layer = None
+        if stage4_bundle is not None:
+            from roop.compositor import Stage4Layer
+            from roop.mask_engine import fit_mask
+            alpha = stage4_bundle.final_alpha.copy()
+            if stage4_keep is not None:
+                alpha *= 1.0 - stage4_keep
+            if rotation_action is None and getattr(roop.globals, 'roto_polygons', None):
+                from roop.roto_polygons import inclusion_for_crop
+                included = inclusion_for_crop(
+                    roop.globals.roto_polygons, (orig_fh, orig_fw), aligned_img.shape[:2], M,
+                    self._roto_frame_ui(getattr(self._tls, 'frame_idx', None)),
+                    faces=[anchor for anchor in (getattr(self._tls, 'roto_faces', None) or [])
+                           if anchor[0] == face_index] or None)
+                if included is not None:
+                    alpha = np.maximum(alpha, stage4_bundle.boundary * fit_mask(included))
+            if stage4_brush is not None:
+                alpha *= 1.0 - fit_mask(stage4_brush)
+            stage4_layer = Stage4Layer(stage4, stage4_bundle, alpha, aligned_img, plate)
         with _prof('blend'):
             if enhanced_frame is None:
                 # M maps the frame onto the crop at orig_width; a crop that was
                 # not resized above pastes at scale 1.
                 scale_factor = 1 if _single_resample else int(upscale / orig_width)
-                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend)
+                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend, stage4=stage4_layer)
             else:
-                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend)
+                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend, stage4=stage4_layer)
         _dbg_rng = os.environ.get('ROOP_DEBUG_DUMP_RANGE')
         if _dbg_rng:
             try:

@@ -3,6 +3,8 @@ import os
 import subprocess
 import yaml
 
+from roop import stage4_settings
+
 
 # ── The settings registry: ONE place for what the UI exposes and what reaches
 # ── the environment ─────────────────────────────────────────────────────────
@@ -1221,6 +1223,7 @@ class Settings:
         self.boundary_illumination_strength = self.default_get(data, 'boundary_illumination_strength', 0.0)
         # Skin-tone / lighting match of swapped crop → original: none|rct|lct|mkl
         self.color_transfer_mode = self.default_get(data, 'color_transfer_mode', 'lct')
+        self.__dict__.update(stage4_settings.values(data if isinstance(data, dict) else {}))
         self.skin_tone_warmth = self.default_get(data, 'skin_tone_warmth', 0.0)
         self.saturation_match = self.default_get(data, 'saturation_match', 0.0)
         # Target-conditioned appearance is opt-in; it extends the existing
@@ -1644,6 +1647,7 @@ class Settings:
             'mask_erode_dilate_radius': self.mask_erode_dilate_radius,
             'boundary_illumination_strength': self.boundary_illumination_strength,
             'color_transfer_mode': self.color_transfer_mode,
+            **{key: getattr(self, key) for key in stage4_settings.DEFAULTS},
             'skin_tone_warmth': self.skin_tone_warmth,
             'saturation_match': self.saturation_match,
             'target_conditioned_appearance': self.target_conditioned_appearance,

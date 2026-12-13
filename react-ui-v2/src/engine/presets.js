@@ -11,7 +11,7 @@ import { QUICK_RECIPES } from '@engine/components/faceswap/recipes.js';
 import { labelFor, fmtWithUnit } from '@engine/components/settingsDiff.js';
 import { FINE_TUNE_KEYS } from '../studio/panels/fineTuneSpec';
 
-export const PIPELINE_KEYS = ['swap_model', 'selected_enhancer', 'mask_engine', 'detector_engine', 'subsample_upscale', 'color_transfer_mode'];
+export const PIPELINE_KEYS = ['swap_model', 'selected_enhancer', 'mask_engine', 'detector_engine', 'subsample_upscale', 'color_transfer_mode', 'stage4_color_mode'];
 export const ULTRAMAX_REALISM_KEYS = ['ultramax_texture_detail', 'ultramax_grain_match', 'ultramax_local_color', 'ultramax_eye_protect'];
 export const LOOK_KEYS = ['blend_ratio', 'max_face_distance', 'face_mask_blend', 'merger_sharpen', 'face_detector_threshold'];
 

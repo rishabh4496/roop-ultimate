@@ -13,7 +13,7 @@ import { notify } from '../ui/controls';
 import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { Section, SettingSelect, SettingSlider, RSelect, RSlider, Ctl } from './panels/ui';
 import { Items, valueOf } from './panels/FineTune';
-import { LIPSYNC_ITEMS } from './panels/fineTuneSpec';
+import { hybrid, HYBRID_COLOR_MODES, LIPSYNC_ITEMS } from './panels/fineTuneSpec';
 import './panels/keys';
 
 // The cast, media and people panels live in ./panels; re-exported so the Studio imports them from here.
@@ -44,7 +44,11 @@ export function PipelinePanel() {
         <SettingSelect setting="mask_engine" label="Mask" options={meta?.mask_engines || []} />
         <SettingSelect setting="detector_engine" label="Detector" options={meta?.detector_engines || []} />
         <SettingSelect setting="subsample_upscale" label="Swap resolution" options={meta?.upscale || []} />
-        <SettingSelect setting="color_transfer_mode" label="Colour match" options={meta?.color_transfer_modes || []} />
+        {hybrid((key) => valueOf(settings, key)) ? (
+          <SettingSelect setting="stage4_color_mode" label="Masked colour match" options={HYBRID_COLOR_MODES} fallback="DFL_MKL" />
+        ) : (
+          <SettingSelect setting="color_transfer_mode" label="Colour match" options={meta?.color_transfer_modes || []} />
+        )}
       </div>
       <UltraMaxRealismSection className="mt-3" testId="studio-ultramax-realism" />
     </Section>
