@@ -401,12 +401,17 @@ def _file_hash(path: str, store: dict) -> str:
     return _MEMO[stamp]
 
 
-def engine_hashes(cache_dir: Optional[str], graph_name: str, store: Optional[dict] = None) -> List[str]:
-    """Content hashes of the cached engines that could be this session's. [] when there is no engine cache."""
+def engine_hashes(cache_dir: Optional[str], graph_name: str, store: Optional[dict] = None,
+                  cache_prefix: Optional[str] = None) -> List[str]:
+    """Content hashes of the cached engines that could be this session's. [] when there is no engine cache.
+
+    ``cache_prefix`` is the session's ``trt_engine_cache_prefix``: ORT then names the engine ``<prefix>_<hash>_...``
+    instead of ``TensorrtExecutionProvider_TRTKernel_graph_<graph>_...`` (strict_session sets one from the model's
+    content for every model handed over as bytes)."""
     if not cache_dir or not os.path.isdir(cache_dir):
         return []
     store = store if store is not None else _load_store()
-    prefix = _ENGINE_PREFIX + graph_name + "_"
+    prefix = (str(cache_prefix) + "_") if cache_prefix else (_ENGINE_PREFIX + graph_name + "_")
     out = []
     for name in sorted(os.listdir(cache_dir)):
         if name.startswith(prefix) and name.endswith(".engine"):
@@ -469,7 +474,7 @@ def verdict_key(stem: str, session, model_file: str, store: dict) -> Optional[Tu
         except Exception as exc:
             _swallowed("roop/aux_canary.py:verdict_key", exc, "no engine identity; verdict not cached")
             return None
-        engines = engine_hashes(cache_dir, graph, store)
+        engines = engine_hashes(cache_dir, graph, store, opts.get("trt_engine_cache_prefix"))
         if not engines:
             return None
     from roop.precision_policy import _model_digest
@@ -658,7 +663,7 @@ def _chain_alias(stem: str, model_file: str, providers: Sequence[Any], store: di
     graph = store.get("graphs", {}).get(digest)
     if not graph:
         return None
-    engines = engine_hashes(opts["trt_engine_cache_path"], graph, store)
+    engines = engine_hashes(opts["trt_engine_cache_path"], graph, store, opts.get("trt_engine_cache_prefix"))
     if not engines:
         return None
     spec = SPECS[stem]

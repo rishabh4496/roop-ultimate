@@ -377,6 +377,11 @@ def graph_is_half(model_path: str | os.PathLike[str]) -> bool:
     return kinds == {TensorProto.FLOAT16}
 
 
+def _classifier_version() -> int:
+    from roop.trt_graph_surgery import CLASSIFIER_VERSION
+    return int(CLASSIFIER_VERSION)
+
+
 def identity_for(model_path: str | os.PathLike[str], calib: CalibrationSet | None,
                  tier: str, device_id: int = 0, precision_guard: bool = True) -> QuantIdentity:
     dev = device_identity(device_id)
@@ -385,7 +390,10 @@ def identity_for(model_path: str | os.PathLike[str], calib: CalibrationSet | Non
         model_sha256=file_sha256(model_path),
         calibration_sha256=calib.digest() if calib is not None else "",
         tier=tier,
-        recipe=(QUANT_RECIPE if tier != "fp16" else "fp16") + f";guard={int(bool(precision_guard))}",
+        # The classifier version is part of a guarded engine's identity: a cached engine built under older FP32
+        # islands is rebuilt rather than reused (trt_graph_surgery.CLASSIFIER_VERSION).
+        recipe=(QUANT_RECIPE if tier != "fp16" else "fp16") + f";guard={int(bool(precision_guard))}"
+               + (f";cls={_classifier_version()}" if precision_guard else ""),
         tensorrt=dev.get("tensorrt"),
         gpu=str(dev.get("gpu")),
         capability=dev.get("capability"),
@@ -707,6 +715,16 @@ def _build(onnx_path: Path, tier: str, *, calibrator=None, workspace_bytes: int,
         config.int8_calibrator = calibrator
     elif tier == "fp8":
         config.set_flag(trt.BuilderFlag.FP8)
+    # A dynamic dim (hififace's `batch_size`) needs an optimization profile or TensorRT builds nothing
+    # ("no optimization profile has been defined"). The native runner feeds one crop: pin it to 1.
+    dynamic = [network.get_input(i) for i in range(network.num_inputs)
+               if any(int(d) < 0 for d in network.get_input(i).shape)]
+    if dynamic:
+        profile = builder.create_optimization_profile()
+        for tensor in dynamic:
+            fixed = tuple(1 if int(d) < 0 else int(d) for d in tensor.shape)
+            profile.set_shape(tensor.name, fixed, fixed, fixed)
+        config.add_optimization_profile(profile)
     if precision_guard:
         # Pin normalization / softmax / identity injection to FP32, the same
         # classification the ORT-free precision builder uses.
@@ -874,13 +892,29 @@ class NativeTRTRunner:
         for i in range(self.engine.num_io_tensors):
             name = self.engine.get_tensor_name(i)
             shape = tuple(int(v) for v in self.engine.get_tensor_shape(name))
-            if any(v < 0 for v in shape):
-                raise QuantizationError(f"dynamic tensor {name} {shape}: static engines only")
             self.shapes[name] = shape
             self.dtypes[name] = torch.from_numpy(np.empty(0, dtype=trt.nptype(
                 self.engine.get_tensor_dtype(name)))).dtype
             (self.inputs if self.engine.get_tensor_mode(name) == trt.TensorIOMode.INPUT
              else self.outputs).append(name)
+        # A dynamic input (built with `_build`'s single batch-1 profile) runs at the profile's opt shape; the
+        # outputs' shapes follow once a context has its inputs set.
+        self._dynamic_inputs: dict[str, tuple[int, ...]] = {}
+        for name in self.inputs:
+            if any(v < 0 for v in self.shapes[name]):
+                opt = tuple(int(v) for v in self.engine.get_tensor_profile_shape(name, 0)[1])
+                self._dynamic_inputs[name] = opt
+                self.shapes[name] = opt
+        if self._dynamic_inputs:
+            probe = self.engine.create_execution_context()
+            for name, shape in self._dynamic_inputs.items():
+                probe.set_input_shape(name, shape)
+            for name in self.outputs:
+                self.shapes[name] = tuple(int(v) for v in probe.get_tensor_shape(name))
+            del probe
+        for name, shape in self.shapes.items():
+            if any(v < 0 for v in shape):
+                raise QuantizationError(f"unresolved dynamic tensor {name} {shape}")
         self._free: list[dict] = []
         self._cv = threading.Condition()
         for _ in range(max(1, int(contexts))):
@@ -890,6 +924,8 @@ class NativeTRTRunner:
     def _make_slot(self) -> dict:
         import torch
         ctx = self.engine.create_execution_context()
+        for name, shape in self._dynamic_inputs.items():
+            ctx.set_input_shape(name, shape)
         buffers = {name: torch.empty(self.shapes[name], dtype=self.dtypes[name], device=self.device)
                    for name in self.inputs + self.outputs}
         for name, tensor in buffers.items():

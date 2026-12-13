@@ -38,6 +38,22 @@ COSINE_THRESHOLD = 0.99
 _NORMALIZATION_OPS = frozenset(
     {"InstanceNormalization", "LayerNormalization", "GroupNormalization", "GroupNorm"}
 )
+# Stage 3 (2026-12-13): the DECOMPOSED normalisation every swap net but hyperswap uses. inswapper, hififace and
+# reswapper compute AdaIN as ReduceMean -> Sub -> Mul -> ReduceMean -> Sqrt -> Div with no InstanceNormalization node
+# and no Pow, so neither the normalisation rule above nor ORT's trt_layer_norm_fp32_fallback (which matches
+# Pow -> Reduce) reached them. GridSample interpolates coordinates; an FP16 grid moves a 256 px sample by up to 1/8 px.
+_VARIANCE_OPS = frozenset({"ReduceMean", "ReduceSumSquare", "Pow", "Sqrt", "Reciprocal", "Div"})
+_GEOMETRY_OPS = frozenset({"GridSample"})
+# A Conv/MatMul keeps FP16 compute; everything between the last one and a graph output (the output head: tanh /
+# sigmoid / the [-1,1] -> [0,1] rescale / a cast) runs in FP32, and that last projection emits FP32.
+_HEAD_STOP_OPS = frozenset({"Conv", "ConvTranspose", "MatMul", "Gemm"})
+#: Ops whose output dtype is fixed by the op itself (Cast `to`, shape ints, Q/DQ): never annotated. Pinning a
+#: Cast's output to FP32 when its `to` is FP16 is rejected by TensorRT (castLayer validateTypes), and hyperswap's
+#: FP16-weight graph carries Casts right in its output head.
+_TYPE_FIXED_OPS = frozenset({"Cast", "CastLike", "Shape", "Size", "QuantizeLinear", "DequantizeLinear"})
+#: Bumped whenever the classification changes, so an engine built under the old islands is not reused
+#: (``trt_quant.identity_for`` puts it in the engine identity). 2 = Stage 3 variance / GridSample / head islands.
+CLASSIFIER_VERSION = 3
 _REDUCIBLE_OPS = frozenset(
     {
         "Conv", "ConvTranspose", "MatMul", "Gemm", "Gelu", "Relu", "LeakyRelu",
@@ -138,7 +154,41 @@ def _is_attention_softmax(node: Any) -> bool:
     )
 
 
-def _annotation_for(node: Any, output_names: set[str], normalization_precision: str) -> LayerPrecisionAnnotation:
+def head_nodes(graph_nodes: Sequence[Any], output_names: set[str]) -> set[str]:
+    """Names of the nodes on a path from the last Conv / ConvTranspose / MatMul / Gemm to a graph output.
+
+    Walks producers backwards from every graph output and stops AT a projection node (included, so it can emit FP32)
+    or at a graph input / initializer. Constant producers are skipped: they compute nothing.
+    """
+    producer = {}
+    for node in graph_nodes:
+        for tensor in getattr(node, "outputs", ()) or ():
+            name = getattr(tensor, "name", None)
+            if name:
+                producer[str(name)] = node
+    out: set[str] = set()
+    stack = list(output_names)
+    seen: set[str] = set()
+    while stack:
+        tensor = stack.pop()
+        if tensor in seen:
+            continue
+        seen.add(tensor)
+        node = producer.get(tensor)
+        if node is None or _op_type(node) in ("Constant", "ConstantOfShape"):
+            continue
+        out.add(str(getattr(node, "name", "") or ""))
+        if _op_type(node) in _HEAD_STOP_OPS:
+            continue
+        for inp in getattr(node, "inputs", ()) or ():
+            name = getattr(inp, "name", None)
+            if name:
+                stack.append(str(name))
+    return out
+
+
+def _annotation_for(node: Any, output_names: set[str], normalization_precision: str,
+                    head: frozenset = frozenset()) -> LayerPrecisionAnnotation:
     op_type = _op_type(node)
     node_name = str(getattr(node, "name", "") or "")
     tensor_names = tuple(
@@ -146,10 +196,36 @@ def _annotation_for(node: Any, output_names: set[str], normalization_precision: 
         for tensor in (getattr(node, "outputs", ()) or ())
         if getattr(tensor, "name", None)
     )
+    if op_type in _TYPE_FIXED_OPS:
+        return LayerPrecisionAnnotation(
+            node_name, op_type, PRECISION_AUTO, None,
+            "output dtype fixed by the op itself", True, tensor_names,
+        )
     if op_type in _NORMALIZATION_OPS or "groupnorm" in node_name.lower():
         return LayerPrecisionAnnotation(
             node_name, op_type, normalization_precision, normalization_precision,
             "normalization statistics are precision-sensitive", False, tensor_names,
+        )
+    if op_type in _VARIANCE_OPS:
+        return LayerPrecisionAnnotation(
+            node_name, op_type, normalization_precision, normalization_precision,
+            "decomposed normalization / AdaIN variance", False, tensor_names,
+        )
+    if op_type in _GEOMETRY_OPS:
+        return LayerPrecisionAnnotation(
+            node_name, op_type, PRECISION_FP32, PRECISION_FP32,
+            "sampling-grid coordinates", False, tensor_names,
+        )
+    if node_name in head and op_type in _HEAD_STOP_OPS:
+        # FP16 compute like every other projection, FP32 output into the FP32 head.
+        return LayerPrecisionAnnotation(
+            node_name, op_type, PRECISION_FP16, PRECISION_FP32,
+            "final projection: FP16 compute, FP32 output into the head", True, tensor_names,
+        )
+    if node_name in head:
+        return LayerPrecisionAnnotation(
+            node_name, op_type, PRECISION_FP32, PRECISION_FP32,
+            "output head after the last projection", False, tensor_names,
         )
     if _is_attention_softmax(node):
         return LayerPrecisionAnnotation(
@@ -207,7 +283,8 @@ def classify_onnx_graph(
         if not getattr(node, "name", None):
             node.name = f"roop_{index:05d}_{_op_type(node) or 'node'}"
     family = canonical_model_family(model_family, path)
-    annotations = tuple(_annotation_for(node, output_names, normalization_precision) for node in graph_nodes)
+    head = frozenset(head_nodes(graph_nodes, output_names))
+    annotations = tuple(_annotation_for(node, output_names, normalization_precision, head) for node in graph_nodes)
     tensor_to_node = {
         tensor_name: annotation.node_name
         for annotation in annotations
@@ -361,6 +438,9 @@ def apply_layer_precision(
             )
         if annotation.precision == PRECISION_AUTO:
             continue
+        cast_type = getattr(getattr(trt, "LayerType", None), "CAST", None)
+        if cast_type is not None and getattr(layer, "type", None) == cast_type:
+            continue                     # a Cast's output type is its `to`; see _TYPE_FIXED_OPS
         precision = annotation.precision
         # The final Conv is FP16 in the normal mixed build, but the terminal
         # fallback must really be FP32 rather than carrying a stale FP16 hint.

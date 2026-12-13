@@ -188,6 +188,17 @@ def _configuration_ready():
     return getattr(roop_globals, "CFG", None) is not None
 
 
+def _dfm_swap_models():
+    """`dfm:<name>` for every DeepFaceLab model under models/dfm (Stage 3)."""
+    try:
+        from roop.processors.frame.dfm_swapper import discover
+        from roop.utilities import resolve_relative_path
+        return discover(resolve_relative_path('../models'))
+    except Exception as exc:          # a listing must never break /api/options
+        print(f"[api] DFM discovery failed: {type(exc).__name__}: {exc}")
+        return []
+
+
 def _render_active() -> bool:
     """Whether a render job owns the GPU right now (the one `processing` flag the
     other busy-guards in this module read)."""
@@ -1934,7 +1945,7 @@ def get_meta():
                          "alpha_256", "alphaface_256",
                          "hyperswap_1a_256", "hyperswap_1b_256", "hyperswap_1c_256", "hyperswap_256",
                          "hyperswap_1a_512", "hyperswap_1b_512", "hyperswap_1c_512", "hyperswap_512",
-                         "reswapper_128", "reswapper_256"],
+                         "reswapper_128", "reswapper_256"] + _dfm_swap_models(),
         "face_detection_modes": ["First found", "All input faces", "All female",
                                   "All male", "All faces", "Selected face",
                                   "Selected people"],

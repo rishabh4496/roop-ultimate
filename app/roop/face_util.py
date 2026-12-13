@@ -3549,6 +3549,34 @@ def swap_template_points(image_size, mode="arcface"):
     """
     if mode in WARP_TEMPLATES:
         return WARP_TEMPLATES[mode] * float(image_size)
+    # '<template>@<scale>': the named template scaled about the crop centre
+    # (scale < 1 frames more of the head). For swap nets whose training framing
+    # is a coverage factor rather than one of the named templates: DFM models
+    # (processors/frame/dfm_swapper.py) carry it in their sidecar.
+    if isinstance(mode, str) and "@" in mode:
+        base, _, scale = mode.partition("@")
+        scale = float(scale)
+        if not (0.2 <= scale <= 5.0):
+            raise ValueError(f"template scale {scale} outside [0.2, 5]")
+        centre = float(image_size) / 2.0
+        return (swap_template_points(image_size, base) - centre) * scale + centre
+    # Explicit names for the two insightface conventions (Stage 3 swapper
+    # contract). They reproduce the legacy 'arcface' branches below with the
+    # same arithmetic, so a crop aligned on 'arcface_128' at 256 is
+    # bit-identical to one aligned on 'arcface' at 256. Unlike 'arcface' they do
+    # not depend on which of 112 / 128 / 512 the size happens to divide, which
+    # is how a 448 or 384 px swap net trained on the shifted template would
+    # otherwise be aligned on the unshifted one.
+    if mode == "arcface_112":
+        return arcface_dst * (float(image_size) / 112.0)
+    if mode == "arcface_128":
+        ratio = float(image_size) / 128.0
+        dst = arcface_dst * ratio
+        dst[:, 0] += 8.0 * ratio
+        return dst
+    if mode == "ffhq_256":
+        # The FFHQ template is normalised, so its 256 px crop is the 512 one scaled.
+        return WARP_TEMPLATES["ffhq_512"] * float(image_size)
 
     if image_size % 112 == 0:
         ratio = float(image_size) / 112.0

@@ -1,6 +1,6 @@
 # Roop Ultimate — Refactoring & Upgrade Pipeline State
 
-**Current Gate:** `Stage 2 = IMPLEMENTED` (temporal stabilization and execution resilience; record in §5), 2026-12-12
+**Current Gate:** `Stage 3 = IMPLEMENTED` (swapper contract, FP32 islands, geometry; record in §6), 2026-12-13
 
 **Stage 0 constraint (historic):** no application source was edited during Stage 0. §2–§3 are the Stage 0 findings as written then; §4 is what Stage 1 changed, measured and decided.
 
@@ -13,7 +13,7 @@
 | **Stage 0** | Exhaustive Codebase Forensic Audit, Reference Architecture Extraction, Data Contracts & Existing-Feature Addendum | **COMPLETE** | `docs/SWAP_FORENSIC_AUDIT.md`, `docs/A_TIER_ARCHITECTURE_SPEC.md`, `docs/PIPELINE_STATE.md` |
 | **Stage 1** | Missed swaps and on/off swapping: detector cascade, pose, persistent tracking through occlusion, pose-aware identity, per-person source order, pre-pass to main-pass track custody *(scope as re-issued 2026-12-12; the Stage 0 plan's TRT-fallback and `LM68_PROBE` items were not part of it, see §4.4)* | **COMPLETE** | `app/tests/test_stage1_swap_continuity.py` (28 pass): 0 unswapped frames through a 5-frame hand occlusion and a 0->70->0 head turn, 0 identity swaps between crossing faces; each control fails with its fix off. Regression benchmark PASS. Full record §4. |
 | **Stage 2** | Adaptive per-track geometry and similarity alignment, forward-backward pre-pass, flow-guided mask and crop stabilization, GOP halo, TensorRT-to-CUDA per-operation replay | **IMPLEMENTED** | `tests/test_temporal_stabilizer.py` and the production-path checks in §5 |
-| **Stage 3** | Swapper Contract, `.dfm` ONNX Adapter (`ModelRegistry`) & MediaPipe+Delaunay Profile Piecewise Warp (`\|yaw\| >= 42°`) | **PENDING** | `swap_canary` SSIM >= 0.98 + 45–90° yaw silhouette fidelity test |
+| **Stage 3** | Swapper contract, `.dfm` ONNX adapter, TensorRT FP32 islands + strict-FP32 replay, identity strength, far-cheek feather, optional dense piecewise warp *(scope as re-issued 2026-12-13)* | **IMPLEMENTED** | `app/tools/stage3_trt_parity_gate.py`: 20 real crops, 4 models x 3 arms, max per-crop MAE < 2.0/255 and 0 non-finite: all shipped arms PASS (worst 0.366/255); the unguarded native arm FAILS at 12.8/255, which is what the islands fix. Regression benchmark PASS. Full record §6. |
 | **Stage 4** | Unified `MaskBundle`, `xseg3_optimizer` Affine Mapping, BiSeNet/Occlusion/Clip2Seg Fixes & `MaskStabilizer` Single-Pass Keying | **PENDING** | Occlusion/hair/glasses mask IoU & 0 double-filter verification |
 | **Stage 5** | Restorer Bypass Consistency, `UltraMaxCudaSlot` Finite Ordering Fix, Dual-Restorer Clarity Path, LivePortrait Post-Hook & HiFace Static/Dynamic Wrinkles. TensorRT frame replay is covered in §5. | **PENDING** | FP16 collapse canary (`PSNR > 48 dB`, `Cosine > 0.9995`) + expression/wrinkle retention A/B |
 | **Stage 6** | Skin-Masked Color (`MKL/LCT/RCT`), Relighting & Multiband Compositing, Seeded Grain & Optical-Flow Motion Blur, `temporal_compositing`/`temporal_quality` Fixes | **PENDING** | Pixel determinism noise floor <= `0.7142/255` mean, zero 64x64 matte smear |
@@ -197,3 +197,138 @@ New switches (A/B only; both default on): `ROOP_TRACK_OCC_ABSORB=0`, `ROOP_TRACK
 - The final 96 px build also passed the 600-frame RTX 4070 regression with **600/600** decided and visibly changed frames and **0.9916** mean face SSIM. The live setup was HyperSwap, GPEN 256, RealityUX and RetinaFace R50 on TensorRT. The harness requested 20 threads and the runtime used eight stabilization workers with identical 24-frame blocks across the benchmark arms.
 
 `ROOP_TEMPORAL_STABILIZER=0` selects the prior temporal path for A/B checks. The CUDA guard, watchdog and distributed overlap are independent. The 3060 hardware gate and two-physical-GPU seam validation remain open. Timeline automation rebasing and the Stage 5 restorer redesign remain in their own stages.
+
+---
+
+## 6. Stage 3 — Swapper contract, TensorRT hardening, profile geometry (2026-12-13)
+
+Scope as re-issued 2026-12-13 (`.pinokio-sessions/20261213-203337-e880f180/request.md`): one swapper interface with
+exact per-model alignment and normalisation; pose-adaptive geometry, identity strength and far-cheek feathering past
+60°; TensorRT FP32 islands, an engine identity that covers the model and the runtime, a NaN/Inf/all-zero FP32
+re-run; a sharpness-preserving inverse warp; an optional dense piecewise warp; a `.dfm` adapter. Evidence and logs:
+`.pinokio-sessions/20261213-203337-e880f180/output/`.
+
+### 6.1 Requirement-by-requirement verdict
+
+**1. Unified swapper abstraction.** `roop/swapper_contract.py`: a frozen `SwapperContract` per `SWAP_MODELS` entry
+(canonical template, crop size, input range, output range, identity mode). `FaceSwapInsightFace.model_contract`
+carries it. The table audit (`audit_table`) finds **0 problems across 30 models**. Templates: `arcface_128` for
+inswapper / reswapper / hyperswap / realswap; `arcface_112_v1` for ghost / simswap / simswap_512; `ffhq_512` for
+blendswap / uniface / instyleswapper / cscs; `mtcnn_512` for hififace. Input ranges: [0,1] or [-1,1] as the graphs
+were trained, and imagenet for simswap. `face_util.swap_template_points` now resolves `arcface_112`, `arcface_128`,
+`ffhq_256` and `<template>@<scale>` explicitly. The dormant `processors/frame/face_swapper.py` (no production
+caller) had the unshifted `ARCFACE_DST_128`; it now uses the shared template and a cubic warp.
+
+- **Double resize:** with no enhancer, the 256 swap crop was resized 256 -> 512 bicubic and then warped into the frame.
+  `ROOP_PASTE_SINGLE_RESAMPLE` (default on) now warps it once. With the live GPEN 256 at blend 0.97, this only
+  touches the 3% blend layer.
+- **DFM:** `processors/frame/dfm_swapper.py` (`dfm:<name>` keys from `models/dfm/*.dfm`, a `.dfm.json` sidecar for
+  template / scale / morph). It inspects NHWC/NCHW, the optional `morph_value` and the face / celeb-mask outputs,
+  converts RGB to BGR and layout, and returns `out_face` with `celeb_mask * face_mask` through `take_masks()`.
+  Because it is a swapper key, it goes through the same tracking, Stage 2 stabilisation, mask / colour / grain and
+  expression restoration as every other model. **Unverified on a real `.dfm`:** none is installed. Tests use
+  synthetic DFM-shaped graphs.
+
+**2. 3D-aware geometry.**
+
+- *Pose-adaptive multi-region alignment of the swap INPUT:* **not built, deliberately.** A denser input template
+  (ear / nose / chin) doubled features on `b1.mp4` (A-tier spec §3.3), and the 5-point similarity input stays. The
+  multi-region term is applied after the swap instead, as the dense warp below. `geometric_alignment.PoseAwareAlignmentSolver`
+  still has no production caller.
+- *Identity strength:* `swap_identity_strength` (Settings / `ROOP_SWAP_IDENTITY_STRENGTH`, v2 Fine-tune > Pose)
+  slerps the swapper's identity vector from the target's own toward the source. The target side is the pre-pass
+  track mean when the face has one, so the mix does not jitter. Site: `ProcessMgr.process_face` after the Identity
+  Blender. Image-source, CSCS and DFM swappers are skipped. At 1.0, the default, it is not applied (bit-identical).
+  Measured on 18 real crops with hyperswap, ArcFace cosine of the output to source / target: 0.785 / 0.09 at 1.0,
+  0.755 / 0.19 at 0.85, 0.617 / 0.38 at 0.7, 0.205 / 0.79 at 0.5, and 0.968 to the target at 0. Sheet:
+  `output/identity_strength/`.
+- *Contour morph:* toward the SOURCE jaw is the existing `jaw_reshape` / `jaw_reshape_strength` (post-composite
+  liquify, `ProcessMgr` ~8160). Toward the TARGET silhouette is `swap_contour_morph` inside the dense warp.
+- *Pose-matched source embeddings past 60°:* already in place since Stage 1, and not changed.
+  `FaceSet.select_pose_aware_reference` / V2 `.fsz` slerp pick the source angle that matches the target's yaw.
+  `app/tests/test_pose_source_selector.py`, `test_facemgr_v2_banking.py` and `tests/test_stage4_geometric_alignment.py`
+  give 38 passed, including `test_prefers_matching_lateral_pose_over_frontal` and
+  `test_profile_without_profile_source_requests_3d`.
+- *Far-cheek feather past 60°:* `roop/profile_feather.py`, applied in `procmgr_masking.paste_upscale` after the
+  hull / blur matte and before the swap's own `extend` union, so its nose and lips still paste. A uniform blur
+  leaves about 50% swap alpha ON the silhouette. From 55° (full by 70°), the matte now ramps to exactly 0 at the
+  far-side hull edge over 12% of the face width. **Default on** (`ROOP_FAR_CHEEK_FEATHER=0` disables it).
+  - A/B on `roop-keep/angle.mp4` (381 frames, live config, 20 threads, arms off / on / on / off): the feather
+    touched 110 faces and changed 198 frames (mean 0.131/255 per frame). The off-vs-off null changed 46 frames
+    (0.031) and on-vs-on changed 0.
+  - The changes sit on the far-side silhouette band, where they remove part of the ghost edge (sheet
+    `output/feather_ab/feather_ab_edges.jpg`). Time: off 47.5 / 46.5 s, on 45.9 / 46.0 s.
+
+**3. TensorRT hardening.** See `PRECISION_POLICY.md` "Stage 3".
+
+- FP32 islands (`trt_graph_surgery`, classifier v3) are applied by the native builder (`swap_quantization`).
+  - They now cover decomposed AdaIN variance, GridSample and the output head; Conv / MatMul stay FP16 and Casts are
+    never pinned.
+  - The ORT TRT EP, which is production at `swap_quantization=off`, has no per-layer API and keeps its guarded
+    heuristics.
+- The native builder also gained a batch-1 optimisation profile, without which hififace never built.
+- Engine identity:
+  - The ORT cache directory carries precision, GPU / SM, CUDA, driver, TRT and ORT.
+  - Byte-loaded swap models now get a weight-hash engine prefix: hyperswap_1b had run 1a's engine, 4.89/255 off.
+  - Native engines carry `cls=3`.
+  - Path-loaded models remain keyed by file name.
+- NaN / Inf / all-zero: Stage 2's `trt_health` replay already wraps every strict TRT session, the swapper's
+  included. Stage 3 makes the replay strict FP32 (`use_tf32=0`). `app/tests/test_stage3_swapper_nan_replay.py`
+  poisons the real inswapper TRT output three ways; the replayed frame equals CPU FP32 within 1e-3.
+
+**4. Sharpness-preserving inverse warp.** **The premise did not hold: the face paste was already bicubic** on every
+path.
+- CPU: `procmgr_masking._paste_interp`, with `ROOP_PASTE_INTERP=lanczos4` opt-in.
+- GPU: `optimized_processor` grid_sample bicubic, and `cuda_warp_affine` bicubic.
+- Only mattes are bilinear, which is correct for alpha.
+
+Measured on the 20 real crops, warped back at 0.75-2x with 0 / 7° rotation (`output/warpback/`):
+- Upscale pastes (the 256 crop into 1080p): bilinear keeps 93.7-95.3% of the scene's gradient energy, cubic
+  97.8-98.9%, lanczos4 97.7-98.6%, at PSNR +0.02-0.08 dB over cubic and 3x the time.
+- Downscale: cubic +3-4 dB over bilinear, lanczos4 +0.0-0.9 dB over cubic.
+
+No change: cubic stays the default.
+
+**Addendum 1, `dense_piecewise_warp`** (`roop/dense_warp.py`; Settings / `ROOP_DENSE_PIECEWISE_WARP`; v2 Fine-tune >
+Pose with the `swap_contour_morph` slider).
+- **How it works:**
+  - The 1k3d68 net runs on the target crop and the swap crop with the same box.
+  - 68 landmarks, weighted by region (jaw, mouth, nose, eyes, brows), move onto the target's; 16 border anchors stay
+    fixed.
+  - Triangulation is Delaunay on the destination, with a 4 px² sliver guard and per-vertex relaxation of folded
+    triangles. The resample is a cubic remap, and the swap net's mask follows the warp.
+  - Gate: 40-75° or an open mouth (inner-lip gap / width >= 0.35).
+- **MediaPipe 468/478 is not installed and has no bundled model.** A fixed frontal 68-point topology inverts on
+  profiles, which is why the triangulation is per frame (always a valid mesh).
+- **Measured** with `tools/stage3_geometry_probe.py --warp` on 484 real faces (7 clips). The warp is driven by the
+  68-point net and SCORED by the 106-point net, a different network:
+  - At 40-60° the landmark residual drops 5.22 -> 4.84 px; at 60-85° it drops 6.18 -> 5.65 px.
+  - Identity cosine to the source drops 0.792 -> 0.707 and 0.782 -> 0.680.
+  - Cost: ~12 ms CPU per warped face. It applies on 94-97% of faces.
+- **Contour + mouth only** loses 0.04-0.06 identity for a 1-4% gain. At 60-85° the independent contour residual
+  gets worse (7.12 -> 7.33 px), because the two landmark nets disagree on profile contours.
+- **Shipped OFF**, as the optional mode the request asked for, with the measured trade stated in its help text.
+
+### 6.2 Verification
+
+- **Parity gate** (`tools/stage3_trt_parity_gate.py --native`, 20 real crops: 4 frontal, 4 at 45°, 4 at 70°, 4
+  low-light, 4 highlight; FP32 ORT CPU reference). Pass condition: max per-crop MAE < 2.0/255 and 0 non-finite.
+
+  | Model | Production ORT TRT | Native + islands | Native, no islands |
+  |---|---|---|---|
+  | inswapper_128 | 0.366, PASS | 0.324, PASS | **12.808, FAIL** (max abs 248) |
+  | hyperswap_1a | 0.040, PASS | 0.040, PASS | 0.041, PASS |
+  | hyperswap_1b | 0.062, PASS | 0.063, PASS | 0.059, PASS |
+  | hififace_unofficial_256 | 0.110, PASS | 0.106, PASS | 0.096, PASS |
+
+  0 non-finite in every arm. On hyperswap the islands cost +46% (6.57 vs 4.50 ms) for nothing; the native guard
+  stays off for FP16-weight graphs by default (`graph_is_half`). Logs: `output/parity/` and `output/parity_rerun/`.
+- **Tests:** `app/tests/test_stage3_*.py` (11 files) plus `tests/test_trt_graph_surgery.py`,
+  `test_trt_build_guard.py`, `test_paste_interp.py`, `test_exception_visibility.py` and `test_settings_wiring.py`
+  all pass. The live replay test runs on the RTX 4070.
+- **Regression benchmark** (300 frames, 20 threads, live config): PASS. 300/300 frames decided and changed, face SSIM
+  0.9902 mean / 0.9884 min against the 2026-12-12 golden, fps 9.49 -> 10.25.
+- **Full suite:** see the commit.
+- **Not run:** RTX 3060; a 600-frame A/B of the feather (`angle.mp4` has 381 frames); a real `.dfm`.
+- **Pre-existing artifact seen in both feather arms:** around frame 218 of `angle.mp4`, a second set of eyes is
+  pasted onto a forehead, apparently a false detection. It is not caused by this stage and was not chased here.

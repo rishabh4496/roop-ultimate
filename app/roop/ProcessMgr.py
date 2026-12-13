@@ -1163,6 +1163,25 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             os.environ.get('ROOP_IDENTITY_CONFIDENCE_THRESHOLD',
                            getattr(options, 'identity_confidence_threshold', 0.0) or 0.0)
         )
+        # Stage 3: source <-> target identity interpolation (roop/identity_strength.py).
+        from roop.identity_strength import strength_from
+        _strength_src = (options if getattr(options, 'swap_identity_strength', None) is not None
+                         else getattr(roop.globals, 'CFG', None))
+        self.swap_identity_strength = strength_from(_strength_src)
+        self._identity_strength_applied = 0
+        # Stage 3 addendum: dense piecewise warp of the swap crop onto target geometry (roop/dense_warp.py).
+        from roop import dense_warp as _dense_warp
+        _cfg = getattr(roop.globals, 'CFG', None)
+        self.dense_piecewise_warp = _dense_warp.enabled_from(
+            options if getattr(options, 'dense_piecewise_warp', None) is not None else _cfg)
+        self.swap_contour_morph = _dense_warp.contour_morph_from(
+            options if getattr(options, 'swap_contour_morph', None) is not None else _cfg)
+        if self.dense_piecewise_warp:
+            print(f"[Geometry] dense piecewise warp ON (40-75 deg turns, open mouths); "
+                  f"contour morph {self.swap_contour_morph:.2f}", flush=True)
+        if self.swap_identity_strength < 0.999:
+            print(f"[Identity] swap_identity_strength={self.swap_identity_strength:.2f}: "
+                  f"source identity slerped toward the target's track identity", flush=True)
         from roop.temporal_identity import TemporalIdentityStabilizer
         self._temporal_identity = TemporalIdentityStabilizer.from_env()
         from roop.temporal_occlusion import TemporalOcclusionEngine
@@ -6717,6 +6736,22 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             except Exception as e:
                 bar_write(f"[ProcessMgr] identity blend failed: {e}")
 
+        # Stage 3 identity strength (roop/identity_strength.py): the vector the
+        # swapper reads, slerped part of the way back to the target's own
+        # identity (its track's mean when the pre-pass has one). 1.0 skips it.
+        _id_strength = getattr(self, 'swap_identity_strength', 1.0)
+        if (_id_strength < 0.999 and inputface is not None and not _swap_is_image
+                and getattr(swap_p, 'embedding_mode', '') not in ('cscs_dual', 'none')):
+            try:
+                from roop.identity_strength import mixed_identity
+                _mixed = mixed_identity(inputface, target_face, _id_strength,
+                                        getattr(self, '_track_source_map', None))
+                if _mixed is not None:
+                    inputface = _with_unit_embedding(inputface, _mixed)
+                    self._identity_strength_applied = getattr(self, '_identity_strength_applied', 0) + 1
+            except Exception as e:
+                bar_write(f"[ProcessMgr] identity strength failed: {e}")
+
         # ── Option 2: Target frontalization ──────────────────────────────────
         # Warp the aligned crop toward frontal before the swap, then apply
         # the inverse affine after the swap to restore the original pose.
@@ -7008,6 +7043,31 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                 np.ascontiguousarray(_mm), M_frontal)
                     except Exception as e:
                         bar_write(f"[ProcessMgr] Defrontalization failed: {e}")
+                # ── Stage 3 dense piecewise warp (roop/dense_warp.py) ─────────
+                # The swap crop's own 68 landmarks moved onto the target's, inside
+                # the crop, after the swap (the 5-point input stays). Gated to
+                # 40-75 deg turns and open mouths; the net's mask follows the warp.
+                if getattr(self, 'dense_piecewise_warp', False) and target_face is not None and fake_frame is not None:
+                    try:
+                        from roop import dense_warp as _dw
+                        from roop.face_analyser import face_yaw_pitch
+                        from roop.face_util import lease_face_analyser
+                        _dw_yaw, _ = face_yaw_pitch(target_face)
+                        with lease_face_analyser() as _dw_fa:
+                            _dw_model = (getattr(_dw_fa, 'lm68_model', None)
+                                         or getattr(_dw_fa, 'models', {}).get('landmark_3d_68'))
+                            _dw_res = (_dw.warp_swap_crop(fake_frame, aligned_img, target_face, M, _dw_model,
+                                                          _dw_yaw, getattr(self, 'swap_contour_morph', 1.0))
+                                       if _dw_model is not None else None)
+                        if _dw_res is not None and _dw_res.applied:
+                            fake_frame = _dw_res.image
+                            _mm = getattr(self._tls, 'swap_model_mask', None)
+                            if _mm is not None and _mm.shape[:2] == fake_frame.shape[:2]:
+                                self._tls.swap_model_mask = cv2.remap(
+                                    np.ascontiguousarray(_mm), _dw_res.maps[0], _dw_res.maps[1],
+                                    cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                    except Exception as e:
+                        bar_write(f"[ProcessMgr] dense piecewise warp failed: {e}")
             elif p.type == 'mask':
                 if _raw_slot is not None:
                     # THE SEAM, before the first mask processor. Swap and enhance
@@ -7839,7 +7899,17 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
 
         upscale = 512
         orig_width = fake_frame.shape[1]
-        if orig_width != upscale:
+        # Stage 3: ONE resample from the swap crop to the frame. This used to
+        # resize every swap crop to 512 here (bicubic) and then warp the 512
+        # crop into the frame (bicubic again): two interpolation passes, the
+        # first adding no information. Without an enhancer that double pass is
+        # the face; with one it is the `blend_ratio` layer, which paste_upscale
+        # then resized back to the enhancer's size (256 -> 512 -> 256 for
+        # GPEN 256). The crop now goes to the frame at its own resolution, and
+        # paste_upscale resizes the blend layer once when the sizes differ.
+        # ROOP_PASTE_SINGLE_RESAMPLE=0 restores the old path for A/B.
+        _single_resample = os.environ.get('ROOP_PASTE_SINGLE_RESAMPLE', '1') != '0'
+        if orig_width != upscale and not _single_resample:
             # interpolation must be a keyword — positionally it lands in `dst`
             # and is silently ignored (resize falls back to INTER_LINEAR).
             fake_frame = cv2.resize(fake_frame, (upscale, upscale), interpolation=cv2.INTER_CUBIC)
@@ -7904,7 +7974,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         _matte_extend = getattr(getattr(self._tls, 'face_matte', None), 'extend', None)
         with _prof('blend'):
             if enhanced_frame is None:
-                scale_factor = int(upscale / orig_width)
+                # M maps the frame onto the crop at orig_width; a crop that was
+                # not resized above pastes at scale 1.
+                scale_factor = 1 if _single_resample else int(upscale / orig_width)
                 result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend)
             else:
                 result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend)

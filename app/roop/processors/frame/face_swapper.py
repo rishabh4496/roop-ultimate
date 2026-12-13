@@ -326,12 +326,17 @@ MOUTH_FEATHER_PX = 3
 _OCCLUDER_URL = 'https://github.com/rishabh4496/roop-sam-weights/releases/download/v1/face_occluder.onnx'
 _SWAPPER_URL = 'https://huggingface.co/countfloyd/deepfake/resolve/main/inswapper_128.onnx'
 
+# The 5-point destination of a 128 px inswapper crop. Until Stage 3 (2026-12-12)
+# this held the 112 px arcface coordinates UNSHIFTED, so the fallback below
+# aligned a 128 crop 8 px left of where inswapper was trained to see the face
+# (the shifted arcface_128 template that face_util.swap_template_points(128,
+# 'arcface') returns). Now the same numbers as that function.
 ARCFACE_DST_128 = np.array([
-    [38.2946, 51.6963],
-    [73.5318, 51.5014],
-    [56.0252, 71.7366],
-    [41.5493, 92.3655],
-    [70.7299, 92.2041]
+    [46.2946, 51.6963],
+    [81.5318, 51.5014],
+    [64.0252, 71.7366],
+    [49.5493, 92.3655],
+    [78.7299, 92.2041]
 ], dtype=np.float32)
 
 
@@ -1960,14 +1965,17 @@ def swap_face(
         )
 
         if M_warp is None or not np.isfinite(M_warp).all():
-            M_warp, _ = cv2.estimateAffinePartial2D(upright_kps, ARCFACE_DST_128)
+            from roop.face_util import swap_template_points
+            M_warp, _ = cv2.estimateAffinePartial2D(
+                upright_kps, swap_template_points(crop_size, "arcface").astype(np.float32))
             if M_warp is None:
                 return temp_frame
 
-        # 4. Sub-pixel bilinear sampling in cv2.warpAffine
+        # 4. Sub-pixel bicubic sampling (bilinear before Stage 3; the production
+        # align_crop has always been bicubic)
         crop_frame = cv2.warpAffine(
             upright_frame, M_warp, (crop_size, crop_size),
-            flags=cv2.INTER_LINEAR,
+            flags=cv2.INTER_CUBIC,
             borderMode=cv2.BORDER_REPLICATE
         )
 

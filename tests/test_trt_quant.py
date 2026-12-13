@@ -352,28 +352,38 @@ class SwapperWiringTests(unittest.TestCase):
             sw._load_quantized("m.onnx", "hyperswap")
         ensure.assert_not_called()
 
-    def test_native_failure_at_run_time_falls_back_to_ort(self):
+    def test_native_failure_at_run_time_replays_that_call_on_cuda(self):
+        """Stage 2 contract (a55118e, PIPELINE_STATE section 5): a failed native call is replayed on a CUDA
+        FP32 session of the same model, per operation; the native engine is kept for the next call. (Before
+        Stage 2 the native engine was dropped and the call went to the ORT session.)"""
         swap, sw, cfg = self._swapper("auto")
         native = mock.Mock(outputs=["output", "mask"])
         native.run.side_effect = RuntimeError("enqueue failed")
         sw._native, sw._native_tier, sw._native_order = native, "fp8", ["output", "mask"]
         sw.image_input_name = "target"
-        session = mock.Mock()
-        session.run.return_value = ["ort"]
-        sw.model_swap_insightface = session
-        with mock.patch.dict("os.environ", {"ROOP_ORT_IO_BINDING": "0"}), \
+        sw._model_arg, sw._swap_providers = "swap.onnx", ["TensorrtExecutionProvider"]
+        replayed = [np.ones((1, 3, 4, 4), np.float32), np.ones((1, 1, 4, 4), np.float32)]
+        cuda = mock.Mock()
+        cuda.run.return_value = replayed
+        from roop import trt_health
+        with mock.patch.object(trt_health, "cuda_replay_session", return_value=cuda) as build, \
                 mock.patch("builtins.print"):
             out = sw._infer({"target": np.zeros((1, 3, 4, 4), np.float32)})
-        self.assertEqual(out, ["ort"])
-        self.assertIsNone(sw._native)
+        build.assert_called_once_with("swap.onnx", ["TensorrtExecutionProvider"])
+        cuda.run.assert_called_once()
+        self.assertIs(out[0], replayed[0])
+        self.assertIs(sw._native, native)
 
     def test_native_outputs_are_reordered_to_the_graph(self):
         swap, sw, cfg = self._swapper("auto")
         native = mock.Mock(outputs=["mask", "output"])
-        native.run.return_value = ["M", "O"]
+        mask, image = np.full((1, 1, 4, 4), 2.0, np.float32), np.full((1, 3, 4, 4), 3.0, np.float32)
+        native.run.return_value = [mask, image]
         sw._native, sw._native_tier, sw._native_order = native, "fp8", ["output", "mask"]
         sw.image_input_name = "target"
-        self.assertEqual(sw._infer({"target": np.zeros((1, 3, 4, 4), np.float32)}), ["O", "M"])
+        out = sw._infer({"target": np.zeros((1, 3, 4, 4), np.float32)})
+        self.assertIs(out[0], image)
+        self.assertIs(out[1], mask)
 
     def test_batch_calls_stay_on_ort(self):
         swap, sw, cfg = self._swapper("auto")

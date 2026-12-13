@@ -780,6 +780,10 @@ class FaceSwapInsightFace():
         self.model_standard_deviation = [1.0, 1.0, 1.0]
         self.model_denormalize = False
         self.model_template = "arcface"
+        self.model_contract = None
+        # A DeepFaceLab .dfm model in place of the ONNX swap net (Stage 3
+        # addendum, processors/frame/dfm_swapper.py). None for every table model.
+        self._dfm = None
         # Outcome-guard tolerance for this model; None = face_util's default.
         # See verify_tol_for / SWAP_MODELS above.
         self.model_verify_tol = None
@@ -843,9 +847,14 @@ class FaceSwapInsightFace():
         # Through the registry: registry names/aliases (hyperswap_1a_256,
         # hififace_256) map to their SWAP_MODELS key, existing keys pass
         # through, anything unknown falls back to inswapper as before.
+        from roop.processors.frame import dfm_swapper
+        requested = plugin_options.get("swap_model", "inswapper")
+        if dfm_swapper.is_dfm_key(requested):
+            self._initialize_dfm(requested, plugin_options)
+            return
+
         from roop.processors.frame.model_registry import resolve_swap_model_key
-        swap_model = resolve_swap_model_key(
-            plugin_options.get("swap_model", "inswapper"), SWAP_MODELS)
+        swap_model = resolve_swap_model_key(requested, SWAP_MODELS)
         spec = SWAP_MODELS[swap_model]
 
         # Reload when the user switched to a different swap model.
@@ -1022,6 +1031,12 @@ class FaceSwapInsightFace():
             self.model_standard_deviation = spec["standard_deviation"]
             self.model_denormalize = spec["denormalize"]
             self.model_template = spec.get("template", "arcface")
+            # Stage 3: the same facts as one frozen, explicit contract
+            # (roop/swapper_contract.py). `model_template` stays the table's
+            # value, so every existing template comparison is unchanged; the
+            # contract names the canonical template it resolves to.
+            from roop.swapper_contract import contract_for
+            self.model_contract = contract_for(swap_model, spec)
             # Absent for every model but hififace, which is the point: a model
             # without a measured value keeps face_util's shared default rather
             # than inheriting whichever one was loaded before it.
@@ -1062,6 +1077,61 @@ class FaceSwapInsightFace():
                 # nets' results indexed together before applying the existing
                 # per-face affine and eyelid-band composite.
                 self._batch_unsupported = not spec.get("batch_capable", True)
+
+    def _initialize_dfm(self, key, plugin_options):
+        """Load a ``.dfm`` (models/dfm/<name>.dfm) and publish its contract.
+
+        The swap net is the DFM graph; nothing else in the pipeline changes. Its
+        session is built on the same providers as a table model's, so TensorRT
+        builds go through strict_session and inherit the runtime NaN/Inf guard;
+        if the TensorRT build fails it is retried, loudly, on the chain without TensorRT.
+        """
+        from roop.processors.frame import dfm_swapper
+        from roop.swapper_contract import contract_for
+        if self.model_swap_insightface is not None and self.loaded_model_key != key:
+            self.Release()
+        if self._dfm is not None and self.loaded_model_key == key:
+            return
+        model_dir = resolve_relative_path('../models')
+        path = dfm_swapper.dfm_path(key, model_dir)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"DFM model {key!r} not found at {path}")
+        sidecar = dfm_swapper.load_sidecar(path)
+        self.devicename = plugin_options["devicename"].replace('mps', 'cpu')
+        providers = _swap_providers(roop.globals.execution_providers,
+                                    model_key=f'face_swap:{key}', model_path=path)
+        from roop.strict_session import create_strictly_accelerated_session
+        try:
+            session = create_strictly_accelerated_session(path, providers=providers, tag=f'swapper:{key}')
+        except Exception as exc:
+            fallback = [p for p in providers if not self._is_trt(p)]
+            if not fallback:
+                raise
+            print(f"[FaceSwap] DFM {key}: accelerated session failed ({type(exc).__name__}: {exc}); "
+                  f"retrying on {[p if isinstance(p, str) else p[0] for p in fallback]}")
+            session = create_strictly_accelerated_session(path, providers=fallback, tag=f'swapper:{key}')
+            self._trt_disabled = True
+        self._dfm = dfm_swapper.DFMSwapper(session, sidecar)
+        spec = dfm_swapper.spec_for(self._dfm.signature, path, sidecar)
+        self.model_swap_insightface = session
+        self.embedding_mode = "none"
+        self.source_crop_key = None
+        self.emap = None
+        self.converter = None
+        self.model_output_size = spec["output_size"]
+        self.model_mean = spec["mean"]
+        self.model_standard_deviation = spec["standard_deviation"]
+        self.model_denormalize = False
+        self.model_template = spec["template"]
+        self.model_contract = contract_for(key, spec)
+        self.model_verify_tol = None
+        self.model_has_mask = (self._dfm.signature.celeb_mask_output is not None
+                               or self._dfm.signature.face_mask_output is not None)
+        self._batch_unsupported = True
+        self.loaded_model_key = key
+        print(f"[FaceSwap] DFM {key}: {self._dfm.signature.size}px {self._dfm.signature.layout}, "
+              f"morph {self._dfm.morph_factor if self._dfm.signature.morph_input else 'n/a'}, "
+              f"template {self.model_template}, mask {'yes' if self.model_has_mask else 'no'}")
 
     @staticmethod
     def _graph_emits_mask(session, output_size):
@@ -2459,6 +2529,13 @@ class FaceSwapInsightFace():
         # The router is measured and rejected, not merely superseded: on real
         # contact footage it cost 0.26 of faceset identity for no gain in
         # sharpness. Do not reach for it again.
+        dfm = getattr(self, '_dfm', None)
+        if dfm is not None:
+            # The identity is in the DFM's weights; source_face only selects
+            # which target faces are swapped (ProcessMgr's job, unchanged).
+            out, mask = dfm.run(temp_frame)
+            self._mask_tls.masks = [mask] if mask is not None else None
+            return out
         latent = self._compute_source_input(source_face)
         if latent is None:
             # Image-source model but no source crop available → return the target
@@ -2663,6 +2740,7 @@ class FaceSwapInsightFace():
         if self.pool is not None:
             self.pool.release()
             self.pool = None
+        self._dfm = None
         if getattr(self, '_native', None) is not None:
             self._native.release()
             self._native = None

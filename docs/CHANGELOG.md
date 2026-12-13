@@ -5,6 +5,18 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-13
+
+- **Stage 3: swapper contract, TensorRT FP32 islands, profile geometry.** Full record: [Pipeline State §6](PIPELINE_STATE.md#6-stage-3--swapper-contract-tensorrt-hardening-profile-geometry-2026-12-13).
+  - **Native TensorRT swap engines (`swap_quantization`) were broken on inswapper.** The guarded build pinned only explicit normalisation layers, so inswapper's decomposed AdaIN variance (ReduceMean / Sqrt / Div) and its output head ran in FP16. Measured on 20 real crops: 12.8/255 MAE, max abs 248. With the new FP32 islands (variance ops, GridSample, everything after the last projection; Conv / MatMul FP16; Casts never pinned) it is 0.324/255. Production (ORT TRT, `swap_quantization=off`) was already within the gate (worst 0.366/255) and is unchanged. hififace native engines now build (batch-1 profile).
+  - **The TensorRT -> CUDA replay is strict FP32** (`use_tf32=0`). A live test poisons the real inswapper output with NaN, Inf and zeros; the replay matches CPU FP32 within 1e-3.
+  - **Profiles: far-cheek feather (default on).** Past 55° (full at 70°), the paste matte falls to 0 at the far-side silhouette instead of leaving ~50% swap alpha on it. On `angle.mp4` it touched 110 faces, changed only the silhouette band (198 frames vs a 46-frame null) and cost no time. `ROOP_FAR_CHEEK_FEATHER=0` disables it.
+  - **New controls (v2 Fine-tune > Pose):**
+    - *Identity strength* (`swap_identity_strength`, default 1 = unchanged): slerps the swap identity from the target's own (track mean) toward the source. Measured: 0.85 keeps 0.755 of 0.785 source cosine.
+    - *Dense geometry warp* (`dense_piecewise_warp`, default off) with *Contour snap* (`swap_contour_morph`): moves the swap crop's 68 landmarks onto the target's at 40-75° or with an open mouth. Measured: 7-9% closer to the target's landmarks by an independent landmark net, but identity 0.78 -> 0.68 at 60-85°. Hence off.
+  - **Swapper contract** (`roop/swapper_contract.py`): template and range audit of all 30 swap models, 0 problems. **`.dfm` adapter** (`dfm:<name>` from `models/dfm/`), unverified on a real `.dfm`. **Single resample** of the no-enhancer paste (`ROOP_PASTE_SINGLE_RESAMPLE`). **Weight-hashed engine prefix** for byte-loaded swap models (hyperswap_1b had run 1a's engine).
+  - **Inverse warp:** already bicubic on every face path, so no change. Lanczos4 measured +0.02-0.08 dB at 3x the cost.
+
 ## 2026-12-12
 
 - **Stage 2 temporal stabilization.** Video uses adaptive track geometry, symmetric offline smoothing, and flow-guided mask history that releases newly occluded pixels. GOP workers warm up on input frames they do not encode. Unhealthy TensorRT operations replay on CUDA before the frame is written. Verification and hardware gates are recorded in [Pipeline State §5](PIPELINE_STATE.md#5-stage-2--temporal-stabilization-and-execution-resilience).

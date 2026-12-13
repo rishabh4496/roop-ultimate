@@ -233,6 +233,10 @@ def cuda_replay_session(model, providers):
     options.pop('user_compute_stream', None)
     options.pop('has_user_compute_stream', None)
     options['enable_cuda_graph'] = '0'
+    # Stage 3: the replay is the FP32 re-run of a frame the TensorRT engine got wrong, so it must not drop to
+    # TF32 (10-bit mantissa) convolutions, which the chain's CUDA entry enables for speed. A replay is rare
+    # (one per failed operation), so strict FP32 costs nothing that matters.
+    options['use_tf32'] = '0'
     name = os.path.basename(model) if isinstance(model, (str, os.PathLike)) else 'serialized-onnx'
     session = create_strictly_accelerated_session(
         model, providers=[(CUDA, options)], tag=f'cuda-replay:{name}')

@@ -245,3 +245,46 @@ to Surgical Layer-Level Mixed Precision:
    - Automatically rejects and purges engines that fail the numerical fidelity gates, writing a `.json` verification
      manifest sidecar alongside passing engines.
 
+
+## Stage 3 (2026-12-13): swapper FP32 islands, replay TF32 off, swapper engine identity
+
+**FP32 islands on the native swap engine** (`trt_graph_surgery._annotation_for`, applied by `trt_quant._build` under
+`PREFER_PRECISION_CONSTRAINTS`; classifier version 3, folded into the native engine identity as `cls=3` so older
+guarded engines rebuild). Pinned to FP32: InstanceNorm / LayerNorm / GroupNorm (as before), softmax and the identity
+MatMul (as before), and now the **decomposed** AdaIN variance (`ReduceMean`, `ReduceSumSquare`, `Pow`, `Sqrt`,
+`Reciprocal`, `Div`), `GridSample`, and the **output head**: every node after the last projection (`Tanh`, `Sigmoid`,
+the `(x+1)/2` and mask arithmetic), with the projection Conv computing in FP16 and writing FP32. `Cast`, `Shape`,
+`Q/DQ` are never annotated (a Cast's output type is its `to`; pinning it is a TensorRT build error, seen on
+hyperswap's FP16-weight head). Conv / MatMul stay FP16.
+
+The ORT TensorRT EP (the production path, `swap_quantization=off`) has no per-layer precision API; it keeps the
+`face_swap` guarded heuristics (`precision_policy._PROTECTED_KEYS`) and passes the same gate below.
+
+Gate (`app/tools/stage3_trt_parity_gate.py --native`): 20 real crops (4 frontal, 4 at 45 deg, 4 at 70 deg, 4
+low-light, 4 bright-highlight) through FP32 ORT CPU vs each arm, MAE per crop. Pass: max per-crop MAE < 2.0/255 and
+0 non-finite. RTX 4070, TensorRT 10.9.0.34, mixed; times are GPU-call medians with another process on the GPU, so
+indicative only:
+
+| Model | Production ORT TRT | Native + islands | Native, no islands |
+|---|---|---|---|
+| inswapper_128 | 0.366/255, 6.41 ms, PASS | **0.324/255**, 5.82 ms, PASS | **12.81/255** (max abs 248), 5.45 ms, **FAIL** |
+| hyperswap_1a | 0.040/255, 7.01 ms, PASS | 0.040/255, 6.57 ms, PASS | 0.041/255, 4.50 ms, PASS |
+| hyperswap_1b | 0.062/255, 6.59 ms, PASS | 0.063/255, 5.92 ms, PASS | 0.059/255, 3.98 ms, PASS |
+| hififace_unofficial_256 | 0.110/255, 5.47 ms, PASS | 0.106/255, 3.58 ms, PASS | 0.096/255, 3.02 ms, PASS |
+
+So the islands are what make an FP32-weight AdaIN graph (inswapper) usable on the native path at all, and buy nothing
+on hyperswap's FP16-weight graph, where they cost +46%; `graph_is_half` already turns the native guard off for that
+graph by default, and these numbers support keeping it off. hififace has a dynamic batch dim: `_build` now adds a
+batch-1 optimisation profile and `NativeTRTRunner` resolves dynamic tensors from it (before, neither native arm built).
+
+**CUDA replay is strict FP32.** `trt_health.cuda_replay_session` (the NaN / Inf / all-zero / exception / deadline
+replay every guarded TRT session takes, the swapper's included) sets `use_tf32=0`: the re-run is the FP32 reference,
+not TF32. `app/tests/test_stage3_swapper_nan_replay.py` poisons the real inswapper TRT FP16 output with NaN, Inf and
+zeros and requires the replayed frame to match CPU FP32 within 1e-3.
+
+**Swapper engine identity.** The ORT TRT engine cache directory already carries precision, GPU name and SM, CUDA,
+driver, TensorRT and ORT versions. ORT names the engine from the graph, not the weights, so two swap models loaded
+from BYTES with the same graph shared an engine (hyperswap_1b ran 1a's engine, 4.89/255 off). Byte-loaded models now
+get `trt_engine_cache_prefix = "w" + sha256(model)[:16]` (`strict_session.with_content_engine_prefix`). Path-loaded
+models are keyed by file name only, as before: a model file replaced in place under the same name still needs its
+cache cleared.

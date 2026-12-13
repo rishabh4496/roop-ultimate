@@ -227,6 +227,43 @@ def reset_announcements() -> None:
 # the factory
 # --------------------------------------------------------------------------
 
+def content_engine_prefix(model: bytes) -> str:
+    """The TensorRT engine-cache prefix for a model handed to ORT as bytes.
+
+    ORT names a cached engine by a hash of the graph's input, initializer and
+    node-output NAMES, plus the model FILE name when there is one. Weights are
+    not in it. A bytes model has no file name, so two exports that share a
+    graph (hyperswap_1a / 1b / 1c: identical names, different weights) map to
+    ONE engine file, and the second model loaded runs the first one's engine.
+    Measured 2026-12-12 on the 4070 (scratch repro): 1b's TRT output matched 1a's
+    FP32 reference at 0.025/255 and missed its own by 4.89/255; its "build" took
+    10.2 s against 313 s for 1a's, which is an engine load.
+
+    sha256 of the serialized model, 149 ms for the 400 MB hyperswap.
+    """
+    import hashlib
+    return "w" + hashlib.sha256(model).hexdigest()[:16]
+
+
+def with_content_engine_prefix(chain: Sequence[Any], model: bytes) -> List[Any]:
+    """``chain`` with every TensorRT entry's engine cache keyed on the model's
+    content. An explicit ``trt_engine_cache_prefix`` is kept as the caller's,
+    with the content key appended, so it cannot reintroduce the collision."""
+    out, prefix = [], None
+    for entry in chain:
+        if _name(entry) == TENSORRT_EP and isinstance(entry, (tuple, list)) and len(entry) == 2:
+            if prefix is None:
+                prefix = content_engine_prefix(model)
+            opts = dict(entry[1])
+            given = str(opts.get("trt_engine_cache_prefix") or "")
+            if prefix not in given:
+                opts["trt_engine_cache_prefix"] = f"{given}_{prefix}" if given else prefix
+            out.append((entry[0], opts))
+        else:
+            out.append(entry)
+    return out
+
+
 def create_strictly_accelerated_session(
     model_path: "str | bytes",
     provider: str = "cuda",
@@ -311,6 +348,9 @@ def create_strictly_accelerated_session(
                 chain = [p for p in chain if _name(p) != TENSORRT_EP]
     except Exception as _exc:
         _swallowed("roop/strict_session.py:is_native_loaded", _exc, "native check fallback")
+
+    if isinstance(model, bytes):
+        chain = with_content_engine_prefix(chain, model)
 
     if sess_options is None:
         from roop.utilities import get_onnx_session_options

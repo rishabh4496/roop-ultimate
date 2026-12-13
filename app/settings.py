@@ -201,6 +201,9 @@ ENV_SETTINGS = (
     ('hdr_source_primaries', 'ROOP_HDR_PRIMARIES', 'value'),
     ('hdr_output_codec', 'ROOP_HDR_CODEC', 'value'),
     ('identity_confidence_threshold', 'ROOP_IDENTITY_CONFIDENCE_THRESHOLD', 'value'),
+    ('swap_identity_strength', 'ROOP_SWAP_IDENTITY_STRENGTH', 'value'),
+    ('dense_piecewise_warp', 'ROOP_DENSE_PIECEWISE_WARP', 'bool'),
+    ('swap_contour_morph', 'ROOP_SWAP_CONTOUR_MORPH', 'value'),
     ('process_priority', 'ROOP_PRIORITY', 'priority'),
 )
 
@@ -212,7 +215,8 @@ ENV_SETTINGS = (
 LIVE_ENV_SETTINGS = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine',
                      'perf_pinned_buffers', 'temporal_step', 'enhance_min_face_px', 'auto_bypass_restorer_native_swap', 'temporal_smart_skip',
                      'prepass_detect_interval', 'prepass_landmark_filter',
-                     'identity_confidence_threshold',
+                     'identity_confidence_threshold', 'swap_identity_strength',
+                     'dense_piecewise_warp', 'swap_contour_morph',
                      'hdr_pipeline', 'hdr_source_transfer', 'hdr_source_primaries',
                      'hdr_output_codec')
 
@@ -1268,6 +1272,11 @@ class Settings:
         # keep V1 archives and existing looks unchanged.
         self.identity_detail_strength = self.default_get(data, 'identity_detail_strength', 0.0)
         self.identity_confidence_threshold = float(self.default_get(data, 'identity_confidence_threshold', 0.0))
+        # Stage 3: source <-> target identity slerp (roop/identity_strength.py); 1.0 = source alone.
+        self.swap_identity_strength = float(self.default_get(data, 'swap_identity_strength', 1.0))
+        # Stage 3 addendum: dense piecewise warp of the swap crop onto target geometry (roop/dense_warp.py).
+        self.dense_piecewise_warp = bool(self.default_get(data, 'dense_piecewise_warp', False))
+        self.swap_contour_morph = float(self.default_get(data, 'swap_contour_morph', 1.0))
         # Phase 12 adaptive temporal paste-back. Opt-in to preserve existing
         # look settings and the historical linear compositor by default.
         self.temporal_compositing = self.default_get(data, 'temporal_compositing', False)
@@ -1674,6 +1683,9 @@ class Settings:
             'detail_transfer_strength': self.detail_transfer_strength,
             'identity_detail_strength': self.identity_detail_strength,
             'identity_confidence_threshold': float(self.identity_confidence_threshold),
+            'swap_identity_strength': float(self.swap_identity_strength),
+            'dense_piecewise_warp': bool(self.dense_piecewise_warp),
+            'swap_contour_morph': float(self.swap_contour_morph),
             'temporal_compositing': self.temporal_compositing,
             'temporal_compositing_strength': self.temporal_compositing_strength,
             'temporal_compositing_mask_alpha': self.temporal_compositing_mask_alpha,

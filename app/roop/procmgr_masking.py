@@ -741,6 +741,27 @@ class MaskingMixin:
             img_matte = self.blur_area(img_matte, mask_offsets[4])
             img_matte = img_matte.astype(np.float32) / 255
 
+        # Stage 3 far-cheek feather (roop/profile_feather.py): past 55 deg of yaw
+        # the far-side hull edge is the silhouette against the background, and the
+        # uniform blur above leaves ~50% swap alpha on it. Ramp the matte to 0 AT
+        # that edge instead. Before `extend`, so the swap's own nose / lips on a
+        # turned face are still unioned in below.
+        if target_face is not None and face_landmarks is not None and face_kps is not None:
+            try:
+                from roop import profile_feather as _pf
+                _pf_scale = _pf.strength()
+                if _pf_scale > 0.0:
+                    from roop.face_analyser import face_yaw_pitch
+                    _pf_yaw, _ = face_yaw_pitch(target_face)
+                    if _pf.yaw_gain(_pf_yaw) > 0.0:
+                        _pf_w = _pf.far_cheek_weight(face_landmarks, face_kps, cv2.invertAffineTransform(IM),
+                                                     upsk_face.shape[:2], _pf_yaw, _pf_scale)
+                        if _pf_w is not None:
+                            img_matte = _pf.apply_to_canvas(img_matte, _pf_w, IM, (mox, moy))
+                            _pf.APPLIED[0] += 1
+            except Exception as _pf_err:
+                _swallowed("roop/procmgr_masking.py:far_cheek", _pf_err, "far-cheek feather skipped")
+
         # roop.face_matte: the matte above is the TARGET's hull, feathered. On a
         # turned face the swap owns pixels beyond it (its own nose and lips) and
         # the feather runs across the features; `extend` (crop space, 0..1) is

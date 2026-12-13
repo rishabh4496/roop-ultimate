@@ -1069,6 +1069,30 @@
         "kind": "value"
       }
     },
+    "swap_identity_strength": {
+      "default": 1.0,
+      "type": "float",
+      "env": {
+        "var": "ROOP_SWAP_IDENTITY_STRENGTH",
+        "kind": "value"
+      }
+    },
+    "dense_piecewise_warp": {
+      "default": false,
+      "type": "bool",
+      "env": {
+        "var": "ROOP_DENSE_PIECEWISE_WARP",
+        "kind": "bool"
+      }
+    },
+    "swap_contour_morph": {
+      "default": 1.0,
+      "type": "float",
+      "env": {
+        "var": "ROOP_SWAP_CONTOUR_MORPH",
+        "kind": "value"
+      }
+    },
     "temporal_compositing": {
       "default": false,
       "type": "bool"
