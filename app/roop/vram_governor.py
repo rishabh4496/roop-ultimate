@@ -183,6 +183,10 @@ class JobSpec:
     detector_size: int = 640
     # Stage 17: the lip-sync model that will be resident ('wav2lip' | 'musetalk'), '' when AUDIO_DRIVEN_SYNC is not in use.
     lipsync: str = ''
+    # Stage 5B: the second restorer slot ('None' = none) and whether the LivePortrait expression restorer runs
+    # (its models load only then: ProcessMgr builds it on the first face that needs it).
+    restorer_2: str = 'None'
+    expression: bool = False
 
     def signature(self, gpen_size: Optional[int] = None) -> str:
         """What the learned ratio is keyed by. Batch and GPEN size are left out
@@ -196,6 +200,11 @@ class JobSpec:
         # Stage 17: appended ONLY when lip-sync is resident, so every key learned before it existed still matches.
         if self.lipsync:
             parts += ('lipsync:' + str(self.lipsync),)
+        # Stage 5B: appended only when present, for the same reason.
+        if str(self.restorer_2 or 'None') != 'None':
+            parts += ('restorer2:' + str(self.restorer_2),)
+        if self.expression:
+            parts += ('expression',)
         return '|'.join(str(v) for v in parts)
 
 
@@ -256,6 +265,14 @@ def estimate_budget_mb(job: JobSpec, batch_cap: int, gpen_size: Optional[int]) -
     elif str(job.enhancer) in _ENHANCER_INPUT:
         key, side = _ENHANCER_INPUT[str(job.enhancer)]
         parts['enhancer'] = _slot_mb(key, side) * max(1, int(job.enhancer_contexts))
+    if str(job.restorer_2 or 'None') in _ENHANCER_INPUT:
+        key, side = _ENHANCER_INPUT[str(job.restorer_2)]
+        parts['restorer_2'] = _slot_mb(key, side) * max(1, int(job.enhancer_contexts))
+    if job.expression:
+        # LivePortrait: appearance + motion + warping (+ the eye MLP / landmarker on demand) per instance,
+        # sized with session_pool's expression family at its 256 input, times the instances the render will
+        # build (session_pool.expression_pool_size: ROOP_EXPR_POOL, else 2 on a >= 11.5 GB card, else 1).
+        parts['expression'] = _slot_mb('expression:liveportrait', 256) * _expression_instances()
     if str(job.lipsync or '') in _LIPSYNC_INPUT:
         # One resident lip-sync model, driven from a single mouth crop per frame; not multiplied by the pool widths.
         parts['lipsync'] = _slot_mb('lipsync:' + str(job.lipsync), _LIPSYNC_INPUT[str(job.lipsync)])
@@ -789,4 +806,25 @@ def job_from_render(files, masking_engine, swap_model, facesets, total_vram_gb: 
         nvdec=os.environ.get('ROOP_NVDEC', '1') != '0',
         detector_size=det,
         lipsync=(str(getattr(g, 'lipsync_model', 'wav2lip') or 'wav2lip').lower()
-                 if getattr(g, 'lipsync_enabled', False) else ''))
+                 if getattr(g, 'lipsync_enabled', False) else ''),
+        restorer_2=str(getattr(g, 'restorer_2', 'None') or 'None'),
+        expression=_expression_runs(g))
+
+
+def _expression_instances() -> int:
+    try:
+        from roop.session_pool import expression_pool_size
+        return max(1, int(expression_pool_size()))
+    except Exception as exc:
+        _swallowed("roop/vram_governor.py:expression_instances", exc, "budgeting two instances")
+        return 2
+
+
+def _expression_runs(g) -> bool:
+    """Whether this render will load LivePortrait (the same gate ProcessMgr and the thread planner use)."""
+    try:
+        from settings import expression_stage_active
+        return bool(expression_stage_active(lambda k, d=None: getattr(g, k, d)))
+    except Exception as exc:
+        _swallowed("roop/vram_governor.py:expression_runs", exc, "expression not budgeted")
+        return False

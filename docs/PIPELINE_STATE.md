@@ -16,6 +16,7 @@
 | **Stage 3** | Swapper contract, `.dfm` ONNX adapter, TensorRT FP32 islands + strict-FP32 replay, identity strength, far-cheek feather, optional dense piecewise warp *(scope as re-issued 2026-12-13)* | **IMPLEMENTED** | `app/tools/stage3_trt_parity_gate.py`: 20 real crops, 4 models x 3 arms, max per-crop MAE < 2.0/255 and 0 non-finite: all shipped arms PASS (worst 0.366/255); the unguarded native arm FAILS at 12.8/255, which is what the islands fix. Regression benchmark PASS. Full record §6. |
 | **Stage 4** | Hybrid masking, masked color and lighting, expression detail and camera-matched compositing | **IMPLEMENTED** | Synthetic occlusion IoU, extreme tones, odd-ROI halo and RTX 4070 render. Real-world visual and RTX 3060 validation remain open. |
 | **Stage 5** | Restorer flicker (CodeFormer / GPEN / GFPGAN / Restore Ultra / UltraMax), Stage 1 -> 2 -> 3 frame parity and shared trajectory record, 12 GB VRAM budget *(scope as re-issued 2026-12-13; the Stage 0 plan's Stage 5 items -- `UltraMaxCudaSlot` ordering, uniform bypass, dual restorer, LivePortrait/HiFace -- are carried over, see §8.4)* | **IMPLEMENTED** | `app/tools/stage5_gate.py`, 500 frames 1080p, RTX 4070: card VRAM peak <= 9.54 GB (GPEN 512) for every restorer, 0 unswapped of 364 visible faces, 0 spurious, 0/500 frame-stamp misaligned at every range start/middle/end; UltraMax flicker -18% (frequency split off). Regression benchmark PASS bit-identical (PSNR 100 dB). Full record §8. |
+| **Stage 5B** | LivePortrait region expression restorer (eyes / brows / lips factors, eye retarget + normalise, One-Euro keypoint smoothing) and a second restorer slot with a selectable expression position *(issued 2026-12-14)* | **IMPLEMENTED** | `app/tools/stage5b_expression_gate.py` (714-frame talking / blinking / glancing clip, 709 graded faces), `tests/test_stage5b_expression_restorer.py`, `tests/test_stage5b_restorer_chain.py`. Blinks, gaze and mouth slide pass; the TFI <= 1.15 bar fails for every arm INCLUDING the plain swap (1.508), see §9.3 |
 | **Stage 6** | Optical-flow motion blur and `temporal_compositing`/`temporal_quality` fixes. Stage 4 covers skin-masked color, relighting, multiband blending and seeded grain in §7. | **PENDING** | Pixel determinism noise floor <= `0.7142/255` mean, zero 64x64 matte smear |
 | **Stage 7** | Distributed seam validation, Sliced Automation Unlock & React UI 2.0 Parity / Offline Bundle Guard. GOP overlap implementation is covered in §5. | **PENDING** | Multi-GPU chunk boundary seam invariance test + UI 2.0 `verify:offline` + `test_standalone_install.py` |
 
@@ -477,3 +478,83 @@ All arms: **0 unswapped of 364 visible faces, 0 spurious, 0 stamp-misaligned of 
   - uniform restorer bypass;
   - dual-restorer clarity path;
   - LivePortrait / HiFace wrinkles.
+
+---
+
+## 9. Stage 5B — Region expression restorer and dual restorer (2026-12-14)
+
+*Brief: a LivePortrait expression restorer with per-region controls (eyes / brows / lips factors, `relative_position` anchoring, eye retargeting and normalisation, neutral factor 1.10, One-Euro smoothing of the driving keypoints) and a two-slot restorer chain with `expression_pipeline_position` (`beginning` / `after_first_restorer` / `after_second_restorer`), inside the Stage 5 VRAM cap.*
+
+### 9.1 What existed and what was built
+
+- **Existed:** `roop/processors/Expression_LivePortrait.py`, a working LivePortrait restorer (appearance / motion / warping / stitching, plus the eyelid MLP and 203-point landmarker on demand), lazily built by `ProcessMgr._expression_restorer()` only when a run asks for it. Its controls were one strength with a region choice (all / lips / eyes), gaze follow and blink sync. It always ran after the restorer and both temporal stabilisers. There was one restorer slot, and nothing chained restorers.
+- **Built:**
+  - `roop/expression_restorer.py`: `ExpressionConfig` (the 14 settings and their clamps), `region_delta`, `normalize_eye_ratio`, `DeltaSmoother` (per-track One-Euro, `roop/one_euro.OneEuroFilter`, the filter Stage 2 uses for landmarks), `ExpressionPlan`, `composite_mask` / `composite`, `chain_slot`.
+  - `Expression_LivePortrait.infer(plan=...)`: the region path. Per-region delta × `neutral × factor`, every other keypoint 0; optional eyelid MLP toward the (normalised) target opening; **no stitching**.
+  - `ProcessMgr._restore_expression`: one entry point for both paths. The legacy controls are unchanged when the region restorer is off.
+  - **Restorer chain.**
+    - `restorer_2` (`roop/core.enhancer_plugin`, `get_processing_plugins`); restorer 2 is fed restorer 1's output, re-aligned and rescaled.
+    - The expression runs at the head of the chosen restorer's turn.
+    - When it runs between two restorers, the restorer post-steps (dark guard, Restore Ultra's recombine, far-eye damping, region weights) and the HF stabiliser's residual base take the expression-carrying chain as "the swap" (`_swap_ref`).
+  - **Budget:** `vram_governor` now budgets restorer 2 and LivePortrait. Neither was counted before; the LivePortrait gap predates 5B.
+  - **Settings:** settings / API / v2 Fine-tune ("Expression restorer (regions)" group, "Second restorer") and the v1 defaults.
+
+### 9.2 The gate: `app/tools/stage5b_expression_gate.py`
+
+- **Clip** (`.pinokio-sessions/stage5b/stage5b_expression_clip.mp4`, 1280x720, 25 fps CFR, built once): film talking close-ups with eye movement, long side glances, fast head turns with a hand at the face, and the `expression/*_3` (blinks, a wink, a laugh, brow raises) and `*_4` (tongue, smiles, brow raises) clips. 714 frames, 709 graded faces (target faces under 100 px wide are not graded; a cut inside the first film segment made 5 frames tiny).
+- **Render:** the Stage 5 gate's (`render_all_faces`): the live config (hyperswap, GPEN 256, RealityUX) through the real batch path, all faces, the regression source.
+- **Grading:** target and output are cropped with the TARGET's alignment and read with LivePortrait's 203-point landmarker.
+  - Eye opening: error, correlation, blink hit at < 0.15, and the lag that best aligns the two series (0 for every arm).
+  - Pupil position along the eye axis.
+  - Lip opening.
+  - Mouth position (px, 224 crop) and mouth slide (the frame-to-frame change of the mouth's position, output vs target, px).
+  - **TFI** = motion-compensated high-band change in the face box, output over target.
+  - Identity to the source (buffalo_l cosine).
+- **Determinism:** two renders of the same config (`base`, `nb_r1`: the restorer-bypass option had no effect) gave identical metrics.
+
+### 9.3 Results (RTX 4070 12 GB, `--threads 20`)
+
+| arm | fps | card peak MB | lid err | blink hit | pupil corr | lip corr | mouth pos px | slide px | id | TFI |
+|---|---|---|---|---|---|---|---|---|---|---|
+| plain swap (GPEN 256) | 11.74 | 7748 | 0.108 | 0% | 0.917 | 0.795 | 1.83 | 0.246 | 0.670 | 1.508 |
+| legacy blink sync | 6.36 | 9370 | **0.022** | **93%** | 0.911 | 0.797 | 3.25 | 0.245 | 0.653 | 1.581 |
+| region, brief defaults (relative on, stitching) | 9.38 | 9114 | 0.058 | 88% | 0.923 | 0.780 | 4.12 | 0.356 | 0.574 | 1.663 |
+| … smoothing off | 9.20 | 9178 | 0.058 | 88% | 0.925 | 0.780 | 4.12 | 0.427 | 0.575 | 1.741 |
+| … eye normalise on | 8.85 | 9345 | 0.050 | 88% | 0.924 | 0.781 | 4.12 | 0.354 | 0.576 | 1.663 |
+| … no stitching | 9.14 | 9080 | 0.056 | 86% | 0.926 | 0.788 | 2.96 | 0.343 | 0.580 | 1.646 |
+| … no stitching, relative off | 9.04 | 9180 | 0.056 | 86% | 0.922 | 0.805 | 2.04 | 0.258 | 0.584 | 1.575 |
+| … + region composite | 9.02 | 9130 | 0.056 | 86% | 0.921 | 0.802 | 2.03 | 0.254 | 0.586 | 1.542 |
+| **shipped defaults** (+ position `beginning`) | 8.99 | 9381 | 0.047 | 88% | 0.937 | 0.788 | 1.62 | 0.245 | 0.623 | 1.524 |
+| GPEN 256 + Restore Ultra, no expression | 7.73 | 9117 | 0.105 | 0% | 0.932 | **0.855** | 1.56 | 0.223 | **0.687** | **1.407** |
+| … + expression `beginning` | 7.31 | 9997 | 0.047 | 88% | 0.936 | 0.838 | **1.39** | **0.221** | 0.631 | 1.443 |
+| … + expression `after_first_restorer` | 7.34 | 9913 | 0.068 | 83% | 0.922 | 0.813 | 1.99 | 0.234 | 0.593 | 1.424 |
+| … + expression `after_second_restorer` | 7.31 | 9953 | 0.045 | 92% | 0.918 | 0.831 | 1.63 | 0.230 | 0.621 | 1.475 |
+| … `after_first_restorer` before the `_swap_ref` fix | 7.43 | 9850 | 0.101 | 6% | 0.921 | 0.898 | 1.55 | 0.233 | 0.677 | 1.416 |
+
+Card peak is the whole card. About 2.4 GB of it was used by other programs before each render, so the render's own share was at most about 7.6 GB.
+
+### 9.4 Requirement verdicts
+
+- **Eyes, brows and lips factors, and the neutral factor:** built, with the brief's ranges and defaults. Each region moves only its keypoints (unit test); the brow set (1, 2) and the eye/lip sets come from a perturbation probe of the 21 implicit keypoints (module docstring).
+- **Blinks: met.** Blink hit 0% → 88%; lid error 0.108 → 0.047; lag 0 frames. Legacy blink sync is still better on lids (0.022, 93%) and kept.
+- **Gaze: met (small).** Pupil correlation 0.917 → 0.937.
+- **Mouth slide: met.** With the shipped defaults the mouth moves over the face no more than in the plain swap (0.245 vs 0.246 px/frame), and sits closer to the target's (1.62 vs 1.83 px). With the brief's defaults it was 0.356 / 4.12. Two causes were found and removed:
+  - **LivePortrait's stitching.** A zero-change pass moved the mouth 1.09 px and the eyes 0.96 px; without stitching, 0.06 / 0.05 px (an ad-hoc probe on 178 faces of the gate clip, not kept).
+  - **Relative anchoring.**
+- **`relative_position` anchoring: built, OFF by default.** It measured worse on every mouth number: slide 0.258 → 0.343, position 2.04 → 2.96 px, TFI 1.575 → 1.646. The anchor keypoints (cheeks, temples) move with a smile.
+- **`retargeting_eyes` / `normalize_eyes` (0.40 / 0.45):** built. Normalise lowered lid error 0.058 → 0.050 at −6% fps. Both are off by default, as the brief makes them optional.
+- **One-Euro smoothing: met.** Turning it off raised slide 0.356 → 0.427 and TFI 1.663 → 1.741. It is per track, re-seeds at gaps and cuts, and the render summary prints the counts.
+- **Dual restorer and the three positions: built and measured.**
+  - **The default is `beginning`, not the brief's `after_first_restorer`.** `beginning` won on identity, lids, gaze and mouth position with one restorer and with two.
+  - `after_first_restorer` lost every blink until `_swap_ref`: Restore Ultra's recombine took its low band from the expression-less swap.
+- **VRAM: met.** LivePortrait loads only when enabled (unchanged). Card peak ≤ 10.0 GB with two restorers + LivePortrait, about 7.6 GB of it the render's own; the Stage 5 bar is < 10.5 GB card.
+- **TFI ≤ 1.15× native: NOT met, and not by the plain swap either (1.508).** The swap + GPEN 256 already flickers 1.5× the target in these face boxes. The expression restorer adds about 1% (1.508 → 1.524 at the shipped defaults); a second restorer lowers it (1.407). Reaching 1.15 is a swap/restorer flicker problem (Stage 5 territory), not a 5B one.
+- **Identity cost:** 0.670 → 0.623 at the shipped defaults (−0.047; −0.096 at the brief's). Compositing the render over only the moved regions recovered just 0.002, so the cost is the expression itself on the source face, not the re-render. **The feature is off by default.**
+- **Old configs:** bit-identical. The regression benchmark gave face SSIM 1.0 and PSNR 100 dB against the Stage 5 baseline (fps 9.75 → 9.82), and the legacy expression path is unchanged (its 17 tests pass).
+
+### 9.5 Not done
+
+- **RTX 3060:** no run. **VFR:** the gate clip is CFR.
+- **Identity:** no identity-preserving variant (e.g. a lower lips factor by default). The factors are user controls, and only the brief's values were measured.
+- **Gaze:** the pupil metric is a dark-iris centroid on the target's eye axis, a proxy. No gaze model was used.
+- **Restorers:** only GPEN 256 + Restore Ultra was measured as a pair. The same network twice (e.g. GPEN 256 + GPEN 512, which share one processor) is refused with a log line.

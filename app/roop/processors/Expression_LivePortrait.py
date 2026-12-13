@@ -868,7 +868,8 @@ class Expression_LivePortrait:
             (gaze is not None and float(gaze) != 0.0) or bool(blink)
 
     def infer(self, prepared, strength: float = 1.0, region: str = "all",
-              use_stitching: bool = True, gaze=None, blink: bool = False, landmark_filter=None):
+              use_stitching: bool = True, gaze=None, blink: bool = False, landmark_filter=None,
+              plan=None):
         """The session runs. Returns the raw network output, or None.
 
         This is the only part that touches the GPU, so it is the only part the
@@ -878,12 +879,17 @@ class Expression_LivePortrait:
               strength; None keeps the original single-strength behaviour.
         blink: pin the swapped face's lids to the target's measured opening
                with LivePortrait's eye retargeting MLP. Needs prepare(blink=True).
+        plan: a `roop.expression_restorer.ExpressionPlan` (Stage 5B region
+              restorer). When given it decides the keypoint delta and the eye
+              MLP's target, and strength / region / gaze / blink are ignored.
         """
-        if prepared is None or not self.is_active(strength, gaze, blink):
+        if prepared is None:
+            return None
+        if plan is None and not self.is_active(strength, gaze, blink):
             return None
         try:
             return self._infer_once(prepared, strength, region, use_stitching,
-                                    gaze, blink, landmark_filter)
+                                    gaze, blink, landmark_filter, plan)
         except Exception as e:
             from roop.gpu_recovery import is_fatal_cuda_error
             if is_fatal_cuda_error(e):
@@ -900,7 +906,7 @@ class Expression_LivePortrait:
                       f"falling back to host round-trip for the rest of the run.")
                 try:
                     return self._infer_once(prepared, strength, region, use_stitching,
-                                            gaze, blink, landmark_filter)
+                                            gaze, blink, landmark_filter, plan)
                 except Exception as e2:
                     if is_fatal_cuda_error(e2):
                         raise
@@ -910,7 +916,7 @@ class Expression_LivePortrait:
             return None
 
     def _infer_once(self, prepared, strength, region, use_stitching,
-                    gaze=None, blink=False, landmark_filter=None):
+                    gaze=None, blink=False, landmark_filter=None, plan=None):
         src_in, drv_in = prepared[:2]
         lmk = prepared[2:4] if len(prepared) >= 4 else None
         with self._leased() as sessions:
@@ -920,8 +926,26 @@ class Expression_LivePortrait:
 
             rot_s = get_rotation_matrix(p_s, y_s, r_s)
             x_s = transform_keypoint(kp_s, exp_s, scale_s, t_s, rot_s)
-            x_d = driving_keypoints(x_s, scale_s, exp_s, exp_d, strength, region,
-                                    gaze)
+            if plan is not None:
+                # Stage 5B: per-region delta (anchored, smoothed) in expression units; the
+                # rotation cancels exactly as in driving_keypoints.
+                delta = np.asarray(plan.delta(exp_s, exp_d), np.float32).reshape(x_s.shape)
+                x_d = x_s + delta * np.asarray(scale_s, np.float32).reshape(-1, 1, 1)
+                if plan.needs_eye_mlp and lmk is not None and self._ensure_blink(sessions):
+                    c_src = self._eye_ratio(sessions, lmk[0], landmark_filter, 'swap')
+                    c_tgt = plan.target_ratio(
+                        self._eye_ratio(sessions, lmk[1], landmark_filter, 'target'))
+                    kp_in, c_in = blink_retarget_state(x_s, x_d, c_src, c_tgt, plan.eye_weight)
+                    with _substage('eye'):
+                        eyes_delta = np.asarray(
+                            self._run(sessions, "eye",
+                                      {"input": eye_retarget_input(kp_in, c_in, c_tgt)})[0],
+                            np.float32).reshape(x_d.shape)
+                    x_d = x_d + eyes_delta
+                blink = False                 # the plan replaces the legacy blink path below
+            else:
+                x_d = driving_keypoints(x_s, scale_s, exp_s, exp_d, strength, region,
+                                        gaze)
 
             # Blink sync: LivePortrait's own eye retargeting, added before
             # stitching exactly as its pipeline does (x_d += eyes_delta). The
@@ -941,7 +965,11 @@ class Expression_LivePortrait:
                         np.float32).reshape(x_d.shape)
                 x_d = x_d + eyes_delta
 
-            if use_stitching and "stitching" in sessions:
+            # Stage 5B: the region restorer never stitches. Source and driver are the SAME frame at the SAME
+            # pose, which is what stitching exists to reconcile; measured on 178 faces of the 5B gate clip, a
+            # zero-change pass moved the mouth 1.09 px and the eyes 0.96 px (224 crop) WITH stitching and
+            # 0.06 / 0.05 px without -- per-frame drift that read as mouth slide. The legacy path is unchanged.
+            if use_stitching and plan is None and "stitching" in sessions:
                 with _substage('stitching'):
                     delta = np.asarray(
                         self._run(sessions, "stitching",

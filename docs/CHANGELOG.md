@@ -7,6 +7,15 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-14
 
+- **Stage 5B: region expression restorer and a second restorer slot.** Full record: [Pipeline State §9](PIPELINE_STATE.md#9-stage-5b--region-expression-restorer-and-dual-restorer-2026-12-14).
+  - **Region expression restorer** (`expression_restorer`, off by default; `roop/expression_restorer.py`): LivePortrait with separate eyes / brows / lips strengths and a neutral factor, eyelid retargeting and eye-opening normalisation, and per-track One-Euro smoothing. Its render is kept only over the moved regions. On the new 5B gate (`app/tools/stage5b_expression_gate.py`) at the shipped defaults: blinks caught 0% -> 88%, lid error 0.108 -> 0.047, mouth slide no worse than the plain swap (0.245 vs 0.246 px/frame), identity 0.670 -> 0.623, 11.7 -> 9.0 fps.
+  - **Two of the brief's defaults measured worse and were changed:** relative-position anchoring is OFF (it raised mouth slide 0.258 -> 0.343), and the expression runs BEFORE the restorers (`beginning`: identity 0.623 vs 0.586 after).
+  - **LivePortrait's stitching is skipped on the region path.** With no expression change it alone moved the mouth 1.09 px per frame.
+  - **Second restorer** (`restorer_2`): runs on restorer 1's output. GPEN 256 + Restore Ultra: flicker index 1.508 -> 1.407, identity 0.670 -> 0.687, 11.7 -> 7.7 fps.
+  - **Fixed, found by the gate:** with the expression between two restorers, Restore Ultra's recombine and the other post-steps used the expression-less swap as their base and undid every blink (hit 89% -> 6%). They now use the chain.
+  - **`vram_governor` budgets restorer 2 and LivePortrait**; LivePortrait was never counted before.
+  - **The brief's TFI <= 1.15 bar is not met by any arm, the plain swap included (1.508).**
+
 - **Stage 5: restorer flicker, 3-stage frame parity, 12 GB budget.** Full record: [Pipeline State §8](PIPELINE_STATE.md#8-stage-5--restorer-flicker-3-stage-parity-12-gb-budget-2026-12-14).
   - **UltraMax flickers 18% less.** The Stage 4 frequency split, which smoothed only the low band and passed the current high band through, is now off by default for every restorer (`ROOP_ENHANCER_FREQ_SPLIT=1` restores it). On the 500-frame gate: excess flicker 0.145 -> 0.119, face detail -1.7% (still above the source).
   - **Per-region restorer weights** (`restore_eye_weight` / `restore_mouth_weight` / `restore_skin_weight`, default 1.0 = unchanged; v2 Fine-tune): the pasted crop is `swap + W * (restored - swap)` per region.

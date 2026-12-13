@@ -1463,6 +1463,66 @@
       "default": false,
       "type": "bool"
     },
+    "expression_restorer": {
+      "default": false,
+      "type": "bool"
+    },
+    "expression_eyes_factor": {
+      "default": 1.0,
+      "type": "float"
+    },
+    "expression_brows_factor": {
+      "default": 0.75,
+      "type": "float"
+    },
+    "expression_lips_factor": {
+      "default": 1.0,
+      "type": "float"
+    },
+    "expression_neutral_factor": {
+      "default": 1.1,
+      "type": "float"
+    },
+    "expression_relative_eyes": {
+      "default": false,
+      "type": "bool"
+    },
+    "expression_relative_brows": {
+      "default": false,
+      "type": "bool"
+    },
+    "expression_relative_lips": {
+      "default": false,
+      "type": "bool"
+    },
+    "expression_retarget_eyes": {
+      "default": false,
+      "type": "bool"
+    },
+    "expression_normalize_eyes": {
+      "default": false,
+      "type": "bool"
+    },
+    "expression_eyes_threshold": {
+      "default": 0.4,
+      "type": "float"
+    },
+    "expression_max_open_ratio": {
+      "default": 0.45,
+      "type": "float"
+    },
+    "expression_smooth_keypoints": {
+      "default": true,
+      "type": "bool"
+    },
+    "expression_pipeline_position": {
+      "default": "beginning",
+      "type": "str"
+    },
+    "restorer_2": {
+      "default": "None",
+      "type": "str"
+    },
     "pupil_gaze_retention": {
       "default": 0.0,
       "type": "float"

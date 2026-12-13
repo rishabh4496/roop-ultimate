@@ -5008,6 +5008,17 @@ def _normalize_mouth_custody(payload):
     return None
 
 
+def _apply_expression_restorer_settings(payload):
+    """Stage 5B: the region expression restorer and the second restorer slot, onto roop.globals.
+
+    Raw values; `roop.expression_restorer.ExpressionConfig.from_source` clamps them where they are read."""
+    from roop.expression_restorer import ExpressionConfig
+    defaults = ExpressionConfig()
+    for key, field in ExpressionConfig.KEYS.items():
+        setattr(roop_globals, key, payload.get(key, getattr(roop_globals.CFG, key, getattr(defaults, field))))
+    roop_globals.restorer_2 = payload.get("restorer_2", getattr(roop_globals.CFG, "restorer_2", "None")) or "None"
+
+
 def _apply_lipsync_settings(payload):
     """Lip-sync (Wav2Lip / MuseTalk) toggle, model, co-articulation mode,
     oral cavity restoration, onto roop.globals.
@@ -5190,6 +5201,7 @@ def preview(payload: dict = Body(...)):
         roop_globals.expression_restore_region = payload.get("expression_restore_region", getattr(roop_globals.CFG, "expression_restore_region", "all"))
         roop_globals.expression_gaze_follow = float(payload.get("expression_gaze_follow", getattr(roop_globals.CFG, "expression_gaze_follow", 0.0)) or 0.0)
         roop_globals.expression_blink_sync = bool(payload.get("expression_blink_sync", getattr(roop_globals.CFG, "expression_blink_sync", False)))
+        _apply_expression_restorer_settings(payload)
         roop_globals.rescue_small_faces = bool(payload.get("rescue_small_faces", getattr(roop_globals.CFG, "rescue_small_faces", False)))
         roop_globals.detector_engine = payload.get("detector_engine", getattr(roop_globals.CFG, "detector_engine", "scrfd"))
         roop_globals.detector_scale_pyramid = payload.get("detector_scale_pyramid", getattr(roop_globals.CFG, "detector_scale_pyramid", "auto"))
@@ -6024,6 +6036,7 @@ def _run_swap(payload, *, output_directory=None):
         roop_globals.expression_restore_region = payload.get("expression_restore_region", getattr(roop_globals.CFG, "expression_restore_region", "all"))
         roop_globals.expression_gaze_follow = float(payload.get("expression_gaze_follow", getattr(roop_globals.CFG, "expression_gaze_follow", 0.0)) or 0.0)
         roop_globals.expression_blink_sync = bool(payload.get("expression_blink_sync", getattr(roop_globals.CFG, "expression_blink_sync", False)))
+        _apply_expression_restorer_settings(payload)
         roop_globals.rescue_small_faces = bool(payload.get("rescue_small_faces", roop_globals.CFG.rescue_small_faces))
         roop_globals.detector_engine = payload.get("detector_engine", roop_globals.CFG.detector_engine)
         roop_globals.detector_scale_pyramid = payload.get("detector_scale_pyramid", getattr(roop_globals.CFG, "detector_scale_pyramid", "auto"))

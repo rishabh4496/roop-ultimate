@@ -181,6 +181,8 @@ def get_thread_tracker(shared=None, epoch=None, fresh=False):
         ctx.epoch = epoch
     return tracker
 
+# Guards the list of per-thread Stage 5B expression smoothers (see _restore_expression).
+_EXPR_SMOOTHERS_LOCK = threading.Lock()
 # Guards the one-time build of the expression restorer (see _expression_restorer).
 _EXPR_BUILD_LOCK = Lock()
 # Guards the one-time build of the lip-sync restorer (see _lipsync_restorer).
@@ -2455,6 +2457,15 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             _line = _ms.flow_summary_line()
             if _line:
                 print(_line, flush=True)
+        _xs = getattr(self, '_expr_smoothers', None)
+        if _xs:
+            # Stage 5B: per-thread One-Euro over the expression keypoint delta. `filtered` = faces
+            # whose delta was blended with the same track's previous frame; `seeded` = first frame
+            # of a track, after a gap or a cut (unfiltered).
+            _f = sum(x.stats.get('filtered', 0) for x in _xs)
+            _sd = sum(x.stats.get('seeded', 0) for x in _xs)
+            print(f'[Expression] region restorer keypoint smoothing: {_f} of {_f + _sd} faces '
+                  f'filtered, {_sd} seeded (track start, gap or cut)', flush=True)
         for name in ('_landmark_smoother', '_hf_stabilizer'):
             engine = getattr(self, name, None)
             if engine is None or not getattr(engine, 'enabled', False):
@@ -4031,6 +4042,99 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         return getattr(self._tls, 'kps', None) if self._parallel_stab else self.kps_stabilizer
 
 
+    def _restore_expression(self, crop, aligned_img, target_face, kps_crop=None):
+        """Put the target's expression back on `crop` (an aligned swap / restored crop) with LivePortrait.
+
+        `aligned_img` is the untouched target crop in the same face-template space, so it is the driving
+        face: no extra detection or alignment. Two paths:
+
+        * Stage 5B region restorer (`expression_restorer` on, roop/expression_restorer.py): eyes / brows /
+          lips factors, relative anchoring, eye retarget / normalise, per-track One-Euro smoothing of the
+          keypoint delta.
+        * the legacy controls (`expression_restore_strength` / region / gaze follow / blink sync), exactly
+          as before, when the region restorer is off.
+
+        `kps_crop`: the target's five keypoints in `crop`'s pixels. The region restorer keeps the LivePortrait
+        render only over the regions it moves (expression_restorer.composite_mask); without them it keeps the
+        whole render.
+
+        Returns `crop` unchanged when neither is active or anything fails (an expression tweak must never
+        cost a frame); a fatal CUDA error is re-raised."""
+        from roop import expression_restorer as _er
+        _cfg = _er.config()
+        _plan = None
+        if _cfg.active:
+            _smoother = getattr(self._tls, 'expr_smoother', None)
+            if _smoother is None:
+                _smoother = self._tls.expr_smoother = _er.DeltaSmoother()
+                with _EXPR_SMOOTHERS_LOCK:
+                    self._expr_smoothers = getattr(self, '_expr_smoothers', [])
+                    self._expr_smoothers.append(_smoother)
+            _tid = self._temporal_track_id(target_face)
+            if _tid is None and isinstance(target_face, dict):
+                _tid = target_face.get('_stage2_track')
+            _plan = _er.ExpressionPlan(_cfg, _smoother, _tid, getattr(self._tls, 'frame_idx', None))
+            _ex, _gz, _bk = 0.0, None, _plan.needs_eye_mlp
+        else:
+            _ex = float(getattr(roop.globals, 'expression_restore_strength', 0.0) or 0.0)
+            # Eye-Gaze Follow Ratio (None = eyes follow _ex, the pre-split
+            # behaviour) and Blink Sync. Either alone is enough to run the stage.
+            _gz = getattr(roop.globals, 'expression_gaze_follow', None)
+            _gz = None if _gz is None else float(_gz)
+            _bk = bool(getattr(roop.globals, 'expression_blink_sync', False))
+            if not (_ex > 0.0 or (_gz is not None and _gz > 0.0) or _bk):
+                return crop
+        try:
+            # Built before the guard because the restorer decides the guard:
+            # self_excluding is true when it already keeps its own TensorRT
+            # contexts exclusive (a slot lease when pooled, its own lock when
+            # not), which is the only thing the global lock is for. Taking it
+            # anyway would serialise this stage against unrelated ones.
+            restorer = self._expression_restorer()
+            _region = getattr(roop.globals, 'expression_restore_region', 'all')
+            with _prof('expression'):
+                # Lock ONLY the session runs. The crop->tensor conversion and
+                # the 512x512 float->uint8->BGR->resize on the way back are
+                # pure CPU; holding the global GPU lock through them made
+                # every other worker thread wait on work that never touched
+                # the GPU. Same split as the swap path above, which keeps
+                # prepare_crop_frame / normalize_swap_frame outside the guard.
+                _prepared = restorer.prepare(crop, aligned_img, _bk)
+                _landmark_kwargs = {}
+                _stage2 = getattr(self._tls, 'stage2_stabilizer', None)
+                _tid = self._temporal_track_id(target_face)
+                if _tid is None and isinstance(target_face, dict):
+                    _tid = target_face.get('_stage2_track')
+                if _bk and _stage2 is not None and _tid is not None:
+                    _landmark_kwargs['landmark_filter'] = lambda role, points: _stage2.crop_landmarks(
+                        _tid, role, points)
+                with _gpu_guard(pooled=restorer.self_excluding, owner='expression'):
+                    _raw = restorer.infer(_prepared, _ex, _region,
+                                          gaze=_gz, blink=_bk, plan=_plan, **_landmark_kwargs)
+                _out = restorer.finish(_raw, crop)
+                if _plan is not None:
+                    _out = _er.composite(_out, crop, kps_crop, _cfg)
+                return _out
+        except Exception as e:
+            if _gpu_recovery.is_fatal_cuda_error(e):
+                raise
+            bar_write(f"[ProcessMgr] expression restore failed: {e}")
+            return crop
+
+    @staticmethod
+    def _kps_in_crop(target_face, M, crop, fake_frame):
+        """The target's five keypoints in `crop`'s pixels (`M` maps the frame to fake_frame's crop; `crop` may
+        be a k-times larger restorer output), or None when there are none."""
+        try:
+            kps = target_face.get('kps') if isinstance(target_face, dict) else getattr(target_face, 'kps', None)
+            if kps is None or M is None or crop is None or fake_frame is None:
+                return None
+            k = cv2.transform(np.asarray(kps, np.float32).reshape(1, -1, 2), np.asarray(M, np.float32))[0]
+            return k * (crop.shape[1] / float(fake_frame.shape[1]))
+        except Exception as e:
+            _swallowed("roop/ProcessMgr.py:_kps_in_crop", e, "expression kept on the whole crop")
+            return None
+
     def _cur_enh_stab(self):
         return getattr(self._tls, 'enh', None) if self._parallel_stab else self.enh_stabilizer
 
@@ -4240,9 +4344,11 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 # old face/mask/affine into it is the temporal artifact.
                 for _stab in (self._cur_kps_stab(), self._cur_enh_stab(), self._cur_mask_stab(),
                               self.kps_stabilizer, self.enh_stabilizer,
-                              self.mask_stabilizer, self._cur_matte_smooth()):
+                              self.mask_stabilizer, self._cur_matte_smooth(),
+                              getattr(self._tls, 'expr_smoother', None)):
                     if _stab is not None and hasattr(_stab, 'reset'):
-                        _stab.reset()
+                        # flush_state (history only) where defined, so run tallies survive the cut.
+                        getattr(_stab, 'flush_state', _stab.reset)()
                 bar_write(f'[Stabilize] scene cut at frame {frame_idx}; rolling history reset')
                 gc.collect()
         if getattr(self, '_trajectory', None) is not None and frame_idx is not None:
@@ -4274,7 +4380,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             flush_pipeline_temporal_buffers(self)
             for _stab in (self._cur_kps_stab(), self._cur_enh_stab(), self._cur_mask_stab(),
                           self.kps_stabilizer, self.enh_stabilizer, self.mask_stabilizer,
-                          self._cur_matte_smooth(), self._temporal_engine('hf_stabilizer')):
+                          self._cur_matte_smooth(), self._temporal_engine('hf_stabilizer'),
+                          getattr(self._tls, 'expr_smoother', None)):
                 if _stab is not None and hasattr(_stab, 'reset'):
                     # A cut drops the carried state; an engine whose tallies are shared with its
                     # per-block clones (HF stabiliser, landmark smoother) keeps them, or the
@@ -6900,7 +7007,40 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             except Exception as _exc:
                 _swallowed('roop/ProcessMgr.py:smart_skip_warp', _exc, 'smart-skip warp failed; running full swap')
 
+        # Stage 5B restorer chain. Restorer 2 (`restorer_2`) refines restorer 1's output rather than
+        # redoing the swap crop, and the region expression restorer runs before the restorer at
+        # `_expr_slot` (roop/expression_restorer.chain_slot); when no restorer follows it, it runs
+        # after the temporal stabilisers below, as it always has.
+        from roop import expression_restorer as _er
+        _enh_chain_len = sum(1 for _q in self.processors if getattr(_q, 'type', None) == 'enhance')
+        _expr_cfg = _er.config()
+        _expr_slot = (_er.chain_slot(_expr_cfg.position, _enh_chain_len)
+                      if _expr_cfg.active else None)
+        _expr_done = False
+        _enh_k = 0
+        _enh_bypassed = False
+        # What the restorer post-steps below (dark guard, Restore Ultra's recombine, far-eye damping, region
+        # weights) and the HF stabiliser's residual take as "the swap". None = fake_frame, always, except when
+        # the expression restorer ran BETWEEN two restorers: its edit lives only in the chain, and recombining
+        # with the expression-less fake_frame put the swap's open eyes back (measured: blink hit 0.89 -> 0.06).
+        _swap_ref = None
         for p in self.processors:
+            if getattr(p, 'type', None) == 'enhance':
+                if (_expr_slot == _enh_k and not _smart_skip_reused and _raw_hit is None
+                        and fake_frame is not None):
+                    if enhanced_frame is not None:
+                        enhanced_frame = self._restore_expression(
+                            enhanced_frame, aligned_img, target_face,
+                            self._kps_in_crop(target_face, M, enhanced_frame, fake_frame))
+                        _swap_ref = (enhanced_frame if enhanced_frame.shape[:2] == fake_frame.shape[:2]
+                                     else cv2.resize(enhanced_frame, (fake_frame.shape[1], fake_frame.shape[0]),
+                                                     interpolation=cv2.INTER_AREA))
+                    else:
+                        fake_frame = self._restore_expression(
+                            fake_frame, aligned_img, target_face,
+                            self._kps_in_crop(target_face, M, fake_frame, fake_frame))
+                    _expr_done = True
+                _enh_k += 1
             if p.type == 'swap':
               if _smart_skip_reused:
                 self._count_stage3('smart_skip_faces')
@@ -7315,6 +7455,14 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     continue      # Restorer bypassed by Temporal Smart-Skip
                 if _raw_hit is not None:
                     continue      # served by the neighbouring block (roop.stab_dedup)
+                if _enh_bypassed and p.type == 'enhance':
+                    continue      # restorer 1 handed this small face the DoG unsharp; do not sharpen it twice
+                # Restorer 2 takes restorer 1's output (at its own, possibly larger, size), so the
+                # second network refines the first instead of overwriting it with a fresh restore.
+                _chain_in = enhanced_frame if (p.type == 'enhance' and enhanced_frame is not None
+                                               and fake_frame is not None) else None
+                _src_crop = fake_frame if _chain_in is None else _chain_in
+                _k_in = 1.0 if _chain_in is None else _chain_in.shape[1] / float(fake_frame.shape[1])
                 # Pooled (no global lock) ONLY when this enhancer built its own
                 # SessionPool (e.g. RestoreFormer++). Enhancers without a pool
                 # (GFPGAN/GPEN/CodeFormer/DMDNet) must take the global lock, or
@@ -7345,12 +7493,14 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 _realign = bool(_tmpl and _tmpl != swap_template
                                 and (roop.globals.enhancer_align or _force_align))
                 _A = None
-                enh_input = fake_frame
+                enh_input = _src_crop
                 if _realign:
                     try:
-                        _ss = fake_frame.shape[1]
+                        _ss = _src_crop.shape[1]
                         _M_e = estimate_norm(target_face.kps, _ss, mode=_tmpl)
-                        _A = _compose_affine(_M_e, _invert_affine(M))
+                        # M maps the frame onto the swap crop; a chained (larger) crop is the same
+                        # similarity scaled by _k_in.
+                        _A = _compose_affine(_M_e, _invert_affine(np.asarray(M, np.float64) * _k_in))
 
                         # The FFHQ framing is WIDER than every swap template, so
                         # a straight warp of the swap crop leaves a ring the
@@ -7369,11 +7519,11 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         _ctx = cv2.warpAffine(plate, _M_e, (_ss, _ss),
                                               flags=cv2.INTER_CUBIC,
                                               borderMode=cv2.BORDER_REPLICATE)
-                        _sw = cv2.warpAffine(fake_frame, _A, (_ss, _ss),
+                        _sw = cv2.warpAffine(_src_crop, _A, (_ss, _ss),
                                              flags=cv2.INTER_CUBIC,
                                              borderMode=cv2.BORDER_REPLICATE)
                         _cov = cv2.warpAffine(
-                            np.full(fake_frame.shape[:2], 255, np.uint8), _A,
+                            np.full(_src_crop.shape[:2], 255, np.uint8), _A,
                             (_ss, _ss), flags=cv2.INTER_NEAREST,
                             borderMode=cv2.BORDER_CONSTANT, borderValue=0)
                         # Feather the join so the restorer does not see a hard
@@ -7386,7 +7536,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                      ).astype(np.uint8)
                     except Exception as e:
                         bar_write(f"[ProcessMgr] enhancer re-align failed: {e}")
-                        _A, enh_input = None, fake_frame
+                        _A, enh_input = None, _src_crop
 
                 # `self_excluding` means the processor routes every session
                 # call through enhance_common.exclusive -- a pool lease when it
@@ -7418,6 +7568,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     with _prof('enhance_bypass'):
                         enhanced_frame = apply_dog_unsharp_mask(enh_input)
                     scale_factor = 1.0
+                    _enh_bypassed = True
                     self._restorer_bypasses = getattr(self, '_restorer_bypasses', 0) + 1
                 else:
                     with _prof('enhance'), _gpu_guard(pooled=_enh_excl, owner='enhance'):
@@ -7473,18 +7624,27 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         (enhanced_frame.shape[1], enhanced_frame.shape[0]),
                         flags=cv2.INTER_CUBIC,
                         borderMode=cv2.BORDER_REPLICATE)
+                if _chain_in is not None and enhanced_frame is not None:
+                    # The restorer reported its scale against ITS input (restorer 1's output); the
+                    # paste needs it against the swap crop, as an integer multiple.
+                    _tot = max(1, int(round(enhanced_frame.shape[1] / float(fake_frame.shape[1]))))
+                    _want = fake_frame.shape[1] * _tot
+                    if enhanced_frame.shape[:2] != (_want, _want):
+                        enhanced_frame = cv2.resize(enhanced_frame, (_want, _want),
+                                                    interpolation=cv2.INTER_CUBIC)
+                    scale_factor = _tot
                 if (_target_appearance is not None and enhanced_frame is not None):
                     # This guard runs for every restorer, including GPEN and
                     # UltraMax, after any template round-trip has returned to
                     # swap-crop space. Dark targets therefore cannot be lifted
                     # into a bright, unnaturally clean face by a GAN prior.
                     enhanced_frame = protect_restorer_output(
-                        enhanced_frame, fake_frame,
+                        enhanced_frame, fake_frame if _swap_ref is None else _swap_ref,
                         _target_appearance.get('tier'))
                 if (enhanced_frame is not None
                         and getattr(p, 'processorname', None) == 'restore_ultra'):
                     enhanced_frame = self._restore_ultra_recombine(
-                        enhanced_frame, fake_frame, target_face, M,
+                        enhanced_frame, fake_frame if _swap_ref is None else _swap_ref, target_face, M,
                         scale_factor)
                 # Pose-routed profile frames: the enhancer's eye prior renders
                 # the foreshortened (far) eye as if it faced the camera, which
@@ -7495,7 +7655,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         from roop.source_portfolio import damp_far_eye
                         _k = cv2.transform(np.asarray(target_face.kps, dtype=np.float32)[None], M)[0]
                         _k = _k * (enhanced_frame.shape[1] / float(fake_frame.shape[1]))
-                        enhanced_frame = damp_far_eye(enhanced_frame, fake_frame, _k, _angle_route.far_eye)
+                        enhanced_frame = damp_far_eye(enhanced_frame, fake_frame if _swap_ref is None else _swap_ref,
+                                                      _k, _angle_route.far_eye)
                         self._angle_route_stats.add('far_eye_damped')
                     except Exception as e:
                         bar_write(f"[ProcessMgr] far-eye damping failed: {e}")
@@ -7510,7 +7671,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                             with _prof('restore_regions'):
                                 _k = cv2.transform(np.asarray(target_face.kps, dtype=np.float32)[None], M)[0]
                                 _k = _k * (enhanced_frame.shape[1] / float(fake_frame.shape[1]))
-                                enhanced_frame = restore_regions.apply(enhanced_frame, fake_frame, _k, _rw)
+                                enhanced_frame = restore_regions.apply(
+                                    enhanced_frame, fake_frame if _swap_ref is None else _swap_ref, _k, _rw)
                         except Exception as e:
                             bar_write(f"[ProcessMgr] restorer region weights failed: {e}")
 
@@ -7560,8 +7722,8 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     frame_index=getattr(self._tls, 'frame_idx', None),
                     # Stage 5: carry the restorer's own residual (restored - swap) rather than
                     # the crop's sigma-1 band, when a restorer ran (roop/temporal_smoother.py).
-                    base=(fake_frame if (enhanced_frame is not None and _hf_band_residual())
-                          else None))
+                    base=((fake_frame if _swap_ref is None else _swap_ref)
+                          if (enhanced_frame is not None and _hf_band_residual()) else None))
                 if enhanced_frame is None:
                     fake_frame = _hf_crop
                 else:
@@ -7571,53 +7733,18 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         # Put the target's own expression back on the swapped face. Runs AFTER
         # the enhancer and its flicker stabiliser deliberately: the stabiliser
         # damps per-frame change to kill enhancer shimmer, and restoring first
-        # would let it smooth the expression straight back out. aligned_img is
-        # the untouched target crop in the same face-template space, so it is
-        # the driving face — no extra detection or alignment needed.
-        _ex = float(getattr(roop.globals, 'expression_restore_strength', 0.0) or 0.0)
-        # Eye-Gaze Follow Ratio (None = eyes follow _ex, the pre-split
-        # behaviour) and Blink Sync. Either alone is enough to run the stage.
-        _gz = getattr(roop.globals, 'expression_gaze_follow', None)
-        _gz = None if _gz is None else float(_gz)
-        _bk = bool(getattr(roop.globals, 'expression_blink_sync', False))
-        if _ex > 0.0 or (_gz is not None and _gz > 0.0) or _bk:
-            try:
-                # Built before the guard because the restorer decides the guard:
-                # self_excluding is true when it already keeps its own TensorRT
-                # contexts exclusive (a slot lease when pooled, its own lock when
-                # not), which is the only thing the global lock is for. Taking it
-                # anyway would serialise this stage against unrelated ones.
-                restorer = self._expression_restorer()
-                _region = getattr(roop.globals, 'expression_restore_region', 'all')
-                _crop = enhanced_frame if enhanced_frame is not None else fake_frame
-                with _prof('expression'):
-                    # Lock ONLY the session runs. The crop->tensor conversion and
-                    # the 512x512 float->uint8->BGR->resize on the way back are
-                    # pure CPU; holding the global GPU lock through them made
-                    # every other worker thread wait on work that never touched
-                    # the GPU. Same split as the swap path above, which keeps
-                    # prepare_crop_frame / normalize_swap_frame outside the guard.
-                    _prepared = restorer.prepare(_crop, aligned_img, _bk)
-                    _landmark_kwargs = {}
-                    _stage2 = getattr(self._tls, 'stage2_stabilizer', None)
-                    _tid = self._temporal_track_id(target_face)
-                    if _tid is None and isinstance(target_face, dict):
-                        _tid = target_face.get('_stage2_track')
-                    if _bk and _stage2 is not None and _tid is not None:
-                        _landmark_kwargs['landmark_filter'] = lambda role, points: _stage2.crop_landmarks(
-                            _tid, role, points)
-                    with _gpu_guard(pooled=restorer.self_excluding, owner='expression'):
-                        _raw = restorer.infer(_prepared, _ex, _region,
-                                              gaze=_gz, blink=_bk, **_landmark_kwargs)
-                    _crop = restorer.finish(_raw, _crop)
-                if enhanced_frame is not None:
-                    enhanced_frame = _crop
-                else:
-                    fake_frame = _crop
-            except Exception as e:
-                if _gpu_recovery.is_fatal_cuda_error(e):
-                    raise
-                bar_write(f"[ProcessMgr] expression restore failed: {e}")
+        # would let it smooth the expression straight back out. Stage 5B: the
+        # region restorer can instead run inside the restorer chain
+        # (`expression_pipeline_position`); it then ran already (_expr_done).
+        if not _expr_done:
+            if enhanced_frame is not None:
+                enhanced_frame = self._restore_expression(
+                    enhanced_frame, aligned_img, target_face,
+                    self._kps_in_crop(target_face, M, enhanced_frame, fake_frame))
+            else:
+                fake_frame = self._restore_expression(
+                    fake_frame, aligned_img, target_face,
+                    self._kps_in_crop(target_face, M, fake_frame, fake_frame))
 
         # ── Skin detail transfer ──────────────────────────────────────────────
         # The generator produces smooth 256px skin and the enhancer hallucinates

@@ -29,7 +29,7 @@ def valid_enhancer_names():
     with open(os.path.join(APP, 'roop', 'core.py'), encoding='utf-8') as f:
         src = f.read()
     names = set(re.findall(
-        r"roop\.globals\.selected_enhancer\s*==\s*'([^']+)'", src))
+        r"(?:roop\.globals\.)?selected_enhancer\s*==\s*'([^']+)'", src))
     names.add('None')
     return names
 

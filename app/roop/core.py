@@ -957,6 +957,74 @@ def start() -> None:
     print('Headless batch processing is not implemented - falling through to UI.')
 
 
+def enhancer_plugin(selected_enhancer):
+    """`{processor_key: options}` for one restorer name; `{}` for None, 'Adaptive' or an unknown name.
+
+    The single place a UI restorer name becomes a processor, shared by restorer 1 (`selected_enhancer`)
+    and the Stage 5B second slot (`restorer_2`)."""
+    if selected_enhancer in ('CodeFormer', 'codeformer'):
+        selected_enhancer = 'Codeformer'
+    elif selected_enhancer in ('CodeFormer (fp16)', 'codeformer (fp16)'):
+        selected_enhancer = 'Codeformer (fp16)'
+    if selected_enhancer == 'GFPGAN':
+        return {"gfpgan": {}}
+    elif selected_enhancer == 'Codeformer':
+        return {"codeformer": {}}
+    elif selected_enhancer == 'Codeformer (fp16)':
+        return {"codeformer": {"fp16": True}}
+    elif selected_enhancer == 'DMDNet':
+        return {"dmdnet": {}}
+    elif selected_enhancer == 'GPEN 256':
+        return {"gpen": {"size": 256}}
+    elif selected_enhancer == 'GPEN 256 Pro':
+        # Upgraded GPEN 256: sharper, high dermal micro-textures, photoreal chrominance,
+        # and lock-free pooled execution matching native GPEN 256 speed.
+        return {"gpen_256_pro": {}}
+    elif selected_enhancer == 'GPEN 256 Ultra':
+        return {"gpen_256_pro": {}}
+    elif selected_enhancer == 'GPEN Realistic':
+        # GPEN-256's luminance with the swapper's colour, on a pooled, lean host
+        # path. See Enhance_GPENRealistic: the "cartoonish" look people report
+        # from GPEN-256 is a 2.96 chroma drift, not a detail deficit -- its
+        # detail already beats CodeFormer-512 at a sixth of the cost.
+        return {"gpen_realistic": {}}
+    elif selected_enhancer == 'GPEN':
+        return {"gpen": {"size": 512}}
+    elif selected_enhancer == 'GPEN Ultimate':
+        # GPEN-512's weights with forced FFHQ alignment and an anti-halo
+        # finish (bilateral detail, eye clarity, bounded sharpen). No extra
+        # network and no extra VRAM over 'GPEN' -- see Enhance_GPENUltimate.
+        return {"gpen_ultimate": {}}
+    elif selected_enhancer in ('GPEN 1024', 'GPEN 2048'):
+        # The VRAM governor may step a render's GPEN down (2048 -> 1024 -> 512)
+        # when the job would not leave the safety margin free. Outside a
+        # governed render (preview, benches) this is the requested size.
+        from roop.vram_governor import governed_gpen_size, gpen_size_for
+        return {"gpen": {"size": governed_gpen_size(
+            gpen_size_for(selected_enhancer))}}
+    elif selected_enhancer == 'UltraMax':
+        # codeformer.fp16.onnx -- the same weights as 'Codeformer (fp16)' -- on
+        # a leaner host path, followed by a structure-gated texture restore. See
+        # Enhance_UltraMax for the per-face cost table it is built from.
+        return {"ultramax": {}}
+    elif selected_enhancer == 'Restoreformer++':
+        return {"restoreformer++": {}}
+    elif selected_enhancer == 'Restore Ultra':
+        # RestoreFormer++'s weights with forced FFHQ alignment and a gentler
+        # anti-halo finish than GPEN Ultimate's. No extra network and no extra
+        # VRAM over 'Restoreformer++' -- see Enhance_RestoreUltra.
+        return {"restore_ultra": {}}
+    elif selected_enhancer == 'KEEP (sidecar)':
+        # Experimental: runs in sidecar_keep/.venv as a separate process
+        # (dependency conflict with the main env); passes through unenhanced
+        # when the sidecar isn't installed. See app/sidecar_keep/README.md.
+        return {"keep": {}}
+    elif selected_enhancer in ('Tile Diffusion Synthesizer', 'Tile Diffusion', 'TileDiffusion'):
+        return {"tile_diffusion": {}}
+
+    return {}
+
+
 def get_processing_plugins(masking_engine, swap_model='inswapper', target_face=None, enable_adaptive_lod=False):
     """Build the processor dict for ProcessOptions.
 
@@ -991,61 +1059,18 @@ def get_processing_plugins(masking_engine, swap_model='inswapper', target_face=N
         roop.globals.selected_enhancer = 'Codeformer (fp16)'
 
     _adaptive_requested = roop.globals.selected_enhancer == 'Adaptive'
-    if not _adaptive_requested and roop.globals.selected_enhancer == 'GFPGAN':
-        processors.update({"gfpgan": {}})
-    elif roop.globals.selected_enhancer == 'Codeformer':
-        processors.update({"codeformer": {}})
-    elif roop.globals.selected_enhancer == 'Codeformer (fp16)':
-        processors.update({"codeformer": {"fp16": True}})
-    elif roop.globals.selected_enhancer == 'DMDNet':
-        processors.update({"dmdnet": {}})
-    elif roop.globals.selected_enhancer == 'GPEN 256':
-        processors.update({"gpen": {"size": 256}})
-    elif roop.globals.selected_enhancer == 'GPEN 256 Pro':
-        # Upgraded GPEN 256: sharper, high dermal micro-textures, photoreal chrominance,
-        # and lock-free pooled execution matching native GPEN 256 speed.
-        processors.update({"gpen_256_pro": {}})
-    elif roop.globals.selected_enhancer == 'GPEN 256 Ultra':
-        processors.update({"gpen_256_pro": {}})
-    elif roop.globals.selected_enhancer == 'GPEN Realistic':
-        # GPEN-256's luminance with the swapper's colour, on a pooled, lean host
-        # path. See Enhance_GPENRealistic: the "cartoonish" look people report
-        # from GPEN-256 is a 2.96 chroma drift, not a detail deficit -- its
-        # detail already beats CodeFormer-512 at a sixth of the cost.
-        processors.update({"gpen_realistic": {}})
-    elif roop.globals.selected_enhancer == 'GPEN':
-        processors.update({"gpen": {"size": 512}})
-    elif roop.globals.selected_enhancer == 'GPEN Ultimate':
-        # GPEN-512's weights with forced FFHQ alignment and an anti-halo
-        # finish (bilateral detail, eye clarity, bounded sharpen). No extra
-        # network and no extra VRAM over 'GPEN' -- see Enhance_GPENUltimate.
-        processors.update({"gpen_ultimate": {}})
-    elif roop.globals.selected_enhancer in ('GPEN 1024', 'GPEN 2048'):
-        # The VRAM governor may step a render's GPEN down (2048 -> 1024 -> 512)
-        # when the job would not leave the safety margin free. Outside a
-        # governed render (preview, benches) this is the requested size.
-        from roop.vram_governor import governed_gpen_size, gpen_size_for
-        processors.update({"gpen": {"size": governed_gpen_size(
-            gpen_size_for(roop.globals.selected_enhancer))}})
-    elif roop.globals.selected_enhancer == 'UltraMax':
-        # codeformer.fp16.onnx -- the same weights as 'Codeformer (fp16)' -- on
-        # a leaner host path, followed by a structure-gated texture restore. See
-        # Enhance_UltraMax for the per-face cost table it is built from.
-        processors.update({"ultramax": {}})
-    elif roop.globals.selected_enhancer == 'Restoreformer++':
-        processors.update({"restoreformer++": {}})
-    elif roop.globals.selected_enhancer == 'Restore Ultra':
-        # RestoreFormer++'s weights with forced FFHQ alignment and a gentler
-        # anti-halo finish than GPEN Ultimate's. No extra network and no extra
-        # VRAM over 'Restoreformer++' -- see Enhance_RestoreUltra.
-        processors.update({"restore_ultra": {}})
-    elif roop.globals.selected_enhancer == 'KEEP (sidecar)':
-        # Experimental: runs in sidecar_keep/.venv as a separate process
-        # (dependency conflict with the main env); passes through unenhanced
-        # when the sidecar isn't installed. See app/sidecar_keep/README.md.
-        processors.update({"keep": {}})
-    elif roop.globals.selected_enhancer in ('Tile Diffusion Synthesizer', 'Tile Diffusion', 'TileDiffusion'):
-        processors.update({"tile_diffusion": {}})
+    if not _adaptive_requested:
+        processors.update(enhancer_plugin(roop.globals.selected_enhancer))
+        # Stage 5B: a second restorer refines the first's output (ProcessMgr chains them in
+        # this dict's order). The same network twice is one processor key, so it is refused.
+        _r2 = getattr(roop.globals, 'restorer_2', None)
+        if _r2 not in (None, '', 'None', 'Adaptive'):
+            _extra = enhancer_plugin(_r2)
+            if any(k in processors for k in _extra):
+                print(f'[Restorer] restorer 2 ({_r2}) is the same network as restorer 1 '
+                      f'({roop.globals.selected_enhancer}); the second slot is ignored.', flush=True)
+            else:
+                processors.update(_extra)
 
     # A bare string stays a bare string for every existing caller (the Gradio
     # tab, virtualcam, the per-frame mask path) — none of them has to learn

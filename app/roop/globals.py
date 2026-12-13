@@ -269,6 +269,23 @@ roto_preview_frame = None    # UI frame number of the frame /api/preview is draw
 # Blink sync: pin the swapped lids to the target's measured opening with
 # LivePortrait's eye retargeting MLP. Runs the stage even at strength 0.
 expression_blink_sync = False
+# Stage 5B region expression restorer (roop/expression_restorer.ExpressionConfig holds the meaning and the
+# clamps) and the second restorer slot (roop/core.enhancer_plugin).
+expression_restorer = False
+expression_eyes_factor = 1.0
+expression_brows_factor = 0.75
+expression_lips_factor = 1.0
+expression_neutral_factor = 1.10
+expression_relative_eyes = False
+expression_relative_brows = False
+expression_relative_lips = False
+expression_retarget_eyes = False
+expression_normalize_eyes = False
+expression_eyes_threshold = 0.40
+expression_max_open_ratio = 0.45
+expression_smooth_keypoints = True
+expression_pipeline_position = 'beginning'
+restorer_2 = 'None'
 # Lip-sync (MuseTalk): regenerate the mouth region to match a driving audio
 # track, post-composite (same slot as restore_original_mouth — the two are
 # mutually exclusive, see ProcessMgr.process_face). audio_source picks what

@@ -247,6 +247,11 @@ def legacy_gaze_follow(strength, region):
     return strength if region in ('all', 'eyes') else 0.0
 
 
+def _expression_restorer_keys():
+    from roop.expression_restorer import ExpressionConfig
+    return tuple(ExpressionConfig.KEYS)
+
+
 def expression_stage_active(get):
     """Whether the expression restorer runs, from any settings source.
 
@@ -259,9 +264,12 @@ def expression_stage_active(get):
             return float(get(key, 0.0) or 0.0)
         except (TypeError, ValueError):
             return 0.0
+    from roop.expression_restorer import ExpressionConfig
+    region = ExpressionConfig.from_source({k: get(k, None) for k in ExpressionConfig.KEYS})
     return (_f('expression_restore_strength') > 0.0
             or _f('expression_gaze_follow') > 0.0
-            or bool(get('expression_blink_sync', False)))
+            or bool(get('expression_blink_sync', False))
+            or region.active)
 
 
 def apply_env(cfg, environ, keys=None):
@@ -1362,6 +1370,24 @@ class Settings:
         # Blink sync: pin the swapped lids to the target's measured opening
         # (LivePortrait eye retargeting). Loads ~115 MB of models on first use.
         self.expression_blink_sync = self.default_get(data, 'expression_blink_sync', False)
+        # Stage 5B region expression restorer (roop/expression_restorer.py: ExpressionConfig holds the meaning,
+        # the clamps and these same defaults; tests/test_stage5b_expression_restorer checks they agree) and the
+        # second restorer slot. Off by default; the measured verdict is in PIPELINE_STATE.md §9.
+        self.expression_restorer = self.default_get(data, 'expression_restorer', False)
+        self.expression_eyes_factor = self.default_get(data, 'expression_eyes_factor', 1.0)
+        self.expression_brows_factor = self.default_get(data, 'expression_brows_factor', 0.75)
+        self.expression_lips_factor = self.default_get(data, 'expression_lips_factor', 1.0)
+        self.expression_neutral_factor = self.default_get(data, 'expression_neutral_factor', 1.10)
+        self.expression_relative_eyes = self.default_get(data, 'expression_relative_eyes', False)
+        self.expression_relative_brows = self.default_get(data, 'expression_relative_brows', False)
+        self.expression_relative_lips = self.default_get(data, 'expression_relative_lips', False)
+        self.expression_retarget_eyes = self.default_get(data, 'expression_retarget_eyes', False)
+        self.expression_normalize_eyes = self.default_get(data, 'expression_normalize_eyes', False)
+        self.expression_eyes_threshold = self.default_get(data, 'expression_eyes_threshold', 0.40)
+        self.expression_max_open_ratio = self.default_get(data, 'expression_max_open_ratio', 0.45)
+        self.expression_smooth_keypoints = self.default_get(data, 'expression_smooth_keypoints', True)
+        self.expression_pipeline_position = self.default_get(data, 'expression_pipeline_position', 'beginning')
+        self.restorer_2 = self.default_get(data, 'restorer_2', 'None')
         # Stage 11 "Expression & Gaze Fidelity" (roop/expression_fidelity.py): all three are bit-exact
         # no-ops at their defaults. Not default-on: the iris and crease passes are calibrated on
         # synthetic faces only, and the wide-mouth mode replaces the swap's teeth (see oral_cavity).
@@ -1743,6 +1769,8 @@ class Settings:
             'expression_restore_region': self.expression_restore_region,
             'expression_gaze_follow': self.expression_gaze_follow,
             'expression_blink_sync': self.expression_blink_sync,
+            **{_key: getattr(self, _key) for _key in _expression_restorer_keys()},
+            'restorer_2': self.restorer_2,
             'pupil_gaze_retention': self.pupil_gaze_retention,
             'micro_expression_restore': self.micro_expression_restore,
             'inner_mouth_preserve': self.inner_mouth_preserve,

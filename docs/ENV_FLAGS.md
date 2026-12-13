@@ -908,6 +908,7 @@ the Face Swap tab. One env flag exists, for the GridSample rewrite below.
 |---|---|---|
 | `ROOP_EXPR_PATCH_GRIDSAMPLE` | `1` | Rewrite the warping module's 5-D `GridSample` nodes so it runs entirely on the GPU. `0` keeps the stock model and its CPU partition. |
 | `ROOP_EXPR_POOL` | `0` (off) | Independent restorer instances so the stage runs N-wide instead of serialised. **Costs ~Nx its VRAM** — see below. |
+| `ROOP_EXPR_SMOOTH_MIN_CUTOFF` / `ROOP_EXPR_SMOOTH_BETA` | `0.25` / `40` | Stage 5B region expression restorer: the One-Euro filter on the transferred keypoint delta (`roop/expression_restorer.DeltaSmoother`), min cutoff in cycles per frame and the speed coefficient in delta units per frame. A/B levers; `expression_smooth_keypoints` turns the filter off. |
 
 ### What the feature costs, and the one stage still running single-file
 

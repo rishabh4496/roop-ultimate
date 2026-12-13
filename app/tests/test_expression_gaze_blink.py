@@ -183,7 +183,7 @@ class TestProcessMgrGate(unittest.TestCase):
         self.assertIn("expression_gaze_follow", block)
         self.assertIn("expression_blink_sync", block)
         self.assertIn("gaze=_gz, blink=_bk", block)
-        self.assertIn("restorer.prepare(_crop, aligned_img, _bk)", block)
+        self.assertIn("restorer.prepare(crop, aligned_img, _bk)", block)   # Stage 5B: _restore_expression(crop, ...)
 
 
 if __name__ == '__main__':
