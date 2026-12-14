@@ -65,3 +65,14 @@ The dropout counts are not comparable as printed. Scoring the saved Stage 7 rend
 - **A distributed render records its internal chunks in History.** Each chunk appears as `chunk_NNNNN_source.mp4`, and with the 200-entry cap they push out real runs. The A-tier harness triggers it too; the entries from this verification were removed.
 - **A full-suite timing budget is tight.** `face_engine` `test_everything_around_the_network_fits_its_budget[3840]` measured 16.97 ms against 16.0 ms in one full run and passed three times alone. The threshold was not changed.
 - **A test ceiling was raised during this work:** the legacy Face Swap keyboard budget is 251 tab stops (was 203). The legacy controls stay keyboard-reachable.
+
+## Upload to output, 2026-12-15
+
+Each case was uploaded through React UI v2 and rendered on the running app; the output file was then checked. Passing: trimmed range with audio (0 ms offset), phone clip with a rotation tag, EXIF-rotated photo, still image, 481x361 4:4:4, 10-bit and 4:2:2 H.264, 5120x2880, variable frame rate, MOV with PCM audio, AV1/Opus WebM, non-English filename, 2160x4096, and a two-job queue. Three defects were fixed on the way (see the [changelog](CHANGELOG.md)). After the fixes: 85 test files touching the changed modules, 1480 passed, 6 skipped. The full suite has not been run on this tree.
+
+Still open:
+
+- The Studio preview of a rotated phone clip is shown on its side. The output is correct.
+- A non-English filename is reduced to underscores (`_ _ _ _.mp4`).
+- With `identity_confidence_threshold: 0.7`, hard frames are left unswapped: 48 of 90 on the WebM case, 0 with the threshold off.
+- On a sideways, closed-eye face the swap painted the eyes open.

@@ -285,6 +285,13 @@ def finalize_render(temp_video: str, destination: str, *,
             result["kept_intermediate"] = temp_video if os.path.exists(temp_video) else None
             return result
 
+    # A rotated source (a phone clip): the frames were processed as stored, so the output needs the same tag. Before
+    # the VFR re-stamp and the mux, which both work on this file.
+    if (video_source or audio_source):
+        from roop import util_ffmpeg
+        if not util_ffmpeg.carry_display_rotation(temp_video, video_source or audio_source):
+            result["problems"].append("could not copy the source's rotation; the output would play sideways")
+
     # A variable-frame-rate source: re-stamp the intermediate's samples at the source's own timestamps BEFORE the mux,
     # so the muxed file keeps every frame where the camera put it (the mux copies packets and their timestamps).
     vsrc = video_source or audio_source

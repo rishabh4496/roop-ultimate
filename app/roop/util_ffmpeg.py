@@ -326,6 +326,45 @@ def _extract_frames_from_animated_webp(target_path: str, trim_frame_start, trim_
         return False
 
 
+def display_rotation(path: str) -> int:
+    """The first video stream's display-matrix rotation in degrees (ffmpeg's counter-clockwise convention), 0 if none."""
+    import json
+    from roop.ffmpeg_path import ffprobe_binary
+    try:
+        out = subprocess.run([ffprobe_binary() or 'ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                              '-show_entries', 'stream_side_data=rotation', '-of', 'json', path],
+                             capture_output=True, timeout=30, creationflags=0x08000000 if os.name == 'nt' else 0).stdout
+        stream = (json.loads(out.decode('utf-8', 'replace') or '{}').get('streams') or [{}])[0]
+        for data in stream.get('side_data_list') or []:
+            if 'rotation' in data:
+                return int(float(data['rotation'])) % 360
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        _swallowed("roop/util_ffmpeg.py:display_rotation", exc, "the source is treated as unrotated")
+    return 0
+
+
+def carry_display_rotation(video: str, source: str) -> bool:
+    """Give `video` the display rotation of `source`. A stream copy, so no pixel changes.
+
+    Every decode here runs without auto-rotation, so a phone clip is swapped and encoded as STORED (usually on its
+    side). The source only looks upright because of its rotation tag; an output without the same tag plays sideways
+    (found 2026-12-15). Call it on the silent encode, before the audio mux, which copies the tag with the stream."""
+    angle = display_rotation(source)
+    if not angle or display_rotation(video) == angle:
+        return True
+    stem, ext = os.path.splitext(video)
+    tmp = f"{stem}.rotating{ext}"
+    args = ['-display_rotation:v:0', str(angle), '-i', video, '-map', '0', '-c', 'copy', '-map_metadata', '0']
+    if ext.lower() in ('.mp4', '.mov', '.m4v'):
+        args += ['-movflags', '+faststart']
+    if run_ffmpeg(args + [tmp]) and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+        os.replace(tmp, video)
+        return True
+    with contextlib.suppress(OSError):
+        os.remove(tmp)
+    return False
+
+
 def extract_frames(target_path : str, trim_frame_start, trim_frame_end, fps : float) -> bool:
     util.create_temp(target_path)
     temp_directory_path = util.get_temp_directory_path(target_path)
@@ -336,7 +375,8 @@ def extract_frames(target_path : str, trim_frame_start, trim_frame_end, fps : fl
         return _extract_frames_from_animated_webp(target_path, trim_frame_start, trim_frame_end, temp_directory_path)
 
     fps = util.constant_frame_rate(fps)
-    commands = ['-i', target_path, '-q:v', '1', '-pix_fmt', 'rgb24', ]
+    # As stored, like every other decode path: the rotation tag is put on the finished file instead.
+    commands = ['-noautorotate', '-i', target_path, '-q:v', '1', '-pix_fmt', 'rgb24', ]
     if trim_frame_start is not None and trim_frame_end is not None:
         commands.extend([ '-vf', 'trim=start_frame=' + str(trim_frame_start) + ':end_frame=' + str(trim_frame_end) + ',' + util.cfr_video_filter(fps) ])
     else:
@@ -1049,13 +1089,9 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
            # ffmpeg's default (map from input 0) is what silently dropped
            # creation_time on every render before this.
            #
-           # GLOBAL metadata only, deliberately. Stream-level side data --
-           # in particular the display matrix that encodes rotation -- is NOT
-           # touched by this flag. That matters: the decode pipe runs
-           # `-noautorotate` (see nvdec_reader) so frames are processed in
-           # RAW orientation, and stamping the source's rotation onto them
-           # would make a player rotate footage that was never un-rotated.
-           # Do not widen this to `-map_metadata:s:v`.
+           # GLOBAL metadata only. The rotation tag is not metadata this mux
+           # takes from the original: it travels on the video stream it copies
+           # (input 0), where carry_display_rotation put it.
            '-map_metadata', '1',
            '-c:v', 'copy', '-c:a', 'copy',
            '-fps_mode', 'cfr',          # (`-vsync cfr` beside it was the deprecated spelling of the same option)

@@ -298,3 +298,20 @@ class CounterLineTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ManifestKeepsANonBt709ColourPlan(unittest.TestCase):
+    """A BT.601 source puts a ColorPlan in the writer options; the manifest must still be written and match."""
+
+    def test_the_manifest_is_json_and_a_second_run_resumes_from_it(self):
+        info = {"color": {"color_space": "smpte170m", "color_primaries": "smpte170m",
+                          "color_transfer": "smpte170m", "color_range": "tv"}, "pix_fmt": "yuv420p"}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("roop.capturer._probe_video", return_value=info):
+            w = _writer(tmp)
+            self.assertIsNotNone(w._writer_options["color"], "this source needs its own colour plan")
+            with open(sw.manifest_path(w.target_video), encoding="utf-8") as fh:
+                saved = json.load(fh)
+            self.assertEqual(saved["writer_options"]["color"]["matrix"], "smpte170m")
+            self.assertEqual(saved["writer_options"], w._identity["writer_options"])
+            self.assertFalse(os.path.exists(sw.manifest_path(w.target_video) + ".tmp"))

@@ -786,6 +786,9 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     # The synthetic-media label: each chunk worker labels its own chunk, but the remux below maps the SOURCE's global
     # metadata, so before 2026-12-08 the joined deliverable carried no label. Written by the mux, as Stage 4 does.
     label = bool(getattr(cfg, "synthetic_label", True))
+    # The join is rebuilt from elementary streams, which carry no rotation tag.
+    from roop.util_ffmpeg import carry_display_rotation
+    carry_display_rotation(str(joined), str(source))
     if settings.get("skip_audio"):
         shutil.copyfile(joined, output)
         if label:

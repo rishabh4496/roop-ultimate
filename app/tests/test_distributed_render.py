@@ -201,6 +201,7 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
     monkeypatch.setitem(sys.modules, "project_checkpoint", checkpoint)
     util = types.ModuleType("roop.util_ffmpeg")
     util.restore_audio = remux or (lambda joined, audio, a, b, out, **kw: Path(out).write_bytes(b"o") or True)
+    util.carry_display_rotation = lambda video, source: True
     monkeypatch.setitem(sys.modules, "roop.util_ffmpeg", util)
 
     class Cfg:

@@ -30,6 +30,7 @@ from roop.degrade import swallowed as _swallowed
 
 import errno
 import gc
+import dataclasses
 import json
 import os
 import shutil
@@ -214,7 +215,9 @@ class SegmentedVideoWriter:
             "codec": codec,
             "crf": crf,
             "signature": signature or "",
-            "writer_options": self._writer_options,
+            # The manifest and journal are JSON: the writers get the ColorPlan itself, the identity its fields.
+            "writer_options": {**self._writer_options,
+                               "color": dataclasses.asdict(color) if color is not None else None},
         }
         # Only present for a managed HDR render (roop/hdr_pipeline.py), so an
         # SDR manifest written before this key existed still matches (None ==

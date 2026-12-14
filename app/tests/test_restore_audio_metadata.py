@@ -20,18 +20,18 @@ return code is 0.  This is the same shape as the defects the swap audit keeps
 missing -- an operation reports success while quietly not doing the part nobody
 asserted on.
 
-THE HALF THAT MUST NOT REGRESS.  `-map_metadata 1` maps GLOBAL metadata only.
-Stream-level side data -- specifically the display matrix that encodes rotation
--- is left untouched, and it has to stay that way.  The decode pipe runs
-`-noautorotate` (roop/nvdec_reader.py), so frames are detected, swapped and
-encoded in RAW orientation; stamping the source's rotation onto the result
-would make a player rotate footage that was never un-rotated, turning correct
-output sideways on exactly the phone/action-cam clips that carry the tag.
-Verified on hardware that rotation side data is absent from the output both
-before and after this change.  Do not widen this to `-map_metadata:s:v`.
+ROTATION IS NOT THIS MUX'S JOB. `-map_metadata 1` maps GLOBAL metadata only. The
+display matrix lives on the video STREAM, which the mux copies from input 0, and
+`util_ffmpeg.carry_display_rotation` puts it there first. Decoding runs without
+auto-rotation, so the frames are encoded as stored and the output NEEDS the
+source's tag. An earlier version of this note claimed the opposite, and every
+phone clip came out on its side (2026-12-15). Do not widen the mux to
+`-map_metadata:s:v`: the other per-stream tags of the original do not apply.
 """
 
 import os
+import tempfile
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -70,13 +70,12 @@ class RestoreAudioMetadataTests(unittest.TestCase):
                          "input 0 is the file ffmpeg just encoded")
 
     def test_rotation_side_data_is_not_mapped(self):
-        """Widening this to per-stream would rotate already-unrotated frames."""
+        """Per-stream tags of the original (encoder, handler) do not describe the new video stream."""
         cmd = _captured_command()
         for arg in cmd:
             self.assertFalse(
                 arg.startswith("-map_metadata:"),
-                f"per-stream metadata mapping ({arg}) would carry the source's "
-                "display matrix onto frames decoded with -noautorotate")
+                f"per-stream metadata mapping ({arg}) copies the original's stream tags")
 
     def test_the_stream_mapping_and_stream_copy_are_unchanged(self):
         """Metadata must ride along with, not displace, the existing mux."""
@@ -92,6 +91,31 @@ class RestoreAudioMetadataTests(unittest.TestCase):
         """An ffmpeg option after the output filename applies to nothing."""
         cmd = _captured_command()
         self.assertLess(cmd.index("-map_metadata"), cmd.index("final.mp4"))
+
+
+class ARotatedSourceGivesARotatedOutput(unittest.TestCase):
+    """Real ffmpeg: a clip stored sideways with a 90-degree tag, rendered as stored, finalized."""
+
+    def test_the_finished_file_carries_the_tag(self):
+        from roop import finalize_output
+        from roop.ffmpeg_path import ffmpeg_binary
+
+        def ff(*args):
+            subprocess.run([ffmpeg_binary(), "-v", "error", "-y", *args], check=True)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(util_ffmpeg.roop.globals, "log_level", "error"):
+            flat, source, encode, output = (os.path.join(tmp, n) for n in ("flat.mp4", "src.mp4", "enc.mp4", "out.mp4"))
+            ff("-f", "lavfi", "-i", "testsrc=size=128x96:rate=10:duration=0.8", "-pix_fmt", "yuv420p", flat)
+            ff("-display_rotation:v:0", "90", "-i", flat, "-c", "copy", source)
+            ff("-noautorotate", "-i", source, "-pix_fmt", "yuv420p", encode)      # what the render writes
+            self.assertEqual(util_ffmpeg.display_rotation(source), 90)
+            self.assertEqual(util_ffmpeg.display_rotation(encode), 0)
+            result = finalize_output.finalize_render(
+                encode, output, audio_source=None, video_source=source, trim_start=0, trim_end=8,
+                expected_frames=8, skip_audio=True)
+            self.assertTrue(result["ok"], result["problems"])
+            self.assertEqual(util_ffmpeg.display_rotation(output), 90)
 
 
 if __name__ == "__main__":

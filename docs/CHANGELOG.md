@@ -5,6 +5,14 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-15
+
+- **Upload-to-output verification: four defects fixed.** Found by uploading each format through React UI v2 and checking the rendered file.
+  - **The app died on common camera formats.** 10-bit, 4:2:2 or 4:4:4 H.264, 4:2:2 HEVC and H.264 wider than 4096 px abort inside PyNvVideoCodec, with no Python error. The GPU's decoder capabilities are now asked before a decoder is created, and anything unsupported is decoded in software.
+  - **Phone clips came out on their side.** Frames are processed as stored, and the output did not carry the source's rotation tag. It does now. "Keep frames" extraction no longer auto-rotates, so every path works on the same pixels.
+  - **Renders of non-BT.709 sources could not be resumed.** The resume manifest failed to serialise the colour plan.
+  - Regression tests: `test_video_io_hw.py`, `test_restore_audio_metadata.py`, `test_segment_parts.py`.
+
 ## 2026-12-14
 
 - **React UI v2 release verification.** Gates and results: [React UI v2 release checklist](REACT_UI_V2_RELEASE_CHECKLIST.md).

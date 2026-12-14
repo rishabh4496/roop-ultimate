@@ -40,10 +40,12 @@ from __future__ import annotations
 
 import collections
 import ctypes
+import functools
 import gc
 import json
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -53,6 +55,7 @@ from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
 import numpy as np
 
 from roop.degrade import swallowed as _swallowed
+from roop.ffmpeg_path import ffprobe_binary
 
 BACKEND_NVDEC_DLPACK = "NVDEC-DLPack"
 BACKEND_NVDEC_PIPE = "NVDEC-Pipe"       # the existing ``ffmpeg -hwaccel cuda`` raw pipe (nvdec_reader.py)
@@ -384,6 +387,55 @@ def _codec_name(nvc, codec_id) -> str:
 
 
 # --------------------------------------------------------------------------------------------------------------
+# What this GPU can decode. Asked BEFORE a PyNvVideoCodec decoder is created, never found out by trying: for a
+# stream the chip cannot decode (10-bit, 4:2:2 or 4:4:4 H.264; 4:2:2 HEVC; H.264 wider than 4096) the library does
+# not raise, its C++ side calls abort() and the whole app dies with no Python error (found 2026-12-15).
+# --------------------------------------------------------------------------------------------------------------
+
+_NVDEC_CODECS = {"h264": "H264", "hevc": "HEVC", "av1": "AV1", "vp9": "VP9", "vp8": "VP8", "mpeg1video": "MPEG1",
+                 "mpeg2video": "MPEG2", "mpeg4": "MPEG4", "vc1": "VC1", "mjpeg": "JPEG"}
+_PIX_FMT = re.compile(r"(?:yuvj?(420|422|444)p(?:(9|10|12|14|16)(?:le|be))?|nv12)$")
+
+
+@functools.lru_cache(maxsize=256)
+def _stream_shape(path: str, size: int, mtime_ns: int) -> Tuple[str, str, int, int]:
+    """(codec, pix_fmt, coded width, coded height). Cached per file CONTENT: an upload can reuse a name."""
+    command = [ffprobe_binary(), "-v", "error", "-select_streams", "v:0",
+               "-show_entries", "stream=codec_name,pix_fmt,width,height", "-of", "json", path]
+    out = subprocess.run(command, capture_output=True, timeout=30,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    stream = (json.loads(out.decode("utf-8", "replace") or "{}").get("streams") or [{}])[0]
+    return (str(stream.get("codec_name") or ""), str(stream.get("pix_fmt") or ""),
+            int(stream.get("width") or 0), int(stream.get("height") or 0))
+
+
+def require_nvdec_support(path: str, nvc: Any, *, gpu_id: int = 0) -> None:
+    """Raise HwUnavailable unless this GPU reports that NVDEC can decode ``path``. Not knowing is a refusal: the
+    software decoder is slower, a wrong guess kills the process."""
+    name = os.path.basename(str(path))
+    try:
+        stat = os.stat(path)
+        codec, pix_fmt, width, height = _stream_shape(str(path), stat.st_size, stat.st_mtime_ns)
+        match = _PIX_FMT.match(pix_fmt)
+        if codec not in _NVDEC_CODECS or not match or width <= 0 or height <= 0:
+            raise HwUnavailable(f"NVDEC is not used for {name}: {codec or 'unknown codec'} "
+                                f"{pix_fmt or 'unknown pixel format'} {width}x{height}")
+        caps = nvc.GetDecoderCaps(int(gpu_id), nvc.cudaVideoCodec.__members__[_NVDEC_CODECS[codec]],
+                                  nvc.cudaVideoChromaFormat.__members__[match.group(1) or "420"],
+                                  int(match.group(2) or 8))
+        fits = (caps["supported"]
+                and caps["width_min"] <= width <= caps["width_max"]
+                and caps["height_min"] <= height <= caps["height_max"]
+                and -(-width // 16) * -(-height // 16) <= caps["mb_num_max"])
+    except HwUnavailable:
+        raise
+    except Exception as exc:
+        raise HwUnavailable(f"NVDEC support for {name} could not be established: {type(exc).__name__}: {exc}") from exc
+    if not fits:
+        raise HwUnavailable(f"this GPU's NVDEC cannot decode {name}: {codec} {pix_fmt} {width}x{height}")
+
+
+# --------------------------------------------------------------------------------------------------------------
 # NVIDIA readers
 # --------------------------------------------------------------------------------------------------------------
 
@@ -426,6 +478,7 @@ class NvZeroCopyReader:
         if self._end is not None and self._end < self._pos:
             raise ValueError(f"end_frame {self._end} is before start_frame {self._pos}")
         self._closed = False
+        require_nvdec_support(path, nvc, gpu_id=gpu_id)
         try:
             self._dec = nvc.CreateThreadedDecoder(
                 encSource=str(path), bufferSize=self.buffer_size, gpuid=int(gpu_id), useDeviceMemory=True,
@@ -595,6 +648,7 @@ class NvSparseKeyframeReader:
         self._pts_by_rank: Dict[int, int] = {}
         self._rank_by_pts: Dict[int, int] = {}
         self._total_packet_count: int = 0
+        require_nvdec_support(path, nvc, gpu_id=self.gpu_id)
         try:
             dmx = nvc.CreateDemuxer(str(path))
             self.width, self.height = int(dmx.Width()), int(dmx.Height())

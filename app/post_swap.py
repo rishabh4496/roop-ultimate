@@ -145,7 +145,7 @@ def _upscale_video_inplace(proc, path):
     frames are submitted and written back strictly IN ORDER. Encode goes through
     NVENC when available so it overlaps the compute on a separate GPU engine."""
     from roop.ffmpeg_writer import FFMPEG_VideoWriter
-    from roop.util_ffmpeg import restore_audio
+    from roop.util_ffmpeg import restore_audio, carry_display_rotation
     from concurrent.futures import ThreadPoolExecutor
     from collections import deque
     from roop.procmgr_runtime import ChunkedProgress
@@ -394,6 +394,7 @@ def _upscale_video_inplace(proc, path):
 
     muxed = False
     try:
+        carry_display_rotation(tmp_silent, path)     # decoded as stored; keep the tag
         muxed = restore_audio(tmp_silent, path, None, None, tmp_final)
     except Exception:
         traceback.print_exc()
@@ -695,7 +696,7 @@ def _parse_interp_mode(mode):
 def _interp_video_rife(path, factor):
     from roop.rife import RIFE
     from roop.ffmpeg_writer import FFMPEG_VideoWriter
-    from roop.util_ffmpeg import restore_audio
+    from roop.util_ffmpeg import restore_audio, carry_display_rotation
     from roop.procmgr_runtime import ChunkedProgress
 
     ext = os.path.splitext(path)[1].lower() or ".mp4"
@@ -781,6 +782,7 @@ def _interp_video_rife(path, factor):
     _progress["desc"] = "Combining (encode + audio)…"
     muxed = False
     try:
+        carry_display_rotation(tmp_silent, path)     # decoded as stored; keep the tag
         muxed = restore_audio(tmp_silent, path, None, None, tmp_final)
     except Exception:
         traceback.print_exc()

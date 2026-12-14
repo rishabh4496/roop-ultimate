@@ -827,5 +827,55 @@ class StreamOrderingAndTail(unittest.TestCase):
         self.assertAlmostEqual(self._decoded_mean(path), 120.0, delta=4.0)
 
 
+class UnsupportedStreamsNeverReachTheDecoder(unittest.TestCase):
+    """PyNvVideoCodec calls abort() on a stream NVDEC cannot decode, so the refusal must come first."""
+
+    class _Nvc:
+        cudaVideoCodec = type("C", (), {"__members__": {"H264": "h264", "HEVC": "hevc"}})
+        cudaVideoChromaFormat = type("F", (), {"__members__": {"420": 1, "422": 2, "444": 3}})
+
+        def __init__(self):
+            self.decoders = []
+
+        def GetDecoderCaps(self, gpu, codec, chroma, bits):
+            ok = codec == "h264" and chroma == 1 and bits == 8
+            return {"supported": int(ok), "width_min": 48 * ok, "width_max": 4096 * ok,
+                    "height_min": 16 * ok, "height_max": 4096 * ok, "mb_num_max": 65536 * ok}
+
+        def CreateThreadedDecoder(self, **kw):
+            self.decoders.append(kw)
+            raise AssertionError("a decoder was created")
+
+    def _check(self, shape):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "clip.mp4")
+            open(path, "wb").close()
+            with mock.patch.object(hw, "_stream_shape", return_value=shape):
+                hw.require_nvdec_support(path, self._Nvc())
+
+    def test_supported_stream_passes(self):
+        self._check(("h264", "yuv420p", 1920, 1080))
+
+    def test_streams_that_abort_the_library_are_refused(self):
+        for shape in (("h264", "yuv420p10le", 480, 360), ("h264", "yuv422p", 480, 360),
+                      ("h264", "yuv444p", 481, 361), ("h264", "yuv420p", 5120, 2880),
+                      ("h264", "yuv420p", 32, 24), ("prores", "yuv422p10le", 480, 360),
+                      ("h264", "gbrp", 480, 360), ("", "", 0, 0)):
+            with self.subTest(shape=shape), self.assertRaises(hw.HwUnavailable):
+                self._check(shape)
+
+    def test_a_probe_failure_is_a_refusal(self):
+        with self.assertRaises(hw.HwUnavailable):
+            hw.require_nvdec_support("no-such-file.mp4", self._Nvc())
+
+    def test_the_reader_asks_before_it_creates_a_decoder(self):
+        nvc = self._Nvc()
+        with mock.patch.object(hw, "_load_nvc", return_value=(nvc, mock.Mock())), \
+                mock.patch.object(hw, "require_nvdec_support", side_effect=hw.HwUnavailable("no")):
+            with self.assertRaises(hw.HwUnavailable):
+                hw.NvZeroCopyReader("clip.mp4")
+        self.assertEqual(nvc.decoders, [])
+
+
 if __name__ == "__main__":
     unittest.main()

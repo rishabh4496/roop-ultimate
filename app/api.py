@@ -3004,11 +3004,12 @@ def target_preview_grid(index: int = 0, frames: str = "", width: int = 200,
 
     if uncached and util.is_video(filename):
         try:
-            from roop.video_io_hw import hw_io_wanted, _load_nvc, telemetry
+            from roop.video_io_hw import hw_io_wanted, _load_nvc, require_nvdec_support, telemetry
             if hw_io_wanted():
                 nvc, torch = _load_nvc()
                 f_to_idx = {f: max(0, f - 1) for f in uncached}
                 sorted_indices = sorted(set(f_to_idx.values()))
+                require_nvdec_support(filename, nvc)   # an unsupported stream aborts the process
                 dec = nvc.CreateSimpleDecoder(
                     str(filename), 0, 0, 0, True, 0, 0, False, 1, nvc.OutputColorType.RGBP
                 )
