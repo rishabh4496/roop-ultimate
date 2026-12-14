@@ -18,6 +18,7 @@ import { useGridPanes, useGridPrefs, kindOf, optionsFor } from './preview/grid';
 import { SweepView } from './preview/SweepView';
 import { useSweep } from './preview/sweep';
 import Toolbar from './preview/Toolbar';
+import { InspectorBar, MaskOverlay, TrackerHud, DiagLegend } from './preview/Diagnostics';
 import Guides from './preview/Guides';
 import Loupe from './preview/Loupe';
 import Scopes from './preview/Scopes';
@@ -114,7 +115,7 @@ function Loaded({ scrubbing, target }) {
 
   // One scheduler for target changes, scrubbing and the end of a render.
   const deps = JSON.stringify([s.previewRevision, frame, selectedTarget, previewMode, s.targetMediaId, s.faceMapping, s.selectedTargetPersonId, s.selTargetFace,
-    s.selectedSource, s.sources.length, s.targetPersonIds, s.settings, mask.version, clipFxOf(s), s.identityBlend]);
+    s.selectedSource, s.sources.length, s.targetPersonIds, s.settings, mask.version, clipFxOf(s), s.identityBlend, s.diagView]);
   useEffect(() => {
     // The sweep makes its own nine swaps; the frame's swap preview would only queue in front of them.
     if (scrubbing || processing || sweepOn) return undefined;
@@ -150,6 +151,8 @@ function Loaded({ scrubbing, target }) {
   // upscales the main swap). While scrubbing it gives way to raw frames, as every mode does.
   const grid = previewMode === 'grid' && !scrubbing;
   const showOrig = previewMode === 'swap' && !showRaw && (peek || (flicker && phase));
+  // The diagnostic layers belong to THIS frame's swap; a held original or a stale frame hides them.
+  const diagOn = s.diagView !== 'none' && previewMode === 'swap' && !showRaw && !showOrig && preview.frame === frame;
   const people = useMemo(() => peopleOf(s), [s.targetPersonIds, s.targetGroups, s.targetNames, s.targetFaces]); // eslint-disable-line react-hooks/exhaustive-deps
   // Preview faces carry the engine's person RANK, not the stable id (people.personOfPreviewId).
   const personAt = useCallback((i) => personOfPreviewId(people, s, preview.personIds?.[i]), [people, s.targetGroups, s.targetPersonIds, preview.personIds]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -326,6 +329,8 @@ function Loaded({ scrubbing, target }) {
             </>
           )}
 
+          {/* Stage 6 Diagnostic View: the pasted mattes, under the reticles and the brush editor. */}
+          {diagOn && s.diagView === 'mask' && <MaskOverlay diagnostics={preview.diagnostics} />}
           {/* Face reticles (frame-pixel coordinates, scaled with the picture). */}
           {nat.w > 0 && faces.length > 0 && (
             <svg className="absolute inset-0 h-full w-full" viewBox={`0 0 ${nat.w} ${nat.h}`} preserveAspectRatio="none">
@@ -365,6 +370,7 @@ function Loaded({ scrubbing, target }) {
               </button>
             );
           })}
+          {diagOn && s.diagView === 'hud' && <TrackerHud diagnostics={preview.diagnostics} nat={nat} />}
           <Guides nat={nat} prefs={prefs} />
           {nat.w > 0 && (s.tool === 'mask' || mask.dataUrl) && <MaskCanvas key={maskKeyOf(s)} nat={nat} editing={s.tool === 'mask'} />}
           {nat.w > 0 && <RotoLayer nat={nat} editing={s.tool === 'roto'} frame={frame} />}
@@ -408,6 +414,8 @@ function Loaded({ scrubbing, target }) {
             {latency != null && <><span className="pv-hud-more text-[var(--fg-faint)]">·</span><span className="pv-hud-more tnum" title="Time the last swap preview took">{latency} ms</span></>}
           </div>
         )}
+        {!grid && !sweepOn && <InspectorBar />}
+        {diagOn && <DiagLegend view={s.diagView} diagnostics={preview.diagnostics} loading={preview.loading} />}
         {(compare || refView) && (
           <span className="hud pv-ab" data-testid="pv-ab">{previewMode === 'reference' ? 'ref' : 'original'} {prefs.orient === 'h' ? '↕' : '↔'} {previewMode === 'reference' ? 'live' : 'swap'}</span>
         )}

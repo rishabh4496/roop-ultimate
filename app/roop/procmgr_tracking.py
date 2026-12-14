@@ -2015,6 +2015,8 @@ class TrackingMixin:
         """
         if not _TRACK_OCC_ABSORB or len(tracks) < 2 or not per_frame:
             return tracks, {}
+        from roop.procmgr_runtime import track_occ_absorb_max
+        _occ_max = track_occ_absorb_max()
         import bisect
         cuts = cuts or set()
         by_id = {int(t.get('id')): t for t in tracks}
@@ -2071,7 +2073,7 @@ class TrackingMixin:
         for frag in order:
             fid = int(frag.get('id'))
             ff = frames_of.get(fid)
-            if not ff or len(ff) > _TRACK_OCC_ABSORB_MAX:
+            if not ff or len(ff) > _occ_max:
                 continue
             f_first, f_last = ff[0], ff[-1]
             hosts = []
@@ -2084,7 +2086,7 @@ class TrackingMixin:
                 a, b = hf[k - 1], hf[k]
                 if b <= f_last:
                     continue                    # H is seen DURING F: not a hole
-                if b - a - 1 > _TRACK_OCC_ABSORB_MAX:
+                if b - a - 1 > _occ_max:
                     continue
                 if cuts and any(a < c <= b for c in cuts):
                     continue

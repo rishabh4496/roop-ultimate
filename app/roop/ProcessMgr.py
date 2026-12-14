@@ -65,6 +65,7 @@ from roop import recognizer_adaface as _ada
 from roop.target_selection import (normalize_target_selection, resolve_processing_selection,
                                    selection_group_ids)
 from roop import live_preview as _live_preview
+from roop.procmgr_runtime import selected_hold_dist as _selected_hold_dist
 from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_CONF_BY_TRACK, AUDIT_OCC_CARRY, VERIFY_MIN_OFFAXIS, VERIFY_SWAP, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, LOCK_MIN_DET, set_runtime_monitor, set_detailed_profiler
 from roop.stage_profiler import StageProfiler
 from roop.runtime_optimizer import RuntimeOptimizer, RuntimeMonitor, SafeAdaptiveController
@@ -5423,7 +5424,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 # _ada.scale keeps its RATIO to the match threshold instead, the
                 # same treatment every other gate constant here gets. 0 (or any
                 # value not above the match gate) turns the hold off.
-                _hold_threshold = _ada.scale(_SELECTED_HOLD_DIST, threshold)
+                _hold_threshold = _ada.scale(_selected_hold_dist(), threshold)
 
                 def _bound_source(face, _tsm=_tsm, _sel_sources=_sel_sources):
                     # Typed rather than wrapped: a Face IS a dict here, and a
@@ -8225,6 +8226,43 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend, stage4=stage4_layer)
             else:
                 result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, extend=_matte_extend, stage4=stage4_layer)
+        # Stage 6 Diagnostic View: None except inside a `/api/preview` asked for
+        # diagnostics (roop/preview_diagnostics.py), so a render pays one read.
+        _diag_sink = getattr(roop.globals, 'preview_diagnostics', None)
+        if _diag_sink is not None:
+            from roop import preview_diagnostics as _pdiag
+            from roop.mask_engine import SIZE as _S4
+            _src_fs = (self.input_face_datas[face_index]
+                       if 0 <= int(face_index) < len(self.input_face_datas or []) else None)
+            # The identity gate's distance, as the selected-mode gate computes it: the
+            # closest captured angle of the selected person bound to this source. None
+            # in modes with no identity gate (all faces, all input).
+            _gate_d = None
+            _gated = self.options.swap_mode in ("selected", "selected_multi")
+            if _gated:
+                try:
+                    _groups = list(self.target_face_groups or [])
+                    _rank = {g: r for r, g in enumerate(sorted(set(_groups)))}
+                    _sel = self.selected_target_groups or set()
+                    _ds = []
+                    for _ti, _g in enumerate(_groups[:len(self.target_face_datas or [])]):
+                        if _g in _sel and self._resolve_target_person_source(_g, _rank[_g]) == face_index:
+                            _d = _ada.identity_distance(self.target_face_datas[_ti], target_face, frame)
+                            if _d is not None:
+                                _ds.append(float(_d))
+                    _gate_d = min(_ds) if _ds else None
+                except Exception as _diag_err:
+                    _swallowed("roop/ProcessMgr.py:diagnostics gate distance", _diag_err,
+                               "HUD shows the distance as unknown")
+                    _gate_d = None
+            _diag_sink.record(
+                source_index=face_index, target_face=target_face,
+                source_embedding=_pdiag.source_embedding(_src_fs),
+                gate_distance=_gate_d, gated=_gated,
+                matrix=(M * (_S4 / aligned_img.shape[1])) if stage4_bundle is not None else None,
+                bundle=stage4_bundle,
+                alpha=stage4_layer.alpha if stage4_layer is not None else None,
+                brush=stage4_brush, rotation_action=rotation_action)
         _dbg_rng = os.environ.get('ROOP_DEBUG_DUMP_RANGE')
         if _dbg_rng:
             try:

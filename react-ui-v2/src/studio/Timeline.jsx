@@ -10,6 +10,7 @@ import AudioLanes from './AudioLane';
 import { DIRECT_PARAMS } from '@engine/components/faceswap/curves/curveModel.js';
 import { describeOverride } from '@engine/components/faceswap/timeline/overrides.js';
 import { clipFxOf, clipKeyOf, inOutOf } from '../engine/payload';
+import { SceneMarkerStrip, SceneKeyPanel, scenesOf } from './SceneMarkers';
 
 // ── The timeline ────────────────────────────────────────────────────────────
 // A filmstrip of real frames across the clip; a playhead you drag (raw frames while dragging, the
@@ -60,6 +61,8 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
   // In / out in UI frames (1-based, inclusive), read through inOutOf.
   const { a: engineIn, b: engineOut } = inOutOf(target);
   const [range, setRangeLocal] = useState({ a: engineIn, b: engineOut });
+  const [openScene, setOpenScene] = useState(null);
+  useEffect(() => { setOpenScene(null); }, [sel, mediaId]);
   useEffect(() => { setRangeLocal({ a: engineIn, b: engineOut }); }, [engineIn, engineOut, total, sel]);
 
   // Tracks (scene cuts + presence lanes)
@@ -163,6 +166,9 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
   for (let f = 1; f <= total; f += Math.max(1, Math.round(step / 5))) ticks.push(f);
   const presence = Array.isArray(tracks?.presence) ? tracks.presence : [];
   const cuts = Array.isArray(tracks?.scene_cuts) ? tracks.scene_cuts : [];
+  // Stage 6: each scene's start is a keyframe marker (SceneMarkers.jsx); a clip with no cut is one scene.
+  const scenes = video ? scenesOf(cuts, total) : [];
+  const openSc = openScene != null ? scenes[openScene] || null : null;
 
   return (
     <div className="tl lay-tl-root" data-testid="timeline">
@@ -240,7 +246,14 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
         )}
       </div>
 
+      {/* Scene keyframe markers: their own lane under the strip, clear of the In / Out handles. */}
+      {video && (
+        <div className="tl-scene-lane" aria-label="Scene keyframe markers" data-testid="scene-lane">
+          <SceneMarkerStrip scenes={scenes} fx={fx} xOf={xOf} open={openScene} onOpen={setOpenScene} />
+        </div>
+      )}
       <div className="lay-tl-lower">
+      {openSc && <SceneKeyPanel scene={openSc} fx={fx} total={total} onClose={() => setOpenScene(null)} />}
       {/* Tool lanes: scene overrides, curve keys, pins (what will render differently, and where). */}
       {video && (fx.overrides.length > 0 || DIRECT_PARAMS.some((p) => (fx.curves[p.id] || []).length) || fx.pins.length > 0) && (
         <div className="mt-2 space-y-1" aria-label="Tool lanes" data-testid="tool-lanes">

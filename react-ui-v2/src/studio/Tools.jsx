@@ -249,7 +249,9 @@ function ScenesTab() {
                     <div className="flex-1">
                       {f.kind === 'model'
                         ? <Select label={f.label} value={o.params[f.id]} options={swapperOptions(s.meta?.swap_models, o.params[f.id])} onChange={setParam} />
-                        : <Slider label={f.label} value={o.params[f.id]} min={f.min} max={f.max} step={f.step} onChange={setParam} />}
+                        : f.kind === 'choice'
+                          ? <Select label={f.label} value={o.params[f.id]} options={f.options} onChange={setParam} />
+                          : <Slider label={f.label} value={o.params[f.id]} min={f.min} max={f.max} step={f.step} onChange={setParam} />}
                     </div>
                     <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Remove ${f.label}`} onClick={clear}><X size={12} /></button>
                   </div>

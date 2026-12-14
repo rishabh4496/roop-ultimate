@@ -226,3 +226,18 @@
 .pv-scopes-canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 6px; }
 .pv-scopes-stats { margin-top: 4px; font: 10.5px/1.4 var(--font-mono); color: var(--fg-dim); }
 @container pvc (max-width: 620px) { .pv-scopes { width: 260px; } }
+
+/* Stage 6 Diagnostic View (Diagnostics.jsx): the inspector sits top-centre under the toolbar, clear of the
+   frame HUD (top-left), the A/B tag and scopes (top-right), the status line and the navigator (bottom). */
+.pv-inspect {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 23; display: flex; gap: 2px;
+  padding: 2px; border-radius: 999px; border: 1px solid var(--rule-strong); background: rgba(6, 8, 12, 0.82); backdrop-filter: blur(6px);
+}
+.pv-inspect .chip { height: 24px; gap: 4px; padding: 0 9px; font-size: 11.5px; }
+.pv-diag-legend { left: 50%; top: 46px; transform: translateX(-50%); flex-wrap: wrap; justify-content: center; max-width: calc(100% - 24px); gap: 8px; }
+.pv-diag-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.pv-diag-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.pv-idle .pv-inspect { opacity: 0.35; }
+.pv-fs .pv-inspect { top: 56px; }
+.pv-fs .pv-diag-legend { top: 92px; }
+@container pvc (max-width: 620px) { .pv-inspect .chip span { display: none; } }

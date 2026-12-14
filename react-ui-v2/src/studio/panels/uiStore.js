@@ -21,6 +21,9 @@ export const SECTIONS = {
   tools: { title: 'Tools', labels: ['Mask brush', 'Roto zones', 'Pins identity lock', 'Blend identities', 'Scene overrides', 'Parameter curves', 'Reference compare'] },
   pipeline: { title: 'Pipeline', labels: ['Swapper', 'Restorer', 'Mask', 'Detector', 'Swap resolution', 'Colour match', 'UltraMax Realism', 'Texture detail', 'Grain match', 'Local color transfer', 'Eye protection'] },
   look: { title: 'Look', labels: ['Blend', 'Identity distance', 'Mask feather', 'Sharpen', 'Detection threshold'] },
+  // Stage 6 (panels/ATierPanel.jsx): the four A-tier presets and the expert accordions. Labels are listed here
+  // rather than imported to keep this store free of the panel's imports.
+  atier: { title: 'A-tier engine', labels: ['A-tier presets', 'Realtime Preview', 'A-Tier Cinema', 'Extreme Angle', 'Heavy Occlusion', 'Ultra Fast Batch', 'Detector fallback', 'Acquire distance', 'Hold distance', 'Occlusion grace frames', 'Multi-angle source', 'One-Euro', 'Bidirectional pre-pass smoothing', 'Optical-flow mask warp', 'Identity / shape blend', 'Extreme-yaw safeguard', 'DFM model', 'TensorRT precision', 'XSeg occlusion carve', 'Preserve hair', 'Preserve glasses', 'Erode / dilate', 'Edge blur', 'Border fade', 'Colour transfer', 'Laplacian pyramid blend', 'Lighting transfer', 'Film grain match', 'Motion-blur match', 'Restorer blend', 'Temporal residual lock', 'Eye priority', 'Mouth priority', 'Expression restorer', 'Second restorer', 'Pipeline position', 'Per-region RGB'] },
   audio: { title: 'Audio & mouth', labels: ['Mouth mode', 'Lip-sync model', 'External audio', 'Audio offset', 'Audio/Visual Co-articulation Mode', 'Mouth Cavity & Teeth Restoration (BiSeNet)', 'Jaw Co-articulation Strength'] },
   // React UI 1.0's Inspector groups (./fineTune.js). Closed until opened: seven long sections open at once
   // would push Pipeline and Look off the bottom of the column.

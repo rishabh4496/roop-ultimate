@@ -1253,6 +1253,30 @@
         "kind": "value"
       }
     },
+    "track_hold_distance": {
+      "default": 0.95,
+      "type": "float",
+      "env": {
+        "var": "ROOP_SELECTED_HOLD",
+        "kind": "value"
+      }
+    },
+    "occlusion_grace_frames": {
+      "default": 15,
+      "type": "int",
+      "env": {
+        "var": "ROOP_TRACK_OCC_ABSORB_MAX",
+        "kind": "value"
+      }
+    },
+    "far_cheek_feather": {
+      "default": 1.0,
+      "type": "float",
+      "env": {
+        "var": "ROOP_FAR_CHEEK_FEATHER",
+        "kind": "value"
+      }
+    },
     "dense_piecewise_warp": {
       "default": false,
       "type": "bool",

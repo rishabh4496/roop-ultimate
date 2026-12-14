@@ -42,6 +42,11 @@ export const CURVE_PARAMS = Object.freeze([
   { id: 'mask_feather', key: 'face_mask_blend', label: 'Mask Feather', min: 0, max: 200, digits: 0, quantum: 2, base: 20, unit: 'px', color: '#f59e0b' },
   { id: 'relight', key: 'light_harmonizer_key_intensity', label: 'Relight Strength', min: 0, max: 2, digits: 2, quantum: 0.1, base: 1, unit: '', color: '#f472b6',
     needs: { key: 'light_harmonizer', label: 'Light Harmonizer' } },
+  // Stage 6 scene keyframe markers: interpolated per scene. `payloadKey` is the swap payload's name when it differs.
+  { id: 'mask_erosion', key: 'mask_erode_dilate_radius', label: 'Mask Erosion', min: -32, max: 32, digits: 0, quantum: 1, base: 0, unit: 'px', color: '#fb923c' },
+  { id: 'expression_factor', key: 'expression_neutral_factor', label: 'Expression Factor', min: 0, max: 3, digits: 2, quantum: 0.1, base: 1.1, unit: '', color: '#c084fc',
+    needs: { key: 'expression_restorer', label: 'Region expression restorer' } },
+  { id: 'similarity', key: 'max_face_distance', payloadKey: 'face_distance', label: 'Similarity Threshold', min: 0.2, max: 1.5, digits: 2, quantum: 0.05, base: 0.75, unit: '', color: '#22d3ee' },
   // Not a settings key: the morph is compiled into the Identity Keyframe Track, which the backend already renders per frame.
   { id: 'identity_morph', key: null, label: 'Identity Morph Weight', min: 0, max: 1, digits: 2, quantum: 0.05, base: 0, unit: '', color: '#a78bfa', identity: true },
 ]);
@@ -250,6 +255,7 @@ export function applyCurveValues(payload, values) {
     if (values[p.id] === undefined) continue;
     out = out || { ...payload };
     out[p.key] = values[p.id];
+    if (p.payloadKey) out[p.payloadKey] = values[p.id];
   }
   return out || payload;
 }

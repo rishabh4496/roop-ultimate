@@ -17,7 +17,7 @@
 | **Stage 4** | Hybrid masking, masked color and lighting, expression detail and camera-matched compositing | **IMPLEMENTED** | Synthetic occlusion IoU, extreme tones, odd-ROI halo and RTX 4070 render. Real-world visual and RTX 3060 validation remain open. |
 | **Stage 5** | Restorer flicker (CodeFormer / GPEN / GFPGAN / Restore Ultra / UltraMax), Stage 1 -> 2 -> 3 frame parity and shared trajectory record, 12 GB VRAM budget *(scope as re-issued 2026-12-13; the Stage 0 plan's Stage 5 items -- `UltraMaxCudaSlot` ordering, uniform bypass, dual restorer, LivePortrait/HiFace -- are carried over, see §8.4)* | **IMPLEMENTED** | `app/tools/stage5_gate.py`, 500 frames 1080p, RTX 4070: card VRAM peak <= 9.54 GB (GPEN 512) for every restorer, 0 unswapped of 364 visible faces, 0 spurious, 0/500 frame-stamp misaligned at every range start/middle/end; UltraMax flicker -18% (frequency split off). Regression benchmark PASS bit-identical (PSNR 100 dB). Full record §8. |
 | **Stage 5B** | LivePortrait region expression restorer (eyes / brows / lips factors, eye retarget + normalise, One-Euro keypoint smoothing) and a second restorer slot with a selectable expression position *(issued 2026-12-14)* | **IMPLEMENTED** | `app/tools/stage5b_expression_gate.py` (714-frame talking / blinking / glancing clip, 709 graded faces), `tests/test_stage5b_expression_restorer.py`, `tests/test_stage5b_restorer_chain.py`. Blinks, gaze and mouth slide pass; the TFI <= 1.15 bar fails for every arm INCLUDING the plain swap (1.508), see §9.3 |
-| **Stage 6** | Optical-flow motion blur and `temporal_compositing`/`temporal_quality` fixes. Stage 4 covers skin-masked color, relighting, multiband blending and seeded grain in §7. | **PENDING** | Pixel determinism noise floor <= `0.7142/255` mean, zero 64x64 matte smear |
+| **Stage 6** | A-tier controls in React UI 2.0 (presets + expert accordions over a typed registry, every control a live `Settings` key), the preview Diagnostic View (mask overlay, tracker & pose HUD), Scene Parameter Keyframe Markers, offline guard *(scope as re-issued 2026-12-14; the Stage 0 plan's Stage 6 items -- optical-flow motion blur, `temporal_compositing` / `temporal_quality` -- are carried over, see §10.7)* | **IMPLEMENTED** | `tsc --noEmit` + `npm run build` + `verify:offline` PASS; `app/tests/test_stage6_atier_controls.py` (20) and a live-backend round-trip of all 55 controls + 4 presets (59 OK); live `acceptance_stage6_diagnostics.py` (diagnostics leave the swap bit-identical); 81/81 v2 Playwright; regression benchmark PASS bit-identical. Full record §10. |
 | **Stage 7** | Distributed seam validation, Sliced Automation Unlock & React UI 2.0 Parity / Offline Bundle Guard. GOP overlap implementation is covered in §5. | **PENDING** | Multi-GPU chunk boundary seam invariance test + UI 2.0 `verify:offline` + `test_standalone_install.py` |
 
 ---
@@ -558,3 +558,129 @@ Card peak is the whole card. About 2.4 GB of it was used by other programs befor
 - **Identity:** no identity-preserving variant (e.g. a lower lips factor by default). The factors are user controls, and only the brief's values were measured.
 - **Gaze:** the pupil metric is a dark-iris centroid on the target's eye axis, a proxy. No gaze model was used.
 - **Restorers:** only GPEN 256 + Restore Ultra was measured as a pair. The same network twice (e.g. GPEN 256 + GPEN 512, which share one processor) is refused with a log line.
+
+---
+
+## 10. Stage 6 — A-tier controls and the Diagnostic View in React UI 2.0 (2026-12-14)
+
+*Brief: one-click quality presets, then expert accordions wired both ways for every A-tier engine control; a preview inspector with Final / Split Wipe / Mask Overlay / Tracker & Pose HUD; every control mapped to a live config field, and no dead control. Addendum: extend the existing canvas stack (no rebuilt tools), turn the timeline's chapter markers into Scene Parameter Keyframe Markers, expose Stage 5B (expression regions and position, second restorer), per-region RGB and the DFM selector, and keep React UI 2.0 fully offline.* The Stage 0 plan's Stage 6 items (optical-flow motion blur, `temporal_compositing` / `temporal_quality`) were not part of this brief and stay open.
+
+### 10.1 What the brief assumed and what is true
+
+- **No `SwapPipelineConfig` exists in code.** It is a class in `A_TIER_ARCHITECTURE_SPEC.md` only. The live config is `app/settings.py` `Settings`, read and written by `GET/POST /api/settings` and stored per profile by `/api/profiles`. Every control maps to a `Settings` attribute. The UI's typed registry stands in for the spec's model: `react-ui-v2/src/engine/atier/controls.ts`, exported to `controls.generated.json` for the Python test.
+- **Settings do not travel over the WebSocket.** `/ws` carries telemetry only. The two-way path is HTTP: the store's debounced `POST /api/settings`, `GET /api/settings` on load, and profiles. No settings channel was added to the socket.
+- **Multi-angle source upload existed.** `/api/source/add-folder` builds one pose-aware FaceSet (`source_gallery.add_reference_folder`). The A-tier panel reuses it (`addSourceSet`) and adds no new route.
+- **Split wipe, alpha blend, diff map, loupe and the paint/erase brush were kept as they are** (addendum). The two new modes are layers in the same viewport stack: the mask overlay sits under the reticles, the HUD under the guides, and both under the brush editor.
+
+### 10.2 Control map (spec name -> `Settings` key -> reader)
+
+Each row's reader is named in the registry's `reads` field. `test_every_named_reader_exists` fails if a `path:Symbol` reader is missing from its file.
+
+| Section | Spec control | Settings key | Notes |
+|---|---|---|---|
+| Detection | Detector fallback | `detector_scale_pyramid` | on `auto`, off `none` (single 1.0 pass) |
+| | Acquire / Hold hysteresis | `max_face_distance` / **`track_hold_distance`** (new, ROOP_SELECTED_HOLD) | hold < acquire refused (API 400, UI repairs); 0 = hold off |
+| | Occlusion grace frames | **`occlusion_grace_frames`** (new, ROOP_TRACK_OCC_ABSORB_MAX) | 0-45, default 15 |
+| | Multi-angle source | `/api/source/add-folder` + `use_source_bank` | |
+| Temporal | One-Euro min cutoff / beta | `stabilize_min_cutoff` / `stabilize_beta` | |
+| | Bidirectional pre-pass | `prepass_landmark_filter` | on `zero_phase`, off `adaptive` |
+| | Optical-flow mask stabilization | `stabilize_mask`, `stabilize_mask_strength`, `mask_flow_warp` | |
+| Geometry | Identity / shape blend | `swap_identity_strength` | |
+| | Extreme-yaw safeguard | **`far_cheek_feather`** (new, ROOP_FAR_CHEEK_FEATHER) | now also scales the Stage 4 taper (`mask_engine.anatomy`) |
+| | TRT mixed-precision indicator | read-only: `/api/meta` provider + `trt_precision` | |
+| Masking | XSeg / BiSeNet regions | `occluder_size`, `preserve_hair` / `_glasses` / `_inner_mouth` (hybrid); `enable_xseg_occlusion` (other paths) | |
+| | Erode / blur / border | `mask_erode_dilate`, `mask_gaussian_blur`, `mask_fade_{top,bottom,left,right}` | |
+| | Color transfer | `stage4_color_mode` | the engine's CHOICES (DFL_MKL, HM_MVGD_CFG, RCT, SOT + LAB_Reinhard, IDT, none) |
+| | Laplacian pyramid blend | `compositing_mode` | on `multiband`, off `soft_alpha` |
+| | Lighting / grain / motion blur | `stage4_lighting_strength`, `stage4_grain_strength` (hybrid) or `merger_grain_match` (other), `merger_motion_blur` | |
+| Restoration | Restorer blend | `blend_ratio` | |
+| | Temporal residual lock | `stabilize_hf_texture` + `_weight` | |
+| | Eye / mouth priority | `restore_eye_weight` / `restore_mouth_weight` (+ skin) | |
+| Expression (5B) | Eyes / brows / lips, position, restorer 2 | `expression_*_factor`, `expression_pipeline_position`, `restorer_2` | the same keys as Fine-tune; both write one store |
+| Grading | Per-region RGB | `grade_{skin,eyebrows,lips,hair}_{red,green,blue}` | hybrid only |
+| | DFM model | `swap_model` = `dfm:<name>` | lists `/api/meta` swap models; says "none installed" otherwise |
+
+**Gates.** A control whose path the current pipeline does not read is hidden, and the accordion says how many are hidden. The gate rules match `fineTuneSpec.js`. For example, the hybrid compositor zeroes `merger_grain_match` and never reads `color_match_after_enhance`, so in hybrid mode the stage-4 grain control replaces it.
+
+**Presets** (`ATIER_PRESETS`): `Realtime Preview`, `A-Tier Cinema` (marked default; the shipped measured defaults), `Extreme Angle / Heavy Occlusion` (pyramid on, acquire 0.80 / hold 1.05, grace 30, pose-matched source, zero-phase pre-pass, mask stabilisation 0.7), `Ultra Fast Batch`. The restorer names in a preset are checked against `/api/meta` before they are applied. Saved profiles carry every A-tier key (`presets.js` PRESET_KEYS).
+
+### 10.3 Dead-control audit
+
+- **Before:** in hybrid mode (RealityUX + non-legacy compositor) two existing Fine-tune controls changed nothing. `merger_grain_match` is zeroed and `color_match_after_enhance` is never read. Fine-tune now hides both there (`fineTuneSpec.js`).
+- **Before:** `ROOP_FAR_CHEEK_FEATHER` reached only the legacy paste. The Stage 4 taper ignored it. Now `mask_engine.anatomy` scales by it; 1 (the default) gives the old call exactly.
+- **Before:** the hold distance and the occlusion grace were import-time constants. Now they are read at use time, from `procmgr_runtime.selected_hold_dist()` / `track_occ_absorb_max()` (LIVE_ENV_SETTINGS). Their defaults equal the old constants.
+- All 142 existing Fine-tune / Look keys were grepped: each has an engine reader.
+
+### 10.4 Diagnostic View
+
+- **Backend:** `app/roop/preview_diagnostics.py`.
+  - `/api/preview` with `diagnostics: true` installs a `DiagnosticSink` for that one `live_swap`.
+  - `ProcessMgr.process_face` records each painted face right after the paste: the matrix, the final alpha (brush and roto included), XSeg carve `boundary*(1-xseg)`, parser preserve `boundary*(1-semantic)`, the brush, the identity distance, the track id and the synthetic (gap/coast/occlusion) flag.
+  - Nothing is recomputed, so the overlay is the matte the paste used.
+  - Renders and ordinary previews never install the sink; the hook costs one attribute read per face.
+- **Response field:** the answer is `preview_diagnostics`. The response's `diagnostics` key already belongs to the selection echo (`_selection_response_fields`), and it hid the first version on the live backend. The mock had no echo, so the mock e2e passed.
+- **Distance and lock state:** the distance is the identity gate's: the face against the closest captured angle of the selected person bound to its source (`_ada.identity_distance`, on the AdaFace scale when AdaFace drives identity). The first version measured against the source photo, which is another person: a correctly swapped face read `OUT, sim -0.09`. Now it reads `ACQUIRED, sim 0.857` on the live run, and the source similarity is shown separately.
+  - **States:** ACQUIRED (distance <= acquire), HELD (<= hold), GRACE (a synthetic track face), UNGATED (all faces / all input: no identity gate), OUT (gated, but past both or not computable), NOT_SWAPPED (detected, not painted).
+- **Landmarks:** the HUD draws the detector's raw 5 points (hollow) and the points the swap aligned with (filled). In a render the aligned points are the smoothed ones. In a single-frame preview they usually equal the raw points, since there is no track history.
+- **UI:**
+  - The inspector bar is `Final / Wipe / Mask / Tracker` on the viewport, and Wipe is the existing compare wipe.
+  - The mask overlay is green swap, red XSeg carve, blue parser-preserved, magenta brush.
+  - Each HUD box is coloured by lock and shows track, person, source, lock, similarity, distance, and yaw/pitch/roll from `solve_pose_5pt`.
+  - A legend gives the thresholds, plus the reason when no layers exist (a non-hybrid mask path).
+
+### 10.5 Scene Parameter Keyframe Markers
+
+- **Markers:** each scene start from `/api/target/timeline_tracks` `scene_cuts` (plus frame 1) is a diamond in a lane under the filmstrip, clear of the In/Out handles.
+- **Scene panel:** a marker opens its scene. Four parameters each choose Clip / Lock / Interp:
+  - **Lock** writes a scene override over exactly `[cut, next cut)` (`timeline/overrides.js`).
+  - **Interp** writes a curve key at the scene's first frame (`curves/curveModel.js`), and the value eases to the next keyed scene.
+  - The two are exclusive per parameter and scene.
+- **The four parameters:** mask erosion `mask_erode_dilate_radius`, colour mode `stage4_color_mode` (lock only: an enum), expression factor `expression_neutral_factor`, similarity threshold `max_face_distance`.
+  - **Similarity writes the payload's `face_distance`.** The engine reads that name, not `max_face_distance`.
+  - **Bypass still wins** over a similarity lock.
+- **Nothing new in the engine.** Both mechanisms already rendered (one queued piece per override, stepped pieces per curve) and previewed through `settingsAtFrame`. React UI 1.0's override inspector and curve editor list the new fields too.
+
+### 10.6 Verification
+
+All runs: RTX 4070, 2026-12-14.
+
+| Gate | Result |
+|---|---|
+| `npm run typecheck` (`tsc --noEmit`, React UI 2.0) | PASS |
+| `npm run build` (React UI 2.0, and 1.0 for the shared override / curve models) | PASS |
+| `npm run atier:check` (generated registry current) | PASS |
+| `npm run verify:offline` (new; src, public, index.html and the dist bundle) | PASS: 161 files, no external URL. Allowed: XML namespace ids and React's error-text link, neither fetched |
+| `app/tests/test_stage6_atier_controls.py` | 20 pass. Every one of the 55 controls round-trips through `save_settings` -> config.yaml -> a fresh `Settings`; defaults equal the UI's; every named reader exists; select options are engine CHOICES; presets in range with hold >= acquire; hold < acquire refused; env readers; the far-cheek scale; the diagnostics maths |
+| `scripts/verify-atier-roundtrip.mjs` against a live backend | **59 round-trips OK** (55 controls + 4 preset profiles). The user's config values were unchanged; the file was restored byte for byte |
+| `app/tests/acceptance_stage6_diagnostics.py`, live backend, `single/s1.mp4` | All pass. Diagnostics leave the swap bit-identical (max diff 0); overlay frame-sized with 74.8% green in the face box and nothing outside; XSeg carve 11455 px, parser preserve 836 px (inner mouth); all faces -> UNGATED; selected face -> ACQUIRED sim 0.857; legacy mask -> HUD without layers |
+| `.render-check/render-stage6.mjs` (new) + v2fx + studio | PASS (34 Stage 6 checks) |
+| React UI 1.0 `test:render-checks` | PASS. `render-stage25-logic` now expects the 8 curves |
+| React UI 2.0 Playwright (mock) | **81/81 pass** incl. new `e2e/stage6.spec.js`. It found that a frame-1 marker under the In handle could not be clicked, so the markers moved to their own lane |
+| `check_api_mock_parity.py` | OK |
+| Regression benchmark | **PASS, bit-identical** to baseline 20261214-000114: face SSIM 1.0, PSNR 100 dB, fps 9.75 -> 9.46 (noise). Run before the last hook edit, which only runs with the sink installed |
+| Full pytest suite | 7552 passed, 50 failed (30m 44s). **5 were mine, all fixed**: a silent `except` in the diagnostics hook (now reported), the three new env keys missing from `ADDED_AFTER_REGISTRY`, and `diagnostics` not listed as preview-only. Those 4 files rerun: 48 pass. **The other 45 fail identically at HEAD baaf42c:** 44 `test_ui_preset_recipes` subtests (Stage 4 v1 UI defaults name keys `settings.py` lacks, noted at 0b3ea93) and `test_detection_interaction_improvements` (opens `app/roop/face_util.py` relative to the cwd). The whole suite was not rerun after the 5 fixes |
+
+### 10.7 Not done
+
+- **RTX 3060:** no run.
+- **Presets:** not render-measured as presets. Their values are the Stage 1-5 measured defaults or the documented ranges.
+- **GRACE and smoothed landmarks** show only on track faces. A one-frame preview has no track history, so it mostly shows ACQUIRED / HELD and raw = aligned points.
+- **The live Diagnostic View was proven over HTTP and on the mock in the browser.** It was not clicked through in a browser against the live backend.
+- **WebSocket:** no settings channel (see 10.1).
+- **Stage 0 Stage 6 items:** optical-flow motion blur and the `temporal_compositing` / `temporal_quality` fixes are untouched.
+
+### 10.8 Modified files
+
+- **Backend:**
+  - `app/roop/preview_diagnostics.py` (new), `app/roop/globals.py`, `app/roop/ProcessMgr.py` (diagnostics hook; hold read live)
+  - `app/roop/procmgr_runtime.py` (`selected_hold_dist`, `track_occ_absorb_max`), `app/roop/procmgr_tracking.py`, `app/roop/mask_engine.py` (far-cheek scale)
+  - `app/settings.py` + `settings.schema.json` (3 settings), `app/api.py` (ranges, hysteresis 400, `preview_diagnostics`)
+- **React UI 2.0:**
+  - New: `src/engine/atier/controls.ts` + `controls.generated.json`, `src/studio/panels/ATierPanel.jsx`, `src/studio/preview/Diagnostics.jsx`, `src/studio/SceneMarkers.jsx`
+  - Edited: `Studio.jsx`, `Viewport.jsx`, `Timeline.jsx`, `Tools.jsx`, `engine/studio.js`, `engine/presets.js`, `panels/uiStore.js`, `panels/fineTuneSpec.js`, styles
+  - Scripts (new): `scripts/atier-export.mjs`, `verify-atier-roundtrip.mjs`, `verify-offline.mjs`
+- **Shared with React UI 1.0:** `timeline/overrides.js` (colour mode, expression factor, similarity; `payloadKey`), `timeline/OverrideInspector.jsx`, `curves/curveModel.js` (3 curves)
+- **Mock:** `react-ui/mock-server/server.ts` (`preview_diagnostics`)
+- **Tests:**
+  - New: `app/tests/test_stage6_atier_controls.py`, `app/tests/acceptance_stage6_diagnostics.py`, `react-ui-v2/.render-check/render-stage6.mjs`, `react-ui-v2/e2e/stage6.spec.js`
+  - Edited: `react-ui/.render-check/render-stage25-logic.mjs`

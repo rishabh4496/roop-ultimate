@@ -7,6 +7,7 @@ import ToolsPanel from './Tools';
 import PanelsBar from './panels/PanelsBar';
 import { AudioPanel, CastPanel, TargetsPanel, AnglePanel, PeoplePanel, PipelinePanel, LookPanel } from './Panels';
 import FineTunePanels from './panels/FineTune';
+import ATierPanel from './panels/ATierPanel';
 import { Panel } from '../fx/effects';
 import { Gutter, useElementSize, useMedia, useWindowHeight } from '../ui/Split';
 import { useStudio, currentTarget } from '../engine/studio';
@@ -225,6 +226,7 @@ export default function Studio({ onOpenLibrary }) {
         <ToolsPanel />
         <PipelinePanel />
         <LookPanel />
+        <ATierPanel />
         {target?.frames > 1 && <AudioPanel />}
         <FineTunePanels />
       </div>

@@ -204,6 +204,15 @@ ENV_SETTINGS = (
     ('hdr_output_codec', 'ROOP_HDR_CODEC', 'value'),
     ('identity_confidence_threshold', 'ROOP_IDENTITY_CONFIDENCE_THRESHOLD', 'value'),
     ('swap_identity_strength', 'ROOP_SWAP_IDENTITY_STRENGTH', 'value'),
+    # Stage 6: the identity hold band and the occlusion grace window (Stage 1's
+    # gates), read at USE time by procmgr_runtime.selected_hold_dist /
+    # track_occ_absorb_max. Defaults are the module defaults, so exposing them
+    # changed no output.
+    ('track_hold_distance', 'ROOP_SELECTED_HOLD', 'value'),
+    ('occlusion_grace_frames', 'ROOP_TRACK_OCC_ABSORB_MAX', 'value'),
+    # Stage 3's far-cheek feather past 55 deg of yaw (roop/profile_feather.py),
+    # read per face by both the legacy paste and the Stage 4 matte.
+    ('far_cheek_feather', 'ROOP_FAR_CHEEK_FEATHER', 'value'),
     ('dense_piecewise_warp', 'ROOP_DENSE_PIECEWISE_WARP', 'bool'),
     ('swap_contour_morph', 'ROOP_SWAP_CONTOUR_MORPH', 'value'),
     ('restore_eye_weight', 'ROOP_RESTORE_EYE_WEIGHT', 'value'),
@@ -221,6 +230,7 @@ LIVE_ENV_SETTINGS = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine',
                      'perf_pinned_buffers', 'temporal_step', 'enhance_min_face_px', 'auto_bypass_restorer_native_swap', 'temporal_smart_skip',
                      'prepass_detect_interval', 'prepass_landmark_filter',
                      'identity_confidence_threshold', 'swap_identity_strength',
+                     'track_hold_distance', 'occlusion_grace_frames', 'far_cheek_feather',
                      'dense_piecewise_warp', 'swap_contour_morph',
                      'restore_eye_weight', 'restore_mouth_weight', 'restore_skin_weight',
                      'hdr_pipeline', 'hdr_source_transfer', 'hdr_source_primaries',
@@ -1289,6 +1299,12 @@ class Settings:
         self.identity_confidence_threshold = float(self.default_get(data, 'identity_confidence_threshold', 0.0))
         # Stage 3: source <-> target identity slerp (roop/identity_strength.py); 1.0 = source alone.
         self.swap_identity_strength = float(self.default_get(data, 'swap_identity_strength', 1.0))
+        # Stage 6: Stage 1's hold distance (a bound track keeps its source up to
+        # this cosine distance; >= max_face_distance) and occlusion grace window
+        # (frames a wrecked-embedding fragment is carried inside its track).
+        self.track_hold_distance = float(self.default_get(data, 'track_hold_distance', 0.95))
+        self.occlusion_grace_frames = int(self.default_get(data, 'occlusion_grace_frames', 15))
+        self.far_cheek_feather = float(self.default_get(data, 'far_cheek_feather', 1.0))
         # Stage 3 addendum: dense piecewise warp of the swap crop onto target geometry (roop/dense_warp.py).
         self.dense_piecewise_warp = bool(self.default_get(data, 'dense_piecewise_warp', False))
         self.swap_contour_morph = float(self.default_get(data, 'swap_contour_morph', 1.0))
@@ -1723,6 +1739,9 @@ class Settings:
             'identity_detail_strength': self.identity_detail_strength,
             'identity_confidence_threshold': float(self.identity_confidence_threshold),
             'swap_identity_strength': float(self.swap_identity_strength),
+            'track_hold_distance': float(self.track_hold_distance),
+            'occlusion_grace_frames': int(self.occlusion_grace_frames),
+            'far_cheek_feather': float(self.far_cheek_feather),
             'dense_piecewise_warp': bool(self.dense_piecewise_warp),
             'swap_contour_morph': float(self.swap_contour_morph),
             'restore_eye_weight': float(self.restore_eye_weight),

@@ -53,6 +53,9 @@ enable_occlusion_mask = True
 blend_ratio = 0.80
 is_preview = False
 solo_stage = None
+# A roop.preview_diagnostics.DiagnosticSink while one /api/preview with
+# `diagnostics: true` swaps; None otherwise (renders never set it).
+preview_diagnostics = None
 distance_threshold = 1
 default_det_size = True
 face_detector_size = '640'

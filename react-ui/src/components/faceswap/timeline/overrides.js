@@ -10,7 +10,12 @@
 
 import { clamp } from './viewMath';
 
-// The four things an override may change. `key` is the swap-payload / settings key it writes.
+// The colour modes the Stage 4 compositor accepts (app/roop/stage4_settings.py CHOICES).
+export const STAGE4_COLOR_MODES = Object.freeze(['DFL_MKL', 'HM_MVGD_CFG', 'RCT', 'LAB_Reinhard', 'SOT', 'IDT', 'none']);
+
+// What an override may change. `key` is the settings key it writes; `payloadKey`, when present, is the name the
+// swap payload carries it under (payload.js renames max_face_distance -> face_distance, which is what the engine
+// reads), and both are written. Kinds: 'range' (a number), 'model' (a swapper), 'choice' (one of `options`).
 export const OVERRIDE_FIELDS = [
   { id: 'mask_erosion', key: 'mask_erode_dilate_radius', label: 'Mask erosion', kind: 'range', min: -32, max: 32, step: 1, base: 0,
     hint: 'Signed pixels: negative erodes the swap mask (keeps hair / hands out), positive dilates it.' },
@@ -20,6 +25,13 @@ export const OVERRIDE_FIELDS = [
     hint: 'How much of the restorer\'s fine detail goes on top of the swap (0 = the swap\'s own detail).' },
   { id: 'swapper', key: 'swap_model', label: 'Swapper model', kind: 'model',
     hint: 'Use a different swap model for this range.' },
+  // Stage 6 scene keyframe markers: colour mode, expression factor and similarity threshold per scene.
+  { id: 'color_mode', key: 'stage4_color_mode', label: 'Colour mode', kind: 'choice', options: STAGE4_COLOR_MODES, base: 'DFL_MKL',
+    hint: 'Skin-masked colour transfer for this range (hybrid RealityUX compositor).' },
+  { id: 'expression_factor', key: 'expression_neutral_factor', label: 'Expression factor', kind: 'range', min: 0, max: 3, step: 0.05, base: 1.1,
+    hint: 'Overall strength of the region expression restorer (needs it on).' },
+  { id: 'similarity', key: 'max_face_distance', payloadKey: 'face_distance', label: 'Similarity threshold', kind: 'range', min: 0.2, max: 1.5, step: 0.01, base: 0.75,
+    hint: 'Acquire distance for this range: how unlike the source a face may be and still swap.' },
 ];
 
 // Face distance no face can satisfy: with it a targeted run matches nothing, so every frame in the
@@ -61,6 +73,8 @@ function sanitizeParams(params) {
     if (f.kind === 'range') {
       const n = Number(v);
       if (Number.isFinite(n)) out[f.id] = clamp(n, f.min, f.max);
+    } else if (f.kind === 'choice') {
+      if (f.options.includes(String(v))) out[f.id] = String(v);
     } else if (typeof v === 'string') out[f.id] = v;
   }
   return out;
@@ -130,8 +144,11 @@ export function patchPayload(base, override) {
   if (!override) return base;
   const out = { ...base };
   for (const f of OVERRIDE_FIELDS) {
-    if (override.params?.[f.id] !== undefined) out[f.key] = override.params[f.id];
+    if (override.params?.[f.id] === undefined) continue;
+    out[f.key] = override.params[f.id];
+    if (f.payloadKey) out[f.payloadKey] = override.params[f.id];
   }
+  // After the fields: a bypass closes the match threshold whatever a similarity override says.
   if (override.bypass) out.face_distance = BYPASS_FACE_DISTANCE;
   return out;
 }

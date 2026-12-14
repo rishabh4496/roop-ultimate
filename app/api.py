@@ -1503,6 +1503,7 @@ _SETTINGS_INT_RANGES = {
     "trt_contexts": (1, 4),
     "stabilization_workers": (1, 12),
     "identity_lock_hold": (1, 30),
+    "occlusion_grace_frames": (0, 45),
 }
 _SETTINGS_FLOAT_RANGES = {
     "face_detector_threshold": (0.0, 1.0),
@@ -1518,6 +1519,8 @@ _SETTINGS_FLOAT_RANGES = {
     "pupil_gaze_retention": (0.0, 1.0),
     "micro_expression_restore": (0.0, 1.0),
     "identity_lock_margin": (0.0, 0.5),
+    "track_hold_distance": (0.0, 2.0),
+    "far_cheek_feather": (0.0, 1.0),
 }
 
 
@@ -1544,6 +1547,22 @@ def _validate_settings_payload(values: dict):
             return f"{key} must be a number between {lo} and {hi}"
     if "ultramax_local_color" in values and not isinstance(values["ultramax_local_color"], bool):
         return "ultramax_local_color must be a boolean"
+    # Hysteresis (A-tier spec SwapPipelineConfig): the distance that GIVES UP an
+    # identity cannot be tighter than the one that CONFIRMS it, or the decision
+    # flips with the noise. 0 turns the hold off (ROOP_SELECTED_HOLD=0). Only an
+    # explicit hold is refused: raising max_face_distance past the hold is what
+    # the engine already reads as "hold off" (ProcessMgr: _ada.scale), and older
+    # clients that never send the hold must keep saving.
+    if "track_hold_distance" in values:
+        cfg = roop_globals.CFG
+        hold = values.get("track_hold_distance", getattr(cfg, "track_hold_distance", 0.95) if cfg else 0.95)
+        acquire = values.get("max_face_distance", getattr(cfg, "max_face_distance", 0.75) if cfg else 0.75)
+        try:
+            if float(hold) > 0 and float(hold) < float(acquire):
+                return ("track_hold_distance must be >= max_face_distance "
+                        "(the hold cannot be tighter than the acquire gate; 0 turns it off)")
+        except (TypeError, ValueError):
+            pass
     return None
 
 
@@ -5410,15 +5429,39 @@ def preview(payload: dict = Body(...)):
                 # Swap + enhancer, no photometric relighting
                 roop_globals.light_harmonizer = False
 
-            swapped = live_swap(current_frame, options, input_facesets=mapped)
+            _want_diag = bool(payload.get("diagnostics"))
+            if _want_diag:
+                from roop import preview_diagnostics as _pdiag
+                _diag_sink = _pdiag.begin()
+            try:
+                swapped = live_swap(current_frame, options, input_facesets=mapped)
+            finally:
+                if _want_diag:
+                    _pdiag.end()
+            diagnostics = None
+            if _want_diag:
+                try:
+                    from roop import recognizer_adaface as _ada
+                    from roop.procmgr_runtime import selected_hold_dist
+                    # The gate's own scale: active_threshold swaps in AdaFace's calibrated
+                    # threshold when AdaFace drives identity (ProcessMgr does the same).
+                    _w600k = float(roop_globals.distance_threshold)
+                    diagnostics = _pdiag.collect(
+                        _diag_sink, current_frame.shape, faces_list, kps_list, person_ids,
+                        acquire=_ada.active_threshold(_w600k), hold=_ada.scale(selected_hold_dist(), _w600k))
+                except Exception as _diag_err:
+                    _swallowed("api:preview_diagnostics", _diag_err)
+                    diagnostics = {"error": f"{type(_diag_err).__name__}: {_diag_err}"}
             audit_after = _procmgr_runtime._audit
             swap_audit = {key: int(audit_after[key] - audit_before.get(key, 0))
                           for key in list(audit_after.keys())
                           if audit_after[key] - audit_before.get(key, 0)}
             print(f"[Preview] request={processing_request['request_id']} swap_audit={swap_audit}", flush=True)
             if swapped is None:
-                return {"image": _bgr_to_preview_dataurl(current_frame), "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "target_index": idx, "target_media_id": media_id}
-            return {"image": _bgr_to_preview_dataurl(swapped), "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "target_index": idx, "target_media_id": media_id}
+                return {"image": _bgr_to_preview_dataurl(current_frame), "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "preview_diagnostics": diagnostics, "target_index": idx, "target_media_id": media_id}
+            return {"image": _bgr_to_preview_dataurl(swapped),
+                    # Not "diagnostics": the selection echo (**echo) already owns that key.
+                    "preview_diagnostics": diagnostics, "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "target_index": idx, "target_media_id": media_id}
         except Exception:
             traceback.print_exc()
             return JSONResponse(status_code=500, content={

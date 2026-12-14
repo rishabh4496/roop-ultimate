@@ -138,9 +138,12 @@ export const FINE_TUNE = [
       { key: 'restore_mouth_weight', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
       { key: 'restore_skin_weight', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
       { key: 'restorer_2', options: (meta) => (Array.isArray(meta?.enhancers) ? meta.enhancers : ['None']).filter((e) => e !== 'Adaptive'), when: (v) => HAS_ENHANCER(v('selected_enhancer')) && v('selected_enhancer') !== 'Adaptive' },
-      { key: 'color_match_after_enhance', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
+      // Stage 6 dead-control audit: ProcessMgr reads it only when `stage4 is None` (the legacy path).
+      { key: 'color_match_after_enhance', when: (v) => HAS_ENHANCER(v('selected_enhancer')) && !hybrid(v) },
       { group: 'Texture & grain', items: [
-        { key: 'merger_grain_match', label: 'Grain match' },
+        // The hybrid compositor zeroes it (procmgr_merger.apply_merger_post: grain = 0 if stage4) and uses
+        // stage4_grain_strength instead, so it is shown on the legacy path only (Stage 6 audit).
+        { key: 'merger_grain_match', label: 'Grain match', when: (v) => !hybrid(v) },
         { key: 'detail_transfer_strength' },
         { key: 'merger_match_sharpness' },
         { key: 'merger_sharpness_headroom', when: (v) => v('merger_match_sharpness') !== false },

@@ -77,6 +77,7 @@ export const useStudio = create((set, get) => ({
   preview: EMPTY_PREVIEW,
   previewRevision: 0,           // refresh even when re-selecting the same target and frame
   previewMode: 'swap',          // swap | original | compare | quad | reference | grid
+  diagView: 'none',             // Stage 6 Diagnostic View over the swap: none | mask | hud (preview asks for `diagnostics`)
   busy: '',                     // the action in flight, for spinners
   tool: 'pick',                 // viewport tool: pick | mask | roto | pin
   brush: { size: 28, erase: false },
@@ -618,6 +619,7 @@ export const useStudio = create((set, get) => ({
     set({ frame: Math.min(max, Math.max(1, Math.round(frame))) });
   },
   setPreviewMode: (previewMode) => set({ previewMode }),
+  setDiagView: (diagView) => set({ diagView: ['mask', 'hud'].includes(diagView) ? diagView : 'none' }),
   cancelPreview: () => {
     const ctrl = previewCtrl;
     previewCtrl = null;
@@ -634,14 +636,17 @@ export const useStudio = create((set, get) => ({
     const swap = s.previewMode !== 'original' && s.sources.length > 0;
     set((x) => ({ preview: { ...x.preview, loading: true, error: null } }));
     try {
-      const res = await postJSON('/api/preview', buildPreviewPayload(s, { frame, swap }), { timeout: 0, signal: ctrl.signal });
+      const body = buildPreviewPayload(s, { frame, swap });
+      // The engine records the mattes / identity decision only when asked (roop/preview_diagnostics.py).
+      if (swap && s.diagView !== 'none') body.diagnostics = true;
+      const res = await postJSON('/api/preview', body, { timeout: 0, signal: ctrl.signal });
       if (previewCtrl !== ctrl || get().previewRevision !== s.previewRevision) return;
       set({
         preview: {
           image: res?.image || null, faces: res?.faces || [], personIds: res?.person_ids || [], kps: res?.kps || [], frame,
           loading: false, error: null, audit: res?.swap_audit || null,
           diagnostic: res?.selection_diagnostic || (res?.target_required ? 'target_required' : null),
-          message: res?.message || null, swapped: swap,
+          message: res?.message || null, swapped: swap, diagnostics: res?.preview_diagnostics || null,
         },
       });
     } catch (e) {

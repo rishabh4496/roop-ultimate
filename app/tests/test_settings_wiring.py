@@ -127,7 +127,9 @@ VIA_MASK_OFFSET_HELPER = {
 }
 
 # Preview-only concepts, meaningless to a full render.
-PREVIEW_ONLY = {"index", "frame", "fake_preview", "show_mask_offsets", "solo_stage"}
+# `diagnostics` (Stage 6): asks the preview to also report the mattes and identity verdicts it used
+# (roop/preview_diagnostics.py); it changes no pixel, so a render has nothing to read.
+PREVIEW_ONLY = {"index", "frame", "fake_preview", "show_mask_offsets", "solo_stage", "diagnostics"}
 
 # Run-only: temporal settings that need more than one frame, and output/pipeline
 # settings that do not affect pixels. A single-frame preview cannot show these,

@@ -1170,6 +1170,28 @@ async function startServer() {
     res.send(Buffer.from(thumb.split(',')[1], 'base64'));
   });
 
+  const mockDiagnostics = (settings: Record<string, any>) => {
+    const acquire = Number(settings.max_face_distance ?? 0.75);
+    const hold = Number(settings.track_hold_distance ?? 0.95);
+    const overlay = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360">'
+      + '<ellipse cx="260" cy="140" rx="62" ry="78" fill="rgb(0,200,0)" fill-opacity="0.45"/>'
+      + '<rect x="200" y="62" width="120" height="22" fill="rgb(0,60,230)" fill-opacity="0.85"/>'
+      + '<rect x="225" y="190" width="70" height="26" fill="rgb(230,0,0)" fill-opacity="0.85"/></svg>';
+    return {
+      mask_overlay: `data:image/svg+xml;base64,${Buffer.from(overlay).toString('base64')}`,
+      faces: [{
+        face: 0, bbox: [190, 60, 330, 220], person_id: 'Person 1 (Target Match)', track_id: 3,
+        source_index: 0, distance: 0.41, similarity: 0.59, source_similarity: 0.08, gated: true, lock: 0.41 <= acquire ? 'ACQUIRED' : (hold > acquire && 0.41 <= hold ? 'HELD' : 'OUT'),
+        pose: [8.2, -1.4, 0.4],
+        kps_raw: [[240, 130], [280, 130], [260, 150], [246, 170], [274, 170]],
+        kps_used: [[241, 131], [279, 131], [260, 151], [247, 169], [273, 169]],
+        layers: true, rotated: false,
+      }],
+      thresholds: { acquire, hold },
+      colors: { swap: 'green', xseg_carve: 'red', parser_preserve: 'blue', brush: 'magenta' },
+    };
+  };
+
   app.post('/api/preview', (req, res) => {
     const mouth = normalizeMouthCustody(req.body ?? {}, { targetHasAudio: targetHasAudio(Number(req.body?.index ?? selectedTargetIndex)) });
     if ('error' in mouth) { res.status(422).json({ message: mouth.error }); return; }
@@ -1211,6 +1233,9 @@ async function startServer() {
       enhancer: appSettings.selected_enhancer,
       swap_model: appSettings.swap_model,
       solo_stage: soloStage,
+      // Stage 6 Diagnostic View: only when asked (app/api.py does the same), in the engine's shape
+      // (roop/preview_diagnostics.collect). The overlay is a drawn stand-in, not a real matte.
+      ...(req.body?.diagnostics ? { preview_diagnostics: mockDiagnostics(appSettings) } : {}),
     });
   });
 

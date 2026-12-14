@@ -7,6 +7,24 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-14
 
+- **Stage 6: A-tier controls and the Diagnostic View in React UI 2.0.** Full record: [Pipeline State §10](PIPELINE_STATE.md#10-stage-6--a-tier-controls-and-the-diagnostic-view-in-react-ui-20-2026-12-14).
+  - **A-tier engine panel.**
+    - Four presets: Realtime Preview, A-Tier Cinema (default), Extreme Angle / Heavy Occlusion, Ultra Fast Batch.
+    - Seven expert accordions over a typed registry (`react-ui-v2/src/engine/atier/controls.ts`). Each of the 55 controls is a live `Settings` key with a named reader.
+    - A control the current pipeline does not read is hidden, and the accordion says so.
+  - **New settings:** `track_hold_distance` (the Stage 1 hold, ROOP_SELECTED_HOLD), `occlusion_grace_frames` (ROOP_TRACK_OCC_ABSORB_MAX) and `far_cheek_feather` (ROOP_FAR_CHEEK_FEATHER). All are read live, with defaults equal to the old constants. `/api/settings` refuses a hold tighter than acquire.
+  - **Diagnostic View** in the viewport (Final / Wipe / Mask / Tracker), via `/api/preview` `diagnostics: true` -> `preview_diagnostics`.
+    - Mask: the matte the paste really used. Green swap, red XSeg carve, blue parser-preserved, magenta brush.
+    - Tracker: track id, the identity gate's similarity and lock state (ACQUIRED / HELD / GRACE / UNGATED / OUT), yaw/pitch/roll, raw vs aligned landmarks.
+    - Diagnostics leave the swap bit-identical (live check, max diff 0).
+  - **Scene Parameter Keyframe Markers:** each scene cut is a marker. Per scene, mask erosion, colour mode, expression factor and similarity threshold are Clip, Lock (a scene override) or Interp (a curve key). They render through the existing override / curve pieces.
+  - **Dead controls removed:** in hybrid compositing, Fine-tune's grain match and colour-after-enhance did nothing and are now hidden. The far-cheek feather now reaches the Stage 4 taper too.
+  - **Offline:** `npm run verify:offline` scans the React UI 2.0 sources and bundle and finds no external URL.
+  - **Fixed during verification** (the unit checks passed all three; the live backend found the first two, the browser e2e the third):
+    - the response's `diagnostics` key was already the selection echo's;
+    - the HUD measured similarity against the source photo instead of the gate's reference;
+    - the frame-1 scene marker sat under the In handle.
+
 - **Stage 5B: region expression restorer and a second restorer slot.** Full record: [Pipeline State §9](PIPELINE_STATE.md#9-stage-5b--region-expression-restorer-and-dual-restorer-2026-12-14).
   - **Region expression restorer** (`expression_restorer`, off by default; `roop/expression_restorer.py`): LivePortrait with separate eyes / brows / lips strengths and a neutral factor, eyelid retargeting and eye-opening normalisation, and per-track One-Euro smoothing. Its render is kept only over the moved regions. On the new 5B gate (`app/tools/stage5b_expression_gate.py`) at the shipped defaults: blinks caught 0% -> 88%, lid error 0.108 -> 0.047, mouth slide no worse than the plain swap (0.245 vs 0.246 px/frame), identity 0.670 -> 0.623, 11.7 -> 9.0 fps.
   - **Two of the brief's defaults measured worse and were changed:** relative-position anchoring is OFF (it raised mouth slide 0.258 -> 0.343), and the expression runs BEFORE the restorers (`beginning`: identity 0.623 vs 0.586 after).

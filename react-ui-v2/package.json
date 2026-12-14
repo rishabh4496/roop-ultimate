@@ -9,11 +9,17 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "typecheck": "node ../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
+    "atier:export": "node scripts/atier-export.mjs",
+    "atier:check": "node scripts/atier-export.mjs --check",
+    "verify:atier": "node scripts/verify-atier-roundtrip.mjs",
+    "verify:offline": "node scripts/verify-offline.mjs",
     "preview": "vite preview",
     "lint": "oxlint src .render-check e2e",
     "test:v2fx": "node .render-check/run-module.mjs render-v2fx.mjs",
     "test:studio": "node .render-check/run-module.mjs render-studio.mjs",
-    "test:render-checks": "npm run test:v2fx && npm run test:studio",
+    "test:stage6": "node .render-check/run-module.mjs render-stage6.mjs",
+    "test:render-checks": "npm run test:v2fx && npm run test:studio && npm run test:stage6",
     "test:e2e": "playwright test -c e2e/playwright.config.js",
     "test:e2e:live": "playwright test -c e2e/playwright.live.config.js"
   },

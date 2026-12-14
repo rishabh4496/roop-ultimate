@@ -50,7 +50,8 @@ function randomTrack(param, maxFrames, n, interp) {
 
 console.log('curve model');
 {
-  ok('the parameter list is the five the brief names', CURVE_PARAMS.map((p) => p.id).join() === 'swap_opacity,restore_blend,mask_feather,relight,identity_morph');
+  // Stage 6 added the scene-keyframe curves (mask erosion, expression factor, similarity) before the morph.
+  ok('the parameter list is the five the brief names plus Stage 6\'s three', CURVE_PARAMS.map((p) => p.id).join() === 'swap_opacity,restore_blend,mask_feather,relight,mask_erosion,expression_factor,similarity,identity_morph');
   ok('every direct curve names a settings key, the morph does not',
     DIRECT_PARAMS.every((p) => typeof p.key === 'string') && paramById('identity_morph').key === null);
 

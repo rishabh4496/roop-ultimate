@@ -538,6 +538,17 @@ _TRACK_ASSIGN_MARGIN = float(os.environ.get('ROOP_TRACK_ASSIGN_MARGIN', '0.15'))
 _SELECTED_HOLD_DIST = float(os.environ.get('ROOP_SELECTED_HOLD', '0.95'))
 
 
+def selected_hold_dist() -> float:
+    """ROOP_SELECTED_HOLD read at USE time (once per frame decision), so the
+    `track_hold_distance` setting takes effect on the next render or preview
+    (settings.LIVE_ENV_SETTINGS). `_SELECTED_HOLD_DIST` keeps the import-time
+    value for callers that only report it."""
+    try:
+        return float(os.environ.get('ROOP_SELECTED_HOLD', '0.95') or '0.95')
+    except ValueError:
+        return 0.95
+
+
 # A THIRD tier here -- deciding a face in CONTACT by its track binding, because
 # its distance has stopped measuring the person -- was built and REJECTED on
 # 2026-09-22. It painted the wrong person on 14 of 21 faces, and still on 2 of 8
@@ -665,6 +676,15 @@ _TRACK_STITCH_AMBIG = float(os.environ.get('ROOP_TRACK_STITCH_AMBIG', '0.6'))
 # ROOP_TRACK_OCC_ABSORB=0 disables it; _MAX is the longest hole considered.
 _TRACK_OCC_ABSORB = os.environ.get('ROOP_TRACK_OCC_ABSORB', '1').strip().lower() not in ('0', 'off', 'false')
 _TRACK_OCC_ABSORB_MAX = int(os.environ.get('ROOP_TRACK_OCC_ABSORB_MAX', '15') or '15')
+
+
+def track_occ_absorb_max() -> int:
+    """ROOP_TRACK_OCC_ABSORB_MAX read at USE time (once per pre-pass), for the
+    `occlusion_grace_frames` setting (settings.LIVE_ENV_SETTINGS)."""
+    try:
+        return max(0, int(os.environ.get('ROOP_TRACK_OCC_ABSORB_MAX', '15') or '15'))
+    except ValueError:
+        return 15
 
 
 # ── A track's IDENTITY is read off its frontal frames (2026-12-12) ────────────

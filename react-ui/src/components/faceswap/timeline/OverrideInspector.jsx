@@ -69,7 +69,7 @@ export default function OverrideInspector({
               <input
                 type="checkbox" checked={on} disabled={disabled}
                 aria-label={`Override ${f.label}`}
-                onChange={(e) => setParam(f.id, e.target.checked ? (f.kind === 'range' ? (inherited ?? f.base) : (inherited ?? swapModels[0] ?? '')) : undefined)}
+                onChange={(e) => setParam(f.id, e.target.checked ? (f.kind === 'model' ? (inherited ?? swapModels[0] ?? '') : (inherited ?? f.base)) : undefined)}
                 className="accent-[var(--accent)]"
               />
               <span className="w-28 shrink-0 text-mini text-[var(--text-muted)]">{f.label}</span>
@@ -96,7 +96,7 @@ export default function OverrideInspector({
                   className={`${inputCls} min-w-[96px] flex-1 font-sans`}
                 >
                   {!on && <option value="">{inherited || 'Clip default'}</option>}
-                  {swapModels.map((m) => <option key={m} value={m}>{m}</option>)}
+                  {(f.kind === 'choice' ? f.options : swapModels).map((m) => <option key={m} value={m}>{m}</option>)}
                 </select>
               )}
             </div>
