@@ -40,6 +40,7 @@ export const SETTINGS_CATALOG = [
 
   // Advanced performance
   { key: 'perf_trt_pool', label: 'Swapper TRT pool', section: 'Advanced performance' },
+  { key: 'distributed_halo_frames', label: 'Distributed render: overlap frames per chunk', section: 'Advanced performance' },
   { key: 'trt_builder_optimization_level', label: 'TensorRT builder optimization', section: 'Advanced performance' },
   { key: 'trt_auxiliary_streams', label: 'TensorRT auxiliary streams', section: 'Advanced performance' },
   { key: 'trt_cuda_graph', label: 'TensorRT CUDA graphs (experimental)', section: 'Advanced performance' },
@@ -89,9 +90,6 @@ export const SETTINGS_CATALOG = [
   { key: 'synthetic_label', label: 'Label output as synthetic media (metadata tag)', section: 'Output' },
   { key: 'synthetic_watermark', label: 'Visible watermark on output', section: 'Output' },
   { key: 'synthetic_watermark_text', label: 'Watermark text', section: 'Output' },
-  { key: 'vfx_multi_pass', label: 'VFX multi-pass output', section: 'Output' },
-  { key: 'vfx_export_matte', label: 'VFX export combined matte pass', section: 'Output' },
-  { key: 'vfx_export_crops', label: 'VFX export aligned face crops & JSON', section: 'Output' },
   { key: 'enable_provenance_signer', label: 'Local cryptographic provenance signer', section: 'Output' },
   { key: 'embed_provenance_watermark', label: 'Imperceptible frequency-domain watermark', section: 'Output' },
   { key: 'provenance_disclosure', label: 'Synthetic media disclosure text', section: 'Output' },

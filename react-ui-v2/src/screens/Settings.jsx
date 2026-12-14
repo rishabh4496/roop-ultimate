@@ -209,14 +209,15 @@ function EngineSettings({ focus }) {
     if (!focus.n) return undefined;
     setQ(focus.q); setSection('All'); setChangedOnly(false); setView('edit');
     if (!focus.q) return undefined;
+    let flash;
     const t = setTimeout(() => {
       const row = document.querySelector('[data-testid="settings-engine"] [data-sb-row]');
       if (!row) return;
       row.scrollIntoView({ block: 'center', behavior: 'smooth' });
       row.classList.add('sb-flash');
-      setTimeout(() => row.classList.remove('sb-flash'), 1900);
+      flash = setTimeout(() => row.classList.remove('sb-flash'), 1900);
     }, 120);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); clearTimeout(flash); };
   }, [focus.n, focus.q]);
 
   useEffect(() => {
@@ -402,7 +403,7 @@ function settingsLocation() {
   const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
   const q = params.get('q') || '';
   const requested = params.get('tab');
-  return { tab: !q && TABS.some((t) => t.id === requested) ? requested : 'engine', q };
+  return { tab: TABS.some((t) => t.id === requested) ? requested : 'engine', q };
 }
 
 export default function Settings() {

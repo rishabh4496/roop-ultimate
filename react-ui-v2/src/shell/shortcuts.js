@@ -6,7 +6,8 @@
 //   fx/TerminalDock    Ctrl/Cmd+` (terminal)
 //   studio/Studio.jsx  F, T (layout presets)
 //   studio/preview/keys.js  0 9 1 2 4 + - F L G \\ Space (viewport, pointer over it or focus inside)
-//   studio/Timeline    arrows, Home, End, Space, I, O
+//   studio/Timeline    arrows, Home, End, Space, I, O, M, [ ]
+//   studio/Tools.jsx   B
 //   studio/panels/keys.js   Ctrl+Z / Ctrl+Y (settings history); CastPanel / TargetsPanel list keys
 // A chord is an array of key caps; an entry lists alternative chords.
 
@@ -57,6 +58,7 @@ export function shortcutGroups(screens = []) {
         { keys: [['Shift', 'F']], label: 'Full-screen preview' },
         { keys: [['L']], label: 'Loupe' },
         { keys: [['G']], label: 'Guides' },
+        { keys: [['B']], label: 'Mask brush on / off (anywhere on the Studio screen)' },
         { keys: [['\\']], label: 'Hold to peek at the original' },
         { keys: [['Space']], label: 'Hold and drag to pan (a tap still plays or pauses)' },
       ],
@@ -70,6 +72,8 @@ export function shortcutGroups(screens = []) {
         { keys: [['Home'], ['End']], label: 'Jump to the In / Out point' },
         { keys: [['Space']], label: 'Play or pause the clip (video targets)' },
         { keys: [['I'], ['O']], label: 'Set the In / Out point at this frame (video targets)' },
+        { keys: [['M']], label: 'Add a scene keyframe marker at this frame (video targets)' },
+        { keys: [['['], [']']], label: 'Jump to the previous / next marker' },
       ],
     },
     {

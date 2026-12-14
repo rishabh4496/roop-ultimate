@@ -24,6 +24,7 @@
     "prepass_detect_interval",
     "temporal_smart_skip",
     "perf_trt_pool",
+    "distributed_halo_frames",
     "trt_builder_optimization_level",
     "trt_auxiliary_streams",
     "trt_cuda_graph",
@@ -69,9 +70,6 @@
     "synthetic_label",
     "synthetic_watermark",
     "synthetic_watermark_text",
-    "vfx_multi_pass",
-    "vfx_export_matte",
-    "vfx_export_crops",
     "enable_provenance_signer",
     "embed_provenance_watermark",
     "provenance_disclosure",
@@ -1119,27 +1117,15 @@
     },
     "vfx_multi_pass": {
       "default": false,
-      "type": "bool",
-      "ui": {
-        "label": "VFX multi-pass output",
-        "section": "Output"
-      }
+      "type": "bool"
     },
     "vfx_export_matte": {
       "default": true,
-      "type": "bool",
-      "ui": {
-        "label": "VFX export combined matte pass",
-        "section": "Output"
-      }
+      "type": "bool"
     },
     "vfx_export_crops": {
       "default": true,
-      "type": "bool",
-      "ui": {
-        "label": "VFX export aligned face crops & JSON",
-        "section": "Output"
-      }
+      "type": "bool"
     },
     "enable_provenance_signer": {
       "default": true,
@@ -1267,6 +1253,14 @@
       "env": {
         "var": "ROOP_TRACK_OCC_ABSORB_MAX",
         "kind": "value"
+      }
+    },
+    "distributed_halo_frames": {
+      "default": 12,
+      "type": "int",
+      "ui": {
+        "label": "Distributed render: overlap frames per chunk",
+        "section": "Advanced performance"
       }
     },
     "far_cheek_feather": {

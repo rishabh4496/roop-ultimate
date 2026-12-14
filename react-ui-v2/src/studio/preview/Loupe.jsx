@@ -1,19 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 import { pickSource, readPixel } from './sample';
+import { usePvPrefs } from './prefs';
 
-// An 8x pixel loupe that follows the pointer. It samples the bitmap that is on screen (never a re-fetch):
+// A pixel loupe (3.5x or 8x) that follows the pointer. It samples the bitmap that is on screen (never a re-fetch):
 // the magnified patch is drawn with drawImage (allowed on any image), the RGB value is read back with
 // getImageData and simply left out when the browser refuses (cross-origin image).
 
-const CELLS = 15;
-const ZOOM = 8;
-const SIDE = CELLS * ZOOM;
+// Source pixels across the loupe, per magnification.
+const CELLS_AT = { 3.5: 49, 8: 15 };
 const hex = (n) => n.toString(16).padStart(2, '0');
 
 export default function Loupe({ hostRef }) {
   const box = useRef(null);
   const cv = useRef(null);
   const txt = useRef(null);
+  const zoom = usePvPrefs((p) => p.loupeZoom);
+  const CELLS = CELLS_AT[zoom] || 15;
+  const SIDE = Math.round(CELLS * zoom);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -31,8 +34,8 @@ export default function Loupe({ hostRef }) {
       const scope = target?.closest?.('[data-pv-pane]') || host;
       const hit = pickSource(scope, x, y);
       if (!hit) { hide(); return; }
-      const nw = hit.el.naturalWidth || hit.el.videoWidth;
-      const nh = hit.el.naturalHeight || hit.el.videoHeight;
+      const nw = hit.el.naturalWidth || hit.el.videoWidth || hit.el.width;
+      const nh = hit.el.naturalHeight || hit.el.videoHeight || hit.el.height;
       const r = hit.stage.getBoundingClientRect();
       const fx = (x - r.left) / r.width;
       const fy = (y - r.top) / r.height;
@@ -41,10 +44,10 @@ export default function Loupe({ hostRef }) {
       const py = Math.floor(fy * nh);
       ctx.clearRect(0, 0, SIDE, SIDE);
       ctx.drawImage(hit.el, px - (CELLS >> 1), py - (CELLS >> 1), CELLS, CELLS, 0, 0, SIDE, SIDE);
-      const c0 = (CELLS >> 1) * ZOOM;
+      const c0 = (CELLS >> 1) * zoom;
       ctx.lineWidth = 1;
-      ctx.strokeStyle = '#000'; ctx.strokeRect(c0 - 0.5, c0 - 0.5, ZOOM + 1, ZOOM + 1);
-      ctx.strokeStyle = '#fff'; ctx.strokeRect(c0 + 0.5, c0 + 0.5, ZOOM - 1, ZOOM - 1);
+      ctx.strokeStyle = '#000'; ctx.strokeRect(c0 - 0.5, c0 - 0.5, zoom + 1, zoom + 1);
+      ctx.strokeStyle = '#fff'; ctx.strokeRect(c0 + 0.5, c0 + 0.5, zoom - 1, zoom - 1);
       const rgb = readPixel(hit.el, px, py);
       txt.current.textContent = `${px}, ${py}${rgb ? `  #${hex(rgb[0])}${hex(rgb[1])}${hex(rgb[2])}  rgb(${rgb.join(' ')})` : ''}`;
       const h = host.getBoundingClientRect();
@@ -66,12 +69,12 @@ export default function Loupe({ hostRef }) {
       host.removeEventListener('pointerleave', leave);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [hostRef]);
+  }, [hostRef, zoom, CELLS, SIDE]);
 
   return (
-    <div ref={box} className="pv-loupe" style={{ display: 'none' }} aria-hidden="true" data-testid="pv-loupe">
-      <canvas ref={cv} width={SIDE} height={SIDE} />
-      <span ref={txt} className="pv-loupe-txt" />
+    <div ref={box} className="pv-loupe" style={{ display: 'none' }} aria-hidden="true" data-testid="pv-loupe" data-zoom={zoom}>
+      <canvas ref={cv} width={SIDE} height={SIDE} style={{ width: SIDE, height: SIDE }} />
+      <span ref={txt} className="pv-loupe-txt" style={{ maxWidth: SIDE + 2 }} />
     </div>
   );
 }

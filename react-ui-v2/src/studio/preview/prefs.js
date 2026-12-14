@@ -8,6 +8,8 @@ const KEY = 'roop.v2.preview.prefs';
 export const ASPECTS = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:5': 4 / 5, '2.39:1': 2.39 };
 export const BACKDROPS = ['void', 'checker', 'black', 'grey'];
 export const FLICKER_HZ = [1, 2, 4];
+export const COMPARE_STYLES = ['wipe', 'blend', 'diff'];
+export const LOUPE_ZOOMS = [3.5, 8];
 
 const bool = (d) => ({ d, ok: (v) => typeof v === 'boolean' });
 const oneOf = (d, list) => ({ d, ok: (v) => list.includes(v) });
@@ -22,6 +24,9 @@ const SCHEMA = {
   bg: oneOf('void', BACKDROPS),
   labels: bool(true),
   loupe: bool(false),
+  loupeZoom: oneOf(3.5, LOUPE_ZOOMS),
+  compare: oneOf('wipe', COMPARE_STYLES),
+  blendPct: { d: 50, ok: (v) => Number.isFinite(v) && v >= 0 && v <= 100 },
   hud: bool(true),
   minimap: bool(true),
   orient: oneOf('v', ['v', 'h']),

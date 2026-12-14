@@ -180,6 +180,62 @@ def _provider_downgrades() -> list:
             for r in records[-_MAX_DOWNGRADES:]]
 
 
+#: The VRAM budget the pipeline is sized for (CUDA_EXECUTION_POLICY.md: the 12 GB cards).
+VRAM_BUDGET_GB = 12.0
+
+#: A fallback site that concerns the GPU path: CUDA, TensorRT, the provider or hardware video.
+_CUDA_SITE_RE = re.compile(r"cuda|trt|tensorrt|provider|onnx|nvdec|nvenc|nvof|gpu|vram|backend", re.IGNORECASE)
+
+
+def _fallback_events() -> dict:
+    """roop/degrade.py's counters for the GPU path, most frequent first, with the process-wide total."""
+    try:
+        from roop.degrade import report, total_swallowed
+        rows = [r for r in report()
+                if _CUDA_SITE_RE.search(f"{r.get('site')} {r.get('detail')} {r.get('first_error')}")]
+        return {"gpu_path": [{"site": _text(r.get("site")), "count": int(r.get("count") or 0),
+                              "detail": _text(r.get("detail")),
+                              "first_error": _text(r.get("first_error"))[:200]} for r in rows[:20]],
+                "gpu_path_count": sum(int(r.get("count") or 0) for r in rows),
+                "all_sites_count": total_swallowed()}
+    except Exception as _degrade_error:
+        _swallowed("roop/runtime_state.py:_fallback_events", _degrade_error, "fallbacks reported as unknown")
+        return {"gpu_path": UNKNOWN, "gpu_path_count": UNKNOWN, "all_sites_count": UNKNOWN}
+
+
+def _trt_precision_policy(configured: str) -> Any:
+    """The TensorRT precision rules in force: the global setting, the per-model overrides and what was applied."""
+    try:
+        from roop import precision_policy as policy
+        overrides = dict(policy.PRECISION_OVERRIDES)
+        raw = os.environ.get(policy.PRECISION_OVERRIDE_ENV, "").strip()
+        if raw:
+            overrides.update(policy.parse_precision_overrides(raw))
+        return {"global_setting": configured, "per_model": overrides,
+                "fp32_required": sorted(p.model for p in policy.POLICIES.values() if p.recommended == "fp32"),
+                "applied_this_session": [f"{e.get('stem')}: {e.get('precision') or e.get('refused')}"
+                                         for e in policy.precision_log[-20:]]}
+    except Exception as _degrade_error:
+        _swallowed("roop/runtime_state.py:_trt_precision_policy", _degrade_error, "policy reported as unknown")
+        return UNKNOWN
+
+
+def _vram_budget(vram: Mapping[str, Any]) -> dict:
+    """What is left of the 12 GB budget now, and at the last render's peak. A larger card does not raise it."""
+    used = _number(vram.get("used_gb"))
+    total = _number(vram.get("total_gb"))
+    budget = min(VRAM_BUDGET_GB, total) if total else VRAM_BUDGET_GB
+    peak = None
+    report = _pipeline_report()
+    if isinstance(report, Mapping):
+        peak = _number((report.get("vram") or {}).get("peak_gb"))
+    return {"budget_gb": round(budget, 2),
+            "used_gb": used if used is not None else UNKNOWN,
+            "headroom_gb": round(budget - used, 2) if used is not None else UNKNOWN,
+            "last_render_peak_gb": peak if peak is not None else UNKNOWN,
+            "last_render_headroom_gb": round(budget - peak, 2) if peak is not None else UNKNOWN}
+
+
 def _resource_snapshot() -> dict:
     """Return cached read-only host/GPU measurements.
 
@@ -788,19 +844,21 @@ def snapshot(progress: Optional[Mapping[str, Any]] = None,
         "HARDWARE": _section("AVAILABLE" if available(resources) else "UNKNOWN",
                               {"gpu": resources["gpu"], "vram": resources["vram"],
                                "cpu": resources["cpu"], "memory": resources["memory"],
-                               "video_io": _video_io()},
+                               "video_io": _video_io(), "vram_budget": _vram_budget(resources["vram"])},
                               "runtime resource probe"),
         "PROVIDER": _section("AVAILABLE" if available(effective_provider) else "UNKNOWN", {
             "requested": requested_provider,
             "effective": effective_provider,
             "available": available_provider_values,
             "downgrades": downgrades,
+            "fallback_events": _fallback_events(),
         }, "runtime globals/profile"),
         "MODEL": _section("AVAILABLE" if available(model_values) else "UNKNOWN",
                            model_values, "runtime configuration"),
         "PRECISION": _section("AVAILABLE" if available(effective_precision) else "UNKNOWN", {
             "configured": configured_precision,
             "effective": effective_precision,
+            "policy": _trt_precision_policy(configured_precision),
             **_surgeon_info(),
         }, "runtime configuration/profile"),
         "PROCESSING": _section("AVAILABLE", processing_values, "progress controller"),

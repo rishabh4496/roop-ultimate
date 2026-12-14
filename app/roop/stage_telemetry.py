@@ -64,6 +64,7 @@ from typing import Any, Dict, Optional
 from roop import gpu_event_timer as _gpu_events
 from roop.degrade import swallowed as _swallowed
 from roop.vram_peak import PeakSampler
+from roop import degrade
 
 STAGE_1_SPARSE_PRESCAN = "STAGE_1_SPARSE_PRESCAN"
 STAGE_2_ACTIVE_PREPASS = "STAGE_2_ACTIVE_PREPASS"
@@ -151,7 +152,7 @@ def begin_run(total_frames: int = 0) -> None:
         _run.clear()
         _run.update({"total_frames": int(total_frames or 0), "active_ranges_count": None,
                      "active_frames": None, "verified_target_frames": None,
-                     "started": time.time()})
+                     "started": time.time(), "fallbacks_at_start": degrade.total_swallowed()})
         _stages.clear()
         _counters.clear()
         _summary.clear()
@@ -663,7 +664,17 @@ def build_summary(ok: bool = True, now: Optional[float] = None) -> Dict[str, Any
         retired_n = rates3["frames_retired"]
         eff_fps = round(retired_n / (pipeline_s + s4), 2) if retired_n and (pipeline_s + s4) > 0 else None
         speedup = estimate_speedup(s1, s2, s3, total, active, restored=restored)
-        return {"schema": 1, "ok": bool(ok) and (stage4 is None or stage4["ok"]), "finished_at": now,
+        # What a finished job shows (queue card, History): None = not measured, never a made-up 0.
+        fallbacks_base = run.get("fallbacks_at_start")
+        telemetry = {
+            # Planned frames the writer never accepted.
+            "dropped_frames": max(0, int(total) - int(retired_n)) if total and retired_n is not None else None,
+            # Instrumented fallbacks (roop/degrade.py) taken while this job ran.
+            "fallback_count": max(0, degrade.total_swallowed() - fallbacks_base) if fallbacks_base is not None else None,
+            "average_fps": eff_fps,
+            "peak_vram_gb": vram.get("peak_gb"),
+        }
+        return {"telemetry": telemetry, "schema": 1, "ok": bool(ok) and (stage4 is None or stage4["ok"]), "finished_at": now,
                 "video_io": _video_io_snapshot(), "aux_offload": _aux_offload(),
                 "total_frames": total, "videos_in_job": videos, "total_wall_s": total_wall,
                 "effective_fps": eff_fps, "effective_fps_basis": rates3["fps_basis"],

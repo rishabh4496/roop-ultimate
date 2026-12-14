@@ -12,7 +12,7 @@ import FrameImg from '../ui/FrameImg';
 import { PreviewView } from './preview/view';
 import { usePvPrefs, anyGuide } from './preview/prefs';
 import { Stage, WipeHandle, useViewSel } from './preview/Stage';
-import { QuadView, ReferenceView } from './preview/Panes';
+import { QuadView, ReferenceView, DiffLayers } from './preview/Panes';
 import { GridBar, GridView } from './preview/GridView';
 import { useGridPanes, useGridPrefs, kindOf, optionsFor } from './preview/grid';
 import { SweepView } from './preview/SweepView';
@@ -25,7 +25,7 @@ import Scopes from './preview/Scopes';
 import Minimap from './preview/Minimap';
 import { useGestures } from './preview/gestures';
 import { useViewportKeys } from './preview/keys';
-import { captureBlob, canCopyImage, copyBlob, downloadBlob } from './preview/sample';
+import { captureBlob, canCopyImage, copyBlob, downloadBlob, DIFF_GAIN } from './preview/sample';
 
 // ── The viewport ────────────────────────────────────────────────────────────
 // The picture the engine will render, for the frame under the playhead:
@@ -294,8 +294,12 @@ function Loaded({ scrubbing, target }) {
   const stale = !!preview.image && preview.loading && !scrubbing && !grid;
   const gridBusy = grid ? gridValues.filter((v) => gridPanes[v]?.loading).length : 0;
   const gridDone = grid ? gridValues.filter((v) => gridPanes[v]?.src && !gridPanes[v]?.loading).length : 0;
-  const wipeStyle = compare ? { '--pv-wipe': `${wipe}%` } : undefined;
-  const wipeAttrs = compare ? { 'data-pv-wipe': '', 'data-pv-orient': prefs.orient } : {};
+  const style = compare ? prefs.compare : null;
+  const wipeStyle = style === 'wipe' ? { '--pv-wipe': `${wipe}%` } : undefined;
+  // What is on screen, for the loupe and the snapshot (preview/sample.js).
+  const wipeAttrs = style === 'wipe' ? { 'data-pv-wipe': '', 'data-pv-orient': prefs.orient }
+    : style === 'blend' ? { 'data-pv-mix': 'blend', 'data-pv-alpha': prefs.blendPct }
+      : style === 'diff' ? { 'data-pv-mix': 'diff' } : {};
 
   return (
     <div ref={rootRef} className={`viewport pv-root ${preview.loading ? 'beam' : ''} ${over ? 'ring-2 ring-[var(--accent-2)]' : ''} ${fs ? 'pv-fs' : ''} ${idle ? 'pv-idle' : ''}`}
@@ -314,11 +318,19 @@ function Loaded({ scrubbing, target }) {
         <span className="viewport-corner bl" /><span className="viewport-corner br" />
 
         <Stage view={view} nat={nat} main className={`${quad || refView || grid ? 'pv-hide' : ''} ${stale ? 'pv-stale' : ''}`} style={wipeStyle} {...wipeAttrs}>
-          {compare ? (
+          {style === 'diff' ? (
+            <>
+              <DiffLayers a={rawUrl} b={preview.image} />
+              {/* The stage's own bitmaps: measured by onNat, sampled by the loupe. */}
+              <img src={rawUrl} alt="" aria-hidden="true" className={`${FILL} opacity-0`} draggable={false} data-pv-src="orig" />
+              <img src={preview.image} alt="Difference between the original and the swap" className={`${FILL} opacity-0`} draggable={false} data-pv-src="swap" onLoad={onNat} />
+            </>
+          ) : compare ? (
             <>
               <FrameImg src={rawUrl} alt="Original frame" className={FILL} draggable={false} data-pv-src="orig" />
-              <img src={preview.image} alt="Swapped frame" className={`${FILL} pv-clip-b`} draggable={false} data-pv-src="swap" onLoad={onNat} />
-              <WipeHandle label="Compare wipe" orient={prefs.orient} value={wipe} onCommit={setWipe} />
+              <img src={preview.image} alt="Swapped frame" className={`${FILL} ${style === 'wipe' ? 'pv-clip-b' : ''}`} draggable={false} data-pv-src="swap" onLoad={onNat}
+                style={style === 'blend' ? { opacity: prefs.blendPct / 100 } : undefined} />
+              {style === 'wipe' && <WipeHandle label="Compare wipe" orient={prefs.orient} value={wipe} onCommit={setWipe} />}
             </>
           ) : (
             <>
@@ -416,8 +428,17 @@ function Loaded({ scrubbing, target }) {
         )}
         {!grid && !sweepOn && <InspectorBar />}
         {diagOn && <DiagLegend view={s.diagView} diagnostics={preview.diagnostics} loading={preview.loading} />}
-        {(compare || refView) && (
+        {(style === 'wipe' || refView) && (
           <span className="hud pv-ab" data-testid="pv-ab">{previewMode === 'reference' ? 'ref' : 'original'} {prefs.orient === 'h' ? '↕' : '↔'} {previewMode === 'reference' ? 'live' : 'swap'}</span>
+        )}
+        {style === 'diff' && <span className="hud pv-ab" data-testid="pv-ab">difference × {DIFF_GAIN}</span>}
+        {style === 'blend' && (
+          <label className="pv-blend" data-testid="pv-blend" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+            <span>original</span>
+            <input type="range" min={0} max={100} step={1} value={prefs.blendPct} aria-label="Swap opacity over the original"
+              onChange={(e) => prefs.set({ blendPct: Number(e.target.value) })} />
+            <span className="tnum">swap {prefs.blendPct}%</span>
+          </label>
         )}
         {showOrig && <span className="hud pv-ab" data-testid="pv-ab">{flicker ? 'original · flicker A/B' : 'original · held'}</span>}
         {!grid && <div className="hud pv-status" data-testid="viewport-status">

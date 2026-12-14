@@ -333,7 +333,7 @@ class Diagnostics(unittest.TestCase):
                     bundle=b, alpha=b.final_alpha * (1 - brush), brush=brush)
         img = self.D.overlay_rgba(sink, (256, 256, 3))
         p = img[115, 115]
-        self.assertGreater(min(p[0], p[2]), p[1])            # magenta: B and R over G
+        self.assertGreater(min(p[1], p[2]), p[0])            # yellow: G and R over B
 
     def test_rotated_faces_report_but_draw_no_layers(self):
         sink = self.D.DiagnosticSink()

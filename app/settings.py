@@ -60,6 +60,7 @@ UI_SETTINGS = (
     ('temporal_smart_skip', 'Temporal Smart-Skip (Lossless Static Reuse)', '3-stage pipeline'),
     # Advanced performance
     ('perf_trt_pool', 'Swapper TRT pool', 'Advanced performance'),
+    ('distributed_halo_frames', 'Distributed render: overlap frames per chunk', 'Advanced performance'),
     ('trt_builder_optimization_level', 'TensorRT builder optimization', 'Advanced performance'),
     ('trt_auxiliary_streams', 'TensorRT auxiliary streams', 'Advanced performance'),
     ('trt_cuda_graph', 'TensorRT CUDA graphs (experimental)', 'Advanced performance'),
@@ -107,9 +108,6 @@ UI_SETTINGS = (
     ('synthetic_label', 'Label output as synthetic media (metadata tag)', 'Output'),
     ('synthetic_watermark', 'Visible watermark on output', 'Output'),
     ('synthetic_watermark_text', 'Watermark text', 'Output'),
-    ('vfx_multi_pass', 'VFX multi-pass output', 'Output'),
-    ('vfx_export_matte', 'VFX export combined matte pass', 'Output'),
-    ('vfx_export_crops', 'VFX export aligned face crops & JSON', 'Output'),
     ('enable_provenance_signer', 'Local cryptographic provenance signer', 'Output'),
     ('embed_provenance_watermark', 'Imperceptible frequency-domain watermark', 'Output'),
     ('provenance_disclosure', 'Synthetic media disclosure text', 'Output'),
@@ -1304,6 +1302,8 @@ class Settings:
         # (frames a wrecked-embedding fragment is carried inside its track).
         self.track_hold_distance = float(self.default_get(data, 'track_hold_distance', 0.95))
         self.occlusion_grace_frames = int(self.default_get(data, 'occlusion_grace_frames', 15))
+        # Distributed render (roop/distributed_render.py): frames of GOP overlap around each chunk.
+        self.distributed_halo_frames = int(self.default_get(data, 'distributed_halo_frames', 12))
         self.far_cheek_feather = float(self.default_get(data, 'far_cheek_feather', 1.0))
         # Stage 3 addendum: dense piecewise warp of the swap crop onto target geometry (roop/dense_warp.py).
         self.dense_piecewise_warp = bool(self.default_get(data, 'dense_piecewise_warp', False))
@@ -1741,6 +1741,7 @@ class Settings:
             'swap_identity_strength': float(self.swap_identity_strength),
             'track_hold_distance': float(self.track_hold_distance),
             'occlusion_grace_frames': int(self.occlusion_grace_frames),
+            'distributed_halo_frames': int(self.distributed_halo_frames),
             'far_cheek_feather': float(self.far_cheek_feather),
             'dense_piecewise_warp': bool(self.dense_piecewise_warp),
             'swap_contour_morph': float(self.swap_contour_morph),

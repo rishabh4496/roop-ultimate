@@ -11,7 +11,8 @@ import { swapperOptions } from '@engine/components/faceswap/pipelineRules.js';
 import { useStudio, currentTarget } from '../engine/studio';
 import { clipFxOf, renderPlan, sourceIdAt, sourceNameAt, inOutOf, maskOf } from '../engine/payload';
 import { Section } from './panels/ui';
-import { useStudioUi, sectionHits } from './panels/uiStore';
+import { useStudioUi, sectionHits, isOpen } from './panels/uiStore';
+import { isTyping } from '../shell/shortcuts';
 import { Slider, Switch, Select, notify } from '../ui/controls';
 import { exportMask } from './Overlays';
 import KeyframeEditor, { useTrackReadout, readoutLine, angleToNext } from './KeyframeEditor';
@@ -358,6 +359,8 @@ function ReferenceTab() {
 
 export default function ToolsPanel() {
   const [tab, setTab] = useState('mask');
+  const [armed, setArmed] = useState(true);
+  const pick = (id) => { setTab(id); setArmed(true); };
   // Not a store selector: renderPlan returns a fresh object, which a selector would re-read forever.
   const s = useStudio();
   const plan = useMemo(() => (s.targets.length ? renderPlan(s) : null),
@@ -367,14 +370,31 @@ export default function ToolsPanel() {
   const query = useStudioUi((u) => u.filter);
   const hits = sectionHits(query, 'tools');
   const onScreen = hits ? hits.any : stored;
-  useEffect(() => { useStudio.getState().setTool(onScreen ? TOOL_OF_TAB[tab] || 'pick' : 'pick'); }, [tab, onScreen]);
+  useEffect(() => { useStudio.getState().setTool(onScreen && armed ? TOOL_OF_TAB[tab] || 'pick' : 'pick'); }, [tab, onScreen, armed]);
   useEffect(() => () => useStudio.getState().setTool('pick'), []);
+  // B: the mask brush on / off, opening the Tools section when it has to.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'b' || isTyping(e.target) || e.target.closest?.('[role="dialog"]')) return;
+      e.preventDefault();
+      const on = useStudio.getState().tool === 'mask';
+      if (!on) {
+        const ui = useStudioUi.getState();
+        if (!isOpen(ui, 'tools')) ui.toggle('tools');
+        setTab('mask');
+      }
+      setArmed(!on);
+      notify(on ? 'Mask brush off' : 'Mask brush on - paint where the original must stay', 'info');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const Body = { mask: MaskTab, roto: RotoTab, pins: PinsTab, blend: BlendTab, scenes: ScenesTab, curves: CurvesTab, reference: ReferenceTab }[tab];
   return (
     <Section id="tools" title="Tools" accent={plan?.has ? `renders in ${plan.pieces.length} pieces` : undefined} data-testid="tools">
       <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Tools">
         {TABS.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`chip !h-7 ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)} data-testid={`tool-tab-${t.id}`}>
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`chip !h-7 ${tab === t.id ? 'on' : ''}`} onClick={() => pick(t.id)} data-testid={`tool-tab-${t.id}`}>
             <t.icon size={12} /> {t.label}
           </button>
         ))}

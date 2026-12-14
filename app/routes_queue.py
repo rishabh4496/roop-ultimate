@@ -40,6 +40,7 @@ it against what is currently loaded.  A person or source that has since been
 removed FAILS the job with a reason — it is never silently re-resolved to a
 different person, a skip, or whatever the UI happens to show at that moment.
 """
+from roop import stage_telemetry
 from roop.degrade import swallowed as _swallowed
 
 from fastapi import APIRouter, Body
@@ -47,6 +48,7 @@ from fastapi.responses import JSONResponse
 
 import json
 import os
+import shutil
 import threading
 import time
 import uuid
@@ -889,6 +891,7 @@ def _run_one(job):
         "batch_count": max(1, len(_queue_ids))}
     if spec is not None:
         _announce_segment(job, spec, "PROCESSING")
+    run_started = time.time()
     try:
         _run_swap(payload)          # blocking; clears processing in its own finally
 
@@ -902,6 +905,12 @@ def _run_one(job):
     finally:
         roop_globals._segment_spec = None
         roop_globals._dashboard_job = None
+
+    # The finished run's A-tier numbers (roop/stage_telemetry.py). `finished_at` rules out the
+    # previous job's report when this one failed before the pipeline started.
+    report = stage_telemetry.summary()
+    job["telemetry"] = (dict(report["telemetry"])
+                        if report.get("telemetry") and report.get("finished_at", 0) >= run_started else None)
 
     if before is not None and _outputs_since:
         try:
@@ -1426,6 +1435,52 @@ def _segment_groups_snapshot():
 @router.get("/api/queue/segments")
 def queue_segments():
     return {"groups": _segment_groups_snapshot()}
+
+
+def _orphan_segment_dirs():
+    """`.segments/<folder>` entries no queued split refers to (its jobs were removed or cleared).
+    Nothing can join them from the app any more; they only take disk space."""
+    from roop import segment_output
+    root = os.path.join(roop_globals.output_path or "", segment_output.SEGMENTS_DIRNAME)
+    if not roop_globals.output_path or not os.path.isdir(root):
+        return []
+    with _lock:
+        live = set()
+        for job in _queue["jobs"]:
+            spec = _segment_spec_for(job)
+            if spec is not None:
+                live.add(segment_output.safe_group_id(spec.group))
+    out = []
+    for name in sorted(os.listdir(root)):
+        path = os.path.join(root, name)
+        if name in live or not os.path.isdir(path) or os.path.islink(path):
+            continue
+        files = [os.path.join(base, f) for base, _, names in os.walk(path) for f in names]
+        out.append({"name": name, "files": len(files), "bytes": sum(os.path.getsize(f) for f in files),
+                    "modified": os.path.getmtime(path)})
+    return out
+
+
+@router.get("/api/queue/segments/orphans")
+def queue_segment_orphans():
+    return {"orphans": _orphan_segment_dirs()}
+
+
+@router.post("/api/queue/segments/orphans/delete")
+def queue_segment_orphans_delete(payload: dict = Body(...)):
+    """Delete the named leftover slice folders. Only names the listing currently reports are touched."""
+    from roop import segment_output
+    if _queue["running"]:
+        return JSONResponse(status_code=409, content={"message": "stop the queue before deleting slice files"})
+    wanted = {str(n) for n in (payload.get("names") or [])}
+    removed, failed = [], []
+    for row in _orphan_segment_dirs():
+        if row["name"] not in wanted:
+            continue
+        path = os.path.join(roop_globals.output_path, segment_output.SEGMENTS_DIRNAME, row["name"])
+        shutil.rmtree(path, ignore_errors=True)
+        (failed if os.path.exists(path) else removed).append(row["name"])
+    return {"removed": removed, "failed": failed, "orphans": _orphan_segment_dirs()}
 
 
 @router.post("/api/queue/segments/rerender")

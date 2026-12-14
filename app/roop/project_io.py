@@ -96,6 +96,34 @@ def _with_ultramax_defaults(settings: Mapping[str, Any] | None) -> dict:
     return data
 
 
+def _json_list(value):
+    """A tool list as the swap payload carries it (a list, or its JSON text)."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value or "[]")
+        except ValueError:
+            return []
+    return copy.deepcopy(value) if isinstance(value, list) else []
+
+
+def clip_tool_state(payload: Mapping[str, Any], automation: Mapping[str, Any],
+                    timeline: Mapping[str, Any]) -> dict:
+    """What the Studio holds per clip: zones, pins, scene overrides, curves, markers, audio choice."""
+    payload = payload or {}
+    carried = payload.get("clip_timeline") if isinstance(payload.get("clip_timeline"), Mapping) else {}
+    audio = {key: payload.get(key) for key in
+             ("override_audio_path", "audio_offset_ms", "mouth_custody_mode", "lipsync_audio_path")
+             if payload.get(key)}
+    return {
+        "roto": _json_list(payload.get("roto_polygons")),
+        "pins": _json_list(payload.get("identity_pins")),
+        "overrides": copy.deepcopy((automation or {}).get("scene_overrides") or carried.get("overrides") or []),
+        "curves": copy.deepcopy((automation or {}).get("curves") or carried.get("curves") or {}),
+        "markers": list((timeline or {}).get("markers") or carried.get("markers") or []),
+        "audio": audio,
+    }
+
+
 def from_checkpoint(record: Mapping[str, Any], project_path: str, *, name: str | None = None) -> dict:
     """Convert the runtime checkpoint into a portable user-facing project."""
     inputs = record.get("inputs") or {}
@@ -113,6 +141,9 @@ def from_checkpoint(record: Mapping[str, Any], project_path: str, *, name: str |
         "face_segments": list((record.get("timeline") or {}).get("face_segments") or []),
     }
     automation = record.get("automation") or {}
+    tools = clip_tool_state(payload, automation, record.get("timeline") or {})
+    timeline["roto_polygons"] = tools["roto"]
+    timeline["audio"] = tools["audio"]
     mask_parameters = automation.get("mask_parameters") or []
     if not isinstance(mask_parameters, (dict, list)):
         mask_parameters = [mask_parameters]
@@ -137,6 +168,10 @@ def from_checkpoint(record: Mapping[str, Any], project_path: str, *, name: str |
             "in_out": {"in": timeline["frame_start"], "out": timeline["frame_end"]},
             "fidelity_ramps": list(automation.get("fidelity_ramps") or []),
             "mask_parameters": copy.deepcopy(mask_parameters),
+            "scene_overrides": tools["overrides"],
+            "curves": tools["curves"],
+            "identity_pins": tools["pins"],
+            "identity_blend": copy.deepcopy(payload.get("identity_blend")),
         },
         "timeline": timeline,
         "settings": payload,

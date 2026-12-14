@@ -396,7 +396,7 @@ export function TrtCachePanel() {
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" disabled={!!busy || !d.active_namespace || !(d.stale_mb > 0)} onClick={() => clear('stale')} data-testid="trt-clear-stale">
-          {busy === 'stale' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear stale ({d.stale_mb} MB)
+          {busy === 'stale' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear stale TRT engines ({d.stale_mb} MB)
         </button>
         <button type="button" className="btn btn-danger btn-sm" disabled={!!busy} onClick={() => clear('all')} data-testid="trt-clear-all">
           {busy === 'all' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear all

@@ -5,7 +5,8 @@ import { swapperLabel } from '@engine/components/faceswap/pipelineRules.js';
 import { useStudio } from '../engine/studio';
 import { Panel, SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
-import { RecognitionPanel } from './Tuning';
+import { RecognitionPanel, TrtCachePanel } from './Tuning';
+import { DfmPanel, HelperStatusCards } from './ModelExtras';
 import { formatBytes } from './System';
 import { SplitPane } from './b/Splitter';
 import { copyText } from './b/clipboard';
@@ -191,6 +192,8 @@ export default function Models() {
 
       <HealthStrip integrity={integrity} files={files} />
 
+      <HelperStatusCards />
+
       <SplitPane id="models" initial={760} min={420} max={1200} label="Resize the model choices and the on-disk list">
         <div className="min-w-0 space-y-3">
           <label className="relative block">
@@ -241,6 +244,8 @@ export default function Models() {
                 </div>
               )}
             </Panel>
+            <DfmPanel />
+            <TrtCachePanel />
             <CompatPanel meta={meta} />
             <RecognitionPanel />
           </div>

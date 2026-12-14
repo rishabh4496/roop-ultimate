@@ -113,10 +113,8 @@ export const FINE_TUNE = [
     id: 'restoration',
     title: 'Restoration & colour',
     items: [
-      { group: 'Color & camera match', items: [
-        ...['stage4_lighting_strength', 'dynamic_detail_strength', 'stage4_acuity_strength', 'stage4_grain_strength']
-          .map((key) => ({ key, when: hybrid })),
-      ] },
+      { group: 'Color & camera match', items: ['stage4_lighting_strength', 'dynamic_detail_strength', 'stage4_acuity_strength', 'stage4_grain_strength']
+        .map((key) => ({ key, when: hybrid })) },
       ...Object.entries({ skin: 'Skin', eyebrows: 'Eyebrows', lips: 'Lips', hair: 'Hair' })
         .map(([region, group]) => ({
           group: `${group} grading`,
@@ -133,6 +131,8 @@ export const FINE_TUNE = [
       { key: 'codeformer_fidelity', when: (v) => String(v('selected_enhancer') || '').toLowerCase().startsWith('codeformer') },
       { key: 'tile_diffusion_strength', when: (v) => TILE_DIFFUSION(v('selected_enhancer')) },
       { key: 'tile_diffusion_steps', when: (v) => TILE_DIFFUSION(v('selected_enhancer')) },
+      { key: 'tile_diffusion_tile_size', when: (v) => TILE_DIFFUSION(v('selected_enhancer')) },
+      { key: 'tile_diffusion_overlap', when: (v) => TILE_DIFFUSION(v('selected_enhancer')) },
       { key: 'enhancer_align', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
       { key: 'restore_eye_weight', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
       { key: 'restore_mouth_weight', when: (v) => HAS_ENHANCER(v('selected_enhancer')) },
@@ -183,9 +183,10 @@ export const FINE_TUNE = [
     id: 'temporal',
     title: 'Temporal',
     items: [
-      // A mode writes these (1.0's faceswap/temporalModes.js); temporal_smart_skip has no control of its own here.
+      // A mode writes these (1.0's faceswap/temporalModes.js).
       { custom: 'temporal', keys: Array.from(new Set(TEMPORAL_MODES.flatMap((m) => Object.keys(m.patch)))) },
       { key: 'temporal_detection' },
+      { key: 'temporal_smart_skip' },
       { key: 'stabilize_face' },
       { key: 'stabilize_method', options: [{ value: 'one_euro', label: 'One Euro' }, { value: 'kalman', label: 'Kalman' }, { value: 'ema', label: 'EMA' }], when: (v) => isOn(v('stabilize_face')) },
       { key: 'stabilize_min_cutoff', when: (v) => isOn(v('stabilize_face')) && (v('stabilize_method') || 'one_euro') === 'one_euro' },

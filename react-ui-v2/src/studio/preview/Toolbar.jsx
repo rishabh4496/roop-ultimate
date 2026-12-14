@@ -3,7 +3,7 @@ import {
   Sparkles, Image as ImageIcon, SplitSquareHorizontal, LayoutGrid, Columns2, Rows2, Maximize, Minimize, Grid3x3, Camera, Copy,
   Pipette, Repeat, Info, ZoomIn, ZoomOut, Ellipsis, Check, Grid2x2, Activity,
 } from 'lucide-react';
-import { usePvPrefs, anyGuide, ASPECTS, BACKDROPS, FLICKER_HZ } from './prefs';
+import { usePvPrefs, anyGuide, ASPECTS, BACKDROPS, FLICKER_HZ, LOUPE_ZOOMS } from './prefs';
 import { useViewSel } from './Stage';
 import { MAX_PCT, MIN_PCT } from './view';
 
@@ -13,7 +13,7 @@ import { MAX_PCT, MIN_PCT } from './view';
 export const MODES = [
   { id: 'swap', label: 'Swap', icon: Sparkles, tip: 'Swap: the rendered result. Hold \\ to peek at the original' },
   { id: 'original', label: 'Original', icon: ImageIcon },
-  { id: 'compare', label: 'Compare', icon: SplitSquareHorizontal, tip: 'Compare: drag the divider, or focus it and use the arrow keys' },
+  { id: 'compare', label: 'Compare', icon: SplitSquareHorizontal, tip: 'Compare: split wipe, alpha blend or difference map (Guides and view options)' },
   { id: 'quad', label: 'Quad', icon: LayoutGrid },
   { id: 'reference', label: 'Ref', icon: Columns2 },
   { id: 'grid', label: 'Grid', icon: Grid2x2, tip: 'Grid: this frame with up to four enhancers, mask engines, swappers or upscalers side by side' },
@@ -81,11 +81,15 @@ function ViewPanel({ onClose }) {
         <Seg label="Backdrop" value={p.bg} onChange={(v) => set({ bg: v })} testid="pv-bg"
           options={BACKDROPS.map((b) => [b, b[0].toUpperCase() + b.slice(1)])} />
         <Row label="Face labels" on={p.labels} onChange={(v) => set({ labels: v })} testid="pv-labels" />
-        <Row label="Pixel loupe" hint="8x, L" on={p.loupe} onChange={(v) => set({ loupe: v })} testid="pv-loupe-toggle" />
+        <Row label="Pixel loupe" hint={`${p.loupeZoom}x, L`} on={p.loupe} onChange={(v) => set({ loupe: v })} testid="pv-loupe-toggle" />
+        <Seg label="Loupe magnification" value={p.loupeZoom} onChange={(v) => set({ loupeZoom: v })} testid="pv-loupe-zoom"
+          options={LOUPE_ZOOMS.map((z) => [z, `${z}x`])} />
         <Row label="Scopes" hint="parade, waveform, vectorscope" on={p.scopes} onChange={(v) => set({ scopes: v })} testid="pv-scopes-row" />
         <Row label="Navigator" hint="when zoomed in" on={p.minimap} onChange={(v) => set({ minimap: v })} testid="pv-minimap-toggle" />
         <Row label="Info overlay" on={p.hud} onChange={(v) => set({ hud: v })} testid="pv-hud-toggle" />
         <div className="pv-sub">Compare</div>
+        <Seg label="Compare as" value={p.compare} onChange={(v) => set({ compare: v })} testid="pv-compare-style"
+          options={[['wipe', 'Split wipe'], ['blend', 'Alpha blend'], ['diff', 'Difference']]} />
         <Seg label="Wipe divider" value={p.orient} onChange={(v) => set({ orient: v })} testid="pv-orient"
           options={[['v', 'Vertical'], ['h', 'Horizontal']]} />
         <Seg label="Flicker rate" value={p.flickerHz} onChange={(v) => set({ flickerHz: v })} testid="pv-flicker-rate"
@@ -141,14 +145,14 @@ export default function Toolbar({ view, previewMode, onMode, fullscreen, canFull
   }, []);
   useEffect(() => { if (fullscreen) setMenu(null); }, [fullscreen]);
 
-  const wipeMode = previewMode === 'compare' || previewMode === 'reference';
+  const wipeMode = (previewMode === 'compare' && prefs.compare === 'wipe') || previewMode === 'reference';
   const items = [
     { id: 'fit', label: 'Fit to view', short: '0', text: 'Fit', pressed: zmode === 'fit', prio: 9, run: () => view.setMode('fit') },
     { id: 'z100', label: 'Actual pixels (100%)', short: '1', text: '1:1', pressed: zmode === 'free' && pct === 100, prio: 8, run: () => view.setPercent(100) },
     wipeMode && { id: 'orient', label: prefs.orient === 'v' ? 'Wipe divider: vertical (switch to horizontal)' : 'Wipe divider: horizontal (switch to vertical)', icon: prefs.orient === 'v' ? Columns2 : Rows2, prio: 7, run: () => prefs.set({ orient: prefs.orient === 'v' ? 'h' : 'v' }) },
     previewMode === 'swap' && { id: 'flicker', label: `Flicker original / swap at ${prefs.flickerHz} Hz`, icon: Repeat, pressed: flicker, prio: 3, run: onFlicker },
     { id: 'guides', label: 'Guides and view options', short: 'G toggles guides', icon: Grid3x3, pressed: menu === 'view' || (prefs.guidesOn && anyGuide(prefs)), prio: 7.5, menu: 'view' },
-    { id: 'loupe', label: 'Pixel loupe (8x)', short: 'L', icon: Pipette, pressed: prefs.loupe, prio: 4, run: () => prefs.toggle('loupe') },
+    { id: 'loupe', label: `Pixel loupe (${prefs.loupeZoom}x)`, short: 'L', icon: Pipette, pressed: prefs.loupe, prio: 4, run: () => prefs.toggle('loupe') },
     { id: 'scopes', label: 'Scopes: RGB parade, waveform, vectorscope', icon: Activity, pressed: prefs.scopes, prio: 3.5, run: () => prefs.toggle('scopes') },
     { id: 'snap', label: 'Save the shown frame as PNG', icon: Camera, prio: 6, run: onSnapshot },
     canCopy && { id: 'copy', label: 'Copy the shown frame to the clipboard', icon: Copy, prio: 5, run: onCopy },

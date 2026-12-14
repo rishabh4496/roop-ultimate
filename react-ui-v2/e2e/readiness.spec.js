@@ -1,0 +1,94 @@
+// The controls the readiness pass added, in the browser against the mock backend: preset drift and reset,
+// the compare styles and the loupe size, the B / M shortcuts, the audition track, the colour grade, the
+// DFM import and the swap pairs. The routes themselves are pinned by app/tests/test_ui2_readiness_glue.py.
+import { test, expect, openScreen, readyStudio, PNG_1X1 } from './fixtures.js';
+
+test('a preset reports what changed since it was applied, and Reset puts it back', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  const head = page.getByTestId('section-toggle-atier');
+  await head.scrollIntoViewIfNeeded();
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+  await page.getByTestId('atier-preset-extreme').click();
+  await expect(page.getByTestId('atier-preset-dirty')).toHaveCount(0);
+
+  const acc = page.getByTestId('atier-acc-detection');
+  await acc.getByRole('button').first().click();
+  await acc.getByRole('switch', { name: 'Pose-matched source angle' }).click();
+  await expect(page.getByTestId('atier-preset-dirty')).toContainText('Pose-matched source angle');
+  await expect(page.getByTestId('atier-preset-extreme')).toHaveAttribute('data-dirty', 'true');
+
+  await page.getByTestId('atier-preset-reset').click();
+  await expect(page.getByTestId('atier-preset-dirty')).toHaveCount(0);
+  await expect(acc.getByRole('switch', { name: 'Pose-matched source angle' })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('compare offers blend and difference, the loupe 3.5x, and B toggles the mask brush', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  await page.getByTestId('mode-compare').click();
+  await page.getByTestId('pv-guides').click();
+  const styles = page.getByTestId('pv-compare-style');
+  await styles.getByRole('radio', { name: 'Alpha blend' }).click();
+  await expect(page.getByTestId('pv-blend')).toBeVisible();
+  await styles.getByRole('radio', { name: 'Difference' }).click();
+  await expect(page.getByTestId('pv-diff')).toBeAttached();
+  await styles.getByRole('radio', { name: 'Split wipe' }).click();
+  await expect(page.getByTestId('pv-ab')).toContainText('swap');
+  await expect(page.getByTestId('pv-loupe-zoom').getByRole('radio', { name: '3.5x' })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+
+  const brush = page.getByTestId('mask-canvas');
+  await expect(brush).toHaveCSS('pointer-events', 'auto');
+  await page.locator('body').click({ position: { x: 2, y: 2 } });
+  await page.keyboard.press('b');
+  await expect(brush).toHaveCount(0);
+  await page.keyboard.press('b');
+  await expect(brush).toHaveCSS('pointer-events', 'auto');
+  expect(v2.errors).toEqual([]);
+});
+
+test('the audition track loads beside the waveform and M adds a marker', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  await page.getByTestId('audio-audition').click();
+  await expect(page.getByTestId('audio-audition-snippet')).toBeEnabled();
+  await expect(page.getByTestId('audio-audition-error')).toHaveCount(0);
+
+  await page.locator('body').click({ position: { x: 2, y: 2 } });
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('m');
+  await expect(page.getByTestId('marker-delete')).toBeVisible();
+  await page.getByTestId('marker-delete').click();
+  expect(v2.errors).toEqual([]);
+});
+
+test('a .cube LUT uploads and is written as lut_path', async ({ page, v2 }) => {
+  await openScreen(page, 'studio');
+  const head = page.getByTestId('section-toggle-grade');
+  await head.scrollIntoViewIfNeeded();
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+  await page.getByTestId('grade-lut-file').setInputFiles({ name: 'teal.cube', mimeType: 'text/plain', buffer: Buffer.from('LUT_3D_SIZE 2\n') });
+  await expect.poll(() => v2.bodiesOf('/api/settings').some((b) => b && String(b.lut_path).endsWith('teal.cube'))).toBe(true);
+  await page.getByTestId('grade-reset').click();
+  expect(v2.errors).toEqual([]);
+});
+
+test('the Models screen lists helper models and imports a DFM', async ({ page, v2 }) => {
+  await openScreen(page, 'models');
+  await expect(page.getByTestId('models')).toContainText('XSeg occlusion mask');
+  await page.getByTestId('models').locator('input[type=file][accept=".dfm"]').setInputFiles({ name: 'e2e_actor.dfm', mimeType: 'application/octet-stream', buffer: Buffer.from('dfm') });
+  await expect(page.getByTestId('models')).toContainText('e2e_actor');
+  expect(v2.errors).toEqual([]);
+});
+
+test('Face Manager pairs a cast face with a captured person', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  await openScreen(page, 'faces');
+  const pairs = page.getByTestId('swap-pairs');
+  await expect(pairs.getByTestId('pair-person').first()).toBeVisible();
+  const select = pairs.getByTestId('pair-person').first().getByRole('combobox');
+  await select.selectOption('-1');
+  await expect(select).toHaveValue('-1');
+  await select.selectOption('0');
+  await expect(select).toHaveValue('0');
+  await page.locator('[data-testid="facemgr-builder"] input[type=file]').first().setInputFiles({ name: 'one.png', mimeType: 'image/png', buffer: PNG_1X1 });
+  expect(v2.errors).toEqual([]);
+});

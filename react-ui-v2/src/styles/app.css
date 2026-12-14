@@ -529,6 +529,13 @@ html.no-sunray .sunray { animation: none; background: none; color: inherit; }
 .tl-scene-mark.keyed svg { color: var(--accent-2); fill: var(--accent-2); }
 .tl-scene-mark.open svg { color: #fff; fill: var(--accent-2); }
 .tl-scene-mark:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.tl-scene-mark.user svg { color: var(--ok); }
+.tl-ruler-badge { position: absolute; top: 9px; z-index: 2; width: 11px; height: 13px; margin-left: -5px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.tl-ruler-badge svg { color: var(--warn); fill: rgba(0, 0, 0, 0.6); }
+.tl-ruler-badge.user svg { color: var(--ok); fill: var(--ok); }
+.tl-ruler-badge.keyed svg { color: var(--accent-2); fill: var(--accent-2); }
+.tl-ruler-badge:hover svg { color: #fff; }
+.tl-ruler-badge:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
 .tl-scene-panel { margin-top: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--rule-strong); background: rgba(6, 8, 12, 0.6); }
 .tl-scene-row { display: grid; grid-template-columns: 9rem auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 3px 0; }
 .tl-scene-row input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); }

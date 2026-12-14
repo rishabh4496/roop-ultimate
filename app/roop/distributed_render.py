@@ -624,10 +624,14 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
         worker_ram_gb = LEAN_WORKER_RAM_GB
     slots = worker_slots(gpus, per_gpu)
     ram_workers = parallel_workers(len(slots), len(slots), available_gb, worker_ram_gb)
+    from settings import Settings
+    cfg = Settings(str(Path(__file__).resolve().parents[1] / "config.yaml"))
+    # Frames of neighbouring GOPs each worker also processes, so temporal state is warm at a chunk edge.
+    halo = max(0, int(getattr(cfg, "distributed_halo_frames", 12)))
     chunks, codec, rate = plan_chunks(source, target_seconds,
                                       int(timeline.get("frame_start") or 0),
                                       int(timeline.get("frame_end") or 0),
-                                      n_workers=ram_workers, halo=12)
+                                      n_workers=ram_workers, halo=halo)
     n_workers = parallel_workers(len(slots), len(chunks), available_gb, worker_ram_gb)
     if n_workers < min(len(slots), len(chunks)):
         print(f"[Distributed] {len(slots)} worker slot(s) but only {n_workers} run at once: "
@@ -637,8 +641,6 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
           + (f", up to {per_gpu} per GPU (lean pools)" if lean else ""), flush=True)
     # The existing renderer writes a CFR stream at its configured codec.  It
     # must match the requested elementary type; no implicit transcode here.
-    from settings import Settings
-    cfg = Settings(str(Path(__file__).resolve().parents[1] / "config.yaml"))
     encoder = cfg.output_video_codec
     output_codec = "h264" if encoder in ("libx264", "h264_nvenc") else (
         "hevc" if encoder in ("libx265", "hevc_nvenc") else "")

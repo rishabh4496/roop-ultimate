@@ -3,7 +3,44 @@
 // `data-pv-wipe` (+ `data-pv-orient`, and the live `--pv-wipe` percentage); there `orig`/`ref` are side A
 // and `swap` is side B.
 
-const srcSize = (el) => ({ w: el.naturalWidth || el.videoWidth || 0, h: el.naturalHeight || el.videoHeight || 0 });
+const srcSize = (el) => ({ w: el.naturalWidth || el.videoWidth || el.width || 0, h: el.naturalHeight || el.videoHeight || el.height || 0 });
+
+/** How much the difference views amplify |original - swap|. */
+export const DIFF_GAIN = 2.2;
+
+/** |a - b| x DIFF_GAIN, or `a` with `b` laid over it at `alpha`, as a canvas of b's size. */
+function compose(a, b, { mix, alpha }) {
+  const sz = srcSize(b);
+  if (!a || !sz.w) return null;
+  const c = document.createElement('canvas');
+  c.width = sz.w; c.height = sz.h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(a, 0, 0, sz.w, sz.h);
+  if (mix === 'blend') {
+    g.globalAlpha = alpha;
+    g.drawImage(b, 0, 0, sz.w, sz.h);
+    return c;
+  }
+  g.globalCompositeOperation = 'difference';
+  g.drawImage(b, 0, 0, sz.w, sz.h);
+  // The gain is a second pass: a filter set before the difference would brighten `b` alone.
+  const out = document.createElement('canvas');
+  out.width = sz.w; out.height = sz.h;
+  const o = out.getContext('2d', { willReadFrequently: true });
+  o.filter = `brightness(${DIFF_GAIN})`;
+  o.drawImage(c, 0, 0);
+  return out;
+}
+
+// The loupe asks on every pointer move; the composite only changes with its inputs.
+let mixed = { key: '', canvas: null };
+function composed(stage, a, b) {
+  const mix = stage.dataset.pvMix;
+  const alpha = (Number(stage.dataset.pvAlpha) || 0) / 100;
+  const key = `${mix}|${alpha}|${a.currentSrc || a.src}|${b.currentSrc || b.src}`;
+  if (mixed.key !== key || !mixed.canvas) mixed = { key, canvas: compose(a, b, { mix, alpha }) };
+  return mixed.canvas;
+}
 
 /** The visible source bitmap under (x, y) in `scope`, with its stage; null when there is none. */
 export function pickSource(scope, x, y) {
@@ -14,6 +51,10 @@ export function pickSource(scope, x, y) {
   const swap = list.find((el) => el.dataset.pvSrc === 'swap');
   const other = list.find((el) => el.dataset.pvSrc !== 'swap');
   if (!swap || !other) return { el: list[0], stage };
+  if (stage.dataset.pvMix) {   // alpha blend / difference: the picture on screen is neither bitmap alone
+    const canvas = composed(stage, other, swap);
+    return canvas ? { el: canvas, stage } : null;
+  }
   if (stage.dataset.pvWipe == null) return { el: other, stage };   // the held "peek" original lies on top of the swap
   const r = stage.getBoundingClientRect();
   const horizontal = stage.dataset.pvOrient === 'h';
@@ -52,14 +93,7 @@ export async function captureBlob(root, { pane = null, x = null, y = null } = {}
     const b = scope?.querySelector('[data-pv-diff="b"]');
     const sz = b && srcSize(b);
     if (!a || !sz?.w) throw new Error('No frame to capture yet');
-    const c = document.createElement('canvas');
-    c.width = sz.w; c.height = sz.h;
-    const g = c.getContext('2d');
-    g.drawImage(a, 0, 0, sz.w, sz.h);
-    g.globalCompositeOperation = 'difference';
-    g.filter = 'brightness(2.2)';
-    g.drawImage(b, 0, 0, sz.w, sz.h);
-    return toBlob(c);
+    return toBlob(compose(a, b, { mix: 'diff' }));
   }
   const hit = pickSource(scope, x, y);
   const sz = hit && srcSize(hit.el);

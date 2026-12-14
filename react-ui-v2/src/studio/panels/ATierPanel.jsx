@@ -4,11 +4,11 @@
 // /api/settings, debounced, undoable) exactly as every other Studio control does; presets go through
 // engine/presets.js fitToMeta, so an enum value this engine does not offer is dropped, never written.
 import React, { useMemo, useRef, useState } from 'react';
-import { ChevronDown, Images, ShieldCheck, ShieldAlert, Zap } from 'lucide-react';
+import { ChevronDown, Images, RotateCcw, ShieldCheck, ShieldAlert, Zap } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
 import { fitToMeta, sameValue } from '../../engine/presets';
 import {
-  ATIER_PRESETS, FIELDS, SECTIONS as ATIER_SECTIONS, gateOpen, hysteresisErrors, patchFor, sliderValue, switchState, switchValue,
+  ATIER_PRESETS, FIELDS, SECTIONS as ATIER_SECTIONS, driftOf, fieldOf, gateOpen, hysteresisErrors, patchFor, sliderValue, switchState, switchValue,
 } from '../../engine/atier/controls';
 import { notify } from '../../ui/controls';
 import { Section, RSlider, RSelect, RSwitch, useFilterHits } from './ui';
@@ -23,33 +23,53 @@ export const ATIER_LABELS = [
 
 const decimalsOf = (step) => { const s = String(step ?? ''); return s.includes('.') ? s.split('.')[1].length : 0; };
 
-/** Whether every key a preset would write (after fitting to this engine) already holds. */
-const presetActive = (settings, patch) => Object.keys(patch).length > 0
-  && Object.entries(patch).every(([k, v]) => sameValue(k, valueOf(settings, k), v));
+// The preset the user last applied, so later edits read as "changed from it" and can be undone in one click.
+const PRESET_PREF = 'rop2.atier.preset';
+const readChosen = () => { try { return localStorage.getItem(PRESET_PREF) || ''; } catch { return ''; } };
+const writeChosen = (id) => { try { localStorage.setItem(PRESET_PREF, id); } catch { /* private mode: the choice lasts this session */ } };
+const labelOf = (key) => fieldOf(key)?.label || key.replace(/_/g, ' ');
 
 function PresetRow() {
   const meta = useStudio((s) => s.meta);
   const settings = useStudio((s) => s.settings);
   const setSettings = useStudio((s) => s.setSettings);
   const fitted = useMemo(() => ATIER_PRESETS.map((p) => ({ ...p, ...fitToMeta(p.patch, meta) })), [meta]);
+  const [chosen, setChosen] = useState(readChosen);
+  const current = fitted.find((p) => p.id === chosen);
+  const drift = current && settings ? driftOf(current.patch, (k) => valueOf(settings, k), sameValue) : [];
   const apply = (p) => {
     setSettings(p.patch);
+    setChosen(p.id);
+    writeChosen(p.id);
     const skipped = p.dropped.map((d) => `${d.key} (${d.why})`);
     notify(`${p.name} applied${skipped.length ? `; skipped ${skipped.join(', ')}` : ''}. Ctrl+Z undoes it.`);
   };
   return (
-    <div className="st-presets at-presets" role="group" aria-label="A-tier presets" data-testid="atier-presets">
-      {fitted.map((p) => {
-        const active = presetActive(settings, p.patch);
-        return (
-          <button key={p.id} type="button" className="st-preset" aria-pressed={active} title={p.hint}
-            onClick={() => apply(p)} data-testid={`atier-preset-${p.id}`}>
-            <b>{p.name}{p.recommended ? <em className="at-default">default</em> : null}</b>
-            <span>{p.hint}</span>
+    <>
+      <div className="st-presets at-presets" role="group" aria-label="A-tier presets" data-testid="atier-presets">
+        {fitted.map((p) => {
+          const active = !!settings && Object.keys(p.patch).length > 0 && driftOf(p.patch, (k) => valueOf(settings, k), sameValue).length === 0;
+          const dirty = p.id === chosen && drift.length > 0;
+          return (
+            <button key={p.id} type="button" className="st-preset" aria-pressed={active} title={p.hint}
+              onClick={() => apply(p)} data-testid={`atier-preset-${p.id}`} data-dirty={dirty ? 'true' : undefined}>
+              <b>{p.name}{p.recommended ? <em className="at-default">default</em> : null}{dirty ? <em className="at-dirty">modified</em> : null}</b>
+              <span>{p.hint}</span>
+            </button>
+          );
+        })}
+      </div>
+      {current && drift.length > 0 && (
+        <div className="st-note st-note-warn mt-2 flex items-center gap-2" role="status" data-testid="atier-preset-dirty">
+          <span className="min-w-0 flex-1" title={drift.map(labelOf).join(', ')}>
+            {drift.length} setting{drift.length === 1 ? '' : 's'} changed from {current.name}: {drift.slice(0, 3).map(labelOf).join(', ')}{drift.length > 3 ? '…' : ''}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => apply(current)} data-testid="atier-preset-reset">
+            <RotateCcw size={12} aria-hidden="true" /> Reset to preset
           </button>
-        );
-      })}
-    </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -121,7 +141,7 @@ function DfmSelector() {
   const setSettings = useStudio((s) => s.setSettings);
   const dfm = models.filter((m) => String(m).startsWith('dfm:'));
   if (!dfm.length) {
-    return <p className="st-note" data-testid="atier-dfm-none">DFM models: none installed. Put DeepFaceLive <code>.dfm</code> files in <code>models/dfm</code> and restart.</p>;
+    return <p className="st-note" data-testid="atier-dfm-none">DFM models: none installed. Import a <code>.dfm</code> file on the Models screen; no restart is needed.</p>;
   }
   const isDfm = String(current || '').startsWith('dfm:');
   const options = [{ value: '', label: `Off (use ${isDfm ? fallback : current || fallback})` }, ...dfm.map((m) => ({ value: m, label: m.slice(4) }))];

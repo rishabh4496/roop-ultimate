@@ -185,6 +185,23 @@ def _load_into_runtime(record):
     return api.get_state()
 
 
+def _restore_settings(record):
+    """Put the project's saved look back into Settings. Returns the keys applied.
+
+    Each value is validated on its own, so one value this build no longer accepts costs that key
+    and not the whole set."""
+    api = _api()
+    cfg = api.roop_globals.CFG
+    if cfg is None:
+        return []
+    values = checkpoints.settings_from_payload((record.get("settings") or {}).get("payload"))
+    accepted = {key: value for key, value in values.items()
+                if hasattr(cfg, key) and api._validate_settings_payload({key: value}) is None}
+    if accepted:
+        api.save_settings(accepted)
+    return sorted(accepted)
+
+
 def _validated(record):
     api = _api()
     # Request thread: size-only file checks (the worker re-verifies the digests before touching files).
@@ -233,20 +250,32 @@ def project_load(project_id: str):
     except (OSError, ValueError, json.JSONDecodeError):
         return JSONResponse(status_code=404, content={"message": "project not found"})
     record = _recover_stale(record)
-    reasons = _validated(record)
-    if reasons:
-        return _failure(record, reasons)
+    # Loading only reads the record back into the Studio, so a settings, provider or hardware
+    # difference is a warning here (Resume stays strict) and a refusal never rewrites its state.
+    blockers = checkpoints.load_blockers(record)
+    if blockers:
+        return JSONResponse(status_code=409, content={
+            "message": "; ".join(blockers), "reasons": blockers,
+            "project": checkpoints.summarize(record, blockers)})
+    warnings = _validated(record)
     try:
         api = _api()
-        if (getattr(api, "_active_project_id", "") == project_id and
-                getattr(api, "_progress", {}).get("processing")):
+        if getattr(api, "_progress", {}).get("processing"):
             return JSONResponse(status_code=409, content={
-                "message": "project is already active; use Resume on the live job"})
+                "message": "a render is running: it owns the loaded media and settings"})
         state = _load_into_runtime(record)
+        # Load only: Resume renders from the saved request and leaves the user's Settings alone.
+        _restore_settings(record)
     except Exception as exc:
         _swallowed("routes_projects.py:182", exc, "fallback continued")
-        return _failure(record, [f"project inputs could not be reloaded: {exc}"])
-    return {"project": checkpoints.summarize(record), "state": state}
+        reason = f"project inputs could not be reloaded: {exc}"
+        return JSONResponse(status_code=409, content={"message": reason, "reasons": [reason]})
+    from roop import project_io
+    payload = (record.get("settings") or {}).get("payload") or {}
+    return {"project": checkpoints.summarize(record), "state": state, "warnings": warnings,
+            "clip_fx": project_io.clip_tool_state(payload, record.get("automation") or {},
+                                                  record.get("timeline") or {}),
+            "identity_blend": payload.get("identity_blend")}
 
 
 @router.post("/api/projects/{project_id}/resume")

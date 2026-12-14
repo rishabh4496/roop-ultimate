@@ -10,6 +10,8 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "node ../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
+    "types:export": "node scripts/types-export.mjs",
+    "types:check": "node scripts/types-export.mjs --check",
     "atier:export": "node scripts/atier-export.mjs",
     "atier:check": "node scripts/atier-export.mjs --check",
     "verify:atier": "node scripts/verify-atier-roundtrip.mjs",

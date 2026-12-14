@@ -155,6 +155,8 @@ export const useStudio = create((set, get) => ({
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flushSettings, 450);
   },
+  /** Send any debounced settings edit now, and wait for every write in flight. */
+  flushSettings: () => { flushSettings(); return settingsWrites; },
   /** Fetch the machine's defaults once (for the "changed" markers and per-control reset). */
   loadDefaults: async () => {
     if (get().settingsDefaults || defaultsPending) return get().settingsDefaults;
@@ -596,7 +598,7 @@ export const useStudio = create((set, get) => ({
   /** Patch the selected clip's tool state: fn(fx) -> partial fx. */
   updateClipFx: (fn, key = clipKeyOf(get())) => {
     const x = get();
-    const cur = { roto: [], pins: [], overrides: [], curves: {}, ...(x.clipFx[key] || {}) };
+    const cur = { roto: [], pins: [], overrides: [], curves: {}, markers: [], ...x.clipFx[key] };
     const next = { ...x.clipFx, [key]: { ...cur, ...fn(cur) } };
     set({ clipFx: next });
     saveClipFx(next);
@@ -641,6 +643,7 @@ export const useStudio = create((set, get) => ({
       if (swap && s.diagView !== 'none') body.diagnostics = true;
       const res = await postJSON('/api/preview', body, { timeout: 0, signal: ctrl.signal });
       if (previewCtrl !== ctrl || get().previewRevision !== s.previewRevision) return;
+      lastModelToast = '';
       set({
         preview: {
           image: res?.image || null, faces: res?.faces || [], personIds: res?.person_ids || [], kps: res?.kps || [], frame,
@@ -657,6 +660,11 @@ export const useStudio = create((set, get) => ({
         return;
       }
       set((x) => ({ preview: { ...x.preview, loading: false, error: e.message } }));
+      // A model that is not on disk is said once, not on every scrub.
+      if (e?.body?.model_missing && e.message !== lastModelToast) {
+        lastModelToast = e.message;
+        notify(e.message, 'error');
+      }
     } finally {
       if (previewCtrl === ctrl) previewCtrl = null;
     }
@@ -664,6 +672,7 @@ export const useStudio = create((set, get) => ({
 }));
 
 let previewCtrl = null;
+let lastModelToast = '';
 let blendTimer = null;
 let saveTimer = null;
 let pendingPatch = {};
@@ -685,7 +694,13 @@ function flushSettings() {
   clearTimeout(saveTimer);
   const patch = pendingPatch;
   pendingPatch = {};
-  if (Object.keys(patch).length) writeSettings(patch).catch((e) => notify(`Saving settings failed: ${e.message}`, 'error'));
+  if (!Object.keys(patch).length) return;
+  writeSettings(patch).catch((e) => {
+    // Nothing answered: keep the edit (a newer one of the same key wins) and send it on reconnect.
+    const unreachable = !e?.status;
+    if (unreachable) pendingPatch = { ...patch, ...pendingPatch };
+    notify(unreachable ? 'The engine is unreachable: this change is sent when it answers again' : `Saving settings failed: ${e.message}`, unreachable ? 'warn' : 'error');
+  });
 }
 
 /** Selectors */

@@ -29,3 +29,5 @@ start.sh
 
 # Jupyter checkpoints
 .ipynb_checkpoints
+# Uploaded and composed 3D LUTs
+luts/

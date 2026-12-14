@@ -1,5 +1,7 @@
 # React UI 2.0 Boundary Contract and React V1 Forensic Audit
 
+> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+
 > **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
 > after an endpoint-level audit found its unique surface to be seven items,
 > all of which were migrated into React UI 1.0 and verified against a live

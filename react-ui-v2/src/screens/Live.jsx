@@ -91,7 +91,16 @@ export default function Live() {
           <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Live" className="gradient-text" /></h1>
           <p className="text-[12.5px] text-[var(--fg-dim)]">Swaps your webcam, screen or a window in real time with the Studio's cast and settings, and can feed an OBS virtual camera.</p>
         </div>
-        <span className={`badge ml-auto ${badgeTone}`} data-testid="live-phase" role="status">{phase === 'live' && <Radio size={11} />} {badgeWord}</span>
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          {online && active && (
+            <span className="chip font-mono tnum" data-testid="live-pill" title="Engine processing rate, average frame latency and GPU memory in use">
+              {f1(stats?.processing_fps)} fps · {Number.isFinite(stats?.average_latency_ms) ? `${Math.round(stats.average_latency_ms)} ms` : '— ms'}
+              {' · '}{Number.isFinite(st.vram?.used_gb) ? `${st.vram.used_gb.toFixed(1)} / ${Number(st.vram.total_gb).toFixed(0)} GB` : 'VRAM —'}
+            </span>
+          )}
+          <span className="chip" data-testid="live-causal" title="A live frame has no future, so the offline bidirectional pre-pass and the stabilisers are off">causal · no pre-pass</span>
+          <span className={`badge ${badgeTone}`} data-testid="live-phase" role="status">{phase === 'live' && <Radio size={11} />} {badgeWord}</span>
+        </span>
       </div>
       {online === false && <div className="flex items-center gap-2 rounded-xl border border-[color-mix(in_oklab,var(--danger)_40%,transparent)] px-3 py-2 text-[12.5px] text-[var(--danger)]" role="alert"><WifiOff size={14} /> The engine is not answering, so the camera state below is unknown. It retries every few seconds.</div>}
 

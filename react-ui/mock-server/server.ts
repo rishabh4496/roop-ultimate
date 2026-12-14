@@ -2548,6 +2548,43 @@ async function startServer() {
     res.json({ acknowledged: true, version: '1.0' });
   });
 
+  // ── React UI 2.0: DFM import, helper models, leftover slices, LUTs, audition audio ──
+  const mockDfm: { key: string; name: string; bytes: number; sidecar: boolean }[] = [];
+  const mockLuts: { path: string; name: string }[] = [];
+  app.get('/api/models/dfm', (_req, res) => res.json({ folder: 'C:/mock/models/dfm', models: mockDfm }));
+  app.post('/api/models/dfm/import', upload.single('file'), (req, res) => {
+    const name = req.file?.originalname || '';
+    if (!/\.dfm$/i.test(name)) { res.status(400).json({ message: 'choose a DeepFaceLab .dfm file' }); return; }
+    const stem = name.replace(/\.dfm$/i, '');
+    if (mockDfm.some((m) => m.name === stem)) { res.status(409).json({ message: `a DFM named '${stem}' is already installed` }); return; }
+    const entry = { key: `dfm:${stem}`, name: stem, bytes: req.file?.size || 0, sidecar: false };
+    mockDfm.push(entry);
+    res.json({ ...entry, size: 224 });
+  });
+  app.get('/api/models/helpers', (_req, res) => res.json({
+    helpers: [['liveportrait', 'LivePortrait expression'], ['xseg', 'XSeg occlusion mask'], ['bisenet', 'BiSeNet face parser']]
+      .map(([id, title]) => ({ id, title, note: '', ready: true, files: [{ file: `${id}.onnx`, present: true, required: true, bytes: 1024 }] })),
+  }));
+  app.get('/api/queue/segments/orphans', (_req, res) => res.json({ orphans: [] }));
+  app.post('/api/queue/segments/orphans/delete', (_req, res) => res.json({ removed: [], failed: [], orphans: [] }));
+  app.get('/api/lut/list', (_req, res) => res.json({ luts: mockLuts }));
+  app.post('/api/lut/upload', upload.single('file'), (req, res) => {
+    const name = req.file?.originalname || '';
+    if (!/\.cube$/i.test(name)) { res.status(400).json({ message: 'only .cube 3D LUT files are accepted' }); return; }
+    const entry = { path: `C:/mock/luts/${name}`, name };
+    mockLuts.unshift(entry);
+    res.json({ ...entry, size: 2 });
+  });
+  // One second of silence as 8 kHz mono PCM: enough for an <audio> element to load and play.
+  app.get('/api/audio/audition', (_req, res) => {
+    const data = 8000 * 2;
+    const wav = Buffer.alloc(44 + data);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + data, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(data, 28);
+    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(data, 40);
+    res.type('audio/wav').send(wav);
+  });
+
   // ── Models Integrity ────────────────────────────────────────────────
   app.get('/api/models/integrity', (req, res) => {
     res.json({

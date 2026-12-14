@@ -1811,6 +1811,14 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             gc.collect()
 
 
+    @staticmethod
+    def _bake_grade(frame):
+        """Still outputs get the colour grade here; video outputs get it from the writer's lut3d filter."""
+        if not getattr(roop.globals, 'lut_bake', False):
+            return frame
+        from roop import color_grade
+        return color_grade.apply_bgr(frame, getattr(roop.globals, 'lut_path', ''))
+
     def process_frames(self, source_files: List[str], target_files: List[str], current_files, update: Callable[[], None]) -> None:
         try:
             from core.cpu_topology import pin_current_thread_to_p_cores
@@ -1840,7 +1848,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                                 pause_controller.pending_output(1)
                                 try:
                                     i = source_files.index(f)
-                                    cv2.imwrite(target_files[i], _synthetic_label.maybe_stamp(resimg))
+                                    cv2.imwrite(target_files[i], _synthetic_label.maybe_stamp(self._bake_grade(resimg)))
                                 finally:
                                     pause_controller.pending_output(-1)
                     else:
@@ -1861,7 +1869,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                         raise   # non-GPU errors propagate normally
                 if resimg is not None and not self.options.frame_processing:
                     i = source_files.index(f)
-                    cv2.imwrite(target_files[i], _synthetic_label.maybe_stamp(resimg))
+                    cv2.imwrite(target_files[i], _synthetic_label.maybe_stamp(self._bake_grade(resimg)))
                 if pause_controller.snapshot()["acknowledged"]:
                     self._checkpoint_at_safe_output(source_files.index(f) if resimg is not None else idx)
                 del temp_frame

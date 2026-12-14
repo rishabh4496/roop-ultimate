@@ -25,6 +25,18 @@ const TONE = {
   FAILED: 'var(--danger)', CANCELLED: 'var(--fg-faint)', INTERRUPTED: 'var(--warn)', RECOVERABLE: 'var(--accent-2)', QUEUED: 'var(--fg-faint)',
 };
 
+/** Put a loaded project's zones, pins, scene keys, markers, audio choice and blend back on its clip. */
+function restoreClip(res) {
+  const st = useStudio.getState();
+  const { roto, pins, overrides, curves, markers, audio } = res?.clip_fx || {};
+  if (res?.clip_fx) {
+    st.updateClipFx(() => ({
+      roto: roto || [], pins: pins || [], overrides: overrides || [], curves: curves || {}, markers: markers || [], audio: audio || {},
+    }));
+  }
+  if (res?.identity_blend) st.setIdentityBlend(res.identity_blend);
+}
+
 function Actions({ p, busy, processing, act }) {
   const canResume = p.recoverable && RESUMABLE.includes(p.state);
   const spin = (kind) => busy === `${kind}:${p.id}`;
@@ -105,16 +117,22 @@ export default function Projects() {
     if (kind === 'resume' && !window.confirm(`Resume “${label}”?\n\n${p.segments > 0
       ? `The ${p.segments} segment(s) already written stay on disk and the render continues after them.`
       : 'Nothing was committed to disk before it stopped, so its range renders from the start.'}\nThe Studio's current source, target and settings are replaced by this project's.`)) return;
-    if (kind === 'load' && !window.confirm(`Load “${label}” into the Studio?\n\nIts media, sources and settings replace the current ones.`)) return;
+    if (kind === 'load' && !window.confirm(`Load “${label}” into the Studio?\n\nIts media, sources, settings and timeline replace the current ones.`)) return;
     setBusy(`${kind}:${p.id}`);
+    // A settings edit still waiting for its debounce would otherwise land on top of the project's values.
+    if (kind !== 'validate') await useStudio.getState().flushSettings();
     const path = `/api/projects/${encodeURIComponent(p.id)}/${kind}`;
     try {
-      await postJSON(path, {}, { timeout: timeoutFor('POST', path) });
-      setReasons((r) => ({ ...r, [p.id]: '' }));
+      const res = await postJSON(path, {}, { timeout: timeoutFor('POST', path) });
+      const warnings = Array.isArray(res?.warnings) ? res.warnings : [];
+      setReasons((r) => ({ ...r, [p.id]: warnings.join('; ') }));
+      if (warnings.length) notify(`Loaded with differences from when it was saved: ${warnings.join('; ')}`, 'warn');
       if (kind === 'validate') notify(`“${label}” can be resumed on this machine`);
       if (kind === 'load' || kind === 'resume') {
         // The engine replaced the media, sources and settings: re-read all of them.
         await useStudio.getState().boot().catch(() => {});
+        // After the re-read: the clip's tool state is keyed by the media id the engine just assigned.
+        if (kind === 'load') restoreClip(res);
         notify(kind === 'load' ? `Loaded “${label}” into the Studio` : `Resumed “${label}”`);
       }
     } catch (e) {

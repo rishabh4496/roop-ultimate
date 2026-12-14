@@ -935,11 +935,18 @@ def _create_processing_project(payload, job_id=None):
         },
         app_version=_get_git_version(),
     )
-    record["timeline"] = {"scene_cuts": face_bank["scene_cuts"]}
+    # The Studio's per-clip timeline (scene overrides, curves, markers). Recorded for the .roop
+    # project; the render receives the overrides and curves as per-piece settings.
+    clip_timeline = payload.get("clip_timeline")
+    clip_timeline = clip_timeline if isinstance(clip_timeline, dict) else {}
+    record["timeline"] = {"scene_cuts": face_bank["scene_cuts"],
+                          "markers": list(clip_timeline.get("markers") or [])}
     record["automation"] = {
         "keyframes": list(payload.get("keyframes") or payload.get("automation_keyframes") or []),
         "fidelity_ramps": list(payload.get("fidelity_ramps") or []),
         "mask_parameters": copy.deepcopy(payload.get("mask_parameters") or payload.get("mask_per_frame") or []),
+        "scene_overrides": copy.deepcopy(clip_timeline.get("overrides") or []),
+        "curves": copy.deepcopy(clip_timeline.get("curves") or {}),
     }
     _project_checkpoint.save(record)
     # The checkpoint is an internal recovery record.  Write the portable
@@ -1504,6 +1511,7 @@ _SETTINGS_INT_RANGES = {
     "stabilization_workers": (1, 12),
     "identity_lock_hold": (1, 30),
     "occlusion_grace_frames": (0, 45),
+    "distributed_halo_frames": (0, 120),
 }
 _SETTINGS_FLOAT_RANGES = {
     "face_detector_threshold": (0.0, 1.0),
@@ -3208,6 +3216,34 @@ def audio_waveform(path: str = "", t0: float = 0.0, t1: float = -1.0, bins: int 
     peaks = _timeline_tracks.slice_peaks(env, max(0.0, float(t0)), hi, int(bins))
     return {"ready": True, "state": "ready", "duration": duration, "t0": max(0.0, float(t0)), "t1": hi,
             "bins": int(len(peaks)), "peaks": _timeline_tracks.peaks_b64(peaks)}
+
+
+@app.api_route("/api/audio/audition", methods=["GET", "HEAD"])
+def audio_audition(request: Request, media_id: str = "", path: str = ""):
+    """The audio of the target clip (`media_id`) or of an uploaded dub track (`path`) as a seekable WAV.
+
+    For the Studio timeline: the viewport shows frames, so sync (and the audio offset) can only be heard with a track
+    beside them. `path` is confined to the upload folder, like the dub waveform.
+    """
+    if path:
+        source = _safe_paths.confine_file(path, [API_TEMP])
+    else:
+        target_index, _resolved = _target_index_for_ref(media_id=media_id or None)
+        source = (list_files_process[target_index].filename
+                  if target_index is not None and 0 <= target_index < len(list_files_process) else None)
+        if source and not util.is_video(source):
+            source = None
+    if not source or not os.path.isfile(source):
+        return JSONResponse(status_code=404, content={"message": "no audio source"})
+    from roop.audition import audition_wav
+    try:
+        wav = audition_wav(source, os.path.join(API_TEMP, "audition"))
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"message": str(exc)})
+    if not wav:
+        return JSONResponse(status_code=404, content={"message": "no audio track"})
+    return _routes_output._stream_file_response(wav, request)
 
 
 @app.get("/api/target/preview_seq")
@@ -5073,20 +5109,16 @@ def _apply_lipsync_settings(payload):
 
 
 def _apply_lut_grading_settings(payload):
-    """Stage 18: WebGL2 3D .cube LUT grading & broadcast scope pipeline parameters."""
-    roop_globals.lut_path = str(payload.get("lut_path") or getattr(roop_globals.CFG, "lut_path", "") or "")
+    """Colour grade: every control is composed into ONE .cube (roop/color_grade.py), which the preview
+    applies and, with `lut_bake`, the writers bake into the output."""
+    from roop import color_grade
+    params = color_grade.params_from(payload, roop_globals.CFG)
+    user_lut = str(payload.get("lut_path") if "lut_path" in payload
+                   else getattr(roop_globals.CFG, "lut_path", "") or "")
+    roop_globals.lut_path = color_grade.effective_lut(params, user_lut)
     roop_globals.lut_bake = bool(payload.get("lut_bake", getattr(roop_globals.CFG, "lut_bake", False)))
-    try:
-        roop_globals.lut_opacity = float(payload.get("lut_opacity", getattr(roop_globals.CFG, "lut_opacity", 1.0)))
-        roop_globals.color_temperature = float(payload.get("color_temperature", getattr(roop_globals.CFG, "color_temperature", 0.0)))
-        roop_globals.color_tint = float(payload.get("color_tint", getattr(roop_globals.CFG, "color_tint", 0.0)))
-        roop_globals.color_vibrance = float(payload.get("color_vibrance", getattr(roop_globals.CFG, "color_vibrance", 0.0)))
-        roop_globals.color_skin_protect = float(payload.get("color_skin_protect", getattr(roop_globals.CFG, "color_skin_protect", 1.0)))
-        roop_globals.color_lift = float(payload.get("color_lift", getattr(roop_globals.CFG, "color_lift", 0.0)))
-        roop_globals.color_gamma = float(payload.get("color_gamma", getattr(roop_globals.CFG, "color_gamma", 1.0)))
-        roop_globals.color_gain = float(payload.get("color_gain", getattr(roop_globals.CFG, "color_gain", 1.0)))
-    except (TypeError, ValueError):
-        pass
+    for key, value in params.items():
+        setattr(roop_globals, key, value)
 
 
 def _apply_parser_region_settings(payload):
@@ -5107,6 +5139,14 @@ def _apply_parser_region_settings(payload):
 
 
 # ── Live preview swap ────────────────────────────────────────────────────────
+def _missing_model_reason(exc: BaseException):
+    """The message of a "the model file is not there" failure (utilities._handle_missing_model, DFM), else None."""
+    text = str(exc)
+    if "is not available locally" in text or (isinstance(exc, FileNotFoundError) and "model" in text.lower()):
+        return text
+    return None
+
+
 @app.post("/api/preview")
 def preview(payload: dict = Body(...)):
     """Render the selected target frame, optionally with a live face swap."""
@@ -5459,14 +5499,18 @@ def preview(payload: dict = Body(...)):
             print(f"[Preview] request={processing_request['request_id']} swap_audit={swap_audit}", flush=True)
             if swapped is None:
                 return {"image": _bgr_to_preview_dataurl(current_frame), "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "preview_diagnostics": diagnostics, "target_index": idx, "target_media_id": media_id}
+            from roop import color_grade as _color_grade
+            swapped = _color_grade.apply_bgr(swapped, roop_globals.lut_path)
             return {"image": _bgr_to_preview_dataurl(swapped),
                     # Not "diagnostics": the selection echo (**echo) already owns that key.
                     "preview_diagnostics": diagnostics, "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "target_index": idx, "target_media_id": media_id}
-        except Exception:
+        except Exception as exc:
             traceback.print_exc()
+            missing = _missing_model_reason(exc)
             return JSONResponse(status_code=500, content={
-                "message": "preview swap failed",
-                "error": "swap failed",
+                "message": missing or "preview swap failed",
+                "error": "model missing" if missing else "swap failed",
+                "model_missing": bool(missing),
                 "faces": faces_list,
                 "person_ids": person_ids,
                 "kps": kps_list, "anchors": anchors_list,
@@ -6966,6 +7010,10 @@ _routes_facemgr._FACEMGR_DETECTORS = _FACEMGR_DETECTORS
 _routes_output.API_TEMP = API_TEMP
 _routes_output._last_output = _last_output
 import api_media as _api_media
+import routes_grade as _routes_grade
+app.include_router(_routes_grade.router)
+import routes_dfm as _routes_dfm
+app.include_router(_routes_dfm.router)
 import routes_diagnostics as _routes_diagnostics
 import routes_livecam as _routes_livecam
 import routes_quality as _routes_quality

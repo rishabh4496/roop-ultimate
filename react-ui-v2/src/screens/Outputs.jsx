@@ -7,6 +7,8 @@ import { SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
 import { BulkBar, CheckBox, Empty, SearchBox, SizeSlider, ViewToggle } from './a/Controls';
 import Lightbox from './a/Lightbox';
+import OrphanSegments from './OrphanSegments';
+import Segments from './Segments';
 import { GridCard, ListRow } from './a/OutputCard';
 import VirtualGrid from './a/VirtualGrid';
 import { getDuration, probeDurations, useDurations } from './a/durations';
@@ -159,6 +161,9 @@ export default function Outputs() {
           <button type="button" className="btn" onClick={load} data-testid="outputs-refresh"><RefreshCw size={14} /> Refresh</button>
         </div>
       </div>
+
+      <Segments running={processing} />
+      <OrphanSegments />
 
       {data !== null && files.length > 0 && (
         <div className="sa-toolbar" role="toolbar" aria-label="Gallery controls">

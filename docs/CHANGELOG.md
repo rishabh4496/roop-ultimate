@@ -7,6 +7,15 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-14
 
+- **React UI 2.0 readiness pass: the audit's P0 / P1 / P2 items.** Full record: [Pipeline State §12](PIPELINE_STATE.md).
+  - **Behaviour changes to know about:**
+    - Loading a project restores its saved look into Settings (this overwrites the current values); only a missing input blocks a load. Resume is unchanged.
+    - The colour grade sliders now reach the preview and, with "Bake into the render", the output. Before, they were saved and ignored.
+    - Studio timeline playback follows the clock (30 fps clips previously played at 32).
+    - The Quad difference pane is black where nothing changed (it was brightening one image before subtracting).
+    - The pixel loupe defaults to 3.5x; the diagnostic brush layer is yellow.
+  - **New:** `distributed_halo_frames`; `/api/audio/audition`, `/api/lut/*`, `/api/models/dfm*`, `/api/models/helpers`, `/api/queue/segments/orphans*`.
+
 - **Stage 6: A-tier controls and the Diagnostic View in React UI 2.0.** Full record: [Pipeline State §10](PIPELINE_STATE.md#10-stage-6--a-tier-controls-and-the-diagnostic-view-in-react-ui-20-2026-12-14).
   - **A-tier engine panel.**
     - Four presets: Realtime Preview, A-Tier Cinema (default), Extreme Angle / Heavy Occlusion, Ultra Fast Batch.

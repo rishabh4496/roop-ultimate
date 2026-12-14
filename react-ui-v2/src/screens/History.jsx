@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileJson, FileSpreadsheet, GitCompare, History as HistoryIcon, X } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
 import { useStudio } from '../engine/studio';
-import { buildQueueJob, readiness } from '../engine/payload';
+import { buildQueueJob, clipKeyOf, readiness } from '../engine/payload';
 import { NumberTicker, Panel, SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
 import CompareDrawer from './a/CompareDrawer';
@@ -11,7 +11,7 @@ import HistoryRow from './a/HistoryRow';
 import LineChart from './a/LineChart';
 import SplitPane from './a/SplitPane';
 import { downloadText, dur } from './a/format';
-import { distinct, filterRuns, METRICS, runName, runSettings, sortRuns, timeOf, toCsv } from './a/historyModel';
+import { distinct, filterRuns, METRICS, runName, runSettings, sortRuns, timeOf, toCsv, runClipFx, hydrateRun } from './a/historyModel';
 import { isArray, isObject, oneOf, usePref } from './a/prefs';
 import Projects from './Projects';
 
@@ -46,7 +46,7 @@ export default function History() {
   const pins = useMemo(() => new Set(pinList), [pinList]);
 
   const load = useCallback(async () => {
-    try { setEntries((await getJSON('/api/history')).entries || []); } catch (e) { notify(e.message, 'error'); setEntries([]); }
+    try { setEntries(((await getJSON('/api/history')).entries || []).map(hydrateRun).filter(Boolean)); } catch (e) { notify(e.message, 'error'); setEntries([]); }
     try {
       const o = await getJSON('/api/output');
       setOutputPath(o.output_path || '');
@@ -81,15 +81,30 @@ export default function History() {
   };
   const clearFilters = () => { setFilter(EMPTY_FILTER); setRange(''); };
 
+  // Zones, pins and the audio choice belong to the run's clip: they are restored only onto that clip.
+  const sameClip = (e, st) => !!e.target && st.targets[st.selectedTarget]?.name === e.target;
   const apply = (e) => {
     const patch = runSettings(e.settings);
     if (!Object.keys(patch).length) { notify('This run has no saved Studio settings', 'warn'); return; }
-    useStudio.getState().setSettings(patch);
-    notify('Settings from that run applied');
+    const st = useStudio.getState();
+    st.setSettings(patch);
+    const { fx, audio, blend } = runClipFx(e.settings);
+    if (blend) st.setIdentityBlend(blend);
+    const clipBound = Object.keys(fx).length + Object.keys(audio).length;
+    if (clipBound && sameClip(e, st)) st.updateClipFx((cur) => ({ ...fx, audio: { ...cur.audio, ...audio } }));
+    notify(clipBound && !sameClip(e, st)
+      ? `Settings applied. Its zones, pins or audio track belong to “${e.target || 'another clip'}”: select that target and apply again to restore them`
+      : 'Settings from that run applied', clipBound && !sameClip(e, st) ? 'warn' : undefined);
   };
   const rerender = async (e) => {
     const st = useStudio.getState();
+    const { fx, audio, blend } = runClipFx(e.settings);
     const merged = { ...st, settings: { ...st.settings, ...runSettings(e.settings) } };
+    if (blend) merged.identityBlend = blend;
+    if (sameClip(e, st)) {
+      const key = clipKeyOf(st);
+      merged.clipFx = { ...st.clipFx, [key]: { roto: [], pins: [], overrides: [], curves: {}, ...st.clipFx[key], ...fx, audio: { ...st.clipFx[key]?.audio, ...audio } } };
+    }
     const why = readiness(merged);
     if (why) { notify(`Cannot queue a re-render: ${why}`, 'error'); return; }
     try {

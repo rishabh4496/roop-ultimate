@@ -5,9 +5,69 @@
 
 import schema from '@schema';
 
-/** History snapshots also contain request-specific media, selections and tool state. */
+// A run records the swap REQUEST, which names some settings differently (engine/payload.js).
+const REQUEST_NAMES = {
+  enhancer: 'selected_enhancer', upscale: 'subsample_upscale', face_distance: 'max_face_distance',
+  autorotate: 'autorotate_faces', clip_text: 'mask_clip_text',
+};
+
+const BOOL_WORDS = { true: true, false: false, 1: true, 0: false };
+
+/** A recorded value as the type the schema gives its key today; undefined when it cannot be one. */
+function coerce(type, value) {
+  if (value === null || value === undefined) return undefined;
+  if (type === 'float' || type === 'int') {
+    const n = typeof value === 'boolean' || value === '' ? NaN : Number(value);
+    if (!Number.isFinite(n)) return undefined;
+    return type === 'int' ? Math.round(n) : n;
+  }
+  if (type === 'bool') return typeof value === 'boolean' ? value : BOOL_WORDS[String(value).toLowerCase()];
+  if (type === 'str') return typeof value === 'object' ? undefined : String(value);
+  if (type === 'list') return Array.isArray(value) ? value : undefined;
+  if (type === 'dict') return typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+  return value;
+}
+
+/**
+ * A history entry as this version reads it: older records lack fields, or hold them as another type.
+ * Entries that are not objects are dropped (null).
+ */
+export function hydrateRun(e) {
+  if (!e || typeof e !== 'object') return null;
+  const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+  return {
+    ...e,
+    outputs: Array.isArray(e.outputs) ? e.outputs.filter((o) => typeof o === 'string' && o) : [],
+    settings: object(e.settings) || {},
+    report: object(e.report) || undefined,
+  };
+}
+
+/** The run's Studio settings: schema keys only, with the request's own names mapped back. */
 export function runSettings(settings) {
-  return Object.fromEntries(Object.entries(settings || {}).filter(([key]) => Object.hasOwn(schema.settings, key)));
+  const data = { ...settings };
+  for (const [request, key] of Object.entries(REQUEST_NAMES)) {
+    if (data[request] != null) data[key] = data[request];
+  }
+  // A value of the wrong type is left out: the engine refuses a whole patch for one bad key.
+  return Object.fromEntries(Object.entries(data)
+    .filter(([key]) => Object.hasOwn(schema.settings, key))
+    .map(([key, value]) => [key, coerce(schema.settings[key].type, value)])
+    .filter(([, value]) => value !== undefined));
+}
+
+/** Per-clip tool state a run carried besides its settings. Empty lists are not carried. */
+export function runClipFx(settings) {
+  const data = settings || {};
+  const list = (v) => (Array.isArray(v) ? v : (() => { try { const p = JSON.parse(v || '[]'); return Array.isArray(p) ? p : []; } catch { return []; } })());
+  const out = {};
+  if (list(data.roto_polygons).length) out.roto = list(data.roto_polygons);
+  if (list(data.identity_pins).length) out.pins = list(data.identity_pins);
+  const audio = {};
+  for (const key of ['override_audio_path', 'audio_offset_ms', 'mouth_custody_mode', 'lipsync_audio_path']) {
+    if (data[key]) audio[key] = data[key];
+  }
+  return { fx: out, audio, blend: data.identity_blend || null };
 }
 
 export const SWAP_STAGE = 'STAGE_3_MAIN_SWAP';

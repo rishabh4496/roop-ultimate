@@ -45,7 +45,9 @@ export const isPresetKey = (key) => PRESET_KEY_SET.has(key);
 /** The output settings the render deck edits (all in settings.schema.json; the render reads them from CFG). */
 export const OUTPUT_KEYS = ['output_video_format', 'output_video_codec', 'video_quality', 'output_template', 'output_image_format'];
 /** What the undo history records: the setups above, the output settings, and the Fine-tune sections' keys. */
-const HISTORY_KEY_SET = new Set([...PRESET_KEYS, ...OUTPUT_KEYS, ...FINE_TUNE_KEYS]);
+// The colour grade (studio/panels/GradePanel.jsx) is undoable like the rest of the look.
+const GRADE_HISTORY_KEYS = ['lut_path', 'lut_bake', 'lut_opacity', 'color_temperature', 'color_tint', 'color_vibrance', 'color_skin_protect', 'lift_m', 'gamma_m', 'gain_m'];
+const HISTORY_KEY_SET = new Set([...PRESET_KEYS, ...OUTPUT_KEYS, ...FINE_TUNE_KEYS, ...GRADE_HISTORY_KEYS]);
 export const isHistoryKey = (key) => HISTORY_KEY_SET.has(key);
 
 /** Which /api/meta list holds the legal values of an enum setting. */

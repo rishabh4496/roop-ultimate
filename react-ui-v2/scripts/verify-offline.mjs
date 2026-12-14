@@ -5,7 +5,8 @@
 //
 // Allowed, because nothing is fetched from them:
 //   - XML namespace identifiers (http://www.w3.org/2000/svg, .../1999/xlink, .../XML/1998/namespace, MathML),
-//   - React's production error text ("https://react.dev/errors/<n>"), a string in a thrown message.
+//   - React's production error text ("https://react.dev/errors/<n>"), a string in a thrown message,
+//   - a `/*! ... */` licence banner in built CSS (Tailwind's names its home page); only the banner is skipped.
 // Anything else fails with file and URL. Run `npm run build` first to also check the bundle.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
@@ -41,7 +42,8 @@ const bad = [];
 let scanned = 0;
 for (const file of files) {
   scanned += 1;
-  const text = readFileSync(file, 'utf8');
+  let text = readFileSync(file, 'utf8');
+  if (extname(file) === '.css' && relative(root, file).startsWith('dist')) text = text.replace(/\/\*![\s\S]*?\*\//g, '');
   for (const m of text.matchAll(URL_RE)) {
     const url = m[0].replace(/[.,;]+$/, '');
     if (url.startsWith('//')) {

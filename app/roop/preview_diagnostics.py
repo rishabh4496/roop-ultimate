@@ -19,7 +19,7 @@ Layers, all in the Stage 4 256-pixel aligned grid (`roop.mask_engine.SIZE`), war
   Drawn RED.
 - ``preserve`` where the parser kept plate regions (hair / glasses / inner mouth ...) inside the
   boundary: ``boundary * (1 - semantic)``. Drawn BLUE.
-- ``brush``    the manual paint / erase canvas (keep-original weight). Drawn MAGENTA.
+- ``brush``    the manual paint / erase canvas (keep-original weight). Drawn YELLOW.
 
 Only the hybrid compositor (RealityUX with ``compositing_mode`` != ``legacy``) builds these layers;
 faces painted by another mask path are still reported for the HUD, with ``layers: false``.
@@ -37,7 +37,7 @@ COLORS = {
     'alpha': (0, 200, 0),
     'carve': (0, 0, 230),
     'preserve': (230, 60, 0),
-    'brush': (200, 0, 200),
+    'brush': (0, 220, 255),
 }
 #: Opacity a fully weighted pixel gets in the overlay PNG.
 LAYER_OPACITY = {'alpha': 0.45, 'carve': 0.85, 'preserve': 0.85, 'brush': 0.85}
@@ -254,7 +254,23 @@ def collect(sink: DiagnosticSink, frame_shape, detected_boxes, detected_kps, per
         'mask_overlay': overlay_dataurl(sink, frame_shape),
         'faces': hud(sink, detected_boxes, detected_kps, person_ids, acquire=acquire, hold=hold),
         'thresholds': {'acquire': float(acquire), 'hold': float(hold)},
-        'colors': {'swap': 'green', 'xseg_carve': 'red', 'parser_preserve': 'blue', 'brush': 'magenta'},
+        'colors': {'swap': 'green', 'xseg_carve': 'red', 'parser_preserve': 'blue', 'brush': 'yellow'},
+        'execution': execution(),
+    }
+
+
+def execution() -> dict:
+    """What runs the networks: the admitted provider, and the GPU-path fallbacks recorded in this process."""
+    from roop.runtime_state import _active_provider, _fallback_events, _provider_downgrades
+
+    events = _fallback_events()
+    count = events.get('gpu_path_count')
+    downgrades = _provider_downgrades()
+    return {
+        'provider': _active_provider(),
+        'downgrades': len(downgrades),
+        'last_downgrade': downgrades[-1] if downgrades else None,
+        'fallbacks': count if isinstance(count, int) else None,
     }
 
 

@@ -39,6 +39,24 @@ export default defineConfig({
     // to react-ui/node_modules and the app would run two Reacts (hooks then throw).
     dedupe: ['react', 'react-dom', 'zustand'],
   },
+  build: {
+    // Third-party code in its own chunks: it changes far less often than the app, so a rebuild keeps
+    // it cached, and no single chunk passes Vite's 500 kB warning.
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'motion', test: /node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/ },
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler|zustand)[\\/]/ },
+            { name: 'vendor', test: /node_modules[\\/]/ },
+            // The settings schema and the 1.0 logic modules change with the engine, not with the screens.
+            { name: 'schema', test: /app[\\/]settings\.schema\.json$/ },
+            { name: 'engine', test: /react-ui[\\/]src[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port,
     proxy,

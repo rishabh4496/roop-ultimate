@@ -3,6 +3,9 @@
 // measured notes in 1.0's help come across word for word instead of being retyped. Edit by hand freely:
 // nothing regenerates it. Keyed by setting; `kind` is the 1.0 control (slider | switch | select).
 export const INSPECTOR_HELP = {
+  tile_diffusion_tile_size: {"kind":"slider","label":"Diffusion tile size","info":"Side of each tile the diffusion restorer works on, in pixels.","min":256,"max":1024,"step":64},
+  tile_diffusion_overlap: {"kind":"slider","label":"Diffusion tile overlap","info":"Pixels shared between neighbouring tiles, blended to hide the seam.","min":0,"max":192,"step":8},
+  temporal_smart_skip: {"kind":"switch","label":"Temporal Smart-Skip","info":"Reuse the previous frame's face region when it has barely moved (lossless static reuse)."},
   compositing_mode: {"kind":"select","label":"Compositing mode","info":"RealityUX combines XSeg, BiSeNet and the face outline. Soft alpha uses the same matte and color pipeline."},
   stage4_color_mode: {"kind":"select","label":"Masked color transfer"},
   multiband_laplacian_levels: {"kind":"slider","label":"Pyramid levels","min":3,"max":5,"step":1},

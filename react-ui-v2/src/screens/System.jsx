@@ -5,7 +5,7 @@ import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
 import { useHardware } from './b/hardware';
 import TelemetryPanel from './b/TelemetryPanel';
-import { ProfilePanel, HealthPanel } from './b/HardwareCards';
+import { ProfilePanel, HealthPanel, RuntimeReportPanel } from './b/HardwareCards';
 
 // Settings' Storage and System tabs: what the engine keeps on disk (and what is safe to remove),
 // the machine it runs on, and whether an update is available. All read-only except one explicit,
@@ -220,6 +220,7 @@ export function SystemPanels() {
         <HardwarePanel />
         <UpdatePanel />
       </div>
+      <RuntimeReportPanel />
     </div>
   );
 }

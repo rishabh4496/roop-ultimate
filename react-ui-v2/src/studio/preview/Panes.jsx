@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { RotoLayer } from '../Overlays';
 import { Stage, WipeHandle } from './Stage';
+import { DIFF_GAIN } from './sample';
 
 // Quad and Reference views. Every pane is a Stage registered with the same PreviewView, so zoom and pan
 // move all of them together and they stay pixel-aligned.
@@ -20,16 +21,24 @@ function RefMedia({ reference, frame, fps, className, ...rest }) {
 
 const FILL = 'absolute inset-0 h-full w-full select-none';
 
+/**
+ * |a - b|, brightened. The gain sits on the isolated wrapper so it applies to the DIFFERENCE: on the upper
+ * image it brightened that picture before subtracting, and identical pixels showed as bright.
+ */
+export function DiffLayers({ a, b }) {
+  return (
+    <div className="absolute inset-0" style={{ isolation: 'isolate', filter: `brightness(${DIFF_GAIN})` }} data-testid="pv-diff">
+      <img src={a} alt="" className={FILL} draggable={false} data-pv-diff="a" />
+      <img src={b} alt="" className={FILL} draggable={false} data-pv-diff="b" style={{ mixBlendMode: 'difference' }} />
+    </div>
+  );
+}
+
 export function QuadView({ view, nat, rawUrl, swapSrc, mask, hasRoto, frame, activePane }) {
   const panes = [
     ['orig', 'original', <img key="o" src={rawUrl} alt="" className={FILL} draggable={false} data-pv-src="orig" />],
     ['swap', 'swap', <img key="s" src={swapSrc} alt="" className={FILL} draggable={false} data-pv-src="swap" />],
-    ['diff', 'difference', (
-      <div key="d" className="absolute inset-0" style={{ isolation: 'isolate' }}>
-        <img src={rawUrl} alt="" className={FILL} draggable={false} data-pv-diff="a" />
-        <img src={swapSrc} alt="" className={FILL} draggable={false} data-pv-diff="b" style={{ mixBlendMode: 'difference', filter: 'brightness(2.2)' }} />
-      </div>
-    )],
+    ['diff', 'difference', <DiffLayers key="d" a={rawUrl} b={swapSrc} />],
     ['mask', 'mask + roto', (
       <div key="m" className="absolute inset-0">
         <img src={rawUrl} alt="" className={`${FILL} opacity-60`} draggable={false} />

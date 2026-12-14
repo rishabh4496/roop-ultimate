@@ -4,6 +4,7 @@ import { ACTIVE_STATES, QUEUE_STATE_LABEL, RETRYABLE_STATES, RUNNABLE_STATES } f
 import { useRun } from '../../engine/run';
 import { CANCELLABLE, jobFrames, jobSources, jobStats, outputHref, payloadSummary } from './batchModel';
 import { clock, dur, when } from './format';
+import RunTelemetry from './RunTelemetry';
 
 // The Batch job drawer: a job's frozen request (the payload the engine will render with), its timing and
 // progress, its outputs, and - for the running job only - the engine's live log tail (/api/progress.log;
@@ -82,6 +83,13 @@ export default function JobDrawer({ job, index, targets, current, busy, onClose,
             <button type="submit" className="btn btn-sm btn-icon" aria-label="Save the label" disabled={busy || label.trim() === (job.label || '')}><Check size={13} /></button>
           </div>
         </form>
+      )}
+
+      {job.telemetry && (
+        <section className="mt-3" aria-label="Render telemetry">
+          <div className="field-label">Render telemetry</div>
+          <RunTelemetry telemetry={job.telemetry} />
+        </section>
       )}
 
       {(job.outputs || []).length > 0 && (

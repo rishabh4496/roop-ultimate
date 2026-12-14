@@ -293,7 +293,7 @@
     {
       "key": "stage4_color_mode",
       "kind": "select",
-      "section": "masking",
+      "section": "color",
       "gate": "hybrid",
       "label": "Colour transfer",
       "reads": "roop/color_engine.py (skin-masked)",
@@ -312,7 +312,7 @@
     {
       "key": "stage4_lighting_strength",
       "kind": "slider",
-      "section": "masking",
+      "section": "color",
       "gate": "hybrid",
       "label": "Lighting transfer",
       "reads": "roop/compositor.py:crop_grade (shading)",
@@ -323,9 +323,22 @@
       "integer": false
     },
     {
+      "key": "dynamic_detail_strength",
+      "kind": "slider",
+      "section": "color",
+      "gate": "hybrid",
+      "label": "Dynamic wrinkle detail",
+      "reads": "roop/color_engine.py:expression_detail (roop/compositor.py)",
+      "fallback": 0.35,
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "integer": false
+    },
+    {
       "key": "stage4_grain_strength",
       "kind": "slider",
-      "section": "masking",
+      "section": "color",
       "gate": "hybrid",
       "label": "Film grain match",
       "reads": "roop/compositor.py:camera_match (deficit grain)",
@@ -338,7 +351,7 @@
     {
       "key": "merger_grain_match",
       "kind": "slider",
-      "section": "masking",
+      "section": "color",
       "gate": "not_hybrid",
       "label": "Film grain match",
       "reads": "roop/procmgr_merger.py:apply_merger_post (legacy path only)",
@@ -351,7 +364,7 @@
     {
       "key": "stage4_acuity_strength",
       "kind": "slider",
-      "section": "masking",
+      "section": "color",
       "gate": "hybrid",
       "label": "Camera acuity match",
       "reads": "roop/compositor.py:camera_match (acuity)",
@@ -364,7 +377,7 @@
     {
       "key": "merger_motion_blur",
       "kind": "slider",
-      "section": "masking",
+      "section": "color",
       "gate": "always",
       "label": "Motion-blur match",
       "reads": "roop/procmgr_merger.py:apply_merger_post (both paths)",
@@ -377,7 +390,7 @@
     {
       "key": "blend_ratio",
       "kind": "slider",
-      "section": "restoration",
+      "section": "expression",
       "gate": "restorer",
       "label": "Restorer blend",
       "reads": "ProcessMgr.paste_upscale (original / enhanced blend)",
@@ -390,7 +403,7 @@
     {
       "key": "stabilize_hf_texture",
       "kind": "switch",
-      "section": "restoration",
+      "section": "expression",
       "gate": "restorer",
       "label": "Temporal residual lock",
       "reads": "roop/temporal_smoother.py:HighFrequencyFlowStabilizer",
@@ -399,7 +412,7 @@
     {
       "key": "stabilize_hf_texture_weight",
       "kind": "slider",
-      "section": "restoration",
+      "section": "expression",
       "gate": "hf_lock",
       "label": "Residual lock strength",
       "reads": "roop/temporal_smoother.py:HighFrequencyFlowStabilizer",
@@ -412,7 +425,7 @@
     {
       "key": "restore_eye_weight",
       "kind": "slider",
-      "section": "restoration",
+      "section": "expression",
       "gate": "restorer",
       "label": "Eye priority",
       "reads": "roop/restore_regions.py (ROOP_RESTORE_EYE_WEIGHT)",
@@ -425,7 +438,7 @@
     {
       "key": "restore_mouth_weight",
       "kind": "slider",
-      "section": "restoration",
+      "section": "expression",
       "gate": "restorer",
       "label": "Mouth priority",
       "reads": "roop/restore_regions.py (ROOP_RESTORE_MOUTH_WEIGHT)",
@@ -438,7 +451,7 @@
     {
       "key": "restore_skin_weight",
       "kind": "slider",
-      "section": "restoration",
+      "section": "expression",
       "gate": "restorer",
       "label": "Skin priority",
       "reads": "roop/restore_regions.py (ROOP_RESTORE_SKIN_WEIGHT)",
@@ -527,7 +540,7 @@
     {
       "key": "grade_skin_red",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Skin red",
       "reads": "roop/color_engine.py (region grades)",
@@ -540,7 +553,7 @@
     {
       "key": "grade_skin_green",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Skin green",
       "reads": "roop/color_engine.py (region grades)",
@@ -553,7 +566,7 @@
     {
       "key": "grade_skin_blue",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Skin blue",
       "reads": "roop/color_engine.py (region grades)",
@@ -566,7 +579,7 @@
     {
       "key": "grade_eyebrows_red",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Eyebrows red",
       "reads": "roop/color_engine.py (region grades)",
@@ -579,7 +592,7 @@
     {
       "key": "grade_eyebrows_green",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Eyebrows green",
       "reads": "roop/color_engine.py (region grades)",
@@ -592,7 +605,7 @@
     {
       "key": "grade_eyebrows_blue",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Eyebrows blue",
       "reads": "roop/color_engine.py (region grades)",
@@ -605,7 +618,7 @@
     {
       "key": "grade_lips_red",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Lips red",
       "reads": "roop/color_engine.py (region grades)",
@@ -618,7 +631,7 @@
     {
       "key": "grade_lips_green",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Lips green",
       "reads": "roop/color_engine.py (region grades)",
@@ -631,7 +644,7 @@
     {
       "key": "grade_lips_blue",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Lips blue",
       "reads": "roop/color_engine.py (region grades)",
@@ -644,7 +657,7 @@
     {
       "key": "grade_hair_red",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Hair red",
       "reads": "roop/color_engine.py (region grades)",
@@ -657,7 +670,7 @@
     {
       "key": "grade_hair_green",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Hair green",
       "reads": "roop/color_engine.py (region grades)",
@@ -670,7 +683,7 @@
     {
       "key": "grade_hair_blue",
       "kind": "slider",
-      "section": "grading",
+      "section": "masking",
       "gate": "hybrid",
       "label": "Hair blue",
       "reads": "roop/color_engine.py (region grades)",

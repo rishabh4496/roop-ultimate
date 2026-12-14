@@ -706,3 +706,161 @@ All runs: RTX 4070, 2026-12-14.
 - `app/tests/test_standalone_install.py`: **5/5 OK**.
 - `scripts/verification/check_api_mock_parity.py`: **OK**.
 - `react-ui-v2`: `typecheck`, `build`, `verify:offline` (`161` files, `0` external URLs), `atier:check`, `test:render-checks`, and `test:e2e` (**81/81 passed**) all green; `react-ui` `verify:offline` **PASS** (`19` files, `0` external URLs).
+
+## 12. React UI 2.0 readiness pass: every P0 / P1 / P2 item of the audit (2026-12-14)
+
+Source: `docs/REACT_UI_V2_READINESS_AUDIT.md`. Verification results are in 12.4.
+
+### 12.1 P0 (blocking)
+
+| Item | What was wrong | Change | Pinned by |
+|---|---|---|---|
+| Project Load returned 409 and Load did not restore settings | `project_load` ran the Resume validator and rewrote state on refusal | Only a missing input or unknown schema blocks a load; other differences are warnings. Saved settings are restored key by key; zones, pins, overrides, curves, markers and audio come back as `clip_fx` | `test_ui2_readiness_glue.py::Projects` |
+| `runtime_identity` recorded the wrong restorer | read `cfg.enhancer`, which does not exist | request `enhancer`, then `selected_enhancer`; `restorer_2` added | same |
+| No "split into N parts" in Batch | dropped in the v2 port | `splitSegmentJobs` + Batch control | render checks / e2e |
+
+Segment filename collisions were already fixed before this pass (unique `.segments/<group>/seg_NNNN_start_end`). What was missing was creating splits (above) and seeing leftovers (below).
+
+### 12.2 P1 (missing features and sync)
+
+- **Colour grade and 3D LUT** (`studio/panels/GradePanel.jsx`). The sliders were not only unexposed: the render never read them (only `lut_path` / `lut_bake` reached ffmpeg). `roop/color_grade.py` now composes sliders and user LUT into one cube used by the preview, the video bake and still writes. `stereo_mode` has no render reader and is deliberately not exposed.
+- **History apply** keeps request-named keys, zones, pins, audio and identity blend. Records from older builds are hydrated (`hydrateRun`), and a value of the wrong type is dropped instead of making the engine refuse the whole patch.
+- **Distributed overlap** is the setting `distributed_halo_frames` (default 12).
+- **`clip_timeline`** (overrides, curves, markers) is written into the project record.
+- **A-tier / Fine-tune:** `tile_diffusion_*` and `temporal_smart_skip` controls; `dynamic_detail_strength` in the A-tier panel; dead `vfx_*` removed from `UI_SETTINGS` and both UIs.
+- **Studio audio auditioning:** a sound toggle on the timeline follows playback and scrubbing and honours `audio_offset_ms`; `/api/audio/audition` decodes the clip or dub to a seekable WAV (`roop/audition.py`). Timeline playback now follows the clock (it played 30 fps clips at 32).
+- **Stale `test_ui2_*` documentation:** a current-verification note on the ten `docs/development` files that name them.
+
+### 12.3 P2 and the brief's UX items
+
+- **Presets:** "modified" badge, the changed settings by name, and Reset to preset.
+- **Accordions:** Detection & tracking; Temporal stabilization; Swapper, geometry & DFM; Hybrid masking & per-region RGB; Colour, lighting, wrinkle & grain; LivePortrait expression & dual restorer.
+- **Viewport:** Compare as split wipe, alpha blend or difference; loupe 3.5x (default) or 8x; mask overlay brush layer yellow; Tracker HUD shows TensorRT vs CUDA fallback with downgrade and fallback counts.
+- **Found while doing it:** the Quad "difference" pane brightened one image before subtracting, so identical pixels showed bright. Fixed, and its snapshot with it.
+- **Markers:** M adds, [ and ] jump, move and delete; badges on the ruler. **Keys:** B toggles the mask brush.
+- **Face Manager:** Frontal / Left / Right badges and counts; drag-or-list pairing of cast faces to captured people.
+- **Models:** helper-model cards, `.dfm` import, TensorRT cache clearing.
+- **Batch / Outputs:** per-job telemetry (dropped frames, fallbacks, average FPS, peak VRAM; a dash when unmeasured); leftover `.segments` cleanup.
+- **Live:** fps / latency / VRAM pill and the "causal, no pre-pass" state (the engine already disabled the stabilisers).
+- **System:** 14-section runtime report with TensorRT precision policy, GPU-path fallbacks and 12 GB headroom.
+- **Errors and reconnect:** a missing model is named (the preview replaced it with "preview swap failed") and toasted once; settings edited while the engine is unreachable are sent when it answers.
+- **Types:** `engine/types.ts`. The engine has no classes named `SwapPipelineConfig`, `KeyframeMarker`, `SwapPair` or `DiagnosticFrameMeta`; each type mirrors what crosses the API. `SwapPipelineConfig` is generated from `settings.schema.json` (`npm run types:check`).
+- **Settings route** honours `?tab=` with `&q=`; bundle split under 500 kB; lint clean.
+- **`verify-offline.mjs` changed:** it now skips `/*! ... */` licence banners in built CSS (Tailwind's names its home page). Nothing is fetched from it.
+
+### 12.4 Verification (state when committed)
+
+| Check | Result |
+|---|---|
+| `npm run lint`, `typecheck`, `types:check`, `atier:check`, `build`, `verify:offline` | PASS; largest chunk 496.82 kB |
+| `npm run test:render-checks` | PASS |
+| `npm run test:e2e` (mock backend) | 81/81, then the 6 new tests in `e2e/readiness.spec.js` 6/6 |
+| `check_api_mock_parity.py` | OK (backend 209 routes, mock 164) |
+| Targeted pytest (new glue file, project IO / load, identity audit, settings wiring, Stage 6, mock parity) | 98 passed |
+| Full pytest suite | **not finished at commit time** |
+| Live backend check of the new routes | **not run** |
+| Regression benchmark (the still-write path in `ProcessMgr` changed) | **not run** |
+
+Not verified: the `.dfm` adapter against a real DFM model; audition against a real backend; the new panels by eye at 1080p / 1440p.
+
+### 12.5 Verified screens (mock backend, in the browser)
+
+- **Studio:** presets and Reset, accordions, compare styles, loupe, B and M keys, audition track, LUT upload.
+- **Models:** helper cards and `.dfm` import. **Face Manager:** swap pairs.
+- **All ten screens** load without console errors (`e2e/screens.spec.js`).
+
+### 12.6 Modified files
+
+- `app/.gitignore`
+- `app/api.py`
+- `app/project_checkpoint.py`
+- `app/roop/ProcessMgr.py`
+- `app/roop/audition.py` (new)
+- `app/roop/color_grade.py` (new)
+- `app/roop/distributed_render.py`
+- `app/roop/preview_diagnostics.py`
+- `app/roop/project_io.py`
+- `app/roop/runtime_state.py`
+- `app/roop/stage_telemetry.py`
+- `app/roop/virtualcam.py`
+- `app/routes_dfm.py` (new)
+- `app/routes_grade.py` (new)
+- `app/routes_livecam.py`
+- `app/routes_projects.py`
+- `app/routes_queue.py`
+- `app/settings.py`
+- `app/settings.schema.json`
+- `app/tests/test_stage6_atier_controls.py`
+- `app/tests/test_ui2_readiness_glue.py` (new)
+- `docs/CHANGELOG.md`
+- `docs/development/CURRENT_STATE.md`
+- `docs/development/KNOWN_ISSUES.md`
+- `docs/development/SESSION_HANDOFF.md`
+- `docs/development/UI2_CONTRACT.md`
+- `docs/development/UI2_DESIGN_SPECIFICATION.md`
+- `docs/development/UI2_FINAL_ACCEPTANCE.md`
+- `docs/development/UI2_MIGRATION_PLAN.md`
+- `docs/development/UI2_PREVIEW_VALIDATION.md`
+- `docs/development/UI2_REGRESSION_REPORT.md`
+- `docs/development/VALIDATION_MATRIX.md`
+- `react-ui-v2/e2e/features2.spec.js`
+- `react-ui-v2/e2e/readiness.spec.js` (new)
+- `react-ui-v2/package.json`
+- `react-ui-v2/scripts/types-export.mjs` (new)
+- `react-ui-v2/scripts/verify-offline.mjs`
+- `react-ui-v2/src/App.jsx`
+- `react-ui-v2/src/engine/atier/controls.generated.json`
+- `react-ui-v2/src/engine/atier/controls.ts`
+- `react-ui-v2/src/engine/audition.js` (new)
+- `react-ui-v2/src/engine/markers.js` (new)
+- `react-ui-v2/src/engine/payload.js`
+- `react-ui-v2/src/engine/presets.js`
+- `react-ui-v2/src/engine/studio.js`
+- `react-ui-v2/src/engine/types.generated.ts` (new)
+- `react-ui-v2/src/engine/types.ts` (new)
+- `react-ui-v2/src/screens/Batch.jsx`
+- `react-ui-v2/src/screens/FaceManager.jsx`
+- `react-ui-v2/src/screens/FacePairs.jsx` (new)
+- `react-ui-v2/src/screens/History.jsx`
+- `react-ui-v2/src/screens/Live.jsx`
+- `react-ui-v2/src/screens/ModelExtras.jsx` (new)
+- `react-ui-v2/src/screens/Models.jsx`
+- `react-ui-v2/src/screens/OrphanSegments.jsx` (new)
+- `react-ui-v2/src/screens/Outputs.jsx`
+- `react-ui-v2/src/screens/Projects.jsx`
+- `react-ui-v2/src/screens/Settings.jsx`
+- `react-ui-v2/src/screens/System.jsx`
+- `react-ui-v2/src/screens/Tuning.jsx`
+- `react-ui-v2/src/screens/a/HistoryRow.jsx`
+- `react-ui-v2/src/screens/a/JobDrawer.jsx`
+- `react-ui-v2/src/screens/a/RunTelemetry.jsx` (new)
+- `react-ui-v2/src/screens/a/historyModel.js`
+- `react-ui-v2/src/screens/b/HardwareCards.jsx`
+- `react-ui-v2/src/shell/OfflineBanner.jsx`
+- `react-ui-v2/src/shell/shortcuts.js`
+- `react-ui-v2/src/studio/AudioLane.jsx`
+- `react-ui-v2/src/studio/SceneMarkers.jsx`
+- `react-ui-v2/src/studio/Studio.jsx`
+- `react-ui-v2/src/studio/Timeline.jsx`
+- `react-ui-v2/src/studio/Tools.jsx`
+- `react-ui-v2/src/studio/Viewport.jsx`
+- `react-ui-v2/src/studio/panels/ATierPanel.jsx`
+- `react-ui-v2/src/studio/panels/GradePanel.jsx` (new)
+- `react-ui-v2/src/studio/panels/fineTuneSpec.js`
+- `react-ui-v2/src/studio/panels/inspectorHelp.js`
+- `react-ui-v2/src/studio/panels/uiStore.js`
+- `react-ui-v2/src/studio/preview/Diagnostics.jsx`
+- `react-ui-v2/src/studio/preview/Loupe.jsx`
+- `react-ui-v2/src/studio/preview/Panes.jsx`
+- `react-ui-v2/src/studio/preview/Toolbar.jsx`
+- `react-ui-v2/src/studio/preview/prefs.js`
+- `react-ui-v2/src/studio/preview/sample.js`
+- `react-ui-v2/src/styles/app.css`
+- `react-ui-v2/src/styles/preview.css`
+- `react-ui-v2/src/styles/studio.css`
+- `react-ui-v2/vite.config.js`
+- `react-ui/mock-server/server.ts`
+- `react-ui/src/components/FaceSwap.jsx`
+- `react-ui/src/components/Settings.jsx`
+- `react-ui/src/components/settingsCatalog.js`
+- `docs/PIPELINE_STATE.md`

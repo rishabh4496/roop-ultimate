@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ClipFrame from '../ui/ClipFrame';
 import { Upload, Scissors, Trash2, Eraser, PackageCheck, Download, Loader2, Sparkles, FlaskConical, Save, Eye, ShieldOff, FolderInput, CheckCheck, Check } from 'lucide-react';
 import { getJSON, postFile, postFiles, postJSON, fileUrl } from '@engine/api';
@@ -8,6 +8,7 @@ import { Select, Slider, Switch, notify } from '../ui/controls';
 import { SplitPane, ResizeBox } from './b/Splitter';
 import { useZoomPan, ZoomBar } from './b/ZoomPan';
 import { numPref, writePref } from './b/prefs';
+import { PoseSummary, SwapPairs, bucketsByIndex } from './FacePairs';
 
 // ── Face Manager: build facesets, see their pose coverage, blend identities ──
 //   Builder    - images or a clip in, faces cut and scored, prune, build a .fsz  (/api/facemgr/*)
@@ -16,7 +17,7 @@ import { numPref, writePref } from './b/prefs';
 
 const clampIndex = (i, n) => Math.max(0, Math.min(i, n - 1));
 
-function Builder({ detectors, onChanged, focus, setFocus }) {
+function Builder({ detectors, onChanged, focus, setFocus, buckets }) {
   const [faces, setFaces] = useState([]);
   const [scores, setScores] = useState([]);
   const [meta, setMeta] = useState([]);
@@ -139,6 +140,8 @@ function Builder({ detectors, onChanged, focus, setFocus }) {
         </div>
       )}
 
+      <PoseSummary buckets={buckets} />
+
       <SplitPane id="facemgr-detail" side="second" initial={280} min={200} max={560} label="Resize the face grid and the face view" className="mt-2">
         <div className="min-w-0">
           <ResizeBox id="facemgr-grid" initial={300} min={140} max={900} label="Resize the face grid">
@@ -151,6 +154,7 @@ function Builder({ detectors, onChanged, focus, setFocus }) {
                   <div key={i} id={`fm-face-${i}`} role="option" aria-selected={picked.has(i)} onClick={(e) => clickFace(i, e)}
                     className={`tile sb-face aspect-square ${picked.has(i) ? 'selected' : ''} ${i === focusIdx ? 'sb-focus' : ''}`} title={`${m.face_px ? `${m.face_px}px · ` : ''}${m.frontality != null ? `frontal ${(m.frontality * 100).toFixed(0)}% · ` : ''}${typeof s === 'number' ? `quality ${s.toFixed(2)}` : ''}`}>
                     <img src={src} alt={`Face ${i + 1}`} className="h-full w-full object-cover" draggable={false} />
+                    {buckets[i] && <span className="absolute left-0.5 top-0.5 rounded bg-black/75 px-1 font-mono text-[9px] text-white" data-testid="face-pose">{buckets[i]}</span>}
                     {typeof s === 'number' && <span className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 font-mono text-[9.5px]" style={{ color: tone(s) }}>{s.toFixed(2)}</span>}
                     {picked.has(i) && <span className="sb-face-check" aria-hidden="true"><Check size={11} /></span>}
                   </div>
@@ -207,11 +211,8 @@ function Builder({ detectors, onChanged, focus, setFocus }) {
   );
 }
 
-function PoseRadar({ refreshKey, onPruned, focus, onPick }) {
-  const [radar, setRadar] = useState(null);
+function PoseRadar({ radar, onPruned, focus, onPick }) {
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => { try { setRadar(await getJSON('/api/facemgr/radar')); } catch { setRadar(null); } }, []);
-  useEffect(() => { load(); }, [load, refreshKey]);
   const pts = (radar?.faces || []).filter((f) => Number.isFinite(f.yaw) && Number.isFinite(f.pitch));
   const R = 110;
   const autoPrune = async () => {
@@ -224,7 +225,7 @@ function PoseRadar({ refreshKey, onPruned, focus, onPick }) {
       if (!window.confirm(`Remove ${rm.length} face(s): ${blurry} blurry, ${rm.length - blurry} duplicate?`)) return;
       const res = await postJSON('/api/facemgr/auto_prune', {});
       notify(`Removed ${res.removed} face${res.removed === 1 ? '' : 's'}`);
-      onPruned?.(); load();
+      onPruned?.();
     } catch (e) { notify(e.message, 'error'); } finally { setBusy(false); }
   };
   return (
@@ -366,6 +367,14 @@ export default function FaceManager({ meta }) {
   const [key, setKey] = useState(0);
   const [focus, setFocus] = useState(0);
   const bump = () => setKey((k) => k + 1);
+  // The radar is read once here: the builder's pose badges and the radar show the same poses.
+  const [radar, setRadar] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    getJSON('/api/facemgr/radar').then((r) => { if (alive) setRadar(r); }).catch(() => { if (alive) setRadar(null); });
+    return () => { alive = false; };
+  }, [key]);
+  const buckets = useMemo(() => bucketsByIndex(radar?.faces), [radar]);
   return (
     <div className="mx-auto max-w-[1800px] space-y-3" data-testid="facemgr">
       <div>
@@ -373,9 +382,10 @@ export default function FaceManager({ meta }) {
         <p className="text-[13px] text-[var(--fg-dim)]">Build facesets, check their pose coverage, and blend identities.</p>
       </div>
       <SplitPane id="facemgr" side="second" initial={520} min={360} max={900} label="Resize the builder and the pose and morph panels">
-        <Builder detectors={meta?.detector_engines} onChanged={bump} focus={focus} setFocus={setFocus} />
+        <Builder detectors={meta?.detector_engines} onChanged={bump} focus={focus} setFocus={setFocus} buckets={buckets} />
         <div className="flex min-w-0 flex-col gap-3">
-          <PoseRadar refreshKey={key} onPruned={bump} focus={focus} onPick={setFocus} />
+          <PoseRadar radar={radar} onPruned={bump} focus={focus} onPick={setFocus} />
+          <SwapPairs />
           <MorphLab />
         </div>
       </SplitPane>

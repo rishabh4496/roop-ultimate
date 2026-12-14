@@ -23,7 +23,7 @@ export type Gate =
   | 'hf_lock'         // the HF texture stabiliser is on
   | 'mask_stab';      // the mask stabiliser is on
 
-export type SectionId = 'detection' | 'temporal' | 'geometry' | 'masking' | 'restoration' | 'expression' | 'grading';
+export type SectionId = 'detection' | 'temporal' | 'geometry' | 'masking' | 'color' | 'expression';
 
 interface FieldBase {
   readonly key: string;
@@ -65,11 +65,10 @@ export type Field = SliderField | SwitchField | SelectField;
 export const SECTIONS: ReadonlyArray<{ readonly id: SectionId; readonly title: string; readonly hint: string }> = [
   { id: 'detection', title: 'Detection & tracking', hint: 'Who is found, and how long a person keeps their source.' },
   { id: 'temporal', title: 'Temporal stabilization', hint: 'Landmark, pre-pass and mask smoothing across frames.' },
-  { id: 'geometry', title: 'Geometry & swapper', hint: 'Identity blend, profile safeguards and the model itself.' },
-  { id: 'masking', title: 'Masking & realism', hint: 'XSeg / parser layers, matte edge, colour, light and camera match.' },
-  { id: 'restoration', title: 'Temporal restoration', hint: 'Restorer blend, texture lock and region priority.' },
-  { id: 'expression', title: 'Expression restorer & second restorer', hint: 'Stage 5B: LivePortrait regions and the restorer chain.' },
-  { id: 'grading', title: 'Per-region RGB', hint: 'Stage 4 region grades (parser regions, hybrid compositor).' },
+  { id: 'geometry', title: 'Swapper, geometry & DFM', hint: 'Identity blend, profile safeguards and the model itself.' },
+  { id: 'masking', title: 'Hybrid masking & per-region RGB', hint: 'XSeg / parser layers, matte edge and the Stage 4 region grades.' },
+  { id: 'color', title: 'Colour, lighting, wrinkle & grain', hint: 'Colour transfer, light, expression detail and camera match.' },
+  { id: 'expression', title: 'LivePortrait expression & dual restorer', hint: 'Restorer blend, texture lock, region priority and the restorer chain.' },
 ];
 
 const restorerOptions = [{ value: 'None', label: 'None' }] as const;
@@ -144,37 +143,40 @@ export const FIELDS = [
     key: `mask_fade_${side}`, kind: 'slider' as const, min: 0, max: 64, step: 1, integer: true, fallback: 0, section: 'masking' as const, gate: 'hybrid' as const,
     label: `Border fade ${side}`, reads: 'roop/mask_engine.py:build_mask (border_fade)',
   })),
-  { key: 'stage4_color_mode', kind: 'select', fallback: 'DFL_MKL', section: 'masking', gate: 'hybrid',
+  { key: 'stage4_color_mode', kind: 'select', fallback: 'DFL_MKL', section: 'color', gate: 'hybrid',
     options: [
       { value: 'DFL_MKL', label: 'DFL MKL (default)' }, { value: 'HM_MVGD_CFG', label: 'HM-MVGD CFG' },
       { value: 'RCT', label: 'RCT' }, { value: 'SOT', label: 'SOT' }, { value: 'LAB_Reinhard', label: 'LAB Reinhard' },
       { value: 'IDT', label: 'IDT' }, { value: 'none', label: 'None' },
     ],
     label: 'Colour transfer', reads: 'roop/color_engine.py (skin-masked)', hint: 'Computed over non-occluded skin only.' },
-  { key: 'stage4_lighting_strength', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0.6, section: 'masking', gate: 'hybrid',
+  { key: 'stage4_lighting_strength', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0.6, section: 'color', gate: 'hybrid',
     label: 'Lighting transfer', reads: 'roop/compositor.py:crop_grade (shading)' },
-  { key: 'stage4_grain_strength', kind: 'slider', min: 0, max: 2, step: 0.05, fallback: 1, section: 'masking', gate: 'hybrid',
+  { key: 'dynamic_detail_strength', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0.35, section: 'color', gate: 'hybrid',
+    label: 'Dynamic wrinkle detail', reads: 'roop/color_engine.py:expression_detail (roop/compositor.py)',
+    hint: 'Carries the plate\'s live wrinkle and smile-line shading onto the swap.' },
+  { key: 'stage4_grain_strength', kind: 'slider', min: 0, max: 2, step: 0.05, fallback: 1, section: 'color', gate: 'hybrid',
     label: 'Film grain match', reads: 'roop/compositor.py:camera_match (deficit grain)' },
-  { key: 'merger_grain_match', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0.45, section: 'masking', gate: 'not_hybrid',
+  { key: 'merger_grain_match', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0.45, section: 'color', gate: 'not_hybrid',
     label: 'Film grain match', reads: 'roop/procmgr_merger.py:apply_merger_post (legacy path only)' },
-  { key: 'stage4_acuity_strength', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0.65, section: 'masking', gate: 'hybrid',
+  { key: 'stage4_acuity_strength', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0.65, section: 'color', gate: 'hybrid',
     label: 'Camera acuity match', reads: 'roop/compositor.py:camera_match (acuity)' },
-  { key: 'merger_motion_blur', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0, section: 'masking', gate: 'always',
+  { key: 'merger_motion_blur', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 0, section: 'color', gate: 'always',
     label: 'Motion-blur match', reads: 'roop/procmgr_merger.py:apply_merger_post (both paths)' },
 
   // ── Temporal restoration ──────────────────────────────────────────────────────────────────────
-  { key: 'blend_ratio', kind: 'slider', min: 0, max: 1, step: 0.01, fallback: 1.0, section: 'restoration', gate: 'restorer',
+  { key: 'blend_ratio', kind: 'slider', min: 0, max: 1, step: 0.01, fallback: 1.0, section: 'expression', gate: 'restorer',
     label: 'Restorer blend', reads: 'ProcessMgr.paste_upscale (original / enhanced blend)' },
-  { key: 'stabilize_hf_texture', kind: 'switch', fallback: true, section: 'restoration', gate: 'restorer',
+  { key: 'stabilize_hf_texture', kind: 'switch', fallback: true, section: 'expression', gate: 'restorer',
     label: 'Temporal residual lock', reads: 'roop/temporal_smoother.py:HighFrequencyFlowStabilizer',
     hint: 'Flow-warps the previous frames\' high band into this one so pores and lashes do not boil.' },
-  { key: 'stabilize_hf_texture_weight', kind: 'slider', min: 0, max: 0.9, step: 0.05, fallback: 0.15, section: 'restoration', gate: 'hf_lock',
+  { key: 'stabilize_hf_texture_weight', kind: 'slider', min: 0, max: 0.9, step: 0.05, fallback: 0.15, section: 'expression', gate: 'hf_lock',
     label: 'Residual lock strength', reads: 'roop/temporal_smoother.py:HighFrequencyFlowStabilizer' },
-  { key: 'restore_eye_weight', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 1, section: 'restoration', gate: 'restorer',
+  { key: 'restore_eye_weight', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 1, section: 'expression', gate: 'restorer',
     label: 'Eye priority', reads: 'roop/restore_regions.py (ROOP_RESTORE_EYE_WEIGHT)' },
-  { key: 'restore_mouth_weight', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 1, section: 'restoration', gate: 'restorer',
+  { key: 'restore_mouth_weight', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 1, section: 'expression', gate: 'restorer',
     label: 'Mouth priority', reads: 'roop/restore_regions.py (ROOP_RESTORE_MOUTH_WEIGHT)' },
-  { key: 'restore_skin_weight', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 1, section: 'restoration', gate: 'restorer',
+  { key: 'restore_skin_weight', kind: 'slider', min: 0, max: 1, step: 0.05, fallback: 1, section: 'expression', gate: 'restorer',
     label: 'Skin priority', reads: 'roop/restore_regions.py (ROOP_RESTORE_SKIN_WEIGHT)' },
 
   // ── Expression restorer & second restorer (Stage 5B) ──────────────────────────────────────────
@@ -201,7 +203,7 @@ export const FIELDS = [
   // ── Per-region RGB (Stage 4 grades) ───────────────────────────────────────────────────────────
   ...(['skin', 'eyebrows', 'lips', 'hair'] as const).flatMap((region) => (['red', 'green', 'blue'] as const).map((channel) => ({
     key: `grade_${region}_${channel}`, kind: 'slider' as const, min: -20, max: 20, step: 1, integer: true, fallback: 0,
-    section: 'grading' as const, gate: 'hybrid' as const,
+    section: 'masking' as const, gate: 'hybrid' as const,
     label: `${region[0].toUpperCase()}${region.slice(1)} ${channel}`, reads: 'roop/color_engine.py (region grades)',
   }))),
 ] as const satisfies ReadonlyArray<Field>;
@@ -328,6 +330,15 @@ export const ATIER_PRESETS: ReadonlyArray<ATierPreset> = [
     },
   },
 ];
+
+/** The keys of a preset's patch the settings no longer hold (`same` is the engine's per-key equality). */
+export function driftOf(
+  patch: Readonly<Record<string, unknown>>,
+  read: (key: string) => unknown,
+  same: (key: string, a: unknown, b: unknown) => boolean,
+): string[] {
+  return Object.keys(patch).filter((k) => !same(k, read(k), patch[k]));
+}
 
 /** Every key an A-tier preset may write (added to engine/presets.js PRESET_KEYS, so saved profiles carry them). */
 export const ATIER_PRESET_KEYS: ReadonlyArray<string> = Array.from(new Set([

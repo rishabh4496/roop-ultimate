@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { Clapperboard, Layers, Library as LibraryIcon, Boxes, FolderOpen, Settings2, TerminalSquare, Zap, WifiOff, RefreshCw, ScanFace, SlidersHorizontal, History as HistoryIcon, Video, Search, PanelLeftOpen, Loader2 } from 'lucide-react';
 import { setFailureToast } from '@engine/failureLog';
@@ -6,15 +6,6 @@ import { useStudio } from './engine/studio';
 import { useRun, useRunSync } from './engine/run';
 import Studio from './studio/Studio';
 import { RunControls } from './studio/RunDeck';
-import Batch from './screens/Batch';
-import Library from './screens/Library';
-import Models from './screens/Models';
-import Outputs from './screens/Outputs';
-import Settings from './screens/Settings';
-import Editor from './screens/Editor';
-import History from './screens/History';
-import FaceManager from './screens/FaceManager';
-import Live from './screens/Live';
 import HorizonCanvas from './fx/HorizonCanvas';
 import TerminalDock from './fx/TerminalDock';
 import BootSequence from './fx/BootSequence';
@@ -44,6 +35,17 @@ import { HINTS } from './shell/shortcuts';
 // React UI 2.0 - the shell. Hash routes, the boot sequence, the top bar (route trail, engine state,
 // the render's Pause/Stop, palette, notifications, effects), the dock or side rail, the status
 // bar, the terminal and the transitions. Preferences that change how it looks live in shell/prefs.
+
+// Every screen but the Studio loads on first visit, which keeps the start-up chunk small.
+const Batch = lazy(() => import('./screens/Batch'));
+const Library = lazy(() => import('./screens/Library'));
+const Models = lazy(() => import('./screens/Models'));
+const Outputs = lazy(() => import('./screens/Outputs'));
+const Settings = lazy(() => import('./screens/Settings'));
+const Editor = lazy(() => import('./screens/Editor'));
+const History = lazy(() => import('./screens/History'));
+const FaceManager = lazy(() => import('./screens/FaceManager'));
+const Live = lazy(() => import('./screens/Live'));
 
 const SCREENS = [
   { id: 'studio', label: 'Studio', icon: Clapperboard, kbd: 'Alt 1', render: (p) => <Studio {...p} /> },
@@ -228,7 +230,11 @@ export default function App() {
               <AnimatePresence mode="wait" onExitComplete={() => { if (mainRef.current) mainRef.current.scrollTop = 0; }}>
                 <motion.div key={screen} variants={variantsFor(lite ? 'none' : transition)} initial="initial" animate="animate" exit="exit"
                   data-transition={lite ? 'none' : transition} className={screen === 'studio' ? 'xl:h-full xl:min-h-[640px]' : ''}>
-                  <ScreenBoundary key={screen} name={screen} onHome={() => go('studio')}>{current.render({ onOpenLibrary: () => go('library'), meta })}</ScreenBoundary>
+                  <ScreenBoundary key={screen} name={screen} onHome={() => go('studio')}>
+                    <Suspense fallback={<div className="grid h-[40vh] place-items-center" role="status" aria-label={`Loading ${current.label}`}><div className="bar indeterminate w-64"><i /></div></div>}>
+                      {current.render({ onOpenLibrary: () => go('library'), meta })}
+                    </Suspense>
+                  </ScreenBoundary>
                 </motion.div>
               </AnimatePresence>
             )}

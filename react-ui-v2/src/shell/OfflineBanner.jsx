@@ -56,6 +56,12 @@ export default function OfflineBanner() {
     return true;
   }, []);
   const { secs, checking, tries, retryNow } = useAutoRetry(!online, attempt);
+  // Whoever notices the engine is back (this banner or the progress poll), edits made while it was away are sent.
+  const was = useRef(online);
+  useEffect(() => {
+    if (online && !was.current) useStudio.getState().flushSettings();
+    was.current = online;
+  }, [online]);
   if (online) return null;
   return (
     <div className="sh-offline" role="alert" data-testid="offline-banner">

@@ -25,7 +25,7 @@ import { bakeCurvePieces, piecesHaveCurves } from '@engine/components/faceswap/c
 
 /** The per-clip tool state (roto zones, pins, scene overrides, curves) of the selected target. */
 export const clipKeyOf = (s) => s.targetMediaId || `legacy-index-${s.selectedTarget ?? 0}`;
-export const clipFxOf = (s) => ({ roto: [], pins: [], overrides: [], curves: {}, ...((s.clipFx || {})[clipKeyOf(s)] || {}) });
+export const clipFxOf = (s) => ({ roto: [], pins: [], overrides: [], curves: {}, markers: [], ...(s.clipFx || {})[clipKeyOf(s)] });
 const EMPTY_MASK = { dataUrl: null, refKps: null, version: 0 };
 export const maskKeyOf = (s) => JSON.stringify([clipKeyOf(s), sourceIdAt(s, s.selectedSource || 0)]);
 export const maskOf = (s) => s.masks?.[maskKeyOf(s)] || EMPTY_MASK;
@@ -129,6 +129,9 @@ export function buildEnginePayload(s, { requestId = null } = {}) {
     roto_polygons: serializeRoto(clipFxOf(s).roto),
     identity_pins: serializePins(clipFxOf(s).pins),
     identity_blend: normalizeBlend(s.identityBlend),
+    // Not read by the render (overrides and curves reach it as per-piece settings): recorded in the
+    // .roop project so a reload brings the timeline back (app/roop/project_io.py).
+    clip_timeline: (({ overrides, curves, markers }) => ({ overrides, curves, markers }))(clipFxOf(s)),
   };
 }
 
@@ -184,6 +187,40 @@ export function planJobs(s, plan) {
     frame_end: pc.end,
     payload: applyCurveValues(patchPayload(plan.base, pc.override), pc.curves),
     ...(plan.pieces.length > 1 ? { segment: { group, index: i + 1, count: plan.pieces.length } } : {}),
+  }));
+}
+
+export const MAX_SPLIT = 32;
+
+/**
+ * "Split into N": the In/Out range as N equal slices of one split render (one `segment.group`), so a
+ * failed slice can be redone and the set joined (screens/Segments.jsx). The scene overrides and
+ * curves still apply: a slice boundary only cuts a plan piece in two, it never drops its values.
+ */
+export function splitSegmentJobs(s, count) {
+  const t = s.targets?.[s.selectedTarget ?? 0];
+  if (!t) return [];
+  const plan = renderPlan(s);
+  const total = plan.hi - plan.lo + 1;
+  const n = Math.min(MAX_SPLIT, total, Math.max(2, Math.round(Number(count) || 2)));
+  if (n < 2) return [];
+  const cuts = Array.from({ length: n + 1 }, (_, i) => plan.lo + Math.floor((i * total) / n));
+  const slices = [];
+  for (let i = 0; i < n; i += 1) {
+    for (const pc of plan.pieces) {
+      const start = Math.max(pc.start, cuts[i]);
+      const end = Math.min(pc.end, cuts[i + 1] - 1);
+      if (start <= end) slices.push({ pc, start, end });
+    }
+  }
+  const group = `split-${Date.now().toString(36)}`;
+  const name = t.name || 'clip';
+  return slices.map(({ pc, start, end }, i) => buildQueueJob(s, {
+    label: `${name} - part ${i + 1}/${slices.length} (${start}-${end})`,
+    frame_start: start,
+    frame_end: end,
+    payload: applyCurveValues(patchPayload(plan.base, pc.override), pc.curves),
+    segment: { group, index: i + 1, count: slices.length },
   }));
 }
 

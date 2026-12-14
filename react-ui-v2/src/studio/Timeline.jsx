@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, Play, Pause, Flag, FlagOff, Scissors, RotateCcw, FileDown, PanelBottomClose, PanelBottomOpen } from 'lucide-react';
+import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, Play, Pause, Flag, FlagOff, Scissors, RotateCcw, FileDown, PanelBottomClose, PanelBottomOpen, Bookmark } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
 import { cutListDocument, downloadText } from '../engine/interchange';
 import { notify } from '../ui/controls';
@@ -10,13 +10,17 @@ import AudioLanes from './AudioLane';
 import { DIRECT_PARAMS } from '@engine/components/faceswap/curves/curveModel.js';
 import { describeOverride } from '@engine/components/faceswap/timeline/overrides.js';
 import { clipFxOf, clipKeyOf, inOutOf } from '../engine/payload';
-import { SceneMarkerStrip, SceneKeyPanel, scenesOf } from './SceneMarkers';
+import { SceneMarkerStrip, SceneKeyPanel, RulerMarkers, addMarkerAtPlayhead, scenesOf } from './SceneMarkers';
+import { neighbourMarker } from '../engine/markers';
+import { playbackFrame } from '../engine/audition';
+import { clampOffset } from '@engine/components/faceswap/mouthCustody.js';
 
 // ── The timeline ────────────────────────────────────────────────────────────
 // A filmstrip of real frames across the clip; a playhead you drag (raw frames while dragging, the
 // swap once you let go); in/out handles that bound what renders (saved to the engine with
 // /api/target/set_frame); scene cuts and per-person presence lanes from /api/target/timeline_tracks;
-// a ruler in timecode. Keyboard: ←/→ one frame, Shift ±10, Home/End, I / O set in / out, Space play.
+// a ruler in timecode. Keyboard: ←/→ one frame, Shift ±10, Home/End, I / O set in / out, Space play,
+// M add a keyframe marker, [ / ] jump to the previous / next marker.
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -32,6 +36,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
   const frame = useStudio((s) => s.frame);
   const sel = useStudio((s) => s.selectedTarget);
   const mediaId = useStudio((s) => s.targetMediaId);
+  const offsetSetting = useStudio((s) => s.settings?.audio_offset_ms);
   const setFrame = useStudio((s) => s.setFrame);
   const setRange = useStudio((s) => s.setRange);
   // Primitives / stable references only: clipFxOf builds a fresh object, so it is derived, not selected.
@@ -129,15 +134,23 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
   useEffect(() => {
     if (!playing) return undefined;
     onScrub?.(true);
-    const stride = Math.max(1, Math.round(fps / 8));
+    // The frame follows the clock (a fixed stride ran 30 fps clips at 32), so an audition track stays beside it.
+    let from = useStudio.getState().frame;
+    let t0 = performance.now();
+    let sent = from;
     const h = setInterval(() => {
       const f = useStudio.getState().frame;
       const end = range.b || total;
       if (f >= end) { setPlaying(false); return; }
-      setFrame(Math.min(end, f + stride));
+      if (f !== sent) { from = f; t0 = performance.now(); }    // the playhead was moved while playing
+      sent = playbackFrame(from, performance.now() - t0, fps, end);
+      setFrame(sent);
     }, 125);
     return () => { clearInterval(h); onScrub?.(false); };
   }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Read by the key handler, which must not re-subscribe on every tracks refresh.
+  const cutsRef = useRef([]);
 
   // Keys (ignored while typing)
   useEffect(() => {
@@ -154,6 +167,11 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
       else if (e.key === ' ' && video) { setPlaying((p) => !p); e.preventDefault(); }
       else if (e.key.toLowerCase() === 'i' && video) setRange('start', f);
       else if (e.key.toLowerCase() === 'o' && video) setRange('end', f);
+      else if (e.key.toLowerCase() === 'm' && video) setOpenScene(addMarkerAtPlayhead(cutsRef.current, total));
+      else if ((e.key === '[' || e.key === ']') && video) {
+        const st = useStudio.getState();
+        setFrame(neighbourMarker(cutsRef.current, clipFxOf(st).markers, f, total, e.key === '[' ? -1 : 1));
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -166,8 +184,9 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
   for (let f = 1; f <= total; f += Math.max(1, Math.round(step / 5))) ticks.push(f);
   const presence = Array.isArray(tracks?.presence) ? tracks.presence : [];
   const cuts = Array.isArray(tracks?.scene_cuts) ? tracks.scene_cuts : [];
-  // Stage 6: each scene's start is a keyframe marker (SceneMarkers.jsx); a clip with no cut is one scene.
-  const scenes = video ? scenesOf(cuts, total) : [];
+  cutsRef.current = cuts;
+  // Stage 6: each scene's start is a keyframe marker (SceneMarkers.jsx), as is each marker the user adds.
+  const scenes = video ? scenesOf(cuts, total, fx.markers) : [];
   const openSc = openScene != null ? scenes[openScene] || null : null;
 
   return (
@@ -194,6 +213,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
         {video && (
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <span className="chip"><Scissors size={12} /> in <b className="tnum">{range.a}</b> · out <b className="tnum">{range.b}</b> · {Math.max(0, range.b - range.a + 1)} f</span>
+            <button type="button" className="btn btn-sm" onClick={() => setOpenScene(addMarkerAtPlayhead(cuts, total))} title="Add a keyframe marker at the playhead (M)" data-testid="tl-add-marker"><Bookmark size={13} /> Marker</button>
             <button type="button" className="btn btn-sm" onClick={() => setRange('start', frame)} title="Set in at playhead (I)"><Flag size={13} /> In</button>
             <button type="button" className="btn btn-sm" onClick={() => setRange('end', frame)} title="Set out at playhead (O)"><FlagOff size={13} /> Out</button>
             <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Reset range to the whole clip"
@@ -212,11 +232,12 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
       <div className="lay-tl-body-inner" hidden={collapsed}>
 
       {/* Ruler */}
-      <div className="tl-ruler" aria-hidden="true">
+      <div className="tl-ruler">
+        {video && <RulerMarkers scenes={scenes} fx={fx} xOf={xOf} onOpen={setOpenScene} />}
         {ticks.map((f) => {
           const major = (f - 1) % step === 0;
           return (
-            <span key={f} className={`tl-tick ${major ? 'major' : ''}`} style={{ left: xOf(f), height: major ? 10 : 5 }}>
+            <span key={f} aria-hidden="true" className={`tl-tick ${major ? 'major' : ''}`} style={{ left: xOf(f), height: major ? 10 : 5 }}>
               {major && <span>{timecode(f, fps)}</span>}
             </span>
           );
@@ -253,7 +274,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
         </div>
       )}
       <div className="lay-tl-lower">
-      {openSc && <SceneKeyPanel scene={openSc} fx={fx} total={total} onClose={() => setOpenScene(null)} />}
+      {openSc && <SceneKeyPanel scene={openSc} fx={fx} total={total} cuts={cuts} onClose={() => setOpenScene(null)} />}
       {/* Tool lanes: scene overrides, curve keys, pins (what will render differently, and where). */}
       {video && (fx.overrides.length > 0 || DIRECT_PARAMS.some((p) => (fx.curves[p.id] || []).length) || fx.pins.length > 0) && (
         <div className="mt-2 space-y-1" aria-label="Tool lanes" data-testid="tool-lanes">
@@ -310,7 +331,8 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
           </button>
         </div>
       )}
-      {video && <AudioLanes mediaId={mediaId} clipSeconds={total / fps} dubPath={fx.audio?.override_audio_path || ''} />}
+      {video && <AudioLanes mediaId={mediaId} clipSeconds={total / fps} dubPath={fx.audio?.override_audio_path || ''}
+        frame={frame} fps={fps} playing={playing} offsetMs={clampOffset(fx.audio?.audio_offset_ms ?? offsetSetting ?? 0)} />}
       {video && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="cutlist-export">
           <span className="text-[11px] text-[var(--fg-faint)]">Cut list for your editor{presence.length ? ` (${presence.length} ${presence.length === 1 ? 'person' : 'people'}, In to Out)` : ' (source only: no presence lanes yet)'}:</span>

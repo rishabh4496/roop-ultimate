@@ -1,5 +1,7 @@
 # Validation Matrix
 
+> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+
 ## Stage 22 - React UI 1.0 as the sole client (2026-09-02, RTX 4070)
 
 Device: RTX 4070 12GB, driver 616.56, CUDA 12.8, TensorRT 10.9.0.34, ORT

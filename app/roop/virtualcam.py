@@ -105,6 +105,13 @@ class LiveVirtualCamera:
         from roop.scene_detector import ContentAwareSceneDetector, flush_pipeline_temporal_buffers
 
         options = self._options(self.use_xseg, self.restore_mouth)
+        # Reported by status(), read back from the options the session actually renders with. A live
+        # frame has no future: the stabilisers and the offline bidirectional pre-pass stay off.
+        self.stabilization = {
+            "causal": True,
+            "offline_prepass": bool(getattr(options, "stabilize_face", False)
+                                    or getattr(options, "stabilize_landmarks", False)),
+        }
         scene_detector = ContentAwareSceneDetector(use_gpu=False)
 
         def swap_frame(frame):
@@ -240,6 +247,7 @@ class LiveVirtualCamera:
             "virtual_camera": self.camera.device if self.camera is not None else None,
             "audio": audio_status,
             "stats": vars(self.stats).copy(),
+            "stabilization": getattr(self, "stabilization", None),
         }
 
 

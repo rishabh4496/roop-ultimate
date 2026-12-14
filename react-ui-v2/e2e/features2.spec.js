@@ -130,7 +130,7 @@ test('an output card runs the engine quality report on that file and shows its g
   await expect(report).toContainText('Identity likeness');
   await expect(report).toContainText('Sharpness');
   const body = v2.bodiesOf('/api/quality/analyze')[0];
-  expect(body.path).toMatch(/[\/]/);
+  expect(body.path).toMatch(/[/]/);
   expect(v2.errors).toEqual([]);
 });
 

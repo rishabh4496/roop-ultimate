@@ -4051,29 +4051,7 @@ export default function FaceSwap({
           <Toggle label="Auto rotate horizontal faces" checked={!!p.autorotate_faces} onChange={(v) => set('autorotate_faces', v)} />
         </InspectorGroup>
 
-        <InspectorGroup id="vfx-multipass" title="VFX Multi-Pass & NLE Export" icon={Icon.film}>
-          <Toggle
-            label="VFX multi-pass export"
-            info="Simultaneously exports 10-bit Beauty, 10-bit grayscale Combined Matte Pass, and uncomposited aligned face crops with 3x3 inverse affine transform matrices."
-            checked={!!p.vfx_multi_pass}
-            onChange={(v) => set('vfx_multi_pass', v)}
-          />
-          {p.vfx_multi_pass && (
-            <>
-              <Toggle
-                label="Export combined matte pass"
-                info="10-bit grayscale matte merging Stage 7 XSeg 3 occlusion mask, vector roto zones, and edge feathering."
-                checked={p.vfx_export_matte ?? true}
-                onChange={(v) => set('vfx_export_matte', v)}
-              />
-              <Toggle
-                label="Export uncomposited crops & JSON inverse affine transforms"
-                info="Aligned face crop sequence accompanied by per-frame JSON 3x3 inverse affine matrices and corner pins for Nuke/Fusion."
-                checked={p.vfx_export_crops ?? true}
-                onChange={(v) => set('vfx_export_crops', v)}
-              />
-            </>
-          )}
+        <InspectorGroup id="vfx-multipass" title="NLE Export" icon={Icon.film}>
           <div className="pt-2 border-t border-white/10 flex gap-2">
             <button
               type="button"

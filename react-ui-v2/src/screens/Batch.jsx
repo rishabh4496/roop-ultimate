@@ -1,14 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Play, Pause, Square, Trash2, RotateCcw, Copy, Ban, ListPlus, GripVertical, Eraser, Layers, CheckCircle2, XCircle, Clock, Loader2, ArrowUp, ArrowDown, PanelRight } from 'lucide-react';
+import { Play, Pause, Square, Trash2, RotateCcw, Copy, Ban, ListPlus, GripVertical, Eraser, Layers, Scissors, CheckCircle2, XCircle, Clock, Loader2, ArrowUp, ArrowDown, PanelRight } from 'lucide-react';
 import useQueue, { jobState, QUEUE_STATE_LABEL, ACTIVE_STATES } from '@engine/components/faceswap/useQueue';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
-import { buildQueueJob, readiness } from '../engine/payload';
+import { MAX_SPLIT, buildQueueJob, planBlocked, readiness, renderPlan, splitSegmentJobs } from '../engine/payload';
+import { currentTarget, isVideoTarget } from '../engine/studio';
 import { Panel, NumberTicker } from '../fx/effects';
 import { notify } from '../ui/controls';
 import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { BulkBar, CheckBox, Empty } from './a/Controls';
 import JobDrawer from './a/JobDrawer';
+import RunTelemetry from './a/RunTelemetry';
 import SplitPane from './a/SplitPane';
 import { CANCELLABLE, FILTERS, jobFrames, jobSources, jobStats, queueEta, queueFraction } from './a/batchModel';
 import { clock, dur } from './a/format';
@@ -72,6 +74,19 @@ export default function Batch() {
     } finally { setBulkBusy(false); }
   };
   const canReorder = filter === 'all' && !busy;
+
+  // Split the selected video's In/Out range into N joinable slices.
+  const [parts, setParts] = usePref('batch.split', 4, (v) => Number.isInteger(v) && v >= 2 && v <= MAX_SPLIT);
+  const target = currentTarget(studio);
+  const splitWhy = why || (!isVideoTarget(target) ? 'Splitting needs a video target' : '');
+  const queueSplit = async () => {
+    const state = useStudio.getState();
+    const blocked = planBlocked(state, renderPlan(state));
+    if (blocked) { notify(blocked, 'error'); return; }
+    const list = splitSegmentJobs(state, parts);
+    if (!list.length) { notify('The In to Out range is too short to split', 'warn'); return; }
+    if (await q.addMany(list)) notify(`Queued ${list.length} parts of “${list[0].target_name}”: run the queue, then Join under Split renders`);
+  };
 
   const reorder = (fromId, toId, after) => {
     if (!canReorder || !states.has(fromId) || !states.has(toId) || fromId === toId) return;
@@ -207,6 +222,7 @@ export default function Batch() {
                           <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Job details" aria-pressed={drawerId === job.id} title="Details" onClick={() => setDrawerId((d) => (d === job.id ? '' : job.id))} data-testid="queue-job-details"><PanelRight size={14} /></button>
                         </div>
                       </div>
+                      {!active && <RunTelemetry telemetry={job.telemetry} className="mt-1" />}
                       {(active || s.frac > 0) && <div className={`bar mt-2 ${active && s.frac == null ? 'indeterminate' : ''}`}><i style={{ width: `${(s.frac || 0) * 100}%` }} /></div>}
                       {(active || guess != null || (st === 'COMPLETED' && s.elapsed)) && (
                         <div className="mt-1 flex flex-wrap gap-x-3 font-mono text-[10.5px] text-[var(--fg-faint)]" data-testid="queue-job-stats">
@@ -240,6 +256,15 @@ export default function Batch() {
               title={everyTitle} onClick={queueEvery}>
               <Layers size={15} /> Queue every target ({studio.targets.length})
             </button>
+            <div className="mt-2 flex items-center gap-2">
+              <button type="button" className="btn btn-ghost flex-1" disabled={!!splitWhy || busy} data-testid="batch-split"
+                title={splitWhy || 'Render the In to Out range as several queued parts that join into one video'} onClick={queueSplit}>
+                <Scissors size={14} /> Split into parts
+              </button>
+              <label className="sr-only" htmlFor="batch-split-count">Number of parts</label>
+              <input id="batch-split-count" type="number" min={2} max={MAX_SPLIT} value={parts} data-testid="batch-split-count"
+                className="input !w-16 text-center" onChange={(e) => setParts(Math.min(MAX_SPLIT, Math.max(2, Math.round(Number(e.target.value) || 2))))} />
+            </div>
             <UltraMaxRealismSection className="mt-3" testId="batch-ultramax-realism" />
           </Panel>
           <Panel title="Totals">

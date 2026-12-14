@@ -28,7 +28,12 @@ _progress = None
 def livecam_status():
     try:
         from roop import virtualcam
-        return virtualcam.live_camera_status()
+        status = virtualcam.live_camera_status()
+        if status.get("active"):
+            from routes_diagnostics import _vram_stats
+            vram = _vram_stats()
+            status["vram"] = {"used_gb": vram.get("vram_used"), "total_gb": vram.get("vram_total")}
+        return status
     except Exception as _degrade_error:
         _swallowed("routes_livecam.py:31", _degrade_error, "fallback continued")
         return {"active": False, "error": str(_degrade_error)}

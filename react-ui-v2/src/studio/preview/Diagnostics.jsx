@@ -4,7 +4,7 @@
 //   Split wipe  the existing Compare wipe (previewMode 'compare')
 //   Mask        the swap + the mattes the preview swap ACTUALLY pasted with (roop/preview_diagnostics.py):
 //               green = swap weight, red = XSeg occlusion carve, blue = BiSeNet-preserved plate (hair, glasses,
-//               mouth), magenta = the manual brush. Drawn under the brush editor, so a stroke being painted sits
+//               mouth), yellow = the manual brush. Drawn under the brush editor, so a stroke being painted sits
 //               on top of the layers it will change.
 //   Tracker     per face: track / person id, the identity gate's similarity (the face against the selected
 //               person's captured angles) and verdict (ACQUIRED / HELD / GRACE / OUT / UNGATED / NOT SWAPPED),
@@ -20,7 +20,7 @@ import { useStudio } from '../../engine/studio';
 export const INSPECT = [
   { id: 'final', label: 'Final', icon: Sparkles, tip: 'Final output' },
   { id: 'wipe', label: 'Wipe', icon: SplitSquareHorizontal, tip: 'Before / after split wipe' },
-  { id: 'mask', label: 'Mask', icon: Layers, tip: 'Mask overlay: green swap, red XSeg carve, blue BiSeNet preserved, magenta brush' },
+  { id: 'mask', label: 'Mask', icon: Layers, tip: 'Mask overlay: green swap, red XSeg carve, blue BiSeNet preserved, yellow brush' },
   { id: 'hud', label: 'Tracker', icon: Crosshair, tip: 'Tracker & pose HUD: track id, similarity, lock state, yaw/pitch/roll, raw vs aligned landmarks' },
 ];
 
@@ -97,6 +97,24 @@ export function TrackerHud({ diagnostics, nat }) {
   );
 }
 
+/** TensorRT, or what the engine fell back to, plus the fallbacks and downgrades it has recorded. */
+export function executionState(e) {
+  if (!e?.provider || e.provider === 'unknown') return null;
+  const fallbacks = e.fallbacks || 0;
+  const down = e.downgrades || 0;
+  const trt = e.provider === 'tensorrt';
+  const label = trt ? 'TensorRT' : e.provider === 'cuda' ? 'CUDA fallback' : `${e.provider.toUpperCase()} fallback`;
+  const notes = [down && `${down} downgrade${down === 1 ? '' : 's'}`, fallbacks && `${fallbacks} GPU-path fallback${fallbacks === 1 ? '' : 's'}`].filter(Boolean);
+  const why = e.last_downgrade ? `${e.last_downgrade.requested} -> ${e.last_downgrade.active}: ${e.last_downgrade.reason}` : '';
+  return { ok: trt && !down && !fallbacks, label: notes.length ? `${label} · ${notes.join(' · ')}` : label, why };
+}
+
+function ExecutionPill({ execution }) {
+  const state = executionState(execution);
+  if (!state) return null;
+  return <span className={`badge ${state.ok ? 'badge-ok' : 'badge-warn'}`} title={state.why || undefined} data-testid="pv-diag-execution">{state.label}</span>;
+}
+
 export function DiagLegend({ view, diagnostics, loading }) {
   if (view === 'none') return null;
   const faces = diagnostics?.faces || [];
@@ -112,7 +130,7 @@ export function DiagLegend({ view, diagnostics, loading }) {
           <span><i style={{ background: '#00c800' }} />swap</span>
           <span><i style={{ background: '#e60000' }} />XSeg carve</span>
           <span><i style={{ background: '#003ce6' }} />BiSeNet preserved</span>
-          <span><i style={{ background: '#c800c8' }} />brush</span>
+          <span><i style={{ background: '#ffdc00' }} />brush</span>
         </>
       ) : (
         <>
@@ -121,6 +139,7 @@ export function DiagLegend({ view, diagnostics, loading }) {
           {diagnostics?.thresholds && <span className="tnum">acquire ≤ {diagnostics.thresholds.acquire.toFixed(2)} · hold ≤ {diagnostics.thresholds.hold.toFixed(2)}</span>}
         </>
       )}
+      {view === 'hud' && <ExecutionPill execution={diagnostics?.execution} />}
       {why && <span className="text-[var(--warn)]">{why}</span>}
     </div>
   );

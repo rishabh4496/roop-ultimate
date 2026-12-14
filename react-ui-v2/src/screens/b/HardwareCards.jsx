@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Cpu, ShieldCheck, RefreshCw, Loader2, CircleCheck, TriangleAlert, CircleX, CircleHelp } from 'lucide-react';
+import { Cpu, ShieldCheck, RefreshCw, Loader2, CircleCheck, TriangleAlert, CircleX, CircleHelp, Copy } from 'lucide-react';
 import { getJSON } from '@engine/api';
 import { useStudio } from '../../engine/studio';
 import { Panel } from '../../fx/effects';
 import { useSysTele, useSystemTelemetry } from './telemetry';
 import { useHardware, deviceLabel } from './hardware';
+import { copyText } from './clipboard';
+import { notify } from '../../ui/controls';
 
 const Row = ({ k, v, tone }) => (
   <div className="flex items-baseline justify-between gap-3 border-b border-[var(--rule)] py-1.5 last:border-0">
@@ -91,12 +93,62 @@ export function buildChecks({ hw, tele, meta, runtime }) {
     if (Number(tele.swap_total) > 0) add('swap', 'Swap / page file', tele.swap_percent > 70 ? 'warn' : 'ok', `${tele.swap_percent}% of ${tele.swap_total} GB used`);
     if (Number(tele.disk_total) > 0) add('disk', 'Free space on the output drive', tele.disk_free < 10 ? 'bad' : tele.disk_free < 30 ? 'warn' : 'ok', `${tele.disk_free} GB free of ${tele.disk_total} GB`);
     const fb = tele.fallbacks?.total;
-    if (Number.isFinite(fb)) add('fallbacks', 'Internal fallbacks taken', fb > 0 ? 'warn' : 'ok', fb > 0 ? `${fb} this session: a stage failed and the engine continued without it` : 'none this session');
+    const sites = Array.isArray(tele.fallbacks?.sites) ? tele.fallbacks.sites : [];
+    const worst = sites.slice(0, 5).map((s) => `${s.site} ×${s.count}`).join(' · ');
+    if (Number.isFinite(fb)) add('fallbacks', 'Internal fallbacks taken', fb > 0 ? 'warn' : 'ok', fb > 0 ? `${fb} this session: a stage failed and the engine continued without it${worst ? ` — ${worst}` : ''}` : 'none this session');
   }
   const errs = runtime?.sections?.ERRORS?.values?.count;
   const warns = runtime?.sections?.WARNINGS?.values?.count;
   if (Number.isFinite(errs) || Number.isFinite(warns)) add('runtime', 'Last run log', errs > 0 ? 'bad' : warns > 0 ? 'warn' : 'ok', `${errs || 0} error(s), ${warns || 0} warning(s)`);
   return checks;
+}
+
+const shownValue = (v) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+/** The engine's own runtime report (GET /api/runtime/state): every section, every value as sent. */
+export function RuntimeReportPanel() {
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try { setReport(await getJSON('/api/runtime/state', { timeout: 15000 })); setError(''); }
+    catch (e) { setError(e.message); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const sections = Object.entries(report?.sections || {});
+  const budget = report?.sections?.HARDWARE?.values?.vram_budget;
+  const copy = async () => {
+    notify((await copyText(JSON.stringify(report, null, 2))) ? 'Runtime report copied' : 'Could not copy the report', 'info');
+  };
+  return (
+    <Panel title="Runtime report" accent={sections.length ? `${sections.length} sections` : undefined} data-testid="runtime-report"
+      actions={<>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={copy} disabled={!report}><Copy size={13} /> Copy JSON</button>
+        <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Refresh the runtime report" onClick={load}><RefreshCw size={13} /></button>
+      </>}>
+      {error && <div className="text-[12.5px] text-[var(--danger)]" role="alert">{error}</div>}
+      {!report && !error && <div className="bar indeterminate"><i /></div>}
+      {budget && (
+        <div className="mb-2 font-mono text-[11.5px]" data-testid="vram-budget" style={{ color: Number(budget.headroom_gb) < 1 ? 'var(--warn)' : 'var(--fg-dim)' }}>
+          VRAM budget {shownValue(budget.budget_gb)} GB · used {shownValue(budget.used_gb)} · headroom {shownValue(budget.headroom_gb)} · last render peak {shownValue(budget.last_render_peak_gb)}
+        </div>
+      )}
+      <div className="grid gap-1.5 min-[1500px]:grid-cols-2">
+        {sections.map(([name, s]) => (
+          <details key={name} className="rounded-lg border border-[var(--rule)] bg-black/30 px-2 py-1" data-testid={`report-${name}`} open={name === 'PRECISION' || name === 'PROVIDER'}>
+            <summary className="cursor-pointer text-[12px] text-white">{name} <span className="font-mono text-[10.5px] text-[var(--fg-faint)]">{s.status}</span></summary>
+            <dl className="mt-1 max-h-56 overflow-y-auto font-mono text-[11px]">
+              {Object.entries(s.values || {}).map(([k, v]) => (
+                <div key={k} className="border-t border-[var(--rule)] py-1">
+                  <dt className="text-[var(--fg-faint)]">{k}</dt>
+                  <dd className="selectable whitespace-pre-wrap break-words text-[var(--fg)]">{v && typeof v === 'object' ? JSON.stringify(v, null, 1) : shownValue(v)}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        ))}
+      </div>
+    </Panel>
+  );
 }
 
 export function HealthPanel() {

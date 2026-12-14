@@ -2,6 +2,7 @@ import React from 'react';
 import { Clock, Film, FolderOpen, ListPlus, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { dur, when } from './format';
 import { facesPerSec, runName, runStatus, timeOf } from './historyModel';
+import RunTelemetry from './RunTelemetry';
 
 // One run in the History list. Wide, the numbers line up under the sortable column heads; narrow, each
 // number becomes a labelled chip under the name (CSS in screens-a.css). The checkbox picks it for the
@@ -37,6 +38,7 @@ export default function HistoryRow({ e, picked, pinned, hot, existing, outputPat
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {KEY_SETTINGS.filter((k) => e.settings?.[k] != null).map((k) => <span key={k} className="chip" title={k}>{String(e.settings[k])}</span>)}
         </div>
+        <RunTelemetry telemetry={e.report?.telemetry} className="mt-1.5" />
         {(e.outputs || []).length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {e.outputs.map((name) => (

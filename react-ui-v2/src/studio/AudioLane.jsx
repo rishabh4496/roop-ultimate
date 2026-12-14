@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getJSON } from '@engine/api';
+import { Volume2, VolumeX, Play } from 'lucide-react';
+import { getJSON, fileUrl } from '@engine/api';
+import { auditionTime } from '../engine/audition';
 
 // The timeline's audio rows (React UI 1.0's waveform: useAudioTrackWave / the filmstrip envelope).
 //   GET /api/target/waveform?media_id=&bins=   the clip's own audio; the engine builds the envelope once per file
@@ -81,12 +83,83 @@ function Wave({ peaks, span = 1, color, label }) {
   return <canvas ref={canvas} className="tl-wave" role="img" aria-label={label} style={{ width: '100%', height: 26 }} />;
 }
 
+/** How far the track may drift from the playhead before it is moved (a seek is audible). */
+const RESYNC_S = 0.25;
+const SNIPPET_S = 2;
+const BLIP_MS = 180;
+
+/**
+ * Hearing the track against the picture: with sound on, it follows timeline playback and gives a short blip as the
+ * playhead is scrubbed; "2 s" plays from the playhead. `audio_offset_ms` is applied as the render applies it
+ * (positive = heard later than the picture).
+ */
+function Audition({ src, frame, fps, playing, offsetMs }) {
+  const audio = useRef(null);
+  const [on, setOn] = useState(false);
+  const [state, setState] = useState('idle');   // idle | loading | ready | error
+  const stop = useRef(0);
+  const seen = useRef(frame);
+
+  useEffect(() => { setState(on ? 'loading' : 'idle'); }, [src, on]);
+  useEffect(() => () => clearTimeout(stop.current), []);
+
+  /** Play from the playhead; for `ms` milliseconds, or until told otherwise. */
+  const start = (ms) => {
+    const a = audio.current;
+    if (!a) return;
+    clearTimeout(stop.current);
+    const t = auditionTime(frame, fps, offsetMs);
+    const go = () => {
+      a.currentTime = Math.max(0, t);
+      a.play()?.catch(() => setState('error'));
+      if (ms) stop.current = setTimeout(() => a.pause(), ms);
+    };
+    // Before the track starts (a positive offset at the head of the clip): silent until it does.
+    if (t < 0) { a.pause(); stop.current = setTimeout(go, -t * 1000); } else go();
+  };
+
+  useEffect(() => {
+    const a = audio.current;
+    if (!a || !on) return;
+    const moved = seen.current !== frame;
+    seen.current = frame;
+    if (playing) {
+      const t = auditionTime(frame, fps, offsetMs);
+      if (a.paused) start(0);
+      else if (t >= 0 && Math.abs(a.currentTime - t) > RESYNC_S) a.currentTime = t;
+    } else if (moved) start(BLIP_MS);
+  }, [frame, playing, on, offsetMs]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!playing) { clearTimeout(stop.current); audio.current?.pause(); } }, [playing]);
+
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      <button type="button" className={`btn btn-sm btn-icon !h-6 !w-6 ${on ? 'btn-primary' : ''}`} aria-pressed={on} data-testid="audio-audition"
+        aria-label="Hear the audio with the picture" title={on ? 'Sound on: follows playback and scrubbing' : 'Hear the audio with the picture (checks sync and the audio offset)'}
+        onClick={() => setOn((v) => !v)}>
+        {on ? <Volume2 size={12} /> : <VolumeX size={12} />}
+      </button>
+      {on && (
+        <>
+          <button type="button" className="btn btn-sm !h-6" disabled={state !== 'ready'} onClick={() => start(SNIPPET_S * 1000)} data-testid="audio-audition-snippet" title={`Play ${SNIPPET_S} s from the playhead`}>
+            <Play size={10} aria-hidden="true" /> {SNIPPET_S} s
+          </button>
+          <audio ref={audio} src={src} preload="auto" onCanPlay={() => setState('ready')} onError={() => setState('error')} data-testid="audio-audition-track" />
+          {state === 'loading' && <span className="text-[10.5px] text-[var(--fg-faint)]">decoding…</span>}
+          {state === 'error' && <span className="text-[10.5px] text-[var(--warn)]" data-testid="audio-audition-error">no playable audio</span>}
+        </>
+      )}
+    </span>
+  );
+}
+
 const WORD = { loading: 'reading audio…', building: 'building the waveform…', none: 'no audio track', error: 'waveform unavailable' };
 
-export default function AudioLanes({ mediaId, clipSeconds, dubPath }) {
+export default function AudioLanes({ mediaId, clipSeconds, dubPath, frame = 1, fps = 30, playing = false, offsetMs = 0 }) {
   const clip = useWaveform(mediaId ? `/api/target/waveform?media_id=${encodeURIComponent(mediaId)}&bins=2048` : '');
   const dub = useWaveform(dubPath ? `/api/audio/waveform?path=${encodeURIComponent(dubPath)}&bins=2048` : '');
   const clipLen = clipSeconds > 0 ? clipSeconds : clip.duration;
+  // What the render will carry: the dub when one replaces the clip's audio.
+  const track = dubPath ? `/api/audio/audition?path=${encodeURIComponent(dubPath)}` : mediaId ? `/api/audio/audition?media_id=${encodeURIComponent(mediaId)}` : '';
   return (
     <div className="mt-2 space-y-1" aria-label="Audio" data-testid="audio-lanes">
       <div className="flex items-center gap-2">
@@ -95,6 +168,7 @@ export default function AudioLanes({ mediaId, clipSeconds, dubPath }) {
           {clip.status === 'ready' ? <Wave peaks={clip.peaks} color={dubPath ? 'rgba(125,211,252,.35)' : 'rgba(125,211,252,.8)'} label={`Clip audio waveform, ${clip.duration.toFixed(1)} s${dubPath ? ' (replaced by the dub in the render)' : ''}`} />
             : <span className="tl-wave-note">{WORD[clip.status] || ''}</span>}
         </div>
+        {track && (dubPath || clip.status !== 'none') && <Audition src={fileUrl(track)} frame={frame} fps={fps} playing={playing} offsetMs={offsetMs} />}
       </div>
       {dubPath && (
         <div className="flex items-center gap-2">

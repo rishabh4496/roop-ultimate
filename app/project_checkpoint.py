@@ -240,10 +240,14 @@ def runtime_identity(payload: Mapping[str, Any], cfg: Any, effective_provider: A
         "provider": provider,
         "precision": str(payload.get("trt_precision") or getattr(cfg, "trt_precision", "")),
         "models": {
-            key: payload.get(key, getattr(cfg, key, ""))
-            for key in ("swap_model", "enhancer", "mask_engine", "mask_engine_2",
-                        "detector_engine", "upscale_model_after", "interp_after_swap",
-                        "recognizer")
+            # The request calls the restorer "enhancer"; Settings calls it "selected_enhancer"
+            # (there is no `cfg.enhancer`), so a payload without the request name records that.
+            "enhancer": payload.get("enhancer", payload.get(
+                "selected_enhancer", getattr(cfg, "selected_enhancer", ""))),
+            **{key: payload.get(key, getattr(cfg, key, ""))
+               for key in ("restorer_2", "swap_model", "mask_engine", "mask_engine_2",
+                           "detector_engine", "upscale_model_after", "interp_after_swap",
+                           "recognizer")},
         },
         "hardware": {
             "signature": str(getattr(cfg, "hardware_signature", "") or ""),
@@ -270,6 +274,51 @@ def _pre_stage5_fingerprint(payload: Mapping[str, Any]) -> str:
     legacy = {k: v for k, v in dict(payload or {}).items()
               if not (k in defaults and type(v) is type(defaults[k]) and v == defaults[k])}
     return fingerprint(legacy)
+
+
+# Request names the swap payload uses for a Settings key (react-ui/engine `buildEnginePayload`).
+_PAYLOAD_ALIASES = {
+    "enhancer": "selected_enhancer",
+    "upscale": "subsample_upscale",
+    "face_distance": "max_face_distance",
+    "autorotate": "autorotate_faces",
+    "clip_text": "mask_clip_text",
+}
+# A project restores what the render LOOKS like. These belong to the machine or the app window, so
+# loading a project never changes them.
+_MACHINE_PREFIXES = ("provider", "trt_", "perf_", "cpu_", "server_", "theme_", "hardware")
+_MACHINE_KEYS = frozenset({
+    "max_threads", "auto_thread_selection", "memory_limit", "force_cpu", "vram_safety_margin_gb",
+    "faceset_library_path", "selected_theme", "custom_themes", "output_show_video",
+    "recognition_provider", "hf_flow_vram",
+})
+
+
+def settings_from_payload(payload: Mapping[str, Any] | None) -> dict:
+    """The saved swap request as Settings keys (unknown keys are the caller's to filter).
+
+    A request name wins over a same-meaning Settings key in the payload: it is what the render read."""
+    data = dict(payload or {})
+    out = {key: value for key, value in data.items() if not str(key).startswith("_")}
+    for request_name, key in _PAYLOAD_ALIASES.items():
+        if data.get(request_name) is not None:
+            out[key] = data[request_name]
+        out.pop(request_name, None)
+    return {key: value for key, value in out.items()
+            if value is not None and key not in _MACHINE_KEYS
+            and not str(key).startswith(_MACHINE_PREFIXES)}
+
+
+def load_blockers(record: Mapping[str, Any]) -> list[str]:
+    """Why a record cannot be OPENED (not resumed): only what makes restoring it impossible."""
+    reasons: list[str] = []
+    if record.get("schema_version") != PROJECT_SCHEMA_VERSION:
+        reasons.append("project checkpoint schema is not supported by this application")
+    for label, item in _input_files(record):
+        path = str(item.get("path") or "")
+        if not path or not os.path.isfile(path):
+            reasons.append(f"{label} is missing: {path or '(no path recorded)'}")
+    return reasons
 
 
 def _normalize_settings_payload(payload: Mapping[str, Any] | None) -> dict:
@@ -819,6 +868,10 @@ def validate(record: Mapping[str, Any], cfg: Any, current_payload: Mapping[str, 
         reasons.append("runtime precision differs from the checkpoint")
     saved_models = saved_runtime.get("models") or {}
     for key, value in saved_models.items():
+        # "" is what a record written while the restorer was read as `cfg.enhancer` holds when its
+        # payload named none: nothing was captured, so there is nothing to compare.
+        if key == "enhancer" and value == "":
+            continue
         if value != (current_runtime.get("models") or {}).get(key):
             reasons.append(f"model configuration '{key}' differs from the checkpoint")
     saved_hw = saved_runtime.get("hardware") or {}
