@@ -458,3 +458,44 @@ def test_one_worker_per_gpu_is_unchanged_and_not_lean(monkeypatch, tmp_path):
     calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 3)
     assert overlaps == []
     assert all("ROOP_TRT_POOL" not in c["env"] for c in calls)
+
+
+def test_chunk_project_slices_automation_and_scene_cuts_with_halo_offset(tmp_path):
+    doc = {
+        "format": "roop-session",
+        "project_version": 1,
+        "media": {"target": {"id": "t1", "absolute_path": "C:/x/clip.mp4"}, "sources": []},
+        "timeline": {"frame_start": 0, "frame_end": 120, "scene_cuts": [20, 60, 100]},
+        "settings": {"blend_ratio": 0.9},
+        "automation": {
+            "keyframes": [{"frame": 0, "fidelity": 0.2}, {"frame": 100, "fidelity": 1.0}],
+            "fidelity_ramps": [{"in": 20, "out": 80, "from": 0.2, "to": 0.8}],
+            "mask_parameters": [
+                {"frame": 30, "face_mask_blend": 10},
+                {"frame": 50, "face_mask_blend": 30},
+                {"frame": 95, "face_mask_blend": 40},
+            ],
+        },
+    }
+    decode = dist.Chunk(1, 36, 96, Fraction(0), Fraction(1))  # 12 pre-roll + 48 logical + 12 post-roll = 72
+    chunk = dist.Chunk(1, 48, 84, Fraction(0), Fraction(1), decode=decode, post_roll=12)
+    project = tmp_path / "chunk1.roop"
+    dist._project_for_chunk(doc, str(tmp_path / "job.roop"), str(tmp_path / "slice.mp4"),
+                            chunk, str(tmp_path / "out.mp4"), str(project))
+    saved = json.loads(project.read_text(encoding="utf-8"))
+    # decode_start = 48 - 12 = 36; decode_frames = 12 + 36 + 12 = 60 -> global [36, 95]
+    assert saved["timeline"]["frame_start"] == 0
+    assert saved["timeline"]["frame_end"] == 60
+    assert saved["timeline"]["scene_cuts"] == [24]  # 60 - 36
+    kfs = saved["automation"]["keyframes"]
+    assert kfs[0]["frame"] == 0 and abs(kfs[0]["fidelity"] - (0.2 + 0.8 * 0.36)) < 1e-6
+    assert kfs[-1]["frame"] == 59 and abs(kfs[-1]["fidelity"] - (0.2 + 0.8 * 0.95)) < 1e-6
+    ramps = saved["automation"]["fidelity_ramps"]
+    assert len(ramps) == 1
+    assert ramps[0]["in"] == 0 and ramps[0]["out"] == 44  # 80 - 36
+    assert abs(ramps[0]["from"] - (0.2 + 0.6 * (16 / 60))) < 1e-6
+    assert abs(ramps[0]["to"] - 0.8) < 1e-6
+    mp = saved["automation"]["mask_parameters"]
+    assert mp[0]["frame"] == 0 and abs(mp[0]["face_mask_blend"] - 16.0) < 1e-6
+    assert mp[1]["frame"] == 14 and mp[1]["face_mask_blend"] == 30
+    assert mp[2]["frame"] == 59 and mp[2]["face_mask_blend"] == 40

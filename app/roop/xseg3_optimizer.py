@@ -138,6 +138,20 @@ def smoothstep_threshold(
     return t * t * (3.0 - 2.0 * t)
 
 
+def _kps_in_crop(kps: Optional[np.ndarray], M: Optional[np.ndarray]) -> Optional[np.ndarray]:
+    """Map full-frame keypoints into aligned crop coordinates when affine M is supplied."""
+    if kps is None:
+        return None
+    pts = np.asarray(kps, dtype=np.float32)
+    if M is None or pts.ndim != 2 or pts.shape[1] < 2 or len(pts) == 0:
+        return pts
+    m = np.asarray(M, dtype=np.float32)
+    if m.shape != (2, 3):
+        return pts
+    ones = np.ones((pts.shape[0], 1), dtype=np.float32)
+    return (np.hstack([pts[:, :2], ones]) @ m.T).astype(np.float32)
+
+
 def refine_xseg3_mask(
     raw_mask_256: np.ndarray,
     guide_frame: np.ndarray,
@@ -148,7 +162,8 @@ def refine_xseg3_mask(
     eps: float = 1e-3,
     soft_lo: float = 0.22,
     soft_hi: float = 0.48,
-    fill_specular_holes: bool = True
+    fill_specular_holes: bool = True,
+    M: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Refine XSeg 3 mask from 256x256 raw output into high-fidelity crop mask.
     
@@ -165,31 +180,39 @@ def refine_xseg3_mask(
     mask = np.squeeze(raw_mask_256).astype(np.float32)
     h_target, w_target = guide_frame.shape[:2]
 
+    kps_crop = None
+    if target_face is not None:
+        raw_kps = (target_face.get('kps') if isinstance(target_face, dict)
+                   else getattr(target_face, 'kps', None))
+        kps_crop = _kps_in_crop(raw_kps, M)
+
     # 1. Oral cavity & teeth protection: damp false-positive occlusions inside mouth
     # prior to smoothstep so teeth/tongue reflections do not pop into occluders,
     # while preserving opaque foreign objects crossing the mouth (>= 0.80)
-    if target_face is not None:
+    if kps_crop is not None and len(kps_crop) >= 5:
         try:
-            kps = getattr(target_face, 'kps', None)
-            if kps is not None and len(kps) >= 5:
-                m_left, m_right = kps[3], kps[4]
-                mh_mask, mw_mask = mask.shape[:2]
+            m_left, m_right = kps_crop[3], kps_crop[4]
+            mh_mask, mw_mask = mask.shape[:2]
+            if M is not None:
                 sx = float(mw_mask) / max(1.0, float(w_target))
                 sy = float(mh_mask) / max(1.0, float(h_target))
-                mx = int((m_left[0] + m_right[0]) * 0.5 * sx)
-                my = int((m_left[1] + m_right[1]) * 0.5 * sy)
-                mw = int(abs(m_right[0] - m_left[0]) * 0.55 * sx)
-                mh = int(max(4, mw * 0.6))
-                
-                y0, y1 = max(0, my - mh), min(mh_mask, my + mh)
-                x0, x1 = max(0, mx - mw), min(mw_mask, mx + mw)
-                mouth_patch = mask[y0:y1, x0:x1]
-                if mouth_patch.size > 0:
-                    mask[y0:y1, x0:x1] = np.where(
-                        (mouth_patch > 0.15) & (mouth_patch < 0.80),
-                        mouth_patch * 0.35,
-                        mouth_patch
-                    )
+            else:
+                sx = float(mw_mask) / 512.0
+                sy = float(mh_mask) / 512.0
+            mx = int((m_left[0] + m_right[0]) * 0.5 * sx)
+            my = int((m_left[1] + m_right[1]) * 0.5 * sy)
+            mw = int(abs(m_right[0] - m_left[0]) * 0.55 * sx)
+            mh = int(max(4, mw * 0.6))
+
+            y0, y1 = max(0, my - mh), min(mh_mask, my + mh)
+            x0, x1 = max(0, mx - mw), min(mw_mask, mx + mw)
+            mouth_patch = mask[y0:y1, x0:x1]
+            if mouth_patch.size > 0:
+                mask[y0:y1, x0:x1] = np.where(
+                    (mouth_patch > 0.15) & (mouth_patch < 0.80),
+                    mouth_patch * 0.35,
+                    mouth_patch
+                )
         except Exception as _e_mouth:
             _swallowed("roop/xseg3_optimizer.py:mouth_protect_pre", _e_mouth, "mouth protection fallback")
 
@@ -230,51 +253,49 @@ def refine_xseg3_mask(
             _swallowed("roop/xseg3_optimizer.py:guided_filter", _e_gf, "guided filter fallback")
 
     # 5. Mouth & teeth protection: damp false-positive occlusions inside oral cavity
-    if target_face is not None:
+    if kps_crop is not None and len(kps_crop) >= 5:
         try:
-            kps = getattr(target_face, 'kps', None)
-            if kps is not None and len(kps) >= 5:
-                # kps[3] = left mouth corner, kps[4] = right mouth corner
-                m_left, m_right = kps[3], kps[4]
-                mx = int((m_left[0] + m_right[0]) * 0.5 * (w_target / 512.0 if w_target != 512 else 1.0))
-                my = int((m_left[1] + m_right[1]) * 0.5 * (h_target / 512.0 if h_target != 512 else 1.0))
-                mw = int(abs(m_right[0] - m_left[0]) * 0.45 * (w_target / 512.0 if w_target != 512 else 1.0))
-                mh = int(max(4, mw * 0.6))
-                
-                y0, y1 = max(0, my - mh), min(h_target, my + mh)
-                x0, x1 = max(0, mx - mw), min(w_target, mx + mw)
-                # If mouth area is detected as moderately occluded (e.g. teeth), gently pull it toward face
-                # unless it is heavily occluded (>0.85 = real microphone or hand)
-                mouth_patch = upsampled[y0:y1, x0:x1]
-                if mouth_patch.size > 0:
-                    damped_patch = np.where(
-                        (mouth_patch > 0.20) & (mouth_patch < 0.80),
-                        mouth_patch * 0.40,
-                        mouth_patch
-                    )
-                    upsampled[y0:y1, x0:x1] = damped_patch
+            # kps[3] = left mouth corner, kps[4] = right mouth corner
+            m_left, m_right = kps_crop[3], kps_crop[4]
+            sx_tgt = 1.0 if M is not None else (w_target / 512.0 if w_target != 512 else 1.0)
+            sy_tgt = 1.0 if M is not None else (h_target / 512.0 if h_target != 512 else 1.0)
+            mx = int((m_left[0] + m_right[0]) * 0.5 * sx_tgt)
+            my = int((m_left[1] + m_right[1]) * 0.5 * sy_tgt)
+            mw = int(abs(m_right[0] - m_left[0]) * 0.45 * sx_tgt)
+            mh = int(max(4, mw * 0.6))
+
+            y0, y1 = max(0, my - mh), min(h_target, my + mh)
+            x0, x1 = max(0, mx - mw), min(w_target, mx + mw)
+            # If mouth area is detected as moderately occluded (e.g. teeth), gently pull it toward face
+            # unless it is heavily occluded (>0.85 = real microphone or hand)
+            mouth_patch = upsampled[y0:y1, x0:x1]
+            if mouth_patch.size > 0:
+                damped_patch = np.where(
+                    (mouth_patch > 0.20) & (mouth_patch < 0.80),
+                    mouth_patch * 0.40,
+                    mouth_patch
+                )
+                upsampled[y0:y1, x0:x1] = damped_patch
         except Exception as _e_mouth:
             _swallowed("roop/xseg3_optimizer.py:mouth_protect", _e_mouth, "mouth protection fallback")
 
     # 6. Confidence-aware fallback: when face confidence is low, bound occluder with landmark hull
-    if confidence < 0.70 and target_face is not None:
+    if confidence < 0.70 and kps_crop is not None and len(kps_crop) >= 5:
         try:
-            kps = getattr(target_face, 'kps', None)
-            if kps is not None and len(kps) >= 5:
-                # Build soft convex hull mask
-                hull_mask = np.zeros((h_target, w_target), dtype=np.float32)
-                scaled_kps = np.asarray(kps, dtype=np.int32)
-                if (w_target, h_target) != (512, 512):
-                    scaled_kps = (scaled_kps * np.array([w_target / 512.0, h_target / 512.0])).astype(np.int32)
-                hull = cv2.convexHull(scaled_kps)
-                cv2.fillConvexPoly(hull_mask, hull, 1.0)
-                # Dilate hull slightly for facial boundary
-                hull_mask = cv2.dilate(hull_mask, BUFFER_POOL.KERNEL_ELLIPSE_5, iterations=4)
-                hull_mask = cv2.GaussianBlur(hull_mask, (15, 15), 0)
-                # Confidence weight
-                blend_w = float(np.clip((0.70 - confidence) / 0.35, 0.0, 0.80))
-                # Restrict occluder to face neighborhood when confidence is degraded
-                upsampled = cv2.addWeighted(upsampled, 1.0 - blend_w, upsampled * hull_mask, blend_w, 0.0)
+            # Build soft convex hull mask
+            hull_mask = np.zeros((h_target, w_target), dtype=np.float32)
+            scaled_kps = np.asarray(kps_crop, dtype=np.float32)
+            if M is None and (w_target, h_target) != (512, 512):
+                scaled_kps = scaled_kps * np.array([w_target / 512.0, h_target / 512.0], dtype=np.float32)
+            hull = cv2.convexHull(scaled_kps.astype(np.int32))
+            cv2.fillConvexPoly(hull_mask, hull, 1.0)
+            # Dilate hull slightly for facial boundary
+            hull_mask = cv2.dilate(hull_mask, BUFFER_POOL.KERNEL_ELLIPSE_5, iterations=4)
+            hull_mask = cv2.GaussianBlur(hull_mask, (15, 15), 0)
+            # Confidence weight
+            blend_w = float(np.clip((0.70 - confidence) / 0.35, 0.0, 0.80))
+            # Restrict occluder to face neighborhood when confidence is degraded
+            upsampled = cv2.addWeighted(upsampled, 1.0 - blend_w, upsampled * hull_mask, blend_w, 0.0)
         except Exception as _e_conf:
             _swallowed("roop/xseg3_optimizer.py:confidence_fallback", _e_conf, "confidence fallback")
 
@@ -345,7 +366,8 @@ class XSeg3MaskCache:
         current_kps: Optional[np.ndarray],
         target_face: Optional[Any],
         crop_bgr: np.ndarray,
-        frame_idx: int
+        frame_idx: int,
+        M: Optional[np.ndarray] = None,
     ) -> Tuple[bool, Optional[np.ndarray], str]:
         """Evaluate if cached mask can be reused for current frame.
         
@@ -355,6 +377,7 @@ class XSeg3MaskCache:
         if not self.enabled or track_id is None or current_kps is None:
             self.misses += 1
             return False, None, "disabled_or_no_track"
+        current_kps = _kps_in_crop(current_kps, M)
 
         key = str(track_id)
         with self._lock:
@@ -441,11 +464,13 @@ class XSeg3MaskCache:
         current_kps: Optional[np.ndarray],
         target_face: Optional[Any],
         crop_bgr: np.ndarray,
-        frame_idx: int
+        frame_idx: int,
+        M: Optional[np.ndarray] = None,
     ):
         """Store fresh mask observation in cache."""
         if not self.enabled or track_id is None or mask_256 is None:
             return
+        current_kps = _kps_in_crop(current_kps, M)
 
         key = str(track_id)
         yaw, pitch, roll = 0.0, 0.0, 0.0

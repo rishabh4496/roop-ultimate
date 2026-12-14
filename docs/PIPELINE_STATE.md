@@ -1,6 +1,6 @@
 # Roop Ultimate — Refactoring & Upgrade Pipeline State
 
-**Current Gate:** `Stage 5 = IMPLEMENTED` (restorer flicker, 3-stage parity, 12 GB budget, §8), 2026-12-14
+**Current Gate:** `ALL STAGES COMPLETE` (`Stage 7 = COMPLETE`, 2026-12-14) — see `docs/A_TIER_VERIFICATION_REPORT.md` & §11
 
 **Stage 0 constraint (historic):** no application source was edited during Stage 0. §2–§3 are the Stage 0 findings as written then; §4 is what Stage 1 changed, measured and decided.
 
@@ -18,7 +18,7 @@
 | **Stage 5** | Restorer flicker (CodeFormer / GPEN / GFPGAN / Restore Ultra / UltraMax), Stage 1 -> 2 -> 3 frame parity and shared trajectory record, 12 GB VRAM budget *(scope as re-issued 2026-12-13; the Stage 0 plan's Stage 5 items -- `UltraMaxCudaSlot` ordering, uniform bypass, dual restorer, LivePortrait/HiFace -- are carried over, see §8.4)* | **IMPLEMENTED** | `app/tools/stage5_gate.py`, 500 frames 1080p, RTX 4070: card VRAM peak <= 9.54 GB (GPEN 512) for every restorer, 0 unswapped of 364 visible faces, 0 spurious, 0/500 frame-stamp misaligned at every range start/middle/end; UltraMax flicker -18% (frequency split off). Regression benchmark PASS bit-identical (PSNR 100 dB). Full record §8. |
 | **Stage 5B** | LivePortrait region expression restorer (eyes / brows / lips factors, eye retarget + normalise, One-Euro keypoint smoothing) and a second restorer slot with a selectable expression position *(issued 2026-12-14)* | **IMPLEMENTED** | `app/tools/stage5b_expression_gate.py` (714-frame talking / blinking / glancing clip, 709 graded faces), `tests/test_stage5b_expression_restorer.py`, `tests/test_stage5b_restorer_chain.py`. Blinks, gaze and mouth slide pass; the TFI <= 1.15 bar fails for every arm INCLUDING the plain swap (1.508), see §9.3 |
 | **Stage 6** | A-tier controls in React UI 2.0 (presets + expert accordions over a typed registry, every control a live `Settings` key), the preview Diagnostic View (mask overlay, tracker & pose HUD), Scene Parameter Keyframe Markers, offline guard *(scope as re-issued 2026-12-14; the Stage 0 plan's Stage 6 items -- optical-flow motion blur, `temporal_compositing` / `temporal_quality` -- are carried over, see §10.7)* | **IMPLEMENTED** | `tsc --noEmit` + `npm run build` + `verify:offline` PASS; `app/tests/test_stage6_atier_controls.py` (20) and a live-backend round-trip of all 55 controls + 4 presets (59 OK); live `acceptance_stage6_diagnostics.py` (diagnostics leave the swap bit-identical); 81/81 v2 Playwright; regression benchmark PASS bit-identical. Full record §10. |
-| **Stage 7** | Distributed seam validation, Sliced Automation Unlock & React UI 2.0 Parity / Offline Bundle Guard. GOP overlap implementation is covered in §5. | **PENDING** | Multi-GPU chunk boundary seam invariance test + UI 2.0 `verify:offline` + `test_standalone_install.py` |
+| **Stage 7** | Automated A-tier quality/continuity harness (`scripts/verify_a_tier_swap.py`), REALY region alignment, GOP seam validation, Sliced Automation Unlock, zero-regression repo audit & fixes, React UI 2.0 offline/parity verification | **COMPLETE** | `docs/A_TIER_VERIFICATION_REPORT.md`, `scripts/verify_a_tier_swap.py` (`s7.mp4` 600f + `angle.mp4` 381f + 3-chunk GOP seam test PASS), `test_standalone_install.py` (5/5), `react-ui-v2` `verify:offline` + 81/81 E2E, regression benchmark PASS (`9.81 fps`), 314 pytest tests PASS. Full record §11. |
 
 ---
 
@@ -684,3 +684,25 @@ All runs: RTX 4070, 2026-12-14.
 - **Tests:**
   - New: `app/tests/test_stage6_atier_controls.py`, `app/tests/acceptance_stage6_diagnostics.py`, `react-ui-v2/.render-check/render-stage6.mjs`, `react-ui-v2/e2e/stage6.spec.js`
   - Edited: `react-ui/.render-check/render-stage25-logic.mjs`
+
+---
+
+## 11. Stage 7 — Automated Verification Harness, Zero-Regression Audit & Sign-Off (2026-12-14)
+
+**Status:** **ALL STAGES COMPLETE** (RTX 4070 validated; physical RTX 3060 Laptop benchmark remains pending hardware availability per `OPTIMIZATION_PLAN.md`). Full report: `docs/A_TIER_VERIFICATION_REPORT.md`.
+
+### 11.1 Summary of Stage 7 Changes
+- **Automated Verification Suite (`scripts/verify_a_tier_swap.py`):** Evaluates Swap Continuity, DIS-compensated TFI (L1 / HF / SSIM-delta), Outer-6px Boundary Seam gradient excess, CIE LAB Delta-E (adjacent cheek/neck and swap-vs-target skin), Extreme-Pose Survival (35°–75°), REALY-style region alignment (`forehead`, `nose`, `mouth`, `cheek` across frontal `<35°` and profile `45°–75°`), NVML 50 ms peak VRAM, sustained FPS, pre-scan/main-render frame parity, and Distributed GOP Chunk Boundary Continuity (`distributed_render` 3-chunk `halo=12` splice check).
+- **Distributed Sliced Automation Unlock (`app/roop/distributed_render.py`):** Replaced `ValueError` refusal in `_project_for_chunk` with timecode-offset slicing and boundary interpolation for `keyframes`, `fidelity_ramps`, `mask_parameters`, and `timeline.scene_cuts`/`markers` (`test_chunk_project_slices_automation_and_scene_cuts_with_halo_offset` + live 3-chunk GOP seam run).
+- **Zero-Regression Audit Fixes:**
+  - `app/roop/processors/Mask_Clip2Seg.py:68`: Added `cv2.cvtColor(img1, cv2.COLOR_BGR2RGB)` before ImageNet RGB normalization.
+  - `app/roop/xseg3_optimizer.py`, `app/roop/processors/Mask_XSeg3.py`, `app/roop/procmgr_masking.py`: Added `_kps_in_crop(kps, M)` and propagated affine `M` into `Mask_XSeg3.Run`, `XSeg3MaskCache`, and `refine_xseg3_mask` so full-frame keypoints transform accurately into crop space.
+  - `app/roop/processors/Enhance_GPEN256Pro.py:765`: Replaced silent `except Exception: pass` with `_swallowed(...)`.
+
+### 11.2 Verification Summary (all run after final code edits)
+- `scripts/verify_a_tier_swap.py` on `single/s7.mp4` (600f) and `angle.mp4` (381f + 3-chunk GOP test): 0 NaN/black frames, VRAM peak `7.71–7.73 GB < 10.5 GB`, extreme-pose survival `100.0%` (`142/142` and `48/48`), boundary seam excess `0.761–1.075 <= 2.5`, swap-vs-target-skin Delta-E `1.043–1.387 < 4.0`, GOP seam test `PASS` (0 timeline errors, 0 flicker spikes, 0 track-ID resets, 100% continuity).
+- Regression benchmark: **PASS** (`300/300` changed, `face SSIM mean 0.9784 / min 0.9507`, `9.81 fps` vs `9.75 fps`, VRAM peak `8048.1 MB`).
+- Stage 1–7 + core pytest suites: **314 passed, 6 subtests passed**.
+- `app/tests/test_standalone_install.py`: **5/5 OK**.
+- `scripts/verification/check_api_mock_parity.py`: **OK**.
+- `react-ui-v2`: `typecheck`, `build`, `verify:offline` (`161` files, `0` external URLs), `atier:check`, `test:render-checks`, and `test:e2e` (**81/81 passed**) all green; `react-ui` `verify:offline` **PASS** (`19` files, `0` external URLs).

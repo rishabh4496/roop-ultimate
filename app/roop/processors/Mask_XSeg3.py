@@ -139,7 +139,8 @@ class Mask_XSeg3():
         return iob.copy_outputs_to_cpu()
 
     def Run(self, img1, keywords: str = "", target_face: Optional[Any] = None,
-            frame_idx: Optional[int] = None, track_id: Optional[Any] = None) -> Frame:
+            frame_idx: Optional[int] = None, track_id: Optional[Any] = None,
+            M: Optional[np.ndarray] = None) -> Frame:
         if img1 is None or getattr(img1, 'size', 0) == 0:
             return img1
 
@@ -157,7 +158,8 @@ class Mask_XSeg3():
             current_kps=kps,
             target_face=target_face,
             crop_bgr=img1,
-            frame_idx=f_idx
+            frame_idx=f_idx,
+            M=M,
         )
         if can_reuse and cached_mask is not None:
             return cached_mask
@@ -190,7 +192,8 @@ class Mask_XSeg3():
             current_kps=kps,
             target_face=target_face,
             crop_bgr=img1,
-            frame_idx=f_idx
+            frame_idx=f_idx,
+            M=M,
         )
 
         return result

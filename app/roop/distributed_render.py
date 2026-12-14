@@ -394,6 +394,123 @@ def copy_slice(source: str, chunk: Chunk, codec: str, destination: str) -> None:
             raise RuntimeError(f"GOP slice {chunk.index} starts on the wrong IDR packet")
 
 
+def _interp_entry(a: dict, b: dict, alpha: float, frame_key: str, target_frame: int) -> dict:
+    """Linearly interpolate numeric fields between two automation keyframes."""
+    out = copy.deepcopy(a)
+    out[frame_key] = target_frame
+    for k, va in a.items():
+        if k == frame_key:
+            continue
+        vb = b.get(k)
+        if isinstance(va, (int, float)) and not isinstance(va, bool) and isinstance(vb, (int, float)) and not isinstance(vb, bool):
+            out[k] = float(va) + (float(vb) - float(va)) * alpha
+    return out
+
+
+def _slice_point_automation(entries: list, decode_start: int, decode_frames: int) -> list:
+    """Rebase frame-indexed automation entries to [0, decode_frames) with boundary anchors."""
+    if not entries or decode_frames <= 0:
+        return []
+    decode_end = decode_start + decode_frames - 1
+    keyed = []
+    passthrough = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        fk = "frame" if "frame" in entry else ("index" if "index" in entry else None)
+        if fk is None:
+            passthrough.append(copy.deepcopy(entry))
+            continue
+        keyed.append((int(entry[fk]), fk, entry))
+    if not keyed:
+        return passthrough
+    keyed.sort(key=lambda item: item[0])
+    rebased = []
+    # Anchor start boundary when prior keyframes exist before decode_start
+    before = [k for k in keyed if k[0] < decode_start]
+    inside = [k for k in keyed if decode_start <= k[0] <= decode_end]
+    after = [k for k in keyed if k[0] > decode_end]
+    if before and (not inside or inside[0][0] > decode_start):
+        f0, fk0, e0 = before[-1]
+        if inside:
+            f1, _, e1 = inside[0]
+            alpha = (decode_start - f0) / max(1, f1 - f0)
+            rebased.append(_interp_entry(e0, e1, alpha, fk0, 0))
+        elif after:
+            f1, _, e1 = after[0]
+            alpha = (decode_start - f0) / max(1, f1 - f0)
+            rebased.append(_interp_entry(e0, e1, alpha, fk0, 0))
+        else:
+            held = copy.deepcopy(e0)
+            held[fk0] = 0
+            rebased.append(held)
+    for f, fk, e in inside:
+        shifted = copy.deepcopy(e)
+        shifted[fk] = f - decode_start
+        rebased.append(shifted)
+    if after and (not inside or inside[-1][0] < decode_end):
+        f1, fk1, e1 = after[0]
+        prev = inside[-1] if inside else (before[-1] if before else None)
+        if prev is not None:
+            f0, _, e0 = prev
+            alpha = (decode_end - f0) / max(1, f1 - f0)
+            rebased.append(_interp_entry(e0, e1, alpha, fk1, decode_frames - 1))
+    return passthrough + rebased
+
+
+def _slice_ramps(ramps: list, decode_start: int, decode_frames: int) -> list:
+    """Slice [in, out] fidelity ramps onto [0, decode_frames) with proportional value clipping."""
+    if not ramps or decode_frames <= 0:
+        return []
+    decode_end = decode_start + decode_frames - 1
+    out = []
+    for ramp in ramps:
+        if not isinstance(ramp, dict):
+            continue
+        k_in = "in" if "in" in ramp else ("start" if "start" in ramp else None)
+        k_out = "out" if "out" in ramp else ("end" if "end" in ramp else None)
+        if k_in is None or k_out is None:
+            out.append(copy.deepcopy(ramp))
+            continue
+        r_in, r_out = int(ramp[k_in]), int(ramp[k_out])
+        if r_out < decode_start or r_in > decode_end:
+            continue
+        c_in = max(r_in, decode_start)
+        c_out = min(r_out, decode_end)
+        sliced = copy.deepcopy(ramp)
+        sliced[k_in] = c_in - decode_start
+        sliced[k_out] = c_out - decode_start
+        if ("from" in ramp and "to" in ramp and r_out > r_in
+                and isinstance(ramp["from"], (int, float)) and isinstance(ramp["to"], (int, float))):
+            v0, v1 = float(ramp["from"]), float(ramp["to"])
+            span = float(r_out - r_in)
+            sliced["from"] = v0 + (v1 - v0) * ((c_in - r_in) / span)
+            sliced["to"] = v0 + (v1 - v0) * ((c_out - r_in) / span)
+        out.append(sliced)
+    return out
+
+
+def _slice_mask_parameters(raw: object, decode_start: int, decode_frames: int):
+    """Offset frame-indexed mask_parameters (list or frame-keyed dict) to chunk-local frames."""
+    if isinstance(raw, list):
+        if any(isinstance(x, dict) and ("in" in x or "start" in x) for x in raw):
+            return _slice_ramps(raw, decode_start, decode_frames)
+        return _slice_point_automation(raw, decode_start, decode_frames)
+    if isinstance(raw, dict):
+        decode_end = decode_start + decode_frames - 1
+        out = {}
+        for k, v in raw.items():
+            try:
+                kf = int(k)
+            except (TypeError, ValueError):
+                out[k] = copy.deepcopy(v)
+                continue
+            if decode_start <= kf <= decode_end:
+                out[str(kf - decode_start) if isinstance(k, str) else (kf - decode_start)] = copy.deepcopy(v)
+        return out
+    return copy.deepcopy(raw)
+
+
 def _project_for_chunk(document: dict, project_path: str, source: str,
                        chunk: Chunk, output: str, destination: str) -> None:
     item = copy.deepcopy(document)
@@ -410,15 +527,29 @@ def _project_for_chunk(document: dict, project_path: str, source: str,
             project_io.resolve_media(ref, project_path), destination,
             kind="source", asset_id=ref.get("id"))}
         for ref in item["media"].get("sources", [])]
-    item["timeline"]["frame_start"] = 0
+    decode_start = chunk.start_frame - chunk.pre_roll
     decode_frames = chunk.pre_roll + chunk.frames + chunk.post_roll
+    item["timeline"]["frame_start"] = 0
     item["timeline"]["frame_end"] = decode_frames
+    if item["timeline"].get("scene_cuts"):
+        item["timeline"]["scene_cuts"] = [
+            int(c) - decode_start for c in item["timeline"]["scene_cuts"]
+            if decode_start < int(c) < decode_start + decode_frames
+        ]
+    if item["timeline"].get("markers"):
+        item["timeline"]["markers"] = _slice_point_automation(
+            item["timeline"]["markers"], decode_start, decode_frames)
     item["automation"] = copy.deepcopy(item.get("automation") or {})
     item["automation"]["in_out"] = {"in": 0, "out": decode_frames}
-    # Absolute-frame automation cannot be silently applied to local chunks.
-    for name in ("keyframes", "fidelity_ramps", "mask_parameters"):
-        if item["automation"].get(name):
-            raise ValueError(f"distributed render does not support {name} automation")
+    if item["automation"].get("keyframes"):
+        item["automation"]["keyframes"] = _slice_point_automation(
+            item["automation"]["keyframes"], decode_start, decode_frames)
+    if item["automation"].get("fidelity_ramps"):
+        item["automation"]["fidelity_ramps"] = _slice_ramps(
+            item["automation"]["fidelity_ramps"], decode_start, decode_frames)
+    if item["automation"].get("mask_parameters"):
+        item["automation"]["mask_parameters"] = _slice_mask_parameters(
+            item["automation"]["mask_parameters"], decode_start, decode_frames)
     item["checkpoint"] = {"sequence": 0, "safe_frame": 0, "next_frame": 0, "segments": []}
     item["render"] = {"directory": str(Path(output).parent), "filename": Path(output).name}
     item["settings"] = copy.deepcopy(item.get("settings") or {})

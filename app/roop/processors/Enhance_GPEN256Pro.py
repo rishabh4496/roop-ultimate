@@ -763,7 +763,8 @@ class Enhance_GPEN256Pro:
                 color_fixed_256 = enhance_blend.frequency_blend(
                     src_256, color_fixed_256, weight=dw, sigma=1.0)
             except Exception as _fb_err:
-                pass
+                from roop.degrade import swallowed as _swallowed
+                _swallowed("Enhance_GPEN256Pro:frequency_blend", _fb_err, "frequency blend skipped")
 
         # 3. Resolve untouched target plate crop for authentic dermal texture stealing
         plate_crop = None

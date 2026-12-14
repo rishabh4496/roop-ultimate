@@ -1774,6 +1774,7 @@ class MaskingMixin:
                     target_face=target_face,
                     frame_idx=getattr(self._tls, 'frame_idx', None),
                     track_id=_track_id,
+                    M=M,
                 )
             elif p_name == 'mask_realityux':
                 img_mask = processor.Run(
@@ -1857,6 +1858,7 @@ class MaskingMixin:
                             guide_frame=frame,
                             target_face=target_face,
                             confidence=_conf,
+                            M=M,
                         )
                     if not (self._stab_active and self._cur_mask_stab() is not None):
                         _f_idx = getattr(self._tls, 'frame_idx', None)
