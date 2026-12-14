@@ -707,6 +707,9 @@ export default function Settings({ meta, settings, setSettings, notify, progress
           <Slider label="Skip restorer below face size (px)" info={`ROOP_ENHANCE_MIN_FACE_PX -- do not run the face restorer on faces whose shorter detected-box side is under this many pixels in the frame; the swapped crop is pasted as-is. A 512px restoration of a 70px face is detail the paste throws away, and the restorer is the one stage that costs its network's full GPU time. 0 = off (default) because this changes how small faces look; 96 is a sensible start. A face has to grow 15% past the limit before it is restored again, so one at the edge does not flicker. The terminal prints how many faces were skipped. Takes effect on the next render.${Number(p.enhance_min_face_px ?? 0) > 0 ? ' CURRENTLY ON.' : ''}`} min={0} max={256} step={8} {...bind('enhance_min_face_px', 0)} />
           <Slider label="Face tracking interval (frames)" info={`ROOP_TEMPORAL_STEP -- detect faces every Nth frame in the tracking pre-pass and INTERPOLATE the ones between. Leave it at 1: at 2, landmark error on turned heads measured 6x worse (13.9% of eye distance at p95), and interpolated faces skip the identity checks. Raise it only for static, near-frontal footage.${Number(p.temporal_step ?? 1) > 1 ? ' CURRENTLY ABOVE 1.' : ''}`} min={1} max={10} step={1} {...bind('temporal_step', 1)} />
         </FilterSection>
+          <FilterSection title="Distributed render" icon={Icon.meter} query={query} onlyModified={onlyModified} onResetKeys={resetKeys}>
+            <Slider label="Overlap per chunk (frames)" info="Extra context on each side of a distributed render chunk. Only the chunk's own frames are written." min={0} max={120} step={1} {...bind('distributed_halo_frames', 12)} />
+          </FilterSection>
           </div>
         )}
 

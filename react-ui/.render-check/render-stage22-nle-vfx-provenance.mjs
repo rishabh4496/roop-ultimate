@@ -1,6 +1,5 @@
 /**
- * Stage 22: NLE Timeline Interchange (CMX3600 EDL / OTIO), Standalone VFX Matte Pass Export,
- * and Cryptographic Provenance Render Checks.
+ * Stage 22: NLE Timeline Interchange (CMX3600 EDL / OTIO) and provenance render checks.
  */
 import fs from 'node:fs';
 import process from 'node:process';
@@ -31,7 +30,7 @@ function ok(name, condition) {
   }
 }
 
-console.log('── Stage 22: NLE Interchange, VFX Multi-Pass & Provenance Checks ──');
+console.log('── Stage 22: NLE Interchange & Provenance Checks ──');
 
 // 1. EDL Parsing in batchMatrix
 const sampleEdl = `TITLE: TEST_ROOP_TIMELINE
@@ -165,17 +164,15 @@ ok('BatchSwap has Import EDL/OTIO button', batchSwapCode.includes('Import EDL/OT
 ok('BatchSwap has NLE Timeline Cut List card', batchSwapCode.includes('NLE Timeline Cut List'));
 
 const faceSwapCode = fs.readFileSync(path.join(ROOT, 'src/components/FaceSwap.jsx'), 'utf-8');
-ok('FaceSwap has InspectorGroup for VFX multi-pass', faceSwapCode.includes('id="vfx-multipass"'));
-ok('FaceSwap binds vfx_multi_pass toggle', faceSwapCode.includes('vfx_multi_pass'));
-ok('FaceSwap binds vfx_export_matte toggle', faceSwapCode.includes('vfx_export_matte'));
-ok('FaceSwap binds vfx_export_crops toggle', faceSwapCode.includes('vfx_export_crops'));
 ok('FaceSwap has Export EDL button', faceSwapCode.includes('Export EDL (CMX3600)'));
 ok('FaceSwap has Export OTIO button', faceSwapCode.includes('Export OTIO (.json)'));
 
 const settingsCode = fs.readFileSync(path.join(ROOT, 'src/components/Settings.jsx'), 'utf-8');
-ok('Settings binds vfx_multi_pass', settingsCode.includes("bindToggle('vfx_multi_pass')"));
-ok('Settings binds vfx_export_matte', settingsCode.includes("bindToggle('vfx_export_matte')"));
-ok('Settings binds vfx_export_crops', settingsCode.includes("bindToggle('vfx_export_crops')"));
+const catalog = fs.readFileSync(path.join(ROOT, 'src/components/settingsCatalog.js'), 'utf-8');
+for (const key of ['vfx_multi_pass', 'vfx_export_matte', 'vfx_export_crops']) {
+  ok(`Face Swap and Settings omit retired ${key} control`,
+    [faceSwapCode, settingsCode, catalog].every((code) => !code.includes(key)));
+}
 ok('Settings binds enable_provenance_signer', settingsCode.includes("bindToggle('enable_provenance_signer')"));
 ok('Settings binds embed_provenance_watermark', settingsCode.includes("bindToggle('embed_provenance_watermark')"));
 ok('Settings binds provenance_disclosure', settingsCode.includes("bind('provenance_disclosure'"));

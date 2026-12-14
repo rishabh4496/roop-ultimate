@@ -333,12 +333,15 @@ def _compute_seam_and_delta_e(
     bbox: Sequence[float],
     kps: np.ndarray,
     lm106: Optional[np.ndarray],
-) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
-    """Compute outer-6px boundary seam gradient step and CIE LAB Delta-E."""
+) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[float], Optional[float]]:
+    """Compute outer-6px boundary seam gradient step and CIE LAB Delta-E.
+
+    Returns (seam_excess, seam_ratio, delta_e, native_delta_e, target_skin_delta_e).
+    """
     h, w = src.shape[:2]
     rx1, ry1, rx2, ry2 = _expand_box(bbox, w, h, 1.45)
     if rx2 - rx1 < 48 or ry2 - ry1 < 48:
-        return None, None, None, None
+        return None, None, None, None, None
 
     src_roi = src[ry1:ry2, rx1:rx2]
     out_roi = out[ry1:ry2, rx1:rx2]

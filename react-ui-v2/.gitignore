@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 e2e/test-results
+e2e/test-results-live
 e2e/playwright-report
 dist-ssr
 *.local

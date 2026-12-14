@@ -92,3 +92,45 @@ test('Face Manager pairs a cast face with a captured person', async ({ page, v2 
   await page.locator('[data-testid="facemgr-builder"] input[type=file]').first().setInputFiles({ name: 'one.png', mimeType: 'image/png', buffer: PNG_1X1 });
   expect(v2.errors).toEqual([]);
 });
+
+// A clip gets a new media id each time it is loaded, so a run from before a
+// restart or re-upload carries an id that no entry in the media bin has.
+for (const [label, staleId] of [['while loaded', null], ['after the clip was reloaded', 'media-gone']]) test(`History restores a clip marker and its swap pair ${label}`, async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  const state = await page.evaluate(() => fetch('/api/state').then((r) => r.json()));
+  const target = state.targets[state.selected_target_index];
+  const person = 'tp_history_fixture';
+  const source = state.source_faces_info.at(-1);
+  const index = state.source_faces_info.length - 1;
+  const mediaId = target.media_id || target.id;
+  // The shared mock's state route only sends the legacy rank arrays.
+  await page.route('**/api/state', async (route) => {
+    const current = await (await route.fetch()).json();
+    await route.fulfill({ json: {
+      ...current, target_media_id: mediaId,
+      target_person_ids: current.target_faces.map(() => person),
+      target_person_source_mapping: {},
+    } });
+  });
+  await page.route('**/api/history', (route) => route.fulfill({ json: { entries: [{
+    id: 171, time: 1700000000, target: target.name, outputs: ['checkpoint.mp4'],
+    settings: {
+      target_media_id: staleId || mediaId,
+      enhancer: 'GPEN 256', restorer_2: 'GFPGAN', expression_pipeline_position: 'after_first_restorer',
+      target_person_source_mapping: { [person]: source.id },
+      clip_timeline: { markers: [17], overrides: [], curves: {} },
+    },
+  }] } }));
+  await page.reload();
+  await openScreen(page, 'history');
+  await page.getByRole('button', { name: 'Apply settings' }).click();
+  await expect.poll(() => v2.bodiesOf('/api/settings')).toContainEqual({
+    selected_enhancer: 'GPEN 256', restorer_2: 'GFPGAN', expression_pipeline_position: 'after_first_restorer',
+  });
+  await expect.poll(() => v2.bodiesOf('/api/target/context').some(
+    (request) => request.target_person_source_mapping?.[person] === index,
+  )).toBe(true);
+  await openScreen(page, 'studio');
+  await expect(page.getByRole('button', { name: 'Jump to marker at frame 17' })).toBeVisible();
+  expect(v2.errors).toEqual([]);
+});

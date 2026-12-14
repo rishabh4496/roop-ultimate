@@ -893,6 +893,10 @@ def _create_processing_project(payload, job_id=None):
         raise ValueError("target is no longer loaded")
     entry = list_files_process[target_index]
     face_bank = _project_face_bank(entry.filename)
+    # Batch jobs can carry a cast assignment made after the Studio context was saved.
+    target_mapping = payload.get("target_person_source_mapping")
+    if not isinstance(target_mapping, dict):
+        target_mapping = getattr(state, "active_target_person_source_mapping", {}) or {}
     # Digests are deferred: this runs on the /api/swap request thread, and SHA-256 of a long target is
     # seconds of disk reads against a 200 ms response budget. `_run_swap` completes them first thing.
     target = _project_checkpoint.file_identity(entry.filename, defer_hash=True)
@@ -929,7 +933,7 @@ def _create_processing_project(payload, job_id=None):
             "selected_target_person_id": getattr(state, "selected_target_person_id", None),
             "selected_reference_face_id": getattr(state, "selected_reference_face_id", None),
             "target_selected_source_id": getattr(state, "active_target_selected_source_id", None),
-            "target_person_source_mapping": dict(getattr(state, "active_target_person_source_mapping", {}) or {}),
+            "target_person_source_mapping": dict(target_mapping),
             "target_person_names": dict(getattr(state, "active_target_person_names", {}) or {}),
             "clusters": face_bank["clusters"],
         },
@@ -4604,10 +4608,15 @@ def target_autocluster(payload: dict = Body(...)):
 # and reload those settings for an A/B re-run.
 HISTORY_FILE = "run_history.json"
 _HISTORY_MAX = 200
-# Payload keys that are per-run aliases/derived values, not settings — loading
-# them back into the settings object would be stale or redundant.
-_HISTORY_STRIP = {"face_mapping", "enhancer", "detection", "video_method",
-                  "upscale", "clip_text", "face_distance", "autorotate"}
+# The positional face mapping is redundant with the stable IDs.
+_HISTORY_STRIP = {"face_mapping", "detection", "video_method"}
+# The request names some settings differently, and the render reads the request
+# name. A run records that value under the setting's own name and drops the
+# alias: a client that merges an entry back into its settings must not carry an
+# alias that would then override later changes in its payloads.
+_HISTORY_ALIASES = {"enhancer": "selected_enhancer", "upscale": "subsample_upscale",
+                    "face_distance": "max_face_distance",
+                    "autorotate": "autorotate_faces", "clip_text": "mask_clip_text"}
 
 
 def _load_history() -> list:
@@ -4636,12 +4645,15 @@ def _save_history(entries: list):
         traceback.print_exc()
 
 
-def _record_run_history(payload: dict, produced_files: list):
+def _record_run_history(payload: dict, produced_files: list, *, target: str | None = None):
     """Called after a completed swap run. Never fatal."""
     try:
         if not produced_files:
             return
-        snap = {k: v for k, v in payload.items() if k not in _HISTORY_STRIP}
+        snap = {k: v for k, v in payload.items()
+                if k not in _HISTORY_STRIP and k not in _HISTORY_ALIASES}
+        snap.update({name: payload[alias] for alias, name in _HISTORY_ALIASES.items()
+                     if payload.get(alias) is not None})
         # Duration + throughput, best-effort from the run accumulator. Older
         # entries and runs where the status line never showed a frame count
         # simply omit these; the UI treats them as unknown.
@@ -4660,6 +4672,8 @@ def _record_run_history(payload: dict, produced_files: list):
             "frames": frames,
             "fps": fps,
         }
+        if target:
+            entry["target"] = os.path.basename(target)
         # The per-job report (roop/stage_telemetry.build_summary): stage wall clocks, seek counts, passthrough /
         # GPU frames, peak VRAM, Stage 4 verification, speedup estimate. Absent on entries recorded before Phase 9
         # and on runs that never reached the 3-stage pipeline (the UI treats a missing report as unknown).
@@ -6352,7 +6366,8 @@ def _run_swap(payload, *, output_directory=None):
                     if os.path.isfile(path)], state="COMPLETED")
             _set_processing_project_state(project_id, "COMPLETED")
         if not payload.get("_autotune"):
-            _record_run_history(payload, produced)
+            _record_run_history(payload, produced, target=(
+                files_to_process[0].filename if len(files_to_process) == 1 else None))
             _record_last_output(
                 source_entry=files_to_process[0] if len(files_to_process) == 1 else None)
     except Exception as e:

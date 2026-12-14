@@ -448,7 +448,7 @@ class TestStrictAngleFormulasUntouched(unittest.TestCase):
 
     def test_ast_source_contains_no_substitutes(self):
         """Verify AST of face_util and face_analyser contains original mathematical definitions."""
-        with open('app/roop/face_util.py', 'r', encoding='utf-8') as f:
+        with open(os.path.join(_APP_DIR, 'roop', 'face_util.py'), encoding='utf-8') as f:
             src_util = f.read()
         parsed_util = ast.parse(src_util)
         func_util = {node.name for node in ast.walk(parsed_util) if isinstance(node, ast.FunctionDef)}

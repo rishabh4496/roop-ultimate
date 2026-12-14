@@ -38,32 +38,32 @@
     "fps": 30.0,
     "ops": {
      "decode": {
-      "ms": 2.001,
+      "ms": 2.003,
       "calls": 5,
       "backend": "ffmpeg / cv2",
       "timing": "host wall (blocking call)"
      },
      "warp": {
-      "ms": 3.001,
+      "ms": 3.002,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "model": {
-      "ms": 11.002,
+      "ms": 11.007,
       "calls": 5,
       "backend": "TensorRT",
       "timing": "host wall (blocking call)"
      },
      "restore": null,
      "blend": {
-      "ms": 4.001,
+      "ms": 4.003,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "encode": {
-      "ms": 6.002,
+      "ms": 6.006,
       "calls": 5,
       "backend": "h264_nvenc",
       "timing": "host wall (blocking call)"
@@ -82,6 +82,12 @@
   "summary": {}
  },
  "summary": {
+  "telemetry": {
+   "dropped_frames": 300,
+   "fallback_count": 0,
+   "average_fps": 15.79,
+   "peak_vram_gb": null
+  },
   "schema": 1,
   "ok": true,
   "finished_at": 1019.0,
@@ -161,32 +167,32 @@
     "fps_basis": "retired (frames accepted by the output writer)",
     "ops": {
      "decode": {
-      "ms": 2.001,
+      "ms": 2.003,
       "calls": 5,
       "backend": "ffmpeg / cv2",
       "timing": "host wall (blocking call)"
      },
      "warp": {
-      "ms": 3.001,
+      "ms": 3.002,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "model": {
-      "ms": 11.002,
+      "ms": 11.007,
       "calls": 5,
       "backend": "TensorRT",
       "timing": "host wall (blocking call)"
      },
      "restore": null,
      "blend": {
-      "ms": 4.001,
+      "ms": 4.003,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "encode": {
-      "ms": 6.002,
+      "ms": 6.006,
       "calls": 5,
       "backend": "h264_nvenc",
       "timing": "host wall (blocking call)"

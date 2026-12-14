@@ -56,18 +56,35 @@ export function runSettings(settings) {
     .filter(([, value]) => value !== undefined));
 }
 
-/** Per-clip tool state a run carried besides its settings. Empty lists are not carried. */
+/** Per-clip tool state a run carried besides its settings. */
 export function runClipFx(settings) {
   const data = settings || {};
   const list = (v) => (Array.isArray(v) ? v : (() => { try { const p = JSON.parse(v || '[]'); return Array.isArray(p) ? p : []; } catch { return []; } })());
   const out = {};
   if (list(data.roto_polygons).length) out.roto = list(data.roto_polygons);
   if (list(data.identity_pins).length) out.pins = list(data.identity_pins);
+  const timeline = data.clip_timeline;
+  if (Array.isArray(timeline?.markers)) out.markers = timeline.markers;
+  if (Array.isArray(timeline?.overrides)) out.overrides = timeline.overrides;
+  if (timeline?.curves && typeof timeline.curves === 'object' && !Array.isArray(timeline.curves)) out.curves = timeline.curves;
   const audio = {};
   for (const key of ['override_audio_path', 'audio_offset_ms', 'mouth_custody_mode', 'lipsync_audio_path']) {
-    if (data[key]) audio[key] = data[key];
+    if (data[key] != null) audio[key] = data[key];
   }
   return { fx: out, audio, blend: data.identity_blend || null };
+}
+
+/** Resolve saved source IDs against the current gallery, which may have been reordered. */
+export function runSwapPairs(settings, { targetPersonIds, sourcesInfo }) {
+  const saved = settings?.target_person_source_mapping;
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+  const people = new Set(targetPersonIds);
+  return Object.fromEntries(Object.entries(saved).flatMap(([person, source]) => {
+    if (!people.has(person)) return [];
+    if (source === -1) return [[person, -1]];
+    const index = sourcesInfo.findIndex(({ id }) => id === source);
+    return index < 0 ? [] : [[person, index]];
+  }));
 }
 
 export const SWAP_STAGE = 'STAGE_3_MAIN_SWAP';

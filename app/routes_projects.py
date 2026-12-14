@@ -195,8 +195,16 @@ def _restore_settings(record):
     if cfg is None:
         return []
     values = checkpoints.settings_from_payload((record.get("settings") or {}).get("payload"))
+    hold_key = "track_hold_distance"
     accepted = {key: value for key, value in values.items()
-                if hasattr(cfg, key) and api._validate_settings_payload({key: value}) is None}
+                if key != hold_key and hasattr(cfg, key)
+                and api._validate_settings_payload({key: value}) is None}
+    if hold_key in values and hasattr(cfg, hold_key):
+        gate = {hold_key: values[hold_key]}
+        if "max_face_distance" in accepted:
+            gate["max_face_distance"] = accepted["max_face_distance"]
+        if api._validate_settings_payload(gate) is None:
+            accepted[hold_key] = gate[hold_key]
     if accepted:
         api.save_settings(accepted)
     return sorted(accepted)

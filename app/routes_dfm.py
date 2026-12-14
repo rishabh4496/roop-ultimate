@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 import safe_paths
 from roop.degrade import swallowed
 from roop.processors.frame import dfm_swapper
+from roop.strict_session import create_strictly_accelerated_session
 
 router = APIRouter(prefix="/api/models")
 
@@ -53,7 +54,9 @@ def _inspect(path: str):
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
     options.log_severity_level = 3
     try:
-        session = ort.InferenceSession(path, sess_options=options, providers=["CPUExecutionProvider"])
+        session = create_strictly_accelerated_session(
+            path, sess_options=options, providers=["CPUExecutionProvider"], tag="dfm-import",
+        )
     except Exception as exc:
         swallowed("routes_dfm:load", exc, "the upload is refused")
         raise ValueError("not an ONNX graph this runtime can load") from None

@@ -2,6 +2,7 @@ import json
 import sys
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -499,3 +500,23 @@ def test_chunk_project_slices_automation_and_scene_cuts_with_halo_offset(tmp_pat
     assert mp[0]["frame"] == 0 and abs(mp[0]["face_mask_blend"] - 16.0) < 1e-6
     assert mp[1]["frame"] == 14 and mp[1]["face_mask_blend"] == 30
     assert mp[2]["frame"] == 59 and mp[2]["face_mask_blend"] == 40
+
+
+@pytest.mark.parametrize("good_on", [2, None])
+def test_probe_retries_one_cut_off_answer_and_reports_a_second(monkeypatch, capsys, good_on):
+    """ffprobe once exited 0 with its closing brace missing, after every chunk had rendered."""
+    whole = json.dumps({"streams": [{"codec_name": "hevc"}], "format": {}})
+    calls = []
+
+    def run(command, **_kw):
+        calls.append(command)
+        return SimpleNamespace(stdout=whole if len(calls) == good_on else whole[:-1], stderr="", returncode=0)
+
+    monkeypatch.setattr(dist, "_run", run)
+    if good_on:
+        assert dist._probe("chunk.mp4")["streams"][0]["codec_name"] == "hevc"
+        assert "probing once more" in capsys.readouterr().err
+    else:
+        with pytest.raises(ValueError, match="unreadable JSON for chunk.mp4"):
+            dist._probe("chunk.mp4")
+    assert len(calls) == 2

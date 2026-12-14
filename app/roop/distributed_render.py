@@ -199,8 +199,20 @@ def _probe(path: str, *, packets: bool = False) -> dict:
         args += ["-show_packets", "-show_data_hash", "sha256", "-show_entries",
                  "stream=codec_name,avg_frame_rate,r_frame_rate,nb_frames,duration,time_base:"
                  "format=duration:packet=pts_time,flags,data_hash"]
-    result = _run(args + ["-of", "json", path], timeout=600)
-    data = json.loads(result.stdout)
+    # A probe has been seen to exit 0 with its JSON cut off before the closing brace (2026-12-14, cause unknown, not
+    # reproduced in 900 repeats). This runs after every chunk has rendered, so one more read-only probe is cheap
+    # against losing the job. A second unreadable answer is raised with what ffprobe actually printed.
+    for attempt in (1, 2):
+        result = _run(args + ["-of", "json", path], timeout=600)
+        try:
+            data = json.loads(result.stdout)
+            break
+        except json.JSONDecodeError as error:
+            detail = (f"ffprobe printed unreadable JSON for {path}: {error}; {len(result.stdout)} chars, "
+                      f"stderr {(result.stderr or '')[-300:]!r}, output ends {result.stdout[-120:]!r}")
+            if attempt == 2:
+                raise ValueError(detail) from error
+            print(f"[Distributed] {detail}; probing once more", file=sys.stderr, flush=True)
     if not data.get("streams"):
         raise ValueError(f"no video stream: {path}")
     return data

@@ -141,6 +141,21 @@ class Dfm(unittest.TestCase):
         self.assertEqual(self.r.dfm_list()['models'], [])
         self.assertEqual([n for _, _, names in os.walk(self.dir) for n in names], [])
 
+    def test_import_inspects_a_valid_graph_and_lists_it(self):
+        from onnx import TensorProto, helper
+        shape = [1, 8, 8, 3]
+        graph = helper.make_graph(
+            [helper.make_node("Identity", ["in_face"], ["out_celeb_face"])],
+            "dfm_import_check",
+            [helper.make_tensor_value_info("in_face", TensorProto.FLOAT, shape)],
+            [helper.make_tensor_value_info("out_celeb_face", TensorProto.FLOAT, shape)],
+        )
+        model = helper.make_model(graph, ir_version=8,
+                                  opset_imports=[helper.make_opsetid("", 13)])
+        imported = self._upload("actor.dfm", model.SerializeToString())
+        self.assertEqual((imported["key"], imported["size"]), ("dfm:actor", 8))
+        self.assertEqual([m["key"] for m in self.r.dfm_list()["models"]], ["dfm:actor"])
+
     def test_helpers_report_what_is_on_disk(self):
         with open(os.path.join(self.dir, 'xseg.onnx'), 'wb') as fh:
             fh.write(b'abc')

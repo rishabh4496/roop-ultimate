@@ -11,7 +11,7 @@ import HistoryRow from './a/HistoryRow';
 import LineChart from './a/LineChart';
 import SplitPane from './a/SplitPane';
 import { downloadText, dur } from './a/format';
-import { distinct, filterRuns, METRICS, runName, runSettings, sortRuns, timeOf, toCsv, runClipFx, hydrateRun } from './a/historyModel';
+import { distinct, filterRuns, METRICS, runName, runSettings, sortRuns, timeOf, toCsv, runClipFx, runSwapPairs, hydrateRun } from './a/historyModel';
 import { isArray, isObject, oneOf, usePref } from './a/prefs';
 import Projects from './Projects';
 
@@ -81,8 +81,14 @@ export default function History() {
   };
   const clearFilters = () => { setFilter(EMPTY_FILTER); setRange(''); };
 
-  // Zones, pins and the audio choice belong to the run's clip: they are restored only onto that clip.
-  const sameClip = (e, st) => !!e.target && st.targets[st.selectedTarget]?.name === e.target;
+  // Timeline tools and swap pairs belong to the run's clip.
+  // A media id is new each time a clip is loaded, so it decides only while the
+  // run's own entry is still in the media bin; after that the file name does.
+  const sameClip = (e, st) => {
+    const id = e.settings?.target_media_id;
+    if (id && st.targets.some((t) => (t.media_id || t.id) === id)) return id === st.targetMediaId;
+    return !!e.target && st.targets[st.selectedTarget]?.name === e.target;
+  };
   const apply = (e) => {
     const patch = runSettings(e.settings);
     if (!Object.keys(patch).length) { notify('This run has no saved Studio settings', 'warn'); return; }
@@ -91,10 +97,16 @@ export default function History() {
     const { fx, audio, blend } = runClipFx(e.settings);
     if (blend) st.setIdentityBlend(blend);
     const clipBound = Object.keys(fx).length + Object.keys(audio).length;
-    if (clipBound && sameClip(e, st)) st.updateClipFx((cur) => ({ ...fx, audio: { ...cur.audio, ...audio } }));
-    notify(clipBound && !sameClip(e, st)
-      ? `Settings applied. Its zones, pins or audio track belong to “${e.target || 'another clip'}”: select that target and apply again to restore them`
-      : 'Settings from that run applied', clipBound && !sameClip(e, st) ? 'warn' : undefined);
+    const isCurrent = sameClip(e, st);
+    if (isCurrent) {
+      if (clipBound) st.updateClipFx((cur) => ({ ...fx, audio: { ...cur.audio, ...audio } }));
+      const pairs = runSwapPairs(e.settings, st);
+      if (Object.keys(pairs).length) st.mapPeople(pairs);
+    }
+    const otherClip = !isCurrent && (clipBound || Object.keys(e.settings?.target_person_source_mapping || {}).length);
+    notify(otherClip
+      ? `Settings applied. Select “${e.target || 'the original clip'}” to restore its timeline and swap pairs.`
+      : 'Settings from that run applied', otherClip ? 'warn' : undefined);
   };
   const rerender = async (e) => {
     const st = useStudio.getState();
@@ -104,6 +116,7 @@ export default function History() {
     if (sameClip(e, st)) {
       const key = clipKeyOf(st);
       merged.clipFx = { ...st.clipFx, [key]: { roto: [], pins: [], overrides: [], curves: {}, ...st.clipFx[key], ...fx, audio: { ...st.clipFx[key]?.audio, ...audio } } };
+      merged.faceMapping = { ...st.faceMapping, ...runSwapPairs(e.settings, st) };
     }
     const why = readiness(merged);
     if (why) { notify(`Cannot queue a re-render: ${why}`, 'error'); return; }

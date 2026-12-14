@@ -7,6 +7,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-14
 
+- **React UI v2 release verification.** Gates and results: [React UI v2 release checklist](REACT_UI_V2_RELEASE_CHECKLIST.md).
+  - History restores markers, curves, audio settings and saved swap pairs for the active clip, also after a restart. Swap pairs resolve by source ID after the cast is reordered.
+  - History records request values under their setting names (`selected_enhancer`, `max_face_distance`, ...), so loading a run in the legacy client cannot leave a stale alias that overrides later changes.
+  - Project Load validates the saved acquire and hold distances together.
+  - A distributed render re-probes once when `ffprobe` returns cut-off JSON (seen once, cause unknown).
+
 - **React UI 2.0 readiness pass: the audit's P0 / P1 / P2 items.** Full record: [Pipeline State §12](PIPELINE_STATE.md).
   - **Behaviour changes to know about:**
     - Loading a project restores its saved look into Settings (this overwrites the current values); only a missing input blocks a load. Resume is unchanged.

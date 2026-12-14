@@ -30,7 +30,7 @@ const node = `"${process.execPath}"`;
 export default defineConfig({
   testDir: here,
   testMatch: '*.spec.js',
-  testIgnore: 'live.spec.js',
+  testIgnore: ['live.spec.js', 'live-smoke.spec.js'],
   globalSetup: join(here, 'global-setup.js'),
   outputDir: join(here, 'test-results'),
   reporter: [['list'], ['html', { open: 'never', outputFolder: join(here, 'playwright-report') }]],

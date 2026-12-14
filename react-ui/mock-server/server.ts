@@ -508,6 +508,9 @@ async function startServer() {
   const wss = new WebSocketServer({ noServer: true });
   const statusWss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => {
+    // An upgraded socket has no error listener until ws adopts it, and never gets one on other paths: a client
+    // that resets it (a closing test browser) would take the whole mock down.
+    socket.on('error', () => socket.destroy());
     const pathname = (req.url || '').split('?')[0];
     const target = pathname === '/ws/telemetry' ? wss : pathname === '/ws/v1/pipeline/status' ? statusWss : null;
     if (target) target.handleUpgrade(req, socket, head, (ws) => target.emit('connection', ws, req));

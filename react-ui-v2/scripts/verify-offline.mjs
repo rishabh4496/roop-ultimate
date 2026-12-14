@@ -1,5 +1,6 @@
 // Offline guard for React UI 2.0: no external URL may be loaded by the UI (fonts, scripts, styles, images,
-// fetches). Scans the sources (src/, index.html, public/) and, when present, the built bundle (dist/).
+// fetches). Scans both the sources and the production bundle. Settings' compatibility
+// check calls the same-origin /api/update/check, so it needs no browser URL exception.
 //
 //   npm run build && npm run verify:offline
 //
@@ -22,7 +23,7 @@ const ALLOWED = [
   /^https:\/\/react\.dev\/errors\/?$/,
 ];
 const TEXT = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.css', '.html', '.svg', '.json', '.webmanifest']);
-const URL_RE = /\b(?:https?:)?\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?[^\s"'`)<>\\]*/gi;
+const URL_RE = /\bhttps?:\/\/[^\s"'`()<>\\]+|\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?[^\s"'`)<>\\]*/gi;
 // A protocol-relative match is only a URL where it is used as one (src= / href= / url( / import / fetch).
 const RELATIVE_USE = /(?:src|href|url\(|import|from|fetch\()\s*=?\s*["'`(]?\s*$/i;
 
@@ -36,14 +37,18 @@ function* walk(dir) {
   }
 }
 
-const targets = [join(root, 'src'), join(root, 'public'), join(root, 'dist')];
-const files = [...targets.flatMap((d) => [...walk(d)]), join(root, 'index.html')].filter((p) => existsSync(p));
+const dist = join(root, 'dist');
+const bundle = [...walk(dist)];
+if (!existsSync(join(dist, 'index.html')) || !['.js', '.css'].every((ext) => bundle.some((file) => extname(file) === ext))) {
+  console.error('The production bundle is incomplete. Run npm run build before auditing offline assets.');
+  process.exit(1);
+}
+const files = [...walk(join(root, 'src')), ...walk(join(root, 'public')), join(root, 'index.html'), ...bundle];
+const builtCss = new Set(bundle.filter((file) => extname(file) === '.css'));
 const bad = [];
-let scanned = 0;
 for (const file of files) {
-  scanned += 1;
   let text = readFileSync(file, 'utf8');
-  if (extname(file) === '.css' && relative(root, file).startsWith('dist')) text = text.replace(/\/\*![\s\S]*?\*\//g, '');
+  if (builtCss.has(file)) text = text.replace(/\/\*![\s\S]*?\*\//g, '');
   for (const m of text.matchAll(URL_RE)) {
     const url = m[0].replace(/[.,;]+$/, '');
     if (url.startsWith('//')) {
@@ -54,8 +59,7 @@ for (const file of files) {
     bad.push(`${relative(root, file)}: ${url}`);
   }
 }
-const built = existsSync(join(root, 'dist'));
-console.log(`verify:offline scanned ${scanned} files (${built ? 'sources + dist bundle' : 'sources only: run `npm run build` to check the bundle'}).`);
+console.log(`verify:offline scanned ${files.length} files, including ${bundle.length} in dist/.`);
 if (bad.length) {
   console.error(`${bad.length} external URL(s) found:\n  ${[...new Set(bad)].join('\n  ')}`);
   process.exit(1);

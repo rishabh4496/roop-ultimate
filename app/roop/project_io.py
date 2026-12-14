@@ -113,7 +113,7 @@ def clip_tool_state(payload: Mapping[str, Any], automation: Mapping[str, Any],
     carried = payload.get("clip_timeline") if isinstance(payload.get("clip_timeline"), Mapping) else {}
     audio = {key: payload.get(key) for key in
              ("override_audio_path", "audio_offset_ms", "mouth_custody_mode", "lipsync_audio_path")
-             if payload.get(key)}
+             if payload.get(key) is not None}
     return {
         "roto": _json_list(payload.get("roto_polygons")),
         "pins": _json_list(payload.get("identity_pins")),
