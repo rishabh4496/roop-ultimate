@@ -28,6 +28,7 @@ import ast
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -167,6 +168,26 @@ class SeedChoice(unittest.TestCase):
         seed, warn = pick_seed([(1, [face(0)])], expect=2)
         self.assertIsNone(seed)
         self.assertTrue(warn)
+
+
+class CaptureReferenceQuality(unittest.TestCase):
+    def test_a_blurred_frontal_frame_cannot_replace_clear_references(self):
+        sharp = face(0, embedding=np.array([1.0, 0.0]))
+        blurred = face(0, embedding=np.array([0.4, np.sqrt(0.84)]))
+        rows = [(i, [sharp]) for i in range(8)] + [(8, [blurred])]
+        meta = {
+            "complete": True, "scanned": 9,
+            "sharpness": {i: [40.0 if i < 8 else 8.0] for i in range(9)},
+        }
+
+        def pose(kps):
+            return (4.8 if kps is blurred.kps else 25.0, 0.0, 0.0)
+
+        with patch.object(capture_seed, "scan_video", return_value=(rows, meta)), \
+                patch("roop.face_util.solve_pose_5pt", side_effect=pose):
+            result = capture_seed.auto_capture("clip.mp4", expect=1)
+
+        self.assertIs(result["targets"][0], sharp)
 
 
 class Separation(unittest.TestCase):

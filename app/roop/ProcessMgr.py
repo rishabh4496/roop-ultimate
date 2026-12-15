@@ -3,6 +3,7 @@ from roop import gpu_recovery as _gpu_recovery
 from roop import stage_telemetry as _stage_telemetry
 import gc
 import os
+from copy import copy
 import cv2
 try:
     cv2.setNumThreads(1)
@@ -631,6 +632,18 @@ def _compose_affine(A, B):
     return (A3 @ B3)[:2, :]
 
 
+def _copy_face_fields(face):
+    """Copy a Face's fields for a single render pass, sharing its read-only arrays."""
+    if not isinstance(face, dict):
+        return copy(face)
+    view = face.__class__.__new__(face.__class__)
+    dict.update(view, face)
+    state = getattr(face, '__dict__', None)
+    if state:
+        view.__dict__.update(state)
+    return view
+
+
 def _face_view_for_enhancer(face, aligned_img, aligned_M):
     """A private shallow view of ``face`` carrying this call's crop and frame->crop matrix.
 
@@ -643,11 +656,7 @@ def _face_view_for_enhancer(face, aligned_img, aligned_M):
     original's. A non-dict face (a test double) gets the attributes set directly.
     """
     if isinstance(face, dict):
-        view = face.__class__.__new__(face.__class__)
-        dict.update(view, face)
-        state = getattr(face, '__dict__', None)
-        if state:
-            view.__dict__.update(state)
+        view = _copy_face_fields(face)
         for key, value in (('aligned_img', aligned_img), ('_aligned_M', aligned_M)):
             dict.__setitem__(view, key, value)
             object.__setattr__(view, key, value)
@@ -4418,6 +4427,10 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     self._tls.last_found_bboxes = None
                     _audit_hit('frames with no face detected at all')
                     return num_faces_found, frame
+                # Adjacent stabilization blocks replay the same cached frame
+                # for warm-up. Alignment, rotated detection and the mask
+                # path replace Face fields, so each pass needs its own view.
+                _tfaces = [_copy_face_fields(face) for face in _tfaces]
 
         if self.options.swap_mode == "first":
             if not (0 <= self.options.selected_index < len(self.input_face_datas)):
@@ -4453,7 +4466,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             # overlap, and match order changes frame to frame.
             pending = []
             if _tfaces:
-                faces = list(_tfaces)   # copy — faces.clear() below must not wipe the cache
+                faces = list(_tfaces)
             else:
                 with _prof('detect'), _gpu_guard(pooled=analysis_pooled(), owner='analysis'):  # detect: lock-free when pooled
                     faces = get_all_faces(frame)
@@ -5180,6 +5193,13 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                             _eff_lock_floor = min(LOCK_MIN_DET, 0.55, det_global_floor)
                         elif not _facing_away:
                             _eff_lock_floor = min(LOCK_MIN_DET, 0.60, det_global_floor)
+                        # A one-frame bridge has no detector score for its own
+                        # frame. Apply the detector floor to both real anchors
+                        # once this face is confirmed to belong to that track.
+                        if exact is not None and isinstance(face, dict):
+                            anchor_score = face.get('_gap_anchor_det_score')
+                            if anchor_score is not None:
+                                _lock_det = anchor_score
                         if _lock_det is not None and float(_lock_det) < _eff_lock_floor:
                             low_conf_lock = True
                             src_index = None
@@ -6318,6 +6338,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
 
         rotation_action = None
         applied_rotation_action = None
+        remeasured_rotation = False
         engine = getattr(self._tls, 'stage2_stabilizer', None)
         if (engine is not None and isinstance(target_face, dict) and target_face.get('bbox') is not None
                 and target_face.get('_stage2_track') is None and self._temporal_track_id(target_face) is None):
@@ -6340,7 +6361,17 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                 hf.expire(idx, tid)
         if roop.globals.autorotate_faces:
             rotation_action = self.rotation_action(target_face, frame)
-            if rotation_action is not None:
+            if (rotation_action is not None and self._temporal_mode
+                    and getattr(self.options, 'stabilize_face', False)
+                    and isinstance(target_face, dict)
+                    and target_face.get('_track_id') is not None
+                    and getattr(target_face, '_upright_rotation', None) == rotation_action):
+                # Tracking already detected this face in the same upright
+                # orientation. Keep its smoothed geometry for alignment and
+                # still pass the turn to the output verification detector.
+                applied_rotation_action = rotation_action
+                rotation_action = None
+            elif rotation_action is not None:
                 (startX, startY, endX, endY) = target_face["bbox"].astype("int")
                 width = endX - startX
                 height = endY - startY
@@ -6387,6 +6418,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
                     orig_cut_h = endY - startY
                     self._unrotate_face_to_parent(target_face, rotface, rotation_action,
                                                   orig_cut_w, orig_cut_h, startX, startY)
+                    remeasured_rotation = True
                     applied_rotation_action = rotation_action
                     rotation_action = None
                     if _vs is not None:
@@ -6418,8 +6450,9 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
             from roop.buffer_pool import get_crop_buffer
             crop_dst = get_crop_buffer(subsample_size)
             stable_matrix = None
-            if applied_rotation_action is None and isinstance(target_face, dict):
-                if target_face.get('_stabilized_template') == (swap_template, subsample_size):
+            if not remeasured_rotation and isinstance(target_face, dict):
+                template = target_face.get('_stabilized_template')
+                if isinstance(template, (list, tuple)) and tuple(template) == (swap_template, subsample_size):
                     stable_matrix = target_face.get('_stabilized_affine')
                 engine = getattr(self._tls, 'stage2_stabilizer', None)
                 track = target_face.get('_stage2_track')
@@ -6502,7 +6535,7 @@ class ProcessMgr(BatchProcessingMixin, StabilizationSchedulingMixin, MaskingMixi
         tgt_yaw_deg   = 0.0
         tgt_pitch_deg = 0.0
         _pose5 = (target_face.get('_stabilized_pose')
-                  if applied_rotation_action is None and isinstance(target_face, dict) else None)
+                  if not remeasured_rotation and isinstance(target_face, dict) else None)
         if _pose5 is None:
             _pose5 = solve_pose_5pt(getattr(target_face, 'kps', None))
         if _pose5 is not None:

@@ -156,6 +156,8 @@ def main():
     ap.add_argument("--enhancer", default="None")
     ap.add_argument("--mask-engine", default="None")
     ap.add_argument("--step", type=float, default=2.0)
+    ap.add_argument("--roll-end", type=float, default=260.0,
+                    help="sweep roll 0 -> this many degrees; 360 = full circle")
     ap.add_argument("--threads", type=int, default=20,
                     help="execution threads; the project benches at 20, which is "
                          "also what config.yaml runs")
@@ -237,7 +239,7 @@ def main():
             if square is None:
                 continue
             clip = os.path.join(work, f"{src_name}_{tgt_name}_yaw{yaw:+03d}.mp4")
-            rolls = render_clip(square, bg, clip, step=args.step)
+            rolls = render_clip(square, bg, clip, roll_end=args.roll_end, step=args.step)
             final = run_swap(clip, src_fs, options, work)
             if not final or not os.path.exists(final):
                 print(f"  {pair} yaw{yaw:+4d}: no output produced", flush=True)

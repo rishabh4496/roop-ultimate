@@ -898,6 +898,7 @@ def _roi_faces_derotated(crop, rotation_action):
         _unrotate_face_coords(face, cw, ch, turn[0])
         roll = orientation.roll_from_face(face)
         if roll is not None and orientation.action_for_roll(roll) == rotation_action:
+            setattr(face, '_upright_rotation', rotation_action)
             kept.append(face)
     return kept
 
@@ -1410,6 +1411,7 @@ def _rotated_pass(frame, angle, rotate, known, w, h):
                     model.get(rframe, face)
         for face in survivors:
             _unrotate_face_coords(face, w, h, angle)
+            setattr(face, '_upright_rotation', f'rotate_{angle}')
     return survivors
 
 
@@ -1711,6 +1713,7 @@ def _upright_remeasure(frame, faces):
             no = float(np.linalg.norm(emb_o)) if emb_o is not None else 0.0
             if nc > no + 2.0 or abs(tilt) < abs(otilt) - 5.0 or (abs(tilt) < 65.0 and nc >= no - 0.5):
                 _bp.count('aux.upright_remeasure.replaced')
+                setattr(cand, '_upright_rotation', action)
                 faces[i] = cand
     return faces
 

@@ -129,9 +129,11 @@ def scan_video(video, samples=None, time_budget=90.0, on_progress=None, expect=N
         clip gives 0.810.
 
     Returns ``(rows, meta)`` where each row is ``(frame_index, [faces])`` with
-    only usable faces kept, sorted left-to-right.
+    only usable faces kept, sorted left-to-right. Sharpness measurements in
+    ``meta["sharpness"]`` follow the same order.
     """
     from roop.face_util import get_all_faces
+    from roop.face_quality import image_quality
 
     t0 = time.time()
     from roop import hdr_pipeline
@@ -150,6 +152,7 @@ def scan_video(video, samples=None, time_budget=90.0, on_progress=None, expect=N
         stride = max(1, total // max(samples, 1))
 
         rows = []
+        sharpness = {}
         complete = True
         stopped_at = total
         for fpos in range(0, total, stride):
@@ -163,10 +166,19 @@ def scan_video(video, samples=None, time_budget=90.0, on_progress=None, expect=N
                 continue
             faces = [f for f in (get_all_faces(fr, expected_count=expect) or []) if _usable(f)]
             if faces:
-                rows.append((fpos, sorted(faces, key=lambda f: float(f.bbox[0]))))
+                faces.sort(key=lambda f: float(f.bbox[0]))
+                rows.append((fpos, faces))
+                height, width = fr.shape[:2]
+                values = []
+                for face in faces:
+                    x0, y0, x1, y1 = (int(v) for v in face.bbox)
+                    crop = fr[max(y0, 0):max(0, min(y1, height)),
+                              max(x0, 0):max(0, min(x1, width))]
+                    values.append(image_quality(face, crop)[1]["sharp_var"] if crop.size else None)
+                sharpness[fpos] = values
             if on_progress is not None:
                 on_progress(fpos, total)
-        return rows, {"total": total, "stride": stride, "scanned": len(rows),
+        return rows, {"total": total, "stride": stride, "scanned": len(rows), "sharpness": sharpness,
                       "complete": complete, "stopped_at": stopped_at,
                       "seconds": round(time.time() - t0, 1)}
     finally:
@@ -258,7 +270,8 @@ def auto_capture(video, expect=None, samples=None, max_match_gate=0.85,
     Identity is SEEDED from the separated frame (so left-to-right person order
     stays anchored the same way the overlay numbers it), then the scan matches
     each detected face to whichever seed it is closer to and keeps the lowest
-    off-axis frame per person. `max_match_gate` is a loose cosine-distance
+    off-axis frame per person after excluding unusually blurred crops.
+    `max_match_gate` is a loose cosine-distance
     gate — this is a coarse "which of the people is this", not a final identity
     decision. A person whose own best frame beats nothing keeps the seed, so
     this can never make the capture worse than the seed it started from.
@@ -267,12 +280,13 @@ def auto_capture(video, expect=None, samples=None, max_match_gate=0.85,
     and reverted: on d9.mp4 the only "clean" frames such a gate accepted were
     far worse references overall (65/59 degrees off-axis, one majority
     hair-occluded) than the contaminated-but-well-posed ones it rejected, and
-    the real swap's not-swapped rate got WORSE (35.8% -> 45.4%). Off-axis
-    alone, uncorrected, is what ships. Do not re-add a hard contamination gate
+    the real swap's not-swapped rate got WORSE (35.8% -> 45.4%).
+    Do not re-add a hard contamination gate
     here without measuring the actual swap outcome rather than the captured
     frame's pixels.
     """
     from roop.face_util import solve_pose_5pt, offaxis_deg
+    from roop.face_quality import blur_outlier
     from roop.utilities import compute_cosine_distance
 
     t0 = time.time()
@@ -318,9 +332,10 @@ def auto_capture(video, expect=None, samples=None, max_match_gate=0.85,
         return fail("the seed frame's faces carry no embedding", meta["scanned"])
 
     # Per-person refinement runs over the SAME scan — no second decode pass.
-    best = {}          # group -> (offaxis_deg, face)
-    for _idx, faces in rows:
-        for f in faces:
+    candidates = {}
+    sharpness = meta.get("sharpness", {})
+    for idx, faces in rows:
+        for f, sharp in zip(faces, sharpness.get(idx, [None] * len(faces))):
             e = getattr(f, 'embedding', None)
             if e is None:
                 continue
@@ -336,14 +351,17 @@ def auto_capture(video, expect=None, samples=None, max_match_gate=0.85,
             if pose is None:
                 continue
             off = offaxis_deg(pose[0], pose[1])
-            cur = best.get(g_best)
-            if cur is None or off < cur[0]:
-                best[g_best] = (off, f, _idx)
+            candidates.setdefault(g_best, []).append((off, f, idx, sharp))
 
     targets, groups, per_person = [], [], []
     for i, grp in enumerate(seed_groups):
-        if grp in best:
-            off, face, at = best[grp]
+        if grp in candidates:
+            ordered = sorted(candidates[grp], key=lambda item: item[0])
+            samples = [item[3] for item in ordered if item[3] is not None]
+            off, face, at, _ = next(
+                (item for item in ordered if item[3] is None or not blur_outlier(item[3], samples)),
+                ordered[0],
+            )
             targets.append(face)
             per_person.append({"person": grp, "offaxis": round(float(off), 1),
                                "frame": int(at), "from": "best frame"})

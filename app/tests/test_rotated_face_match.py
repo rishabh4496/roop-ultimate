@@ -11,6 +11,8 @@ hard-edged patch across her cheek.
 import os
 import sys
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -66,6 +68,66 @@ class MatchRotatedFaceTest(unittest.TestCase):
         ProcessMgr._unrotate_face_to_parent(target, rot, 'rotate_180', CUT_W, CUT_H, SX, SY)
         np.testing.assert_allclose(target.kps, frame_kps, atol=1e-4)
         np.testing.assert_allclose(target.bbox, [110, 60, 190, 140], atol=1e-4)
+
+
+class PrepassAlignmentTest(unittest.TestCase):
+    def test_a_tracked_roll_already_measured_upright_keeps_the_prepass_alignment(self):
+        from insightface.app.common import Face
+        import roop.globals as g
+        from roop import face_util
+        from roop.temporal_stabilizer import smooth_track
+
+        frame = np.zeros((100, 100, 3), np.uint8)
+        kps = np.array([[30, 40], [60, 40], [45, 54], [33, 69], [57, 69]], np.float32)
+        bbox = np.array([18, 25, 72, 83], np.float32)
+        action = 'rotate_clockwise'
+        with patch.object(face_util, 'get_all_faces', return_value=[Face(kps=kps, bbox=bbox)]):
+            target, = face_util._roi_faces_derotated(frame, action)
+        smooth_track({0: target}, (), fps=30, template='arcface', size=128)
+        target['_track_id'] = 2
+        target['rotation_action'] = action
+        mgr = ProcessMgr(progress=lambda *args: None)
+        mgr._temporal_mode = True
+        mgr.options = SimpleNamespace(subsample_size=128, stabilize_face=True)
+
+        class ReachedAlignment(Exception):
+            pass
+
+        with patch.object(g, 'autorotate_faces', True), patch.object(g, 'verify_swap', False), \
+                patch.object(face_util, 'get_faces_detector_only', return_value=[]) as detect, \
+                patch('roop.ProcessMgr.canonicalize_face_alignment', side_effect=ReachedAlignment) as align:
+            with self.assertRaises(ReachedAlignment):
+                mgr.process_face(0, target, frame)
+
+        detect.assert_not_called()
+        self.assertIs(align.call_args.kwargs.get('matrix'), target['_stabilized_affine'])
+
+    def test_insightface_replay_uses_the_matching_smoothed_affine(self):
+        from insightface.app.common import Face
+        import roop.globals as g
+        from roop.temporal_stabilizer import smooth_track
+
+        kps = np.array([[30, 40], [60, 40], [45, 54], [33, 69], [57, 69]], np.float32)
+        bbox = np.array([18, 25, 72, 83], np.float32)
+        faces = {
+            i: Face(kps=kps + offset, bbox=bbox + offset)
+            for i, offset in enumerate((0, 2, 0))
+        }
+        smooth_track(faces, (), fps=30, template='arcface', size=128)
+        target = faces[1]
+        mgr = ProcessMgr(progress=lambda *args: None)
+        mgr.options = SimpleNamespace(subsample_size=128)
+        frame = np.zeros((100, 100, 3), np.uint8)
+
+        class ReachedAlignment(Exception):
+            pass
+
+        with patch.object(g, 'autorotate_faces', False), patch.object(g, 'verify_swap', False), \
+                patch('roop.ProcessMgr.canonicalize_face_alignment', side_effect=ReachedAlignment) as align:
+            with self.assertRaises(ReachedAlignment):
+                mgr.process_face(0, target, frame)
+
+        self.assertIs(align.call_args.kwargs.get('matrix'), target['_stabilized_affine'])
 
 
 if __name__ == "__main__":

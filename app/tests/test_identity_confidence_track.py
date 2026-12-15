@@ -71,9 +71,9 @@ def _manager(face, d_track, threshold=THRESHOLD):
 
 
 class _Run:
-    """swap_faces on frame 0, returning (faces handed to the compositor, audit buckets hit)."""
+    """Return the faces handed to the compositor and the audit buckets hit."""
 
-    def __call__(self, pm):
+    def __call__(self, pm, frame_idx=0):
         from roop import procmgr_runtime as rt
         pasted = []
 
@@ -85,7 +85,7 @@ class _Run:
         frame = np.zeros((96, 128, 3), np.uint8)
         with patch.object(type(pm), "_composite_faces", side_effect=composite, autospec=False), \
                 patch.object(type(pm), "_resolve_target_person_source", lambda self, g, r: r):
-            pm.swap_faces(frame, frame_idx=0)
+            pm.swap_faces(frame, frame_idx=frame_idx)
         return pasted, {k: v for k, v in rt._audit.items() if v}
 
 
@@ -102,6 +102,35 @@ class AHardFrameOnABoundTrackIsSwapped(unittest.TestCase):
         self.assertEqual(pasted[0][0], 0)
         self.assertEqual(audit.get(AUDIT_CONF_BY_TRACK), 1)
         self.assertNotIn('skipped (below identity confidence threshold)', audit)
+
+    def test_stabilizer_warmup_cannot_change_the_next_replay_of_that_frame(self):
+        face = _face(0.1)
+        manager = _manager(face, d_track=0.1)
+        original_kps = face.kps
+        original_bbox = face.bbox
+        frame = np.zeros((96, 128, 3), np.uint8)
+        seen = []
+
+        def composite(pending, plate, destination, bystanders=None):
+            _, target = pending[0]
+            seen.append((target.kps, target.bbox))
+            # Autorotation replaces both arrays with the rotated detection's
+            # mapped geometry. A second block must start from the pre-pass.
+            target.kps = target.kps + 6
+            target.bbox = target.bbox + 6
+            return destination
+
+        with patch.object(type(manager), "_composite_faces", side_effect=composite), \
+                patch.object(type(manager), "_resolve_target_person_source", lambda self, g, r: r):
+            manager.swap_faces(frame, frame_idx=0)
+            manager.swap_faces(frame, frame_idx=0)
+
+        self.assertEqual(len(seen), 2)
+        for kps, bbox in seen:
+            np.testing.assert_array_equal(kps, original_kps)
+            np.testing.assert_array_equal(bbox, original_bbox)
+        self.assertIs(face.kps, original_kps)
+        self.assertIs(face.bbox, original_bbox)
 
     def test_the_old_frame_only_gate_refused_it(self):
         """Proves the test discriminates: with the track term off this is the flicker."""
@@ -129,6 +158,65 @@ class TheSettingStillProtectsAgainstAWrongTrack(unittest.TestCase):
     def test_gate_off_swaps_everything_on_the_track(self):
         pasted, _ = run(_manager(_face(0.45), d_track=0.45, threshold=0.0))
         self.assertEqual(len(pasted), 1)
+
+    def test_one_frame_bridge_uses_the_detection_scores_of_both_anchors(self):
+        import roop.globals as g
+        first, last = _face(0.75), _face(0.70)
+        first.det_score, last.det_score = 0.61, 0.74
+        manager = _manager(first, d_track=0.05)
+        track = {
+            'id': 7, 'obs': {0: first, 2: last},
+            'emb_mean': _at_distance(0.44).astype(np.float32), 'emb_n': 2,
+        }
+        manager._temporal_faces = manager._build_temporal_faces([track], gap_max=10)
+        bridge, = manager._temporal_faces[1]
+        self.assertTrue(bridge['_interpolated'])
+        self.assertLess(bridge.det_score, 0.60)
+
+        with patch.object(g, 'face_detector_threshold', 0.60):
+            pasted, audit = run(manager, frame_idx=1)
+        self.assertEqual(len(pasted), 1, audit)
+
+    def test_low_confidence_detection_still_needs_its_own_identity_evidence(self):
+        import roop.globals as g
+        face = _face(0.75)
+        face.det_score = 0.58
+        with patch.object(g, 'face_detector_threshold', 0.60):
+            pasted, audit = run(_manager(face, d_track=0.05))
+        self.assertEqual(pasted, [])
+        self.assertEqual(audit.get('skipped (low-confidence detection on a locked track)'), 1)
+
+    def test_coasted_one_frame_gap_needs_agreement_from_both_directions(self):
+        import roop.globals as g
+
+        for future_shift, expected in ((0.0, 1), (35.0, 0)):
+            with self.subTest(future_shift=future_shift):
+                observations = {}
+                for i in range(9):
+                    if i == 4:
+                        continue
+                    face = _face(0.75)
+                    face.det_score = 0.61 if i < 4 else 0.74
+                    if i > 4:
+                        # A hand changes the recognition crop enough that
+                        # interpolation rejects the two endpoint embeddings.
+                        face.embedding = face.embedding * np.array([1, 1, -1, 1], np.float32)
+                        face.bbox = face.bbox + [future_shift, 0, future_shift, 0]
+                        face.kps = face.kps + [future_shift, 0]
+                    observations[i] = face
+                manager = _manager(observations[0], d_track=0.05)
+                manager._temporal_frame_shape = (96, 128, 3)
+                track = {
+                    'id': 7, 'obs': observations,
+                    'emb_mean': _at_distance(0.44).astype(np.float32), 'emb_n': len(observations),
+                }
+                manager._temporal_faces = manager._build_temporal_faces([track], gap_max=10)
+                coasted, = manager._temporal_faces[4]
+                self.assertTrue(coasted['_coasted'])
+                self.assertLess(coasted.det_score, 0.60)
+                with patch.object(g, 'face_detector_threshold', 0.60):
+                    pasted, audit = run(manager, frame_idx=4)
+                self.assertEqual(len(pasted), expected, audit)
 
 
 class TrackIdentityDistance(unittest.TestCase):

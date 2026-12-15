@@ -7,6 +7,14 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-15
 
+- **Face-swap continuity on fast motion and heavy roll.** Automatic target capture screens for motion blur relative to each person's sampled crops. On Sydney, the old selection picked frame 1648 at 4.8° off-axis with Laplacian variance 7.7. On the same scan the revised selection picked frame 1992 with variance 52.1.
+  - Each stabilization block gets its own face fields during replay. The previous block's alignment and the next block's warm-up can no longer overwrite the same landmarks or box.
+  - The renderer accepts the affine template recorded by InsightFace and uses the tracked geometry when detection already measured the face in the requested upright orientation. Fresh rotated detection remains available when the original measurement needs correction.
+  - The counterbalanced 600-frame Sydney test kept all 116 swaps in each run. Mean motion-compensated high-frequency flicker above the source moved from 0.596 to 0.536, with identical repeats. A separate One-Euro replay used the cached affine on 70 faces.
+  - A tracked one-frame bridge uses the weaker real detection around the gap for the confidence check. For a one-frame motion prediction, both directions must agree on the position before using the anchor scores. On the Monica Bellucci sample, the predictions on frame 424 overlapped by 0.898 IoU. It rendered after the fix and isolated dropouts fell from one to zero.
+  - Coverage comes from `test_capture_seed.py`, `test_identity_confidence_track.py` and `test_rotated_face_match.py`.
+  - **Full-circle roll sweep.** `angle_video.py --roll-end 360` renders roll 0 to 360 degrees (default stays 260). Live config (hyperswap, RealityUX, TensorRT), akansha and anushree facesets, 4 degree steps, five yaws: 910 of 910 frames detected and swapped, none cropped, identity flat across roll (0.77 / 0.80 / 0.75 at yaw -45 / 0 / 45, frame-to-frame jump 0.03 or less). At yaw +-90 the identity score rises by about 0.2 for roughly 16 degrees near roll 45 + k*90; the frames look continuous, so this is probably the grader, not a visible swap change. Cause not confirmed.
+
 - **Upload-to-output verification: four defects fixed.** Found by uploading each format through React UI v2 and checking the rendered file.
   - **The app died on common camera formats.** 10-bit, 4:2:2 or 4:4:4 H.264, 4:2:2 HEVC and H.264 wider than 4096 px abort inside PyNvVideoCodec, with no Python error. The GPU's decoder capabilities are now asked before a decoder is created, and anything unsupported is decoded in software.
   - **Phone clips came out on their side.** Frames are processed as stored, and the output did not carry the source's rotation tag. It does now. "Keep frames" extraction no longer auto-rotates, so every path works on the same pixels.

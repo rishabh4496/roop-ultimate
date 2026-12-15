@@ -40,6 +40,15 @@ def is_synthetic_face(face):
         return False
 
 
+def _record_gap_anchor_score(face, left, right):
+    """Keep the weaker of the two real detections around an accepted one-frame gap."""
+    if left is None or right is None or is_synthetic_face(left) or is_synthetic_face(right):
+        return
+    scores = (getattr(left, 'det_score', None), getattr(right, 'det_score', None))
+    if all(score is not None and np.isfinite(score) for score in scores):
+        face['_gap_anchor_det_score'] = float(min(scores))
+
+
 def track_source_index(binding):
     """Return the source index carried by a track-source binding.
 
@@ -3371,6 +3380,12 @@ class TrackingMixin:
             if self._interp_collides(best, tid, i, other_real):
                 refused += 1
                 continue
+            # Both predictions must be one frame old and point to almost the
+            # same location before a coast can use the real detector scores.
+            if (a is not None and b is not None
+                    and a.get('_coast_age') == b.get('_coast_age') == 1
+                    and self._bbox_iou(a.bbox, b.bbox) >= 0.80):
+                _record_gap_anchor_score(best, merged.get(i - 1), merged.get(i + 1))
             merged[i] = best
             filled += 1
         return filled, refused
@@ -3529,6 +3544,8 @@ class TrackingMixin:
                         if self._interp_collides(cand, t['id'], g, other_real):
                             self._interp_refused += 1
                             continue
+                        if i - prev == 2:
+                            _record_gap_anchor_score(cand, a, b)
                         merged[g] = cand
                         if cand.get('_flow_bridged'):
                             self._flow_bridged = getattr(self, '_flow_bridged', 0) + 1
