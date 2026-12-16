@@ -94,6 +94,9 @@ UI_SETTINGS = (
     ('upright_remeasure', 'Upright re-measure (rolled faces)', 'Identity & tracking'),
     ('prepass_landmark_filter', 'Pre-pass landmark filter', 'Identity & tracking'),
     ('process_priority', 'Process priority', 'Identity & tracking'),
+    ('use_3dmm_geometry', '3-D face geometry (3DMM alignment on turned heads)', 'Identity & tracking'),
+    ('auto_roll_recovery', 'Rolled / upside-down face recovery', 'Identity & tracking'),
+    ('profile_silhouette_clamp', 'Clamp profile swaps to the 3-D face silhouette', 'Identity & tracking'),
     # Output
     ('output_image_format', 'Image format', 'Output'),
     ('output_video_format', 'Video format', 'Output'),
@@ -1275,6 +1278,10 @@ class Settings:
         self.audio_offset_ms = int(self.default_get(data, 'audio_offset_ms', 0))
         # Detection refinements
         self.refine_landmarks = self.default_get(data, 'refine_landmarks', True)
+        # 3-D face geometry (roop/geometry): 3DMM alignment, roll pre-orientation, silhouette clamp
+        self.use_3dmm_geometry = self.default_get(data, 'use_3dmm_geometry', True)
+        self.auto_roll_recovery = self.default_get(data, 'auto_roll_recovery', True)
+        self.profile_silhouette_clamp = self.default_get(data, 'profile_silhouette_clamp', True)
         # Swap-model face mask — only hififace/hyperswap emit one; the models that
         # do not are unaffected at any value.
         self.swap_model_mask_strength = self.default_get(data, 'swap_model_mask_strength', 0.0)
@@ -1724,6 +1731,9 @@ class Settings:
             'gain_m': self.gain_m,
             'audio_offset_ms': self.audio_offset_ms,
             'refine_landmarks': self.refine_landmarks,
+            'use_3dmm_geometry': self.use_3dmm_geometry,
+            'auto_roll_recovery': self.auto_roll_recovery,
+            'profile_silhouette_clamp': self.profile_silhouette_clamp,
             'swap_model_mask_strength': self.swap_model_mask_strength,
             'jaw_reshape': self.jaw_reshape,
             'jaw_reshape_strength': self.jaw_reshape_strength,

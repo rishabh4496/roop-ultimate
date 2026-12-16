@@ -208,6 +208,9 @@ export interface SwapPipelineConfig {
   gain_m: number;
   audio_offset_ms: number;
   refine_landmarks: boolean;
+  use_3dmm_geometry: boolean;
+  auto_roll_recovery: boolean;
+  profile_silhouette_clamp: boolean;
   swap_model_mask_strength: number;
   jaw_reshape: boolean;
   jaw_reshape_strength: number;

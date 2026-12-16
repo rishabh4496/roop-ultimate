@@ -639,6 +639,21 @@ class MaskingMixin:
             return None
         return canvas.astype(np.float32) / 255, cx0, cy0
 
+    @staticmethod
+    def _silhouette_clamp(img_matte, geometry, mox, moy):
+        """Multiply the matte canvas (frame position mox, moy) in place by 1 - w * (1 - keep): keep = the face's
+        silhouette, feathered strictly inside it, w the smooth |yaw| ramp (0 on frontal faces: untouched). Warped
+        with the GEOMETRY's crop -> frame, i.e. where the real head is, not where output_face_scale moved the swap."""
+        keep = geometry.silhouette_keep_at()
+        if keep is None:
+            return
+        im = np.array(geometry.M_crop_to_frame, np.float64)
+        im[0, 2] -= mox
+        im[1, 2] -= moy
+        kf = cv2.warpAffine(keep, im, (img_matte.shape[1], img_matte.shape[0]), flags=cv2.INTER_LINEAR,
+                            borderValue=0.0)
+        img_matte *= 1.0 - geometry.silhouette_weight() * (1.0 - kf)
+
     def _warpback_prefilter_scale(self, IM, crop):
         """crop -> frame scale of the warp-back when it is to be Nyquist-prefiltered, else None.
 
@@ -667,7 +682,7 @@ class MaskingMixin:
             return None
         return scale if scale < 0.92 else None
 
-    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None):
+    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None, geometry=None):
         M_scale = M * scale_factor
         IM = cv2.invertAffineTransform(M_scale)
 
@@ -802,6 +817,11 @@ class MaskingMixin:
         # sizes its feather from.
         if mm_matte is not None:
             img_matte *= mm_matte
+
+        # Last cut, same reasons: the projected 3-D mesh is the outer bound of a turned face, so no swap pixel (the
+        # swapper's grey/black border included) lands past the real nose bridge or far cheek.
+        if geometry is not None and getattr(self.options, 'profile_silhouette_clamp', True):
+            self._silhouette_clamp(img_matte, geometry, mox, moy)
 
         _composite_plan = None
 

@@ -75,6 +75,9 @@ export const SETTINGS_CATALOG = [
   { key: 'upright_remeasure', label: 'Upright re-measure (rolled faces)', section: 'Identity & tracking' },
   { key: 'prepass_landmark_filter', label: 'Pre-pass landmark filter', section: 'Identity & tracking' },
   { key: 'process_priority', label: 'Process priority', section: 'Identity & tracking' },
+  { key: 'use_3dmm_geometry', label: '3-D face geometry (3DMM alignment on turned heads)', section: 'Identity & tracking' },
+  { key: 'auto_roll_recovery', label: 'Rolled / upside-down face recovery', section: 'Identity & tracking' },
+  { key: 'profile_silhouette_clamp', label: 'Clamp profile swaps to the 3-D face silhouette', section: 'Identity & tracking' },
 
   // Output
   { key: 'output_image_format', label: 'Image format', section: 'Output' },

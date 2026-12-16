@@ -1,6 +1,7 @@
 _threads_auto: true
 _threads_basis: v3|24|10
 adaptive_enhancer_profile: BALANCED
+auto_roll_recovery: true
 auto_thread_selection: false
 autorotate_faces: true
 benchmark_results: {}
@@ -96,6 +97,7 @@ perf_ort_arena_strategy: auto
 perf_profile: auto
 perf_trt_pool: '2'
 process_priority: high
+profile_silhouette_clamp: true
 provider: tensorrt
 recognizer: default
 refine_landmarks: true
@@ -163,6 +165,7 @@ upright_remeasure: auto
 upscale_after_swap: false
 upscale_model_after: fsr_x2
 use_3d_recon: true
+use_3dmm_geometry: true
 use_frontalization: false
 use_os_temp_folder: false
 use_source_bank: true

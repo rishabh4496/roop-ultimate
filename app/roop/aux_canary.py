@@ -162,6 +162,13 @@ SPECS: Dict[str, Spec] = {
     "retinaface_r50": Spec("detector", (("cosine", 0.99), ("max_rel", 0.2)), mean=(104.0, 117.0, 123.0), std=(1.0,) * 3,
                            size=640),
     "yoloface_8n": Spec("detector", (("cosine", 0.999), ("max_rel", 0.2)), mean=(127.5,) * 3, std=(128.0,) * 3, size=640),
+    # The 3DMM regressor (roop/geometry/tddfa3d_trt.py, its dynamic-batch copy): 62 normalised pose / shape / expression
+    # parameters, fed (pixel - 127.5) / 128 like the 'detector' kind. Measured 2026-12-16 on the 4070 (TensorRT FP16 vs CPU
+    # FP32): healthy cosine 0.99999 min on 42 real crops (worst rotation 0.24 deg), 0.99997 / max_rel 0.0032 on these canary
+    # inputs; collapse and non-finite output fail outright. NOT a drift detector: another crop's output scores up to 0.9967
+    # when the two poses are close (mean 0.37), as for the other aux floors.
+    "mb1_120x120.batch": Spec("detector", (("cosine", 0.999), ("max_rel", 0.2)), mean=(127.5,) * 3, std=(128.0,) * 3,
+                              size=120),
 }
 _LOWER_BOUNDS = frozenset(("cosine", "iou", "ssim", "agree"))
 

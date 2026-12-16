@@ -5,6 +5,25 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-16
+
+- **3-D face geometry (`app/roop/geometry`), on by default.** It replaces the 2-D pose and angle code erased in 019c14d with one 3DMM fit per detected face: 3DDFA_V2 `mb1_120x120` (MIT) on the BFM noneck mesh.
+  - **Fit.** It runs at the one exit every detector path shares (`face_util._enrich_detected_faces`), so the Stage 2 pre-pass, live mode and still images all carry it. The fit is stored on the face as `_geom`, a 68-float packed state, which the Stage 2 cache serialises. Gap-filled faces slerp it.
+  - **Telemetry.** `TrajectoryCache` fills the `pose` column with it.
+  - **Stage 3.** Stage 3 turns the packed state into one immutable `FaceGeometry`: SO(3) rotation and quaternion, scale and translation, 68 landmarks with visibility, crop-space silhouette and self-occlusion maps, and the crop affines.
+  - **Weights.** 4 files, 38 MB, `required: false` in `model_manifest.json`, fetched at startup. Without them every face takes the 2-D path unchanged.
+  - **Rolled faces.** A face rolled past 35 degrees, or detected below 0.5 confidence, is re-detected with every aux model on a window turned upright. Its points are mapped back through the inverse of that one affine. A face whose 3DMM fit is rejected is also tried at 180 degrees.
+    - Measured on a real face (`angle.mp4` frame 0) rolled 45 / 90 / 135 / 180 / 270 degrees: keypoint error fell from 16 / 59 / 91 / 105 / 46 px to 2.1 / 2.7 / 3.1 / 2.4 / 2.2 px, and every left/right label is correct (2.8 px upright).
+    - At 225 degrees SCRFD finds no face at all, so pre-orientation cannot help there.
+  - **Profiles.** Past 30 degrees of yaw (C1 ramp to 60), the swap crop is fitted to where the mean head's 5 anchors land at that pose, and far-side anchors are down-weighted. This replaces stretching the keypoints onto a frontal template. At |yaw| <= 30 the matrix is `estimate_norm`'s, bit-identical.
+  - **Silhouette clamp.** Past 20 degrees (ramp to 45), the paste matte is multiplied by a keep map feathered strictly inside the projected mesh. On synthetic 60-85 degree profiles, 0 alpha pixels land outside the silhouette in crop or frame space.
+  - **Fit gate.** A fit whose 5 anchors sit more than 6% of the face diagonal from the detector keypoints is rejected. On `angle.mp4` the good fits measured at most 0.033, the two lost ones 0.14 and 0.235.
+  - **Precision.** The backbone runs TensorRT FP16 (dynamic batch 1/2/8) with an aux canary. On 42 real crops it matched CPU FP32 to a cosine of at least 0.99999 and a rotation of at most 0.24 degrees.
+  - **Timings.** The network takes 0.76 / 0.44 / 0.27 ms per face at batch 1 / 2 / 4. The whole two-pass fit, including crops and decode, takes 3.2 ms for one face and 2.0 ms per face at batch 4.
+  - **Settings.** `use_3dmm_geometry`, `auto_roll_recovery`, `profile_silhouette_clamp`.
+  - **Coverage.** `test_stage2_geometry_and_roll.py`.
+  - **Not measured.** Swap identity and seams on real profile footage over 600 frames. The pre-orientation is per face, so it also runs on every frame of a face that stays rolled, not only at a cut or on a new track.
+
 ## 2026-12-15
 
 - **Face-swap continuity on fast motion and heavy roll.** Automatic target capture screens for motion blur relative to each person's sampled crops. On Sydney, the old selection picked frame 1648 at 4.8° off-axis with Laplacian variance 7.7. On the same scan the revised selection picked frame 1992 with variance 52.1.

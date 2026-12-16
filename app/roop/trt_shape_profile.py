@@ -87,6 +87,8 @@ _BATCH_BAND: Tuple[int, int, int] = (1, 8, 16)
 # batched caller is ever added; every card rebuilds the engine once.
 _BATCH_BAND_OVERRIDES: Dict[str, Tuple[int, int, int]] = {
     "codeformer.fp16": (1, 1, 1),
+    # the 3DMM regressor (roop/geometry): every face of a frame in one call; 13 MB network, so the band costs little
+    "mb1_120x120.batch": (1, 2, 8),
 }
 
 _DEFAULT_SPATIAL_BAND: Tuple[int, int, int] = (128, 256, 512)

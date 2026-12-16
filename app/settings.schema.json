@@ -57,6 +57,9 @@
     "upright_remeasure",
     "prepass_landmark_filter",
     "process_priority",
+    "use_3dmm_geometry",
+    "auto_roll_recovery",
+    "profile_silhouette_clamp",
     "output_image_format",
     "output_video_format",
     "output_video_codec",
@@ -1198,6 +1201,30 @@
     "refine_landmarks": {
       "default": true,
       "type": "bool"
+    },
+    "use_3dmm_geometry": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "3-D face geometry (3DMM alignment on turned heads)",
+        "section": "Identity & tracking"
+      }
+    },
+    "auto_roll_recovery": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Rolled / upside-down face recovery",
+        "section": "Identity & tracking"
+      }
+    },
+    "profile_silhouette_clamp": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Clamp profile swaps to the 3-D face silhouette",
+        "section": "Identity & tracking"
+      }
     },
     "swap_model_mask_strength": {
       "default": 0.0,

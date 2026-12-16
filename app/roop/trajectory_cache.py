@@ -9,7 +9,7 @@ WHAT IT HOLDS. One row per face per frame, sorted by (frame, track), in ONE stru
     flags   uint8   1 gap-filled / interpolated, 2 placed by optical flow, 4 Kalman-coasted
     kps     f4 5x2  the SMOOTHED alignment keypoints the swap will use
     bbox    f4 4
-    pose    f4 3    legacy yaw/pitch/roll slot, filled with NaN for new trajectories
+    pose    f4 3    yaw/pitch/roll (POSE_CONVENTION) of the face's 3DMM rotation (roop/geometry); NaN without one
     M       f8 2x3  frame -> 112x112 ArcFace template (what `face_util.estimate_norm(kps, 112)` returns)
     M_inv   f8 2x3  template -> frame (what paste-back uses)
 
@@ -194,11 +194,16 @@ class TrajectoryCache:
     def build(cls, faces_by_frame: Mapping[int, List[Any]], *, frame_start: int = 0, sar: float = 1.0,
               fps: Optional[float] = None, total_frames: Optional[int] = None) -> "TrajectoryCache":
         """From `ProcessMgr._temporal_faces` ({scan frame: [Face]})."""
-        frames, tracks, flags, kps_arr, bbox_arr, _faces = cls._collect(faces_by_frame, frame_start)
+        frames, tracks, flags, kps_arr, bbox_arr, faces = cls._collect(faces_by_frame, frame_start)
         n = len(frames)
         rows = np.zeros(n, dtype=ROW)
         if n:
             poses = np.full((n, 3), np.nan, dtype=np.float32)
+            from roop.geometry.face_geometry import PACKED_LEN, euler_deg, replace_on
+            for i, face in enumerate(faces):      # the 3DMM rotation moved onto the stored keypoints; NaN without one
+                g = _get(face, "_geom")
+                if g is not None and np.size(g) == PACKED_LEN:
+                    poses[i] = euler_deg(replace_on(g, kps_arr[i])[0])
             rows["frame"], rows["track"], rows["flags"] = frames, tracks, flags
             rows["kps"], rows["bbox"], rows["pose"] = kps_arr, bbox_arr, poses
             m = similarity_matrices(kps_arr, template_points(), sar)

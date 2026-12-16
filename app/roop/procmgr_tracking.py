@@ -3122,6 +3122,10 @@ class TrackingMixin:
             va, vb = getattr(a, key, None), getattr(b, key, None)
             if va is not None and vb is not None and np.shape(va) == np.shape(vb):
                 f[key] = _lerp(va, vb).astype(np.float32)
+        ga, gb = a.get('_geom'), b.get('_geom')
+        if ga is not None and gb is not None and np.size(ga) == np.size(gb) and np.size(ga) > 0:
+            from roop.geometry.face_geometry import interpolate_packed
+            f['_geom'] = interpolate_packed(ga, gb, w)      # slerp on the head rotation, never on Euler angles
         f['embedding'] = emb_mean
         f['det_score'] = np.float32(min(float(getattr(a, 'det_score', 0.6) or 0.6),
                                         float(getattr(b, 'det_score', 0.6) or 0.6)))

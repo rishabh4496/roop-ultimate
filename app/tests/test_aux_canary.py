@@ -44,7 +44,8 @@ SHAPES = {'xseg': ('xseg_input:0', ['unk__1', 256, 256, 3]), 'w600k_r50': ('inpu
           'xseg_3': ('input', [1, 256, 256, 3]), 'face_occluder': ('input', ['unk', 256, 256, 3]),
           'resnet18': ('input', [1, 3, 512, 512]), 'codeformerv0.1': ('x', [1, 3, 512, 512]),
           'det_10g': ('input.1', [1, 3, '?', '?']), 'retinaface_10g': ('input.1', [1, 3, '?', '?']),
-          'retinaface_r50': ('input', [1, 3, 640, 640]), 'yoloface_8n': ('images', [1, 3, 640, 640])}
+          'retinaface_r50': ('input', [1, 3, 640, 640]), 'yoloface_8n': ('images', [1, 3, 640, 640]),
+          'mb1_120x120.batch': ('input', ['batch', 3, 120, 120])}
 RESTORERS = ('restoreformer_plus_plus', 'gpen-bfr-512', 'gpen_bfr_256', 'codeformer.fp16', 'codeformerv0.1')
 MASKS = ('xseg', 'xseg_3', 'face_occluder')
 DETECTORS = ('det_10g', 'retinaface_10g', 'retinaface_r50', 'yoloface_8n')
@@ -72,6 +73,8 @@ def _fn(stem):
             return [np.linspace(0.0, 1.0, 800, dtype=np.float32)[:, None] * (0.5 + 0.1 * m),
                     np.linspace(-3.0, 3.0, 3200, dtype=np.float32).reshape(800, 4) + m,
                     np.linspace(-2.0, 2.0, 8000, dtype=np.float32).reshape(800, 10) - m]
+        if stem == 'mb1_120x120.batch':   # 62 normalised 3DMM parameters, one output
+            return [np.linspace(-1.5, 1.5, 62, dtype=np.float32)[None] + 0.1 * float(v.mean())]
         if stem == 'w600k_r50':
             return np.tile(v.reshape(1, -1)[:, :512] + 0.01 * v.mean(), (1, 1))
         n = 212 if stem == '2d106det' else 3309
@@ -165,9 +168,9 @@ class Metrics(unittest.TestCase):
     def test_non_finite_candidate_fails_on_every_metric(self):
         for stem in ac.SPECS:
             out = _fn(stem)(np.zeros_like(_probe(stem)))
-            if stem in DETECTORS:
+            if ac.SPECS[stem].kind == 'detector':     # a list of outputs (the 3DMM regressor has one)
                 bad = [o.copy() for o in out]
-                bad[1].flat[0] = np.nan
+                bad[min(1, len(bad) - 1)].flat[0] = np.nan
             else:
                 bad = out.copy()
                 bad.flat[0] = np.nan
@@ -846,6 +849,7 @@ class Wiring(unittest.TestCase):
         'retinaface.py': ['retinaface_10g', 'retinaface_r50'],
         'yoloface.py': ['yoloface_8n'],
         'face_util.py': ['det_10g', 'w600k_r50', '2d106det', '1k3d68'],
+        'geometry/tddfa3d_trt.py': ['mb1_120x120.batch'],
     }
 
     def test_every_site_runs_the_check_and_every_stem_has_a_spec(self):

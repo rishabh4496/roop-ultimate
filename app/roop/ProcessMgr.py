@@ -4037,6 +4037,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 return (-1e3, 0.0)
 
         order = sorted(range(len(pending)), key=lambda k: _depth(pending[k][1]))
+        # Faces with no 3DMM state yet (an older Stage 2 cache), fitted in one batch on the untouched plate.
+        if getattr(getattr(self, 'options', None), 'use_3dmm_geometry', True):
+            from roop.geometry.tddfa3d_trt import fit_faces
+            fit_faces(plate, [f for _, f in pending])
         # Per-thread tally of faces painted, read back by `update_progress` as the
         # delta over one finished frame (the pipeline monitor's faces/frame).
         _tls = getattr(self, '_tls', None)
@@ -4207,8 +4211,15 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         with _prof('alignment'):
             from roop.buffer_pool import get_crop_buffer
             crop_dst = get_crop_buffer(subsample_size)
+            # The face's 3-D geometry (roop/geometry): on a turned head its crop matrix replaces estimate_norm's
+            # (identical below 30 degrees of yaw) and its mesh silhouette bounds the paste. None = the 2-D path.
+            _geometry = None
+            if getattr(getattr(self, 'options', None), 'use_3dmm_geometry', True):
+                from roop.geometry.tddfa3d_trt import geometry_for
+                _geometry = geometry_for(target_face, plate.shape, subsample_size, swap_template)
             aligned_img, M = align_crop(plate, target_face.kps, subsample_size,
-                                        mode=swap_template, dst=crop_dst)
+                                        mode=swap_template, dst=crop_dst,
+                                        M=None if _geometry is None else np.array(_geometry.M_frame_to_crop))
         fake_frame = aligned_img
         target_face.matrix = M
         _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
@@ -5217,9 +5228,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 # M maps the frame onto the crop at orig_width; a crop that was
                 # not resized above pastes at scale 1.
                 scale_factor = 1 if _single_resample else int(upscale / orig_width)
-                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer)
+                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer, geometry=_geometry)
             else:
-                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer)
+                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer, geometry=_geometry)
         # Stage 6 Diagnostic View: None except inside a `/api/preview` asked for
         # diagnostics (roop/preview_diagnostics.py), so a render pays one read.
         _diag_sink = getattr(roop.globals, 'preview_diagnostics', None)

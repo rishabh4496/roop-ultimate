@@ -202,6 +202,7 @@ class ManifestTests(unittest.TestCase):
             APP / "roop" / "processors" / "Mask_FaceParser.py",
             APP / "roop" / "processors" / "Enhance_GPEN.py",
             APP / "roop" / "core.py",
+            APP / "roop" / "geometry" / "tddfa3d_trt.py",
         ])
         for e in mi.load_manifest():
             self.assertIn(os.path.basename(e.file), sources)

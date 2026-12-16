@@ -4603,6 +4603,12 @@ def _apply_surgical_settings(payload):
         roop_globals.occlusion_erosion = 3
 
 
+def _apply_geometry_settings(payload):
+    """3-D face geometry (roop/geometry): preview and run must agree, as for every helper here."""
+    for key in ("use_3dmm_geometry", "auto_roll_recovery", "profile_silhouette_clamp"):
+        setattr(roop_globals, key, bool(payload.get(key, getattr(roop_globals.CFG, key, True))))
+
+
 def _apply_enhancer_settings(payload):
     """Enhancer alignment + the second colour pass + tile diffusion, onto roop.globals.
 
@@ -4885,6 +4891,7 @@ def preview(payload: dict = Body(...)):
         roop_globals.face_detector_threshold = float(payload.get("face_detector_threshold", roop_globals.CFG.face_detector_threshold))
         roop_globals.face_detector_nms = float(payload.get("face_detector_nms", roop_globals.CFG.face_detector_nms))
         roop_globals.refine_landmarks = bool(payload.get("refine_landmarks", getattr(roop_globals.CFG, "refine_landmarks", False)))
+        _apply_geometry_settings(payload)
         roop_globals.swap_model_mask_strength = float(payload.get("swap_model_mask_strength", getattr(roop_globals.CFG, "swap_model_mask_strength", 0.0)))
         roop_globals.jaw_reshape = bool(payload.get("jaw_reshape", getattr(roop_globals.CFG, "jaw_reshape", False)))
         roop_globals.jaw_reshape_strength = float(payload.get("jaw_reshape_strength", getattr(roop_globals.CFG, "jaw_reshape_strength", 0.5)))
@@ -5743,6 +5750,7 @@ def _run_swap(payload, *, output_directory=None):
         _apply_temporal_compositing_settings(payload)
         _apply_temporal_quality_settings(payload)
         roop_globals.refine_landmarks = bool(payload.get("refine_landmarks", roop_globals.CFG.refine_landmarks))
+        _apply_geometry_settings(payload)
         roop_globals.swap_model_mask_strength = float(payload.get("swap_model_mask_strength", getattr(roop_globals.CFG, "swap_model_mask_strength", 0.0)))
         roop_globals.jaw_reshape = bool(payload.get("jaw_reshape", getattr(roop_globals.CFG, "jaw_reshape", False)))
         roop_globals.jaw_reshape_strength = float(payload.get("jaw_reshape_strength", getattr(roop_globals.CFG, "jaw_reshape_strength", 0.5)))

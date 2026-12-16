@@ -374,7 +374,7 @@ def _fit_reflected(kps):
     rotation, so what it returns for such a face is a degenerate fit whose
     scale has collapsed: a "crop" several face widths wide that is not a place
     on the frame. The recogniser's own crop is equally broken there, which is
-    what `face_util._upright_remeasure` exists to fix; this is the check that
+    what `face_util._preorient_faces` exists to fix; this is the check that
     keeps the broken geometry from being used AGAINST a neighbour when that
     step has not run.
     """
@@ -470,7 +470,7 @@ def stamp_contamination(faces):
     else, from the keypoints it carries NOW.
 
     Call this on the keypoints the recogniser actually cropped with. In
-    face_util that is AFTER `_upright_remeasure`, not before: an inverted face
+    face_util that is AFTER `face_util._preorient_faces`, not before: an inverted face
     (one person lying across the other, d6.mp4) comes out of the raw detector
     with its eyes labelled by IMAGE side, so fitting them to the ArcFace
     template needs a reflection. The similarity fit only allows a proper
@@ -503,7 +503,7 @@ def annotate(faces):
     face_util's detection path calls the two halves separately, because the
     junction suppression has to run before the orientation probe (a phantom
     must not be measured) while the contamination stamp has to wait for
-    `_upright_remeasure` (see `stamp_contamination`). This combined form stays
+    `face_util._preorient_faces` (see `stamp_contamination`). This combined form stays
     for callers that hold a final face list.
     """
     faces, dropped = suppress_merged(faces)

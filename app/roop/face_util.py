@@ -797,6 +797,103 @@ def _scale_face_coords(face, inv_scale: float) -> None:
             pass
 
 
+#: Roll pre-orientation triggers: a face rolled past this (degrees, from the label-free eye -> mouth axis) or detected
+#: below this confidence is re-detected on an upright window (see _preorient_faces).
+ROLL_TRIGGER_DEG = 35.0
+LOW_DET_SCORE = 0.5
+
+
+def _redetect_upright(frame, face, roll):
+    """`face` re-detected on a window rotated by -roll about it, its points mapped back to the frame (bbox kept),
+    or None when the window holds no face. One refinement: a residual roll the window detection still shows
+    (the first estimate came from mislabelled points) is composed in and the window cut again."""
+    from roop.geometry.face_geometry import apply_affine, invert_affine, roll_from_kps, upright_window
+    b = np.asarray(face.bbox, np.float64)
+    size = 2.0 * max(b[2] - b[0], b[3] - b[1])
+    if not np.isfinite(size) or size < 8.0:     # a degenerate box: nothing to cut out
+        return None
+    side = int(np.clip(round(size), 160, 640))
+    centre = np.asarray(face.kps, np.float64).reshape(5, 2).mean(0)
+    for attempt in range(2):
+        win_m = upright_window(centre, size, roll, side)
+        win = cv2.warpAffine(frame, win_m, (side, side), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        found = [w for w in (_detect_faces_raw(win) or []) if getattr(w, 'kps', None) is not None
+                 and np.linalg.norm(np.asarray(w.kps, np.float64).mean(0) - side / 2.0) < 0.25 * side]
+        best = max(found, key=lambda w: float(getattr(w, 'det_score', 0.0) or 0.0), default=None)
+        if best is None:
+            return None
+        residual = roll_from_kps(best.kps)
+        if attempt == 0 and abs(residual) > 15.0:
+            roll += residual
+            continue
+        break
+    inv = invert_affine(win_m)
+    for attr in ('kps', 'landmark_2d_106', 'landmark_3d_68'):
+        v = getattr(best, attr, None)
+        if v is not None:
+            a = np.asarray(v, np.float32).copy()
+            a[:, :2] = apply_affine(inv, a[:, :2])
+            if a.shape[1] == 3:
+                a[:, 2] *= size / side          # depth is in window pixels too
+            setattr(best, attr, a)
+    best.bbox = np.asarray(face.bbox, np.float32)
+    best['_roll_pre_rot'] = float((roll + 180.0) % 360.0 - 180.0)
+    for k, v in face.items():                   # annotations the first detection already carries
+        best.setdefault(k, v)
+    _bp.count('aux.preorient.redetected')
+    return best
+
+
+def _preorient_faces(frame, faces):
+    """Re-detect rolled (or weakly detected) faces on a window rotated upright, before anything reads their landmarks.
+
+    A detector and its landmark models are trained on upright faces: on a face rolled past ~45 degrees they label the
+    eyes and mouth corners in screen order, which mirrors the alignment crop. Each such face is cut out by ONE affine
+    (rotate by -roll about the face, scale to the window), detected again with every aux model, and its points mapped
+    back through the inverse of that same affine (_redetect_upright). Upright, confident faces pay one angle
+    computation. When the window finds nothing, the keypoints are only relabelled into upright order."""
+    from roop.geometry.face_geometry import roll_from_kps, upright_order_kps
+    out = []
+    for f in faces:
+        if getattr(f, 'kps', None) is None or getattr(f, 'bbox', None) is None:
+            out.append(f)
+            continue
+        roll = roll_from_kps(f.kps)
+        score = float(getattr(f, 'det_score', 1.0) or 0.0)
+        if abs(roll) <= ROLL_TRIGGER_DEG and score >= LOW_DET_SCORE:
+            out.append(f)
+            continue
+        best = _redetect_upright(frame, f, roll)
+        if best is None or (abs(roll) <= ROLL_TRIGGER_DEG and float(best.det_score or 0.0) <= score):
+            if abs(roll) > ROLL_TRIGGER_DEG:
+                f.kps = upright_order_kps(f.kps, roll)
+                f['_roll_pre_rot'] = float(roll)
+            out.append(f)
+            continue
+        out.append(best)
+    return out
+
+
+def _reorient_inverted(frame, faces):
+    """Faces whose 3DMM fit was rejected and that were never pre-rotated: the detector may have read an upside-down
+    face as upright (mouth corners labelled as eyes, so the keypoint roll says ~0). Try the window turned by 180
+    degrees; keep the re-detection only when its own fit is accepted."""
+    from roop.geometry.face_geometry import roll_from_kps
+    from roop.geometry.tddfa3d_trt import fit_faces
+    out = []
+    for f in faces:
+        g = f.get('_geom')
+        if g is None or np.size(g) != 0 or f.get('_roll_pre_rot') is not None:
+            out.append(f)
+            continue
+        best = _redetect_upright(frame, f, roll_from_kps(f.kps) + 180.0)
+        if best is not None:
+            best['_geom'] = None
+            fit_faces(frame, [best])
+        out.append(best if best is not None and np.size(best.get('_geom')) else f)
+    return out
+
+
 def _offset_face_coords(face, ox: float, oy: float) -> None:
     """Shift a Face's spatial fields by (ox, oy) in place (used to map faces
     detected in a cropped ROI back to full-frame coordinates)."""
@@ -1276,6 +1373,11 @@ def _enrich_detected_faces(frame, faces):
             _bp.count('aux.contact.merged_dropped', int(_merged))
             _note_merged(_merged)
 
+    # Before the landmarks are refined or read: a rolled face is re-landmarked upright.
+    if faces and getattr(roop.globals, 'auto_roll_recovery', True):
+        faces = _preorient_faces(frame, faces)
+
+    # On the keypoints the recogniser cropped with, i.e. after the pre-orientation (face_contact.stamp_contamination).
     if faces:
         face_contact.stamp_contamination(faces)
 
@@ -1284,9 +1386,18 @@ def _enrich_detected_faces(frame, faces):
         _stash_recognition_crops(frame, faces)
         for f in faces:
             _refine_kps_from_68(f)
-    # Last: everything above can write kps / landmarks / embeddings, and this is the one
+    # Everything above can write kps / landmarks / embeddings, and this is the one
     # exit every analyser path shares. See roop/face_sanity.py.
-    return sanitize_faces(faces) if faces else []
+    faces = sanitize_faces(faces) if faces else []
+    # Last: the 3DMM fit reads the final keypoints (roop/geometry; a no-op without its weights).
+    if faces and getattr(roop.globals, 'use_3dmm_geometry', True):
+        from roop.geometry.tddfa3d_trt import fit_faces
+        if fit_faces(frame, faces) < len(faces) and getattr(roop.globals, 'auto_roll_recovery', True):
+            turned = _reorient_inverted(frame, faces)
+            if any(a is not b for a, b in zip(turned, faces)):
+                face_contact.stamp_contamination(turned)
+            faces = turned
+    return faces
 
 
 def _bbox_iou_simple(a, b):
@@ -2100,8 +2211,10 @@ def estimate_norm(lmk, image_size=112, mode="arcface", sar=None):
 
 
 # aligned, M = norm_crop2(f[1], face.kps, 512)
-def align_crop(img, landmark, image_size=112, mode="arcface", dst=None):
-    M = estimate_norm(landmark, image_size, mode)
+def align_crop(img, landmark, image_size=112, mode="arcface", dst=None, M=None):
+    """`M` = a frame -> crop matrix already solved (FaceGeometry.M_frame_to_crop); else estimate_norm's."""
+    if M is None:
+        M = estimate_norm(landmark, image_size, mode)
     # Replicate the frame edge instead of filling with BLACK.
     #
     # This crop is the swap model's input. When a face runs off the edge of the
@@ -2332,7 +2445,7 @@ def swap_moved_the_face(result, plate_kps, bbox, tol=None, rotation_action=None,
     `rotation_action` is the turn the pipeline applied to this face, and it is
     passed to the re-detection so the result is read the same way up the plate
     was. Without it this guard destroys good swaps on rolled faces: the plate's
-    keypoints have been corrected by `_upright_remeasure`, the re-detection has
+    keypoints have been corrected by `_preorient_faces`, the re-detection has
     not, and on an inverted face the raw detector confidently returns an upright
     constellation with the mouth points on the forehead. The two disagree by the
     whole inversion error, `moved` lands far over any tolerance, and a correct

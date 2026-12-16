@@ -27,6 +27,7 @@ UNMANAGED = {
     # -- canary / probe sessions: they exist to compare against, or to ask a question of, the device
     "roop/aux_canary.py": (2, "reference + rebuild sessions the startup canary owns; its tiers end on CPU on purpose"),
     "roop/face_util.py": (1, "rebuild lambda handed to aux_canary.guard"),
+    "roop/geometry/tddfa3d_trt.py": (1, "CPU-by-design: no GPU in the chain, or the explicit chain a test asks for"),
     "roop/processors/Enhance_RestoreFormerPPlus.py": (1, "rebuild lambda handed to aux_canary.guard"),
     "roop/processors/Mask_XSeg.py": (2, "ROOP_TRT_BOUND input-name probe + rebuild lambda handed to aux_canary.guard"),
     "roop/processors/FaceSwapInsightFace.py": (4, "3 CPU-by-design converters/recognisers + the swap canary's reference session"),

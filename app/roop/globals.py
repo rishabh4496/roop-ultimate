@@ -100,6 +100,11 @@ light_harmonizer_shadow_occlusion = 0.6
 # Alignment refinement: derive the 5 arcface keypoints from the 68-point
 # landmarks (more stable at angles than the detector's raw 5 kps).
 refine_landmarks = False
+# 3-D face geometry (roop/geometry): the 3DMM fit and its crop matrix on turned heads, the upright re-detection of
+# rolled faces before landmarking (face_util._preorient_faces), and the mesh-silhouette bound on the paste matte.
+use_3dmm_geometry = True
+auto_roll_recovery = True
+profile_silhouette_clamp = True
 # Swap-model face mask (hififace / hyperswap emit one as a second graph output).
 # Percent: how strongly to trim the paste matte to where the NET says it drew a
 # face. Unlike the two above this is not pose-gated — the model's verdict is
