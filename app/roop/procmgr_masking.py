@@ -725,7 +725,8 @@ class MaskingMixin:
                         if face_kps is not None else None)
             with _prof('stage4_color'):
                 upsk_face = crop_grade(upsk_face, stage4.aligned_plate, stage4.masks,
-                                       alpha, crop_kps, stage4.settings)
+                                       alpha, crop_kps, stage4.settings,
+                                       options=stage4.options, eye_gates=stage4.eye_gates)
             fake_face = upsk_face
         else:
             img_matte = np.zeros((upsk_face.shape[0], upsk_face.shape[1]), dtype=np.uint8)
@@ -971,7 +972,8 @@ class MaskingMixin:
                 roi_paste = camera_match(
                     roi_paste, plate_roi, skin, roi_samples[..., 1] >= .999,
                     acuity=stage4.settings.acuity, grain=stage4.settings.grain,
-                    seed=grain_match._seed(frame_index, track_id, (x0, y0)))
+                    seed=grain_match._seed(frame_index, track_id, (x0, y0)),
+                    lens=bool(getattr(stage4.options, 'camera_lens_grain_match', False)))
             with _prof('stage4_composite'):
                 blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
                                if stage4.settings.mode == 'multiband' else

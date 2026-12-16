@@ -7,6 +7,55 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-17
 
+- **Stage 5 photometric / lens realism** (`feat/stage5-photometric-realism`). Six new settings, all
+  default on: `hdr_cast_shadow_transfer`, `skin_undertone_continuity`, `corneal_catchlight_transfer`,
+  `inner_mouth_dental_preserve`, `expression_micro_wrinkles` and `camera_lens_grain_match`. They run
+  inside the Stage 4 compositor (`compositor.crop_grade` and `camera_match`), so they apply to the
+  RealityUX + multiband path. The legacy compositor is unchanged, apart from the oral-cavity restore
+  now also obeying `inner_mouth_dental_preserve`.
+  - The shadow, wrinkle and catchlight passes work in linear FP32 light. Each decodes once through the
+    session's own view curve (`hdr_color.view_to_linear`: BT.1886, plus the HDR roll-off in a managed
+    HDR session) and encodes once through its exact inverse. The SDR round trip is the identity on all
+    256 codes.
+  - **Cast shadows** (`light_harmonizer.shading_ratio_transfer`): a plate-guided shading ratio with a
+    radius of 10% of the face, solved on a 256 grid. Light above 0.9 is split off and kept, so it
+    stays above 1.0 in HDR. The ratio is clamped to [1/8, 1.1]. **Undertone**
+    (`undertone_continuity`): a*/b* from the plate ring (skin, ears, neck) against the swapped band,
+    faded inward from the matte edge. **Catchlights** (`eyelid_preserver.transfer_catchlights`): plate
+    glints on the parser eye labels, gated per eye by Stage 3 pose. **Wrinkles**
+    (`frequency_split.quotient_detail`): replace `expression_detail` when on. **Lens**
+    (`motion_blur.match_defocus`, `grain_match.noise_curve` / `lateral_shift`): a solved Gaussian
+    PSF with a centre/rim depth-of-field split, grain per brightness bin, and the plate's local
+    lateral chromatic aberration. **Lip-sync** always takes the inner mouth back
+    (`mouth_custody.dental_preserve`).
+  - Two defects were found on a real render, not by the synthetic tests. In the first version of the
+    render, face SSIM fell from 0.981 to 0.967 and PSNR from 38.5 to 30.1 dB, a visible grey cast with
+    a hard patch:
+    - The undertone field recoloured the whole face, and `_masked_low`'s raw-pixel fallback left a
+      hard edge.
+    - A 4% shadow radius read the plate's nose shading as light (+64 levels).
+    The undertone is now chroma only, because matching L darkened the jaw toward the chin's own
+    shadow (p99 16 levels). After the fixes, the RTX 4070 regression render gives SSIM 0.980,
+    PSNR 35.8 dB, 300/300 swapped, PASS.
+  - Cost: the compositor is host-side, so Stage 5 adds no GPU work and no transfer. The brief's
+    "< 2 ms GPU per face" is therefore met trivially and is not the real cost. In the render, per
+    face: `stage4_color` 12.8 to 25.0 ms and `stage4_camera` 2.5 to 7.9 ms of CPU (+17.6 ms); unit
+    bench at 512 px: +29.5 ms. The end-to-end fps effect was **not measured**: one uncounterbalanced
+    300-frame pair.
+  - **Unverified:**
+    - The wrinkle gate (`_CREASE_E0/E1`) was set on synthetic creases. The regression clip's plate
+      reads at most 5e-5 against E0 8e-4, so it never fires there.
+    - No real cast-shadow, HDR, lip-sync or creasing footage was rendered.
+    - BiSeNet has no separate teeth, gum or tongue classes, so the inner mouth is class 11 as a whole.
+    - `FaceGeometry.normal_map_3d` is still not built, so the shading ratio does not use normals.
+    - Gaze/pupil re-alignment was not built.
+    - The RTX 3060 was not run.
+  - Full suite: 7410 passed, 6 failed, 53 min. One failure was the new test file missing the
+    `load_tests` hook (fixed). The other five predate this change:
+    - the ui_v2 history reload test (3 cases): `FaceSet.face_poses` is missing, and it fails the
+      same way at HEAD;
+    - the `faces =` naming subtest: `ProcessMgr.py:2770` is the same at HEAD;
+    - the detector 1080p latency test, which passes when run on its own.
 - **Stage 4 temporal engine.** Video defaults now enable `temporal_trajectory_smooth`,
   `temporal_flow_mask_lock`, and `temporal_hf_detail_carry`. Stage 2 fits centered,
   visibility-weighted trajectories and seals them with the packed 3DMM pose and projected

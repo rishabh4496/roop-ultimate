@@ -1242,6 +1242,30 @@
       "default": true,
       "type": "bool"
     },
+    "hdr_cast_shadow_transfer": {
+      "default": true,
+      "type": "bool"
+    },
+    "skin_undertone_continuity": {
+      "default": true,
+      "type": "bool"
+    },
+    "corneal_catchlight_transfer": {
+      "default": true,
+      "type": "bool"
+    },
+    "inner_mouth_dental_preserve": {
+      "default": true,
+      "type": "bool"
+    },
+    "expression_micro_wrinkles": {
+      "default": true,
+      "type": "bool"
+    },
+    "camera_lens_grain_match": {
+      "default": true,
+      "type": "bool"
+    },
     "pre_recognition_overlap_isolation": {
       "default": "auto",
       "type": "str"

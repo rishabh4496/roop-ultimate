@@ -295,3 +295,25 @@ def preserve_eyelids(
         return blended, meta
 
     return swapped_crop.copy(), meta
+
+
+def transfer_catchlights(face_lin: np.ndarray, plate_lin: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    """Add the plate's corneal catchlights to the swapped eyes, additively in LINEAR light.
+
+    `face_lin` / `plate_lin` are linear BGR over one crop; `weight` (0..1) is the eye region already feathered off the
+    lash line and tear duct and multiplied by the per-eye pose gates. A glint is plate light well above its local
+    surround; on those pixels the eye gets the light it lacks against the plate (max(plate - face, 0)), so the glint
+    sits where the target's environment put it (the target's gaze) and a face that already carries it is not
+    brightened twice."""
+    ys, xs = np.nonzero(weight > 1e-3)
+    if ys.size == 0:
+        return face_lin
+    sl = (slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1))
+    sigma = max(1.5, 0.03 * face_lin.shape[1])     # well above a glint's size, so its surround is the iris
+    rec709 = np.array([[0.0722, 0.7152, 0.2126]], np.float32)
+    luma = cv2.transform(plate_lin[sl], rec709)
+    is_glint = (luma > 2.0 * cv2.GaussianBlur(luma, (0, 0), sigma)) & (luma > 0.05)
+    lack = np.maximum(plate_lin[sl] - face_lin[sl], 0.0)
+    out = face_lin.copy()
+    out[sl] += (weight[sl] * is_glint)[..., None] * lack
+    return out

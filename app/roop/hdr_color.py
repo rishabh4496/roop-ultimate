@@ -337,6 +337,30 @@ def rolloff_inverse(y, headroom: float, knee: float = VIEW_KNEE):
     return np.where(y <= knee, y, knee + (1.0 - knee) * u)
 
 
+def view_to_linear(code, headroom: float = 1.0) -> np.ndarray:
+    """Working-view code values (0..255, uint8 or float) -> linear Rec.709 FP32: the exact inverse of
+    `HdrTransform.view_encode` (BT.1886 for SDR; plus the highlight roll-off inside an HDR session, so
+    linear values above 1.0 come back). `linear_to_view` is its inverse: decode once, encode once."""
+    code = np.asarray(code)
+    if code.dtype == np.uint8:
+        lin = cv2.LUT(code, _BT1886_LUT)
+    else:
+        lin = cv2.pow(np.clip(code.astype(np.float32) * np.float32(1 / 255), 0.0, 1.0), 2.4)
+    return rolloff_inverse(lin, headroom).astype(np.float32) if headroom > 1.0 else lin
+
+
+_BT1886_LUT = (np.arange(256, dtype=np.float64) / 255.0) ** 2.4
+_BT1886_LUT = _BT1886_LUT.astype(np.float32).reshape(1, 256)
+
+
+def linear_to_view(lin, headroom: float = 1.0) -> np.ndarray:
+    """Linear Rec.709 FP32 -> working-view code values (float32, 0..255). Above-white light rolls off
+    smoothly inside an HDR session instead of clipping; SDR clips at 1.0, as its 8-bit view must."""
+    x = np.maximum(np.asarray(lin, dtype=np.float32), 0.0)
+    x = rolloff(x, headroom).astype(np.float32) if headroom > 1.0 else np.minimum(x, 1.0)
+    return cv2.pow(x, 1 / 2.4) * np.float32(255)
+
+
 # ── Stream description ───────────────────────────────────────────────────────
 
 @dataclass

@@ -1,6 +1,10 @@
 from roop.target_selection import normalize_target_selection
 
 
+STAGE5_FLAGS = ('hdr_cast_shadow_transfer', 'skin_undertone_continuity', 'corneal_catchlight_transfer',
+                'inner_mouth_dental_preserve', 'expression_micro_wrinkles', 'camera_lens_grain_match')
+
+
 class ProcessOptions:
 
     @property
@@ -108,6 +112,9 @@ class ProcessOptions:
                                             if temporal_flow_mask_lock is None else temporal_flow_mask_lock)
         self.temporal_hf_detail_carry = bool(getattr(cfg, 'temporal_hf_detail_carry', True)
                                              if temporal_hf_detail_carry is None else temporal_hf_detail_carry)
+        # Stage 5 photometric / lens realism, read by roop/compositor.py through Stage4Layer.options.
+        for key in STAGE5_FLAGS:
+            setattr(self, key, bool(getattr(cfg, key, True)))
         self.use_3dmm_geometry = bool(getattr(_g, 'use_3dmm_geometry', True) if use_3dmm_geometry is None else use_3dmm_geometry)
         self.auto_roll_recovery = bool(getattr(_g, 'auto_roll_recovery', True) if auto_roll_recovery is None else auto_roll_recovery)
         self.profile_silhouette_clamp = bool(getattr(_g, 'profile_silhouette_clamp', True)

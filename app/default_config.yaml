@@ -75,6 +75,12 @@ occlusion_weighted_alignment: true
 temporal_trajectory_smooth: true
 temporal_flow_mask_lock: true
 temporal_hf_detail_carry: true
+hdr_cast_shadow_transfer: true
+skin_undertone_continuity: true
+corneal_catchlight_transfer: true
+inner_mouth_dental_preserve: true
+expression_micro_wrinkles: true
+camera_lens_grain_match: true
 output_face_scale: 0
 output_image_format: png
 output_method: File

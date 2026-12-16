@@ -310,3 +310,77 @@ class MotionBlurHarmonizer:
                 self._states.clear()
             else:
                 self._states.pop(track_id, None)
+
+
+def _detail_energy(gray: np.ndarray, where: np.ndarray) -> float:
+    # Same metric as compositor._acuity: Laplacian variance after a light denoise.
+    return float(cv2.Laplacian(cv2.GaussianBlur(gray, (3, 3), .65), cv2.CV_32F)[where].var())
+
+
+def _noise_energy(sigma_noise: float, blur: float = 0.0) -> float:
+    """Energy white noise of std `sigma_noise` contributes to `_detail_energy` after a Gaussian `blur`."""
+    impulse = np.zeros((25, 25), np.float32)
+    impulse[12, 12] = 1.0
+    if blur > 0:
+        impulse = cv2.GaussianBlur(impulse, (0, 0), blur)
+    k = cv2.Laplacian(cv2.GaussianBlur(impulse, (3, 3), .65), cv2.CV_32F)
+    return float(sigma_noise) ** 2 * float((k * k).sum())
+
+
+def _solve_sigma(src: np.ndarray, src_where, target_energy: float, src_noise: float) -> float:
+    """Gaussian sigma that brings the source's noise-free detail energy down to `target_energy` (bisection)."""
+    def signal(sigma):
+        b = cv2.GaussianBlur(src, (0, 0), sigma) if sigma > 0 else src
+        return _detail_energy(b, src_where) - _noise_energy(src_noise, sigma)
+
+    if signal(0.0) <= target_energy * 1.1:
+        return 0.0
+    lo, hi = 0.2, 8.0
+    for _ in range(12):
+        mid = (lo * hi) ** 0.5
+        lo, hi = (mid, hi) if signal(mid) > target_energy else (lo, mid)
+    return (lo * hi) ** 0.5
+
+
+def match_defocus(source: np.ndarray, target: np.ndarray, src_where: np.ndarray, ref_where: np.ndarray,
+                  strength: float = 1.0) -> np.ndarray:
+    """Blur the pasted face to the lens's measured acuity, with depth-of-field falloff.
+
+    Acuity is the Laplacian detail energy of the plate's untouched head / neck skin (`ref_where`) against the swap's
+    skin (`src_where`), each with its own sensor noise's share removed (Immerkaer sigma, exact for white noise), so a
+    noisy plate is not read as sharp. The Gaussian PSF that matches them is SOLVED (bisection), not guessed. When both
+    the centre of the face (nose) and its rim (cheeks, ears) carry enough skin, each gets its own PSF and they are
+    mixed radially, so a shallow depth of field softens the ears more than the nose tip. `strength` blends toward
+    the blurred face as `compositor._acuity` does. Float32 out."""
+    from roop.grain_match import noise_sigma
+
+    if strength <= 0 or np.count_nonzero(src_where) < 32 or np.count_nonzero(ref_where) < 32:
+        return source
+    src = cv2.cvtColor(np.asarray(source, np.float32), cv2.COLOR_BGR2GRAY)
+    dst = cv2.cvtColor(np.asarray(target, np.float32), cv2.COLOR_BGR2GRAY)
+    src_noise = noise_sigma(src, src_where) or 0.0
+    dst_noise = noise_sigma(dst, ref_where) or 0.0
+
+    def sigma_for(s_where, r_where):
+        energy = max(_detail_energy(dst, r_where) - _noise_energy(dst_noise), 0.0)
+        return _solve_sigma(src, s_where, energy, src_noise)
+
+    h, w = src.shape
+    ys, xs = np.nonzero(src_where)
+    cy, cx = ys.mean(), xs.mean()
+    half = 0.5 * max(np.ptp(ys), np.ptp(xs), 1)
+    yy, xx = np.mgrid[0:h, 0:w]
+    radial = np.clip(np.hypot(yy - cy, xx - cx) / half, 0.0, 1.0).astype(np.float32)
+    centre = radial < 0.5
+    parts = [(src_where & m, ref_where & m) for m in (centre, ~centre)]
+    if all(np.count_nonzero(s) >= 200 and np.count_nonzero(r) >= 200 for s, r in parts):
+        sigmas = [sigma_for(s, r) for s, r in parts]
+    else:
+        sigmas = [sigma_for(src_where, ref_where)] * 2
+    if max(sigmas) <= 0:
+        return source
+    image = np.asarray(source, np.float32)
+    blurred = [cv2.GaussianBlur(image, (0, 0), s) if s > 0 else image for s in sigmas]
+    mix = (radial * radial * (3 - 2 * radial))[..., None] if sigmas[0] != sigmas[1] else 0.0
+    softened = blurred[0] + (blurred[1] - blurred[0]) * mix
+    return image + (softened - image) * float(min(strength, 1.0))

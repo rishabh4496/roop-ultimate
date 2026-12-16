@@ -215,6 +215,12 @@ export interface SwapPipelineConfig {
   temporal_trajectory_smooth: boolean;
   temporal_flow_mask_lock: boolean;
   temporal_hf_detail_carry: boolean;
+  hdr_cast_shadow_transfer: boolean;
+  skin_undertone_continuity: boolean;
+  corneal_catchlight_transfer: boolean;
+  inner_mouth_dental_preserve: boolean;
+  expression_micro_wrinkles: boolean;
+  camera_lens_grain_match: boolean;
   pre_recognition_overlap_isolation: string;
   pose_gated_far_eye_damping: boolean;
   pose_gated_anatomical_restores: boolean;

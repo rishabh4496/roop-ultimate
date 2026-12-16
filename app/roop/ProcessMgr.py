@@ -4607,7 +4607,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     with _prof('stage4_mask'):
                         stage4_bundle = build_mask(
                             1.0 - xseg_keep, labels, boundary, taper=taper,
-                            preserve=stage4.preserve, erode_dilate=stage4.erode_dilate,
+                            preserve=mouth_custody.dental_preserve(stage4.preserve, self.options, roop.globals),
+                            erode_dilate=stage4.erode_dilate,
                             border_fade=stage4.border_fade, gaussian_blur=stage4.gaussian_blur,
                             occluder_size=stage4.occluder_size, stabilize=None)
                     _img_mask = 1.0 - stage4_bundle.final_alpha
@@ -5322,7 +5323,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     alpha = np.maximum(alpha, stage4_bundle.boundary * fit_mask(included))
             if stage4_brush is not None:
                 alpha *= 1.0 - fit_mask(stage4_brush)
-            stage4_layer = Stage4Layer(stage4, stage4_bundle, alpha, aligned_img, plate)
+            _gates = (_geometry.eye_restore_gates()
+                      if _geometry is not None and getattr(self.options, 'pose_gated_anatomical_restores', True)
+                      else (1.0, 1.0))
+            stage4_layer = Stage4Layer(stage4, stage4_bundle, alpha, aligned_img, plate,
+                                       options=self.options, eye_gates=_gates)
         with _prof('blend'):
             if enhanced_frame is None:
                 # M maps the frame onto the crop at orig_width; a crop that was
@@ -5547,7 +5552,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             and float(_expression_plan.get('mouth_strength', 0.0) or 0.0) > 0.0)
         if (not self.options.restore_original_mouth and not lipsync_wins and not _mouth_fallback
                 and not _expression_mouth_active):
-            _oral = bool(getattr(roop.globals, 'oral_cavity_restore', True))
+            _oral = bool(getattr(roop.globals, 'oral_cavity_restore', True)
+                         and getattr(self.options, 'inner_mouth_dental_preserve', True))
             _force_mouth = bool(getattr(roop.globals, 'inner_mouth_preserve', False))
             if _oral or _force_mouth:
                 from roop.oral_cavity import reconstruct_inner_mouth_geometry

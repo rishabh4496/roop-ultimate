@@ -1287,6 +1287,13 @@ class Settings:
         self.temporal_trajectory_smooth = self.default_get(data, 'temporal_trajectory_smooth', True)
         self.temporal_flow_mask_lock = self.default_get(data, 'temporal_flow_mask_lock', True)
         self.temporal_hf_detail_carry = self.default_get(data, 'temporal_hf_detail_carry', True)
+        # Stage 5 photometric / lens realism (roop/compositor.py crop_grade, camera_match)
+        self.hdr_cast_shadow_transfer = self.default_get(data, 'hdr_cast_shadow_transfer', True)
+        self.skin_undertone_continuity = self.default_get(data, 'skin_undertone_continuity', True)
+        self.corneal_catchlight_transfer = self.default_get(data, 'corneal_catchlight_transfer', True)
+        self.inner_mouth_dental_preserve = self.default_get(data, 'inner_mouth_dental_preserve', True)
+        self.expression_micro_wrinkles = self.default_get(data, 'expression_micro_wrinkles', True)
+        self.camera_lens_grain_match = self.default_get(data, 'camera_lens_grain_match', True)
         self.pre_recognition_overlap_isolation = self.default_get(data, 'pre_recognition_overlap_isolation', 'auto')
         self.pose_gated_far_eye_damping = self.default_get(data, 'pose_gated_far_eye_damping', True)
         self.pose_gated_anatomical_restores = self.default_get(data, 'pose_gated_anatomical_restores', True)
@@ -1746,6 +1753,12 @@ class Settings:
             'temporal_trajectory_smooth': self.temporal_trajectory_smooth,
             'temporal_flow_mask_lock': self.temporal_flow_mask_lock,
             'temporal_hf_detail_carry': self.temporal_hf_detail_carry,
+            'hdr_cast_shadow_transfer': self.hdr_cast_shadow_transfer,
+            'skin_undertone_continuity': self.skin_undertone_continuity,
+            'corneal_catchlight_transfer': self.corneal_catchlight_transfer,
+            'inner_mouth_dental_preserve': self.inner_mouth_dental_preserve,
+            'expression_micro_wrinkles': self.expression_micro_wrinkles,
+            'camera_lens_grain_match': self.camera_lens_grain_match,
             'pre_recognition_overlap_isolation': self.pre_recognition_overlap_isolation,
             'pose_gated_far_eye_damping': self.pose_gated_far_eye_damping,
             'pose_gated_anatomical_restores': self.pose_gated_anatomical_restores,

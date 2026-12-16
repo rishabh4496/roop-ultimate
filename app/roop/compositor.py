@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from roop import color_engine, linear_blend
-from roop.mask_engine import MaskBundle, fit_mask
+from roop.mask_engine import REGIONS, MaskBundle, fit_mask
 from roop.stage4_settings import Stage4Settings
 
 
@@ -17,6 +17,8 @@ class Stage4Layer:
     alpha: np.ndarray
     aligned_plate: np.ndarray
     plate: np.ndarray
+    options: object = None              # ProcessOptions: the Stage 5 flags (ProcessOptions.STAGE5_FLAGS)
+    eye_gates: tuple = (1.0, 1.0)       # Stage 3 per-eye pose gates, image-left eye first
 
 
 def laplacian_blend(source, target, alpha, levels=4):
@@ -75,18 +77,66 @@ def warp_matte(alpha, matrix, shape, *, full_frame=False):
     return matte, int(x0), int(y0)
 
 
-def crop_grade(face, aligned_plate, bundle, alpha, points, settings):
+def crop_grade(face, aligned_plate, bundle, alpha, points, settings, options=None, eye_gates=(1.0, 1.0)):
+    def flag(key):
+        return bool(getattr(options, key, False))
+
     h, w = face.shape[:2]
     plate = cv2.resize(aligned_plate, (w, h), interpolation=cv2.INTER_LINEAR)
     weight = fit_mask(alpha, (h, w))
     skin = (fit_mask(bundle.skin, (h, w)) >= .999) & (weight > .7)
     result = color_engine.transfer(face, plate, skin, settings.color_mode)
     result = color_engine.match_lighting(result, plate, skin, settings.lighting)
-    result = color_engine.expression_detail(result, plate, skin, points, settings.dynamic_detail)
+    if flag("skin_undertone_continuity"):
+        from roop.light_harmonizer import undertone_continuity
+        result = undertone_continuity(result, plate, alpha, bundle.labels)
+    wrinkles = flag("expression_micro_wrinkles") and settings.dynamic_detail > 0
+    if not wrinkles:
+        result = color_engine.expression_detail(result, plate, skin, points, settings.dynamic_detail)
+    shadow, catchlights = flag("hdr_cast_shadow_transfer"), flag("corneal_catchlight_transfer")
+    if shadow or wrinkles or catchlights:
+        result = _linear_light(result, plate, bundle, weight, skin, points, settings.dynamic_detail,
+                               shadow=shadow, wrinkles=wrinkles, catchlights=catchlights, eye_gates=eye_gates)
     if bundle.labels is not None and any(any(grade) for grade in settings.grades.values()):
         labels = cv2.resize(bundle.labels, (w, h), interpolation=cv2.INTER_NEAREST)
         result = color_engine.grade_regions(result, labels, weight, settings.grades)
     return np.rint(result).clip(0, 255).astype(np.uint8)
+
+
+def _eye_weight(labels, shape, points, gates):
+    """Parser eye classes, eroded off the lash line and tear duct and feathered, times each eye's pose gate."""
+    eyes = cv2.erode(np.isin(labels, REGIONS["eyes"]).astype(np.uint8), np.ones((3, 3), np.uint8))
+    soft = cv2.resize(cv2.GaussianBlur(eyes.astype(np.float32), (0, 0), 1.0), shape[::-1],
+                      interpolation=cv2.INTER_LINEAR)
+    if points is not None and min(gates) < 1.0:
+        mid = 0.5 * (float(points[0][0]) + float(points[1][0]))
+        soft *= np.where(np.arange(shape[1]) < mid, gates[0], gates[1]).astype(np.float32)[None, :]
+    return soft
+
+
+def _linear_light(result, plate, bundle, weight, skin, points, detail, *, shadow, wrinkles, catchlights, eye_gates):
+    """Stage 5 photometric ops in linear FP32 light: decoded once through the session's own view curve
+    (BT.1886, plus the HDR roll-off inside a managed HDR session) and encoded once through its inverse."""
+    from roop import hdr_color, hdr_pipeline
+
+    peak = hdr_pipeline.view_headroom()
+    face_lin = hdr_color.view_to_linear(result, peak)
+    plate_lin = hdr_color.view_to_linear(plate, peak)
+    shape = skin.shape
+    if shadow:
+        from roop.light_harmonizer import shading_ratio_transfer
+        face_lin = shading_ratio_transfer(face_lin, plate_lin, skin, weight, peak=peak)
+    if wrinkles:
+        found = color_engine.wrinkle_regions(shape, points)
+        if found is not None:
+            from roop.processors.frequency_split import quotient_detail
+            safe = cv2.erode(skin.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(np.float32)
+            face_lin = quotient_detail(face_lin, plate_lin, found[0] * safe, detail)
+    if catchlights and bundle.labels is not None:
+        from roop.eyelid_preserver import transfer_catchlights
+        face_lin = transfer_catchlights(face_lin, plate_lin,
+                                        _eye_weight(bundle.labels, shape, points, eye_gates) * weight)
+    return hdr_color.linear_to_view(face_lin, peak)
 
 
 def _acuity(source, target, skin, strength):
@@ -117,7 +167,7 @@ def _acuity(source, target, skin, strength):
     return cv2.addWeighted(source, 1 - strength, softened, strength, 0)
 
 
-def _grain(source, target, skin, target_skin, strength, seed):
+def _grain(source, target, skin, target_skin, strength, seed, curve=False):
     if np.count_nonzero(skin) < 32 or strength <= 0:
         return source
     src = cv2.cvtColor(source, cv2.COLOR_BGR2YCrCb)
@@ -127,11 +177,25 @@ def _grain(source, target, skin, target_skin, strength, seed):
         residual = (image - cv2.GaussianBlur(image, (3, 3), .7))[where]
         return 1.4826 * np.median(np.abs(residual - np.median(residual, axis=0)), axis=0)
 
-    source_sigma = deviation(src, skin)
-    target_sigma = deviation(dst, target_skin)
-    sigma = np.minimum(5.0, np.sqrt(np.maximum(0, target_sigma ** 2 - source_sigma ** 2)) * strength)
-    if not np.any(sigma > .05):
-        return source
+    if curve and np.count_nonzero(target_skin) >= 32:
+        # Sensor noise rises in the shadows: luma and chroma sigma per brightness bin, interpolated per pixel.
+        from roop.grain_match import CURVE_BINS, noise_curve
+        level_src = cv2.GaussianBlur(src[..., 0], (0, 0), 2.0)
+        level_dst = cv2.GaussianBlur(dst[..., 0], (0, 0), 2.0)
+        edges = np.quantile(level_dst[target_skin], np.linspace(0.0, 1.0, CURVE_BINS + 1))
+        source_curve = noise_curve(src - cv2.GaussianBlur(src, (3, 3), .7), level_src, skin, edges)
+        target_curve = noise_curve(dst - cv2.GaussianBlur(dst, (3, 3), .7), level_dst, target_skin, edges)
+        add = np.minimum(5.0, np.sqrt(np.maximum(0, target_curve ** 2 - source_curve ** 2)) * strength)
+        if not np.any(add > .05):
+            return source
+        centres = 0.5 * (edges[:-1] + edges[1:])
+        sigma = np.stack([np.interp(level_src, centres, add[:, c]) for c in range(3)], axis=-1)
+    else:
+        source_sigma = deviation(src, skin)
+        target_sigma = deviation(dst, target_skin)
+        sigma = np.minimum(5.0, np.sqrt(np.maximum(0, target_sigma ** 2 - source_sigma ** 2)) * strength)
+        if not np.any(sigma > .05):
+            return source
     rng = np.random.default_rng(seed)
     noise = rng.standard_normal(src.shape, dtype=np.float32) * sigma.astype(np.float32)
     # The residual measurement observes a high-pass response; normalize the
@@ -145,10 +209,37 @@ def _grain(source, target, skin, target_skin, strength, seed):
     return color_engine.limit_delta(source, delta)
 
 
-def camera_match(source, target, skin, neck, *, acuity, grain, seed):
-    """Estimate acuity and noise from visible skin at the actual paste scale."""
+def _chromatic(source, target, where):
+    """Give the paste the plate's local lateral chromatic aberration (B and R offsets against G). The swap is a
+    network output resampled from an aligned crop, so it carries none of its own: the plate's offset is applied
+    whole."""
+    from roop.grain_match import lateral_shift
+
+    out = None
+    for c, d in zip((0, 2), lateral_shift(target, where)):
+        if d is None or not 0.1 <= float(np.hypot(*d)) <= 3.0:
+            continue
+        if out is None:
+            out = np.array(source, dtype=np.float32)
+        out[..., c] = cv2.warpAffine(out[..., c], np.float32([[1, 0, d[0]], [0, 1, d[1]]]),
+                                     out.shape[1::-1], flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return source if out is None else out
+
+
+def camera_match(source, target, skin, neck, *, acuity, grain, seed, lens=False):
+    """Estimate acuity and noise from visible skin at the actual paste scale.
+
+    `lens` (camera_lens_grain_match): the PSF is solved against the plate's head / neck skin with a depth-of-field
+    falloff (motion_blur.match_defocus), grain follows the plate's brightness-dependent luma + chroma curve, and the
+    plate's local lateral chromatic aberration is applied."""
     kernel = np.ones((5, 5), np.uint8)
     safe = cv2.erode(skin.astype(np.uint8), kernel).astype(bool)
     reference = cv2.erode((skin | neck).astype(np.uint8), kernel).astype(bool)
-    out = _acuity(source, target, safe, acuity)
-    return _grain(out, target, safe, reference, grain, seed)
+    if not lens:
+        out = _acuity(source, target, safe, acuity)
+        return _grain(out, target, safe, reference, grain, seed)
+    from roop.motion_blur import match_defocus
+
+    out = match_defocus(source, target, safe, reference, acuity)
+    out = _grain(np.asarray(out, np.float32), target, safe, reference, grain, seed, curve=True)
+    return _chromatic(out, target, reference)

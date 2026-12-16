@@ -194,3 +194,45 @@ def frequency_split_luma(structural, detail, radius=8, eps=0.04, gain=1.25,
     return cv2.convertScaleAbs(out)
 
 
+
+
+# Local energy of the log-quotient band (squared log units): below E0 the plate is at rest (pores, skin texture),
+# above E1 it is creasing (laughter, squint). shortcut: set from synthetic creases, not a measured distribution of
+# real plates; measure the distribution on real footage before tuning.
+_CREASE_E0, _CREASE_E1 = 0.0008, 0.004
+
+
+def quotient_detail(face_lin, plate_lin, regions, strength):
+    """Expression micro-wrinkles from the plate, as a luminance QUOTIENT in linear light.
+
+    The plate's log luminance minus its own guided-filter base is its crease band (crow's feet, nasolabial folds,
+    forehead lines), with pores removed by a small blur. Where the band's local energy says the target is expressing
+    (smoothstep between `_CREASE_E0` and `_CREASE_E1`) the face takes the plate's band in place of its own, inside the
+    landmark `regions` (0..1), scaled by `strength`. A multiplicative change of all three channels: no hue shift, and
+    a neutral plate adds nothing, so a resting face is not textured with the target's skin."""
+    w = face_lin.shape[1]
+    ys, xs = np.nonzero(regions > 1e-3)
+    if ys.size == 0 or strength <= 0:
+        return face_lin
+    radius = max(2, int(round(0.025 * w)))
+    pore = max(0.7, 0.004 * w)
+    pad = 2 * radius
+    sl = (slice(max(0, ys.min() - pad), ys.max() + 1 + pad), slice(max(0, xs.min() - pad), xs.max() + 1 + pad))
+
+    def band(lin):
+        y = np.log(np.maximum(lin[..., 0] * 0.0722 + lin[..., 1] * 0.7152 + lin[..., 2] * 0.2126, 1e-3))
+        y = y.astype(np.float32)
+        return cv2.GaussianBlur(y - guided_filter(y, radius, eps=0.002), (0, 0), pore)
+
+    plate_band = band(plate_lin[sl])
+    # The energy is a broad local mean: taken on a quarter grid, which is all its blur leaves anyway.
+    hh, ww = plate_band.shape
+    quarter = (max(1, ww // 4), max(1, hh // 4))
+    energy = cv2.resize(cv2.GaussianBlur(cv2.resize(plate_band * plate_band, quarter, interpolation=cv2.INTER_AREA),
+                                         (0, 0), 0.0075 * w), (ww, hh), interpolation=cv2.INTER_LINEAR)
+    t = np.clip((energy - _CREASE_E0) / (_CREASE_E1 - _CREASE_E0), 0.0, 1.0)
+    gate = t * t * (3.0 - 2.0 * t)
+    delta = np.clip((plate_band - band(face_lin[sl])) * gate * regions[sl] * float(strength), -0.4, 0.4)
+    out = face_lin.copy()
+    out[sl] = face_lin[sl] * np.exp(delta)[..., None]
+    return out

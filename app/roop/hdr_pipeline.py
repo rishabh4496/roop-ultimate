@@ -332,6 +332,12 @@ def active_for(path: str) -> Optional[hc.ColorSpec]:
     return None
 
 
+def view_headroom() -> float:
+    """Linear peak the 8-bit working view encodes at code 255: 1.0 outside a managed HDR session."""
+    s = _session
+    return 1.0 if s is None else max(1.0, float(hc.TRANSFERS[s["spec"].transfer].headroom))
+
+
 def _share_view(path: str, index: int, view: np.ndarray) -> None:
     """The render reader's working view of source frame *index*, kept for the
     writer so it does not recompute it (the view is ~15 ms/frame at 720p).

@@ -56,6 +56,14 @@ def lipsync_owns_mouth(g: Any) -> bool:
     return bool(getattr(g, "lipsync_enabled", False)) and not getattr(g, "mouth_custody_fallback", "")
 
 
+def dental_preserve(preserve: frozenset, options: Any, g: Any) -> frozenset:
+    """Stage 4 preserve set with the plate's inner mouth (teeth, gums, tongue, saliva: parser class 11) kept only
+    while ``inner_mouth_dental_preserve`` is on AND lip-sync does not own the mouth; lip-sync always wins."""
+    if lipsync_owns_mouth(g) or not getattr(options, "inner_mouth_dental_preserve", True):
+        return frozenset(preserve) - {"inner_mouth"}
+    return frozenset(preserve)
+
+
 class MouthCustodyError(ValueError):
     """A request the mouth-custody fields cannot satisfy (unknown mode, offset out of range, missing audio file)."""
 
