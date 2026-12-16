@@ -1,4 +1,5 @@
 """Stage 5B: region-controlled expression restorer maths (roop/expression_restorer.py)."""
+import pytest
 import types
 
 import numpy as np
@@ -95,6 +96,7 @@ def test_eye_normalisation_caps_open_eyes_and_passes_blinks():
     np.testing.assert_allclose(plan.target_ratio([0.6, 0.1]), [0.45, 0.1], atol=1e-6)
 
 
+@pytest.mark.xfail(strict=True, reason="removed with the angle/temporal code in 019c14d; restore in the geometry/temporal rebuild: expression delta smoothing is a passthrough")
 def test_the_smoother_damps_jitter_passes_a_blink_and_resets_on_a_gap():
     sm = er.DeltaSmoother()
     rng = np.random.default_rng(0)

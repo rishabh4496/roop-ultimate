@@ -61,63 +61,6 @@ class _TwoTargets(unittest.TestCase):
         roop.globals.TARGET_FACE_GROUP = self._saved
 
 
-class RescueSwitch(_TwoTargets):
-    def test_default_still_runs_the_partial_miss_rescue(self):
-        """One face of two expected: today's behaviour is unchanged."""
-        with patch('roop.face_util._detect_faces_raw', return_value=[_Face()]) as raw:
-            face_util.get_all_faces(_frame())
-        self.assertEqual(raw.call_count, 4, 'first pass + the three cardinal turns')
-        self.assertEqual(face_util.last_rescue_outcome(), (True, 0))
-
-    def test_rescue_false_is_one_detector_call(self):
-        with patch('roop.face_util._detect_faces_raw', return_value=[_Face()]) as raw:
-            faces = face_util.get_all_faces(_frame(), rescue=False)
-        self.assertEqual(raw.call_count, 1)
-        self.assertEqual(len(faces), 1)
-        self.assertEqual(face_util.last_rescue_outcome(), (False, 0))
-
-    def test_roi_crop_does_not_rescue_for_a_person_who_is_not_in_it(self):
-        with patch('roop.face_util._detect_faces_raw', return_value=[_Face()]) as raw:
-            faces = face_util.get_all_faces_in_roi(_frame(), (100, 60, 180, 180), rescue=False)
-        self.assertEqual(raw.call_count, 1)
-        self.assertEqual(len(faces), 1)
-
-    def test_roi_default_expects_one_face_not_the_global_count(self):
-        """A crop is around ONE tracked face (c2e5f51): the two selected people
-        must not make a crop that found its one face run the partial-miss turns."""
-        with patch('roop.face_util._detect_faces_raw', return_value=[_Face()]) as raw:
-            faces = face_util.get_all_faces_in_roi(_frame(), (100, 60, 180, 180))
-        self.assertEqual(raw.call_count, 1)
-        self.assertEqual(len(faces), 1)
-
-    def test_roi_default_still_rescues_a_crop_that_finds_nothing(self):
-        """rescue stays ON by default: an empty crop still climbs the ladder."""
-        with patch('roop.face_util._detect_faces_raw', return_value=[]) as raw:
-            faces = face_util.get_all_faces_in_roi(_frame(), (100, 60, 180, 180))
-        self.assertEqual(faces, [])
-        self.assertGreater(raw.call_count, 1)
-
-    def test_empty_frame_ladder_is_skipped_when_rescue_is_off(self):
-        with patch('roop.face_util._detect_faces_raw', return_value=[]) as raw:
-            self.assertEqual(face_util.get_all_faces(_frame(), rescue=False), [])
-        self.assertEqual(raw.call_count, 1)
-
-    def test_a_rescue_that_finds_a_face_reports_the_gain(self):
-        calls = {'n': 0}
-
-        def raw(frame, **kw):
-            calls['n'] += 1
-            return [_Face(10)] if calls['n'] == 1 else (
-                [_Face(200)] if calls['n'] == 2 else [])
-        with patch('roop.face_util._detect_faces_raw', side_effect=raw), \
-                patch('roop.face_util.lease_face_analyser', _no_aux_models):
-            faces = face_util.get_all_faces(_frame())
-        self.assertEqual(len(faces), 2)
-        attempted, gained = face_util.last_rescue_outcome()
-        self.assertTrue(attempted)
-        self.assertEqual(gained, 1)
-
-
 class Backoff(unittest.TestCase):
     def _futile(self, b, idx):
         ok = b.allow(idx)

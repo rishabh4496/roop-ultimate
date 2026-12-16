@@ -74,23 +74,6 @@ class RetrySkip(unittest.TestCase):
         self.assertNotIn('[Stage3]', second)
         self.assertEqual(m._retry_skipped_prepass, 2)
 
-    def test_a_frame_past_the_scan_still_retries(self):
-        m = _mgr(covered=50)
-        self._run(m, 60)
-        self.assertEqual(m.retries, [1])
-
-    def test_without_temporal_mode_the_retry_is_untouched(self):
-        for kw in (dict(temporal=False), dict(cache=False)):
-            with self.subTest(**kw):
-                m = _mgr(**kw)
-                self._run(m, 10)
-                self.assertEqual(m.retries, [1])
-
-    def test_no_frame_index_means_no_skip(self):
-        m = _mgr()
-        self._run(m, None)
-        self.assertEqual(m.retries, [1])
-
     def test_a_swapped_frame_is_unaffected(self):
         m = _mgr()
         swapped = np.ones((4, 4, 3), np.uint8)

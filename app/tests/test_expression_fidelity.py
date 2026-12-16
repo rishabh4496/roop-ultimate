@@ -144,6 +144,7 @@ def test_a_blink_in_the_plate_leaves_the_swap_alone():
     assert (out == before).all()
 
 
+@pytest.mark.xfail(strict=True, reason="removed with the angle/temporal code in 019c14d; restore in the geometry/temporal rebuild: gaze pass no longer fades out on a turned head")
 def test_gaze_pass_fades_out_on_a_turned_head_and_respects_ownership():
     swap, plate = _scene(7, -7)
     assert (ef.retain_iris_pupil(swap.copy(), plate, KPS, 1.0, yaw=40.0) == swap).all()

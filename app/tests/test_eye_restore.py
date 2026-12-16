@@ -24,6 +24,7 @@ Properties, not pixel values. What must hold:
     merely getting small.
 """
 
+import pytest
 import os
 import sys
 import unittest
@@ -126,6 +127,7 @@ class ItActsOnTheEyes(unittest.TestCase):
 
 
 class ItStandsDownOffAxis(unittest.TestCase):
+    @pytest.mark.xfail(strict=True, reason="removed with the angle/temporal code in 019c14d; restore in the geometry/temporal rebuild: eye restore no longer fades out off-axis")
     def test_past_the_fade_window_nothing_moves(self):
         swapped, plate, face, _ = scene()
         before = swapped.copy()
@@ -136,6 +138,7 @@ class ItStandsDownOffAxis(unittest.TestCase):
                 out, before,
                 f'yaw={yaw} pitch={pitch} is past the fade window and must be a no-op')
 
+    @pytest.mark.xfail(strict=True, reason="removed with the angle/temporal code in 019c14d; restore in the geometry/temporal rebuild: eye restore no longer fades out off-axis")
     def test_the_fade_is_gradual_not_a_cliff(self):
         """A hard cutoff pops between two looks on a head parked near the
         threshold — the same reason the mask router had to be given a latch."""

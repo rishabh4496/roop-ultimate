@@ -347,24 +347,17 @@ class Wiring(unittest.TestCase):
     def test_detection_annotates_every_frame(self):
         # Lives in _enrich_detected_faces, shared by _detect_faces AND
         # get_all_faces_hires (the higher-resolution retry), not duplicated.
-        # Two halves in a fixed order: the junction phantom is dropped before
-        # the orientation probe can measure it, and the contamination stamp is
-        # taken AFTER `_upright_remeasure` has replaced an inverted face's
-        # keypoints (see test_an_inverted_neighbour_contaminates_only_before_
-        # it_is_uprighted) and BEFORE the 68-point refinement moves them off
-        # the crop the embedding was taken from.
+        # Order matters: the junction phantom is dropped first, and the
+        # contamination stamp is taken BEFORE the 68-point refinement moves the
+        # keypoints off the crop the embedding was taken from.
         body = self._function_body(self._source('roop/face_util.py'),
                                    '_enrich_detected_faces')
         self.assertNotIn('face_contact.annotate', body,
-                         'the combined form stamps before the remeasure')
+                         'the combined form stamps before the refinement')
         i_drop = body.find('face_contact.suppress_merged')
-        i_lm68 = body.find('ensure_landmark_3d_68')
-        i_up = body.find('_upright_remeasure(')
         i_stamp = body.find('face_contact.stamp_contamination')
         i_refine = body.find('_refine_kps_from_68')
-        self.assertTrue(0 <= i_drop < i_lm68, 'drop the phantom before measuring orientation')
-        self.assertTrue(0 <= i_up < i_stamp, 'stamp after the upright remeasure')
-        self.assertTrue(i_stamp < i_refine, 'stamp before the keypoints are refined')
+        self.assertTrue(0 <= i_drop < i_stamp < i_refine)
 
     def test_the_tracking_scan_disbelieves_a_shared_crop(self):
         body = self._function_body(self._source('roop/procmgr_tracking.py'),

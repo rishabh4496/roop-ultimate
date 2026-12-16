@@ -10,6 +10,7 @@ Covers:
 7. End-to-end execution of apply_restore_ultra_profile.
 """
 
+import pytest
 import math
 import os
 import sys
@@ -192,6 +193,7 @@ class TestAdaptiveRestorationStrength(unittest.TestCase):
         self.assertAlmostEqual(res_nom.strength_mult, 1.0, places=2)
         self.assertAlmostEqual(res_nom.eye_clarity_mult, 1.0, places=2)
 
+    @pytest.mark.xfail(strict=True, reason="removed with the angle/temporal code in 019c14d; restore in the geometry/temporal rebuild: restore strength no longer depends on yaw")
     def test_profile_yaw_attenuates_eye_clarity(self):
         """Extreme profile angles (|yaw| > 25°) must damp eye clarity to prevent iris asymmetry."""
         target_face = mock.MagicMock()

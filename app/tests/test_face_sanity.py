@@ -176,8 +176,6 @@ class TheChokePoint(_Base):
         good, bad_box, no_score = _face(), _face(bbox=np.zeros(4)), _face(det_score=None)
         with mock.patch.object(face_util.face_contact, 'suppress_merged',
                                side_effect=lambda f: (f, 0)), \
-                mock.patch.object(face_util, '_lm68_should_measure', return_value=False), \
-                mock.patch.object(face_util, 'UPRIGHT_REMEASURE', False), \
                 mock.patch.object(face_util.face_contact, 'stamp_contamination'), \
                 mock.patch.object(face_util.roop.globals, 'refine_landmarks', False, create=True):
             out = face_util._enrich_detected_faces(np.zeros((8, 8, 3), np.uint8),

@@ -133,26 +133,6 @@ class TestWiring(unittest.TestCase):
         return next(n for n in ast.walk(self.tree)
                     if isinstance(n, ast.FunctionDef) and n.name == name)
 
-    def test_process_face_picks_the_tier_from_the_jaw_free_yaw(self):
-        body = ast.get_source_segment(self.src, self._fn('process_face'))
-        self.assertIn('VERIFY_AWAY_YAW', body)
-        self.assertIn('_head_angles()[0]', body,
-                      'the tier must read the jaw-free yaw, not the 5-point one')
-        call = next(n for n in ast.walk(self._fn('process_face'))
-                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                    and n.func.attr == '_verify_after')
-        self.assertIn('shape_tol', {k.arg for k in call.keywords},
-                      'the stricter shape tolerance is computed and then dropped')
-
-    def test_names_used_by_the_tier_are_importable_in_processmgr(self):
-        """A NameError inside the guarded block is swallowed (`_swallowed`) and
-        reads as 'no effect' -- the failure class this project keeps hitting."""
-        import roop.ProcessMgr as PM
-        for name in ('VERIFY_AWAY_YAW', 'VERIFY_AWAY_MOVED_TOL',
-                     'VERIFY_AWAY_SHAPE_TOL', 'LOCK_MIN_DET', 'SWAP_MOVED_TOL'):
-            self.assertTrue(hasattr(PM, name), f'ProcessMgr has no {name}')
-
-
 class TestLockFloor(unittest.TestCase):
     def test_floor_sits_between_the_back_of_head_and_every_real_face(self):
         # back-of-head detections 0.64-0.82; the lowest REAL swapped face of the

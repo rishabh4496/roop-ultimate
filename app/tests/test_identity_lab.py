@@ -9,6 +9,7 @@ vector the swapper will read is the blend and not the photo's own embedding.
 NOT covered here (said in the changelog): `/api/facemgr/morph/preview` and the load of a saved blend
 through `source_gallery._ingest_faceset` need the face detector, so they are exercised by hand only.
 """
+import pytest
 import os
 import shutil
 import sys
@@ -163,6 +164,7 @@ class RoutesOverTheRealApp(unittest.TestCase):
                         'the five parallel lists drifted apart')
         return n
 
+    @pytest.mark.xfail(strict=True, reason="removed with the angle/temporal code in 019c14d; restore in the geometry/temporal rebuild: pose_bucket files every face as frontal")
     def test_radar_route(self):
         self._seed([(0, 0, 0.8, 0.8, unit(1)), (-60, 0, 0.7, 0.7, unit(0, 1)), (5, 30, 0.9, 0.9, unit(0, 0, 1))])
         body = self.client.get('/api/facemgr/radar').json()

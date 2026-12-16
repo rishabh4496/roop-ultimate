@@ -252,7 +252,7 @@ def test_preview_serves_mask_overlay_and_tracker_pose(client, tmp_path, monkeypa
     diag = body(client.post("/api/preview", json={**request, "diagnostics": True}))["preview_diagnostics"]
     row, = diag["faces"]
     assert row["track_id"] == 7 and row["lock"] == "UNGATED"
-    assert len(row["pose"]) == 3 and all(math.isfinite(value) for value in row["pose"])
+    assert row["pose"] is None   # head pose removed in 019c14d; the UI shows "pose n/a"
     assert len(row["kps_used"]) == len(row["kps_raw"]) == 5
     assert row["layers"] is hybrid
     if hybrid:

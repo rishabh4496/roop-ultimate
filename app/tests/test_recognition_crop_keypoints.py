@@ -116,8 +116,6 @@ class TestOrdering(unittest.TestCase):
 
     def enrich(self, img, face, refine=True):
         with _AdaOn(True), mock.patch.object(roop.globals, "refine_landmarks", refine), \
-                mock.patch.object(fu, "UPRIGHT_REMEASURE", False), \
-                mock.patch.object(fu, "_lm68_should_measure", return_value=False), \
                 mock.patch.object(fu.face_contact, "suppress_merged", side_effect=lambda f: (f, 0)), \
                 mock.patch.object(fu.face_contact, "stamp_contamination"):
             return fu._enrich_detected_faces(img, [face])[0]

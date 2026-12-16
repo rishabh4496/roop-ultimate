@@ -82,8 +82,8 @@ def _track(flow=None):
 
 
 def _good_flow(end_x=X1):
-    """A path that moves 8 px a frame (nonlinear vs Hermite's smooth-step), then lands."""
-    fl = {g: _flow(X0 + 8.0 * (g - 3), 200.0) for g in HOLE}
+    """A path that bows 12 px off the straight line the geometry fill takes, then lands."""
+    fl = {g: _flow(X0 + 8.0 * (g - 3), 200.0 + (12.0 if g in (5, 6) else 0.0)) for g in HOLE}
     fl[8] = _flow(end_x, 200.0)
     return fl
 

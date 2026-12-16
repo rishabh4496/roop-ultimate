@@ -138,14 +138,6 @@ class WiringAndAutoAnglesContactGuardTest(unittest.TestCase):
         self.assertIn("self._over_gate_tracks", mgr_src)
         self.assertIn("self._over_gate_fallback_cap", mgr_src)
 
-    def test_auto_angles_filters_face_contact_crops(self):
-        app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        api_src = open(os.path.join(app_dir, "api.py"), encoding="utf-8").read()
-        self.assertIn("face_contact.annotate(faces)", api_src)
-        self.assertIn("if face_contact.unreliable(best_f):", api_src)
-        self.assertIn("rejected['contact crop'] += 1", api_src)
-
-
 class RegionOwnerAndOcclusionCreepTest(unittest.TestCase):
 
     def test_region_owner_scales_to_512_mask_crop_instead_of_top_left_quadrant(self):

@@ -185,56 +185,6 @@ class TestBoostFixes(unittest.TestCase):
             self.assertEqual(fake_fa2.det_model.det_thresh, 0.70)
             self.assertIs(res, fake_fa1)
 
-    def test_fix4_rescue_bailout_and_multiscale_pruning(self):
-        """Fix 4: Prune multiscale on negative frames and skip redundant rescues."""
-        # 1. should_trigger_pyramid: empty initial_dets on 1080p frame returns False (pruned)
-        h, w = 1080, 1920
-        empty_dets = np.zeros((0, 4), dtype=np.float32)
-        self.assertFalse(should_trigger_pyramid((h, w), initial_dets=empty_dets))
-
-        # 2. Large close-up face still triggers pyramid
-        closeup_dets = np.array([[100, 100, 700, 700]], dtype=np.float32) # h=600 >= 500
-        self.assertTrue(should_trigger_pyramid((h, w), initial_dets=closeup_dets))
-
-        # 3. Rescue bailout in _detect_faces when has_multiscale is True
-        with patch('roop.face_util._detect_faces_raw', return_value=[]), \
-             patch('roop.face_util._rescue_downscaled') as mock_downscaled, \
-             patch('roop.face_util._rescue_padded') as mock_padded, \
-             patch('roop.face_util._rescue_rotated', return_value=[]) as mock_rotated, \
-             patch('roop.face_util._rescue_clahe', return_value=[]), \
-             patch('roop.face_util._enrich_detected_faces', side_effect=lambda f, x: x):
-
-            # When engine is retinaface (has_multiscale=True), downscaled & padded are skipped
-            roop.globals.detector_engine = 'retinaface'
-            roop.globals.detector_scale_pyramid = None
-            frame = np.zeros((100, 100, 3), dtype=np.uint8)
-            face_util._detect_faces(frame)
-            mock_downscaled.assert_not_called()
-            mock_padded.assert_not_called()
-            mock_rotated.assert_called_once()
-
-            # When detector_scale_pyramid is configured, downscaled & padded are also skipped
-            mock_rotated.reset_mock()
-            roop.globals.detector_engine = 'scrfd'
-            roop.globals.detector_scale_pyramid = '0.5,1.0'
-            face_util._detect_faces(frame)
-            mock_downscaled.assert_not_called()
-            mock_padded.assert_not_called()
-            mock_rotated.assert_called_once()
-
-            # When standard engine has no multiscale, downscaled & padded ARE called
-            mock_rotated.reset_mock()
-            mock_downscaled.reset_mock()
-            mock_padded.reset_mock()
-            mock_downscaled.return_value = []
-            mock_padded.return_value = []
-            roop.globals.detector_engine = 'scrfd'
-            roop.globals.detector_scale_pyramid = None
-            face_util._detect_faces(frame)
-            mock_downscaled.assert_called_once()
-            mock_padded.assert_called_once()
-            mock_rotated.assert_called_once()
-
     def test_fix5_codeformer_fidelity_scalar_shape(self):
         """Fix 5: CodeFormer fidelity tensor is 0-D scalar with shape () bound via IO binding."""
         import roop.processors.Enhance_UltraMax as UM

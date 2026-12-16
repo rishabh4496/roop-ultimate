@@ -1,5 +1,6 @@
 """Tests for Stage 3: Adaptive SCRFD Detector Optimization and Validation Suite."""
 
+import pytest
 import os
 import sys
 import math
@@ -282,6 +283,7 @@ class TestAdaptiveDetector(unittest.TestCase):
         self.assertEqual(plan6.action, "FULL_FRAME")
         self.assertEqual(plan6.reason, "periodic_recovery")
 
+    @pytest.mark.xfail(strict=True, reason="removed with the angle/temporal code in 019c14d; restore in the geometry/temporal rebuild: the detector no longer classifies profile faces")
     def test_difficult_face_profile_and_small_face(self):
         dummy_frame = np.full((480, 640, 3), 128, dtype=np.uint8)
         # Construct profile face with asymmetric landmarks (yaw ~ 55 degrees)
