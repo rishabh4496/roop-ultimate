@@ -83,7 +83,7 @@ def _small_card_parser_enabled():
 # disagreed on the exact class the comment above is about.
 _NONFACE_OPAQUE = [7, 8, 9, 16, 17, 18]
 
-#: BiSeNet classes roop.face_matte never hands to the swap: glasses (6), hair
+#: BiSeNet classes protected from the swap: glasses (6), hair
 #: (17), hat (18).
 _MATTE_PROTECT = [6, 17, 18]
 
@@ -438,7 +438,7 @@ class Mask_RealityUX():
             # BiSeNet's frontal priors falsely mark angled/lying-down faces as background,
             # which causes partial/half-unswapped faces.
             is_accessory = _in_classes(labels, _NONFACE_OPAQUE, _NONFACE_OPAQUE_LUT)
-            # For roop.face_matte: what must never be handed to the swap even
+            # Mark what must never be handed to the swap even
             # outside the target's silhouette - glasses (lens included: past the
             # profile it is the lens rim against the background), hair, hat.
             self._telemetry_tls.face_protect = (
@@ -642,8 +642,7 @@ class Mask_RealityUX():
 
     def last_face_keep(self, img):
         """XSeg's own verdict on `img` (1 = not face), if this thread's last Run()
-        segmented that very array; else None. Lets roop.face_matte compare the
-        target's silhouette with the swap's without segmenting the plate twice."""
+        segmented that very array; else None."""
         rec = getattr(self._telemetry_tls, 'face_keep', None)
         if rec is None or rec[0] is not img:
             return None
@@ -658,8 +657,7 @@ class Mask_RealityUX():
         return rec[1]
 
     def segment_face(self, img):
-        """XSeg on any crop (1 = not face): the segmenter roop.face_matte runs on
-        the SWAP crop."""
+        """XSeg on any crop (1 = not face)."""
         return _to_2d(self._xseg.Run(img, '')).astype(np.float32)
 
     def Release(self):

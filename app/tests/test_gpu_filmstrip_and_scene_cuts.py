@@ -162,7 +162,6 @@ class TestGpuFilmstripAndSceneCuts(unittest.TestCase):
         self.assertEqual(tel["mode"], "sparse_auto_range")
 
 
-
     def test_keyframe_pre_scan_trim_range_and_midpoints(self):
         if not os.path.exists(self.test_video):
             self.skipTest(f"Test video missing: {self.test_video}")
@@ -254,54 +253,6 @@ class TestGpuFilmstripAndSceneCuts(unittest.TestCase):
         self.assertTrue(all(lbl == 1 for lbl in labels[8:12]))
         # Cluster 2 must be third largest (id3 with 2 members)
         self.assertTrue(all(lbl == 2 for lbl in labels[12:14]))
-
-    def test_fsz_v2_pose_matched_embedding_and_facemgr(self):
-        import torch
-        from roop.faceset_v2 import get_pose_matched_embedding, slerp_vectors
-        from roop.FaceSet import FaceSet
-
-        # 1. Test SLERP helper
-        v0 = np.zeros(512, dtype=np.float32)
-        v0[0] = 1.0
-        v1 = np.zeros(512, dtype=np.float32)
-        v1[1] = 1.0
-
-        v_mid = slerp_vectors(v0, v1, 0.5)
-        self.assertAlmostEqual(float(np.linalg.norm(v_mid)), 1.0, places=5)
-        self.assertAlmostEqual(float(v_mid[0]), float(v_mid[1]), places=4)
-
-        # 2. Test get_pose_matched_embedding with multiple angles:
-        # Frontal (yaw 0, pitch 0), Left Profile (yaw -45, pitch 0), Right Profile (yaw 45, pitch 0)
-        v_front = np.zeros(512, dtype=np.float32); v_front[0] = 1.0
-        v_left = np.zeros(512, dtype=np.float32); v_left[1] = 1.0
-        v_right = np.zeros(512, dtype=np.float32); v_right[2] = 1.0
-
-        fsz_bank = {
-            "sources": [
-                {"identity": {"arcface_embedding": v_front.tolist(), "normalized_embedding": v_front.tolist()},
-                 "geometry": {"yaw": 0.0, "pitch": 0.0, "roll": 0.0}},
-                {"identity": {"arcface_embedding": v_left.tolist(), "normalized_embedding": v_left.tolist()},
-                 "geometry": {"yaw": -45.0, "pitch": 0.0, "roll": 0.0}},
-                {"identity": {"arcface_embedding": v_right.tolist(), "normalized_embedding": v_right.tolist()},
-                 "geometry": {"yaw": 45.0, "pitch": 0.0, "roll": 0.0}},
-            ],
-            "mean_embedding": (v_front + v_left + v_right) / np.linalg.norm(v_front + v_left + v_right),
-        }
-
-        # Exact match to frontal
-        matched_front = get_pose_matched_embedding(fsz_bank, target_yaw=0.0, target_pitch=0.0)
-        self.assertAlmostEqual(float(torch.dot(matched_front, torch.as_tensor(v_front, device=matched_front.device))), 1.0, places=4)
-
-        # Query angled shot (yaw -40, pitch 0): should match heavily to v_left
-        matched_angle = get_pose_matched_embedding(fsz_bank, target_yaw=-40.0, target_pitch=0.0)
-        self.assertGreater(float(torch.dot(matched_angle, torch.as_tensor(v_left, device=matched_angle.device))), 0.85)
-
-        # 3. Test FaceSet integration
-        fs = FaceSet()
-        fs.attach_v2_metadata(fsz_bank)
-        self.assertIsNotNone(fs.mean_embedding)
-        matched_fs = fs.get_pose_matched_embedding(target_yaw=45.0, target_pitch=0.0)
-        self.assertAlmostEqual(float(torch.dot(matched_fs, torch.as_tensor(v_right, device=matched_fs.device))), 1.0, places=4)
 
 
 if __name__ == "__main__":

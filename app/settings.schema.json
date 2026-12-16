@@ -1265,27 +1265,15 @@
     },
     "far_cheek_feather": {
       "default": 1.0,
-      "type": "float",
-      "env": {
-        "var": "ROOP_FAR_CHEEK_FEATHER",
-        "kind": "value"
-      }
+      "type": "float"
     },
     "dense_piecewise_warp": {
       "default": false,
-      "type": "bool",
-      "env": {
-        "var": "ROOP_DENSE_PIECEWISE_WARP",
-        "kind": "bool"
-      }
+      "type": "bool"
     },
     "swap_contour_morph": {
       "default": 1.0,
-      "type": "float",
-      "env": {
-        "var": "ROOP_SWAP_CONTOUR_MORPH",
-        "kind": "value"
-      }
+      "type": "float"
     },
     "restore_eye_weight": {
       "default": 1.0,
@@ -1795,10 +1783,6 @@
       "ui": {
         "label": "Pre-pass landmark filter",
         "section": "Identity & tracking"
-      },
-      "env": {
-        "var": "ROOP_PREPASS_FILTER",
-        "kind": "value"
       }
     },
     "enhance_min_face_px": {
@@ -1899,10 +1883,6 @@
       "ui": {
         "label": "Upright re-measure (rolled faces)",
         "section": "Identity & tracking"
-      },
-      "env": {
-        "var": "ROOP_UPRIGHT_REMEASURE",
-        "kind": "tristate"
       }
     },
     "process_priority": {

@@ -74,9 +74,9 @@ class DiagnosticSink:
                gate_distance=None, gated=False):
         """Called by ProcessMgr.process_face once per painted face. Never raises."""
         try:
-            from roop.utilities import compute_cosine_distance
+            from roop.identity_manager import cosine_distance
             emb = getattr(target_face, 'embedding', None)
-            src_dist = (float(compute_cosine_distance(emb, source_embedding))
+            src_dist = (cosine_distance(emb, source_embedding)
                         if emb is not None and source_embedding is not None else None)
             kps = getattr(target_face, 'kps', None)
             get = target_face.get if isinstance(target_face, dict) else (lambda k, d=None: d)

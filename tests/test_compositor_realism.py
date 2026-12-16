@@ -137,16 +137,6 @@ def test_lighting_and_expression_keep_skin_frequency_and_protection():
     np.testing.assert_array_equal(detailed[:24], src[:24])
 
 
-def test_profile_taper_contracts_only_far_cheek():
-    from roop.profile_feather import far_cheek_weight
-
-    angle = np.linspace(0, 2 * np.pi, 106, endpoint=False)
-    points = np.column_stack((128 + 90 * np.cos(angle), 128 + 100 * np.sin(angle)))
-    kps = np.array([[88, 90], [159, 92], [155, 132], [108, 174], [164, 170]])
-    taper = far_cheek_weight(points, kps, np.eye(2, 3), (SIZE, SIZE), 74)
-    assert taper[128, 214] < .5
-    assert taper[128, 60] == 1.
-    assert far_cheek_weight(points, kps, np.eye(2, 3), (SIZE, SIZE), 0) is None
 
 
 def test_region_rgb_offsets_are_local_and_respect_preserved_hair():

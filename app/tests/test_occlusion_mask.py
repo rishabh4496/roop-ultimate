@@ -52,33 +52,13 @@ class OcclusionMaskTest(unittest.TestCase):
         roop.globals.enable_occlusion_mask = True
         face_swapper.clear_temporal_state()
 
-    def test_partial_admission_does_not_flip_back_on_raw_mask_noise(self):
-        """The visible swap must follow the stabilized mask, not raw noise.
-
-        Before the fix, ``process_mask`` stamped ``occlusion_state`` before the
-        mask stabilizer.  A first frame with an occluder followed by a clear raw
-        frame therefore changed the state to ``visible`` even when the
-        compositor still held the occlusion mask.  ProcessMgr then alternated
-        between restoring and showing the generated face.
-        """
+    def test_admission_follows_the_mask_used_for_the_current_frame(self):
         class Face(dict):
             def __getattr__(self, name):
                 try:
                     return self[name]
                 except KeyError:
                     raise AttributeError(name)
-
-        class HoldingMask:
-            def __init__(self):
-                self.previous = None
-
-            def apply(self, mask, kps, _t):
-                current = np.asarray(mask, dtype=np.float32)
-                if self.previous is None:
-                    self.previous = current.copy()
-                else:
-                    self.previous = np.maximum(self.previous, current)
-                return self.previous.copy()
 
         points = np.column_stack((
             np.linspace(8.0, 24.0, 106),
@@ -111,28 +91,20 @@ class OcclusionMaskTest(unittest.TestCase):
             def __init__(self):
                 self.options = SimpleNamespace(
                     masking_text='', show_face_masking=False)
-                self._stab_active = True
                 self._tls = SimpleNamespace(frame_idx=0, cur_M=None)
-                self.mask_stabilizer = HoldingMask()
 
             def _temporal_engine(self, _name):
                 return None
-
-            def _cur_mask_stab(self):
-                return self.mask_stabilizer
-
-            def _cur_stab_t(self):
-                return self._tls.frame_idx
 
         harness = Harness()
         processor = Processor()
         with patch('roop.procmgr_masking._recover_undersized_mask',
                    side_effect=lambda mask, *_args: mask):
-            for frame_index in (0, 1):
+            for frame_index, expected in enumerate(("partial", "visible")):
                 harness._tls.frame_idx = frame_index
                 harness.process_mask(processor, frame, frame.copy(),
                                      target_face=face, M=identity)
-                self.assertEqual(face.get('occlusion_state'), 'partial')
+                self.assertEqual(face.get('occlusion_state'), expected)
 
     def test_occlusion_parsing_detects_foreground_black_bar(self):
         """Confirm the occlusion parsing pipeline identifies the artificial black bar as occlusion."""
@@ -199,33 +171,6 @@ class OcclusionMaskTest(unittest.TestCase):
         self.assertGreater(float(bar_pixels[..., 1].mean()), 140.0,
                            "When disabled, swapped face should overwrite the bar")
 
-    def test_temporal_mask_smoothing_optical_flow_ema(self):
-        """Confirm temporal smoothing warps previous mask along optical flow vectors and applies EMA:
-
-            Mask_t = 0.8 * Mask_t + 0.2 * WarpedMask_{t-1}
-        """
-        smoother = face_swapper.TemporalMaskSmoother(alpha=0.8)
-
-        # Frame 0
-        crop_0 = self.clean_face.copy()
-        mask_0 = self.face_mask.copy()
-        out_0 = smoother.smooth(mask_0, crop_0, track_id=1)
-        np.testing.assert_allclose(out_0, mask_0, atol=1e-5)
-
-        # Frame 1: shifted face (motion of 4 pixels to the right)
-        shift_x = 4
-        M_shift = np.float32([[1, 0, shift_x], [0, 1, 0]])
-        crop_1 = cv2.warpAffine(crop_0, M_shift, (self.crop_size, self.crop_size))
-        mask_1 = cv2.warpAffine(mask_0, M_shift, (self.crop_size, self.crop_size))
-
-        out_1 = smoother.smooth(mask_1, crop_1, track_id=1, alpha=0.8)
-
-        # The smoothed mask should be a valid normalized mask
-        self.assertEqual(out_1.shape, mask_1.shape)
-        self.assertTrue(np.all(out_1 >= 0.0) and np.all(out_1 <= 1.0))
-        # Correlation between smoothed mask and shifted mask must be extremely high (> 0.95)
-        corr = np.corrcoef(out_1.flatten(), mask_1.flatten())[0, 1]
-        self.assertGreater(corr, 0.95)
 
     def test_performance_guardrail_resolution(self):
         """Confirm occlusion model input is strictly executed at 256x256 resolution."""

@@ -28,6 +28,42 @@ Where a policy and a number in `docs/SESSION_LOGS.md` disagree, the policy docum
 the log is the evidence trail. A change that contradicts a policy must update the policy in
 the same commit, with the measurement that justifies it.
 
+## Removed angle and stabilization modules
+
+The 29 paths below were permanently removed by `019c14d`. Never recreate or import
+them, including through fallbacks, test fixtures, or cherry-picks. Legacy project
+settings for these modules are ignored by the deprecation map in `app/roop/project_io.py`.
+
+- `app/roop/angle_portfolio.py`
+- `app/roop/dense_warp.py`
+- `app/roop/face_3d_recon.py`
+- `app/roop/face_frontalize.py`
+- `app/roop/face_matte.py`
+- `app/roop/geometric_alignment.py`
+- `app/roop/head_pose.py`
+- `app/roop/nonfrontal.py`
+- `app/roop/orientation.py`
+- `app/roop/pose_quality.py`
+- `app/roop/pose_source_selector.py`
+- `app/roop/profile_feather.py`
+- `app/roop/source_portfolio.py`
+- `app/roop/stage0_preflight.py`
+- `app/routes_angle_scan.py`
+- `app/roop/mask_fusion.py`
+- `app/roop/one_euro.py`
+- `app/roop/one_euro_vec.py`
+- `app/roop/processors/frame/temporal_stabilizer.py`
+- `app/roop/procmgr_stabilization.py`
+- `app/roop/stab_dedup.py`
+- `app/roop/temporal_color.py`
+- `app/roop/temporal_compositing.py`
+- `app/roop/temporal_identity.py`
+- `app/roop/temporal_occlusion.py`
+- `app/roop/temporal_quality.py`
+- `app/roop/temporal_smoother.py`
+- `app/roop/temporal_stabilizer.py`
+- `app/roop/temporal_state_machine.py`
+
 ## Where things live (repository layout, since Stage 16)
 
 | Path | Holds |
@@ -35,17 +71,15 @@ the same commit, with the measurement that justifies it.
 | `docs/audits/` | The per-stage audit reports, `STAGE0_…` to `STAGE9_…` (engine) and `STAGE10_TO_15_WORKSTATION_AUDIT_REPORT.md` (workstation) |
 | `docs/archive/` | Historical planning scratchpads (`facegemini.md`, `roopv2.md`). Read-only history, not rules |
 | `benchmarks/baselines/` | Committed benchmark result files (`benchmark_*.json/.csv`, `trace_frame_analysis.json`). The `tools/benchmark_*.py` harnesses write here |
-| `scripts/benchmarks/` | `benchmark_pipeline.py`, `run_stage0_benchmark.py` |
+| `scripts/benchmarks/` | `benchmark_pipeline.py` |
 | `scripts/verification/` | `verify_integration.py`, `verify_pipeline.py`, `check_api_mock_parity.py` (backend / mock-server / pill contract check; also wired into `.githooks/pre-commit` and `pytest`) |
 
 The repo root holds launcher files, the policy documents above and config only. Do not put
 benchmark output, scratch logs or reports there (`.githooks/pre-commit` refuses `scratch_*`
 and `*.log`).
 The legacy Gradio UI (`app/ui/`, launched by `start_legacy.js`) is **deprecated**:
-`start_legacy.js` prints a banner and runs `app/legacy_ui_check.py` first, which fails the
-launch if the UI reads a `Settings` attribute that no longer exists. `start_react.js` is the
-supported launcher. `web_ui/` is a different thing - the control surface of the separate
-`face_engine/` product (see `web_ui/README.md`) - and is not deprecated by this.
+`start_legacy.js` prints a deprecation banner. `start_react.js` is the supported launcher.
+`web_ui/` remains the control surface for the separate `face_engine/` product.
 
 ---
 
@@ -117,10 +151,6 @@ removing work per face.**
   (`python run.py --benchmark --benchmark-mode regression`, ~3 min on the 4070). It is the
   only check that fails when a render stops swapping: 4bd577d shipped a render that swapped
   nothing with the suite green. See `docs/development/REGRESSION_BENCHMARK.md`.
-- **A render's PIXELS depend on free RAM.** The stabilizer block size is derived from free
-  RAM at render start (12-frame vs 16-frame blocks measured: same config, face SSIM 0.971,
-  LPIPS 0.030). Pin `ROOP_STAB_CHUNK_MB` for any fidelity A/B or golden comparison and read
-  the `[Stabilize] parallel: ... blocks x Nf` line to prove both arms took one path.
 - **Fidelity / A-V / leak regression:** `pytest tests/test_performance_regression.py`
   (~25 min; a bulk `pytest` deselects its `perf` tests). See
   `docs/development/PERFORMANCE_REGRESSION.md`. Its "did it swap" gate is identity, not a
@@ -138,11 +168,6 @@ removing work per face.**
   and a 4 ms model reports as 210 ms.
 - **Read SWAP RATE beside fps.** A setting that goes faster by finding fewer faces has not
   got faster.
-- **`faces_seen` is a free code-path discriminator** on the locked fixture: 679 = one
-  sequential pass, >750 = parallel. Free RAM decides which path an arm takes
-  (`_default_stab_chunk_mb` is `available * 0.40 / 6`), and the null drifted 2.9x
-  mid-session on that alone. Record it beside fps, or a fallback is indistinguishable from
-  a regression.
 
 ## The failure class this project keeps hitting
 

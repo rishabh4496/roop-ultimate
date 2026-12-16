@@ -28,19 +28,6 @@ class TemporalContinuityRegression(unittest.TestCase):
         self.assertTrue(is_synthetic_face({'_coasted': True}))
         self.assertFalse(is_synthetic_face({'_track_id': 7}))
 
-    def test_large_mask_residual_is_not_a_raw_one_frame_pop(self):
-        smoother = face_swapper.TemporalMaskSmoother(alpha=0.8)
-        smoother._dense_flow = lambda current, previous: np.zeros(
-            current.shape + (2,), dtype=np.float32)
-        crop = np.zeros((64, 64, 3), dtype=np.uint8)
-        first = np.zeros((64, 64), dtype=np.float32)
-        second = np.ones((64, 64), dtype=np.float32)
-
-        smoother.smooth(first, crop, track_id=7)
-        out = smoother.smooth(second, crop, track_id=7)
-
-        self.assertLess(float(out.mean()), 1.0)
-        self.assertGreater(float(out.mean()), 0.75)
 
     def test_fast_track_coasts_beyond_normal_short_gap(self):
         tracker = FaceTracker(max_age=10, max_coast=2, min_hits_to_coast=1)

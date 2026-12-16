@@ -389,15 +389,8 @@ class FaceBank:
         else:
             roop.globals.TARGET_FACE_NAMES.clear()
 
-        # Import UI globals safely
-        try:
-            from roop import ui_globals
-            ui_globals.ui_target_thumbs.clear()
-        except (ImportError, AttributeError):
-            ui_globals = None
-
         count = 0
-        from roop.api_state import new_target_reference_face_id
+        from target_person_state import new_target_reference_face_id
 
         for rank, ch in enumerate(chars):
             person_id = ch['person_id']
@@ -407,13 +400,6 @@ class FaceBank:
                 roop.globals.TARGET_FACE_GROUP.append(rank)
                 roop.globals.TARGET_FACE_PERSON_IDS.append(person_id)
                 roop.globals.TARGET_REFERENCE_FACE_IDS.append(new_target_reference_face_id())
-                crop = extract_face_crop(None, face)
-                if ui_globals is not None:
-                    try:
-                        from roop import util
-                        ui_globals.ui_target_thumbs.append(util.convert_to_gradio(crop))
-                    except Exception as _exc:
-                        _swallowed("face_bank.py:thumb_convert", _exc, "fallback continued")
                 count += 1
 
         return count

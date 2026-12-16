@@ -52,83 +52,6 @@
       "integer": true
     },
     {
-      "key": "use_source_bank",
-      "kind": "switch",
-      "section": "detection",
-      "gate": "always",
-      "label": "Pose-matched source angle",
-      "reads": "ProcessMgr: FaceSet.select_pose_aware_reference",
-      "fallback": false
-    },
-    {
-      "key": "stabilize_min_cutoff",
-      "kind": "slider",
-      "section": "temporal",
-      "gate": "always",
-      "label": "One-Euro min cutoff",
-      "reads": "ProcessMgr (ProcessOptions.stabilize_min_cutoff / stabilize_beta, One-Euro)",
-      "fallback": 0.1,
-      "min": 0.01,
-      "max": 0.3,
-      "step": 0.01,
-      "integer": false
-    },
-    {
-      "key": "stabilize_beta",
-      "kind": "slider",
-      "section": "temporal",
-      "gate": "always",
-      "label": "One-Euro beta",
-      "reads": "ProcessMgr (ProcessOptions.stabilize_min_cutoff / stabilize_beta, One-Euro)",
-      "fallback": 0.1,
-      "min": 0,
-      "max": 0.2,
-      "step": 0.01,
-      "integer": false
-    },
-    {
-      "key": "prepass_landmark_filter",
-      "kind": "switch",
-      "section": "temporal",
-      "gate": "always",
-      "label": "Bidirectional pre-pass smoothing",
-      "reads": "roop/prepass_policy.py:filter_kind (ROOP_PREPASS_FILTER)",
-      "fallback": "adaptive",
-      "on": "zero_phase",
-      "off": "adaptive"
-    },
-    {
-      "key": "stabilize_mask",
-      "kind": "switch",
-      "section": "temporal",
-      "gate": "always",
-      "label": "Mask stabilization",
-      "reads": "ProcessMgr._cur_mask_stab",
-      "fallback": true
-    },
-    {
-      "key": "stabilize_mask_strength",
-      "kind": "slider",
-      "section": "temporal",
-      "gate": "mask_stab",
-      "label": "Mask stabilization strength",
-      "reads": "roop/one_euro.py:MaskStabilizer",
-      "fallback": 0.5,
-      "min": 0,
-      "max": 1,
-      "step": 0.05,
-      "integer": false
-    },
-    {
-      "key": "mask_flow_warp",
-      "kind": "switch",
-      "section": "temporal",
-      "gate": "mask_stab",
-      "label": "Optical-flow mask warp",
-      "reads": "roop/one_euro.py:MaskStabilizer (flow-warped history)",
-      "fallback": true
-    },
-    {
       "key": "swap_identity_strength",
       "kind": "slider",
       "section": "geometry",
@@ -140,17 +63,6 @@
       "max": 1,
       "step": 0.05,
       "integer": false
-    },
-    {
-      "key": "far_cheek_feather",
-      "kind": "switch",
-      "section": "geometry",
-      "gate": "always",
-      "label": "Extreme-yaw safeguard",
-      "reads": "roop/profile_feather.py:strength (legacy paste + mask_engine.anatomy)",
-      "fallback": 1,
-      "on": 1,
-      "off": 0
     },
     {
       "key": "compositing_mode",
@@ -398,28 +310,6 @@
       "min": 0,
       "max": 1,
       "step": 0.01,
-      "integer": false
-    },
-    {
-      "key": "stabilize_hf_texture",
-      "kind": "switch",
-      "section": "expression",
-      "gate": "restorer",
-      "label": "Temporal residual lock",
-      "reads": "roop/temporal_smoother.py:HighFrequencyFlowStabilizer",
-      "fallback": true
-    },
-    {
-      "key": "stabilize_hf_texture_weight",
-      "kind": "slider",
-      "section": "expression",
-      "gate": "hf_lock",
-      "label": "Residual lock strength",
-      "reads": "roop/temporal_smoother.py:HighFrequencyFlowStabilizer",
-      "fallback": 0.15,
-      "min": 0,
-      "max": 0.9,
-      "step": 0.05,
       "integer": false
     },
     {
@@ -703,11 +593,9 @@
         "restorer_2": "None",
         "expression_restorer": false,
         "detector_scale_pyramid": "none",
-        "prepass_landmark_filter": "adaptive",
         "compositing_mode": "soft_alpha",
         "stage4_grain_strength": 0,
-        "merger_motion_blur": 0,
-        "stabilize_hf_texture": false
+        "merger_motion_blur": 0
       }
     },
     {
@@ -721,21 +609,12 @@
         "max_face_distance": 0.75,
         "track_hold_distance": 0.95,
         "occlusion_grace_frames": 15,
-        "stabilize_min_cutoff": 0.1,
-        "stabilize_beta": 0.1,
-        "prepass_landmark_filter": "adaptive",
-        "stabilize_mask": true,
-        "stabilize_mask_strength": 0.5,
-        "mask_flow_warp": true,
         "swap_identity_strength": 1,
-        "far_cheek_feather": 1,
         "compositing_mode": "multiband",
         "stage4_color_mode": "DFL_MKL",
         "stage4_lighting_strength": 0.6,
         "stage4_grain_strength": 1,
         "stage4_acuity_strength": 0.65,
-        "stabilize_hf_texture": true,
-        "stabilize_hf_texture_weight": 0.15,
         "restore_eye_weight": 1,
         "restore_mouth_weight": 1,
         "restore_skin_weight": 1
@@ -750,12 +629,6 @@
         "max_face_distance": 0.8,
         "track_hold_distance": 1.05,
         "occlusion_grace_frames": 30,
-        "use_source_bank": true,
-        "prepass_landmark_filter": "zero_phase",
-        "stabilize_mask": true,
-        "stabilize_mask_strength": 0.7,
-        "mask_flow_warp": true,
-        "far_cheek_feather": 1,
         "swap_identity_strength": 0.9,
         "compositing_mode": "multiband",
         "occluder_size": 20
@@ -769,10 +642,7 @@
         "restorer_2": "None",
         "expression_restorer": false,
         "detector_scale_pyramid": "none",
-        "prepass_landmark_filter": "adaptive",
-        "use_source_bank": false,
         "compositing_mode": "soft_alpha",
-        "stabilize_hf_texture": false,
         "stage4_grain_strength": 0,
         "merger_motion_blur": 0
       }

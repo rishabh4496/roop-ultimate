@@ -171,7 +171,7 @@ class SeedChoice(unittest.TestCase):
 
 
 class CaptureReferenceQuality(unittest.TestCase):
-    def test_a_blurred_frontal_frame_cannot_replace_clear_references(self):
+    def test_a_blurred_frame_cannot_replace_clear_references(self):
         sharp = face(0, embedding=np.array([1.0, 0.0]))
         blurred = face(0, embedding=np.array([0.4, np.sqrt(0.84)]))
         rows = [(i, [sharp]) for i in range(8)] + [(8, [blurred])]
@@ -180,11 +180,7 @@ class CaptureReferenceQuality(unittest.TestCase):
             "sharpness": {i: [40.0 if i < 8 else 8.0] for i in range(9)},
         }
 
-        def pose(kps):
-            return (4.8 if kps is blurred.kps else 25.0, 0.0, 0.0)
-
-        with patch.object(capture_seed, "scan_video", return_value=(rows, meta)), \
-                patch("roop.face_util.solve_pose_5pt", side_effect=pose):
+        with patch.object(capture_seed, "scan_video", return_value=(rows, meta)):
             result = capture_seed.auto_capture("clip.mp4", expect=1)
 
         self.assertIs(result["targets"][0], sharp)

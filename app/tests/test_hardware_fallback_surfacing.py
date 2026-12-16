@@ -213,20 +213,6 @@ class NvofCreateFailureIsRecorded(unittest.TestCase):
         self.assertIn("roop/temporal_smart_skip.py:nvof_create", [e["site"] for e in degrade.report()])
         self.assertIn("160x90", out)
 
-    def test_the_swapper_records_it_too(self):
-        import cv2
-        try:
-            from roop.processors.frame import face_swapper as fs
-        except Exception as exc:                                    # pragma: no cover - heavy import, light profile
-            self.skipTest(f"face_swapper does not import here: {type(exc).__name__}: {exc}")
-        smoother = fs.TemporalMaskSmoother()
-        bad = types.SimpleNamespace(create=mock.Mock(side_effect=cv2.error("NVOF: no OFA engine on this device")))
-        with mock.patch.object(fs.TemporalMaskSmoother, "_cuda_available", staticmethod(lambda: True)), \
-                mock.patch.object(fs.TemporalMaskSmoother, "_nvof_class", staticmethod(lambda: bad)):
-            out, engine = _captured(lambda: smoother._nvof_engine((90, 160)))
-        self.assertIsNone(engine)
-        self.assertIn("face_swapper.py:nvof_create", [e["site"] for e in degrade.report()])
-
 
 class Fp8CalibrationIsNotASilentPass(unittest.TestCase):
     """core/trt_precision_surgeon.py: the activation probes used to be wrapped in a bare ``except: pass``."""

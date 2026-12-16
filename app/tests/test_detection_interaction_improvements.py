@@ -45,17 +45,10 @@ from roop.face_detector import (
     rescale_detections,
 )
 from roop.face_contact import crop_contamination, merged_indices
-from roop.face_analyser import (
-    face_roll_degrees,
-    face_yaw_pitch,
-    compute_canonical_roll_angle,
-)
 from roop.face_util import (
     _detect_faces,
     _is_face_duplicate,
     _rescue_clahe,
-    _rescue_rotated,
-    solve_pose_5pt,
 )
 
 
@@ -238,68 +231,6 @@ class TestRotatedAndInteractingFaceRescue(unittest.TestCase):
         # mirrored one that happened to be found first
         self.assertTrue(_is_face_duplicate(real, [mirrored]))
 
-    def test_rescue_rotated_accumulates_across_different_orientations(self):
-        """D1/D2: _rescue_rotated collects faces across orientations (e.g. 1 clockwise, 1 anticlockwise)."""
-        class MockFace:
-            def __init__(self, bbox):
-                self.bbox = np.array(bbox, dtype=np.float32)
-                self.kps = np.zeros((5, 2), dtype=np.float32)
-
-        call_angles = []
-
-        def mock_detect_faces_raw(frame, **kwargs):
-            # Discriminate which rotation based on frame shape or mock call
-            nonlocal call_angles
-            h, w = frame.shape[:2]
-            if len(call_angles) == 0:
-                # 1st call: clockwise (h=640, w=480) -> returns Face 1
-                call_angles.append("clockwise")
-                return [MockFace([50, 50, 150, 150])]
-            elif len(call_angles) == 1:
-                # 2nd call: anticlockwise (h=640, w=480) -> returns Face 2
-                call_angles.append("anticlockwise")
-                return [MockFace([300, 300, 400, 400])]
-            else:
-                call_angles.append("180")
-                return []
-
-        test_frame = np.zeros((480, 640, 3), dtype=np.uint8)
-
-        with patch('roop.face_util._detect_faces_raw', side_effect=mock_detect_faces_raw), \
-                patch('roop.face_util.lease_face_analyser', _no_aux_models):
-            faces = _rescue_rotated(test_frame)
-
-        self.assertIsNotNone(faces)
-        self.assertEqual(len(faces), 2,"_rescue_rotated must accumulate faces across multiple orientations")
-
-    def test_rescue_rotated_per_orientation_try_except(self):
-        """D16: An exception in one rotation does not abort remaining candidate orientations."""
-        class MockFace:
-            def __init__(self, bbox):
-                self.bbox = np.array(bbox, dtype=np.float32)
-                self.kps = np.zeros((5, 2), dtype=np.float32)
-
-        calls = []
-
-        def mock_detect_faces_raw(frame, **kwargs):
-            nonlocal calls
-            calls.append(len(calls))
-            if len(calls) == 1:
-                # 1st rotation fails with simulated error
-                raise RuntimeError("Simulated OOM on clockwise rotation")
-            elif len(calls) == 2:
-                # 2nd rotation succeeds
-                return [MockFace([100, 100, 200, 200])]
-            return []
-
-        test_frame = np.zeros((480, 640, 3), dtype=np.uint8)
-
-        with patch('roop.face_util._detect_faces_raw', side_effect=mock_detect_faces_raw), \
-                patch('roop.face_util.lease_face_analyser', _no_aux_models):
-            faces = _rescue_rotated(test_frame)
-
-        self.assertIsNotNone(faces)
-        self.assertEqual(len(faces), 1,"Failure in first orientation must not abort subsequent orientation")
 
     def test_clahe_rescue_enrichment_uses_clean_original_frame(self):
         """D15: Detection uses CLAHE frame with aux=False, auxiliary enrichment uses clean frame."""
@@ -395,72 +326,6 @@ class TestFaceOverlapConnectedComponents(unittest.TestCase):
         r2 = regions[2]
         self.assertGreater(r2.x0, 1000, "Pair B's ROI must stay localized in bottom-right")
         self.assertGreater(r2.y0, 600, "Pair B's ROI must stay localized in bottom-right")
-
-
-class TestStrictAngleFormulasUntouched(unittest.TestCase):
-    """STRICT INVARIANCE: verify that face angle formulas are 100% untouched."""
-
-    def test_angle_function_signatures_and_names(self):
-        """Ensure protected angle functions exist and have exact parameters."""
-        sig_roll = inspect.signature(face_roll_degrees)
-        self.assertEqual(list(sig_roll.parameters.keys()), ['face'])
-
-        sig_yaw = inspect.signature(face_yaw_pitch)
-        self.assertEqual(list(sig_yaw.parameters.keys()), ['face'])
-
-        sig_solve = inspect.signature(solve_pose_5pt)
-        self.assertEqual(list(sig_solve.parameters.keys()), ['kps'])
-
-        sig_canon = inspect.signature(compute_canonical_roll_angle)
-        self.assertEqual(list(sig_canon.parameters.keys()), ['landmarks'])
-
-    def test_golden_angle_computations(self):
-        """Verify exact mathematical output for standard upright 5-point face landmarks."""
-        class MockFace:
-            def __init__(self, kps):
-                self.kps = np.array(kps, dtype=np.float32)
-
-        # Standard upright face keypoints: [left_eye, right_eye, nose, left_mouth, right_mouth]
-        upright_kps = [
-            [100.0, 100.0],  # left eye
-            [200.0, 100.0],  # right eye (dx=100, dy=0 -> roll = 0 deg)
-            [150.0, 150.0],  # nose
-            [110.0, 190.0],  # left mouth
-            [190.0, 190.0],  # right mouth
-        ]
-        face_upright = MockFace(upright_kps)
-
-        roll = face_roll_degrees(face_upright)
-        self.assertAlmostEqual(roll, 0.0, places=3, msg="Upright face must have 0.0 degree roll")
-
-        # 45-degree tilted face keypoints
-        # Rotate by 45 degrees around center (150, 150)
-        c, s = math.cos(math.radians(45)), math.sin(math.radians(45))
-        rot_kps = []
-        for x, y in upright_kps:
-            rx = 150.0 + (x - 150.0) * c - (y - 150.0) * s
-            ry = 150.0 + (x - 150.0) * s + (y - 150.0) * c
-            rot_kps.append([rx, ry])
-
-        face_tilted = MockFace(rot_kps)
-        tilted_roll = face_roll_degrees(face_tilted)
-        self.assertAlmostEqual(tilted_roll, 45.0, delta=1.0, msg="45-deg tilted face must yield ~45.0 deg roll")
-
-    def test_ast_source_contains_no_substitutes(self):
-        """Verify AST of face_util and face_analyser contains original mathematical definitions."""
-        with open(os.path.join(_APP_DIR, 'roop', 'face_util.py'), encoding='utf-8') as f:
-            src_util = f.read()
-        parsed_util = ast.parse(src_util)
-        func_util = {node.name for node in ast.walk(parsed_util) if isinstance(node, ast.FunctionDef)}
-        self.assertIn('solve_pose_5pt', func_util)
-
-        with open('app/roop/face_analyser.py', 'r', encoding='utf-8') as f:
-            src_analyser = f.read()
-        parsed_analyser = ast.parse(src_analyser)
-        func_analyser = {node.name for node in ast.walk(parsed_analyser) if isinstance(node, ast.FunctionDef)}
-        self.assertIn('face_roll_degrees', func_analyser)
-        self.assertIn('face_yaw_pitch', func_analyser)
-        self.assertIn('compute_canonical_roll_angle', func_analyser)
 
 
 if __name__ == '__main__':

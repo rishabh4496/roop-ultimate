@@ -226,30 +226,14 @@ def _pts(face, attr):
 
 
 def head_pose(face):
-    """(yaw, pitch, roll) via the project's own 5-point solver, or None.
-
-    solve_pose_5pt is used rather than the yaw_ratio/pitch_ratio proxies
-    because each proxy is contaminated by the other angle -- a profile head
-    that is also tilted reads as mid-angle, which is exactly the population
-    this criterion exists to test.
-    """
-    from roop.face_util import solve_pose_5pt
-    kps = _pts(face, "kps")
-    if kps is None or kps.shape[0] < 5:
-        return None
+    """Report the detector-provided pose when the dense landmark model supplied it."""
     try:
-        out = solve_pose_5pt(kps)
-    except Exception:
-        return None
-    if out is None:
-        return None
-    try:
-        yaw, pitch, roll = (float(v) for v in out[:3])
+        pitch, yaw, roll = np.asarray(getattr(face, "pose", None), dtype=float).reshape(3)
     except (TypeError, ValueError):
         return None
     if not all(math.isfinite(v) for v in (yaw, pitch, roll)):
         return None
-    return yaw, pitch, roll
+    return float(yaw), float(pitch), float(roll)
 
 
 def ear(face):

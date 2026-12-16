@@ -642,46 +642,15 @@ class DeidInTheRenderPathTests(unittest.TestCase):
         self.assertEqual(d["references"], ["ref"])
 
 
-class Stage0AndWiringTests(unittest.TestCase):
-    def test_stage0_declines_a_keyframed_recipe_and_still_tables_a_constant_one(self):
-        try:
-            from tests.test_stage0_preflight import build, v2_set
-        except ImportError:        # the light profile half-imports that module (insightface is blocked): same skip as its own tests
-            self.skipTest("needs the ML stack (insightface)")
-        sets = [v2_set(31, "a"), v2_set(32, "b")]
-        kf = ia.BlendRecipe.from_payload({
-            "enabled": True, "components": [{"source_id": "a", "weight": 50}, {"source_id": "b", "weight": 50}],
-            "keyframes": [{"frame_index": 0, "weights": {"a": 100}}, {"frame_index": 30, "weights": {"b": 100}}]})
-        table, lines = build(sets, ia.resolve_recipe(kf, sets))
-        self.assertEqual(table.sources, {})
-        self.assertTrue(all("keyframed" in why for why in table.stats.declined.values()), table.stats.declined)
-        self.assertIn("keyframed", " ".join(lines))
-        # the same recipe without keyframes is a constant: Stage 0 may still answer for it
-        const = ia.BlendRecipe.from_payload({
-            "enabled": True, "components": [{"source_id": "a", "weight": 50}, {"source_id": "b", "weight": 50}]})
-        table2, _ = build(sets, ia.resolve_recipe(const, sets))
-        self.assertTrue(table2.sources)
-
+class WiringTests(unittest.TestCase):
     def test_the_render_hook_passes_the_frame_and_only_a_keyframed_recipe_reads_it(self):
         src = open(os.path.join(APP, "roop", "ProcessMgr.py"), encoding="utf-8").read()
-        site = src[src.index("_stage0.blended_input("):][:420]
+        site = src[src.index("_new = _blend.transform("):][:420]
         self.assertIn("frame_index=", site)
         self.assertIn("_roto_frame_ui(", src[src.index("_ui_frame = "):][:160])
         # 1-based UI frame -> 0-based absolute index, exactly once
         self.assertIn("int(_ui_frame) - 1", site)
 
-    def test_blended_input_forwards_the_frame_index(self):
-        from roop import stage0_preflight as s0
-        seen = {}
-
-        class _Blend:
-            def transform(self, raw, target, source, frame_index=None):
-                seen["frame_index"] = frame_index
-                return None
-
-        face = {"embedding": np.ones(512, np.float32)}
-        self.assertIs(s0.blended_input(face, _Blend(), None, None, frame_index=77), face)
-        self.assertEqual(seen["frame_index"], 77)
 
     def test_roto_frame_ui_is_the_one_basis_for_render_and_preview(self):
         import roop.globals as g

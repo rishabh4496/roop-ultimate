@@ -162,13 +162,6 @@ class TestAdaptiveHookReachesTheProductionPath(unittest.TestCase):
     never consulted at all.
     """
 
-    def test_parallel_writer_calls_the_boundary_hook(self):
-        import inspect
-        from roop import ProcessMgr as pm
-        source = inspect.getsource(pm.ProcessMgr._run_stab_parallel)
-        self.assertIn("_runtime_adaptive_boundary()", source,
-                      "the parallel stabilization writer does not drive the "
-                      "runtime monitor / adaptive controller")
 
     def test_sequential_path_still_calls_it(self):
         import inspect

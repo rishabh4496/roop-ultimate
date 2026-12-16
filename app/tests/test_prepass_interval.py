@@ -59,13 +59,6 @@ class TestPolicy:
         assert pp.max_misses_for(8, 3) == 15
         assert pp.max_misses_for(2, 9) == 9                       # a larger configured value is never lowered
 
-    def test_the_filter_kind_is_chosen_or_the_default(self):
-        assert pp.filter_kind({}) == pp.FILTER_DEFAULT
-        for kind in pp.FILTER_KINDS:
-            assert pp.filter_kind({'ROOP_PREPASS_FILTER': kind}) == kind
-        assert pp.filter_kind({'ROOP_PREPASS_FILTER': 'One-Euro'}) == 'one_euro'
-        assert pp.filter_kind({'ROOP_PREPASS_FILTER': 'bogus'}) == pp.FILTER_DEFAULT
-
 
 # ── the schedule, under the real pre-pass's plan/consume lag ───────────────────────────────────────
 def _face(frame, x=300.0):
@@ -187,16 +180,13 @@ class TestSetting:
         import settings
         inst = settings.Settings(os.path.join(APP, '__no_such_config__.yaml'))
         assert inst.prepass_detect_interval == pp.DETECT_INTERVAL_DEFAULT
-        assert inst.prepass_landmark_filter == pp.FILTER_DEFAULT
 
     def test_it_is_exported_live_to_the_variable_the_tracker_reads(self):
         import settings
         env = {}
-        settings.apply_env({'prepass_detect_interval': 4, 'prepass_landmark_filter': 'one_euro'}, env)
+        settings.apply_env({'prepass_detect_interval': 4}, env)
         assert env['ROOP_PREPASS_DETECT_INTERVAL'] == '4'
-        assert env['ROOP_PREPASS_FILTER'] == 'one_euro'
         assert 'prepass_detect_interval' in settings.LIVE_ENV_SETTINGS
-        assert 'prepass_landmark_filter' in settings.LIVE_ENV_SETTINGS
 
     def test_an_environment_value_wins_over_the_saved_config(self):
         import settings
@@ -207,13 +197,10 @@ class TestSetting:
     def test_something_reads_what_the_setting_writes(self):
         """A control bound to a variable nothing reads looks completely wired (AGENTS.md, settings step 5)."""
         import re
-        readers = {'ROOP_PREPASS_DETECT_INTERVAL': 'roop/prepass_policy.py',
-                   'ROOP_PREPASS_FILTER': 'roop/prepass_policy.py'}
+        readers = {'ROOP_PREPASS_DETECT_INTERVAL': 'roop/prepass_policy.py'}
         for var, rel in readers.items():
             text = open(os.path.join(APP, rel), encoding='utf-8').read()
             assert re.search(r"environ\.get\(\s*['\"]%s['\"]|env\.get\(\s*['\"]%s['\"]" % (var, var), text), (var, rel)
         # and the consumers of those readers
         tracker_src = open(os.path.join(APP, 'roop', 'temporal_tracker.py'), encoding='utf-8').read()
         assert 'prepass_policy.detect_interval()' in tracker_src
-        tracking_src = open(os.path.join(APP, 'roop', 'procmgr_tracking.py'), encoding='utf-8').read()
-        assert 'prepass_policy.filter_kind()' in tracking_src

@@ -680,7 +680,6 @@ def audit_scene(ctx: Ctx, frames, truth) -> dict:
     empty); the report says which target frames are physically detectable at all. A detection is the
     TARGET's when it sits nearer the target's known centre than the distractor's."""
     from roop.face_util import get_all_faces
-    from roop import head_pose
 
     def centre(f):
         return ((float(f.bbox[0]) + float(f.bbox[2])) / 2.0, (float(f.bbox[1]) + float(f.bbox[3])) / 2.0)
@@ -688,7 +687,7 @@ def audit_scene(ctx: Ctx, frames, truth) -> dict:
     def near(a, b):
         return math.hypot(a[0] - b[0], a[1] - b[1])
 
-    target_detected, empty_fp, dis_missing, yaw = [], [], [], {}
+    target_detected, empty_fp, dis_missing = [], [], []
     for n, (fr, t) in enumerate(zip(frames, truth)):
         faces = get_all_faces(fr) or []
         if not t['target'] and not t['distractor'] and faces:
@@ -703,15 +702,12 @@ def audit_scene(ctx: Ctx, frames, truth) -> dict:
                     mine.append(f)
             if mine:
                 target_detected.append(n)
-                if n in (300, 322, 340, 380, 450):
-                    hp = head_pose.head_pose_from_kps(np.asarray(mine[0].kps, np.float32))
-                    yaw[n] = None if hp is None else round(float(hp.yaw), 1)
         elif t['distractor'] and not faces:
             dis_missing.append(n)
     return {'empty_frames_with_a_detection': ranges_of(empty_fp), 'valid_scene': not empty_fp,
             'target_frames': len(TRUTH_TARGET), 'target_detected_frames': target_detected, 'target_detected_count': len(target_detected),
             'target_undetectable_by_single_frame_detector': ranges_of(TRUTH_TARGET - set(target_detected)),
-            'distractor_frames_without_detection': ranges_of(dis_missing), 'yaw_samples_deg': yaw}
+            'distractor_frames_without_detection': ranges_of(dis_missing)}
 
 
 def main() -> int:

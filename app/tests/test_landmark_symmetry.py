@@ -158,19 +158,6 @@ class InpaintTest(unittest.TestCase):
             self.points, visible, kps=self.kps, mirror_map=self.truth)
         self.assertFalse(filled.any())
 
-    def test_strong_yaw_is_refused(self):
-        """Past ~55 degrees the far half is foreshortened, not mirrored."""
-        visible = np.ones(len(self.points), dtype=bool)
-        visible[:8] = False
-        _, filled = symmetry_inpaint_landmarks(
-            self.points, visible, kps=self.kps, mirror_map=self.truth,
-            pose=(0.0, 75.0, 0.0))
-        self.assertFalse(filled.any())
-
-        _, filled_ok = symmetry_inpaint_landmarks(
-            self.points, visible, kps=self.kps, mirror_map=self.truth,
-            pose=(0.0, 20.0, 0.0))
-        self.assertTrue(filled_ok[:8].all())
 
     def test_a_rolled_face_is_repaired_in_its_own_frame(self):
         """The repair must follow the head, not the image axes."""

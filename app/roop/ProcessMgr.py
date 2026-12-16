@@ -71,50 +71,6 @@ import threading
 _local_tracking_context = threading.local()
 
 
-def _flag(name):
-    """True / False for an explicit 1/0 (on/off, true/false, yes/no) env value, None otherwise."""
-    v = os.environ.get(name, '').strip().lower()
-    if v in ('1', 'on', 'true', 'yes'):
-        return True
-    if v in ('0', 'off', 'false', 'no'):
-        return False
-    return None
-
-
-def _hf_band_residual():
-    """Stage 5: does the flow-guided HF stabiliser carry the restorer's residual (restored - swap) instead of
-    the crop's sigma-1 band? ROOP_HF_FLOW_BAND=residual/hf wins; else `roop.globals.hf_flow_band`, else the
-    config's `hf_flow_band`."""
-    v = (os.environ.get('ROOP_HF_FLOW_BAND', '').strip().lower()
-         or str(getattr(roop.globals, 'hf_flow_band', None)
-                or getattr(getattr(roop.globals, 'CFG', None), 'hf_flow_band', None)
-                or 'hf').strip().lower())
-    return v == 'residual'
-
-
-def _enhancer_freq_split_enabled(options):
-    """Stage 4: does the enhancer stabiliser blend the low band only?
-
-    ROOP_ENHANCER_FREQ_SPLIT=0/1 wins; else `roop.globals.enhancer_freq_split`
-    when set; else OFF for every restorer.
-
-    It was on by default with UltraMax (Stage 4, to keep the smoothing from
-    softening pores). Measured on the Stage 5 gate clip (500 frames 1080p, live
-    config, motion-compensated high-band flicker in excess of the source's):
-    UltraMax 0.145 with the split, 0.119 without (no restorer: 0.112), for 1.7%
-    less face high-band energy (1.744 -> 1.715; source 1.613). Passing the
-    current frame's high band through is passing the restorer's pore boil
-    through, which was the larger part of UltraMax's flicker. `options` is kept
-    for the signature."""
-    env = _flag('ROOP_ENHANCER_FREQ_SPLIT')
-    if env is not None:
-        return env
-    g = getattr(roop.globals, 'enhancer_freq_split', None)
-    if g is not None:
-        return bool(g)
-    return False
-
-
 def _owned_fallback_frame(frame):
     """Snapshot the unswapped target before processors can mutate it in place."""
     try:
@@ -266,7 +222,6 @@ _TRACK_ENTRY_IDENTITY = os.environ.get('ROOP_TRACK_ENTRY_IDENTITY', '1') != '0'
 # identity (see the gate in swap_faces). 0 = the frame-only gate, which drops a
 # bound person's face on every blurred or occluded frame. A/B switch only.
 _ID_CONF_TRACK = os.environ.get('ROOP_ID_CONF_TRACK', '1') != '0'
-
 
 
 # ── Jaw / chin reshape warp ──────────────────────────────────────────────────
@@ -449,17 +404,10 @@ def reshape_jaw_frame(result, tgt106, src106, tgt_kps, src_kps, strength,
         return result
 
 
-
-
-
-
 from roop.ffmpeg_writer import FFMPEG_VideoWriter
 from roop.StreamWriter import StreamWriter
 from roop import swap_batcher
 import roop.globals
-
-
-
 
 
 # Poor man's enum to be able to compare to int
@@ -471,9 +419,6 @@ class eNoFaceAction():
     # int no_face_action silently fails ("Skip Frame if no similar face" never fired).
     SKIP_FRAME_IF_DISSIMILAR = 3
     USE_LAST_SWAPPED = 4
-
-
-
 
 
 def create_queue(temp_frame_paths: List[str]) -> Queue[str]:
@@ -768,28 +713,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # stabilization block; False for round-robin, where worker i sees frames
         # i, i+N, i+2N and a Kalman prediction across that stride is fiction.
         self._dispatch_ordered = True
-        self.kps_stabilizer = None
-        self.enh_stabilizer = None
-        self.mask_stabilizer = None
-        self._stab_active = False
-        self._stab_t = 0
-        self._precomputed_kps = None
-        self._precomputed_mode = False
-        self._stab_raw = None
         self._swap_batcher = None
-        self._parallel_stab = False
         self._tls = local()
-        self._kps_stab_factory = None
-        self._enh_stab_factory = None
-        self._mask_stab_factory = None
-        self._stab_min_block_multiple = 1
-        self._stab_chunk_queue_capacity = None
-        self._temporal_identity = None
-        self._temporal_occlusion = None
         from roop.temporal_expression import TemporalExpressionEngine
         self._temporal_expression = TemporalExpressionEngine.from_env()
-        self._landmark_smoother = None
-        self._hf_stabilizer = None
         self._target_appearance = TargetAppearanceStabilizer(
             enabled=bool(getattr(roop.globals,
                                  'target_conditioned_appearance', False)),
@@ -799,8 +726,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             cache_size=int(getattr(roop.globals,
                                    'target_conditioned_appearance_cache_size',
                                    256) or 256))
-        self._temporal_compositing = None
-        self._temporal_quality = None
         # Temporal detection (anti-flicker): when active, swap_faces consumes
         # the pre-pass faces per frame instead of re-detecting.
         # _temporal_faces: {frame_idx (0-based within trim): [Face, ...]}
@@ -811,10 +736,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self.stage2_frame_plan = {}
         self._temporal_covered = 0
         self._track_scanned = 0
-        # Stage 0: the frozen source-identity table (roop/stage0_preflight.py), built by run_batch_inmem
-        # before the first frame is read. None everywhere else (preview, single image), where the live
-        # selection in process_face runs as it always did.
-        self._stage0 = None
         # Per-faceset canvas masks: {faceset_idx (int): {'exclude_mask': arr, 'include_mask': arr,
         #                                                  'ref_kps': arr, 'is_canonical': bool}}
         self.face_masks = {}
@@ -1121,22 +1042,15 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                          else getattr(roop.globals, 'CFG', None))
         self.swap_identity_strength = strength_from(_strength_src)
         self._identity_strength_applied = 0
-        self.dense_piecewise_warp = False
-        self.swap_contour_morph = 0.0
         if self.swap_identity_strength < 0.999:
             print(f"[Identity] swap_identity_strength={self.swap_identity_strength:.2f}: "
                   f"source identity slerped toward the target's track identity", flush=True)
-        self._temporal_identity = None
-        self._temporal_occlusion = None
         from roop.temporal_expression import TemporalExpressionEngine
         self._temporal_expression = TemporalExpressionEngine.from_env()
-        self._temporal_compositing = None
-        self._temporal_quality = None
         # Identity Blender recipe (React dock -> /api/identity/blend). A queued
         # job's snapshot on options wins over the live global. Resolved once
         # here against this run's facesets and the gallery, by `_source_id`.
         self._identity_blend = None
-        self._stage0 = None          # a table from an earlier run belongs to that run's sources
         try:
             from roop.identity_algebra import BlendRecipe, resolve_recipe
             _recipe = BlendRecipe.from_payload(
@@ -1198,18 +1112,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             print(f'[RuntimeOptimizer] small-card enhancer policy unavailable: {_exc}',
                   flush=True)
 
-        self.kps_stabilizer = None
-        self._kps_stab_factory = None
-        self.enh_stabilizer = None
-        self._enh_stab_factory = None
-        self.mask_stabilizer = None
-        self._mask_stab_factory = None
-        self._want_hf_stabilize = False
-        self._stab_active = False
-        self._stab_t = 0
-        self._stab_warmup = 0
-        self._stab_history = None
-        self._stab_frame_bytes = None
 
         # Only request the analysis sub-models actually needed → faster detection.
         pose_features_need_68 = bool(getattr(roop.globals, 'refine_landmarks', False))
@@ -1876,8 +1778,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 self._temporal_faces.pop(nextindex - 1, None)
                             if hasattr(self, '_track_assignments') and self._track_assignments is not None:
                                 self._track_assignments.pop(nextindex - 1, None)
-                            if hasattr(self, '_precomputed_kps') and self._precomputed_kps is not None:
-                                self._precomputed_kps.pop(nextindex - 1, None)
                     finally:
                         pause_controller.pending_output(-1)
                     self._runtime_adaptive_boundary()
@@ -2026,8 +1926,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 self._temporal_faces.pop(frame_idx, None)
             if getattr(self, '_track_assignments', None) is not None:
                 self._track_assignments.pop(frame_idx, None)
-            if getattr(self, '_precomputed_kps', None) is not None:
-                self._precomputed_kps.pop(frame_idx, None)
             pause_controller.pending_output(-1)
             pause_controller.checkpoint(
                 lambda: bool(roop.globals.processing), wait_for_ack=False)
@@ -2044,7 +1942,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         scheduler.run(decode, process, encode,
                       should_continue=lambda: bool(roop.globals.processing),
                       on_frame=on_frame, workers=threads)
-
 
 
     def _report_smoother_summaries(self):
@@ -2151,7 +2048,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         from roop.vram_governor import register_batcher
         register_batcher(b)
         return b
-
 
 
     def update_progress(self, progress: Any = None) -> None:
@@ -2478,21 +2374,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         return frame
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     # ── Stabilizer accessors: in the parallel path each worker has its own
     #    instances + frame-time via thread-local storage; otherwise the shared
     #    single-thread instances are used. ─────────────────────────────────────
@@ -2556,10 +2437,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             result = reconstruct_inner_mouth_geometry(result, plate, target_face,
                                                      phoneme_energy=p_en, viseme_openness=v_op, region=region)
         return result
-
-
-    def _cur_kps_stab(self):
-        return None
 
 
     def _restore_expression(self, crop, aligned_img, target_face, kps_crop=None):
@@ -2647,8 +2524,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             _swallowed("roop/ProcessMgr.py:_kps_in_crop", e, "expression kept on the whole crop")
             return None
 
-    def _cur_enh_stab(self):
-        return None
 
     def _restore_ultra_recombine(self, restored, swap, target_face, M,
                                  scale_factor):
@@ -2685,11 +2560,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                        "restorer output used as-is")
             return restored
 
-    def _cur_mask_stab(self):
-        return None
-
-    def _cur_stab_t(self):
-        return 0
 
     @staticmethod
     def _temporal_track_id(face):
@@ -4415,38 +4285,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
 
         fake_frame = aligned_img
 
-        # ── Warm-up dedup (roop.stab_dedup, docs/perf/stab_warmup.md) ─────────
-        # The swap, the restorer and the mask net below are pure functions of
-        # (frame, face, M): none of them reads a stabilizer's state (the kps and
-        # landmark smoothing already happened in the tracking pre-pass). Only the
-        # mask / enhancer / HF filters AFTER the seam carry state. A frame that
-        # two neighbouring blocks both process (one as warm-up, one for real) is
-        # therefore computed once: whoever gets there first publishes the raw
-        # stage, the other takes it and replays its own filters on top.
-        _raw_hit = None
-        _raw_slot = None
-        _raw_cache = self._stab_raw
-        if (_raw_cache is not None and getattr(self._tls, 'temporal_block', False)
-                and not (_quality_mgr is not None and _quality_mgr.enabled)):
-            _raw_gi = getattr(self._tls, 'frame_idx', None)
-            if _raw_gi is not None and _raw_cache.in_zone(int(_raw_gi)):
-                _raw_state, _raw_obj = _raw_cache.acquire((
-                    int(_raw_gi), int(face_index), int(selected_src_idx),
-                    -1 if _temporal_tid is None else int(_temporal_tid),
-                    np.ascontiguousarray(M, dtype=np.float32).tobytes()))
-                if _raw_state == 'hit':
-                    _raw_hit = _raw_obj
-                    fake_frame = _raw_hit['fake_frame']
-                    enhanced_frame = _raw_hit['enhanced_frame']
-                    scale_factor = _raw_hit['scale_factor']
-                    self._tls.swap_model_mask = _raw_hit['swap_model_mask']
-                    _bp.count('stab.dedup.served')
-                elif _raw_state == 'produce':
-                    _raw_slot = _raw_obj
-                    _bp.count('stab.dedup.produced')
-                else:
-                    _bp.count('stab.dedup.bypass')
-
         # Temporal Smart-Skip (Lossless Static Reuse):
         # When a near-static face is flagged REUSE_FLOW_WARP, bypass Swapper and Restorer
         # neural inference and warp the previous frame's final composited patch forward
@@ -4510,7 +4348,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         _swap_ref = None
         for p in self.processors:
             if getattr(p, 'type', None) == 'enhance':
-                if (_expr_slot == _enh_k and not _smart_skip_reused and _raw_hit is None
+                if (_expr_slot == _enh_k and not _smart_skip_reused
                         and fake_frame is not None):
                     if enhanced_frame is not None:
                         enhanced_frame = self._restore_expression(
@@ -4529,8 +4367,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
               if _smart_skip_reused:
                 self._count_stage3('smart_skip_faces')
                 continue          # Swapper bypassed by Temporal Smart-Skip
-              if _raw_hit is not None:
-                continue          # served by the neighbouring block (roop.stab_dedup)
               self._count_stage3('neural_inferences')
               with _prof('swap'):
                 # A composite swapper (realswap) crops its SECOND net straight
@@ -4690,24 +4526,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 
                 scale_factor = 0.0
             elif p.type == 'mask':
-                if _raw_slot is not None:
-                    # THE SEAM, before the first mask processor. Swap and enhance
-                    # are state-free and are all that is shared; process_mask
-                    # applies this block's MaskStabilizer INSIDE itself (dense
-                    # maskers), so what it returns is already filtered and must
-                    # never cross blocks. Publish copies before anything below
-                    # can touch these arrays.
-                    _raw_cache.publish(_raw_slot, {
-                        'fake_frame': fake_frame, 'enhanced_frame': enhanced_frame,
-                        'scale_factor': scale_factor,
-                        'swap_model_mask': getattr(self._tls, 'swap_model_mask', None)})
-                    _raw_slot = None
-                # Profile ghost F2b: the enhancer stabiliser blends the enhanced
-                # crop HERE, after the stateless raw cache took its copy and
-                # before any mask composites plate pixels into it. Blended after
-                # the composite (as it was), its history carried the plate
-                # wherever a mask kept it, and every change in face ownership
-                # read to its structure release as moved structure.
                 if stage4 is not None and p.processorname == 'mask_realityux':
                     from roop.mask_engine import SIZE, anatomy, build_mask
                     from roop.procmgr_masking import _stamp_occlusion_state
@@ -4829,8 +4647,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             else:
                 if _smart_skip_reused:
                     continue      # Restorer bypassed by Temporal Smart-Skip
-                if _raw_hit is not None:
-                    continue      # served by the neighbouring block (roop.stab_dedup)
                 if _enh_bypassed and p.type == 'enhance':
                     continue      # restorer 1 handed this small face the DoG unsharp; do not sharpen it twice
                 # Restorer 2 takes restorer 1's output (at its own, possibly larger, size), so the
@@ -5038,17 +4854,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         except Exception as e:
                             bar_write(f"[ProcessMgr] restorer region weights failed: {e}")
 
-        if _raw_slot is not None:
-            _raw_cache.publish(_raw_slot, {
-                'fake_frame': fake_frame, 'enhanced_frame': enhanced_frame, 'scale_factor': scale_factor,
-                'swap_model_mask': getattr(self._tls, 'swap_model_mask', None)})
-            _raw_slot = None
 
-        # ── Anti-flicker: temporally smooth the enhanced aligned crop ─────────
-        # enhanced_frame is registered to the canonical face template, so a
-        # motion-adaptive blend across frames removes enhancer texture shimmer
-        # without ghosting on movement. Skipped when autorotate rebound the face
-        # (rotated crop space is inconsistent frame-to-frame).
         # ── Expression restore ────────────────────────────────────────────────
         # Put the target's own expression back on the swapped face. Runs AFTER
         # the enhancer and its flicker stabiliser deliberately: the stabiliser
@@ -5609,8 +5415,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 bar_write(f"[ProcessMgr] lip-sync failed: {e}")
 
 
-
-
         # Restore only clearly visible target teeth after all mouth generators.
         # Unlike restore_original_mouth this does not paste the target's lips or
         # surrounding skin, so the swapped identity remains intact.  It prevents
@@ -5698,33 +5502,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         return result
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     def unload_models():
         pass
 
@@ -5749,7 +5526,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self._temporal_faces = None
         self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
         self.stage2_frame_plan = {}
-        self._stage0 = None
         self._reset_dispatch_tracker()
         if getattr(self, '_temporal_expression', None) is not None:
             self._temporal_expression.reset()
@@ -5759,7 +5535,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self._track_source_map = None
         self._over_gate_tracks = None
         self._over_gate_fallback_cap = None
-        self._precomputed_kps = None
         self._lipsync_audio = None
         self._memory_stage_log = []
         self._psutil_proc = None

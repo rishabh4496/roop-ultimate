@@ -33,7 +33,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import roop.globals                                              # noqa: E402
-from roop.face_util import estimate_norm, _project_reference     # noqa: E402
+from roop.face_util import estimate_norm, arcface_dst     # noqa: E402
 from roop.procmgr_masking import _edge_blur_kernel, OCCLUDER_EDGE_PX  # noqa: E402
 
 # Mask engines in this family run at a fixed 256, whatever the crop size.
@@ -42,7 +42,7 @@ MASK_SHAPE = (256, 256)
 
 def face_kps(face_width_px, cx=960.0, cy=540.0):
     """5 keypoints of a frontal head that spans `face_width_px` in the frame."""
-    p = _project_reference(0.0, 0.0)
+    p = arcface_dst
     p = p - p.mean(axis=0)
     # The interocular distance is about 36% of the visible face width.
     s = (face_width_px * 0.36) / float(np.linalg.norm(p[1] - p[0]))

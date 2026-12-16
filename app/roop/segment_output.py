@@ -285,14 +285,24 @@ def probe_video_duration(path: str) -> Optional[float]:
 
 
 def probe_fps(path: str) -> Optional[float]:
-    streams = _ffprobe_json(["-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+    """The clip's average frame rate, for a frames / fps duration estimate.
+
+    avg_frame_rate, not r_frame_rate: on a variable-frame-rate phone clip r_frame_rate is the nominal
+    rate (30) while the frames average 29.53, and frames / 30 is 0.63 s short over a 40 s range.
+    r_frame_rate is the fallback for a container that reports no usable average.
+    """
+    streams = _ffprobe_json(["-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate",
                              "-of", "json", path]).get("streams") or []
-    try:
-        num, _, den = str((streams[0] or {}).get("r_frame_rate", "")).partition("/")
-        v = float(num) / float(den or 1)
-        return v if v > 0 else None
-    except (IndexError, ValueError, ZeroDivisionError):
-        return None
+    stream = (streams[0] if streams else None) or {}
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        num, _, den = str(stream.get(key, "")).partition("/")
+        try:
+            v = float(num) / float(den or 1)
+        except (ValueError, ZeroDivisionError):
+            continue
+        if v > 0:
+            return v
+    return None
 
 
 def expected_join_duration(ranges: Iterable[tuple], fps: Optional[float],

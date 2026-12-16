@@ -112,10 +112,6 @@ class CompositeCostTest(unittest.TestCase):
         off = self._cost(prior_kps=_kps(150, 150))
         self.assertLess(near, off)
 
-    def test_pose_term_separates_a_turned_head(self):
-        same = self._cost(prior_pose=np.array([2.0, 0, 0]))
-        turned = self._cost(prior_pose=np.array([70.0, 0, 0]))
-        self.assertLess(same, turned)
 
     def test_missing_kps_or_pose_degrade_to_the_remaining_terms(self):
         full = self._cost()

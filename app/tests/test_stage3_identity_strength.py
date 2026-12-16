@@ -83,13 +83,13 @@ def test_settings_persist_and_export_the_env():
 
 
 def test_process_face_applies_it_after_the_identity_blender():
-    """The site: after the Identity Blender block, before frontalization, through _with_unit_embedding,
+    """The site: after the Identity Blender block, before processor dispatch, through _with_unit_embedding,
     skipping image-source / cscs_dual / DFM ('none') swappers."""
     src = open(os.path.join(APP, 'roop', 'ProcessMgr.py'), encoding='utf-8').read()
-    i_blend = src.index("inputface = _stage0.blended_input(")
+    i_blend = src.index("_blend.transform(")
     i_strength = src.index("from roop.identity_strength import mixed_identity")
-    i_front = src.index("# ── Option 2: Target frontalization")
-    assert i_blend < i_strength < i_front
+    i_swap = src.index("            if p.type == 'swap':", i_strength)
+    assert i_blend < i_strength < i_swap
     block = src[i_strength - 600:i_strength + 600]
     assert "not in ('cscs_dual', 'none')" in block and "not _swap_is_image" in block
     assert "_with_unit_embedding(inputface, _mixed)" in block

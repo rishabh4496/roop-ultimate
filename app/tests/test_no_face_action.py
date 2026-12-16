@@ -49,7 +49,7 @@ class NoFaceActionDispatch(unittest.TestCase):
     def test_the_body_was_actually_found(self):
         """Guard the parsing — an empty body would make every test below pass."""
         self.assertIn('no_face_action', BODY)
-        self.assertIn('retry_rotated', ZERO_SWAP)
+        self.assertIn('eNoFaceAction.USE_LAST_SWAPPED', ZERO_SWAP)
         self.assertGreater(len(ZERO_SWAP), 200)
 
     def test_skip_if_dissimilar_is_handled_when_nothing_was_swapped(self):

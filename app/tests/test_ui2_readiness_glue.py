@@ -53,6 +53,8 @@ class Grade(unittest.TestCase):
         self.assertFalse(self.g.effective_lut(params, ''))
 
     def test_sliders_compose_a_cube_that_changes_pixels(self):
+        from PIL import ImageFilter
+        self.assertTrue(callable(ImageFilter.Color3DLUT))
         with mock.patch.object(self.g, 'COMPOSED_DIR', os.path.join(self.dir, 'composed')):
             path = self.g.effective_lut(self.g.params_from({'gain_m': 0.5}), '')
             self.assertTrue(os.path.isfile(path))
@@ -188,8 +190,10 @@ class OrphanSlices(unittest.TestCase):
 class Telemetry(unittest.TestCase):
     def test_job_summary_carries_the_four_numbers_and_invents_none(self):
         from roop import stage_telemetry
-        stage_telemetry.begin_run(10)
-        summary = stage_telemetry.build_summary(ok=True)
+        with mock.patch.object(stage_telemetry._vram, "start"):
+            stage_telemetry.begin_run(10)
+        with mock.patch.object(stage_telemetry, "_smart_skip_enabled", return_value=None):
+            summary = stage_telemetry.build_summary(ok=True)
         telemetry = summary['telemetry']
         self.assertEqual(set(telemetry), {'dropped_frames', 'fallback_count', 'average_fps', 'peak_vram_gb'})
         self.assertEqual(telemetry['fallback_count'], 0)

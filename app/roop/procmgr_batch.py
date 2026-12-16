@@ -94,12 +94,12 @@ class BatchProcessingMixin:
         from queue import Queue
         from threading import Thread
         from roop.ProcessMgr import (
-            _MAX_STAB_WARMUP, _audit_report, _audit_reset,
+            _audit_report, _audit_reset,
             _configure_opencv_worker_threads, _prof, _prof_report, _prof_reset,
             bar_write, set_detailed_profiler, set_runtime_monitor,
             ChunkedProgress, FFMPEG_VideoWriter, PROGRESS_BAR_FORMAT,
             RuntimeMonitor, RuntimeOptimizer, SafeAdaptiveController,
-            StageProfiler, StreamingStabilizationHistory,
+            StageProfiler,
             StreamWriter, UnifiedRuntimeScheduler,
         )
         from roop.video_stream import (
@@ -115,27 +115,10 @@ class BatchProcessingMixin:
         from roop import gpu_event_timer as _gpu_event_timer
         import roop.util_ffmpeg as util_ffmpeg
         from roop.degrade import swallowed as _swallowed
-        # Stabilization scheduling (temporal smoothing needs frames in order; the
-        # multithreaded reader strides them out-of-order):
-        #  - kps-only stabilization → 2-pass: precompute smoothed kps sequentially
-        #    (pass 1, below once the source is set up) then swap in parallel
-        #    (pass 2), keeping multi-thread speed.
-        #  - enhancer stabilization smooths the enhanced OUTPUT, which only exists
-        #    during the swap, so it can't be precomputed → fall back to the
-        #    original single-thread sequential path.
-        #  - parallel stabilization (opt-in ROOP_STAB_PARALLEL): process contiguous
-        #    frame blocks per thread, each with its own stabilizer + warm-up, so
-        #    BOTH kps and enhancer stabilization run multi-threaded.
-        self._precomputed_mode = False
-        self._precomputed_kps = None
-        self._stab_active = False
-        self._parallel_stab = False
-        self._stab_chunk_queue_capacity = None
         # fps is otherwise a local parameter never retained on self — lip-sync
         # needs it alongside self._tls.frame_idx to map a frame to a timestamp
         # in the driving audio (see roop.lipsync_audio.frame_time).
         self._lipsync_fps = fps
-        # The pre-pass's 1-euro filter states its cutoffs in Hz, so it needs the clip's frame rate too.
         self._video_fps = fps
         # Stage 17: a distributed GOP chunk renders as its own local clip (frames 0..n) but its driving audio is the WHOLE
         # source track, so the chunk's absolute start frame is added here. 0 everywhere else.
@@ -232,10 +215,6 @@ class BatchProcessingMixin:
         self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
         self.stage2_frame_plan = {}
         self._temporal_covered = 0
-        self._stab_history = None
-        self._stab_active = False
-        self._precomputed_mode = False
-        self._precomputed_kps = None
 
         # Animated WebP: OpenCV cannot decode it — use PIL-based reader instead
         is_awebp = source_video.lower().endswith('.webp')
@@ -317,7 +296,6 @@ class BatchProcessingMixin:
         # the measured multi-worker path violates the 2.5GB RSS ceiling.
         self.runtime_profile = None
         self._runtime_stab_chunk = None
-        self._runtime_stab_workers = None
         self._runtime_stab_small = False
         self._runtime_queue_depth = None
         self._runtime_swap_batch_size = 1
@@ -369,7 +347,6 @@ class BatchProcessingMixin:
                 # codec remains authoritative.
                 roop.globals.video_encoder = self.runtime_profile.tuning.encoder
             self._runtime_stab_chunk = self.runtime_profile.tuning.stabilization_chunk_size
-            self._runtime_stab_workers = self.runtime_profile.tuning.stabilization_workers
             self._runtime_stab_small = self.runtime_profile.hardware.vram_total_gb < 7.0
             self._runtime_queue_depth = self.runtime_profile.tuning.queue_depth
             self._runtime_swap_batch_size = self.runtime_profile.tuning.batch_size
@@ -1017,9 +994,6 @@ class BatchProcessingMixin:
             _hdr_pipeline.end_session()
             self.frames_queue.clear()
             self.processed_queue.clear()
-            self._precomputed_mode = False
-            self._stage0 = None
-            self._precomputed_kps = None
             self._temporal_mode = False
             self._temporal_faces = None
             self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)

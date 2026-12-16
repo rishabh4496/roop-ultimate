@@ -88,7 +88,6 @@ class ProcessOptions:
         self.stabilize_mask_strength = stabilize_mask_strength
         # Dense-landmark smoothing, in step with the kps filter above; and the
         # flow-warped high-frequency carry over the restorer's output.
-        # See roop/temporal_smoother.py.
         self.stabilize_landmarks = stabilize_landmarks
         self.stabilize_hf_texture = stabilize_hf_texture
         self.stabilize_hf_texture_weight = stabilize_hf_texture_weight

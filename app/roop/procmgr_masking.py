@@ -1141,8 +1141,7 @@ class MaskingMixin:
         Two ramp shapes, selected by `mask_edge_mode`:
 
           'gaussian'  (default, unchanged) erode + Gaussian, below.
-          'distance'  a normalised distance transform with a sigmoid falloff,
-                      `roop.temporal_smoother.soft_distance_matte`.
+          'distance'  a normalised distance transform with a sigmoid falloff.
 
         WHY THE SECOND ONE EXISTS. A Gaussian applied to a BINARY region does
         not produce a ramp of constant width: at a convex corner (temple, chin

@@ -74,6 +74,7 @@ class ProjectIoTests(unittest.TestCase):
         project_io.save_project(str(self.project), self.document(), journal=False)
         updated = self.document()
         updated["timeline"]["markers"] = [{"frame": 24, "name": "hero"}]
+        updated["settings"].update({"stabilize_face": True, "use_3d_recon": True})
         # Deliberately append a journal snapshot without rewriting the main file.
         project_io.append_journal(str(self.project), {"op": "snapshot", "updated_at": 9999999999, "project": updated})
         recovered = project_io.load_project(str(self.project))

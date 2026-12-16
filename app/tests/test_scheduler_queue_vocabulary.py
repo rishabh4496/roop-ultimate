@@ -133,13 +133,6 @@ class ProcessMgrSnapshotMatchesTheClassifier(unittest.TestCase):
         self.assertIsNotNone(_queue_depth(depths, ("encode", "output")))
         self.assertIsNotNone(_queue_depth(depths, ("decode", "input")))
 
-    def test_parallel_stabilization_publishes_scheduler_progress(self):
-        import inspect
-        from roop.ProcessMgr import ProcessMgr
-        src = inspect.getsource(ProcessMgr._run_stab_parallel)
-        self.assertIn("record_progress", src)
-        self.assertIn("record_stage", src)
-
 
 if __name__ == "__main__":
     unittest.main()

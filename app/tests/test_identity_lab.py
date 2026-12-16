@@ -37,50 +37,8 @@ def row(i, yaw=0.0, pitch=0.0, sharp=0.8, score=0.8):
             'sharpness': sharp, 'sharp_var': 100.0, 'score': score}
 
 
-class PoseBuckets(unittest.TestCase):
-    def test_table(self):
-        cases = [((0, 0), 'frontal'), ((39.9, 0), 'frontal'), ((40, 0), 'right_profile'),
-                 ((-40, 0), 'left_profile'), ((-85, 5), 'left_profile'), ((10, 20), 'high_angle'),
-                 ((10, -20), 'low_angle'), ((10, 19.9), 'frontal'),
-                 ((-60, 35), 'left_profile'),              # a profile wins over a steep pitch
-                 ((None, None), 'frontal'), ((float('nan'), 0), 'frontal')]
-        for (yaw, pitch), want in cases:
-            self.assertEqual(lab.pose_bucket(yaw, pitch), want, (yaw, pitch))
-
-    def test_radar_counts_and_what_is_missing(self):
-        rows = [row(0), row(1), row(2, yaw=-60), row(3, pitch=25)]
-        r = lab.radar(rows)
-        self.assertEqual({k: v['count'] for k, v in r['buckets'].items()},
-                         {'frontal': 2, 'left_profile': 1, 'right_profile': 0, 'high_angle': 1, 'low_angle': 0})
-        self.assertEqual(r['missing'], ['right_profile', 'low_angle'])
-        self.assertEqual(r['coverage'], 0.6)
-        self.assertEqual(r['buckets']['left_profile']['indices'], [2])
-        self.assertEqual(lab.radar([])['coverage'], 0.0)
-
-    def test_rows_read_the_face_managers_parallel_lists(self):
-        meta = [{'yaw': -50.4, 'pitch': 3, 'sharpness': 0.6, 'sharp_var': 210.0}, {}]
-        rows = lab.face_rows(meta, [0.9])
-        self.assertEqual((rows[0]['bucket'], rows[0]['yaw'], rows[0]['score']), ('left_profile', -50.4, 0.9))
-        self.assertEqual((rows[1]['bucket'], rows[1]['score']), ('frontal', 0.0))      # missing data is not a crash
-
-
 class AutoPrune(unittest.TestCase):
-    def test_a_blurry_face_goes_unless_it_is_the_only_one_of_its_pose(self):
-        rows = [row(0, sharp=0.8), row(1, sharp=0.8), row(2, sharp=0.04),               # frontal x3, one blurry
-                row(3, yaw=-70, sharp=0.03)]                                           # the ONLY left profile, blurry
-        plan = lab.plan_prune(rows, [unit(1), unit(0, 1), unit(0, 0, 1), unit(0, 0, 0, 1)])
-        gone = {d['index']: d['reason'] for d in plan['remove']}
-        self.assertEqual(gone, {2: 'blurry'})
-        self.assertEqual([d['index'] for d in plan['kept_for_coverage']], [3])
-        self.assertEqual(plan['keep'], [0, 1, 3])
 
-    def test_duplicates_keep_the_better_shot_and_only_within_a_pose(self):
-        a = unit(1, 0.01)
-        rows = [row(0, score=0.7), row(1, score=0.9), row(2, score=0.8, yaw=-60)]
-        # 0 and 1 are the same shot twice (cosine ~1); 2 has the same embedding but a different pose
-        plan = lab.plan_prune(rows, [a, a, a])
-        self.assertEqual([(d['index'], d['reason'], d['duplicate_of']) for d in plan['remove']], [(0, 'duplicate', 1)])
-        self.assertEqual(plan['keep'], [1, 2])
 
     def test_distinct_faces_are_not_duplicates(self):
         rows = [row(0), row(1)]

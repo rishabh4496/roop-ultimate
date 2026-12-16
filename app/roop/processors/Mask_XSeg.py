@@ -197,7 +197,7 @@ class Mask_XSeg():
 
 
     def segment_face(self, img):
-        """XSeg on any crop (1 = not face), for roop.face_matte."""
+        """XSeg on any crop (1 = not face)."""
         r = np.asarray(self.Run(img, ''), np.float32)
         return r[..., 0] if r.ndim == 3 else r
 

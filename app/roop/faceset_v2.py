@@ -750,13 +750,7 @@ def prepare_faceset_v2(faces, images, source_name="", min_quality=None,
             "aggregation": "quality_weighted_mean_of_pose_specific_embeddings",
         },
         "identity_details": global_details,
-        # Spec'd V2 surface. `default_embedding` is the same vector as
-        # `identity.normalized_embedding`, hoisted to the top level so a reader
-        # needs no knowledge of the nested identity block; `pose_bins` is the
-        # 3x3 yaw/pitch matrix; `dermal_patch` is the single sharpest frontal
-        # texture. `pose_bank` (the nine-way yaw ladder) is retained unchanged
-        # beside them because `final_quality_gate` requires the key and
-        # `pose_source_selector` drives runtime selection from `sources`.
+        # Older V2 archives may also carry optional pose metadata.
         "default_embedding": _json_array(global_embedding),
         "mean_embedding": _json_array(global_embedding),
         "dermal_patch": dermal_patch,

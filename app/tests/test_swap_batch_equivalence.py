@@ -9,7 +9,7 @@ InstanceNormalization were measured wrong at batch > 1 on HyperSwap's generator 
 app's own `_relax_batch_dim` only rewrites Reshape constants - it does not decompose the norm. Nothing in the suite ran
 a batched row against its B=1 row, so the claim "RunBatchMulti is numerically identical to Run" was untested.
 
-WHAT. 16 REAL aligned crops (production alignment: `canonicalize_face_alignment` at the swapper's template, `to_blob`
+WHAT. 16 REAL aligned crops (production alignment: `align_crop` at the swapper's template, `to_blob`
 with the swapper's mean/std) from several clips, each paired with its OWN source identity (a different library faceset
 per crop). Each (crop, source) is run
   * at B=1 through the production swapper session (`Run`),
@@ -111,8 +111,7 @@ def _library_sources(n):
 def _real_crops(p, n):
     """n production-aligned crops from real detections; returns [(label, aligned_uint8_bgr)]."""
     import cv2
-    from roop.face_analyser import canonicalize_face_alignment
-    from roop.face_util import get_all_faces
+    from roop.face_util import align_crop, get_all_faces
     crops = []
     for rel, k in CLIP_PLAN:
         path = fixtures.clip(rel)
@@ -129,7 +128,7 @@ def _real_crops(p, n):
             if not faces:
                 continue
             face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
-            aligned, _m, _a = canonicalize_face_alignment(frame, face, 256, p.model_template)
+            aligned, _ = align_crop(frame, face.kps, 256, p.model_template)
             crops.append(("%s@%d" % (os.path.basename(rel), int(total * frac)), np.ascontiguousarray(aligned)))
         cap.release()
     if len(crops) < n:

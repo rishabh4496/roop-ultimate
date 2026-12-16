@@ -22,9 +22,7 @@ import api
 import routes_facemgr as fm
 from roop.FaceSet import FaceSet
 from roop.faceset_v2 import (
-    get_pose_matched_embedding,
     read_faceset_archive,
-    slerp_vectors,
     write_faceset_v2,
 )
 import roop.globals as roop_globals
@@ -114,7 +112,7 @@ class TestFaceMgrV2Banking(unittest.TestCase):
         self.assertIn("mean_embedding", payload)
         self.assertEqual(len(payload["mean_embedding"]), 512)
         self.assertEqual(payload["meta"][0]["yaw"], 0.0)
-        self.assertEqual(payload["meta"][1]["yaw"], -45.0)
+        self.assertEqual(payload["meta"][1]["yaw"], 0.0)
 
     def test_facemgr_build_v2_backward_compatible_archive(self):
         # Ingest 3 multi-angle faces: Frontal, Left Profile, Right Profile
@@ -152,13 +150,11 @@ class TestFaceMgrV2Banking(unittest.TestCase):
         self.assertEqual(len(meta["mean_embedding"]), 512)
         self.assertIn("mean_embedding", meta["identity"])
 
-        # Check source pose-binned multi-angle entries
+        # Each retained reference carries geometry and an identity embedding.
         sources = meta["sources"]
         self.assertEqual(len(sources), 3)
         for s in sources:
-            self.assertIn("yaw", s["geometry"])
-            self.assertIn("pitch", s["geometry"])
-            self.assertIn("roll", s["geometry"])
+            self.assertEqual(len(s["geometry"]["landmarks_2d"]), 5)
             self.assertIn("arcface_embedding", s["identity"])
             self.assertEqual(len(s["identity"]["arcface_embedding"]), 512)
 
@@ -174,44 +170,6 @@ class TestFaceMgrV2Banking(unittest.TestCase):
         self.assertIn("mean_embedding", load_data)
         self.assertEqual(len(load_data["mean_embedding"]), 512)
         self.assertEqual(len(fm.fm_faces), 3)
-
-    def test_get_pose_matched_embedding_gpu_slerp(self):
-        # 3 angle embeddings: Frontal (0, 0), Left (-50, 0), Right (+50, 0)
-        v_front = np.zeros(512, dtype=np.float32); v_front[0] = 1.0
-        v_left = np.zeros(512, dtype=np.float32); v_left[1] = 1.0
-        v_right = np.zeros(512, dtype=np.float32); v_right[2] = 1.0
-
-        bank = {
-            "sources": [
-                {"identity": {"arcface_embedding": v_front.tolist(), "normalized_embedding": v_front.tolist()},
-                 "geometry": {"yaw": 0.0, "pitch": 0.0, "roll": 0.0}},
-                {"identity": {"arcface_embedding": v_left.tolist(), "normalized_embedding": v_left.tolist()},
-                 "geometry": {"yaw": -50.0, "pitch": 0.0, "roll": 0.0}},
-                {"identity": {"arcface_embedding": v_right.tolist(), "normalized_embedding": v_right.tolist()},
-                 "geometry": {"yaw": 50.0, "pitch": 0.0, "roll": 0.0}},
-            ],
-            "mean_embedding": (v_front + v_left + v_right) / np.linalg.norm(v_front + v_left + v_right),
-        }
-
-        # Query profile left shot (-48 yaw): should match heavily to v_left
-        res_left = get_pose_matched_embedding(bank, target_yaw=-48.0, target_pitch=0.0)
-        self.assertIsInstance(res_left, torch.Tensor)
-        self.assertAlmostEqual(float(torch.norm(res_left)), 1.0, places=5)
-        # Cosine similarity to v_left should be > 0.95
-        dot_left = float(torch.dot(res_left, torch.as_tensor(v_left, device=res_left.device)))
-        self.assertGreater(dot_left, 0.95)
-
-        # Query profile right shot (+45 yaw): should match heavily to v_right
-        res_right = get_pose_matched_embedding(bank, target_yaw=45.0, target_pitch=0.0)
-        self.assertAlmostEqual(float(torch.norm(res_right)), 1.0, places=5)
-        dot_right = float(torch.dot(res_right, torch.as_tensor(v_right, device=res_right.device)))
-        self.assertGreater(dot_right, 0.90)
-
-        # Query slight frontal angle (-10 yaw): inverse-distance SLERP blends v_front and v_left
-        res_blend = get_pose_matched_embedding(bank, target_yaw=-10.0, target_pitch=0.0)
-        self.assertAlmostEqual(float(torch.norm(res_blend)), 1.0, places=5)
-        dot_front = float(torch.dot(res_blend, torch.as_tensor(v_front, device=res_blend.device)))
-        self.assertGreater(dot_front, 0.70)
 
 
 if __name__ == "__main__":

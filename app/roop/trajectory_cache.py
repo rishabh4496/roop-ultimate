@@ -1,4 +1,4 @@
-"""The Stage 2 smoothed face trajectory: alignment matrices and head pose for every face of every frame.
+"""The Stage 2 smoothed face trajectory: alignment matrices for every face of every frame.
 
 WHAT IT HOLDS. One row per face per frame, sorted by (frame, track), in ONE structured array so a single
 `np.load(..., mmap_mode='r')` maps the whole thing and a lookup by frame is a binary search:
@@ -9,8 +9,7 @@ WHAT IT HOLDS. One row per face per frame, sorted by (frame, track), in ONE stru
     flags   uint8   1 gap-filled / interpolated, 2 placed by optical flow, 4 Kalman-coasted
     kps     f4 5x2  the SMOOTHED alignment keypoints the swap will use
     bbox    f4 4
-    pose    f4 3    yaw, pitch, roll in degrees, solved FROM THOSE SMOOTHED keypoints (head_pose.py's
-                    convention: +yaw = nose toward the viewer's right, +pitch = tilted DOWN, +roll clockwise)
+    pose    f4 3    legacy yaw/pitch/roll slot, filled with NaN for new trajectories
     M       f8 2x3  frame -> 112x112 ArcFace template (what `face_util.estimate_norm(kps, 112)` returns)
     M_inv   f8 2x3  template -> frame (what paste-back uses)
 
@@ -61,7 +60,7 @@ ROW = np.dtype([
 
 TEMPLATE = "arcface"
 TEMPLATE_SIZE = 112
-POSE_CONVENTION = "solve_pose_5pt: +yaw nose toward the viewer's right, +pitch tilted down, +roll clockwise (degrees)"
+POSE_CONVENTION = "+yaw nose toward the viewer's right, +pitch tilted down, +roll clockwise (degrees)"
 
 
 # ── vectorized alignment ─────────────────────────────────────────────────────────────────────────────

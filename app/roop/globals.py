@@ -127,10 +127,9 @@ jaw_reshape_strength = 0.5
 # (pores, grain) onto the swapped/enhanced face. 0 = off (no-op), 0..1 = amount.
 detail_transfer_strength = 0.0
 # Paste-matte edge ramp shape: 'gaussian' (shipped) | 'distance'. See
-# procmgr_masking.blur_area and roop/temporal_smoother.soft_distance_matte.
+# procmgr_masking.blur_area.
 mask_edge_mode = 'gaussian'
-# DFL XSeg edge refinement + motion-compensated mask stabilizer; see
-# procmgr_masking.refine_mask_edges and one_euro.MaskStabilizer.
+# DFL XSeg edge refinement. See procmgr_masking.refine_mask_edges.
 mask_guided_filter = False
 mask_flow_warp = False
 # Restore Ultra recombination; see roop/enhance_blend.py and roop/restore_ultra_optimizer.py.

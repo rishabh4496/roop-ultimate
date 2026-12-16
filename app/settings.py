@@ -167,9 +167,8 @@ ENV_SETTINGS = (
     ('perf_gpu_affine', 'ROOP_GPU_AFFINE', 'tristate'),
     ('perf_pinned_buffers', 'ROOP_PINNED_BUFFERS', 'tristate'),
     ('temporal_step', 'ROOP_TEMPORAL_STEP', 'value'),
-    # Both read at USE time, once per pre-pass (TemporalFaceTracker.from_env, _build_temporal_faces).
+    # Read by TemporalFaceTracker.from_env once per pre-pass.
     ('prepass_detect_interval', 'ROOP_PREPASS_DETECT_INTERVAL', 'value'),
-    ('prepass_landmark_filter', 'ROOP_PREPASS_FILTER', 'value'),
     # Read at USE time (ProcessMgr.initialize, once per render) -- see LIVE_ENV_SETTINGS.
     ('enhance_min_face_px', 'ROOP_ENHANCE_MIN_FACE_PX', 'value'),
     ('auto_bypass_restorer_native_swap', 'ROOP_AUTO_BYPASS_RESTORER_NATIVE_SWAP', 'bool'),
@@ -191,7 +190,6 @@ ENV_SETTINGS = (
     ('face_demarcate', 'ROOP_FACE_DEMARCATE', 'tristate'),
     ('track_stitch', 'ROOP_TRACK_STITCH', 'tristate'),
     ('verify_swap', 'ROOP_VERIFY_SWAP', 'tristate'),
-    ('upright_remeasure', 'ROOP_UPRIGHT_REMEASURE', 'tristate'),
     # Not tri-state: a model choice and a priority class.
     ('recognizer', 'ROOP_ADAFACE', 'recognizer'),
     # The managed HDR / high-bit-depth path (roop/hdr_pipeline.py) reads all
@@ -208,11 +206,6 @@ ENV_SETTINGS = (
     # changed no output.
     ('track_hold_distance', 'ROOP_SELECTED_HOLD', 'value'),
     ('occlusion_grace_frames', 'ROOP_TRACK_OCC_ABSORB_MAX', 'value'),
-    # Stage 3's far-cheek feather past 55 deg of yaw (roop/profile_feather.py),
-    # read per face by both the legacy paste and the Stage 4 matte.
-    ('far_cheek_feather', 'ROOP_FAR_CHEEK_FEATHER', 'value'),
-    ('dense_piecewise_warp', 'ROOP_DENSE_PIECEWISE_WARP', 'bool'),
-    ('swap_contour_morph', 'ROOP_SWAP_CONTOUR_MORPH', 'value'),
     ('restore_eye_weight', 'ROOP_RESTORE_EYE_WEIGHT', 'value'),
     ('restore_mouth_weight', 'ROOP_RESTORE_MOUTH_WEIGHT', 'value'),
     ('restore_skin_weight', 'ROOP_RESTORE_SKIN_WEIGHT', 'value'),
@@ -226,10 +219,9 @@ ENV_SETTINGS = (
 # re-export a value nothing reads again.
 LIVE_ENV_SETTINGS = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine',
                      'perf_pinned_buffers', 'temporal_step', 'enhance_min_face_px', 'auto_bypass_restorer_native_swap', 'temporal_smart_skip',
-                     'prepass_detect_interval', 'prepass_landmark_filter',
+                     'prepass_detect_interval',
                      'identity_confidence_threshold', 'swap_identity_strength',
-                     'track_hold_distance', 'occlusion_grace_frames', 'far_cheek_feather',
-                     'dense_piecewise_warp', 'swap_contour_morph',
+                     'track_hold_distance', 'occlusion_grace_frames',
                      'restore_eye_weight', 'restore_mouth_weight', 'restore_skin_weight',
                      'hdr_pipeline', 'hdr_source_transfer', 'hdr_source_primaries',
                      'hdr_output_codec')

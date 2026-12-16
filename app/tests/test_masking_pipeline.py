@@ -21,7 +21,6 @@ APP_DIR = Path(__file__).resolve().parents[1]
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from roop.processors.frame.temporal_stabilizer import TemporalMatrixStabilizer
 
 MODELS = APP_DIR / "models"
 T1 = APP_DIR / "env" / "Lib" / "site-packages" / "insightface" / "data" / "images" / "t1.jpg"
@@ -46,119 +45,12 @@ def _tf32(monkeypatch, on):
 
 # ── Temporal stabilizer (light) ───────────────────────────────────────────────
 
-def _sim(scale, theta, tx, ty):
-    c, s = scale * math.cos(theta), scale * math.sin(theta)
-    return np.array([[c, -s, tx], [s, c, ty]], dtype=np.float64)
-
-
 # mtcnn_512 template scaled to a 256 crop (face_util.WARP_TEMPLATES), and a
 # ~175 px face placed in a 1280x886 frame -- the sweep behind the numbers in
 # temporal_stabilizer's docstring.
 _TEMPLATE = np.array([[0.36167656, 0.40387734], [0.63696719, 0.40235469], [0.50019687, 0.56044219],
                       [0.38710391, 0.72160547], [0.61507734, 0.72034453]]) * 256
 _KPS = np.array([[520, 300], [600, 300], [560, 350], [530, 400], [590, 400]], np.float64)
-
-
-def _fit(kps):
-    """Umeyama similarity kps -> template, as estimate_norm (numpy only)."""
-    mu_s, mu_d = kps.mean(0), _TEMPLATE.mean(0)
-    s, d = kps - mu_s, _TEMPLATE - mu_d
-    U, S, Vt = np.linalg.svd(d.T @ s / len(kps))
-    R = U @ np.diag([1, np.sign(np.linalg.det(U @ Vt))]) @ Vt
-    scale = S.sum() / (s ** 2).sum() * len(kps)
-    return np.hstack([scale * R, (mu_d - scale * R @ mu_s)[:, None]])
-
-
-def _simulate(st, speed=0.0, accel=0.0, noise=1.5, n=150, seed=0):
-    """Mean corner error (px) vs the noise-free placement: (raw, smoothed).
-
-    `noise` px of landmark jitter. Jitter beyond ~3% of the face (thr 0.06)
-    trips the snap and is NOT smoothed -- by design, it reads as motion.
-    """
-    rng = np.random.default_rng(seed)
-    raw_e, sm_e = [], []
-    for i in range(n):
-        base = _KPS + [speed * i + 0.5 * accel * i * i, 0]
-        truth, M = _fit(base), _fit(base + rng.normal(0, noise, (5, 2)))
-        out = st.update(M, 0, i).astype(np.float64)
-        if i >= 20:
-            c = st._corners_in_frame(truth)
-            raw_e.append(np.linalg.norm(st._corners_in_frame(M) - c, axis=1).mean())
-            sm_e.append(np.linalg.norm(st._corners_in_frame(out) - c, axis=1).mean())
-    return float(np.mean(raw_e)), float(np.mean(sm_e))
-
-
-class TestTemporalStabilizer:
-    def test_still_head_jitter_reduced(self):
-        raw, sm = _simulate(TemporalMatrixStabilizer())
-        assert sm < 0.65 * raw, (raw, sm)
-
-    @pytest.mark.parametrize("speed, accel", [(4.0, 0.0), (8.0, 0.0), (0.0, 0.1)])
-    def test_moving_head_not_worse_than_raw(self, speed, accel):
-        raw, sm = _simulate(TemporalMatrixStabilizer(), speed, accel)
-        assert sm < raw, (raw, sm)
-
-    def test_plain_ema_lags_a_pan(self):
-        # Why trend_factor defaults on: without it the filter is worse than
-        # no filter on a moving head. If this ever stops holding, re-measure.
-        raw, sm = _simulate(TemporalMatrixStabilizer(trend_factor=0.0), 4.0)
-        assert sm > raw
-
-    def test_output_stays_a_similarity(self):
-        st = TemporalMatrixStabilizer()
-        rng = np.random.default_rng(1)
-        for i in range(30):
-            out = st.update(_sim(1.4 + rng.normal(0, .01), rng.normal(0, .02),
-                                 -600 + rng.normal(0, 2), -300), 0, i)
-            assert out[0, 0] == pytest.approx(out[1, 1], abs=1e-5)
-            assert out[0, 1] == pytest.approx(-out[1, 0], abs=1e-5)
-
-    def test_first_frame_is_raw(self):
-        M = _sim(1.3, 0.1, -500, -200)
-        np.testing.assert_allclose(TemporalMatrixStabilizer().update(M, 7, 0), M, atol=1e-4)
-
-    def test_out_of_order_and_gaps_reset(self):
-        # round-robin workers: frame 10 after frame 3 of the same track must
-        # not be blended with it
-        st = TemporalMatrixStabilizer()
-        a, b = _sim(1.4, 0, -600, -300), _sim(1.4, 0, -604, -300)
-        st.update(a, 0, 3)
-        np.testing.assert_allclose(st.update(b, 0, 10), b, atol=1e-4)     # gap
-        np.testing.assert_allclose(st.update(a, 0, 9), a, atol=1e-4)      # backwards
-        smoothed = st.update(b, 0, 10)                                    # sequential again
-        assert not np.allclose(smoothed, b, atol=1e-3)
-        assert st.stats["resets"] == 2
-
-    def test_tracks_are_independent(self):
-        st = TemporalMatrixStabilizer()
-        a, b = _sim(1.4, 0, -600, -300), _sim(1.4, 0, -100, -300)
-        st.update(a, "p1", 0)
-        np.testing.assert_allclose(st.update(b, "p2", 1), b, atol=1e-4)
-
-    def test_large_move_snaps(self):
-        st = TemporalMatrixStabilizer()
-        st.update(_sim(1.4, 0, -600, -300), 0, 0)
-        far = _sim(1.4, 0, -900, -300)
-        np.testing.assert_allclose(st.update(far, 0, 1), far, atol=1e-4)
-        assert st.stats["snaps"] == 1
-
-    def test_validation(self):
-        with pytest.raises(ValueError):
-            TemporalMatrixStabilizer(1.0)
-        with pytest.raises(ValueError):
-            TemporalMatrixStabilizer(trend_factor=1.5)
-        with pytest.raises(ValueError):
-            TemporalMatrixStabilizer().update(np.zeros((2, 3)))
-        with pytest.raises(ValueError):
-            TemporalMatrixStabilizer().update(np.full((2, 3), np.nan))
-
-    @pytest.mark.skipif(not _cuda(), reason="no CUDA")
-    def test_torch_matrix_stays_on_device(self):
-        import torch
-        st = TemporalMatrixStabilizer()
-        M = torch.tensor(_sim(1.4, 0, -600, -300), dtype=torch.float32, device="cuda")
-        out = st.update(M, 0, 0)
-        assert out.is_cuda and out.shape == (2, 3)
 
 
 # ── Mask engine ──────────────────────────────────────────────────────────────
@@ -533,20 +425,6 @@ class TestHiFiFacePostProcess:
         crop, M = sw.align(img, kps, track_id=1, frame_index=0)   # no stabilizer attached
         want, want_M = align_crop(img, np.asarray(kps, np.float32), 256, "mtcnn_512")
         assert np.array_equal(crop, want) and np.array_equal(M, want_M)
-
-    def test_stabilized_align_steadies_the_crop(self, scene):
-        from roop.processors.frame.temporal_stabilizer import TemporalMatrixStabilizer
-        sw, img, kps = scene["sw"], scene["img"], np.asarray(scene["tgt"].kps, np.float32)
-        rng = np.random.default_rng(0)
-        crops = {False: [], True: []}
-        for stab in (False, True):
-            sw.stabilizer = TemporalMatrixStabilizer() if stab else None
-            for i in range(40):
-                noisy = kps + rng.normal(0, 1.5, kps.shape).astype(np.float32)
-                crops[stab].append(sw.align(img, noisy, track_id=0, frame_index=i)[0].astype(np.float32))
-        sw.stabilizer = None
-        flicker = {k: np.mean([np.abs(a - b).mean() for a, b in zip(v[10:], v[11:])]) for k, v in crops.items()}
-        assert flicker[True] < 0.5 * flicker[False], flicker
 
     @pytest.mark.skipif(not _cuda(), reason="no CUDA")
     @pytest.mark.parametrize("tf32", [False, True])

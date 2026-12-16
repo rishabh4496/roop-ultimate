@@ -5327,7 +5327,8 @@ def preview_sweep(payload: dict = Body(...)):
                         try:
                             cur_v = getattr(roop_globals, p_name)
                             setattr(roop_globals, p_name, type(cur_v)(p_val) if cur_v is not None else p_val)
-                        except Exception:
+                        except Exception as exc:
+                            _swallowed("api.py:parameter_sweep", exc, "using the raw sweep value")
                             setattr(roop_globals, p_name, p_val)
 
                 swap_m = tile_payload.get("swap_model", payload.get("swap_model", "inswapper"))

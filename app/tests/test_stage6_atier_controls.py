@@ -205,17 +205,6 @@ class RoundTrip(_EnvAndGlobals):
 
 
 class LiveReaders(_EnvAndGlobals):
-    def test_new_settings_export_to_the_env_their_readers_read(self):
-        import api
-        from roop.procmgr_runtime import selected_hold_dist, track_occ_absorb_max
-        from roop.profile_feather import strength
-        with mock.patch.object(G, 'CFG', self.cfg):
-            self.assertEqual(api.save_settings({'max_face_distance': 0.7, 'track_hold_distance': 1.1,
-                                                'occlusion_grace_frames': 30, 'far_cheek_feather': 0.0}),
-                             {'status': 'success'})
-        self.assertAlmostEqual(selected_hold_dist(), 1.1)
-        self.assertEqual(track_occ_absorb_max(), 30)
-        self.assertEqual(strength(), 0.0)
 
     def test_reader_defaults_equal_the_old_constants(self):
         from roop import procmgr_runtime as R
@@ -224,27 +213,6 @@ class LiveReaders(_EnvAndGlobals):
         self.assertEqual(R.selected_hold_dist(), 0.95)
         self.assertEqual(R.track_occ_absorb_max(), 15)
 
-    def test_far_cheek_feather_scales_the_stage4_taper(self):
-        """0 skips the taper; otherwise the setting is the scale far_cheek_weight is called with."""
-        from roop import mask_engine
-        from roop import profile_feather
-        lm = np.zeros((106, 2), np.float32)
-        lm[:, 0] = np.linspace(60, 200, 106)
-        lm[:, 1] = 128 + 60 * np.sin(np.linspace(0, 6.28, 106))
-        kps = np.array([[100, 110], [156, 110], [128, 140], [105, 170], [151, 170]], np.float32)
-        matrix = np.array([[1, 0, 0], [0, 1, 0]], np.float32)
-        calls = []
-        def spy(*args):
-            calls.append(args[-1])
-            return np.ones((256, 256), np.float32)
-        with mock.patch.object(profile_feather, 'far_cheek_weight', spy):
-            with mock.patch.dict(os.environ, {'ROOP_FAR_CHEEK_FEATHER': '0'}):
-                self.assertIsNone(mask_engine.anatomy(lm, kps, matrix, 60.0)[1])
-            self.assertEqual(calls, [])
-            for raw, want in (('1', 1.0), ('0.4', 0.4)):
-                with mock.patch.dict(os.environ, {'ROOP_FAR_CHEEK_FEATHER': raw}):
-                    self.assertIsNotNone(mask_engine.anatomy(lm, kps, matrix, 60.0)[1])
-                self.assertAlmostEqual(calls[-1], want)
 
 
 class _Face(dict):
@@ -358,7 +326,7 @@ class Diagnostics(unittest.TestCase):
         self.assertAlmostEqual(rows[0]['similarity'], 0.8, places=3)
         self.assertAlmostEqual(rows[0]['source_similarity'], 1.0, places=3)
         self.assertIsNone(rows[1]['similarity'])
-        self.assertEqual(len(rows[0]['pose']), 3)
+        self.assertIsNone(rows[0]['pose'])
         out = self.D.collect(sink, (1000, 1000, 3), boxes, [kps, kps, kps], ['p1', 'p2', None], acquire=0.75, hold=0.95)
         self.assertEqual(out['thresholds'], {'acquire': 0.75, 'hold': 0.95})
         json.dumps(out)                                       # the route returns it as JSON

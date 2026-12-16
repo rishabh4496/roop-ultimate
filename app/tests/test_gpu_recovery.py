@@ -254,20 +254,10 @@ def _src(rel):
 
 def test_both_per_frame_paths_go_through_run_frame_with_a_pristine_retry_copy():
     s = _src('roop/ProcessMgr.py')
-    assert s.count('_gpu_recovery.run_frame(') == 3                      # sequential, scheduler, stabilisation
+    assert s.count('_gpu_recovery.run_frame(') == 2                      # sequential and scheduler
     assert s.count('self._process_frame_uncounted(fallback_frame.copy()') == 2     # the retry never reuses the mutated frame
     assert 'self.process_frame(fallback_frame.copy()' not in s                      # ...and is never counted twice (Phase 9)
     assert "site='process_videoframes'" in s and "site='scheduler'" in s
-
-
-def test_the_stabilisation_path_is_wrapped_for_counted_frames_only():
-    s = _src('roop/ProcessMgr.py')
-    i = s.index('def _process_stab_frame')
-    body = s[i:i + 3200]
-    assert "site='stabilization'" in body and 'pristine.copy()' in body
-    assert 'if pristine is None:' in body                                # warm-up frames pass no snapshot: no retry
-    assert s.count('pristine=fallback_frame') == 1                       # only the counted-frame call site hands one
-    assert 'before_wait=_dedup.abandon' in s
 
 
 def test_before_wait_runs_after_leaving_the_gate_and_before_the_drain():

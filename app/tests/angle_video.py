@@ -208,14 +208,13 @@ def main():
     g.CFG.temporal_detection = True
     options = ab.build_options(g, args.swap_model, mask_engine, False)
 
-    from roop import orientation
     outdir = os.path.join(args.out, args.tag)
     os.makedirs(outdir, exist_ok=True)
     work = os.path.join(outdir, "work")
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work, exist_ok=True)
 
-    print(f"[angle_video] tag={args.tag} roll_latch={orientation.ENABLED} "
+    print(f"[angle_video] tag={args.tag} "
           f"model={args.swap_model} step={args.step}deg "
           f"mask_engine={args.mask_engine} enhancer={args.enhancer} "
           f"provider={args.provider} threads={args.threads} "

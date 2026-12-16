@@ -18,10 +18,8 @@ torch = pytest.importorskip("torch")
 
 from face_engine.core.cuda_streams import CUDAStreamPipeline
 from face_engine.core.guardrails import (
-    DENSE_MAX_YAW_DEG,
     check_av_sync,
     choose_alignment_points,
-    estimate_yaw_5pt,
     safe_affine,
     valid_landmarks,
 )
@@ -68,28 +66,13 @@ def test_valid_landmarks_rejects_non_finite_and_collapsed_points() -> None:
     assert valid_landmarks(torch.as_tensor(cases)).tolist() == expected
 
 
-def test_yaw_estimate_is_zero_frontal_signed_turned_and_saturates_collapsed() -> None:
-    assert abs(estimate_yaw_5pt(FRONTAL[None])[0]) < 5
-    turned = FRONTAL.copy()
-    turned[2, 0] += 12  # nose towards the right eye
-    mirrored = FRONTAL.copy()
-    mirrored[2, 0] -= 12
-    yaw_r, yaw_l = estimate_yaw_5pt(np.stack([turned, mirrored]))
-    assert yaw_r > 20 and yaw_l < -20 and abs(yaw_r + yaw_l) < 1.0
-    profile = FRONTAL.copy()
-    profile[1] = profile[0] + [1.0, 0.0]  # eyes overlap, nose beside them
-    assert abs(estimate_yaw_5pt(profile[None])[0]) > DENSE_MAX_YAW_DEG
-
-
 def test_alignment_policy_falls_back_to_five_points() -> None:
     dense = np.random.default_rng(0).uniform(30, 90, (203, 2))
     assert choose_alignment_points(FRONTAL).source == "5-point"
     assert choose_alignment_points(FRONTAL, dense, 0.34).source == "5-point"
     assert choose_alignment_points(FRONTAL, dense, None).source == "5-point"
-    assert choose_alignment_points(FRONTAL, dense, 0.9, yaw_deg=80).source == "5-point"
-    assert choose_alignment_points(FRONTAL, dense, 0.9, yaw_deg=-76).source == "5-point"
     assert choose_alignment_points(FRONTAL, np.full((203, 2), np.nan), 0.9).source == "5-point"
-    chosen = choose_alignment_points(FRONTAL, dense, 0.35, yaw_deg=75)
+    chosen = choose_alignment_points(FRONTAL, dense, 0.35)
     assert chosen.source == "dense" and chosen.points.shape == (203, 2)
 
 
