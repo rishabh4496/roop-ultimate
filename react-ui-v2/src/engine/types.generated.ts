@@ -211,6 +211,10 @@ export interface SwapPipelineConfig {
   use_3dmm_geometry: boolean;
   auto_roll_recovery: boolean;
   profile_silhouette_clamp: boolean;
+  occlusion_weighted_alignment: boolean;
+  pre_recognition_overlap_isolation: string;
+  pose_gated_far_eye_damping: boolean;
+  pose_gated_anatomical_restores: boolean;
   swap_model_mask_strength: number;
   jaw_reshape: boolean;
   jaw_reshape_strength: number;

@@ -127,6 +127,9 @@ class BatchProcessingMixin:
         roop.globals.roto_frame_base = int(frame_start or 0) + 1
         roop.globals.roto_preview_frame = None
         self._lipsync_audio = None
+        # Track ids restart per render: no anchor / occluder evidence may carry over from the last clip.
+        from roop import visibility_alignment
+        visibility_alignment.TRACKS.reset()
         self._memory_stage_log = []
         self._stage_profiler = None
         self._stage_profile_report = None

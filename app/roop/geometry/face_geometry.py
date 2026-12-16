@@ -36,6 +36,13 @@ SIL_YAW0, SIL_YAW1 = 20.0, 45.0
 FACING_EDGE = 0.35
 # Rasterization grid (cells per crop side) for the silhouette and the self-occlusion map.
 RASTER_GRID = 96
+# Pose gates of the eye / mouth restores (|yaw|, |pitch| degrees; region facing cosine) and of the far-eye enhancer
+# damping (facing cosine). shortcut: bands set from the mesh's geometry, not from footage; calibrate on a real yaw sweep
+# (Love.mp4 / angle.mp4) before tightening. Frontal faces sit on the flat ends: gate 1, damping 0, bit-identical.
+RESTORE_YAW, RESTORE_PITCH, RESTORE_FACING = (20.0, 50.0), (20.0, 40.0), (0.25, 0.6)
+DAMP_FACING = (0.3, 0.7)
+# 68-landmark rows (iBUG order, the mesh's keypoints) of the image-left eye, the image-right eye and the mouth.
+EYE_L, EYE_R, MOUTH = range(36, 42), range(42, 48), range(48, 68)
 
 # Packed per-face 3DMM state carried on a Face as `face['_geom']` (float32): survives the Stage 2 cache (a plain
 # ndarray) and the gap-fill copies (`type(a)(a)` keeps it). See pack / unpack.
@@ -50,6 +57,13 @@ def smoothstep(edge0: float, edge1: float, x):
     t = np.clip((np.asarray(x, np.float64) - edge0) / float(edge1 - edge0), 0.0, 1.0)
     r = t * t * (3.0 - 2.0 * t)
     return float(r) if np.ndim(r) == 0 else r
+
+
+def restore_gate(yaw: float, pitch: float, facing: float) -> float:
+    """Strength 0..1 of a plate restore (eyes / mouth) at this pose: a product of C1 ramps, so C1 itself, and
+    non-increasing in |yaw| and |pitch| while the region's facing falls. 1 on a frontal face."""
+    return ((1.0 - smoothstep(*RESTORE_YAW, abs(yaw))) * (1.0 - smoothstep(*RESTORE_PITCH, abs(pitch)))
+            * smoothstep(*RESTORE_FACING, facing))
 
 
 # ── SO(3) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -315,6 +329,9 @@ class FaceGeometry:
     template: str
     align_weight: float                 # smoothstep weight of the 3-D anchor template (0 = estimate_norm exactly)
     normal_map_3d: Optional[np.ndarray] = field(default=None)   # not built: no consumer yet
+    # (68,) cosine between each landmark's normal and the view ray, no z-buffer: smooth in the rotation, which the pose
+    # gates need (the z-buffer flips a landmark in one step; see test_self_occlusion_is_smooth_and_monotonic_in_yaw).
+    landmark_facing: Optional[np.ndarray] = field(default=None)
 
     @property
     def yaw_deg(self) -> float:
@@ -338,9 +355,48 @@ class FaceGeometry:
             return None
         return silhouette_keep(self.silhouette_mask, feather_frac * self.crop_size)
 
+    # ── pose gates (restores and the far-eye enhancer damping) ──
+    def region_facing(self, rows) -> float:
+        return float(np.mean(self.landmark_facing[list(rows)]))
+
+    def eye_restore_gates(self) -> Tuple[float, float]:
+        """restore_original_eyes strength per eye, in kps order (image-left eye first, the mesh's 36-41)."""
+        y, p = self.yaw_deg, self.pitch_deg
+        return restore_gate(y, p, self.region_facing(EYE_L)), restore_gate(y, p, self.region_facing(EYE_R))
+
+    def mouth_restore_gate(self) -> float:
+        return restore_gate(self.yaw_deg, self.pitch_deg, self.region_facing(MOUTH))
+
+    def far_eye_amount(self):
+        """(landmark rows of the far eye, damping amount 0..1 at its centre)."""
+        rows = EYE_R if self.yaw_deg > 0.0 else EYE_L
+        return rows, 1.0 - smoothstep(*DAMP_FACING, self.region_facing(rows))
+
+    def far_eye_damping(self, out_size: int) -> Optional[np.ndarray]:
+        """(out_size, out_size) float32 in [0, 1] in crop space: how much of the enhancer to take back toward the swap
+        over the FAR eye, = 1 - smoothstep(DAMP_FACING, its facing) on a soft ellipse around its 6 landmarks. None when
+        it is not foreshortened (frontal faces: zero cost, output untouched).
+
+        The far eye is the one +yaw turns away (the image-right eye, 42-47, for +yaw): both eye sockets' normals face
+        the same way, so facing alone cannot tell near from far; the nose hides the far one. Picking by the sign of
+        yaw is still C1: the amount is 0 on both sides of yaw 0 (facing ~0.8 frontal, DAMP_FACING ends at 0.7).
+        The support is the ellipse, not self_occlusion_mask: the z-buffered map moves in one-cell steps as the head
+        turns, a discontinuity in yaw."""
+        rows, a = self.far_eye_amount()
+        if a <= 0.0:
+            return None
+        k = float(out_size) / float(self.crop_size)
+        e = apply_affine(self.M_frame_to_crop, self.kps_68_2d[list(rows)]) * k
+        c = e.mean(0)
+        r = max(float(np.ptp(e[:, 0])), 2.0)                   # the eye's own width sets the window
+        yy, xx = np.mgrid[0:out_size, 0:out_size].astype(np.float32) + 0.5
+        d2 = ((xx - c[0]) ** 2 + ((yy - c[1]) * 1.6) ** 2) / (r * r)
+        return (a * np.exp(-2.0 * d2)).astype(np.float32)
+
     @classmethod
     def build(cls, packed, kps_now, mesh, crop_size: int, template: str, frame_shape: Sequence[int],
-              sar: Optional[float] = None, roll_pre_rot_deg: float = 0.0, full: bool = False) -> "FaceGeometry":
+              sar: Optional[float] = None, roll_pre_rot_deg: float = 0.0, full: bool = False,
+              kps_weights=None) -> "FaceGeometry":
         """From packed 3DMM state (`face['_geom']`), the face's current (smoothed) keypoints in their upright label
         order (the detector's, or face_util's pre-orientation), the mesh, and the crop the swap will use.
 
@@ -356,10 +412,12 @@ class FaceGeometry:
         # Alignment: estimate_norm on the detector keypoints, with its template moved to where the 5 anchors of the
         # mean head land at THIS yaw / pitch (in-plane roll is the fit's own job; the move is centred so the crop
         # does not slide) and the far-side anchors down-weighted by how much of them faces the camera.
+        # `kps_weights`: per-keypoint occluder confidence (visibility_alignment), None = all seen.
         w_al = smoothstep(ALIGN_YAW0, ALIGN_YAW1, abs(yaw))
         if w_al < 1e-9:                     # the ramp's foot (float noise at exactly ALIGN_YAW0 included): estimate_norm
             w_al = 0.0
-            m = np.asarray(estimate_norm(np.asarray(kps_now, np.float32), crop_size, template, sar=sar), np.float64)
+            m = np.asarray(estimate_norm(np.asarray(kps_now, np.float32), crop_size, template, sar=sar,
+                                         weights=kps_weights), np.float64)
         else:
             dst = np.asarray(swap_template_points(crop_size, template), np.float64)
             a0 = mesh.anchors[:, :2]
@@ -372,7 +430,10 @@ class FaceGeometry:
                 import roop.globals
                 sar = float(getattr(roop.globals, "video_sar", 1.0) or 1.0)
             # floored: past ~90 degrees no anchor faces the camera, and all-zero weights have no solution
-            m = similarity(kps, dst + w_al * disp, np.maximum(1.0 - w_al * (1.0 - vis5), 0.1), sar=sar)
+            w5 = np.maximum(1.0 - w_al * (1.0 - vis5), 0.1)
+            if kps_weights is not None:
+                w5 = w5 * np.asarray(kps_weights, np.float64).reshape(5)
+            m = similarity(kps, dst + w_al * disp, w5, sar=sar)
         m_inv = invert_affine(m)
 
         kp = mesh.kp_rows
@@ -394,4 +455,5 @@ class FaceGeometry:
             silhouette_mask=None if sil is None else _ro(sil, np.uint8),
             self_occlusion_mask=None if occ is None else _ro(occ, np.float32), roll_pre_rot_deg=float(roll_pre_rot_deg),
             M_frame_to_crop=_ro(m, np.float64), M_crop_to_frame=_ro(m_inv, np.float64),
-            crop_size=int(crop_size), template=str(template), align_weight=float(w_al))
+            crop_size=int(crop_size), template=str(template), align_weight=float(w_al),
+            landmark_facing=_ro(facing_kp, np.float32))

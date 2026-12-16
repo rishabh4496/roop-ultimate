@@ -49,6 +49,13 @@ VIDEO_EXTENSIONS = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 SAMPLE_RATE_HZ = 16000
 
 
+def lipsync_owns_mouth(g: Any) -> bool:
+    """Lip-sync (Lipsync_Wav2Lip / Lipsync_MuseTalk) is generating this render's mouth: enabled and not on the
+    silent-video fallback (``mouth_custody_fallback`` is set by the render when there is no driving audio). Every
+    plate-mouth / inner-mouth restore yields while this is True; `g` is roop.globals (kept as a parameter: pure)."""
+    return bool(getattr(g, "lipsync_enabled", False)) and not getattr(g, "mouth_custody_fallback", "")
+
+
 class MouthCustodyError(ValueError):
     """A request the mouth-custody fields cannot satisfy (unknown mode, offset out of range, missing audio file)."""
 

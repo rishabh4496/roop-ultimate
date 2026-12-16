@@ -105,6 +105,12 @@ refine_landmarks = False
 use_3dmm_geometry = True
 auto_roll_recovery = True
 profile_silhouette_clamp = True
+# Stage 3 (2026-12-16): occlusion-weighted alignment, pre-ArcFace overlap isolation ('auto' | 'off'),
+# pose-gated far-eye enhancer damping and eye / mouth restores.
+occlusion_weighted_alignment = True
+pre_recognition_overlap_isolation = 'auto'
+pose_gated_far_eye_damping = True
+pose_gated_anatomical_restores = True
 # Swap-model face mask (hififace / hyperswap emit one as a second graph output).
 # Percent: how strongly to trim the paste matte to where the NET says it drew a
 # face. Unlike the two above this is not pose-gated — the model's verdict is

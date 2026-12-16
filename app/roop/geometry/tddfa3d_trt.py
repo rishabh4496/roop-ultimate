@@ -295,13 +295,27 @@ def fit_faces(frame, faces: List) -> int:
         return 0
 
 
-def geometry_for(face, frame_shape, crop_size: int, template: str, full: bool = False):
-    """The FaceGeometry of `face` for the crop the swap uses, or None (no 3DMM state: the 2-D path)."""
+def restore_gates(face, geometry=None):
+    """((eye_l, eye_r), mouth): the plate-restore strengths at this face's 3-D pose (FaceGeometry.eye_restore_gates /
+    mouth_restore_gate), or None = restore at full strength as before (no 3DMM state, or the setting is off).
+    `geometry`: the face's FaceGeometry when the caller already built one (the swap does)."""
+    if not getattr(roop.globals, "pose_gated_anatomical_restores", True):
+        return None
+    geo = geometry if geometry is not None else geometry_for(face, (1, 1), 112, "arcface")
+    if geo is None or geo.landmark_facing is None:
+        return None
+    return geo.eye_restore_gates(), geo.mouth_restore_gate()
+
+
+def geometry_for(face, frame_shape, crop_size: int, template: str, full: bool = False, kps=None, kps_weights=None):
+    """The FaceGeometry of `face` for the crop the swap uses, or None (no 3DMM state: the 2-D path).
+    `kps` / `kps_weights`: occlusion-repaired keypoints and their confidence (visibility_alignment)."""
     packed = face.get("_geom") if hasattr(face, "get") else None
     if packed is None or np.size(packed) != fg.PACKED_LEN:
         return None
     model = get_regressor()
     if model is None:
         return None
-    return fg.FaceGeometry.build(packed, face.kps, model.mesh, crop_size, template, frame_shape,
-                                 roll_pre_rot_deg=float(face.get("_roll_pre_rot", 0.0) or 0.0), full=full)
+    return fg.FaceGeometry.build(packed, face.kps if kps is None else kps, model.mesh, crop_size, template, frame_shape,
+                                 roll_pre_rot_deg=float(face.get("_roll_pre_rot", 0.0) or 0.0), full=full,
+                                 kps_weights=kps_weights)

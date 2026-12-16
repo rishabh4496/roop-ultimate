@@ -240,6 +240,10 @@ def reconstruct_inner_mouth_geometry(swapped_frame: Frame, plate_frame: Frame, f
     """
     if swapped_frame is None or plate_frame is None or face is None:
         return swapped_frame
+    # The PLATE's inner mouth over a lip-synced mouth is the original speech over the dub: lip-sync owns it.
+    from roop.mouth_custody import lipsync_owns_mouth
+    if lipsync_owns_mouth(roop.globals):
+        return swapped_frame
 
     # Detect oral cavity region
     cavity_mask, metrics = detect_oral_cavity_mask(plate_frame, face, parser=parser)
@@ -260,8 +264,9 @@ def reconstruct_inner_mouth_geometry(swapped_frame: Frame, plate_frame: Frame, f
     # ones at slightly different positions -- grey, mottled, doubled teeth.
     # Measured on Love.mp4 + weeds.mp4 (swap without the restore): 174 open
     # mouths, 0 clamped, 0 blurry. The detector below is the one this module
-    # was written around; nothing called it. Speech-driven openness (lip-sync)
-    # keeps restoring, since there the target mouth is being re-driven.
+    # was written around; nothing called it. (Lip-sync no longer reaches here:
+    # it owns the mouth, see the guard at the top; viseme_openness stays a
+    # parameter for callers that pass a speech estimate without lip-sync.)
     wide = False
     if force_wide:
         gap = _inner_gap_ratio(face)

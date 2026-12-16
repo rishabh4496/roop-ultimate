@@ -1282,6 +1282,11 @@ class Settings:
         self.use_3dmm_geometry = self.default_get(data, 'use_3dmm_geometry', True)
         self.auto_roll_recovery = self.default_get(data, 'auto_roll_recovery', True)
         self.profile_silhouette_clamp = self.default_get(data, 'profile_silhouette_clamp', True)
+        # Stage 3: occlusion-weighted alignment, pre-ArcFace overlap isolation ('auto' | 'off'), pose-gated restores
+        self.occlusion_weighted_alignment = self.default_get(data, 'occlusion_weighted_alignment', True)
+        self.pre_recognition_overlap_isolation = self.default_get(data, 'pre_recognition_overlap_isolation', 'auto')
+        self.pose_gated_far_eye_damping = self.default_get(data, 'pose_gated_far_eye_damping', True)
+        self.pose_gated_anatomical_restores = self.default_get(data, 'pose_gated_anatomical_restores', True)
         # Swap-model face mask — only hififace/hyperswap emit one; the models that
         # do not are unaffected at any value.
         self.swap_model_mask_strength = self.default_get(data, 'swap_model_mask_strength', 0.0)
@@ -1734,6 +1739,10 @@ class Settings:
             'use_3dmm_geometry': self.use_3dmm_geometry,
             'auto_roll_recovery': self.auto_roll_recovery,
             'profile_silhouette_clamp': self.profile_silhouette_clamp,
+            'occlusion_weighted_alignment': self.occlusion_weighted_alignment,
+            'pre_recognition_overlap_isolation': self.pre_recognition_overlap_isolation,
+            'pose_gated_far_eye_damping': self.pose_gated_far_eye_damping,
+            'pose_gated_anatomical_restores': self.pose_gated_anatomical_restores,
             'swap_model_mask_strength': self.swap_model_mask_strength,
             'jaw_reshape': self.jaw_reshape,
             'jaw_reshape_strength': self.jaw_reshape_strength,

@@ -57,7 +57,7 @@ def test_the_chain_feeds_restorer_2_restorer_1s_output_and_rescales_to_the_swap_
     # when it did not
     # every restorer post-step and the HF residual take the expression-carrying chain as "the swap" once the
     # expression ran between restorers (otherwise restorer 2 recombined with fake_frame and undid the blinks)
-    assert src.count("fake_frame if _swap_ref is None else _swap_ref") == 3
+    assert src.count("fake_frame if _swap_ref is None else _swap_ref") == 4    # dark guard, recombine, far-eye, regions
     head = src.index("_expr_slot = (_er.chain_slot(_expr_cfg.position, _enh_chain_len)")
     late = src.index("        if not _expr_done:\n")
     assert head < late

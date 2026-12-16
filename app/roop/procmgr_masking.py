@@ -400,6 +400,9 @@ def _stamp_occlusion_state(target_face, occluder_mask, M):
     if target_face is None or M is None or occluder_mask is None:
         return
     try:
+        # The raw occluder map (no mouth restore / ownership folded in), popped by ProcessMgr for the track's
+        # next-frame alignment (visibility_alignment.TrackAligner.note).
+        target_face['_occ_evidence'] = (occluder_mask, M)
         from roop import tracker as _tracker
 
         landmarks = getattr(target_face, 'landmark_2d_106', None)
@@ -1345,7 +1348,7 @@ class MaskingMixin:
             return None
         return x0, y0, x1, y1, crop_x0, crop_y0, crop_x1, crop_y1
 
-    def process_mask(self, processor, frame:Frame, target:Frame, orig_frame:Frame=None, target_face:Face=None, M=None, tgt_pitch_deg:float=0.0, reuse_mask=None, rotation_action=None, region=None, defer_composite=False):
+    def process_mask(self, processor, frame:Frame, target:Frame, orig_frame:Frame=None, target_face:Face=None, M=None, tgt_pitch_deg:float=0.0, reuse_mask=None, rotation_action=None, region=None, defer_composite=False, mask_input=None):
         """Mask `target` back toward `frame`. Returns (result, img_mask).
 
         `reuse_mask` skips straight to compositing with an already-computed mask.
@@ -1491,6 +1494,9 @@ class MaskingMixin:
                                       flags=cv2.INTER_LINEAR,
                                       borderMode=cv2.BORDER_CONSTANT, borderValue=1.0)
         else:
+            # `mask_input`: the crop with other faces' pixels neutralised (face_overlap.isolate_crop) — the model's
+            # input only; `frame` stays the composite / edge-guide base.
+            _infer_src = frame if mask_input is None else mask_input
             if p_name == 'mask_sam2':
                 img_mask = processor.get_crop_mask(
                     getattr(self._tls, 'frame_idx', None),
@@ -1498,7 +1504,7 @@ class MaskingMixin:
                     frame.shape)
             elif p_name == 'mask_xseg3':
                 img_mask = processor.Run(
-                    frame,
+                    _infer_src,
                     self.options.masking_text,
                     target_face=target_face,
                     frame_idx=getattr(self._tls, 'frame_idx', None),
@@ -1507,7 +1513,7 @@ class MaskingMixin:
                 )
             elif p_name == 'mask_realityux':
                 img_mask = processor.Run(
-                    frame,
+                    _infer_src,
                     self.options.masking_text,
                     target_face=target_face,
                     frame_faces=getattr(self._tls, 'frame_faces', None),
@@ -1529,7 +1535,7 @@ class MaskingMixin:
             else:
                 if p_name not in ('mask_occluder', 'mask_xseg3'):
                     self._tls._last_rux_occ = None
-                img_mask = processor.Run(frame, self.options.masking_text)
+                img_mask = processor.Run(_infer_src, self.options.masking_text)
                 if p_name == 'mask_xseg' and mask_guided_filter_enabled():
                     with _prof('mask_refine'):
                         img_mask = refine_mask_edges(img_mask, frame)

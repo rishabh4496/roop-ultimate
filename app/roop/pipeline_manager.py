@@ -54,6 +54,8 @@ class PipelineManager:
         """
         if restore_original_mouth is None:
             restore_original_mouth = bool(getattr(roop.globals, "restore_original_mouth", False))
+        from roop.mouth_custody import lipsync_owns_mouth
+        restore_original_mouth = restore_original_mouth and not lipsync_owns_mouth(roop.globals)
         if mouth_open_threshold is None:
             mouth_open_threshold = float(getattr(roop.globals, "mouth_open_threshold", 0.18))
         if enable_xseg_occlusion is None:

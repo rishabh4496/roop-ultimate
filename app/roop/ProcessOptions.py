@@ -26,7 +26,9 @@ class ProcessOptions:
                  stabilize_hf_texture_weight=0.15, selection_state=None,
                  processing_request=None, identity_confidence_threshold=None,
                  live_mode=False, auto_bypass_restorer_native_swap=None,
-                 use_3dmm_geometry=None, auto_roll_recovery=None, profile_silhouette_clamp=None):
+                 use_3dmm_geometry=None, auto_roll_recovery=None, profile_silhouette_clamp=None,
+                 occlusion_weighted_alignment=None, pre_recognition_overlap_isolation=None,
+                 pose_gated_far_eye_damping=None, pose_gated_anatomical_restores=None):
         self.processors = processordefines
         self.face_distance_threshold = face_distance
         self.blend_ratio = blend_ratio
@@ -102,6 +104,14 @@ class ProcessOptions:
         self.auto_roll_recovery = bool(getattr(_g, 'auto_roll_recovery', True) if auto_roll_recovery is None else auto_roll_recovery)
         self.profile_silhouette_clamp = bool(getattr(_g, 'profile_silhouette_clamp', True)
                                              if profile_silhouette_clamp is None else profile_silhouette_clamp)
+        # Stage 3 occlusion / interaction / pose-gated restores, on by default; None = the global setting.
+        _pick = lambda v, k, d: getattr(_g, k, d) if v is None else v  # noqa: E731
+        self.occlusion_weighted_alignment = bool(_pick(occlusion_weighted_alignment, 'occlusion_weighted_alignment', True))
+        self.pre_recognition_overlap_isolation = str(_pick(pre_recognition_overlap_isolation,
+                                                           'pre_recognition_overlap_isolation', 'auto'))
+        self.pose_gated_far_eye_damping = bool(_pick(pose_gated_far_eye_damping, 'pose_gated_far_eye_damping', True))
+        self.pose_gated_anatomical_restores = bool(_pick(pose_gated_anatomical_restores,
+                                                         'pose_gated_anatomical_restores', True))
         import os
         if identity_confidence_threshold is not None:
             self.identity_confidence_threshold = float(identity_confidence_threshold)

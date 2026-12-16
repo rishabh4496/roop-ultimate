@@ -4605,8 +4605,11 @@ def _apply_surgical_settings(payload):
 
 def _apply_geometry_settings(payload):
     """3-D face geometry (roop/geometry): preview and run must agree, as for every helper here."""
-    for key in ("use_3dmm_geometry", "auto_roll_recovery", "profile_silhouette_clamp"):
+    for key in ("use_3dmm_geometry", "auto_roll_recovery", "profile_silhouette_clamp",
+                "occlusion_weighted_alignment", "pose_gated_far_eye_damping", "pose_gated_anatomical_restores"):
         setattr(roop_globals, key, bool(payload.get(key, getattr(roop_globals.CFG, key, True))))
+    roop_globals.pre_recognition_overlap_isolation = str(payload.get(
+        "pre_recognition_overlap_isolation", getattr(roop_globals.CFG, "pre_recognition_overlap_isolation", "auto")))
 
 
 def _apply_enhancer_settings(payload):

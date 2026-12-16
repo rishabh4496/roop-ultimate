@@ -418,6 +418,8 @@ class Mask_RealityUX():
 
         if restore_original_mouth is None:
             restore_original_mouth = bool(getattr(roop.globals, 'restore_original_mouth', False))
+        from roop.mouth_custody import lipsync_owns_mouth
+        restore_original_mouth = restore_original_mouth and not lipsync_owns_mouth(roop.globals)
         if mouth_open_threshold is None:
             mouth_open_threshold = float(getattr(roop.globals, 'mouth_open_threshold', 0.18))
         if enable_xseg_occlusion is None:
@@ -586,6 +588,11 @@ class Mask_RealityUX():
                     # Gaussian feathering (radius 3 to 5 pixels)
                     mouth_feathered = _scaled_blur(mouth_combined, 9, 2.0, h / _REF_MASK_PX)
                     mouth_feathered = np.clip(mouth_feathered, 0.0, 1.0)
+                    # Off-axis the plate's mouth is not where the swap's is (C1 pose gate, 1 when frontal).
+                    from roop.geometry.tddfa3d_trt import restore_gates
+                    _gates = restore_gates(target_face)
+                    if _gates is not None and _gates[1] < 1.0:
+                        mouth_feathered = mouth_feathered * np.float32(_gates[1])
 
                     # Preserve teeth, tongue, and oral cavity from original frame
                     combined = np.maximum(combined, mouth_feathered)

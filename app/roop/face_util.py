@@ -739,7 +739,43 @@ def _refine_kps_from_68(face) -> None:
 REC_CROP_KEY = '_rec_crop_arcface_112_v2'
 
 
-def _stash_recognition_crops(frame, faces) -> None:
+def _isolate_and_reembed(frame, faces):
+    """Re-embed every face whose recognition crop another face's claim reaches, on a frame where the pixels it does
+    not own (face_overlap.ownership_regions: the nearer face owns shared pixels) are ISOLATE_FILL. Returns the regions
+    (None when no padded boxes overlap: two rectangle tests, nothing rasterised).
+
+    face_contact.py records a flat fill inside the crop as measured harmful (d(own) 0.18 -> 0.74 on frames the plain
+    crop got right); built anyway on the 2026-12-16 brief, default on. `_emb_contam` is left as measured, so its
+    disbelief gate still drops the heavily covered crops. Re-measure on sample1.mp4 before trusting this."""
+    from roop.face_overlap import ownership_regions, ISOLATE_FILL
+    regions = ownership_regions(faces, frame.shape)
+    if not regions:
+        return None
+    todo = [(i, r) for i, r in regions.items()
+            if getattr(faces[i], 'embedding', None) is not None and float(r.own.min()) < 0.999]
+    if not todo:
+        return regions
+    with lease_face_analyser() as fa:
+        rec = getattr(fa, 'models', {}).get('recognition')
+        if rec is None:
+            return regions
+        for i, r in todo:
+            img = frame.copy()
+            roi = img[r.y0:r.y1, r.x0:r.x1].astype(np.float32)
+            own = r.own[:, :, None]
+            img[r.y0:r.y1, r.x0:r.x1] = (roi * own + ISOLATE_FILL * (1.0 - own)).astype(frame.dtype)
+            try:
+                rec.get(img, faces[i])
+                faces[i]['_emb_isolated'] = True
+                _bp.count('aux.overlap_isolation.reembedded')
+            except Exception as exc:
+                _swallowed("roop/face_util.py:_isolate_and_reembed", exc, "face keeps its plain embedding")
+                if _is_fatal_cuda_error(exc):
+                    raise
+    return regions
+
+
+def _stash_recognition_crops(frame, faces, own_regions=None) -> None:
     """Attach the 112 ArcFace crop built from the DETECTOR's keypoints, before the 68-point refinement
     replaces them. Only when a non-w600k recogniser is enabled (AdaFace); otherwise it costs nothing.
 
@@ -757,11 +793,15 @@ def _stash_recognition_crops(frame, faces) -> None:
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:_stash_recognition_crops import", _degrade_error, "no recognition crops")
         return
-    for f in faces:
+    for i, f in enumerate(faces):
         try:
             kps = getattr(f, 'kps', None)
             if kps is not None:
-                f[REC_CROP_KEY] = align_crop(frame, np.asarray(kps, dtype=np.float32), 112, mode='arcface_112_v2')[0]
+                crop, m = align_crop(frame, np.asarray(kps, dtype=np.float32), 112, mode='arcface_112_v2')
+                if own_regions and i in own_regions:          # the AdaFace twin of _isolate_and_reembed
+                    from roop.face_overlap import isolate_crop
+                    crop = isolate_crop(crop, own_regions[i], m)
+                f[REC_CROP_KEY] = crop
         except Exception as _degrade_error:
             _swallowed("roop/face_util.py:_stash_recognition_crops", _degrade_error, "face keeps refined-keypoint crop")
             continue
@@ -1381,9 +1421,15 @@ def _enrich_detected_faces(frame, faces):
     if faces:
         face_contact.stamp_contamination(faces)
 
+    # Pre-ArcFace isolation: faces in contact re-embed on crops with the other person's pixels neutralised.
+    own_regions = None
+    if (faces and len(faces) > 1
+            and str(getattr(roop.globals, 'pre_recognition_overlap_isolation', 'auto')).lower() not in ('off', 'false', '0')):
+        own_regions = _isolate_and_reembed(frame, faces)
+
     if faces and getattr(roop.globals, 'refine_landmarks', False):
         _bp.count('aux.refine_kps.calls')
-        _stash_recognition_crops(frame, faces)
+        _stash_recognition_crops(frame, faces, own_regions)
         for f in faces:
             _refine_kps_from_68(f)
     # Everything above can write kps / landmarks / embeddings, and this is the one
@@ -2172,7 +2218,9 @@ def swap_template_points(image_size, mode="arcface"):
     return dst
 
 
-def estimate_norm(lmk, image_size=112, mode="arcface", sar=None):
+def estimate_norm(lmk, image_size=112, mode="arcface", sar=None, weights=None):
+    """`weights`: per-keypoint confidence (5,); a hidden keypoint at ~0 stops tilting the fit. None or all ~1 is
+    the unweighted estimate exactly (same code path, bit-identical)."""
     assert lmk.shape == (5, 2)
 
     # Force SimilarityTransform (use_affine = False) for all faces.
@@ -2190,6 +2238,9 @@ def estimate_norm(lmk, image_size=112, mode="arcface", sar=None):
         sar_val = 1.0
 
     dst = swap_template_points(image_size, mode)
+    if weights is not None and float(np.min(weights)) < 0.999:
+        from roop.geometry.face_geometry import similarity
+        return similarity(lmk, dst, weights, sar=sar_val)
     tform = trans.AffineTransform() if use_affine else trans.SimilarityTransform()
 
     if abs(sar_val - 1.0) > 0.005:

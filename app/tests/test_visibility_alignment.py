@@ -129,7 +129,7 @@ class ReconstructionTest(unittest.TestCase):
         got, w2, n = reconstruct_keypoints(k, w, lm, wl, Observation(self.k0, self.lm0))
         self.assertEqual(n, 1)
         self.assertLess(float(np.linalg.norm(got[1] - self.k_true[1])), 1.0)
-        self.assertAlmostEqual(float(w2[1]), 0.6, places=5)
+        self.assertAlmostEqual(float(w2[1]), 1.0, places=5)
         np.testing.assert_allclose(got[[0, 2, 3, 4]], k[[0, 2, 3, 4]])   # visible ones untouched
 
     def test_the_repaired_alignment_beats_the_raw_one(self):

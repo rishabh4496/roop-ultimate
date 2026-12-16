@@ -71,6 +71,7 @@ mouth_right_scale: 1
 mouth_top_scale: 1
 no_face_action: Use untouched original frame
 num_swap_steps: 1
+occlusion_weighted_alignment: true
 output_face_scale: 0
 output_image_format: png
 output_method: File
@@ -96,6 +97,9 @@ perf_nvdec: 'on'
 perf_ort_arena_strategy: auto
 perf_profile: auto
 perf_trt_pool: '2'
+pose_gated_anatomical_restores: true
+pose_gated_far_eye_damping: true
+pre_recognition_overlap_isolation: auto
 process_priority: high
 profile_silhouette_clamp: true
 provider: tensorrt

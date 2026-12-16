@@ -2431,12 +2431,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             result = coarticulate_jawline_frame(result, target_face, phoneme_energy=p_en,
                                                viseme_openness=v_op,
                                                strength=float(getattr(roop.globals, 'jaw_coarticulation_strength', 0.6) or 0.6))
-        if getattr(roop.globals, 'oral_cavity_restore', True):
-            from roop.oral_cavity import reconstruct_inner_mouth_geometry
-            p_en = getattr(audio_cache, 'phoneme_energy_for_time', lambda t: 0.0)(t_s) if audio_cache else 0.0
-            v_op = getattr(audio_cache, 'viseme_openness_for_time', lambda t: 0.0)(t_s) if audio_cache else 0.0
-            result = reconstruct_inner_mouth_geometry(result, plate, target_face,
-                                                     phoneme_energy=p_en, viseme_openness=v_op, region=region)
+        # No inner-mouth restore here: lip-sync owns the mouth (mouth_custody.lipsync_owns_mouth; oral_cavity yields).
         return result
 
 
@@ -4050,6 +4045,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # `pending`; the bystanders sit past the end and are claimants only.
         claimants = [f for _, f in pending] + list(bystanders or ())
         regions = build_face_regions(claimants, plate.shape, order)
+        # Depth ownership for the mask engines' input (face_overlap.ownership_regions); None unless padded boxes touch.
+        owners = None
+        if str(getattr(getattr(self, 'options', None), 'pre_recognition_overlap_isolation', 'auto')).lower() not in (
+                'off', 'false', '0'):
+            from roop.face_overlap import ownership_regions
+            owners = ownership_regions(claimants, plate.shape)
         if os.environ.get('ROOP_DEBUG_REGIONS') == '1':
             bar_write(f"[Regions] n_pending={len(pending)} n_bystanders={len(bystanders or ())} "
                       f"order={list(order)} regions={'None' if regions is None else sorted(regions.keys())} "
@@ -4058,7 +4059,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             src_index, face = pending[k]
             temp_frame = self.process_face(
                 src_index, face, temp_frame, plate=plate,
-                region=None if regions is None else regions.get(k))
+                region=None if regions is None else regions.get(k),
+                owner=None if owners is None else owners.get(k))
         return temp_frame
 
 
@@ -4111,7 +4113,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
     def _stabilize_enhanced(self, enhanced_frame, target_face, rotation_action=None):
         return enhanced_frame, False
 
-    def process_face(self, face_index, target_face:Face, frame:Frame, plate:Frame=None, region=None):
+    def process_face(self, face_index, target_face:Face, frame:Frame, plate:Frame=None, region=None, owner=None):
         """Swap one face and composite it into `frame`.
 
         `frame` is the DESTINATION — the accumulating composite, which already
@@ -4217,11 +4219,34 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             if getattr(getattr(self, 'options', None), 'use_3dmm_geometry', True):
                 from roop.geometry.tddfa3d_trt import geometry_for
                 _geometry = geometry_for(target_face, plate.shape, subsample_size, swap_template)
+            _M0 = (np.array(_geometry.M_frame_to_crop) if _geometry is not None
+                   else estimate_norm(target_face.kps, subsample_size, swap_template))
+            # Occlusion-weighted alignment (roop/visibility_alignment): a keypoint the track's last occluder mask
+            # covers is rebuilt from the track's last clean frame and the crop refit (partly covered keypoints
+            # weighted, the clamp bounding the step). _M0, untouched, unless that happens.
+            if getattr(getattr(self, 'options', None), 'occlusion_weighted_alignment', True):
+                from roop import visibility_alignment as _va
+
+                def _solve(kps2, w5):
+                    nonlocal _geometry
+                    if _geometry is not None:
+                        _geometry = geometry_for(target_face, plate.shape, subsample_size, swap_template,
+                                                 kps=kps2, kps_weights=w5)
+                        if _geometry is not None:
+                            return np.array(_geometry.M_frame_to_crop)
+                    return estimate_norm(np.asarray(kps2, np.float32), subsample_size, swap_template, weights=w5)
+                _M0 = _va.TRACKS.align(self._temporal_track_id(target_face), getattr(self._tls, 'frame_idx', None),
+                                       target_face.kps, getattr(target_face, 'landmark_2d_106', None), _M0, _solve,
+                                       subsample_size)
             aligned_img, M = align_crop(plate, target_face.kps, subsample_size,
-                                        mode=swap_template, dst=crop_dst,
-                                        M=None if _geometry is None else np.array(_geometry.M_frame_to_crop))
+                                        mode=swap_template, dst=crop_dst, M=_M0)
         fake_frame = aligned_img
         target_face.matrix = M
+        # The mask engines' input: the crop with pixels a nearer face owns neutralised (face_overlap.isolate_crop).
+        _mask_src = aligned_img
+        if owner is not None:
+            from roop.face_overlap import isolate_crop
+            _mask_src = isolate_crop(aligned_img, owner, M)
         _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
         _temporal_mgr = None
         _temporal_tid = self._temporal_track_id(target_face)
@@ -4545,7 +4570,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     boundary, taper = anatomy(getattr(target_face, 'landmark_2d_106', None),
                                               target_face.kps, matrix, 0.0)
                     with _prof('mask'), _gpu_guard(pooled=getattr(p, 'pool', None) is not None, owner='mask'):
-                        xseg_keep, labels = p.RunLayers(aligned_img)
+                        xseg_keep, labels = p.RunLayers(_mask_src)
                     self._tls._last_rux_occ = (id(target_face), getattr(self._tls, 'frame_idx', None),
                                                xseg_keep)
                     _stamp_occlusion_state(target_face, xseg_keep, matrix)
@@ -4566,7 +4591,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         p, aligned_img, fake_frame, orig_frame=plate,
                         target_face=target_face, M=M, tgt_pitch_deg=0.0,
                         rotation_action=None, region=region,
-                        defer_composite=True)
+                        defer_composite=True, mask_input=_mask_src)
                     if enhanced_frame is not None:
                         enhanced_frame, _ = self.process_mask(p, aligned_img, enhanced_frame, orig_frame=plate, target_face=target_face, M=M, tgt_pitch_deg=0.0, reuse_mask=_img_mask, region=region, defer_composite=True)
                 # Stage 11 inclusion zones: where the user has drawn "swap here", the occluder mask
@@ -4848,6 +4873,19 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     enhanced_frame = self._restore_ultra_recombine(
                         enhanced_frame, fake_frame if _swap_ref is None else _swap_ref, target_face, M,
                         scale_factor)
+                # Far-eye damping (FaceGeometry.far_eye_damping): on a turned head the restorer paints a
+                # camera-facing iris into the foreshortened eye; take it back toward the swap there. C1 in yaw,
+                # None (untouched) on a frontal face.
+                if (enhanced_frame is not None and fake_frame is not None and _geometry is not None
+                        and getattr(self.options, 'pose_gated_far_eye_damping', True)):
+                    try:
+                        _fd = _geometry.far_eye_damping(enhanced_frame.shape[1])
+                        if _fd is not None:
+                            from roop.processors.enhance_common import damp_toward
+                            enhanced_frame = damp_toward(enhanced_frame,
+                                                         fake_frame if _swap_ref is None else _swap_ref, _fd)
+                    except Exception as e:
+                        bar_write(f"[ProcessMgr] far-eye damping failed: {e}")
                 # Stage 5 per-region restorer weights: swap + W * (restored - swap), W = eyes / mouth /
                 # skin from the crop's own keypoints (roop/restore_regions.py). All three at 1.0 (the
                 # default) is a no-op that computes nothing. Before the temporal stabilisers, so they
@@ -4864,6 +4902,19 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         except Exception as e:
                             bar_write(f"[ProcessMgr] restorer region weights failed: {e}")
 
+
+        # Occlusion-weighted alignment's evidence for the track's next frame (visibility_alignment.TrackAligner):
+        # the RAW occluder map _stamp_occlusion_state saw, not _img_mask, which carries the mouth restore and the
+        # neighbour's territory as "keep" and would read a restored mouth as an occluded one on clean frames.
+        _occ_ev = target_face.pop('_occ_evidence', None) if isinstance(target_face, dict) else None
+        if _occ_ev is not None and getattr(self.options, 'occlusion_weighted_alignment', True):
+            try:
+                from roop import visibility_alignment as _va
+                _va.TRACKS.note(self._temporal_track_id(target_face), getattr(self._tls, 'frame_idx', None),
+                                _occ_ev[0], _occ_ev[1],
+                                target_face.kps, getattr(target_face, 'landmark_2d_106', None))
+            except Exception as _degrade_error:
+                _swallowed("roop/ProcessMgr.py:occlusion_note", _degrade_error, "next frame aligns unweighted")
 
         # ── Expression restore ────────────────────────────────────────────────
         # Put the target's own expression back on the swapped face. Runs AFTER
@@ -5309,9 +5360,17 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 _swallowed("roop/ProcessMgr.py:6567", _degrade_error, "fallback continued")
                 _expression_plan = None
 
+        # Pose gates of the plate restores (FaceGeometry.eye_restore_gates / mouth_restore_gate): C1 in |yaw|, |pitch|
+        # and the region's 3-D facing, 1 on a frontal face. Off-axis the plate's eyes / mouth are not where the swap's
+        # are, and pasting them at full strength doubles them. None = no 3-D state: full strength, as before.
+        _rgates = None
+        if _geometry is not None and getattr(self.options, 'pose_gated_anatomical_restores', True):
+            _rgates = (_geometry.eye_restore_gates(), _geometry.mouth_restore_gate())
+        _eye_gates = None if _rgates is None or min(_rgates[0]) >= 1.0 else _rgates[0]
+        _mouth_gate = 1.0 if _rgates is None else _rgates[1]
         _restore_mouth = bool(getattr(self.options, 'restore_original_mouth', False) or getattr(roop.globals, 'restore_original_mouth', False)
                               or _mouth_fallback)
-        if _restore_mouth and not lipsync_wins:
+        if _restore_mouth and not lipsync_wins and _mouth_gate > 0.0:
             _thresh = float(getattr(roop.globals, 'mouth_open_threshold', 0.18))
             _lm = getattr(target_face, 'landmark_3d_68', None)
             if _lm is None:
@@ -5322,7 +5381,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             _mar = compute_mar(_lm)
             if _mar >= _thresh:
                 mouth_cutout, mouth_bb, mouth_polygon = self.create_mouth_mask(target_face, plate, mask_offsets)
-                result = self.apply_mouth_area(result, mouth_cutout, mouth_bb, mouth_polygon, mask_offsets[5], yaw=0.0, pitch=0.0, region=region)
+                result = self.apply_mouth_area(result, mouth_cutout, mouth_bb, mouth_polygon, mask_offsets[5], yaw=0.0, pitch=0.0, region=region,
+                                               strength=_mouth_gate)
 
         # Eye restore. Read off globals rather than threaded through
         # ProcessOptions like restore_original_mouth is: that parameter is
@@ -5337,7 +5397,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 size=float(getattr(roop.globals, 'eyes_size_factor', 1.0) or 1.0),
                 rx=float(getattr(roop.globals, 'eyes_radius_x', 1.0) or 1.0),
                 ry=float(getattr(roop.globals, 'eyes_radius_y', 1.0) or 1.0),
-                yaw=0.0, pitch=0.0, region=region)
+                yaw=0.0, pitch=0.0, region=region, eye_strengths=_eye_gates)
 
         # Phase 8: restore only the target regions during an expression event.
         # This is intentionally separate from whole-face temporal blending:
@@ -5347,6 +5407,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # ownership of the mouth whenever it has usable audio.
         if _expression_plan is not None:
             _eye_strengths = _expression_plan.get('eye_strengths')
+            if _eye_strengths is not None and _eye_gates is not None:
+                _eye_strengths = [float(a) * g for a, g in zip(_eye_strengths, _eye_gates)]
             if (not getattr(roop.globals, 'restore_original_eyes', False)
                     and _eye_strengths is not None
                     and max(_eye_strengths) > 0.0):
@@ -5358,7 +5420,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     ry=float(getattr(roop.globals, 'eyes_radius_y', 1.0) or 1.0),
                     yaw=0.0, pitch=0.0, region=region,
                     eye_strengths=_eye_strengths)
-            _mouth_strength = float(_expression_plan.get('mouth_strength', 0.0) or 0.0)
+            _mouth_strength = float(_expression_plan.get('mouth_strength', 0.0) or 0.0) * _mouth_gate
             if (not self.options.restore_original_mouth and not lipsync_wins and not _mouth_fallback
                     and _mouth_strength > 0.0):
                 mouth_cutout, mouth_bb, mouth_polygon = self.create_mouth_mask(
@@ -5442,9 +5504,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 from roop.oral_cavity import reconstruct_inner_mouth_geometry
                 # `repair=_oral`: with the automatic repair OFF, the opt-in wide-mouth mode must not
                 # smuggle it back in on ordinary frames.
-                result = reconstruct_inner_mouth_geometry(result, plate, target_face,
-                                                         region=region, force_wide=_force_mouth,
-                                                         repair=_oral)
+                if _mouth_gate > 0.0:
+                    _pre_oral = result
+                    result = reconstruct_inner_mouth_geometry(result, plate, target_face,
+                                                             region=region, force_wide=_force_mouth,
+                                                             repair=_oral)
+                    if _mouth_gate < 1.0 and result is not _pre_oral:
+                        result = cv2.addWeighted(result, _mouth_gate, _pre_oral, 1.0 - _mouth_gate, 0.0)
             else:
                 result = self.preserve_visible_teeth(result, plate, target_face,
                                                       region=region)

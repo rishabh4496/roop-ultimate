@@ -1226,6 +1226,22 @@
         "section": "Identity & tracking"
       }
     },
+    "occlusion_weighted_alignment": {
+      "default": true,
+      "type": "bool"
+    },
+    "pre_recognition_overlap_isolation": {
+      "default": "auto",
+      "type": "str"
+    },
+    "pose_gated_far_eye_damping": {
+      "default": true,
+      "type": "bool"
+    },
+    "pose_gated_anatomical_restores": {
+      "default": true,
+      "type": "bool"
+    },
     "swap_model_mask_strength": {
       "default": 0.0,
       "type": "float"
