@@ -520,6 +520,17 @@ def _ensure_face_analyser():
     return FACE_ANALYSER
 
 
+def analysis_pool_ceiling():
+    return _ANALYSER_POOL_CEILING
+
+
+def set_analysis_pool_ceiling(width):
+    """None lifts the cap shrink_analysis_pools set; the pool rebuilds at its own width on the next call."""
+    global _ANALYSER_POOL_CEILING
+    with THREAD_LOCK_ANALYSER:
+        _ANALYSER_POOL_CEILING = width
+
+
 def shrink_analysis_pools(width=1):
     """Shrink the FaceAnalysis pool and every hybrid detector pool to ``width``.
 

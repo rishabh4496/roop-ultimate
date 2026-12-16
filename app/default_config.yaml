@@ -110,6 +110,8 @@ perf_profile: auto
 perf_trt_pool: '2'
 pose_gated_anatomical_restores: true
 pose_gated_far_eye_damping: true
+multiview_identity_blending: auto
+ultra_diffusion_refiner: false
 pre_recognition_overlap_isolation: auto
 process_priority: high
 profile_silhouette_clamp: true

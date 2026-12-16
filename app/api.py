@@ -4610,8 +4610,10 @@ def _apply_geometry_settings(payload):
         setattr(roop_globals, key, bool(payload.get(key, getattr(roop_globals.CFG, key, True))))
     roop_globals.pre_recognition_overlap_isolation = str(payload.get(
         "pre_recognition_overlap_isolation", getattr(roop_globals.CFG, "pre_recognition_overlap_isolation", "auto")))
-    for key in ("hair_strand_matting", "eyeglass_preservation"):
+    for key in ("hair_strand_matting", "eyeglass_preservation", "multiview_identity_blending"):
         setattr(roop_globals, key, str(payload.get(key, getattr(roop_globals.CFG, key, "auto"))))
+    roop_globals.ultra_diffusion_refiner = bool(payload.get(
+        "ultra_diffusion_refiner", getattr(roop_globals.CFG, "ultra_diffusion_refiner", False)))
 
 
 def _apply_enhancer_settings(payload):

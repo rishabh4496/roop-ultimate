@@ -111,6 +111,9 @@ occlusion_weighted_alignment = True
 pre_recognition_overlap_isolation = 'auto'
 pose_gated_far_eye_damping = True
 pose_gated_anatomical_restores = True
+# Stage 7: FaceSets with 2+ references blend them by view angle ('auto' | 'off'); the offline diffusion refiner.
+multiview_identity_blending = 'auto'
+ultra_diffusion_refiner = False
 hair_strand_matting = 'auto'
 eyeglass_preservation = 'auto'
 # Swap-model face mask (hififace / hyperswap emit one as a second graph output).

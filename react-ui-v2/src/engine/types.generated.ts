@@ -225,6 +225,8 @@ export interface SwapPipelineConfig {
   eyeglass_preservation: string;
   pre_recognition_overlap_isolation: string;
   pose_gated_far_eye_damping: boolean;
+  multiview_identity_blending: string;
+  ultra_diffusion_refiner: boolean;
   pose_gated_anatomical_restores: boolean;
   swap_model_mask_strength: number;
   jaw_reshape: boolean;

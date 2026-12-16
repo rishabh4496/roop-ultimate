@@ -26,14 +26,16 @@ import { UPSCALERS } from '../preview/upscalers';
 const isOn = (x) => x === true;
 const startsWith = (prefix) => (x) => String(x || '').startsWith(prefix);
 
-/** 1.0's three restoration tiers (FaceSwap.jsx RESTORATION_TIERS): one click sets the restorer and its mode. */
+/** 1.0's restoration tiers (FaceSwap.jsx RESTORATION_TIERS): one click sets the restorer and its mode. */
 export const RESTORATION_TIERS = [
-  { id: 'fast', label: 'Fast', note: '25–60 FPS', hint: 'GPEN-512 / GFPGAN: realtime scrubbing.', patch: { restoration_mode: 'fast', selected_enhancer: 'GPEN' } },
-  { id: 'balanced', label: 'Balanced', note: 'CodeFormer w 0.6', hint: 'CodeFormer at the optimal fidelity weight.', patch: { restoration_mode: 'balanced', selected_enhancer: 'Codeformer', codeformer_fidelity: 0.6 } },
-  { id: 'vfx', label: 'VFX Master', note: '2–6 FPS', hint: 'Tile Diffusion: offline rendering only.', patch: { restoration_mode: 'vfx', selected_enhancer: 'Tile Diffusion Synthesizer' } },
+  { id: 'fast', label: 'Fast', note: '25–60 FPS', hint: 'GPEN-512 / GFPGAN: realtime scrubbing.', patch: { restoration_mode: 'fast', selected_enhancer: 'GPEN', ultra_diffusion_refiner: false } },
+  { id: 'balanced', label: 'Balanced', note: 'CodeFormer w 0.6', hint: 'CodeFormer at the optimal fidelity weight.', patch: { restoration_mode: 'balanced', selected_enhancer: 'Codeformer', codeformer_fidelity: 0.6, ultra_diffusion_refiner: false } },
+  { id: 'vfx', label: 'VFX Master', note: '2–6 FPS', hint: 'Tile Diffusion: offline rendering only.', patch: { restoration_mode: 'vfx', selected_enhancer: 'Tile Diffusion Synthesizer', ultra_diffusion_refiner: false } },
+  { id: 'ultra', label: 'Ultra Photoreal (Offline)', note: 'needs local model', hint: 'UltraMax plus a diffusion detail pass from app/models/diffusion/ultra. Offline only; without that model faces are not refined.', patch: { restoration_mode: 'vfx', selected_enhancer: 'UltraMax', ultra_diffusion_refiner: true } },
 ];
-export function restorationTierOf(enhancer) {
+export function restorationTierOf(enhancer, ultra = false) {
   const e = String(enhancer || '');
+  if (e === 'UltraMax' && ultra === true) return 'ultra';
   if (e === 'GPEN' || e === 'GFPGAN') return 'fast';
   if (e.toLowerCase().startsWith('codeformer')) return 'balanced';
   if (e === 'Tile Diffusion Synthesizer' || e === 'Tile Diffusion') return 'vfx';

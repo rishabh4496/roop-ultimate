@@ -3479,6 +3479,11 @@ class TrackingMixin:
                 smooth_trajectory(merged, cuts)
                 self._prepass_filter = 'centered visibility-weighted SO(3)'
 
+            # Multi-view identity: the view that drives the source blend, velocity-clamped per track.
+            if str(getattr(roop.globals, 'multiview_identity_blending', 'auto')).lower() != 'off':
+                from roop.identity_manager import clamp_view_track
+                clamp_view_track(merged, cuts)
+
             # Motion-Compensated Temporal Smart-Skip (ROI Delta-Skipper)
             try:
                 from roop.temporal_smart_skip import is_smart_skip_enabled, mark_smart_skips_in_track

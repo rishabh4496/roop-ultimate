@@ -1022,6 +1022,50 @@ def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
     return metadata
 
 
+def view_from_geom(packed):
+    """Unit head-space vector from the head toward the camera of packed 3DMM state (`face['_geom']`), or None.
+    Frontal is (0, 0, -1). In-plane roll does not move it."""
+    from roop.geometry import face_geometry as fg
+    if packed is None or np.size(packed) != fg.PACKED_LEN:
+        return None
+    return (-fg.matrix_from_quat(fg.unpack(packed)[0])[2]).astype(np.float32)
+
+
+def multiview_bank(faceset):
+    """(embeddings (N, D), view vectors (N, 3), quality weights (N,)) of a FaceSet's references, cached on it.
+    None when fewer than two references carry an embedding. A reference with no 3-D fit gets a zero view (equally
+    far from every target view); its quality weight is sharpness x detector confidence."""
+    faces = list(getattr(faceset, "faces", None) or [])
+    key = tuple(id(f) for f in faces)
+    cached = getattr(faceset, "_multiview_bank", None)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    images = getattr(faceset, "ref_images", None) or []
+    backup = getattr(faceset, "embeddings_backup", None)
+    embeddings, views, weights = [], [], []
+    for i, face in enumerate(faces):
+        # V1 loading overwrites faces[0].embedding with the set's mean; the original is in the backup
+        vector = _normalised(backup if i == 0 and backup is not None else _get(face, "embedding"))
+        if vector is None or (embeddings and vector.shape != embeddings[0].shape):
+            continue
+        image = images[i] if i < len(images) else None
+        if image is not None and _get(face, "_geom") is None:
+            from roop.geometry.tddfa3d_trt import fit_faces
+            fit_faces(image, [face])
+        view = view_from_geom(_get(face, "_geom"))
+        crop = _crop_for_face(image, _bbox(face))
+        sharpness = _sharpness(crop)[0] if crop is not None else 0.5
+        confidence = _clamp01(_get(face, "det_score", 1.0), 1.0)
+        embeddings.append(vector)
+        views.append(np.zeros(3, np.float32) if view is None else view)
+        weights.append(max(sharpness, 0.05) * max(confidence, 0.05))
+    bank = None
+    if len(embeddings) >= 2:
+        bank = (np.stack(embeddings), np.stack(views), np.asarray(weights, np.float32))
+    faceset._multiview_bank = (key, bank)
+    return bank
+
+
 def measure_lighting(image, bbox=None):
     """Cheap frame lighting vector for optional runtime source selection."""
     crop = _crop_for_face(image, _array(bbox).reshape(4) if bbox is not None else None)
@@ -1032,4 +1076,5 @@ __all__ = [
     "FORMAT_NAME", "FORMAT_VERSION", "METADATA_MEMBER",
     "prepare_faceset_v2", "write_faceset_v2", "read_faceset_archive",
     "validate_metadata", "migrate_legacy_fsz", "measure_lighting",
+    "view_from_geom", "multiview_bank",
 ]

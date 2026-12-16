@@ -174,11 +174,12 @@ function Padding() {
 function RestorationTiers() {
   const enhancer = useStudio((s) => s.settings?.selected_enhancer);
   const setSettings = useStudio((s) => s.setSettings);
-  const current = restorationTierOf(enhancer);
+  const ultra = useStudio((s) => s.settings?.ultra_diffusion_refiner);
+  const current = restorationTierOf(enhancer, ultra);
   return (
     <div className="st-ctl" role="group" aria-label="Restoration tier">
       <span className="field-label">Restoration tier</span>
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-2 gap-1.5">
         {RESTORATION_TIERS.map((t) => (
           <button key={t.id} type="button" className={`ft-tier ${current === t.id ? 'on' : ''}`} aria-pressed={current === t.id} title={t.hint}
             onClick={() => setSettings(t.patch)} data-testid={`ft-tier-${t.id}`}>

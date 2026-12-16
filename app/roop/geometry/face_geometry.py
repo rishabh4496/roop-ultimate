@@ -292,6 +292,25 @@ def rasterize(xy, depth, facing, size: int, grid: int = RASTER_GRID):
     return sil_u8, occ, zpass
 
 
+def normal_map(packed, kps_now, mesh, m_frame_to_crop, size: int, grid: int = RASTER_GRID) -> np.ndarray:
+    """(size, size, 3) float32 view-space surface normals of the posed mesh in the crop `m_frame_to_crop`
+    (x right, y down, z away: a surface facing the camera has z < 0); zeros off the face."""
+    r, s, t = replace_on(packed, kps_now)
+    _q, _s, _t, shp, exp, _k = unpack(packed)
+    view = s * (mesh.vertices(shp, exp).astype(np.float64) @ r.T) + np.array([t[0], t[1], 0.0])
+    normals = mesh.normals @ r.T
+    xy = apply_affine(m_frame_to_crop, view[:, :2]) * (grid / float(size))
+    cell = np.floor(xy).astype(np.int64)
+    front = np.nonzero(((cell >= 0) & (cell < grid)).all(1) & (normals[:, 2] < 0.0))[0]
+    out = np.zeros((grid, grid, 3), np.float32)
+    far_first = front[np.argsort(-view[front, 2])]          # nearest last, so it wins the cell
+    out[cell[far_first, 1], cell[far_first, 0]] = normals[far_first]
+    out = cv2.GaussianBlur(out, (5, 5), 1.0)                # fills the gaps of the sparse splat
+    length = np.linalg.norm(out, axis=2, keepdims=True)
+    out = np.where(length > 0.2, out / np.maximum(length, 1e-6), 0.0).astype(np.float32)
+    return cv2.resize(out, (size, size), interpolation=cv2.INTER_LINEAR)
+
+
 def silhouette_keep(sil_u8: np.ndarray, feather_px: float) -> np.ndarray:
     """A feathered keep-map whose support lies strictly inside the silhouette (>= 2 px from its edge, so a linear
     warp to the frame cannot reach past it) and inside the crop (the crop edge counts as outside: past it there is
@@ -328,7 +347,7 @@ class FaceGeometry:
     crop_size: int
     template: str
     align_weight: float                 # smoothstep weight of the 3-D anchor template (0 = estimate_norm exactly)
-    normal_map_3d: Optional[np.ndarray] = field(default=None)   # not built: no consumer yet
+    normal_map_3d: Optional[np.ndarray] = field(default=None)   # filled on demand by normal_map() (ultra refiner)
     # (68,) cosine between each landmark's normal and the view ray, no z-buffer: smooth in the rotation, which the pose
     # gates need (the z-buffer flips a landmark in one step; see test_self_occlusion_is_smooth_and_monotonic_in_yaw).
     landmark_facing: Optional[np.ndarray] = field(default=None)

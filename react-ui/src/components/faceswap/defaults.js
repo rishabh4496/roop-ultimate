@@ -42,6 +42,7 @@ export const FACESWAP_DEFAULTS = {
   adaptive_enhancer_profile: 'BALANCED',
   codeformer_fidelity: 0.55,
   restoration_mode: 'balanced',
+  ultra_diffusion_refiner: false,
   tile_diffusion_strength: 0.65,
   tile_diffusion_steps: 2,
   tile_diffusion_tile_size: 512,

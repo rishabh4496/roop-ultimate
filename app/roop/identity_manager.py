@@ -36,6 +36,9 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 
+from roop.faceset_v2 import multiview_bank, view_from_geom
+from roop.identity_algebra import l2_normalize, slerp
+
 try:
     from scipy.optimize import linear_sum_assignment
 except Exception as _degrade_error:
@@ -700,3 +703,64 @@ class IdentityManager:
                     ref.misses += 1
 
             return assignments
+
+
+# =============================================================================
+# Continuous multi-view source identity (vMF kernel over reference view vectors)
+# =============================================================================
+
+# Concentration of the von Mises-Fisher kernel on the view sphere: a reference 40 degrees away from the target's view
+# weighs exp(-8 * 0.23) = 0.15 of one that matches it.
+VMF_KAPPA: float = 8.0
+# Fastest the view driving the blend may turn on a tracked face (~180 degrees/s at 30 fps).
+MAX_VIEW_STEP_DEG: float = 6.0
+
+
+def target_view(face: Any) -> Optional[np.ndarray]:
+    """The view vector of a target face: the track-clamped one from the pre-pass, else from its own 3-D fit."""
+    if not hasattr(face, 'get'):
+        return None
+    view = face.get('_id_view')
+    return view if view is not None else view_from_geom(face.get('_geom'))
+
+
+def multiview_embedding(bank, view) -> Optional[np.ndarray]:
+    """normalize(sum w_i e_i), w_i ∝ exp(kappa * dot(view, view_i)) * quality_i. C-infinity in `view`.
+    No view -> the quality-weighted mean."""
+    embeddings, views, quality = bank
+    logits = np.zeros(len(quality)) if view is None else VMF_KAPPA * (views @ np.asarray(view, np.float32))
+    weights = np.exp(logits - logits.max()) * quality
+    return l2_normalize((weights / weights.sum()) @ embeddings)
+
+
+def multiview_source(faceset: Any, target_face: Any, wrap) -> Any:
+    """The source Face conditioning this target. One reference: `faces[0]` itself, no math. Two or more:
+    `wrap(faces[0], blended_unit_vector)`."""
+    faces = faceset.faces
+    if len(faces) < 2:
+        return faces[0]
+    bank = multiview_bank(faceset)
+    unit = None if bank is None else multiview_embedding(bank, target_view(target_face))
+    return faces[0] if unit is None else wrap(faces[0], unit)
+
+
+def clamp_view_track(faces_by_frame: Dict[int, Any], cuts=()) -> None:
+    """Stamp `_id_view` on one track's faces in frame order: the face's view vector, slerped so it turns at most
+    MAX_VIEW_STEP_DEG per frame. A frame with no 3-D fit holds the last view; a shot cut restarts. Done in the
+    pre-pass because render workers finish frames out of order."""
+    previous, previous_index = None, None
+    for index in sorted(faces_by_frame):
+        face = faces_by_frame[index]
+        if previous is not None and any(previous_index < c <= index for c in cuts):
+            previous = None
+        view = view_from_geom(face.get('_geom'))
+        if view is None:
+            view = previous
+        elif previous is not None:
+            angle = math.acos(float(np.clip(np.dot(previous, view), -1.0, 1.0)))
+            limit = math.radians(MAX_VIEW_STEP_DEG) * (index - previous_index)
+            if angle > limit:
+                view = slerp(previous, view, limit / angle)
+        if view is not None:
+            face['_id_view'] = view
+            previous, previous_index = view, index

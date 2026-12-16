@@ -7,6 +7,25 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-17
 
+- **Stage 7: multi-view source identity, opt-in Ultra Photoreal refiner** (`feat/stage7-multiview-and-ultra`).
+  - `multiview_identity_blending` (default **auto**). Until now a multi-photo V2 FaceSet swapped with its
+    first photo only. With 2+ references the source vector is now a von Mises-Fisher weighted blend
+    (`identity_manager.multiview_source`, kappa 8) over each reference's 3DMM view vector, times its
+    sharpness x detector confidence. The pre-pass limits the driving view to 6 degrees per frame per track.
+    **This changes output for existing multi-photo sets.** One-photo sets take `faces[0]` untouched.
+    Not applied to image-mode and CSCS swappers. Paths without a pre-pass (preview, live) use the
+    frame's own pose.
+  - `ultra_diffusion_refiner` (default **off**; preset "Ultra Photoreal (Offline)"). Runs after UltraMax and
+    adds only the model's high-frequency luma, gated by the 3-D normal map and target shading, blended with
+    the flow-warped previous residual. **No model ships**: without one in `app/models/diffusion/ultra` faces
+    are not refined and the console says so. A stock img2img pipeline reads the image only; the source
+    embedding, normals and shading reach it only through a backend written to take them. Picture quality
+    is unmeasured. While on, the native-swap restorer bypass is disabled.
+  - The age / gender / expression identity dials are refused even if the render-validation file is missing.
+    `identity_directions.npz` stays: the jawline dial reads it.
+  - Checked: `app/tests/test_stage7_multiview_and_ultra.py`, and a 90-frame real render with a two-photo set
+    (blend and clamped view on 90/90 faces; refiner path run with a stand-in model).
+
 - **Stage 5 photometric / lens realism** (`feat/stage5-photometric-realism`). Six new settings, all
   default on: `hdr_cast_shadow_transfer`, `skin_undertone_continuity`, `corneal_catchlight_transfer`,
   `inner_mouth_dental_preserve`, `expression_micro_wrinkles` and `camera_lens_grain_match`. They run

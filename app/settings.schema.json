@@ -1282,6 +1282,14 @@
       "default": true,
       "type": "bool"
     },
+    "multiview_identity_blending": {
+      "default": "auto",
+      "type": "str"
+    },
+    "ultra_diffusion_refiner": {
+      "default": false,
+      "type": "bool"
+    },
     "pose_gated_anatomical_restores": {
       "default": true,
       "type": "bool"

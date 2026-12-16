@@ -23,7 +23,7 @@ from roop.FaceSet import FaceSet
 from roop.face_util import extract_face_images
 from roop.capturer import get_image_frame
 from api_media import _rgb_to_dataurl
-from roop.faceset_v2 import read_faceset_archive
+from roop.faceset_v2 import multiview_bank, read_faceset_archive
 from roop.face_reference import clustered_faceset
 
 
@@ -179,6 +179,7 @@ def add_reference_folder(paths, min_cosine=0.65):
     face_set._source_id = os.path.abspath(accepted[0][2])
     thumb_index = min(range(len(accepted)), key=lambda i: sum(
         value * value for value in cluster.poses[i]))
+    multiview_bank(face_set)
     _sources_append(face_set, util.convert_to_gradio(accepted[thumb_index][3]))
     return face_set
 
@@ -281,6 +282,7 @@ def _ingest_faceset(path):
             face_set.attach_v2_metadata(faceset_metadata)
         elif len(face_set.faces) > 1:
             face_set.AverageEmbeddings()
+        multiview_bank(face_set)          # view vectors + quality weights, once at load (cached on the set)
         # A faceset with no usable crop still gets a (blank) gallery slot: the
         # two lists are positional, so skipping the thumbnail would shift every
         # later face's picture onto the wrong faceset.

@@ -3,6 +3,7 @@ from roop import gpu_recovery as _gpu_recovery
 from roop import stage_telemetry as _stage_telemetry
 import gc
 import os
+import sys
 from copy import copy
 import cv2
 try:
@@ -1076,6 +1077,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     print(_line)
         except Exception as e:
             print(f"[IdentityBlend] recipe ignored: {e}")
+        if not getattr(roop.globals, 'ultra_diffusion_refiner', False):
+            _td = sys.modules.get('roop.tile_diffusion')     # never imported while the refiner stays off
+            if _td is not None:
+                _td.release_ultra_refiner()
         devicename = get_device()
 
         # A measured 6GB end-to-end run with an enhancer exceeds the strict
@@ -4310,6 +4315,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             source_faceset = fs
             if len(fs.faces) > 0:
                 inputface = fs.faces[0]
+                # Multi-reference sets: blend the references by how close their view is to this face's.
+                if (len(fs.faces) > 1
+                        and str(getattr(roop.globals, 'multiview_identity_blending', 'auto')).lower() != 'off'
+                        and getattr(swap_p, 'embedding_mode', '') not in ('image', 'cscs_dual', 'none')):
+                    from roop.identity_manager import multiview_source
+                    inputface = multiview_source(fs, target_face, _with_unit_embedding)
 
         if inputface is None:
             return frame
@@ -4832,7 +4843,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 _swap_m = getattr(self.options, 'swap_model', None) or getattr(_swap_proc, 'loaded_model_key', None)
                 _bypass_toggle = getattr(self.options, 'auto_bypass_restorer_native_swap', False) or (
                     getattr(getattr(roop.globals, "CFG", None), "auto_bypass_restorer_native_swap", False)
-                )
+                ) and not getattr(roop.globals, 'ultra_diffusion_refiner', False)   # Ultra refines every face
                 if should_bypass_restorer(target_face, _swap_m, p, enabled=_bypass_toggle, max_height_px=320.0):
                     # Its own row: with the bypass on, most faces of a 720p clip
                     # never reach the restorer network, and without this the
@@ -4860,6 +4871,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 _enh_face = _face_view_for_enhancer(
                                     target_face, _ctx if _use_ctx else aligned_img,
                                     _M_e if _use_ctx else M)
+                                if (getattr(roop.globals, 'ultra_diffusion_refiner', False)
+                                        and _enh_face is not target_face):
+                                    _enh_face['_source_id_embedding'] = getattr(inputface, 'normed_embedding', None)
+                                    _enh_face['_frame_idx'] = getattr(self._tls, 'frame_idx', None)
                             except Exception as _aligned_err:
                                 _swallowed("roop/ProcessMgr.py:aligned_img", _aligned_err)
                                 _enh_face = target_face

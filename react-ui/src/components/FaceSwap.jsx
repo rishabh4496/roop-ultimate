@@ -1412,7 +1412,7 @@ export default function FaceSwap({
     const previewDetection = activeParams.face_detection_mode;
     return {
       index, frame: fr, fake_preview: fake,
-      enhancer: activeParams.selected_enhancer, adaptive_enhancer_profile: activeParams.adaptive_enhancer_profile || 'BALANCED', codeformer_fidelity: num(activeParams.codeformer_fidelity, 0.5), tile_diffusion_strength: num(activeParams.tile_diffusion_strength, 0.65), tile_diffusion_steps: num(activeParams.tile_diffusion_steps, 2), restoration_mode: activeParams.restoration_mode || "balanced",
+      enhancer: activeParams.selected_enhancer, adaptive_enhancer_profile: activeParams.adaptive_enhancer_profile || 'BALANCED', codeformer_fidelity: num(activeParams.codeformer_fidelity, 0.5), tile_diffusion_strength: num(activeParams.tile_diffusion_strength, 0.65), tile_diffusion_steps: num(activeParams.tile_diffusion_steps, 2), restoration_mode: activeParams.restoration_mode || "balanced", ultra_diffusion_refiner: activeParams.ultra_diffusion_refiner,
       detection: previewDetection,
       face_distance: num(activeParams.max_face_distance, 0.75), blend_ratio: num(activeParams.blend_ratio, 0.8),
       identity_confidence_threshold: num(activeParams.identity_confidence_threshold, 0.0),
@@ -1586,12 +1586,14 @@ export default function FaceSwap({
   // `restoration_mode` label the Tile Diffusion path reads. The lit tier comes from
   // the restorer that is actually selected (a mode label alone is not what runs).
   const RESTORATION_TIERS = [
-    { id: 'fast', label: 'Fast', note: '25–60 FPS', hint: 'GPEN-512 / GFPGAN: realtime scrubbing.', patch: { restoration_mode: 'fast', selected_enhancer: 'GPEN' } },
-    { id: 'balanced', label: 'Balanced', note: 'CodeFormer w 0.6', hint: 'CodeFormer at the optimal fidelity weight.', patch: { restoration_mode: 'balanced', selected_enhancer: 'Codeformer', codeformer_fidelity: 0.6 } },
-    { id: 'vfx', label: 'VFX Master', note: '2–6 FPS', hint: 'Tile Diffusion: offline rendering only.', patch: { restoration_mode: 'vfx', selected_enhancer: 'Tile Diffusion Synthesizer' } },
+    { id: 'fast', label: 'Fast', note: '25–60 FPS', hint: 'GPEN-512 / GFPGAN: realtime scrubbing.', patch: { restoration_mode: 'fast', selected_enhancer: 'GPEN', ultra_diffusion_refiner: false } },
+    { id: 'balanced', label: 'Balanced', note: 'CodeFormer w 0.6', hint: 'CodeFormer at the optimal fidelity weight.', patch: { restoration_mode: 'balanced', selected_enhancer: 'Codeformer', codeformer_fidelity: 0.6, ultra_diffusion_refiner: false } },
+    { id: 'vfx', label: 'VFX Master', note: '2–6 FPS', hint: 'Tile Diffusion: offline rendering only.', patch: { restoration_mode: 'vfx', selected_enhancer: 'Tile Diffusion Synthesizer', ultra_diffusion_refiner: false } },
+    { id: 'ultra', label: 'Ultra Photoreal (Offline)', note: 'needs local model', hint: 'UltraMax plus a diffusion detail pass from app/models/diffusion/ultra. Offline only; without that model faces are not refined.', patch: { restoration_mode: 'vfx', selected_enhancer: 'UltraMax', ultra_diffusion_refiner: true } },
   ];
   const restorationTierOf = (cur) => {
     const e = String(cur.selected_enhancer || '');
+    if (e === 'UltraMax' && cur.ultra_diffusion_refiner === true) return 'ultra';
     if (e === 'GPEN' || e === 'GFPGAN') return 'fast';
     if (e.toLowerCase().startsWith('codeformer')) return 'balanced';
     if (e === 'Tile Diffusion Synthesizer' || e === 'Tile Diffusion') return 'vfx';
@@ -3722,7 +3724,7 @@ export default function FaceSwap({
                 <>
                   <div role="group" aria-label="Restoration tier" className="space-y-1.5">
                     <div className="text-xs font-medium text-white/70">Restoration tier</div>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
                       {RESTORATION_TIERS.map((tier) => (
                         <button
                           key={tier.id}

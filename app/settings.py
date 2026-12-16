@@ -1299,6 +1299,8 @@ class Settings:
         self.eyeglass_preservation = self.default_get(data, 'eyeglass_preservation', 'auto')
         self.pre_recognition_overlap_isolation = self.default_get(data, 'pre_recognition_overlap_isolation', 'auto')
         self.pose_gated_far_eye_damping = self.default_get(data, 'pose_gated_far_eye_damping', True)
+        self.multiview_identity_blending = self.default_get(data, 'multiview_identity_blending', 'auto')
+        self.ultra_diffusion_refiner = self.default_get(data, 'ultra_diffusion_refiner', False)
         self.pose_gated_anatomical_restores = self.default_get(data, 'pose_gated_anatomical_restores', True)
         # Swap-model face mask — only hififace/hyperswap emit one; the models that
         # do not are unaffected at any value.
@@ -1766,6 +1768,8 @@ class Settings:
             'eyeglass_preservation': self.eyeglass_preservation,
             'pre_recognition_overlap_isolation': self.pre_recognition_overlap_isolation,
             'pose_gated_far_eye_damping': self.pose_gated_far_eye_damping,
+            'multiview_identity_blending': self.multiview_identity_blending,
+            'ultra_diffusion_refiner': self.ultra_diffusion_refiner,
             'pose_gated_anatomical_restores': self.pose_gated_anatomical_restores,
             'swap_model_mask_strength': self.swap_model_mask_strength,
             'jaw_reshape': self.jaw_reshape,
