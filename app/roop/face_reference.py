@@ -197,32 +197,6 @@ def normalized_arcface_embedding(face: Any) -> Optional[np.ndarray]:
     return (vector / norm).astype(np.float32) if norm > 1e-8 else None
 
 
-def face_pose(face: Any) -> Tuple[float, float]:
-    """Estimate yaw/pitch once while ingesting a reference image.
-
-    A detector may already supply these values.  Otherwise the project's own
-    five-landmark solve is used; failures are represented by the neutral pose,
-    which keeps a valid identity usable instead of silently dropping it.
-    """
-    yaw, pitch = _field(face, "yaw"), _field(face, "pitch")
-    try:
-        if yaw is not None and pitch is not None:
-            return float(yaw), float(pitch)
-    except (TypeError, ValueError):
-        pass
-    try:
-        from roop.face_util import solve_pose_5pt
-        result = solve_pose_5pt(_field(face, "kps"))
-        if result is not None:
-            yaw, pitch = float(result[0]), float(result[1])
-            if np.isfinite((yaw, pitch)).all():
-                return yaw, pitch
-    except Exception as _degrade_error:
-        _swallowed("roop/face_reference.py:216", _degrade_error, "fallback continued")
-        pass
-    return 0.0, 0.0
-
-
 def reference_weight(face: Any) -> float:
     """Cheap quality weight; no extra inference or image pass is required."""
     score = _field(face, "det_score", _field(face, "score", 1.0))
@@ -247,8 +221,6 @@ class ReferenceSample:
     image: Any
     path: str
     embedding: np.ndarray
-    yaw: float
-    pitch: float
     weight: float
 
 
@@ -259,44 +231,8 @@ class ClusteredReferences:
     rejected: List[dict]
 
     @property
-    def poses(self) -> List[Tuple[float, float]]:
-        return [(sample.yaw, sample.pitch) for sample in self.samples]
-
-    @property
     def embeddings(self) -> List[np.ndarray]:
         return [sample.embedding for sample in self.samples]
-
-    def embedding_for_pose(self, yaw: float, pitch: float, blend: bool = True) -> np.ndarray:
-        """Return the nearest reference identity, blending an ambiguous pair.
-
-        Blending only happens for two nearby pose samples; a profile therefore
-        cannot be diluted by a frontal reference merely because it is present
-        in the same faceset.
-        """
-        distances = np.asarray([
-            (float(yaw) - item.yaw) ** 2 + (float(pitch) - item.pitch) ** 2
-            for item in self.samples
-        ], dtype=np.float32)
-        if distances.size == 0:
-            return self.embedding
-        order = np.argsort(distances)
-        first = int(order[0])
-        if not blend or len(order) < 2:
-            return self.samples[first].embedding
-        second = int(order[1])
-        # At a pose boundary a weighted blend avoids a frame-to-frame source
-        # discontinuity.  Else select the closest true reference exactly.
-        if float(distances[second] - distances[first]) > 100.0:
-            return self.samples[first].embedding
-        weights = np.asarray([
-            self.samples[first].weight / (5.0 + float(distances[first])),
-            self.samples[second].weight / (5.0 + float(distances[second])),
-        ], dtype=np.float32)
-        vector = np.average(np.stack((self.samples[first].embedding,
-                                      self.samples[second].embedding)),
-                            axis=0, weights=weights)
-        norm = float(np.linalg.norm(vector))
-        return (vector / norm).astype(np.float32) if norm > 1e-8 else self.embedding
 
 
 def cluster_references(samples: Iterable[ReferenceSample],
@@ -335,8 +271,7 @@ def clustered_faceset(samples: Sequence[Tuple[Any, Any, str]],
         embedding = normalized_arcface_embedding(face)
         if embedding is None:
             continue
-        yaw, pitch = face_pose(face)
-        valid.append(ReferenceSample(face, image, str(path), embedding, yaw, pitch,
+        valid.append(ReferenceSample(face, image, str(path), embedding,
                                      reference_weight(face)))
     return cluster_references(valid, min_cosine=min_cosine)
 
@@ -346,7 +281,7 @@ __all__ = ["ARCFACE_DIMENSION", "DEFAULT_MIN_COSINE", "HIGH_ACCEPTANCE_THRESHOLD
            "ReferenceSample", "ClusteredReferences", "EmbeddingSlidingWindow",
            "IdentityTrackState", "MultiIdentityReferenceRouter",
            "PersistentReferenceEmbeddingCache", "PERSISTENT_REFERENCE_EMBEDDINGS",
-           "normalized_arcface_embedding", "face_pose", "reference_weight",
+           "normalized_arcface_embedding", "reference_weight",
            "cluster_references", "clustered_faceset", "dual_threshold_match"]
 
 

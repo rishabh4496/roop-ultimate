@@ -1264,16 +1264,10 @@ class AdaptiveLODDispatcher:
 
 
 def get_face_crop_from_frame(frame_bgr) -> str:
-    """Return a base64 PNG data-URL of the canonical 512×512 aligned face crop from *frame_bgr*.
-
-    Replicates the same autorotation pre-processing that ProcessMgr.process_face uses, so
-    the crop shown in the Frame Editor mask modal exactly matches the coordinate space the
-    processor operates in.  Returns empty string when no face is detected.
-    """
+    """Return a base64 PNG data-URL of the canonical 512×512 aligned face crop from *frame_bgr*."""
     import base64 as _b64
     import cv2 as _cv2
-    from roop.face_util import (get_first_face, align_crop, face_rotation_action,
-                                rotation_improves_upright)
+    from roop.face_util import get_first_face, align_crop
 
     if frame_bgr is None:
         return ""
@@ -1282,26 +1276,7 @@ def get_face_crop_from_frame(frame_bgr) -> str:
     if face is None or not hasattr(face, 'kps') or face.kps is None:
         return ""
 
-    frame = frame_bgr.copy()
-    if roop.globals.autorotate_faces:
-        action = face_rotation_action(face, frame.shape[:2])
-        if action is not None:
-            x0, y0, x1, y1 = face.bbox.astype(int)
-            offs = int(max(x1 - x0, y1 - y0) * 0.25)
-            x0m = max(0, x0 - offs); y0m = max(0, y0 - offs)
-            x1m = min(frame.shape[1], x1 + offs); y1m = min(frame.shape[0], y1 + offs)
-            # Share the processor's own turn table rather than an if/else here:
-            # the old `else` branch quietly turned clockwise for anything that
-            # was not anticlockwise, so a third action would have shown the user
-            # a crop the render never produces.
-            cut = ProcessMgr.apply_rotation(frame[y0m:y1m, x0m:x1m], action)
-            rotface = get_first_face(cut)
-            if (rotface is not None and hasattr(rotface, 'kps') and rotface.kps is not None
-                    and rotation_improves_upright(face, rotface)):
-                face  = rotface
-                frame = cut
-
-    crop, _ = align_crop(frame, face.kps, 512)
+    crop, _ = align_crop(frame_bgr, face.kps, 512)
     ok, buf = _cv2.imencode('.png', crop)
     if not ok:
         return ""

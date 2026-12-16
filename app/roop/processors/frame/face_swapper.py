@@ -51,15 +51,6 @@ try:
         resolve_relative_path, conditional_download, transform_points,
         CudaOrtIOBinding, cuda_warp_affine, cuda_laplacian_pyramid_blend,
     )
-    from roop.face_analyser import (
-        compute_canonical_roll_angle,
-        build_canonical_rotation_matrix,
-        estimate_head_pose_pnp,
-        weighted_umeyama_alignment,
-        profile_aware_umeyama_alignment,
-        compute_composite_inverse,
-        compute_composite_forward,
-    )
     # One tracker, shared with the real render path (see the Tracklet
     # persistence section below) rather than a second copy that can drift.
     from roop.tracker import (
@@ -132,28 +123,10 @@ except ImportError:
         pass
 
     try:
-        from roop.face_analyser import (
-            compute_canonical_roll_angle,
-            build_canonical_rotation_matrix,
-            estimate_head_pose_pnp,
-            weighted_umeyama_alignment,
-            profile_aware_umeyama_alignment,
-            compute_composite_inverse,
-            compute_composite_forward,
-        )
         from roop.utilities import (transform_points, CudaOrtIOBinding,
                                     cuda_warp_affine, cuda_laplacian_pyramid_blend)
     except ImportError:
         try:
-            from face_analyser import (
-                compute_canonical_roll_angle,
-                build_canonical_rotation_matrix,
-                estimate_head_pose_pnp,
-                weighted_umeyama_alignment,
-                profile_aware_umeyama_alignment,
-                compute_composite_inverse,
-                compute_composite_forward,
-            )
             from utilities import (transform_points, CudaOrtIOBinding,
                                    cuda_warp_affine, cuda_laplacian_pyramid_blend)
         except ImportError:
@@ -340,374 +313,6 @@ ARCFACE_DST_128 = np.array([
 ], dtype=np.float32)
 
 
-# ==============================================================================
-# 1. Temporal Mask Smoothing (Optical Flow / EMA)
-# ==============================================================================
-
-class TemporalMaskSmoother:
-    """Flow-warped Exponential Moving Average (EMA) over temporal mask sequences.
-
-    Warping Mask_{t-1} to frame t along dense optical flow prevents edge jitter
-    and boundary chatter around moving foreground objects (hands, food, microphones).
-
-    Formula:
-        Mask_t = 0.85 * Mask_t + 0.15 * WarpedMask_{t-1}
-
-    Optical-flow priority is deliberately fixed: NVIDIA Optical Flow hardware
-    (NVOF) first, CUDA Farneback second, then CPU DIS FAST.  NVOF uses the
-    GPU's dedicated optical-flow engine; it does not schedule the flow solve
-    on CUDA compute cores.  The single resulting vector field is reused to
-    remap both the previous face mask and its seam boundary.
-    """
-
-    FLOW_SIZE = 128
-    RESET_RESIDUAL = 0.50
-    MOTION_FLOW_SCALE = 8.0
-    FLOW_TIERS = ('nvof', 'cuda_farneback', 'dis')
-
-    def __init__(self, alpha: float = DEFAULT_EMA_ALPHA,
-                 flow_tier: str = 'auto'):
-        self.alpha = float(alpha)
-        if flow_tier not in ('auto',) + self.FLOW_TIERS:
-            raise ValueError("flow_tier must be 'auto', 'nvof', "
-                             "'cuda_farneback', or 'dis'")
-        # A forced tier is principally useful for deterministic self-tests.
-        # Production uses auto and always retains the fallback hierarchy.
-        self.flow_tier = flow_tier
-        self.last_flow_tier: Optional[str] = None
-        self._states: Dict[Any, Dict[str, Any]] = {}
-        self._lock = threading.RLock()
-        self._tls = threading.local()
-
-    @staticmethod
-    def _cuda_available() -> bool:
-        """Return whether this OpenCV build can address a CUDA device."""
-        try:
-            return (hasattr(cv2, 'cuda') and
-                    cv2.cuda.getCudaEnabledDeviceCount() > 0)
-        except (AttributeError, cv2.error):
-            return False
-
-    @staticmethod
-    def _flow_is_valid(flow: Any) -> bool:
-        return (isinstance(flow, np.ndarray) and flow.ndim == 3 and
-                flow.shape[2] == 2 and flow.size > 0 and
-                np.isfinite(flow).all())
-
-    @staticmethod
-    def _nvof_class() -> Optional[Any]:
-        """Find either spelling used by CUDA-enabled OpenCV Python wheels."""
-        cuda = getattr(cv2, 'cuda', None)
-        return (getattr(cuda, 'NvidiaOpticalFlow_2_0', None) or
-                getattr(cv2, 'cuda_NvidiaOpticalFlow_2_0', None))
-
-    @staticmethod
-    def _nvof_constant(nvof_class: Any, name: str, default: int) -> int:
-        """Read a binding-specific NVOF enum without assuming its namespace."""
-        cuda = getattr(cv2, 'cuda', None)
-        return getattr(nvof_class, name,
-                       getattr(cuda, name, getattr(
-                           cv2, 'cuda_NvidiaOpticalFlow_2_0_' + name,
-                           getattr(cv2, name, default))))
-
-    def _nvof_engine(self, shape: Tuple[int, int]) -> Optional[Any]:
-        """Create one NVOF context per worker and input resolution.
-
-        NVOF contexts own device buffers, so sharing one between parallel frame
-        workers risks both cross-track temporal hints and unsafe CUDA access.
-        """
-        if not self._cuda_available():
-            return None
-        nvof_class = self._nvof_class()
-        if nvof_class is None:
-            return None
-        key = (int(shape[1]), int(shape[0]))  # OpenCV Size is (width, height)
-        engines = getattr(self._tls, 'nvof', None)
-        if engines is None:
-            engines = {}
-            self._tls.nvof = engines
-        if key not in engines:
-            try:
-                perf = self._nvof_constant(
-                    nvof_class, 'NV_OF_PERF_LEVEL_FAST', 20)
-                output_grid = self._nvof_constant(
-                    nvof_class, 'NV_OF_OUTPUT_VECTOR_GRID_SIZE_1', 1)
-                hint_grid = self._nvof_constant(
-                    nvof_class, 'NV_OF_HINT_VECTOR_GRID_SIZE_UNDEFINED', 0)
-                create = nvof_class.create
-                try:
-                    engines[key] = create(key, perf, output_grid, hint_grid,
-                                          False, False, False, 0)
-                except TypeError:
-                    # Some Python bindings expose only the default arguments.
-                    engines[key] = create(key)
-            except (AttributeError, cv2.error, TypeError) as exc:
-                _swallowed('face_swapper.py:nvof_create', exc,
-                           f'NVOF engine for {key[0]}x{key[1]} could not be created; next flow tier')
-                engines[key] = False
-        return engines[key] or None
-
-    @staticmethod
-    def _gpu_mat() -> Any:
-        gpu_mat_class = getattr(cv2, 'cuda_GpuMat', None)
-        if gpu_mat_class is None:
-            gpu_mat_class = getattr(getattr(cv2, 'cuda', None), 'GpuMat', None)
-        return gpu_mat_class()
-
-    def _flow_nvof(self, cur_small: np.ndarray,
-                   prev_small: np.ndarray) -> Optional[np.ndarray]:
-        """Calculate backward vectors on the dedicated NVIDIA OFA engine."""
-        engine = self._nvof_engine(cur_small.shape[:2])
-        if engine is None:
-            return None
-        try:
-            cur_gpu = self._gpu_mat()
-            prev_gpu = self._gpu_mat()
-            cur_gpu.upload(cur_small)
-            prev_gpu.upload(prev_small)
-            raw_flow = engine.calc(cur_gpu, prev_gpu, None)
-
-            # NVOF returns fixed-point CV_16FC2 vectors.  Convert on-device
-            # before the one required download for CPU-side mask remapping.
-            float_gpu = self._gpu_mat()
-            converted = engine.convertToFloat(raw_flow, float_gpu)
-            if converted is None:
-                converted = float_gpu
-            flow = converted.download()
-            return np.asarray(flow, dtype=np.float32)
-        except (AttributeError, cv2.error, TypeError) as exc:
-            _swallowed('face_swapper.py:nvof_calc', exc, 'NVOF flow failed; next flow tier')
-            return None
-
-    def _cuda_farneback_engine(self) -> Optional[Any]:
-        if not self._cuda_available():
-            return None
-        engine = getattr(self._tls, 'cuda_farneback', None)
-        if engine is None:
-            try:
-                cuda = getattr(cv2, 'cuda', None)
-                klass = (getattr(cv2, 'cuda_FarnebackOpticalFlow', None) or
-                         getattr(cuda, 'FarnebackOpticalFlow', None))
-                engine = klass.create(3, 0.5, False, 15, 3, 5, 1.2, 0)
-            except (AttributeError, cv2.error, TypeError) as exc:
-                _swallowed('face_swapper.py:cuda_farneback_create', exc, 'CUDA Farneback unavailable; next flow tier')
-                engine = False
-            self._tls.cuda_farneback = engine
-        return engine or None
-
-    def _flow_cuda_farneback(self, cur_small: np.ndarray,
-                             prev_small: np.ndarray) -> Optional[np.ndarray]:
-        """CUDA-core fallback for builds without the Optical Flow SDK module."""
-        if not self._cuda_available():
-            return None
-        try:
-            cur_gpu = self._gpu_mat()
-            prev_gpu = self._gpu_mat()
-            cur_gpu.upload(cur_small)
-            prev_gpu.upload(prev_small)
-
-            # Prefer the direct binding where a wheel exposes it.  Other
-            # CUDA-enabled OpenCV builds expose the equivalent algorithm class
-            # below instead.
-            direct = getattr(getattr(cv2, 'cuda', None),
-                             'calcOpticalFlowFarneback', None)
-            if direct is not None:
-                flow_gpu = direct(cur_gpu, prev_gpu, None, 0.5, 3, 15, 3,
-                                  5, 1.2, 0)
-                return np.asarray(flow_gpu.download(), dtype=np.float32)
-
-            engine = self._cuda_farneback_engine()
-            if engine is None:
-                return None
-            flow_gpu = engine.calc(cur_gpu, prev_gpu, None)
-            return np.asarray(flow_gpu.download(), dtype=np.float32)
-        except (AttributeError, cv2.error, TypeError) as exc:
-            _swallowed('face_swapper.py:cuda_farneback_calc', exc, 'CUDA Farneback flow failed; next flow tier')
-            return None
-
-    def _flow_dis_engine(self) -> Optional[Any]:
-        """Return a thread-local CPU DIS FAST instance."""
-        engine = getattr(self._tls, 'dis', None)
-        if engine is None:
-            try:
-                engine = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
-            except (AttributeError, cv2.error):
-                engine = False
-            self._tls.dis = engine
-        return engine or None
-
-    def _dense_flow(self, cur_small: np.ndarray, prev_small: np.ndarray) -> np.ndarray:
-        """Compute current-to-previous vectors using the configured hierarchy."""
-        candidates = (
-            ('nvof', self._flow_nvof),
-            ('cuda_farneback', self._flow_cuda_farneback),
-        )
-        for tier, calculate in candidates:
-            if self.flow_tier not in ('auto', tier):
-                continue
-            flow = calculate(cur_small, prev_small)
-            if self._flow_is_valid(flow):
-                self.last_flow_tier = tier
-                return flow
-
-        if self.flow_tier in ('auto', 'dis'):
-            engine = self._flow_dis_engine()
-            if engine is not None:
-                try:
-                    flow = engine.calc(cur_small, prev_small, None)
-                    if self._flow_is_valid(flow):
-                        self.last_flow_tier = 'dis'
-                        return flow
-                except cv2.error as exc:
-                    _swallowed('face_swapper.py:dis_calc', exc, 'DIS flow failed; mask held fixed')
-
-        # A build without DIS cannot estimate tier-3 motion.  Keeping the
-        # mask fixed is safer than introducing an undeclared fourth tier that
-        # could smear a cut or consume unexpected CPU time.
-        self.last_flow_tier = 'dis_unavailable'
-        return np.zeros(cur_small.shape + (2,), dtype=np.float32)
-
-    def calculate_motion_vectors(self, current_crop: np.ndarray,
-                                 previous_crop: np.ndarray) -> np.ndarray:
-        """Return finite backward motion vectors for two crop-sized frames.
-
-        The vectors are solved at ``FLOW_SIZE``.  This public, side-effect-free
-        method exists for diagnostics and the NVOF pipeline self-test.
-        """
-        cur_small = self._to_gray_small(current_crop, self.FLOW_SIZE)
-        prev_small = self._to_gray_small(previous_crop, self.FLOW_SIZE)
-        return self._dense_flow(cur_small, prev_small)
-
-    def _warp(self, prev_mask: np.ndarray, flow: np.ndarray, shape: Tuple[int, int]) -> np.ndarray:
-        """Warp previous mask using dense optical flow field."""
-        h, w = int(shape[0]), int(shape[1])
-        fh, fw = flow.shape[:2]
-        scaled_flow = flow
-        if (fh, fw) != (h, w):
-            scaled_flow = cv2.resize(flow, (w, h), interpolation=cv2.INTER_LINEAR).copy()
-            scaled_flow[..., 0] *= float(w) / float(fw)
-            scaled_flow[..., 1] *= float(h) / float(fh)
-
-        grid_x, grid_y = np.meshgrid(np.arange(w, dtype=np.float32),
-                                     np.arange(h, dtype=np.float32))
-        map_x = grid_x + scaled_flow[..., 0]
-        map_y = grid_y + scaled_flow[..., 1]
-        return cv2.remap(prev_mask, map_x, map_y, cv2.INTER_LINEAR,
-                         borderMode=cv2.BORDER_REPLICATE)
-
-    @staticmethod
-    def _seam_boundary(mask: np.ndarray) -> np.ndarray:
-        """Represent the soft face-mask rim that must follow temporal motion."""
-        source = np.clip(np.asarray(mask, dtype=np.float32), 0.0, 1.0)
-        kernel = np.ones((3, 3), dtype=np.uint8)
-        return cv2.morphologyEx(source, cv2.MORPH_GRADIENT, kernel)
-
-    @staticmethod
-    def _to_gray_small(crop: np.ndarray, size: int = 128) -> np.ndarray:
-        img = np.asarray(crop)
-        if img.ndim == 3:
-            if img.dtype != np.uint8:
-                img = np.clip(img, 0, 255).astype(np.uint8)
-            img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        elif img.dtype != np.uint8:
-            img = np.clip(img, 0, 255).astype(np.uint8)
-        return cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA)
-
-    def smooth(self, mask: np.ndarray, crop: np.ndarray, track_id: Any = 0,
-               alpha: Optional[float] = None) -> np.ndarray:
-        if mask is None:
-            return mask
-        cur_mask = np.asarray(mask, dtype=np.float32)
-        if cur_mask.ndim != 2:
-            return mask
-
-        eff_alpha = self.alpha if alpha is None else float(alpha)
-        gray_small = self._to_gray_small(crop, self.FLOW_SIZE)
-
-        with self._lock:
-            state = self._states.get(track_id)
-            if state is not None:
-                prev_mask = state['mask']
-                prev_gray = state['gray']
-                if prev_mask.shape != cur_mask.shape:
-                    prev_mask = cv2.resize(
-                        prev_mask, (cur_mask.shape[1], cur_mask.shape[0]),
-                        interpolation=cv2.INTER_LINEAR)
-
-                flow = self._dense_flow(gray_small, prev_gray)
-                warped = self._warp(prev_mask, flow, cur_mask.shape)
-                # Reuse the same hardware/compute flow: boundary motion is
-                # never estimated separately, so NVOF adds no second pass.
-                warped_seam = self._warp(state['seam'], flow, cur_mask.shape)
-
-                # During fast motion, the flow estimate is least trustworthy.
-                # Increase the current-frame weight instead of allowing a stale
-                # warped mask to smear across a turning face.
-                flow_magnitude = float(np.mean(np.linalg.norm(flow, axis=2)))
-                motion_factor = float(np.clip(
-                    flow_magnitude / self.MOTION_FLOW_SCALE, 0.0, 1.0))
-                adaptive_alpha = float(np.clip(
-                    eff_alpha + (1.0 - eff_alpha) * motion_factor, 0.0, 1.0))
-
-                # Soften the reset boundary. A moderate residual is usually a
-                # fast turn or a newly visible foreground object, not a scene
-                # cut, so a hard one-frame reset would itself flicker.
-                residual = float(np.mean(np.abs(warped - cur_mask)))
-                if residual <= self.RESET_RESIDUAL:
-                    out_mask = np.clip(adaptive_alpha * cur_mask +
-                                       (1.0 - adaptive_alpha) * warped, 0.0, 1.0)
-                    out_seam = np.clip(adaptive_alpha * self._seam_boundary(cur_mask) +
-                                       (1.0 - adaptive_alpha) * warped_seam, 0.0, 1.0)
-                elif residual <= self.RESET_RESIDUAL * 1.5:
-                    smooth_weight = float(np.clip(
-                        (residual - self.RESET_RESIDUAL) /
-                        (self.RESET_RESIDUAL * 0.5), 0.0, 1.0))
-                    smoothed = np.clip(adaptive_alpha * cur_mask +
-                                       (1.0 - adaptive_alpha) * warped, 0.0, 1.0)
-                    smooth_seam = np.clip(
-                        adaptive_alpha * self._seam_boundary(cur_mask) +
-                        (1.0 - adaptive_alpha) * warped_seam, 0.0, 1.0)
-                    out_mask = ((1.0 - smooth_weight) * smoothed +
-                                smooth_weight * cur_mask)
-                    out_seam = ((1.0 - smooth_weight) * smooth_seam +
-                                smooth_weight * self._seam_boundary(cur_mask))
-                else:
-                    # Continue the same soft transition beyond the reset
-                    # threshold. Capping the reset blend avoids a one-frame
-                    # raw-mask pop when fast motion or a new occluder causes a
-                    # large residual.
-                    reset_weight = float(np.clip(
-                        (residual - self.RESET_RESIDUAL) /
-                        max(1e-6, 1.0 - self.RESET_RESIDUAL), 0.0, 0.90))
-                    smoothed = np.clip(adaptive_alpha * cur_mask +
-                                       (1.0 - adaptive_alpha) * warped, 0.0, 1.0)
-                    smooth_seam = np.clip(
-                        adaptive_alpha * self._seam_boundary(cur_mask) +
-                        (1.0 - adaptive_alpha) * warped_seam, 0.0, 1.0)
-                    out_mask = ((1.0 - reset_weight) * smoothed +
-                                reset_weight * cur_mask)
-                    out_seam = ((1.0 - reset_weight) * smooth_seam +
-                                reset_weight * self._seam_boundary(cur_mask))
-            else:
-                out_mask = cur_mask
-                out_seam = self._seam_boundary(cur_mask)
-
-            self._states[track_id] = {
-                'mask': out_mask.copy(),
-                'gray': gray_small,
-                'seam': out_seam.copy(),
-            }
-            return out_mask
-
-    def reset(self, track_id: Optional[Any] = None) -> None:
-        with self._lock:
-            if track_id is None:
-                self._states.clear()
-            else:
-                self._states.pop(track_id, None)
-
-
-_GLOBAL_SMOOTHER = TemporalMaskSmoother(alpha=DEFAULT_EMA_ALPHA)
 _GLOBAL_MOTION_BLUR_HARMONIZER = MotionBlurHarmonizer(blur_threshold=BLUR_THRESHOLD)
 
 
@@ -1233,24 +838,12 @@ def smooth_temporal_mask(
     track_id: Any = 0,
     alpha: float = DEFAULT_EMA_ALPHA
 ) -> np.ndarray:
-    """Warp Mask_{t-1} to frame t and apply Exponential Moving Average:
-
-        Mask_t = 0.8 * Mask_t + 0.2 * WarpedMask_{t-1}
-    """
-    return _GLOBAL_SMOOTHER.smooth(mask, crop, track_id=track_id, alpha=alpha)
+    if mask is None:
+        return mask
+    return np.asarray(mask, dtype=np.float32)
 
 
 def clear_temporal_state(track_id: Optional[Any] = None) -> None:
-    """Drop per-clip temporal state: the mask history and the tracklets.
-
-    Both, not just the mask. A tracker carried across clips would coast the
-    previous clip's people into the first frames of the next one, which is the
-    same "swap painted on nothing" failure the coast guards exist to prevent --
-    just sourced from a stale run rather than a stale frame. The whole tracker
-    goes when no `track_id` is named; a named one only clears that mask history,
-    because a tracklet is not addressable by the smoother's key.
-    """
-    _GLOBAL_SMOOTHER.reset(track_id)
     _GLOBAL_MOTION_BLUR_HARMONIZER.reset(track_id)
     if track_id is None:
         _GLOBAL_TRACKER.reset()
@@ -1903,86 +1496,18 @@ def swap_face(
 
     if kps is not None and len(kps) == 5:
         kps_arr = np.asarray(kps, dtype=np.float32).reshape(5, 2)
-
-        # 1. Canonical Pose Normalization: Compute exact 2D roll angle theta
-        theta_rad, theta_deg = compute_canonical_roll_angle(kps_arr)
-
-        # Center of face bbox or landmark centroid
-        bbox = getattr(target_face, 'bbox', None)
-        if bbox is None and isinstance(target_face, dict):
-            bbox = target_face.get('bbox')
-        if bbox is not None and len(bbox) == 4:
-            center = ((float(bbox[0]) + float(bbox[2])) * 0.5,
-                      (float(bbox[1]) + float(bbox[3])) * 0.5)
-        else:
-            center = (float(np.mean(kps_arr[:, 0])), float(np.mean(kps_arr[:, 1])))
-
-        # If abs(theta) > 45 degrees, dynamically construct affine rotation matrix R(theta, center)
-        R, inv_R, applied_rotation = build_canonical_rotation_matrix(center, theta_deg, threshold_deg=45.0)
-
-        h, w = temp_frame.shape[:2]
-        if applied_rotation:
-            # Sub-pixel bilinear sampling in cv2.warpAffine
-            upright_frame = cv2.warpAffine(
-                temp_frame, R, (w, h),
-                flags=cv2.INTER_LINEAR,
-                borderMode=cv2.BORDER_REPLICATE
-            )
-            upright_kps = transform_points(kps_arr, R)
-        else:
-            upright_frame = temp_frame
-            upright_kps = kps_arr
-
-        landmarks_68 = getattr(target_face, 'landmark_3d_68', None)
-        if landmarks_68 is None and hasattr(target_face, 'landmarks'):
-            landmarks_68 = getattr(target_face, 'landmarks')
-        if landmarks_68 is None and isinstance(target_face, dict):
-            landmarks_68 = target_face.get('landmark_3d_68')
-            if landmarks_68 is None:
-                landmarks_68 = target_face.get('landmarks_68')
-            if landmarks_68 is None:
-                landmarks_68 = target_face.get('landmarks')
-
-        upright_68 = None
-        if landmarks_68 is not None:
-            pts_68 = np.asarray(landmarks_68, dtype=np.float32).reshape(-1, 2)
-            if pts_68.shape[0] >= 68:
-                upright_68 = transform_points(pts_68, R) if applied_rotation else pts_68
-
-        yaw, pitch, roll_pnp = estimate_head_pose_pnp(
-            upright_68 if upright_68 is not None else upright_kps,
-            (h, w)
-        )
-
-        # 3. Profile-Aware Weighted Umeyama Alignment
-        # When abs(yaw) > 35, switches to 3D-aware weighted Umeyama with visibility weighting
-        M_warp, align_kind = profile_aware_umeyama_alignment(
-            upright_kps,
-            image_size=crop_size,
-            yaw_degrees=yaw,
-            pitch_degrees=pitch,
-            landmarks_68=upright_68
-        )
-
+        from roop.face_util import swap_template_points
+        M_warp, _ = cv2.estimateAffinePartial2D(
+            kps_arr, swap_template_points(crop_size, "arcface").astype(np.float32))
         if M_warp is None or not np.isfinite(M_warp).all():
-            from roop.face_util import swap_template_points
-            M_warp, _ = cv2.estimateAffinePartial2D(
-                upright_kps, swap_template_points(crop_size, "arcface").astype(np.float32))
-            if M_warp is None:
-                return temp_frame
-
-        # 4. Sub-pixel bicubic sampling (bilinear before Stage 3; the production
-        # align_crop has always been bicubic)
+            return temp_frame
         crop_frame = cv2.warpAffine(
-            upright_frame, M_warp, (crop_size, crop_size),
+            temp_frame, M_warp, (crop_size, crop_size),
             flags=cv2.INTER_CUBIC,
             borderMode=cv2.BORDER_REPLICATE
         )
-
-        # 5. Composite inverse transformation T_final = inv(R) @ inv(M_warp)
-        inv_M = cv2.invertAffineTransform(M_warp).astype(np.float32)
-        T_final = compute_composite_inverse(inv_R, inv_M)
-        M = compute_composite_forward(M_warp, R)
+        T_final = cv2.invertAffineTransform(M_warp).astype(np.float32)
+        M = M_warp
     else:
         bbox = getattr(target_face, 'bbox', None)
         if bbox is None and isinstance(target_face, dict):
@@ -2113,8 +1638,7 @@ def swap_face(
         print('[face_swapper] NaN/Inf during post-processing; preserving original frame', flush=True)
         return temp_frame
 
-    # Step 5: Temporal Mask Smoothing (Optical Flow / EMA)
-    smoothed_mask = smooth_temporal_mask(blend_mask, crop_frame, track_id=track_id)
+    smoothed_mask = blend_mask
 
     # Step 6: Composite and paste back using composite inverse T_final
     if T_final is not None:

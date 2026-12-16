@@ -79,25 +79,8 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
     except Exception as _exc:
         _swallowed("scene_detector.py:flush_smart_skip", _exc, "fallback continued")
 
-    # 3. Flush ProcessMgr smoothers, stabilizers, and per-face EMA LAB color transfer
+    # 3. Reset target appearance stats when present.
     if mgr is not None:
-        landmark_smoother = getattr(mgr, '_landmark_smoother', None)
-        if landmark_smoother is not None and hasattr(landmark_smoother, 'reset'):
-            try:
-                getattr(landmark_smoother, 'flush_state', landmark_smoother.reset)()
-                flushed['landmark_smoother'] = True
-            except Exception as _exc:
-                _swallowed("scene_detector.py:flush_landmark_smoother", _exc, "fallback continued")
-
-        hf_stabilizer = getattr(mgr, '_hf_stabilizer', None)
-        if hf_stabilizer is not None and hasattr(hf_stabilizer, 'reset'):
-            try:
-                # state only: the run's tallies feed the end-of-render summary
-                getattr(hf_stabilizer, 'flush_state', hf_stabilizer.reset)()
-                flushed['hf_stabilizer'] = True
-            except Exception as _exc:
-                _swallowed("scene_detector.py:flush_hf_stabilizer", _exc, "fallback continued")
-
         target_app = getattr(mgr, '_target_appearance', None)
         if target_app is not None and hasattr(target_app, 'reset'):
             try:
@@ -105,32 +88,6 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
                 flushed['target_appearance'] = True
             except Exception as _exc:
                 _swallowed("scene_detector.py:flush_target_appearance", _exc, "fallback continued")
-
-        temporal_color = getattr(mgr, '_temporal_color', None)
-        if temporal_color is not None and hasattr(temporal_color, 'reset'):
-            try:
-                temporal_color.reset()
-                flushed['temporal_color'] = True
-            except Exception as _exc:
-                _swallowed("scene_detector.py:flush_temporal_color", _exc, "fallback continued")
-
-        # Enhancer stabiliser (incl. its Stage 4 frequency-split low-band state):
-        # the shared instance and, in the parallel-block path, the calling
-        # thread's own. A cut frame must never blend the previous shot's face.
-        enh = [getattr(mgr, 'enh_stabilizer', None)]
-        cur = getattr(mgr, '_cur_enh_stab', None)
-        if callable(cur):
-            try:
-                enh.append(cur())
-            except Exception as _exc:
-                _swallowed("scene_detector.py:flush_enh_stab_tls", _exc, "fallback continued")
-        for stab in {id(s): s for s in enh if s is not None}.values():
-            if hasattr(stab, 'reset'):
-                try:
-                    stab.reset()
-                    flushed['enhancer_stabilizer'] = True
-                except Exception as _exc:
-                    _swallowed("scene_detector.py:flush_enhancer_stabilizer", _exc, "fallback continued")
 
     return flushed
 

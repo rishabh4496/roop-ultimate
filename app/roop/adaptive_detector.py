@@ -135,11 +135,9 @@ class LandmarkGeometryValidator:
         if eye_mouth_dist < 3.0:
             return False, f"eye_mouth_span_collapsed_{eye_mouth_dist:.2f}px"
 
-        # 4. In-plane roll angle and orientation consistency
+        # 4. Eye-to-mouth orientation consistency
         dx = float(right_eye[0] - left_eye[0])
         dy = float(right_eye[1] - left_eye[1])
-        roll_rad = math.atan2(dy, dx)
-        # Vector from eyes to mouth
         v_em_x = float(mouth_center[0] - eye_center[0])
         v_em_y = float(mouth_center[1] - eye_center[1])
 
@@ -324,25 +322,7 @@ class AdaptiveFaceDetector:
 
     @staticmethod
     def _estimate_pose(kps: np.ndarray) -> Tuple[float, float, float]:
-        """Estimate 3D head pose (yaw, pitch, roll) from 5-point keypoints."""
-        try:
-            from roop.face_util import solve_pose_5pt
-            p = solve_pose_5pt(np.asarray(kps, np.float32))
-            if p is not None:
-                return float(p[0]), float(p[1]), float(p[2])
-        except Exception:
-            pass
-        # Fallback approximate yaw from eye-nose symmetry
-        try:
-            d_left = float(np.linalg.norm(kps[2] - kps[0]))
-            d_right = float(np.linalg.norm(kps[2] - kps[1]))
-            span = d_left + d_right
-            if span > 1e-4:
-                sym = (d_right - d_left) / span
-                yaw_approx = float(np.clip(sym * 90.0, -90.0, 90.0))
-                return yaw_approx, 0.0, 0.0
-        except Exception:
-            pass
+        """Pose estimation removed; returns neutral angles."""
         return 0.0, 0.0, 0.0
 
     def plan_strategy(
@@ -632,14 +612,9 @@ class AdaptiveFaceDetector:
             lm106 = getattr(f, "landmark_2d_106", None)
             lm68 = getattr(f, "landmark_3d_68", None)
 
-            # Estimate pose & attributes
-            yaw, pitch, roll = self._estimate_pose(kps)
-            is_profile = abs(yaw) >= self.config.profile_yaw_threshold
+            is_profile = False
             diag = math.hypot(bbox[2] - bbox[0], bbox[3] - bbox[1])
             is_small = diag <= self.config.small_face_threshold
-
-            if is_profile:
-                self.telemetry["profile_detections"] += 1
             if is_small:
                 self.telemetry["small_face_detections"] += 1
 
@@ -668,9 +643,9 @@ class AdaptiveFaceDetector:
                 track.consecutive_coasts = 0
                 track.hit_count += 1
                 track.last_seen_frame = frame_idx
-                track.yaw = yaw
-                track.pitch = pitch
-                track.roll = roll
+                track.yaw = 0.0
+                track.pitch = 0.0
+                track.roll = 0.0
                 track.is_profile = is_profile
                 track.is_small = is_small
                 if emb is not None:
@@ -700,9 +675,9 @@ class AdaptiveFaceDetector:
                     last_seen_frame=frame_idx,
                     consecutive_coasts=0,
                     hit_count=1,
-                    yaw=yaw,
-                    pitch=pitch,
-                    roll=roll,
+                    yaw=0.0,
+                    pitch=0.0,
+                    roll=0.0,
                     is_profile=is_profile,
                     is_small=is_small,
                 )

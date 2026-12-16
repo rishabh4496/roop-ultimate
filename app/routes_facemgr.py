@@ -105,7 +105,6 @@ def _facemgr_ingest(face, crop_bgr, restore):
     Face Manager state (image + thumbnail + FIQA score + breakdown + face object with 512-D embedding and 3D pose)."""
     from roop import face_quality
     from roop.face_clustering import extract_face_embedding, normalize_embedding
-    from roop.face_util import solve_pose_5pt
 
     # Score the ORIGINAL crop — quality is a property of the captured face, not of
     # what the restorer can invent; a low score should still gate a blurry source.
@@ -120,25 +119,7 @@ def _facemgr_ingest(face, crop_bgr, restore):
             raw_emb = face.get("embedding")
         emb = normalize_embedding(raw_emb)
 
-    # Ensure 3D head pose (yaw, pitch, roll) is estimated
-    kps = getattr(face, "kps", None)
-    if kps is None and isinstance(face, dict):
-        kps = face.get("kps")
-    pose = getattr(face, "pose", None)
-    if pose is None and isinstance(face, dict):
-        pose = face.get("pose")
-
-    if pose is not None and len(pose) >= 3:
-        yaw, pitch, roll = float(pose[0]), float(pose[1]), float(pose[2])
-    elif kps is not None:
-        try:
-            solved = solve_pose_5pt(kps)
-            yaw, pitch, roll = (float(solved[0]), float(solved[1]), float(solved[2])) if solved else (0.0, 0.0, 0.0)
-        except Exception as _pose_err:
-            _swallowed("routes_facemgr.py:solve_pose_5pt", _pose_err)
-            yaw, pitch, roll = 0.0, 0.0, 0.0
-    else:
-        yaw, pitch, roll = 0.0, 0.0, 0.0
+    yaw, pitch, roll = 0.0, 0.0, 0.0
 
     if isinstance(face, dict):
         face["embedding"] = emb

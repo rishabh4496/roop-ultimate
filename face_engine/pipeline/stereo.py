@@ -196,28 +196,6 @@ class EpipolarStereoCoupler:
         else:
             self._disparity_history.clear()
 
-    @staticmethod
-    def compute_roll_angle(kps: np.ndarray) -> float:
-        """Compute in-plane roll angle (radians) from eye baseline landmarks (pts 0 and 1)."""
-        pts = np.asarray(kps, dtype=np.float32).reshape(-1, 2)
-        if pts.shape[0] < 2:
-            return 0.0
-        dx = float(pts[1, 0] - pts[0, 0])
-        dy = float(pts[1, 1] - pts[0, 1])
-        return float(math.atan2(dy, dx))
-
-    @staticmethod
-    def rotate_landmarks(kps: np.ndarray, center: np.ndarray, angle_rad: float) -> np.ndarray:
-        """Rotate 2D landmarks around a given center by angle_rad."""
-        c = float(math.cos(angle_rad))
-        s = float(math.sin(angle_rad))
-        pts = np.asarray(kps, dtype=np.float32).reshape(-1, 2)
-        centered = pts - center
-        rotated = np.empty_like(centered)
-        rotated[:, 0] = centered[:, 0] * c - centered[:, 1] * s
-        rotated[:, 1] = centered[:, 0] * s + centered[:, 1] * c
-        return rotated + center
-
     def pair_stereo_faces(
         self,
         left_faces: List[Any],
@@ -289,24 +267,15 @@ class EpipolarStereoCoupler:
 
         alpha = float(self.ema_alpha if ema_alpha is None else ema_alpha)
 
-        # 1. Roll angle computation and synchronization
-        roll_l = self.compute_roll_angle(lkps)
-        roll_r = self.compute_roll_angle(rkps)
-        coupled_roll = 0.5 * (roll_l + roll_r)
-
         center_l = np.mean(lkps[:5], axis=0)
         center_r = np.mean(rkps[:5], axis=0)
 
-        # Un-roll to upright coordinate space
-        lkps_up = self.rotate_landmarks(lkps, center_l, -roll_l)
-        rkps_up = self.rotate_landmarks(rkps, center_r, -roll_r)
+        # Epipolar Vertical Locking (delta_y = 0.0)
+        coupled_y = 0.5 * (lkps[:5, 1] + rkps[:5, 1])
+        lkps[:5, 1] = coupled_y
+        rkps[:5, 1] = coupled_y
 
-        # 2. Epipolar Vertical Locking (delta_y = 0.0)
-        coupled_y = 0.5 * (lkps_up[:5, 1] + rkps_up[:5, 1])
-        lkps_up[:5, 1] = coupled_y
-        rkps_up[:5, 1] = coupled_y
-
-        # 3. Horizontal disparity measurement & EMA smoothing
+        # Horizontal disparity measurement & EMA smoothing
         raw_disparity = float(center_l[0] - center_r[0])
         key = track_id if track_id is not None else "_default"
         if key in self._disparity_history:
@@ -316,31 +285,21 @@ class EpipolarStereoCoupler:
             smoothed_disparity = raw_disparity
         self._disparity_history[key] = smoothed_disparity
 
-        # Symmetric distribution of smoothed disparity around pair midpoint
         x_mid = 0.5 * (center_l[0] + center_r[0])
         target_center_x_l = x_mid + 0.5 * smoothed_disparity
         target_center_x_r = x_mid - 0.5 * smoothed_disparity
 
-        dx_l = target_center_x_l - center_l[0]
-        dx_r = target_center_x_r - center_r[0]
-        lkps_up[:5, 0] += dx_l
-        rkps_up[:5, 0] += dx_r
+        lkps[:5, 0] += target_center_x_l - center_l[0]
+        rkps[:5, 0] += target_center_x_r - center_r[0]
 
-        # 4. Re-apply coupled roll angle to both faces
-        new_center_l = np.mean(lkps_up[:5], axis=0)
-        new_center_r = np.mean(rkps_up[:5], axis=0)
-        coupled_l = self.rotate_landmarks(lkps_up, new_center_l, coupled_roll)
-        coupled_r = self.rotate_landmarks(rkps_up, new_center_r, coupled_roll)
-
-        # Verify vertical drift bound
-        max_dy = float(np.max(np.abs(coupled_l[:5, 1] - coupled_r[:5, 1])))
+        max_dy = float(np.max(np.abs(lkps[:5, 1] - rkps[:5, 1])))
 
         return EpipolarCouplingResult(
-            coupled_left_kps=coupled_l,
-            coupled_right_kps=coupled_r,
+            coupled_left_kps=lkps,
+            coupled_right_kps=rkps,
             raw_disparity_px=raw_disparity,
             smoothed_disparity_px=smoothed_disparity,
-            coupled_roll_rad=coupled_roll,
+            coupled_roll_rad=0.0,
             vertical_drift_px=max_dy,
             pair_matched=True,
         )

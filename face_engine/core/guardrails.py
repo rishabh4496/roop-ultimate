@@ -45,7 +45,6 @@ MIN_DET = 1e-12
 MIN_SPREAD_PX = 0.5
 #: The alignment-point policy (:func:`choose_alignment_points`).
 DENSE_MIN_CONFIDENCE = 0.35
-DENSE_MAX_YAW_DEG = 75.0
 
 
 # ---------------------------------------------------------------------------- geometry
@@ -87,25 +86,6 @@ def valid_landmarks(kps: torch.Tensor | np.ndarray,
     return finite & (spread > min_spread)
 
 
-def estimate_yaw_5pt(kps: np.ndarray, nose_depth: float = 1.0) -> np.ndarray:
-    """Approximate yaw in degrees (sign = direction) from 5-point landmarks ``(N, 5, 2)``.
-
-    A head turned by ``yaw`` moves the nose tip (``nose_depth`` half eye
-    distances in front of the eye plane) sideways by ``depth * sin(yaw)`` while
-    the half eye distance shrinks to ``cos(yaw)``, so the nose's offset from
-    the eye midpoint, in half eye distances along the eye axis, is
-    ``depth * tan(yaw)``. Coarse and geometry-only (no pose network); a
-    collapsed eye pair reads as +-90.
-    """
-    k = np.asarray(kps, np.float64).reshape(-1, 5, 2)
-    left, right, nose = k[:, 0], k[:, 1], k[:, 2]
-    axis = right - left
-    dist = np.linalg.norm(axis, axis=1)
-    unit = axis / np.maximum(dist[:, None], 1e-9)
-    offset = ((nose - (left + right) / 2.0) * unit).sum(1) / np.maximum(dist / 2.0, 1e-9)
-    return np.degrees(np.arctan2(offset, nose_depth))
-
-
 @dataclass(frozen=True)
 class AlignmentChoice:
     """Which landmarks :func:`choose_alignment_points` picked, and why."""
@@ -116,21 +96,8 @@ class AlignmentChoice:
 
 
 def choose_alignment_points(kps5: np.ndarray, dense: np.ndarray | None = None,
-                            dense_confidence: float | None = None,
-                            yaw_deg: float | None = None) -> AlignmentChoice:
-    """Dense landmarks when they are trustworthy, else the detector's 5 points.
-
-    Falls back to 5 points when there are no dense landmarks, their
-    confidence is below :data:`DENSE_MIN_CONFIDENCE` (0.35), or the head is
-    turned more than :data:`DENSE_MAX_YAW_DEG` (75 deg; estimated from the 5
-    points when ``yaw_deg`` is not given), or the dense points are not usable
-    geometry.
-
-    Every crop in this package is aligned on the 5-point templates today
-    (``hrffa`` has no public release and LivePortrait's 203-point net reports
-    no confidence), so the render path is always on the fallback branch; this
-    is the policy a dense aligner must go through.
-    """
+                            dense_confidence: float | None = None) -> AlignmentChoice:
+    """Dense landmarks when they are trustworthy, else the detector's 5 points."""
     kps5 = np.asarray(kps5, np.float64).reshape(5, 2)
     if dense is None:
         return AlignmentChoice(kps5, "5-point", "no dense landmarks")
@@ -138,12 +105,9 @@ def choose_alignment_points(kps5: np.ndarray, dense: np.ndarray | None = None,
     if dense_confidence is None or not dense_confidence >= DENSE_MIN_CONFIDENCE:
         return AlignmentChoice(kps5, "5-point",
                                f"dense confidence {dense_confidence} < {DENSE_MIN_CONFIDENCE}")
-    yaw = float(estimate_yaw_5pt(kps5[None])[0]) if yaw_deg is None else float(yaw_deg)
-    if abs(yaw) > DENSE_MAX_YAW_DEG:
-        return AlignmentChoice(kps5, "5-point", f"|yaw| {abs(yaw):.0f} > {DENSE_MAX_YAW_DEG:.0f}")
     if not bool(valid_landmarks(dense[None])[0]):
         return AlignmentChoice(kps5, "5-point", "dense landmarks degenerate")
-    return AlignmentChoice(dense, "dense", "confident and within the yaw limit")
+    return AlignmentChoice(dense, "dense", "confident and valid")
 
 
 # ---------------------------------------------------------------------------- A/V sync

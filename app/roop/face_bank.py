@@ -26,8 +26,6 @@ from roop.face_util import (
     _attach_source_crops,
     clamp_cut_values,
     get_all_faces,
-    offaxis_deg,
-    solve_pose_5pt,
 )
 from roop.scene_detector import ContentAwareSceneDetector
 
@@ -129,20 +127,10 @@ class FaceBank:
                     frame_scores.append([int(m['frame_idx']), float(own),
                                          None if runner is None else float(runner)])
 
-            # Sort by quality: low off-axis + high detection score
-            members.sort(key=lambda m: (m['off_axis'], -m['det_score']))
+            # Sort by quality: high detection score
+            members.sort(key=lambda m: -m['det_score'])
             best_member = members[0]
-
-            # Collect pose angles: front, left profile, right profile
             angles = [best_member]
-            left_profiles = [m for m in members if m['yaw'] > 25]
-            if left_profiles:
-                left_profiles.sort(key=lambda m: -m['det_score'])
-                angles.append(left_profiles[0])
-            right_profiles = [m for m in members if m['yaw'] < -25]
-            if right_profiles:
-                right_profiles.sort(key=lambda m: -m['det_score'])
-                angles.append(right_profiles[0])
 
             thumb_url = crop_to_dataurl(best_member['crop'])
 
@@ -240,9 +228,6 @@ class FaceBank:
                                 emb = extract_face_embedding(face, bgr)
                                 if emb is None:
                                     continue
-                                kps = getattr(face, 'kps', None)
-                                pitch, yaw, roll = solve_pose_5pt(kps) if kps is not None else (0.0, 0.0, 0.0)
-                                off_axis = offaxis_deg(pitch, yaw)
                                 crop = extract_face_crop(bgr, face)
                                 _attach_source_crops(face, bgr)
                                 collected_faces.append({
@@ -250,10 +235,10 @@ class FaceBank:
                                     'embedding': emb,
                                     'frame_idx': hw_f.index,
                                     'det_score': det_score,
-                                    'off_axis': off_axis,
+                                    'off_axis': 0.0,
                                     'crop': crop,
-                                    'yaw': yaw,
-                                    'pitch': pitch,
+                                    'yaw': 0.0,
+                                    'pitch': 0.0,
                                 })
 
                     s_count = 0
@@ -354,11 +339,6 @@ class FaceBank:
                 if emb is None:
                     continue
 
-                # Compute pose off-axis angle
-                kps = getattr(face, 'kps', None)
-                pitch, yaw, roll = solve_pose_5pt(kps) if kps is not None else (0.0, 0.0, 0.0)
-                off_axis = offaxis_deg(pitch, yaw)
-
                 crop = extract_face_crop(frame, face)
                 _attach_source_crops(face, frame)
 
@@ -367,10 +347,10 @@ class FaceBank:
                     'embedding': emb,
                     'frame_idx': f_num,
                     'det_score': det_score,
-                    'off_axis': off_axis,
+                    'off_axis': 0.0,
                     'crop': crop,
-                    'yaw': yaw,
-                    'pitch': pitch,
+                    'yaw': 0.0,
+                    'pitch': 0.0,
                 })
 
             if on_progress and (s_idx % 10 == 0 or s_idx == len(sample_indices) - 1):

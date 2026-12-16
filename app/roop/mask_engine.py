@@ -44,9 +44,8 @@ def smoothstep(t):
     return t * t * (3.0 - 2.0 * t)
 
 
-def anatomy(landmarks, kps, matrix, yaw):
-    """Build the landmark silhouette and profile taper with the swap affine."""
-    from roop.profile_feather import far_cheek_weight, strength
+def anatomy(landmarks, kps, matrix, yaw=0.0):
+    """Build the landmark silhouette with the swap affine."""
     from roop.procmgr_masking import landmark_hull
 
     if landmarks is None or len(landmarks) < 53 or not np.isfinite(landmarks).all():
@@ -57,13 +56,7 @@ def anatomy(landmarks, kps, matrix, yaw):
     cv2.fillConvexPoly(outline, np.rint(points).astype(np.int32), 1.0)
     # Allow a few pixels of landmark error. XSeg still limits actual coverage.
     outline = _morph(outline, 7, True)
-    # ROOP_FAR_CHEEK_FEATHER (setting `far_cheek_feather`, the Stage 6 "extreme-yaw
-    # safeguard") scales the taper here too; it used to reach only the legacy paste.
-    # 1 (default) is the call as it was, bit for bit.
-    scale = strength()
-    if scale <= 0.0:
-        return outline, None
-    return outline, far_cheek_weight(landmarks, kps, matrix, outline.shape, yaw, scale)
+    return outline, None
 
 
 def build_mask(visibility, labels, boundary, *, taper=None, preserve=PRESERVED,

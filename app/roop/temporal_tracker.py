@@ -169,8 +169,6 @@ class TemporalTrack:
     hits: int = 1
     status: str = "uncertain"
     current_mask: object = None
-    roll: object = None
-    roll_action: object = None
 
     def snapshot(self):
         """Return a detached, JSON/debug-friendly state snapshot."""
@@ -420,11 +418,9 @@ class TemporalFaceTracker:
             if roi[3] - roi[1] < self.min_roi:
                 extra = (self.min_roi - (roi[3] - roi[1])) * 0.5
                 roi[1], roi[3] = max(0.0, roi[1] - extra), min(float(h), roi[3] + extra)
-            actions = {t.roll_action for t in live}
-            turn = actions.pop() if (ROI_DEROTATE and len(actions) == 1) else None
             plan = DetectionPlan("roi", tuple(float(v) for v in roi),
                                  reason="uncertain_roi" if uncertain else "stable_roi",
-                                 track_ids=tuple(ids), rotation_action=turn)
+                                 track_ids=tuple(ids))
             self._last_requested_frame = frame_index
         self._last_plan = plan
         return plan
@@ -538,7 +534,6 @@ class TemporalFaceTracker:
             predicted_bbox=box.copy(),
             current_mask=_mask(det),
         )
-        self._note_roll(track, det)
         self._next_id += 1
         self.tracks.append(track)
         self.stats["new_tracks"] += 1
@@ -546,23 +541,7 @@ class TemporalFaceTracker:
                             "frame_index": int(frame_index)})
         return track
 
-    @staticmethod
-    def _note_roll(track, det):
-        """Remember this observation's in-plane roll and the quarter turn that
-        stands it up (with the hysteresis band, so a head hovering at 45 or 135
-        degrees does not flip the plan every frame)."""
-        try:
-            from roop import orientation
-            roll = orientation.roll_from_face(det)
-            if roll is None:
-                return
-            track.roll = float(roll)
-            track.roll_action = orientation.action_for_roll(roll, track.roll_action)
-        except Exception as _degrade_error:
-            _swallowed("roop/temporal_tracker.py:note_roll", _degrade_error, "roll hint unchanged")
-
     def _update_matched(self, track, det, frame_index):
-        self._note_roll(track, det)
         raw_box = _bbox(det)
         old_box = track.bbox.copy()
         old_frame = track.last_frame_index

@@ -59,8 +59,6 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 
-from roop.one_euro import OneEuroFilter
-
 EYES = (11, 13, 15, 16, 18)            # == Expression_LivePortrait.EYE_INDICES
 LIPS = (6, 12, 14, 17, 19, 20)         # == Expression_LivePortrait.LIP_INDICES
 BROWS = (1, 2)
@@ -203,31 +201,13 @@ def normalize_eye_ratio(ratio, threshold: float, max_open: float) -> np.ndarray:
 
 
 class DeltaSmoother:
-    """Per-track One-Euro over the keypoint delta. Not thread-safe by design: one per render block / thread
-    (the ProcessMgr keeps it in its thread-local state, like the Stage 2 stabiliser)."""
+    """No-op delta passthrough (One-Euro expression smoothing removed)."""
 
-    def __init__(self, min_cutoff: Optional[float] = None, beta: Optional[float] = None, max_gap: int = 1):
-        self.min_cutoff = _num(os.environ.get('ROOP_EXPR_SMOOTH_MIN_CUTOFF'), SMOOTH_MIN_CUTOFF) \
-            if min_cutoff is None else float(min_cutoff)
-        self.beta = _num(os.environ.get('ROOP_EXPR_SMOOTH_BETA'), SMOOTH_BETA) if beta is None else float(beta)
-        self.max_gap = int(max_gap)
-        self._tracks: Dict[object, Tuple[OneEuroFilter, int]] = {}
+    def __init__(self, *args, **kwargs):
         self.stats = {'filtered': 0, 'seeded': 0}
 
     def __call__(self, track, frame_index, delta):
-        if track is None or frame_index is None:
-            return delta
-        t = int(frame_index)
-        entry = self._tracks.get(track)
-        if entry is None or not (0 < t - entry[1] <= self.max_gap):
-            f = OneEuroFilter(self.min_cutoff, self.beta, 1.0)
-            self.stats['seeded'] += 1
-        else:
-            f = entry[0]
-            self.stats['filtered'] += 1
-        out = f(np.asarray(delta, np.float64), float(t)).astype(np.float32)
-        self._tracks[track] = (f, t)
-        return out
+        return delta
 
     def flush_state(self):
         self._tracks.clear()

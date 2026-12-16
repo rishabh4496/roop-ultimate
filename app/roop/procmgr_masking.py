@@ -22,12 +22,8 @@ from roop import mask_roi
 from roop import grain_match
 from roop import linear_blend
 from roop.typing import Frame, Face
-from roop.face_util import clamp_cut_values, kps_pose_ratios
-from roop.nonfrontal import nonfrontal_score
+from roop.face_util import clamp_cut_values
 from roop.procmgr_runtime import _prof
-from roop.temporal_compositing import (boundary_contrast, composite_multiband,
-                                       refine_alpha,
-                                       warn_compositing_fallback)
 
 try:
     import torch
@@ -113,26 +109,11 @@ def reset_mask_warnings():
 
 
 def nonfrontal_mask_mode():
-    """Routing mode for the unwarped-crop mask path — see process_mask.
-
-    '0' (default) never take it, 'auto' route by pose, '1' always take it.
-    Read per call rather than at import so the switch can be flipped and A/B'd
-    without a restart, which is the only thing it is for. It costs about a
-    microsecond against a stage measured in tens of milliseconds.
-    """
-    return os.environ.get('ROOP_NONFRONTAL_MASK', '0').strip().lower()
+    return '0'
 
 
 def nonfrontal_routing_enabled():
-    """Whether the pose router's verdict can change anything.
-
-    ProcessMgr.process_face publishes every face into the router as soon as the
-    keypoints are known, so that a worker asking for a verdict later finds the
-    event already logged. With the routing off that publish is a pose solve and
-    a SHARED LOCK per face per frame producing something nothing can read — so
-    the publisher asks first.
-    """
-    return nonfrontal_mask_mode() == 'auto'
+    return False
 
 
 def _region_owner_in_crop(region, orig_frame, matrix, shape, src_shape=None):
@@ -772,57 +753,8 @@ class MaskingMixin:
                 img_matte = self.blur_area(img_matte, mask_offsets[4])
                 img_matte = img_matte.astype(np.float32) / 255
 
-            # Stage 3 far-cheek feather (roop/profile_feather.py): past 55 deg of yaw
-            # the far-side hull edge is the silhouette against the background, and the
-            # uniform blur above leaves ~50% swap alpha on it. Ramp the matte to 0 AT
-            # that edge instead. Before `extend`, so the swap's own nose / lips on a
-            # turned face are still unioned in below.
-            if target_face is not None and face_landmarks is not None and face_kps is not None:
-                try:
-                    from roop import profile_feather as _pf
-                    _pf_scale = _pf.strength()
-                    if _pf_scale > 0.0:
-                        from roop.face_analyser import face_yaw_pitch
-                        _pf_yaw, _ = face_yaw_pitch(target_face)
-                        if _pf.yaw_gain(_pf_yaw) > 0.0:
-                            _pf_w = _pf.far_cheek_weight(face_landmarks, face_kps, cv2.invertAffineTransform(IM),
-                                                         upsk_face.shape[:2], _pf_yaw, _pf_scale)
-                            if _pf_w is not None:
-                                img_matte = _pf.apply_to_canvas(img_matte, _pf_w, IM, (mox, moy))
-                                _pf.APPLIED[0] += 1
-                except Exception as _pf_err:
-                    _swallowed("roop/procmgr_masking.py:far_cheek", _pf_err, "far-cheek feather skipped")
-
-            # roop.face_matte: the matte above is the TARGET's hull, feathered. On a
-            # turned face the swap owns pixels beyond it (its own nose and lips) and
-            # the feather runs across the features; `extend` (crop space, 0..1) is
-            # what the swap must at least get there. Unioned AFTER the feather, so it
-            # adds coverage and never sharpens the existing ramp; BEFORE the
-            # neighbour/ownership trims below, so those still win.
             if extend is not None:
                 img_matte = self._union_crop_matte(img_matte, extend, upsk_face.shape, IM, mox, moy)
-
-            # Phase 12 keeps the canonical matte in a tiny per-track EMA before it
-            # is warped. This is the only stateful mask operation; all downstream
-            # trimming remains authoritative for overlap and occlusion.
-            if (temporal_compositor is not None
-                    and getattr(temporal_compositor, 'enabled', False)
-                    and track_id is not None):
-                try:
-                    confidence = (target_face.get('_temporal_confidence', 1.0)
-                                  if isinstance(target_face, dict) else
-                                  getattr(target_face, '_temporal_confidence', 1.0))
-                    img_matte = temporal_compositor.stabilize_mask(
-                        track_id, img_matte, frame_index=frame_index,
-                        confidence=confidence, motion=motion,
-                        occlusion=occlusion_score)
-                except Exception as exc:
-                    # Temporal compositing is a quality layer. A malformed optional
-                    # track field must leave the established matte usable -- but
-                    # not silently: falling back to the legacy paste on every face
-                    # is indistinguishable from the feature having no effect.
-                    _swallowed("roop/procmgr_masking.py:534", exc, "fallback continued")
-                    warn_compositing_fallback('mask stabilisation', exc)
 
         # Cut this face's matte back where another face in the frame owns the
         # pixels (see roop.face_overlap). AFTER the feather deliberately: the
@@ -872,20 +804,6 @@ class MaskingMixin:
             img_matte *= mm_matte
 
         _composite_plan = None
-        if (temporal_compositor is not None
-                and getattr(temporal_compositor, 'enabled', False)):
-            try:
-                _contrast = boundary_contrast(target_img, img_matte)
-                _composite_plan = temporal_compositor.plan(
-                    target_face=target_face, appearance=appearance,
-                    local_contrast=_contrast, occlusion=occlusion_score)
-                img_matte = refine_alpha(img_matte, _composite_plan,
-                                         target=target_img,
-                                         landmarks=face_landmarks)
-            except Exception as exc:
-                _swallowed("roop/procmgr_masking.py:576", exc, "fallback continued")
-                warn_compositing_fallback('alpha refinement', exc)
-                _composite_plan = None
 
         # Save 2D mask before reshape — used by show_face_area_overlay
         if isinstance(target_face, dict) and target_face.get('swap_weight') is not None:
@@ -1004,26 +922,6 @@ class MaskingMixin:
         # correction is full strength at the rim and exactly zero where alpha
         # saturates -- the identity region is bit-unchanged. Only the low band
         # moves, so no target texture is copied onto the face.
-        _rim = (0.0 if stage4 is not None else
-                float(getattr(roop.globals, 'boundary_illumination_strength', 0.0) or 0.0))
-        if _rim > 0.0:
-            try:
-                from roop.temporal_smoother import boundary_illumination_match
-                roi_paste = boundary_illumination_match(
-                    roi_paste, roi_target, roi_matte[:, :, 0],
-                    strength=_rim).astype(np.float32)
-            except Exception as exc:
-                _swallowed("roop/procmgr_masking.py:664", exc, "fallback continued")
-                _warn_once('boundary_illumination',
-                           '[Mask] boundary illumination match failed; this '
-                           'face was composited without it: %s: %s'
-                           % (type(exc).__name__, str(exc)[:160]))
-
-        # ── Sensor-noise match ───────────────────────────────────────────────
-        # Adds only the finest-scale noise the plate has under this face and the paste lacks (variances add; see
-        # roop.grain_match). A no-op, and bit-identical, whenever the paste is already at least as noisy as the plate,
-        # which is every clip measured so far: the swap sits ~4x ABOVE a delivered plate's floor.
-        # ROOP_GRAIN_MATCH=0 turns it off.
         _grain = 0.0 if stage4 is not None else grain_match.strength()
         if _grain > 0.0:
             try:
@@ -1057,10 +955,6 @@ class MaskingMixin:
                 blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
                                if stage4.settings.mode == 'multiband' else
                                linear_blend.blend(roi_paste, roi_target, roi_matte))
-        elif _composite_plan is not None:
-            blended_roi = composite_multiband(
-                roi_paste.astype(np.uint8), roi_target.astype(np.uint8),
-                roi_matte[:, :, 0], _composite_plan).astype(np.float32)
         elif _compositing_engine:
             try:
                 from roop.compositing_engine import COMPOSITING_ENGINE
@@ -1264,44 +1158,8 @@ class MaskingMixin:
         kill a halo), so switching the ramp shape under every existing config
         would silently re-tune a setting several sessions have measured.
         """
-        mode = str(getattr(roop.globals, 'mask_edge_mode', 'gaussian') or 'gaussian').lower()
-        if mode == 'distance' and face_mask_blend > 0:
-            try:
-                from roop.temporal_smoother import soft_distance_matte
-                # Same extent metric the Gaussian path sizes its feather from,
-                # so a face reads as the same size to both ramps.
-                from roop.temporal_smoother import adaptive_margin_px
-                # cv2.boundingRect, not np.where: same box, and np.where over a
-                # 4K frame costs 14.6 ms against boundingRect's 0.5 -- more
-                # than the distance transform it is only there to size.
-                bx, by, bw, bh = cv2.boundingRect(
-                    (img_matte > 127).astype(np.uint8))
-                if bw > 0 and bh > 0:
-                    # `face_mask_blend` keeps its meaning as a relative width:
-                    # scale the adaptive 8..18 px margin by it against the 12.0
-                    # shipped default, so the existing slider still widens and
-                    # narrows the seam monotonically.
-                    margin = (adaptive_margin_px(float(np.sqrt(bw * bh)))
-                              * (float(face_mask_blend) / 12.0))
-                    # as_uint8: returning float32 would cost a full-frame
-                    # clip+scale+convert (20.7 ms at 4K) purely to undo itself.
-                    return soft_distance_matte(img_matte, margin_px=margin,
-                                               as_uint8=True)
-            except Exception as exc:
-                # A quality layer must not cost the frame. Announce once --
-                # falling back silently is indistinguishable from the mode
-                # having no effect, which is this project's most expensive
-                # class of confusion.
-                _swallowed("roop/procmgr_masking.py:860", exc, "fallback continued")
-                _warn_once('mask_edge_mode=distance',
-                           '[Mask] distance-transform edge failed; this face '
-                           'used the Gaussian feather: %s: %s'
-                           % (type(exc).__name__, str(exc)[:160]))
-
-        # Always apply minimal anti-aliasing after the affine warp.
-        # `mask_roi` runs the same cv2 calls on the matte's support only (the matte is
-        # non-zero around one face, and these were full-frame passes: ~140 ms of
-        # single-threaded cv2 per 1080p face under 20 workers). Bit-identical.
+        # Apply minimal anti-aliasing after the affine warp.
+        # `mask_roi` runs the cv2 calls on the matte's support only.
         img_matte = mask_roi.gaussian_blur(img_matte, (3, 3))
         if face_mask_blend <= 0:
             return img_matte
@@ -1529,70 +1387,6 @@ class MaskingMixin:
                              if isinstance(target_face, dict)
                              else getattr(target_face, 'track_id', None))
 
-        _occlusion_mgr = self._temporal_engine('temporal_occlusion')
-        _occlusion_tid = _track_id
-        _occlusion_decision = None
-        _occlusion_support = None
-        if (_occlusion_mgr is not None and _occlusion_mgr.enabled
-                and target_face is not None and M is not None
-                and rotation_action is None):
-            try:
-                from roop.temporal_occlusion import build_face_support
-                _lm106 = getattr(target_face, 'landmark_2d_106', None)
-                _occlusion_support = build_face_support(
-                    landmarks=_lm106,
-                    kps=kps,
-                    matrix=M,
-                    shape=frame.shape)
-                if _occlusion_tid is not None and _occlusion_support is not None:
-                    _face_conf = (target_face.get('_temporal_confidence',
-                                                  target_face.get('det_score', 0.0))
-                                  if isinstance(target_face, dict)
-                                  else getattr(target_face, '_temporal_confidence',
-                                               getattr(target_face, 'det_score', 0.0)))
-                    _motion = (target_face.get('_temporal_motion', 0.0)
-                               if isinstance(target_face, dict)
-                               else getattr(target_face, '_temporal_motion', 0.0))
-                    _interaction = (target_face.get('_temporal_interaction_score', 0.0)
-                                    if isinstance(target_face, dict)
-                                    else getattr(target_face, '_temporal_interaction_score', 0.0))
-                    _others = (target_face.get('_temporal_other_track_ids', [])
-                               if isinstance(target_face, dict)
-                               else getattr(target_face, '_temporal_other_track_ids', []))
-                    _frame_index = getattr(self._tls, 'frame_idx', 0)
-                    _occlusion_decision = _occlusion_mgr.prepare(
-                        _occlusion_tid, 0 if _frame_index is None else _frame_index,
-                        _occlusion_support, observation=frame,
-                        confidence=_face_conf, motion=_motion,
-                        interaction_score=_interaction, other_track_ids=_others)
-                    if _occlusion_decision.mode == 'propagate':
-                        _propagated = _occlusion_mgr.propagate(
-                            _occlusion_tid,
-                            0 if _frame_index is None else _frame_index,
-                            _occlusion_decision, confidence=_face_conf)
-                        if _propagated is not None:
-                            _owner = _region_owner_in_crop(
-                                region, orig_frame, M, frame.shape)
-                            if _owner is not None:
-                                _restore = 1.0 - _owner
-                                if _propagated.ndim == 3 and _restore.ndim == 2:
-                                    _restore = _restore[..., None]
-                                elif _propagated.ndim == 2 and _restore.ndim == 3:
-                                    _restore = np.squeeze(_restore)
-                                _propagated = np.maximum(_propagated, _restore)
-                            return self._composite_mask(
-                                _propagated, frame, target), _propagated
-            except Exception as exc:
-                # Temporal occlusion is a quality layer. A malformed optional
-                # landmark/track field must fall back to the established mask
-                # -- and must SAY it did. Foreign-object occlusion is one of
-                # the behaviours this pipeline is judged on; a fallback on
-                # every face reads exactly like "the occlusion engine does
-                # nothing", with nothing anywhere distinguishing the two.
-                _swallowed("roop/procmgr_masking.py:1105", exc, "fallback continued")
-                warn_compositing_fallback('temporal occlusion', exc)
-                _occlusion_decision = None
-
         # ── Should this face be masked on an UNWARPED crop instead? ───────────
         # Default: no. This used to route by pose, and the reason it gave was
         # that "the standard affine-aligned crop is too distorted for a
@@ -1628,75 +1422,8 @@ class MaskingMixin:
         #
         # ROOP_NONFRONTAL_MASK: 0 (default) never take it; `auto` restore the
         # pose routing; 1 always take it for a dense masker.
-        _nf_mode = nonfrontal_mask_mode()
-        if _nf_mode == '1':
-            is_non_frontal = True
-        elif _nf_mode == 'auto':
-            # The score collapses several pose heuristics into one number where
-            # 1.0 is the threshold; the router latches it, because a bare
-            # threshold on a noisy score flips up to 123 times per 400 frames on
-            # a still head tilted up 30 degrees.
-            router = getattr(self, '_nonfrontal_router', None)
-            if router is not None and not _NO_HYST:
-                # verdict() scores the face itself — do not score it again here
-                # just to hand it over; this runs per face per mask processor.
-                is_non_frontal = router.verdict(
-                    kps, tgt_pitch_deg, getattr(self._tls, 'frame_idx', None))
-            else:
-                is_non_frontal = nonfrontal_score(kps, tgt_pitch_deg) > 1.0
-        else:
-            is_non_frontal = False
-
-        # The unwarped-crop path needs a real, on-screen rectangle. _mask_crop_box
-        # returns None when there isn't one, and we fall back to masking in
-        # canonical crop space instead of crashing (see that method).
+        # Canonical crop masking path (non-frontal pose routing removed)
         crop_box = None
-        if is_non_frontal and orig_frame is not None and M is not None and p_name in dense_maskers:
-            crop_box = self._mask_crop_box(target_face, orig_frame,
-                                           M=M, crop_shape=frame.shape)
-
-        if _DEBUG_ANGLE:
-            # How much of the canonical crop does the unwarped box actually cover?
-            # Anything the box misses defaults to 1.0 ("restore original"), which
-            # would cut the swap off along a straight box edge.
-            cov = None
-            if crop_box is not None:
-                _x0, _y0, _x1, _y1, _cx0, _cy0, _cx1, _cy1 = crop_box
-                _hf, _wf = orig_frame.shape[:2]
-                _probe = np.zeros((_hf, _wf), dtype=np.float32)
-                _probe[_cy0:_cy1, _cx0:_cx1] = 1.0
-                _ch, _cw = frame.shape[:2]
-                _w = cv2.warpAffine(_probe, M, (_cw, _ch), flags=cv2.INTER_NEAREST,
-                                    borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
-                cov = float(_w.mean())
-            # Scored here rather than above so the normal path pays nothing for
-            # a diagnostic that is off by default.
-            score = nonfrontal_score(kps, tgt_pitch_deg)
-            yaw_ratio, pitch_ratio = (kps_pose_ratios(kps) if kps is not None
-                                      else (None, None))
-            # Why the verdict differs from the raw score, when it does. "(latched)"
-            # used to be the only explanation on offer, and with the routing off by
-            # default it was printed for every angled face — where nothing is
-            # latched at all, the router is simply not being asked. A diagnostic
-            # that misreports why it decided something is worse than no
-            # diagnostic, since it is read precisely when the pipeline is not
-            # behaving.
-            if is_non_frontal == (score > 1.0):
-                why = ''
-            elif _nf_mode in ('0', '1'):
-                why = f'(ROOP_NONFRONTAL_MASK={_nf_mode}) '
-            else:
-                why = '(latched) '
-            print(f"[ANGLE] {p_name} yaw_ratio="
-                  f"{'n/a' if yaw_ratio is None else f'{yaw_ratio:.3f}'} "
-                  f"pitch_ratio={'n/a' if pitch_ratio is None else f'{pitch_ratio:.3f}'} "
-                  f"pitch_deg={tgt_pitch_deg:+.1f} score={score:.3f} "
-                  f"{why}"
-                  f"non_frontal={is_non_frontal} "
-                  f"path={'unwarped-box' if crop_box is not None else 'canonical-crop'}"
-                  f"{'' if cov is None else f' box_covers={cov * 100:.1f}% of crop'}",
-                  flush=True)
-
         if crop_box is not None:
             # Run mask on the unwarped bounding-box crop so the face appears in its
             # natural (unwarped) orientation, preventing mask distortion from the
@@ -1826,14 +1553,6 @@ class MaskingMixin:
                     _occ_keep = float((_occ_arr < 0.5).sum()) / max(1, _occ_arr.size)
                     from roop import face_contact
                     _turned_or_contact = face_contact.unreliable(target_face)
-                    if not _turned_or_contact:
-                        try:
-                            from roop.face_analyser import face_yaw_pitch
-                            _yaw, _ = face_yaw_pitch(target_face)
-                            if abs(float(_yaw)) >= 25.0:
-                                _turned_or_contact = True
-                        except Exception as _yp_err:
-                            _swallowed("roop/procmgr_masking.py:occ_yaw", _yp_err, "yaw check skipped")
                     if _turned_or_contact or (_rux_keep > 0.12 and _occ_keep < 0.65 * _rux_keep):
                         # Trust Mask_RealityUX's XSeg + FaceParser segmentation instead
                         # of letting face_occluder erase profile/kissing cheeks or jaws.
@@ -1846,7 +1565,7 @@ class MaskingMixin:
                 # Stage 7: Confidence-aware smoothstep refinement & photographic edge guided filtering
                 # replaces hard >0.35 thresholding which caused mask popping and edge shimmer.
                 try:
-                    from roop.xseg3_optimizer import refine_xseg3_mask, TEMPORAL_STABILIZER
+                    from roop.xseg3_optimizer import refine_xseg3_mask
                     _conf = 1.0
                     if target_face is not None:
                         _conf = float(target_face.get('_temporal_confidence', target_face.get('det_score', 1.0))
@@ -1860,98 +1579,17 @@ class MaskingMixin:
                             confidence=_conf,
                             M=M,
                         )
-                    if not (self._stab_active and self._cur_mask_stab() is not None):
-                        _f_idx = getattr(self._tls, 'frame_idx', None)
-                        if _track_id is not None and _f_idx is not None:
-                            with _prof('mask_stabilize'):
-                                img_mask = TEMPORAL_STABILIZER.stabilize(
-                                    track_id=_track_id,
-                                    current_mask=img_mask,
-                                    frame_idx=_f_idx,
-                                    kps=kps
-                                )
                 except Exception as _e_xseg3:
                     _swallowed("roop/procmgr_masking.py:xseg3_refine", _e_xseg3, "xseg3 refinement fallback")
 
         if p_name in dense_maskers and kps is not None and M is not None:
             img_mask = _recover_undersized_mask(img_mask, kps, M)
 
-        # ── Anti-flicker: temporally smooth the mask edge ─────────────────────
-        # Mirrors the enhancer's own anti-flicker blend (see process_face). No
-        # mask engine (XSeg, FaceParser, RealityUX's fusion of the two) carries
-        # any memory of the previous frame — each recomputes the occlusion
-        # boundary from scratch — so on a close-up where hair grazes an eye
-        # slightly differently frame to frame, the boundary jitters. That shows
-        # up as the swapped identity's own features (a hairline, an eyeshadow
-        # region) flickering in and out right at the edge. Skipped for
-        # non-dense maskers (mask_sam2 already tracks its own mask temporally)
-        # and when autorotate rebound the face (rotated crop space is
-        # inconsistent frame-to-frame, same caveat as the enhancer stabilizer).
-        _ms = self._cur_mask_stab() if p_name in dense_maskers else None
-        if (self._stab_active and _ms is not None and kps is not None
-                and rotation_action is None):
-            with _prof('stabilize'):
-                if getattr(_ms, 'flow_warp', False):
-                    # mask_flow_warp: the aligned ORIGINAL crop is the flow
-                    # guide (never `target`, see test_mask_reuse).
-                    flow_args = {}
-                    if getattr(_ms, 'confidence_flow', False):
-                        tid = self._temporal_track_id(target_face)
-                        if tid is None and isinstance(target_face, dict):
-                            tid = target_face.get('_stage2_track')
-                        flow_args['track_id'] = (p_name, tid) if tid is not None else None
-                        self._tls.stage2_mask_done = True
-                    img_mask = _ms.apply(img_mask, kps, self._cur_stab_t(),
-                                         guide=frame, **flow_args)
-                else:
-                    img_mask = _ms.apply(img_mask, kps, self._cur_stab_t())
-
-        # ── occlusion_state, read the mask AFTER temporal stabilization ───────
-        # This is the ONLY engine in the chain trained to find a foreign object
-        # in front of a face.  Sampling ~106 points costs a warpAffine on a
-        # (106, 2) array and does not run another model.
-        #
-        # The state is an admission gate in ProcessMgr._to_canonical: a partial
-        # state restores the target hull and makes the generated identity
-        # disappear for that frame.  Reading the raw mask before MaskStabilizer
-        # meant one noisy 256px boundary crossing could alternate the whole face
-        # on and off even though the mask used for compositing was already being
-        # temporally smoothed.  Stamp from the same stabilized mask that is used
-        # by the compositor so the gate has the same temporal behaviour as the
-        # visible result.
-        #
-        # Keep this confined to the occluder family. XSeg, FaceParser and
-        # RealityUX are face-shape masks whose high values include background and
-        # hairline pixels, so they must never drive this state.
         if p_name in ('mask_occluder', 'mask_xseg3'):
             _stamp_occlusion_state(target_face, img_mask, M)
 
-        # Phase 6 keeps a second, per-track mask history when the new identity
-        # layer is enabled. Skip SAM2, which already carries its own temporal
-        # full-frame mask, and skip the enhanced-frame reuse call so one mask
-        # observation is recorded per face/frame.
-        _temporal_mgr = self._temporal_engine('temporal_identity')
-        _temporal_tid = None
-        try:
-            _temporal_tid = target_face.get('_track_id') if isinstance(target_face, dict) else None
-        except Exception as _degrade_error:
-            _swallowed("roop/procmgr_masking.py:1329", _degrade_error, "fallback continued")
-            pass
-        if (_temporal_mgr is not None and _temporal_mgr.enabled
-                and reuse_mask is None and p_name != 'mask_sam2'
-                and _temporal_tid is not None and rotation_action is None):
-            try:
-                img_mask = _temporal_mgr.stabilize_mask(
-                    _temporal_tid, img_mask,
-                    confidence=getattr(target_face, '_temporal_confidence',
-                                       getattr(target_face, 'det_score', 0.0)))
-            except Exception as _degrade_error:
-                _swallowed("roop/procmgr_masking.py:1339", _degrade_error, "fallback continued")
-                pass
-
-        # Enforce per-face ownership before temporal observation. A neighboring
-        # face therefore becomes an explicit restore region for this face's
-        # mask, preventing mask leakage and cross-face blending at the source.
+        # Enforce per-face ownership. A neighboring face becomes an explicit
+        # restore region for this face's mask.
         _owner = _region_owner_in_crop(region, orig_frame, M, img_mask.shape, src_shape=frame.shape)
         if _owner is not None:
             _restore = 1.0 - _owner
@@ -1961,40 +1599,6 @@ class MaskingMixin:
             elif _mask_arr.ndim == 2 and _restore.ndim == 3:
                 _restore = np.squeeze(_restore)
             img_mask = np.maximum(_mask_arr, _restore)
-
-        # Consume exactly one analyzed mask per face/frame. Enhanced output
-        # reuses this mask through the early `reuse_mask` return above, so it
-        # cannot advance the causal state twice.
-        if (_occlusion_mgr is not None and _occlusion_mgr.enabled
-                and _occlusion_tid is not None and _occlusion_support is not None
-                and _occlusion_decision is not None):
-            try:
-                _face_conf = (target_face.get('_temporal_confidence',
-                                              target_face.get('det_score', 0.0))
-                              if isinstance(target_face, dict)
-                              else getattr(target_face, '_temporal_confidence',
-                                           getattr(target_face, 'det_score', 0.0)))
-                _motion = (target_face.get('_temporal_motion', 0.0)
-                           if isinstance(target_face, dict)
-                           else getattr(target_face, '_temporal_motion', 0.0))
-                _interaction = (target_face.get('_temporal_interaction_score', 0.0)
-                                if isinstance(target_face, dict)
-                                else getattr(target_face, '_temporal_interaction_score', 0.0))
-                _others = (target_face.get('_temporal_other_track_ids', [])
-                           if isinstance(target_face, dict)
-                           else getattr(target_face, '_temporal_other_track_ids', []))
-                _frame_index = getattr(self._tls, 'frame_idx', 0)
-                with _prof('occlusion_analysis'):
-                    img_mask = _occlusion_mgr.observe(
-                        _occlusion_tid, 0 if _frame_index is None else _frame_index,
-                        _occlusion_support, img_mask, confidence=_face_conf,
-                        motion=_motion, interaction_score=_interaction,
-                        other_track_ids=_others,
-                        analysis_mode=('enhanced' if _occlusion_decision.reason ==
-                                       'occlusion_event_reanalysis' else 'normal'))
-            except Exception as _degrade_error:
-                _swallowed("roop/procmgr_masking.py:1380", _degrade_error, "fallback continued")
-                pass
 
         if defer_composite:
             return target, img_mask
@@ -2260,13 +1864,6 @@ class MaskingMixin:
             fk = max(1, min(fk, 99))
             mask = cv2.GaussianBlur(mask, (fk * 2 + 1, fk * 2 + 1), 0)
 
-            # Same fade the mouth restore uses, for the same reason: past ~25°
-            # the far eye is foreshortened to an edge and the near one sits over
-            # the nose bridge, so pasting the plate there doubles the socket.
-            max_angle = max(abs(yaw), abs(pitch))
-            if max_angle > 25.0:
-                mask *= max(0.0, min(1.0, (38.0 - max_angle) / 13.0))
-
             if eye_strengths is None:
                 mask *= float(strength)
             else:
@@ -2357,12 +1954,6 @@ class MaskingMixin:
             else:
                 feather_amount = max(1, min(30, box_width // 15, box_height // 15))
                 mask = self.create_feathered_mask(resized_mouth_cutout.shape, feather_amount)
-
-            # Smoothly fade out mouth restoration on steep angles to prevent double-lip layering artifacts
-            max_angle = max(abs(yaw), abs(pitch))
-            if max_angle > 25.0:
-                fade_factor = max(0.0, min(1.0, (38.0 - max_angle) / 13.0))
-                mask = mask * fade_factor
 
             # Same reason as the eye restore: the dilated mouth hull of one face
             # must not write over the face beside it (see roop.face_overlap).

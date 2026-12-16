@@ -471,11 +471,6 @@ class HiFiFaceSwapper(OnnxSpecSwapper):
                 setattr(self, attr, create_strictly_accelerated_session(
                     path, providers=providers, sess_options=onnxruntime.SessionOptions(),
                     tag=f'frame:{attr}'))
-        stabilize = kwargs.get("stabilize")
-        if stabilize:
-            from .temporal_stabilizer import TemporalMatrixStabilizer
-            factor = 0.9 if stabilize is True else float(stabilize)
-            self.stabilizer = TemporalMatrixStabilizer(factor, crop_size=self.model_output_size)
 
     def post_process(self, swap_crop, affine_matrix, target_frame, mask,
                      *, landmarks=None, color_match: Optional[bool] = None):

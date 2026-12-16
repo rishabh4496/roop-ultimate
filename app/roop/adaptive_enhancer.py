@@ -85,22 +85,7 @@ def _resolution(face, crop):
 
 
 def _pose(face):
-    yaw = _number(_face_value(face, "_adaptive_yaw", 0.0), 0.0)
-    pitch = _number(_face_value(face, "_adaptive_pitch", 0.0), 0.0)
-    if not yaw and not pitch:
-        # A cheap fallback using the detector keypoints.  ProcessMgr publishes
-        # the canonical pose when it has already solved it, so this is mainly
-        # for preview/tests and does not add a second pose model inference.
-        try:
-            kps = np.asarray(face.kps, dtype=np.float32)
-            iod = max(float(np.linalg.norm(kps[1] - kps[0])), 1e-3)
-            eye_mid = (kps[0] + kps[1]) * 0.5
-            yaw = abs(float(kps[2, 0] - eye_mid[0])) / iod * 45.0
-        except Exception as _degrade_error:
-            _swallowed("roop/adaptive_enhancer.py:95", _degrade_error, "fallback continued")
-            pass
-    offaxis = max(abs(yaw), abs(pitch))
-    return _clamp(1.0 - offaxis / 65.0), float(yaw), float(pitch)
+    return 1.0, 0.0, 0.0
 
 
 def _appearance_quality(appearance):

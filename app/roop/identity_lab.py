@@ -40,13 +40,7 @@ DUPLICATE_COSINE = 0.96
 
 
 def pose_bucket(yaw: Optional[float], pitch: Optional[float]) -> str:
-    """Which bucket a head pose belongs to. Profile wins over angle; unknown pose is frontal."""
-    y = 0.0 if yaw is None or not np.isfinite(yaw) else float(yaw)
-    p = 0.0 if pitch is None or not np.isfinite(pitch) else float(pitch)
-    if abs(y) >= PROFILE_YAW:
-        return "left_profile" if y < 0 else "right_profile"
-    if abs(p) >= ANGLE_PITCH:
-        return "high_angle" if p > 0 else "low_angle"
+    """Pose classification removed; defaults every face to frontal."""
     return "frontal"
 
 

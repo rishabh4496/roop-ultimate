@@ -888,14 +888,6 @@ def symmetry_inpaint_landmarks(points: np.ndarray, visible: Optional[np.ndarray]
     if seen.size != count or seen.all():
         return dense.astype(np.float32), filled
 
-    if pose is not None:
-        try:
-            yaw = float(np.asarray(pose, dtype=np.float64).reshape(-1)[1])
-            if abs(yaw) > float(max_yaw):
-                return dense.astype(np.float32), filled
-        except (TypeError, ValueError, IndexError):
-            pass
-
     partner = mirror_map
     if partner is None:
         source = reference if reference is not None else dense

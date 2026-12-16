@@ -266,33 +266,8 @@ def compute_adaptive_scaling(
     else:
         res_factor = 1.0
 
-    # 2. Pose factor:
-    # Check for pose yaw in target_face (if available)
     pose_eye_factor = 1.0
     pose_edge_factor = 1.0
-    yaw = 0.0
-    if target_face is not None:
-        pose = getattr(target_face, 'pose', None)
-        if pose is not None and len(pose) >= 3:
-            yaw = float(pose[1])
-        elif hasattr(target_face, 'yaw'):
-            yaw = float(target_face.yaw)
-        elif getattr(target_face, 'kps', None) is not None:
-            # Estimate approximate yaw from 5-point landmarks
-            kps = target_face.kps
-            if len(kps) >= 5:
-                left_eye, right_eye, nose = kps[0], kps[1], kps[2]
-                d_l = abs(nose[0] - left_eye[0])
-                d_r = abs(right_eye[0] - nose[0])
-                total = d_l + d_r
-                if total > 1e-3:
-                    yaw = (d_l - d_r) / total * 60.0
-
-    abs_yaw = abs(yaw)
-    if abs_yaw > 25.0:
-        # Profile face: dampen eye clarity and edge crispness to avoid asymmetric iris distortion
-        pose_eye_factor = max(0.55, 1.0 - (abs_yaw - 25.0) / 70.0)
-        pose_edge_factor = max(0.70, 1.0 - (abs_yaw - 25.0) / 90.0)
 
     # 3. Noise factor:
     noise_factor = 1.0
@@ -308,8 +283,6 @@ def compute_adaptive_scaling(
     reasons = []
     if res_factor != 1.0:
         reasons.append(f"res={ref_dim}px({res_factor:.2f}x)")
-    if abs_yaw > 25.0:
-        reasons.append(f"yaw={abs_yaw:.1f}°(eye={pose_eye_factor:.2f}x)")
     if noise_factor != 1.0:
         reasons.append(f"noise={noise_estimate:.1f}(crisp={noise_factor:.2f}x)")
     reason_str = ", ".join(reasons) if reasons else "nominal"

@@ -21,69 +21,6 @@ from roop.swap_identity import validate_identity_embedding
 from roop.precision_policy import providers_for
 
 
-def pose_embedding_for_target(source_faceset, target_face):
-    """Select the exact V2 yaw/pitch cell for this target, else its default.
-
-    This deliberately asks ``fallback=False`` first. A missing cell means the
-    archive has no representation for that pose; using an adjacent profile or
-    pitch cell is more misleading than the identity centroid on a lateral face.
-    """
-    if source_faceset is None:
-        return None
-    try:
-        def field(name, default=0.0):
-            value = (target_face.get(name, default) if isinstance(target_face, dict)
-                     else getattr(target_face, name, default))
-            return float(value if value is not None else default)
-
-        # Bind strictly by persistent (segment_id, track_id) — never raw box index
-        tid = target_face.get('_track_id') if isinstance(target_face, dict) else getattr(target_face, '_track_id', None)
-        if tid is not None:
-            _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
-            if isinstance(target_face, dict):
-                target_face['_segment_id'] = _seg_id
-                target_face['_track_key'] = (_seg_id, int(tid))
-            else:
-                try:
-                    setattr(target_face, '_segment_id', _seg_id)
-                    setattr(target_face, '_track_key', (_seg_id, int(tid)))
-                except Exception:
-                    pass
-
-        pose = (field('_adaptive_yaw'), field('_adaptive_pitch'))
-        # Folder-upload banks have per-reference embeddings but no archive
-        # metadata. Prefer their closest pose (or boundary blend) before the
-        # V2 cell lookup below.
-        direct = source_faceset.reference_embedding_for_pose(pose)
-        if direct is not None:
-            return direct
-        if int(getattr(source_faceset, 'format_version', 1) or 1) < 2:
-            return None
-        # V2 Pose-matched embedding via inverse-distance weighted SLERP across top-3 closest angle embeddings
-        if hasattr(source_faceset, 'get_pose_matched_embedding'):
-            try:
-                matched = source_faceset.get_pose_matched_embedding(pose[0], pose[1])
-                if matched is not None:
-                    if hasattr(matched, 'cpu'):
-                        matched = matched.cpu().numpy()
-                    vector = np.asarray(matched, dtype=np.float32).reshape(-1)
-                    norm = float(np.linalg.norm(vector))
-                    if norm > 1e-8 and np.isfinite(vector).all():
-                        return vector / norm
-            except Exception as _pose_err:
-                _swallowed("roop/processors/FaceSwapInsightFace.py:pose_matched", _pose_err)
-        embedding = source_faceset.pose_bin_embedding(pose, fallback=False)
-        if embedding is None:
-            embedding = source_faceset.default_embedding
-        if embedding is None:
-            return None
-        vector = np.asarray(embedding, dtype=np.float32).reshape(-1)
-        norm = float(np.linalg.norm(vector))
-        return vector / norm if norm > 1e-8 and np.isfinite(vector).all() else None
-    except (TypeError, ValueError, AttributeError):
-        return None
-
-
 # ── Per-model swap contract ───────────────────────────────────────────────────
 # Every swapper here consumes the buffalo_l / w600k_r50 ArcFace identity
 # embedding, but each differs in resolution, alignment template, input
@@ -1986,25 +1923,6 @@ class FaceSwapInsightFace():
     # it on the strength of this number being small.
     _BASE_MIX = float(os.environ.get('ROOP_REALSWAP_BASE_MIX', '0.0') or '0.0')
 
-    _LATERAL_FADE_DEG = float(os.environ.get('ROOP_REALSWAP_LATERAL_FADE_DEG', '35') or '35')
-    _LATERAL_SKIP_DEG = float(os.environ.get('ROOP_REALSWAP_LATERAL_SKIP_DEG', '65') or '65')
-
-    @staticmethod
-    def _target_yaw_deg(target_face):
-        """Return calibrated target yaw, or None when five-point pose is invalid."""
-        kps = getattr(target_face, 'kps', None) if target_face is not None else None
-        if kps is None and isinstance(target_face, dict):
-            kps = target_face.get('kps')
-        if kps is None:
-            return None
-        try:
-            from roop.face_util import solve_pose_jaw_5pt
-            pose = solve_pose_jaw_5pt(kps)
-            return None if pose is None else float(pose[0])
-        except Exception as _degrade_error:
-            _swallowed("roop/processors/FaceSwapInsightFace.py:1413", _degrade_error, "fallback continued")
-            return None
-
     @classmethod
     def _eye_region_mask(cls, size, template='arcface'):
         """A feathered [H,W] mask over both eyelid bands, in crop space.
@@ -2294,19 +2212,6 @@ class FaceSwapInsightFace():
         assumed: see the constant.
         """
         m = self._eye_region_mask(size, self.model_template)
-        yaw = self._target_yaw_deg(target_face)
-        if yaw is not None and abs(yaw) >= self._LATERAL_FADE_DEG:
-            m = m.copy()
-            mid_x = int(size * 0.5)
-            # HifiFace supplies eyelash texture only. On a turned head its
-            # canonical far-eye ring is not a valid target feature, so fade
-            # that half while keeping HyperSwap's cornea/eye structure intact.
-            weight = max(0.0, min(1.0, (self._LATERAL_SKIP_DEG - abs(yaw)) /
-                                  max(1e-6, self._LATERAL_SKIP_DEG - self._LATERAL_FADE_DEG)))
-            if yaw > 0.0:
-                m[:, mid_x:] *= weight
-            else:
-                m[:, :mid_x] *= weight
         with self._route_lock:
             self._seen_faces += 1
             self._mixed_faces += 1
@@ -2360,14 +2265,6 @@ class FaceSwapInsightFace():
         sec = self.secondary
         kps = getattr(target_face, 'kps', None)
         if sec is None or kps is None:
-            return None
-        yaw = self._target_yaw_deg(target_face)
-        if yaw is not None and abs(yaw) >= self._LATERAL_SKIP_DEG:
-            # Do not pay for HifiFace when its eyelash-only overlay is unsafe.
-            # HyperSwap has already produced the complete structural face and
-            # remains the sole contributor for this profile frame.
-            with self._route_lock:
-                self._lateral_skips += 1
             return None
         size = int(temp_frame.shape[-1])
         try:
@@ -2453,11 +2350,6 @@ class FaceSwapInsightFace():
         sec = self.secondary
         kps = getattr(target_face, 'kps', None)
         if sec is None or kps is None:
-            return None
-        yaw = self._target_yaw_deg(target_face)
-        if yaw is not None and abs(yaw) >= self._LATERAL_SKIP_DEG:
-            with self._route_lock:
-                self._lateral_skips += 1
             return None
         size = int(temp_frame.shape[-1])
         try:

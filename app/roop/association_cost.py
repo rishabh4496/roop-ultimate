@@ -163,9 +163,4 @@ def composite_cost(det_bbox: Sequence[float], det_kps: Optional[np.ndarray],
             db = np.asarray(det_bbox, np.float32)
             size = max(float(np.sqrt(max((db[2] - db[0]) * (db[3] - db[1]), 1e-6))), 1.0)
             cost += w.kpt * float(np.mean(np.linalg.norm(dk - pk, axis=1))) / size
-    if det_pose is not None and prior_pose is not None and w.pose > 0:
-        dp = np.asarray(det_pose, np.float32).reshape(-1)[:3]
-        pp = np.asarray(prior_pose, np.float32).reshape(-1)[:3]
-        if dp.shape == pp.shape and np.isfinite(dp).all() and np.isfinite(pp).all():
-            cost += w.pose * float(np.mean(np.abs(dp - pp))) / 90.0
     return float(cost)

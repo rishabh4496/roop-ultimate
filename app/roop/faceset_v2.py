@@ -34,10 +34,6 @@ from roop.identity_detail import (aggregate_detail_representations,
 FORMAT_NAME = "roop.fsz"
 FORMAT_VERSION = 2
 METADATA_MEMBER = "metadata.json"
-POSE_BINS = (
-    "frontal", "mild_left", "mild_right", "medium_left", "medium_right",
-    "strong_left", "strong_right", "profile_left", "profile_right",
-)
 DEFAULT_MIN_QUALITY = 0.35
 DEFAULT_MAX_ENTRIES = 32
 DEFAULT_MAX_PER_BIN = 6
@@ -82,16 +78,6 @@ DEFAULT_MIN_IDENTITY_COSINE = 0.60
 # references the median is their midpoint and both sit equidistant from it, so
 # "outlier" is undefined and the gate is skipped rather than guessed.
 MIN_ENTRIES_FOR_OUTLIER_REJECTION = 3
-
-# Spec'd 3x3 pose matrix. This is a coarse, additive index built alongside the
-# existing nine-way `POSE_BINS` yaw ladder, which stays the runtime selector's
-# population -- see `pose_matrix_cell`.
-POSE_MATRIX_YAW_EDGES = (-25.0, 25.0)
-POSE_MATRIX_PITCH_EDGES = (-15.0, 15.0)
-POSE_MATRIX_YAW_NAMES = ("left", "center", "right")
-POSE_MATRIX_PITCH_NAMES = ("down", "center", "up")
-POSE_MATRIX_CELLS = tuple((y, p) for y in POSE_MATRIX_YAW_NAMES
-                          for p in POSE_MATRIX_PITCH_NAMES)
 
 
 def _get(obj, name, default=None):
@@ -203,43 +189,6 @@ def _landmarks_3d(face):
     return None
 
 
-def _pose(face, landmarks_2d):
-    """Return canonical (yaw, pitch, roll) degrees when available."""
-    if landmarks_2d is not None and landmarks_2d.shape == (5, 2):
-        try:
-            # This is the project's canonical solver. Import lazily so metadata
-            # validation and legacy archives work without importing detector code.
-            from roop.face_util import solve_pose_5pt
-            value = solve_pose_5pt(landmarks_2d)
-            if value is not None:
-                return tuple(float(v) for v in value)
-        except Exception as _degrade_error:
-            _swallowed("roop/faceset_v2.py:212", _degrade_error, "fallback continued")
-            pass
-    # InsightFace exposes pose as pitch, yaw, roll; normalize to this
-    # module's public yaw, pitch, roll convention.
-    from roop.head_pose import INSIGHTFACE_ORDER, normalize_pose_tuple
-    hp = normalize_pose_tuple(_get(face, "pose"), INSIGHTFACE_ORDER)
-    return tuple(hp) if hp is not None else None
-
-
-def _pose_bin(pose):
-    if pose is None or len(pose) < 3:
-        return "frontal"
-    yaw = float(pose[0])
-    ay = abs(yaw)
-    side = "left" if yaw < -1e-5 else "right"
-    if ay <= 10.0:
-        return "frontal"
-    if ay <= 25.0:
-        return f"mild_{side}"
-    if ay <= 45.0:
-        return f"medium_{side}"
-    if ay <= 70.0:
-        return f"strong_{side}"
-    return f"profile_{side}"
-
-
 def _sharpness(crop):
     if crop is None or crop.size == 0:
         return 0.0, 0.0
@@ -271,49 +220,6 @@ def _native_laplacian_variance(crop):
     except Exception as _degrade_error:
         _swallowed("roop/faceset_v2.py:267", _degrade_error, "fallback continued")
         return 0.0
-
-
-def pose_matrix_cell(pose):
-    """Return the spec'd ``(yaw_bin, pitch_bin)`` 3x3 cell for a pose.
-
-    An unknown pose is treated as ``("center", "center")`` to match
-    `_pose_bin`, which resolves a missing pose to "frontal": a reference whose
-    pose could not be solved is still usable frontal-ish material, and dropping
-    it would silently shrink the bank.
-    """
-    if pose is None or len(pose) < 2:
-        return ("center", "center")
-    yaw = _json_float(pose[0], 0.0) or 0.0
-    pitch = _json_float(pose[1], 0.0) or 0.0
-    if yaw < POSE_MATRIX_YAW_EDGES[0]:
-        yaw_bin = "left"
-    elif yaw > POSE_MATRIX_YAW_EDGES[1]:
-        yaw_bin = "right"
-    else:
-        yaw_bin = "center"
-    if pitch < POSE_MATRIX_PITCH_EDGES[0]:
-        pitch_bin = "down"
-    elif pitch > POSE_MATRIX_PITCH_EDGES[1]:
-        pitch_bin = "up"
-    else:
-        pitch_bin = "center"
-    return (yaw_bin, pitch_bin)
-
-
-def pose_matrix_key(cell):
-    """Serialize a ``(yaw, pitch)`` cell to its JSON object key."""
-    return f"{cell[0]}_{cell[1]}"
-
-
-def parse_pose_matrix_key(key):
-    """Inverse of `pose_matrix_key`; returns ``None`` for an unknown key."""
-    try:
-        yaw_bin, pitch_bin = str(key).split("_", 1)
-    except ValueError:
-        return None
-    if yaw_bin in POSE_MATRIX_YAW_NAMES and pitch_bin in POSE_MATRIX_PITCH_NAMES:
-        return (yaw_bin, pitch_bin)
-    return None
 
 
 def _exposure_saturation(crop):
@@ -518,7 +424,6 @@ def _entry(face, image, source_index):
     lm2d = _landmarks_2d(face)
     lm68 = _landmarks_68(face)
     lm3d = _landmarks_3d(face)
-    pose = _pose(face, _array(_get(face, "kps")))
     raw_embedding = _array(_get(face, "embedding"))
     normalized = _normalised(_get(face, "normed_embedding"))
     if normalized is None:
@@ -535,7 +440,6 @@ def _entry(face, image, source_index):
     explicit_occ = _get(face, "occlusion", _get(face, "occlusion_score", None))
     occlusion = _clamp01(explicit_occ, 0.75) if explicit_occ is not None else 0.75
     face_size_score = _clamp01((face_px - 48.0) / 176.0)
-    pose_suitability = 1.0 if pose is not None else 0.5
     quality_parts = {
         "face_size": face_size_score,
         "sharpness": sharp_score,
@@ -545,11 +449,10 @@ def _entry(face, image, source_index):
         "exposure": exposure_score,
         "saturation": saturation_score,
         "occlusion": occlusion,
-        "pose_suitability": pose_suitability,
     }
-    weights = {"face_size": 0.18, "sharpness": 0.20, "detector_confidence": 0.16,
-               "landmark_confidence": 0.12, "exposure": 0.10, "saturation": 0.05,
-               "occlusion": 0.10, "pose_suitability": 0.09}
+    weights = {"face_size": 0.20, "sharpness": 0.22, "detector_confidence": 0.18,
+               "landmark_confidence": 0.13, "exposure": 0.11, "saturation": 0.06,
+               "occlusion": 0.10}
     quality = sum(quality_parts[key] * weight for key, weight in weights.items())
     return {
         "source_index": int(source_index),
@@ -565,9 +468,6 @@ def _entry(face, image, source_index):
             "landmarks_68": _json_array(lm68),
             "landmarks_68_3d": _json_array(lm3d),
             "landmarks_2d": _json_array(lm2d),
-            "yaw": _json_float(pose[0]) if pose else None,
-            "pitch": _json_float(pose[1]) if pose else None,
-            "roll": _json_float(pose[2]) if pose else None,
             "face_scale": {"pixels": round(face_px, 5),
                             "relative_height": round(face_px / max(1.0, float(image.shape[0])) if image is not None else 0.0, 6),
                             "relative_width": round(face_px / max(1.0, float(image.shape[1])) if image is not None else 0.0, 6)},
@@ -581,9 +481,6 @@ def _entry(face, image, source_index):
         "appearance": appearance,
         "expression": _expression(lm68, bbox),
         "identity_details": _identity_details(crop, sharp_score, image=image, face=face),
-        "pose_bin": _pose_bin(pose),
-        "pose_cell": pose_matrix_key(pose_matrix_cell(pose)),
-        "pose": [_json_float(pose[0]), _json_float(pose[1]), _json_float(pose[2])] if pose else None,
     }
 
 
@@ -672,39 +569,6 @@ def _reject_identity_outliers(entries, candidates, min_cosine):
     return kept, rejected
 
 
-def _pose_matrix(entries):
-    """Normalized mean centroid embedding per non-empty 3x3 pose cell."""
-    grouped = {}
-    for index, entry in enumerate(entries):
-        cell = entry.get("pose_cell") or pose_matrix_key(("center", "center"))
-        grouped.setdefault(cell, []).append(index)
-    matrix = {}
-    for cell in POSE_MATRIX_CELLS:
-        key = pose_matrix_key(cell)
-        members = grouped.get(key)
-        if not members:
-            continue
-        vectors, weights = [], []
-        for index in members:
-            vector = _embedding(entries[index])
-            if vector is None:
-                continue
-            vectors.append(vector)
-            weights.append(max(0.01, float((entries[index].get("quality") or {}).get("score", 0.0))))
-        centroid = None
-        if vectors and len({v.shape for v in vectors}) == 1:
-            centroid = _normalised(np.average(np.asarray(vectors), axis=0,
-                                              weights=np.asarray(weights)))
-        matrix[key] = {
-            "yaw_bin": cell[0],
-            "pitch_bin": cell[1],
-            "members": [int(i) for i in members],
-            "support": len(members),
-            "embedding": _json_array(centroid),
-        }
-    return matrix
-
-
 def _select_candidates(entries, min_quality, max_entries, max_per_bin, allowed=None):
     valid = []
     rejected = []
@@ -720,24 +584,14 @@ def _select_candidates(entries, min_quality, max_entries, max_per_bin, allowed=N
     if not valid:
         raise ValueError("no reference image met the FaceSet V2 quality threshold")
 
-    # Cover each represented pose before filling remaining slots by quality.
     chosen = []
-    for pose_bin in POSE_BINS:
-        options = [i for i in valid if entries[i].get("pose_bin") == pose_bin]
-        options.sort(key=lambda i: (-float(entries[i]["quality"]["score"]), i))
-        if options:
-            chosen.append(options[0])
     for i in sorted(valid, key=lambda j: (-float(entries[j]["quality"]["score"]), j)):
-        if i in chosen or len(chosen) >= max_entries:
-            continue
-        same_bin = [j for j in chosen if entries[j].get("pose_bin") == entries[i].get("pose_bin")]
-        if len(same_bin) >= max_per_bin:
-            continue
+        if len(chosen) >= max_entries:
+            break
         emb = _embedding(entries[i])
         if emb is not None and any(_cosine_distance(emb, _embedding(entries[j])) is not None
                                    and _cosine_distance(emb, _embedding(entries[j])) < 0.08
-                                   and entries[j].get("pose_bin") == entries[i].get("pose_bin")
-                                   for j in same_bin):
+                                   for j in chosen):
             rejected.append({"index": int(i), "reason": "near_duplicate", "score": round(float(entries[i]["quality"]["score"]), 6)})
             continue
         chosen.append(i)
@@ -745,26 +599,8 @@ def _select_candidates(entries, min_quality, max_entries, max_per_bin, allowed=N
 
 
 def _dermal_patch(entries):
-    """Pick the sharpest, highest-resolution frontal reference's detail map.
-
-    "Frontal" widens in two steps before giving up, because the spec'd +-15
-    degree pitch edge is tight enough to exclude genuinely frontal material: on
-    the real `person_a` bank the head-on reference solves to yaw -4.3 / pitch
-    -16.4, which lands in `center_down` and, under a strict `center_center`
-    test, handed the dermal patch to a 38-degree profile instead. Yaw is what
-    decides whether a face is presented to camera; a mild nod is not a profile.
-
-    Within the chosen pool, ranked on native Laplacian variance then face
-    pixels -- sharpest first, highest-resolution to break ties.
-    """
-    by_cell = {}
-    for i, entry in enumerate(entries):
-        by_cell.setdefault(entry.get("pose_cell"), []).append(i)
-    strict = list(by_cell.get(pose_matrix_key(("center", "center"))) or [])
-    yaw_centered = [i for pitch_bin in POSE_MATRIX_PITCH_NAMES
-                    for i in (by_cell.get(pose_matrix_key(("center", pitch_bin))) or [])]
-    frontal = strict or yaw_centered
-    pool = frontal or list(range(len(entries)))
+    """Pick the sharpest, highest-resolution reference's detail map."""
+    pool = list(range(len(entries)))
 
     def rank(index):
         quality = entries[index].get("quality") or {}
@@ -779,9 +615,8 @@ def _dermal_patch(entries):
         quality = entries[index].get("quality") or {}
         return {
             "source_index": int(index),
-            "is_frontal": bool(index in frontal),
-            "frontal_basis": ("pose_cell_center" if index in strict else
-                              ("yaw_center" if index in yaw_centered else "none")),
+            "is_frontal": True,
+            "frontal_basis": "none",
             "laplacian_variance": round(float(quality.get("laplacian_variance", 0.0)), 5),
             "face_pixels": round(float(quality.get("face_pixels", 0.0)), 5),
             "texture": detail,
@@ -871,10 +706,6 @@ def prepare_faceset_v2(faces, images, source_name="", min_quality=None,
         global_embedding = np.average(np.asarray(vectors), axis=0, weights=np.asarray(weights))
         global_embedding = _normalised(global_embedding)
 
-    pose_bank = {name: [] for name in POSE_BINS}
-    for i, entry in enumerate(selected_entries):
-        pose_bank.setdefault(entry.get("pose_bin", "frontal"), []).append(i)
-    pose_bins = _pose_matrix(selected_entries)
     dermal_patch = _dermal_patch(selected_entries)
     descriptor_vectors = []
     detail_vectors = []
@@ -928,9 +759,7 @@ def prepare_faceset_v2(faces, images, source_name="", min_quality=None,
         # `pose_source_selector` drives runtime selection from `sources`.
         "default_embedding": _json_array(global_embedding),
         "mean_embedding": _json_array(global_embedding),
-        "pose_bins": pose_bins,
         "dermal_patch": dermal_patch,
-        "pose_bank": pose_bank,
         "sources": selected_entries,
         "rejected": rejected,
         "gates": {
@@ -1083,26 +912,6 @@ def validate_metadata(metadata):
     if mean_embedding is not None and _normalised(mean_embedding) is None:
         raise ValueError("FaceSet mean embedding is invalid")
 
-    pose_bins = metadata.get("pose_bins")
-    if pose_bins is not None:
-        if not isinstance(pose_bins, dict):
-            raise ValueError("FaceSet pose bins is not an object")
-        for key, cell in pose_bins.items():
-            if parse_pose_matrix_key(key) is None:
-                raise ValueError(f"FaceSet pose bin key is invalid: {key}")
-            if not isinstance(cell, dict):
-                raise ValueError("FaceSet pose bin entry is not an object")
-            # NOT `members`: that name already holds the reference-member
-            # list the checksum check below reads, and rebinding it here made
-            # every V2 archive fail as "checksum metadata is invalid".
-            cell_members = cell.get("members")
-            if not isinstance(cell_members, list) or any(
-                    not isinstance(i, int) or i < 0 or i >= len(sources) for i in cell_members):
-                raise ValueError("FaceSet pose bin member index is invalid")
-            embedding = cell.get("embedding")
-            if embedding is not None and _normalised(embedding) is None:
-                raise ValueError("FaceSet pose bin embedding is invalid")
-
     dermal = metadata.get("dermal_patch")
     if dermal:
         if not isinstance(dermal, dict):
@@ -1184,7 +993,7 @@ def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
     entries = []
     for i, data in enumerate(images_bytes):
         entries.append({
-            "source_index": i, "reference_member": f"{i}.png", "pose_bin": "frontal",
+            "source_index": i, "reference_member": f"{i}.png",
             "identity": {"embedding": None, "normalized_embedding": None, "quality_confidence": 0.0},
             "geometry": {}, "quality": {"score": 0.0, "face_pixels": 0.0},
             "appearance": {}, "expression": {}, "identity_details": {},
@@ -1193,7 +1002,7 @@ def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
         "schema": FORMAT_NAME, "version": FORMAT_VERSION, "source_name": source_name,
         "compatibility": {"legacy_root_png_members": True, "migrated_without_detection": True},
         "identity": {"embedding": None, "normalized_embedding": None, "aggregation": "none"},
-        "identity_details": {}, "pose_bank": {name: [] for name in POSE_BINS},
+        "identity_details": {},
         "sources": entries, "rejected": [],
         "index": {"embedding_metric": "cosine_distance", "normalized_embeddings": [None] * len(entries),
                   "reference_members": [e["reference_member"] for e in entries]},
@@ -1225,198 +1034,8 @@ def measure_lighting(image, bbox=None):
     return _appearance(crop)
 
 
-
-
-def slerp_vectors(v0: Any, v1: Any, t: float, eps: float = 1e-7) -> Any:
-    """Spherical linear interpolation between two normalized vectors on GPU/CPU."""
-    import torch
-    is_tensor = isinstance(v0, torch.Tensor)
-    if not is_tensor:
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        t0 = torch.as_tensor(v0, dtype=torch.float32, device=device)
-        t1 = torch.as_tensor(v1, dtype=torch.float32, device=device)
-    else:
-        t0 = v0.float()
-        t1 = v1.float()
-
-    t0_norm = torch.nn.functional.normalize(t0, p=2, dim=-1)
-    t1_norm = torch.nn.functional.normalize(t1, p=2, dim=-1)
-
-    dot = torch.clamp(torch.sum(t0_norm * t1_norm, dim=-1, keepdim=True), -1.0, 1.0)
-    if torch.abs(dot) > 0.9995:
-        res = (1.0 - t) * t0_norm + t * t1_norm
-        out = torch.nn.functional.normalize(res, p=2, dim=-1)
-        return out if is_tensor else out.cpu().numpy()
-
-    theta_0 = torch.acos(dot)
-    sin_theta_0 = torch.sin(theta_0)
-    theta_t = theta_0 * t
-    sin_theta_t = torch.sin(theta_t)
-
-    s0 = torch.sin(theta_0 - theta_t) / (sin_theta_0 + eps)
-    s1 = sin_theta_t / (sin_theta_0 + eps)
-
-    res = (s0 * t0_norm) + (s1 * t1_norm)
-    out = torch.nn.functional.normalize(res, p=2, dim=-1)
-    return out if is_tensor else out.cpu().numpy()
-
-
-def get_pose_matched_embedding(
-    fsz_bank: Any,
-    target_yaw: float,
-    target_pitch: float,
-    device: Optional[str] = None
-) -> Any:
-    """Fast GPU helper that computes inverse-distance weighted spherical interpolation (SLERP)
-    across the top-3 closest angle embeddings in the .fsz bank so profile/angled shots in Stage 3
-    use angle-matched source features instead of a flat frontal average.
-    """
-    if fsz_bank is None:
-        return None
-
-    import torch
-    dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
-
-    vectors = []
-    poses = []
-
-    # 1. Extract from FaceSet instance
-    if hasattr(fsz_bank, "face_metadata") and fsz_bank.face_metadata:
-        for entry in fsz_bank.face_metadata:
-            ident = entry.get("identity") or {}
-            emb = ident.get("normalized_embedding") or ident.get("arcface_embedding") or ident.get("embedding")
-            geo = entry.get("geometry") or {}
-            yaw = geo.get("yaw", 0.0)
-            pitch = geo.get("pitch", 0.0)
-            if emb is not None:
-                vectors.append(np.asarray(emb, dtype=np.float32))
-                poses.append((float(yaw or 0.0), float(pitch or 0.0)))
-    elif hasattr(fsz_bank, "faces") and fsz_bank.faces:
-        canonical_fn = getattr(fsz_bank, "canonical_poses", None)
-        face_poses = canonical_fn() if callable(canonical_fn) else (getattr(fsz_bank, "face_poses", None) or [])
-        for i, face in enumerate(fsz_bank.faces):
-            emb = getattr(face, "normed_embedding", None)
-            if emb is None:
-                emb = getattr(face, "embedding", None)
-            if emb is None and isinstance(face, dict):
-                emb = face.get("normed_embedding", face.get("embedding"))
-            pose = face_poses[i] if face_poses and i < len(face_poses) and face_poses[i] is not None else (0.0, 0.0)
-            if emb is not None:
-                vectors.append(np.asarray(emb, dtype=np.float32))
-                poses.append((float(pose[0] or 0.0), float(pose[1] or 0.0)))
-    # 2. Extract from metadata dict (loaded from .fsz)
-    elif isinstance(fsz_bank, dict):
-        if "sources" in fsz_bank:
-            for entry in fsz_bank["sources"]:
-                ident = entry.get("identity") or {}
-                emb = ident.get("normalized_embedding") or ident.get("arcface_embedding") or ident.get("embedding")
-                geo = entry.get("geometry") or {}
-                yaw = geo.get("yaw", 0.0)
-                pitch = geo.get("pitch", 0.0)
-                if emb is not None:
-                    vectors.append(np.asarray(emb, dtype=np.float32))
-                    poses.append((float(yaw or 0.0), float(pitch or 0.0)))
-        elif "embeddings" in fsz_bank and "poses" in fsz_bank:
-            for emb, p in zip(fsz_bank["embeddings"], fsz_bank["poses"]):
-                if emb is not None:
-                    vectors.append(np.asarray(emb, dtype=np.float32))
-                    poses.append((float(p[0] or 0.0), float(p[1] or 0.0)))
-    elif isinstance(fsz_bank, (list, tuple)):
-        for item in fsz_bank:
-            if isinstance(item, dict):
-                emb = item.get("embedding") or item.get("normed_embedding")
-                yaw = item.get("yaw", 0.0) or (item.get("pose", [0.0, 0.0])[0])
-                pitch = item.get("pitch", 0.0) or (item.get("pose", [0.0, 0.0])[1])
-                if emb is not None:
-                    vectors.append(np.asarray(emb, dtype=np.float32))
-                    poses.append((float(yaw or 0.0), float(pitch or 0.0)))
-
-    # Fallback to default/mean embedding if no valid vectors found
-    if not vectors:
-        default_emb = getattr(fsz_bank, "default_embedding", None)
-        if default_emb is None and isinstance(fsz_bank, dict):
-            default_emb = fsz_bank.get("mean_embedding") or fsz_bank.get("default_embedding")
-        if default_emb is not None:
-            t = torch.as_tensor(default_emb, dtype=torch.float32, device=dev)
-            return torch.nn.functional.normalize(t.flatten(), p=2, dim=0)
-        return None
-
-    # If only 1 face in bank, return its normalized embedding
-    if len(vectors) == 1:
-        t = torch.as_tensor(vectors[0], dtype=torch.float32, device=dev)
-        return torch.nn.functional.normalize(t.flatten(), p=2, dim=0)
-
-    # Compute angular Euclidean distances to target (target_yaw, target_pitch)
-    ty = float(target_yaw)
-    tp = float(target_pitch)
-    dists = [math.hypot(y - ty, p - tp) for y, p in poses]
-
-    # Pick top-3 closest angle embeddings
-    k = min(3, len(vectors))
-    sorted_order = sorted(range(len(dists)), key=lambda idx: dists[idx])[:k]
-
-    # Exact match fast-path: if closest distance is virtually 0
-    if dists[sorted_order[0]] < 1e-4:
-        t = torch.as_tensor(vectors[sorted_order[0]], dtype=torch.float32, device=dev)
-        return torch.nn.functional.normalize(t.flatten(), p=2, dim=0)
-
-    # Inverse-distance weights across top-3
-    inv_weights = [1.0 / (dists[idx] + 1e-5) for idx in sorted_order]
-    sum_w = sum(inv_weights)
-    norm_weights = [w / sum_w for w in inv_weights]
-
-    vec_tensors = [torch.nn.functional.normalize(
-        torch.as_tensor(vectors[idx], dtype=torch.float32, device=dev).flatten(), p=2, dim=0)
-        for idx in sorted_order]
-
-    # Hierarchical spherical linear interpolation (SLERP) across the top-3 closest
-    if k == 2:
-        res = slerp_vectors(vec_tensors[0], vec_tensors[1], norm_weights[1])
-    else:
-        # k == 3: Interpolate first two, then interpolate with third
-        w01 = norm_weights[0] + norm_weights[1]
-        t12 = norm_weights[1] / max(w01, 1e-6)
-        v01 = slerp_vectors(vec_tensors[0], vec_tensors[1], t12)
-        res = slerp_vectors(v01, vec_tensors[2], norm_weights[2])
-
-    if not isinstance(res, torch.Tensor):
-        res = torch.as_tensor(res, dtype=torch.float32, device=dev)
-    return torch.nn.functional.normalize(res.flatten(), p=2, dim=0)
-
-
-def select_reference_index(metadata, pose=None, appearance=None, embedding=None):
-    """Select a cached source index using pose, identity, quality and lighting."""
-    sources = list((metadata or {}).get("sources") or [])
-    if not sources:
-        return 0
-    target_embedding = _normalised(embedding)
-    target_yaw = _json_float(pose[0], 0.0) if pose is not None and len(pose) > 0 else None
-    target_pitch = _json_float(pose[1], 0.0) if pose is not None and len(pose) > 1 else None
-    target_lum = ((appearance or {}).get("luminance") or {}).get("mean")
-    best_i, best_score = 0, float("inf")
-    for i, source in enumerate(sources):
-        geo, quality, app = source.get("geometry") or {}, source.get("quality") or {}, source.get("appearance") or {}
-        dist = 0.0
-        if target_embedding is not None:
-            d = _cosine_distance(target_embedding, _embedding(source))
-            dist += 0.60 * (d if d is not None else 0.5)
-        if target_yaw is not None and geo.get("yaw") is not None:
-            dist += 0.25 * min(2.0, abs(target_yaw - float(geo["yaw"])) / 45.0)
-        if target_pitch is not None and geo.get("pitch") is not None:
-            dist += 0.10 * min(2.0, abs(target_pitch - float(geo["pitch"])) / 35.0)
-        if target_lum is not None:
-            src_lum = ((app.get("luminance") or {}).get("mean"))
-            if src_lum is not None:
-                dist += 0.05 * min(2.0, abs(float(target_lum) - float(src_lum)) / 0.25)
-        dist -= 0.04 * _clamp01(quality.get("score", 0.0))
-        if dist < best_score:
-            best_i, best_score = i, dist
-    return int(best_i)
-
-
 __all__ = [
-    "FORMAT_NAME", "FORMAT_VERSION", "METADATA_MEMBER", "POSE_BINS",
+    "FORMAT_NAME", "FORMAT_VERSION", "METADATA_MEMBER",
     "prepare_faceset_v2", "write_faceset_v2", "read_faceset_archive",
     "validate_metadata", "migrate_legacy_fsz", "measure_lighting",
-    "select_reference_index", "get_pose_matched_embedding", "slerp_vectors",
 ]

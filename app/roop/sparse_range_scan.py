@@ -475,20 +475,8 @@ class FaceAnalyserProbe:
         return frame_is_positive(faces, self.det_floor, self.target_matrix, self.sim_floor)
 
     def positive(self, frame: np.ndarray) -> bool:
-        """Upright pass first; if the frame is not positive, the three cardinal turns.
-
-        Turns are tried on "not positive", not on "empty": at the relaxed threshold a junk
-        detection makes a frame non-empty, which would turn the rescue off exactly when a
-        sideways or inverted target needs it.
-        """
-        if self._pass(frame, None):
-            return True
-        if self.rescue:
-            from roop import face_util
-            for turn in face_util.PRESCAN_TURNS:
-                if self._pass(frame, turn):
-                    return True
-        return False
+        """Upright detection pass on the sampled frame."""
+        return self._pass(frame, None)
 
     @property
     def targeted(self) -> bool:

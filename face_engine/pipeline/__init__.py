@@ -29,8 +29,6 @@ from face_engine.pipeline.aligner import (
     warp_face_inverse_gpu,
 )
 from face_engine.pipeline.detector import (
-    AngleResilientSCRFD,
-    DualDetections,
     Face,
     GPUDetections,
     GPUSCRFDDetector,
@@ -81,7 +79,7 @@ from face_engine.pipeline.provenance import (
 )
 
 __all__ = [
-    "AngleResilientSCRFD", "ByteTrackConfig", "ByteTracks", "DualDetections",
+    "ByteTrackConfig", "ByteTracks",
     "EpipolarCouplingResult", "EpipolarStereoCoupler",
     "GPUSCRFDDetector", "GuardedCrops", "ProfileGuardedAligner", "RobustByteTracker",
     "StereoMode", "StereoViewPartition", "profile_guarded_similarity_cuda",

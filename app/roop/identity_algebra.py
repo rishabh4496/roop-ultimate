@@ -937,19 +937,9 @@ class BlendRecipe:
 
 
 def faceset_identity_vector(faceset: Any, target_face: Any = None) -> Optional[np.ndarray]:
-    """The unit ArcFace vector a faceset contributes, pose-matched to the
-    target when the faceset can do that (V2 cells / folder banks)."""
+    """The unit ArcFace vector a faceset contributes."""
     if faceset is None:
         return None
-    if target_face is not None:
-        try:
-            from roop.processors.FaceSwapInsightFace import pose_embedding_for_target
-            vec = l2_normalize(pose_embedding_for_target(faceset, target_face))
-            if vec is not None:
-                return vec
-        except Exception as _degrade_error:  # fall through to the centroid
-            _swallowed("roop/identity_algebra.py:faceset_identity_vector",
-                       _degrade_error, "pose embedding skipped; centroid used")
     vec = l2_normalize(getattr(faceset, "default_embedding", None))
     if vec is not None:
         return vec

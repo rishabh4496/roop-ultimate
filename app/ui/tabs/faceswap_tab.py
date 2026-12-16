@@ -744,25 +744,11 @@ def get_face_crop_for_mask(frame_num, files, faceset_index=None, target_face_ind
     import base64 as _b64
     import cv2 as _cv2
     import numpy as _np
-    from roop.face_util import (get_first_face, get_all_faces, align_crop,
-                                face_rotation_action, rotation_improves_upright)
-    from roop.ProcessMgr import ProcessMgr
+    from roop.face_util import get_first_face, get_all_faces, align_crop
     import roop.globals
 
     if faceset_index is None:
         faceset_index = SELECTED_INPUT_FACE_INDEX
-
-    def _rotation_action(face, frame):
-        """Orientation call, delegated. This editor paints on the canonical crop
-        the processor works in, so it has to ask the same question the same way
-        — it kept a private copy of an older heuristic and the two could return
-        different answers for the same face."""
-        return face_rotation_action(face, frame.shape[:2])
-
-    def _cutout(frame, x0, y0, x1, y1):
-        x0 = max(0, int(x0)); y0 = max(0, int(y0))
-        x1 = min(frame.shape[1], int(x1)); y1 = min(frame.shape[0], int(y1))
-        return frame[y0:y1, x0:x1]
 
     def _best_face_for_faceset(all_f, fs_idx):
         """Return the target face object from *all_f* that best matches source faceset *fs_idx*.
@@ -788,45 +774,12 @@ def get_face_crop_for_mask(frame_num, files, faceset_index=None, target_face_ind
         return best_face, best_idx
 
     def _get_aligned_crop_params(frame, target_face=None):
-        """Detect or use *target_face* in *frame*, apply autorotation, return (aligned_frame, kps, swap_fn).
-
-        Returns (None, None, None) if no usable face is found.
-
-        swap_fn is a closure that applies the EXACT same spatial transform
-        (cutout + rotation, or identity) to any other frame so its coordinate
-        space matches aligned_frame.  This guarantees src_kps are valid for both
-        the source and the swap crops without any independent recomputation."""
+        """Detect or use *target_face* in *frame*, return (aligned_frame, kps, swap_fn)."""
         if frame is None:
             return None, None, None
         face = target_face if target_face is not None else get_first_face(frame)
         if face is None or not hasattr(face, 'kps') or face.kps is None:
             return None, None, None
-        if roop.globals.autorotate_faces:
-            action = _rotation_action(face, frame)
-            if action is not None:
-                x0, y0, x1, y1 = face.bbox.astype(int)
-                offs = int(max(x1 - x0, y1 - y0) * 0.25)
-                cut = _cutout(frame, x0 - offs, y0 - offs, x1 + offs, y1 + offs)
-                rot = ProcessMgr.apply_rotation(cut, action)
-                rotface = get_first_face(rot)
-                # The outcome gate matters as much as the heuristic. ProcessMgr
-                # and the React frame editor both commit to a rotation only when
-                # re-detection confirms it left the face MORE upright, and drop
-                # back to the unrotated crop otherwise. Sharing the orientation
-                # call but not this check still let the editor paint on a crop
-                # the render never produces — which is the disagreement the
-                # shared call was introduced to end.
-                if (rotface is not None and hasattr(rotface, 'kps') and rotface.kps is not None
-                        and rotation_improves_upright(face, rotface)):
-                    # Capture loop variables explicitly so the closure is correct.
-                    _x0, _y0, _x1, _y1, _offs, _act = x0, y0, x1, y1, offs, action
-                    def _swap_fn(swp, __x0=_x0, __y0=_y0, __x1=_x1, __y1=_y1,
-                                 __offs=_offs, __act=_act):
-                        c = _cutout(swp, __x0 - __offs, __y0 - __offs,
-                                        __x1 + __offs, __y1 + __offs)
-                        return ProcessMgr.apply_rotation(c, __act)
-                    return rot, rotface.kps, _swap_fn
-        # No rotation — identity transform for the swap frame too.
         return frame, face.kps, lambda swp: swp
 
     def _crop_with_kps(frame, kps):

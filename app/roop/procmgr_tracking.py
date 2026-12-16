@@ -134,34 +134,8 @@ def no_source_reason(dd, near, assign_max):
 
 
 def identity_weight(face):
-    """How much one observation counts toward its track's IDENTITY mean (0..1].
-
-    1.0 up to _POSE_W_FULL_DEG of yaw, then linearly down to _POSE_W_FLOOR at
-    _POSE_W_ZERO_DEG and flat beyond, read off the 5 keypoints (solve_pose_5pt
-    convention, see roop/head_pose.py). A face with no usable keypoints, or
-    with weighting disabled, counts 1.0 -- exactly the old unweighted mean.
-    See _TRACK_POSE_WEIGHT in roop/procmgr_runtime.py for why.
-    """
-    if not _TRACK_POSE_WEIGHT:
-        return 1.0
-    kps = getattr(face, 'kps', None)
-    if kps is None:
-        return 1.0
-    try:
-        from roop.head_pose import head_pose_from_kps
-        hp = head_pose_from_kps(kps)
-    except Exception as _exc:                       # a malformed test double, not a real face
-        _swallowed("roop/procmgr_tracking.py:identity_weight", _exc, "unweighted")
-        return 1.0
-    if hp is None or not np.isfinite(hp.yaw):
-        return 1.0
-    a = abs(float(hp.yaw))
-    if a <= _POSE_W_FULL_DEG:
-        return 1.0
-    if a >= _POSE_W_ZERO_DEG:
-        return _POSE_W_FLOOR
-    t = (a - _POSE_W_FULL_DEG) / (_POSE_W_ZERO_DEG - _POSE_W_FULL_DEG)
-    return float(1.0 - t * (1.0 - _POSE_W_FLOOR))
+    """How much one observation counts toward its track's IDENTITY mean (0..1]."""
+    return 1.0
 
 
 def _readahead_depth(cap, budget_mb=256.0, lo=4, hi=16):
@@ -580,8 +554,7 @@ class TrackingMixin:
         from roop.trt_health import frame_scope
 
         @frame_scope()
-        def _run_detect(fr, crop_bbox, expected_count=None, rescue_ok=True,
-                        rotation_action=None):
+        def _run_detect(fr, crop_bbox, expected_count=None, rescue_ok=True):
             def _cache_identity_embeddings(faces):
                 # Target-assignment identity uses one metric for the whole run.
                 # Temporal association below intentionally remains the existing
@@ -614,8 +587,7 @@ class TrackingMixin:
                 # call is exactly what it always was. ROI crops skip the rescue ladder
                 # across all tiers; the full-frame path below covers a miss (no face, or
                 # fewer faces than the people selected).
-                _hint = {'rotation_action': rotation_action} if rotation_action else {}
-                faces = get_all_faces_in_roi(fr, crop_bbox, rescue=False, **_hint)
+                faces = get_all_faces_in_roi(fr, crop_bbox, rescue=False)
                 # A ROI is drawn around the tracks that are LIVE. It cannot see a
                 # person nobody is tracking any more - and a person whose head is
                 # turned away from the camera, or whose face is lying sideways in
@@ -689,7 +661,7 @@ class TrackingMixin:
                 rescue_backoff.record(f_idx, st[0], st[1])
 
         def _detect_one(fr, crop_bbox=None, expected_count=None, skip_detection=False,
-                        rescue_ok=True, rotation_action=None):
+                        rescue_ok=True):
             # Runs inside a pool worker, one at a time per worker (ThreadPoolExecutor
             # caps concurrency at pool_workers == the analyser pool size), so this is
             # real GPU/model time, not queue-wait — lease_face_analyser() should never
@@ -707,8 +679,7 @@ class TrackingMixin:
                     return _DetectionResult([], mode='coast')
                 with _prof('track_detect'), _gpu_guard(pooled=True):
                     with _prof('detection'):
-                        return _run_detect(fr, crop_bbox, expected_count, rescue_ok,
-                                           rotation_action)
+                        return _run_detect(fr, crop_bbox, expected_count, rescue_ok)
 
 
         def _gray_of(frame):
@@ -1328,9 +1299,7 @@ class TrackingMixin:
                 # come out of the finally block and mask the real failure.
                 reader = _t
             from roop.scene_detector import ContentAwareSceneDetector, flush_pipeline_temporal_buffers
-            from roop.temporal_stabilizer import TemporalStabilizer, enabled as stage2_enabled
             _scene_tracker = ContentAwareSceneDetector()
-            _stage2_scene = TemporalStabilizer() if stage2_enabled() else None
             idx = 0
             prev_idx = None
             scanned_count = 0
@@ -1401,8 +1370,6 @@ class TrackingMixin:
                 # index, not by when it runs).
                 if _scene_tracker is not None and isinstance(frame, np.ndarray):
                     cut = _scene_tracker.observe_frame(frame, idx)
-                    if _stage2_scene is not None:
-                        cut = _stage2_scene.begin_frame(frame, idx, cut)
                     if cut:
                         shot_boundaries.add(idx)
                         flush_pipeline_temporal_buffers(self)
@@ -1459,8 +1426,7 @@ class TrackingMixin:
                     _rok = (rescue_backoff.allow(idx, cut=(idx in shot_boundaries))
                             if rescue_backoff is not None else True)
                     in_flight.append((idx, det_executor.submit(
-                        _detect_one, frame, crop_bbox, expected_count, skip_detection, _rok,
-                        getattr(detect_plan, 'rotation_action', None))))
+                        _detect_one, frame, crop_bbox, expected_count, skip_detection, _rok)))
                     max_in_flight = pool_workers + 2
                     if len(in_flight) >= max_in_flight:
                         done_idx, done_fut = in_flight.popleft()
@@ -1492,8 +1458,7 @@ class TrackingMixin:
                                     if rescue_backoff is not None else True)
                             with _prof('track_detect'), _gpu_guard(pooled=analysis_pooled(), owner='analysis'):
                                 with _prof('detection'):
-                                    faces = _run_detect(frame, crop_bbox, expected_count, _rok,
-                                                        getattr(detect_plan, 'rotation_action', None))
+                                    faces = _run_detect(frame, crop_bbox, expected_count, _rok)
                         with _prof('track_consume'):
                             _consume(idx, faces)
                         _note_rescue(idx, faces)
@@ -3176,36 +3141,24 @@ class TrackingMixin:
 
     @staticmethod
     def _interp_face(a, b, w, emb_mean):
-        """Confidence-aware Cubic Hermite blend of two Face observations at fraction w in (0,1)."""
-        try:
-            from roop.temporal_state_machine import ConfidenceAwareInterpolator
-            cand = ConfidenceAwareInterpolator.interpolate_face(a, b, w, emb_mean)
-            f = type(a)(cand)
-            f['embedding'] = emb_mean
-            f['_interpolated'] = True
-            return f
-        except Exception as _e_herm:
-            from roop.degrade import swallowed as _swallowed
-            _swallowed("roop/procmgr_tracking.py:_interp_face", _e_herm, "fallback lerp")
-            f = type(a)(a)
+        """Linear blend of two Face observations at fraction w in (0, 1)."""
+        f = type(a)(a)
 
-            def _lerp(x, y):
-                return (1.0 - w) * np.asarray(x, np.float64) + w * np.asarray(y, np.float64)
+        def _lerp(x, y):
+            return (1.0 - w) * np.asarray(x, np.float64) + w * np.asarray(y, np.float64)
 
-            f['bbox'] = _lerp(a.bbox, b.bbox).astype(np.float32)
-            if getattr(a, 'kps', None) is not None and getattr(b, 'kps', None) is not None:
-                f['kps'] = _lerp(a.kps, b.kps).astype(np.float32)
-            for key in ('landmark_2d_106', 'landmark_3d_68'):
-                va, vb = getattr(a, key, None), getattr(b, key, None)
-                if va is not None and vb is not None and np.shape(va) == np.shape(vb):
-                    f[key] = _lerp(va, vb).astype(np.float32)
-            # Identity for embedding matching: the track's mean. Set the RAW
-            # embedding — normed_embedding is a read-only property derived from it.
-            f['embedding'] = emb_mean
-            f['det_score'] = np.float32(min(float(getattr(a, 'det_score', 0.6) or 0.6),
-                                            float(getattr(b, 'det_score', 0.6) or 0.6)))
-            f['_interpolated'] = True
-            return f
+        f['bbox'] = _lerp(a.bbox, b.bbox).astype(np.float32)
+        if getattr(a, 'kps', None) is not None and getattr(b, 'kps', None) is not None:
+            f['kps'] = _lerp(a.kps, b.kps).astype(np.float32)
+        for key in ('landmark_2d_106', 'landmark_3d_68'):
+            va, vb = getattr(a, key, None), getattr(b, key, None)
+            if va is not None and vb is not None and np.shape(va) == np.shape(vb):
+                f[key] = _lerp(va, vb).astype(np.float32)
+        f['embedding'] = emb_mean
+        f['det_score'] = np.float32(min(float(getattr(a, 'det_score', 0.6) or 0.6),
+                                        float(getattr(b, 'det_score', 0.6) or 0.6)))
+        f['_interpolated'] = True
+        return f
 
     def _flow_bridge_geometry(self, t, a, b, prev, i):
         """Flow-measured geometry for the dropped frames ``prev+1 .. i-1``.
@@ -3392,61 +3345,24 @@ class TrackingMixin:
 
     def _build_temporal_faces(self, tracks, gap_max):
         """Build {frame_idx: [Face, ...]} from tracked observations: gap-fill
-        detection misses ≤ gap_max frames, then (when stabilize_face is on)
-        smooth kps/lm106/bbox per track with the configured filter. Faces per
-        frame are sorted by x so ordering matches get_all_faces."""
-        from roop.one_euro import OneEuroFilter
-        from roop import orientation
-        from roop import temporal_stabilizer
-        stab_on = bool(getattr(self.options, 'stabilize_face', False))
-        method = getattr(self.options, 'stabilize_method', 'one_euro')
-        mc = float(getattr(self.options, 'stabilize_min_cutoff', 0.05))
-        bt = float(getattr(self.options, 'stabilize_beta', 0.02))
-        stage2 = (stab_on and method == 'one_euro' and temporal_stabilizer.enabled()
-                  and not os.environ.get('ROOP_PREPASS_FILTER'))
+        detection misses <= gap_max frames. Faces per frame are sorted by x."""
         swapper = next((p for p in getattr(self, 'processors', ()) if p.type == 'swap'), None)
-        crop_size = max(getattr(self.options, 'subsample_size', 128),
-                        getattr(swapper, 'model_output_size', 128))
         out = {}
-        # Per-track summary lines from the coupled landmark smoother, reported
-        # once at the end of the pre-pass. Collected rather than printed inline
-        # because this loop runs once per track.
         self._landmark_smooth_lines = []
         self._interp_refused = 0
         self._coast_refused = 0
         self._flow_bridged = 0
         self._flow_refused = 0
         self._flow_tail = 0
-        # With a detection every K frames the K - 1 frames after a track's LAST detection have no closing
-        # detection to be bridged to, so nothing would fill them (K = 1 has no such frames). Optical flow, which
-        # kept stepping after the last detection, may carry the face that far and no farther: the next key frame
-        # saw nothing, so the face left somewhere in those K - 1 frames and the flow chain is the only evidence of
-        # when.
         _tracker_state = getattr(self, '_temporal_tracker', None)
         tail_max = max(0, int(getattr(_tracker_state, 'detect_interval', 1) or 1) - 1)
-        # Gaps that were refused specifically because a shot boundary falls
-        # inside them, reported separately so the effect of the cut-aware guard
-        # is visible rather than folded into the geometric refusals.
         self._interp_refused_cut = 0
         total_coasted = 0
-        total_coasts = 0
-        temporal_identity = getattr(self, '_temporal_identity', None)
-        identity_enabled = bool(
-            temporal_identity is not None and temporal_identity.enabled)
-        temporal_occlusion = getattr(self, '_temporal_occlusion', None)
-        occlusion_enabled = bool(
-            temporal_occlusion is not None and temporal_occlusion.enabled)
         temporal_expression = getattr(self, '_temporal_expression', None)
         expression_enabled = bool(
             temporal_expression is not None and temporal_expression.enabled)
-        temporal_enabled = (identity_enabled or occlusion_enabled
-                            or expression_enabled)
-        pose_annotation_enabled = bool(
-            getattr(self.options, 'use_source_bank', False) or temporal_enabled)
-        # Frame indices where the picture cuts, recorded by the tracking scan.
-        # Empty when tracking ran without a scene tracker (stills, symbolic
-        # test frames), in which case every test below is a no-op and the
-        # behaviour is exactly as before.
+        temporal_enabled = expression_enabled
+        input_face_datas = getattr(self, 'input_face_datas', None) or []
         cuts = getattr(self, '_shot_boundaries', None) or set()
 
         def _spans_cut(lo, hi):
@@ -3508,17 +3424,6 @@ class TrackingMixin:
                         self._interp_refused_cut += (i - prev - 1)
                         prev = i
                         continue
-                    try:
-                        from roop.temporal_state_machine import ConfidenceAwareInterpolator
-                        is_disc, _ = ConfidenceAwareInterpolator.check_discontinuity(
-                            a, b, int(span), cuts=cuts, frame_lo=prev, frame_hi=i
-                        )
-                        if is_disc:
-                            self._interp_refused += (i - prev - 1)
-                            prev = i
-                            continue
-                    except Exception as _e_disc:
-                        _swallowed("roop/procmgr_tracking.py:discontinuity", _e_disc, "fallback bridgeable")
 
                     # Only bridge a gap the face could actually have crossed. A
                     # Re-ID reconnection carries no spatial constraint, so the two
@@ -3597,161 +3502,6 @@ class TrackingMixin:
                           f"{len(too_big)} gap(s) over the {gap_max}-frame limit "
                           f"(missed frames: {sum(too_big)}, worst: {sorted(too_big, reverse=True)[:5]})")
 
-            if stage2:
-                self._prepass_filter = 'one_euro'
-                with _prof('stage2_geometry'):
-                    temporal_stabilizer.smooth_track(
-                        merged, cuts, getattr(self, '_video_fps', None) or 24.0,
-                        template=getattr(swapper, 'model_template', 'arcface'), size=crop_size,
-                        sar=float(getattr(roop.globals, 'video_sar', 1.0) or 1.0),
-                        landmarks=getattr(self.options, 'stabilize_landmarks', True),
-                        min_cutoff=mc, beta=bt)
-            elif stab_on:
-                # Per-track sequential smoothing. Explicit local dictionaries keep
-                # each track's filter state cleanly isolated and resettable.
-                _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
-                _filters = {}
-                _state = {}
-                if method == 'ema':
-                    def _smooth(key, val, _t):
-                        full_key = (_seg_id, t['id'], key)
-                        prev_v = _state.get(full_key)
-                        cur = val if prev_v is None else 0.3 * val + 0.7 * prev_v
-                        _state[full_key] = cur
-                        return cur
-                else:
-                    def _smooth(key, val, _t):
-                        full_key = (_seg_id, t['id'], key)
-                        flt = _filters.get(full_key)
-                        if flt is None:
-                            flt = _filters[full_key] = OneEuroFilter(min_cutoff=mc, beta=bt)
-                        return flt(val, _t)
-                # COUPLED kps + lm106, when `stabilize_landmarks` is on.
-                #
-                # The 5 keypoints drive the alignment matrix (WHERE the swap is
-                # sampled) and the 106 landmarks drive `landmark_hull` (WHERE
-                # the paste matte is drawn). Both are smoothed above, but by two
-                # INDEPENDENT filters holding independent state, so they respond
-                # to the same head motion at different rates: OneEuro's cutoff
-                # is `min_cutoff + beta * |dx_hat|` PER ELEMENT, and a 5-point
-                # array and a 106-point array do not produce the same |dx_hat|.
-                # The crop and its own outline therefore drift apart during
-                # motion by a pixel or two, which opens and closes a sliver of
-                # untouched plate at the jaw -- the boundary crawl.
-                #
-                # This does NOT add smoothing that was missing; lm106 was
-                # already filtered here. It makes the two share ONE factor,
-                # derived from the 5-point velocity, so they cannot disagree.
-                # `bbox` deliberately keeps its own filter: it is a detection
-                # rectangle, not part of the alignment/hull pair.
-                coupled = None
-                zero_phase = None
-                # `stabilize_method == 'kalman'` replaces the coupled smoother for this
-                # track: a constant-velocity Kalman filter on the 5 keypoints, with the
-                # dense landmarks carried by the SAME displacement (the shift of the
-                # keypoint centroid), so the crop and its own outline still cannot
-                # disagree. The method select was never consulted on this path before:
-                # with `stabilize_landmarks` on (the default) the coupled smoother ran
-                # whatever the select said.
-                kalman = None
-                if method == 'kalman':
-                    from roop.one_euro import KalmanKpsStabilizer
-                    kalman = KalmanKpsStabilizer()
-                elif bool(getattr(self.options, 'stabilize_landmarks', True)):
-                    from roop.temporal_smoother import (AdaptiveLandmarkSmoother, ZeroPhaseTrackSmoother,
-                                                        zero_phase_default)
-                    from roop import prepass_policy
-                    _kind = prepass_policy.filter_kind()
-                    if _kind == 'adaptive' and zero_phase_default():
-                        _kind = 'zero_phase'                  # the legacy ROOP_STAB_ZERO_PHASE switch
-                    self._prepass_filter = _kind
-                    if _kind == 'one_euro':
-                        # Vectorized zero-phase 1-euro over the whole track (roop/one_euro_vec.py): the same
-                        # smooth_track / summary_line contract as ZeroPhaseTrackSmoother, so it takes the
-                        # zero-phase branch below.
-                        from roop.one_euro_vec import OneEuroTrackSmoother
-                        zero_phase = OneEuroTrackSmoother.from_env(
-                            fps=getattr(self, '_video_fps', None))
-                    elif _kind == 'zero_phase':
-                        # Zero-phase (forward + backward) over the WHOLE track: this pass already holds every
-                        # frame of the track, so nothing requires the causal filter's lag. See the class.
-                        zero_phase = ZeroPhaseTrackSmoother.from_env()
-                    else:
-                        coupled = AdaptiveLandmarkSmoother.from_env()
-                cuts = getattr(self, '_shot_boundaries', None) or set()
-                zp_out, zp_pos = None, None
-                if zero_phase is not None:
-                    _ordered = sorted(merged)
-                    zp_pos = {fr: n for n, fr in enumerate(_ordered)}
-                    zp_out, zp_stats = zero_phase.smooth_track(
-                        _ordered,
-                        [getattr(merged[fr], 'kps', None) for fr in _ordered],
-                        {'landmark_2d_106': [getattr(merged[fr], 'landmark_2d_106', None) for fr in _ordered],
-                         'landmark_3d_68': [getattr(merged[fr], 'landmark_3d_68', None) for fr in _ordered]},
-                        cuts=cuts)
-                    _zp_line = zero_phase.summary_line(zp_stats)
-                    if _zp_line:
-                        self._landmark_smooth_lines.append('track %s %s' % (t['id'], _zp_line))
-                for i in sorted(merged):
-                    if i in cuts:
-                        if coupled is not None and hasattr(coupled, 'reset'):
-                            coupled.reset()
-                        if kalman is not None:
-                            kalman.reset()
-                        _filters.clear()
-                        _state.clear()
-                    f = merged[i]
-                    kps = getattr(f, 'kps', None)
-                    lm = getattr(f, 'landmark_2d_106', None)
-                    if kalman is not None and kps is not None:
-                        raw_kps = np.asarray(kps, np.float64)
-                        kps_s = kalman.apply(raw_kps, i)
-                        f['kps'] = np.asarray(kps_s, np.float32)
-                        if lm is not None:
-                            shift = np.asarray(kps_s, np.float64).mean(axis=0) - raw_kps.mean(axis=0)
-                            f['landmark_2d_106'] = (np.asarray(lm, np.float64) + shift).astype(np.float32)
-                    elif zp_out is not None and kps is not None:
-                        n_ = zp_pos[i]
-                        f['kps'] = zp_out['kps'][n_]
-                        if lm is not None and zp_out['landmark_2d_106'][n_] is not None:
-                            f['landmark_2d_106'] = zp_out['landmark_2d_106'][n_]
-                        if getattr(f, 'landmark_3d_68', None) is not None and zp_out['landmark_3d_68'][n_] is not None:
-                            f['landmark_3d_68'] = zp_out['landmark_3d_68'][n_]
-                    elif coupled is not None and kps is not None:
-                        # This pass IS contiguous and per-track by construction
-                        # (`for i in sorted(merged)` on one thread), which is
-                        # the condition the smoother's frame-contiguity guard
-                        # asks for -- so here it applies rather than declining.
-                        kps_s, lm_s, _ = coupled.smooth(
-                            kps, lm, track_id=t['id'], frame_index=i)
-                        f['kps'] = np.asarray(kps_s, np.float32)
-                        if lm is not None and lm_s is not None:
-                            f['landmark_2d_106'] = np.asarray(lm_s, np.float32)
-                    else:
-                        if kps is not None:
-                            f['kps'] = _smooth('kps', np.asarray(kps, np.float64), i).astype(np.float32)
-                        if lm is not None:
-                            f['landmark_2d_106'] = _smooth('lm106', np.asarray(lm, np.float64), i).astype(np.float32)
-                    bb = getattr(f, 'bbox', None)
-                    if bb is not None:
-                        f['bbox'] = _smooth('bbox', np.asarray(bb, np.float64), i).astype(np.float32)
-                if coupled is not None:
-                    line = coupled.summary_line()
-                    if line:
-                        self._landmark_smooth_lines.append(
-                            'track %s %s' % (t['id'], line))
-            # Resolve this track's in-plane roll along its own timeline, and
-            # stamp it on each face for ProcessMgr.rotation_action.
-            #
-            # Here because this is the only place one face's frames are walked
-            # in order on one thread — the swap workers see frames round-robin,
-            # where a sequential latch would be pushed through every transition
-            # once per worker (the problem nonfrontal.NonFrontalRouter had to
-            # solve with an index-keyed event log). After the gap fill and the
-            # smoothing, so it reads the same keypoints the swap will.
-            total_coasts += orientation.resolve_track_rolls(
-                [merged[i] for i in sorted(merged)])
-
             # Motion-Compensated Temporal Smart-Skip (ROI Delta-Skipper)
             try:
                 from roop.temporal_smart_skip import is_smart_skip_enabled, mark_smart_skips_in_track
@@ -3768,95 +3518,11 @@ class TrackingMixin:
             except Exception as _exc:
                 _swallowed("procmgr_tracking.py:smart_skip", _exc, "smart-skip evaluation skipped")
 
-            # Phase 5 pose/source decisions and Phase 6 temporal identity state
-            # are made in this ordered per-track pass, after landmark smoothing
-            # and roll continuity resolution. The swap workers run round-robin,
-            # so keeping these decisions here avoids a frame-order race at a
-            # source-pose boundary. The Phase 6 layer is opt-in and adds no
-            # detector or neural inference.
-            temporal_identity = getattr(self, '_temporal_identity', None)
-            identity_enabled = bool(
-                temporal_identity is not None and temporal_identity.enabled)
-            temporal_occlusion = getattr(self, '_temporal_occlusion', None)
-            occlusion_enabled = bool(
-                temporal_occlusion is not None and temporal_occlusion.enabled)
             temporal_expression = getattr(self, '_temporal_expression', None)
             expression_enabled = bool(
                 temporal_expression is not None and temporal_expression.enabled)
-            temporal_enabled = (identity_enabled or occlusion_enabled
-                                or expression_enabled)
-            input_face_datas = getattr(self, 'input_face_datas', None) or []
-            pose_annotation_enabled = bool(
-                getattr(self.options, 'use_source_bank', False) or temporal_enabled
-                or any(len(getattr(fs, 'faces', [])) > 1 for fs in input_face_datas))
-            pose_source_fs = None
-            candidate_multi_fs = None
-            if pose_annotation_enabled:
-                try:
-                    source_info = (getattr(self, '_track_source_map', {})
-                                   .get(t['id']))
-                    source_index = source_info[0] if source_info else None
-                    if (source_index is not None
-                            and 0 <= int(source_index) < len(input_face_datas)):
-                        candidate = input_face_datas[int(source_index)]
-                        if (getattr(candidate, 'format_version', 1) >= 2
-                                and getattr(candidate, 'faceset_metadata', None)):
-                            pose_source_fs = candidate
-                        elif hasattr(candidate, 'faces') and len(candidate.faces) > 1:
-                            candidate_multi_fs = candidate
-                            if hasattr(candidate_multi_fs, 'ensure_face_poses'):
-                                candidate_multi_fs.ensure_face_poses()
-                except Exception as _degrade_error:
-                    _swallowed("roop/procmgr_tracking.py:2054", _degrade_error, "fallback continued")
-                    pose_source_fs = None
-                    candidate_multi_fs = None
-            previous_source_index = getattr(
-                self, '_track_pose_source_map', {}).get(t['id'])
-            v1_candidate_source_index = None
-            v1_source_hold_count = 0
-            if pose_annotation_enabled:
-                from roop.pose_source_selector import annotate_face_pose
-                from roop.head_pose import normalize_pose_tuple
 
             for i, f in merged.items():
-                temporal_state = None
-                if identity_enabled:
-                    try:
-                        lm = (getattr(f, 'landmark_2d_106', None)
-                              if getattr(f, 'landmark_2d_106', None) is not None
-                              else getattr(f, 'kps', None))
-                        source_info = (getattr(self, '_track_source_map', {})
-                                       .get(t['id']))
-                        source_identity = source_info[0] if source_info else None
-                        identity_embedding = None
-                        if source_identity is not None and 0 <= int(source_identity) < len(input_face_datas):
-                            source_fs = input_face_datas[int(source_identity)]
-                            identity_embedding = getattr(source_fs, 'identity_embedding', None)
-                            if identity_embedding is None:
-                                identity_embedding = getattr(source_fs, 'embedding_average', None)
-                            if identity_embedding is None:
-                                identity_embedding = getattr(source_fs, 'embedding', None)
-                        if source_identity is not None:
-                            source_identity = temporal_identity.propose_identity(
-                                t['id'], source_identity)
-                        temporal_state = temporal_identity.update_geometry(
-                            t['id'], i, landmarks=lm,
-                            target_embedding=getattr(f, 'embedding', None),
-                            confidence=getattr(f, 'det_score', 0.0),
-                            source_identity=source_identity,
-                            identity_embedding=identity_embedding)
-                        if (temporal_state is not None
-                                and temporal_state.landmarks is not None):
-                            shape = np.shape(temporal_state.landmarks)
-                            if shape == np.shape(getattr(f, 'landmark_2d_106', None)):
-                                f['landmark_2d_106'] = temporal_state.landmarks.copy()
-                            elif shape == np.shape(getattr(f, 'kps', None)):
-                                f['kps'] = temporal_state.landmarks.copy()
-                    except Exception as _degrade_error:
-                        # Temporal identity is a quality layer; malformed
-                        # optional detector fields must not stop the replay.
-                        _swallowed("roop/procmgr_tracking.py:2095", _degrade_error, "fallback continued")
-                        temporal_state = None
                 if expression_enabled:
                     try:
                         expression_state = temporal_expression.update(
@@ -3898,96 +3564,6 @@ class TrackingMixin:
                         # a detector or legacy Face object unusable.
                         _swallowed("roop/procmgr_tracking.py:2135", _degrade_error, "fallback continued")
                         pass
-                if pose_annotation_enabled:
-                    try:
-                        pose = annotate_face_pose(
-                            f, frame_shape=getattr(self, '_temporal_frame_shape', None))
-                        if identity_enabled:
-                            temporal_state = temporal_identity.update_pose(t['id'], pose)
-                            if (temporal_state is not None
-                                    and temporal_state.pose is not None):
-                                f['_pose_v5'] = temporal_state.pose
-                            if temporal_state is not None:
-                                f['_temporal_motion'] = float(temporal_state.motion)
-                                f['_temporal_confidence'] = float(
-                                    temporal_state.output_face_confidence)
-                        if pose_source_fs is not None:
-                            previous_for_selector = previous_source_index
-                            if (temporal_state is not None
-                                    and temporal_state.selected_source_index is not None):
-                                previous_for_selector = temporal_state.selected_source_index
-                            selection = pose_source_fs.select_pose_aware_reference(
-                                (temporal_state.pose if temporal_state is not None
-                                 and temporal_state.pose is not None else pose),
-                                expression=pose.expression,
-                                previous_index=previous_for_selector)
-                            if selection is not None:
-                                selected_index = int(selection.index)
-                                transition_alpha = 1.0
-                                if identity_enabled:
-                                    selected_index, transition_alpha = (
-                                        temporal_identity.propose_source(
-                                            t['id'], selected_index,
-                                            major_pose=(temporal_state.major_pose_transition
-                                                        if temporal_state is not None else None)))
-                                f['_pose_v5_source_index'] = int(selected_index)
-                                f['_temporal_source_index'] = int(selected_index)
-                                f['_temporal_source_transition_alpha'] = float(
-                                    transition_alpha)
-                                f['_pose_v5_source_reason'] = str(selection.reason)
-                                f['_pose_v5_needs_3d'] = bool(selection.needs_3d)
-                                previous_source_index = int(selected_index)
-                        elif candidate_multi_fs is not None:
-                            target_p = (temporal_state.pose if temporal_state is not None
-                                        and temporal_state.pose is not None else pose)
-                            # `temporal_state.pose` is a DICT (TemporalIdentity.update_pose);
-                            # `pose` is a PoseEstimate. getattr(dict, 'yaw', 0.0) was 0.0
-                            # for every frame, so with temporal identity on the bank was
-                            # always asked for a frontal face. The adapter reads both.
-                            hp = normalize_pose_tuple(target_p)
-                            t_yaw = hp.yaw if hp is not None else 0.0
-                            t_pitch = hp.pitch if hp is not None else 0.0
-                            # Canonical, not `select_reference_index`: that compares against
-                            # the V1 bank's EPnP angles (frontal ~ +-170), this target is
-                            # solve_pose_5pt's (frontal 0) -- it picked the profile photo.
-                            proposed_index = candidate_multi_fs.select_reference_index_canonical(
-                                (t_yaw, t_pitch),
-                                previous_index=previous_source_index
-                            )
-                            if previous_source_index is None:
-                                selected_index = proposed_index
-                                previous_source_index = proposed_index
-                                v1_candidate_source_index = None
-                                v1_source_hold_count = 0
-                            elif proposed_index != previous_source_index:
-                                if proposed_index == v1_candidate_source_index:
-                                    v1_source_hold_count += 1
-                                    if v1_source_hold_count >= 5:
-                                        selected_index = proposed_index
-                                        previous_source_index = proposed_index
-                                        v1_candidate_source_index = None
-                                        v1_source_hold_count = 0
-                                    else:
-                                        selected_index = previous_source_index
-                                else:
-                                    v1_candidate_source_index = proposed_index
-                                    v1_source_hold_count = 1
-                                    selected_index = previous_source_index
-                            else:
-                                selected_index = previous_source_index
-                                v1_candidate_source_index = None
-                                v1_source_hold_count = 0
-
-                            f['_pose_v5_source_index'] = int(selected_index)
-                            f['_temporal_source_index'] = int(selected_index)
-                            f['_temporal_source_transition_alpha'] = 1.0
-                            f['_pose_v5_source_reason'] = 'v1_hysteresis'
-                    except Exception as _degrade_error:
-                        # A pose annotation is an optimization/quality hint;
-                        # never make the established temporal replay fail if a
-                        # malformed optional landmark set reaches this branch.
-                        _swallowed("roop/procmgr_tracking.py:2178", _degrade_error, "fallback continued")
-                        pass
                 # Stamp the owning track's id on every face this track hands
                 # out (real observation or gap-filled) so swap_faces can bind
                 # it to its source by exact lookup (self._track_source_map)
@@ -4020,63 +3596,7 @@ class TrackingMixin:
                 # render returned 0, the suite stayed green, and the reported
                 # fps went UP because almost no face was being swapped.
                 out.setdefault(i, []).append(f)
-            if (pose_source_fs is not None and previous_source_index is not None
-                    and hasattr(self, '_track_pose_source_map')):
-                self._track_pose_source_map[t['id']] = int(previous_source_index)
 
-        # Phase 7 interaction metadata is deliberately geometry-only and
-        # computed after all tracks have been merged/gap-filled. It tells the
-        # causal mask layer that another *track* is near this face without
-        # sharing embeddings, masks, or identity state between the tracks.
-        if occlusion_enabled:
-            for faces in out.values():
-                for face in faces:
-                    face['_temporal_interaction_score'] = 0.0
-                    face['_temporal_other_track_ids'] = []
-                for left_index, left in enumerate(faces):
-                    left_bbox = getattr(left, 'bbox', None)
-                    left_track = left.get('_track_id') if isinstance(left, dict) else None
-                    if left_bbox is None or left_track is None:
-                        continue
-                    lx0, ly0, lx1, ly1 = (float(v) for v in left_bbox)
-                    left_area = max(1.0, (lx1 - lx0) * (ly1 - ly0))
-                    left_pad = 0.15 * max(1.0, min(lx1 - lx0, ly1 - ly0))
-                    for right in faces[left_index + 1:]:
-                        right_bbox = getattr(right, 'bbox', None)
-                        right_track = right.get('_track_id') if isinstance(right, dict) else None
-                        if right_bbox is None or right_track is None or right_track == left_track:
-                            continue
-                        rx0, ry0, rx1, ry1 = (float(v) for v in right_bbox)
-                        right_area = max(1.0, (rx1 - rx0) * (ry1 - ry0))
-                        right_pad = 0.15 * max(1.0, min(rx1 - rx0, ry1 - ry0))
-                        # Match face_overlap's small interaction padding so
-                        # cheek-to-cheek/touching boxes become an event even
-                        # when their raw detector rectangles only meet at an
-                        # edge. The score is still normalized by the real
-                        # claim areas, not by the padded rectangles.
-                        intersection = max(
-                            0.0,
-                            min(lx1 + left_pad, rx1 + right_pad)
-                            - max(lx0 - left_pad, rx0 - right_pad)) * \
-                            max(
-                                0.0,
-                                min(ly1 + left_pad, ry1 + right_pad)
-                                - max(ly0 - left_pad, ry0 - right_pad))
-                        if intersection <= 0.0:
-                            continue
-                        score = min(1.0, intersection / max(1.0, min(left_area, right_area)))
-                        if score < getattr(temporal_occlusion, 'interaction_threshold', 0.08) * 0.5:
-                            continue
-                        left['_temporal_interaction_score'] = max(
-                            float(left.get('_temporal_interaction_score', 0.0)), score)
-                        right['_temporal_interaction_score'] = max(
-                            float(right.get('_temporal_interaction_score', 0.0)), score)
-                        left['_temporal_other_track_ids'].append(int(right_track))
-                        right['_temporal_other_track_ids'].append(int(left_track))
-        if total_coasts:
-            bar_write(f"[Orientation] roll resolved by continuity on "
-                      f"{total_coasts} observations the per-frame estimate "
-                      f"could not place")
         for i in out:
             out[i].sort(key=lambda f: f.bbox[0])
         # Free track observations and temporary index to release RAM on long videos
@@ -4084,114 +3604,3 @@ class TrackingMixin:
             t.pop('obs', None)
         del other_real
         return out
-
-    def _precompute_stabilized_kps(self, source_video, awebp_frames, frame_start, frame_end, frame_count):
-        """Pass 1 of 2-pass stabilization. Sequentially detect every frame's faces
-        and run their kps through the (order-dependent) kps stabilizer, returning
-        {frame_idx: [(raw_centroid, smoothed_kps), ...]} for pass 2 to look up.
-        Frame indices are 0-based from frame_start, matching the pass-2 reader.
-        Reads through its own capture so the main reader (pass 2) is untouched."""
-        self.kps_stabilizer.reset()
-        precomputed = {}
-
-        def handle(idx, frame):
-            active_mask = getattr(self, '_active_ranges_mask', None)
-            if active_mask is not None and 0 <= idx < len(active_mask) and not active_mask[idx]:
-                return
-            with pause_scope(lambda: bool(roop.globals.processing)) as allowed:
-                if not allowed:
-                    return
-                with _gpu_guard(pooled=analysis_pooled(), owner='analysis'):
-                    faces = get_all_faces(frame)
-            if not faces:
-                return
-            entries = []
-            for f in faces:
-                kps = getattr(f, 'kps', None)
-                if kps is None:
-                    continue
-                raw_centroid = np.asarray(kps, dtype=np.float64).mean(axis=0)
-                smoothed = self.kps_stabilizer.apply(kps, idx)
-                entries.append((raw_centroid, np.asarray(smoothed, dtype=np.float32)))
-            if entries:
-                precomputed[idx] = entries
-
-        active_ranges = getattr(self, '_active_ranges', None)
-        if awebp_frames is not None:
-            if active_ranges is not None:
-                for r_start, r_end in active_ranges:
-                    for idx in range(r_start, r_end + 1):
-                        wait_while_paused()
-                        if not roop.globals.processing:
-                            break
-                        actual_idx = frame_start + idx
-                        if actual_idx < len(awebp_frames):
-                            handle(idx, awebp_frames[actual_idx])
-            else:
-                subset = awebp_frames[frame_start:frame_end] if frame_end > frame_start else awebp_frames[frame_start:]
-                for idx, frame in enumerate(subset):
-                    wait_while_paused()
-                    if not roop.globals.processing:
-                        break
-                    handle(idx, frame)
-        else:
-            from roop import hdr_pipeline as _hdr_pipeline
-            cap = _hdr_pipeline.video_capture(source_video)
-            try:
-                if active_ranges:
-                    seeker = seeker_for(cap, source_video, n_ranges=len(active_ranges),
-                                        first_start=frame_start + active_ranges[0][0])
-                if active_ranges is not None:
-                    prev_r_end = None
-                    for r_start, r_end in active_ranges:
-                        if not roop.globals.processing:
-                            break
-                        if prev_r_end is not None and r_start > prev_r_end + 1:
-                            self.kps_stabilizer.reset()
-                        prev_r_end = r_end
-                        if not seeker.goto(frame_start + r_start):
-                            break
-                        for idx in range(r_start, r_end + 1):
-                            wait_while_paused()
-                            if not roop.globals.processing:
-                                break
-                            ret, frame = seeker.read()
-                            if not ret or frame is None:
-                                break
-                            handle(idx, frame)
-                else:
-                    if frame_start > 0:
-                        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_start)
-                    idx = 0
-                    while roop.globals.processing:
-                        wait_while_paused()
-                        if not roop.globals.processing:
-                            break
-                        ret, frame = cap.read()
-                        if not ret or frame is None:
-                            break
-                        handle(idx, frame)
-                        idx += 1
-                        if idx >= frame_count:
-                            break
-            finally:
-                cap.release()
-        return precomputed
-
-    def _lookup_precomputed_kps(self, frame_idx, face):
-        """Pass 2: return the smoothed kps precomputed for this face, matched by
-        nearest raw centroid within the frame. Falls back to the face's own kps
-        when there's no precomputed entry (e.g. pass 1 could not decode)."""
-        kps = getattr(face, 'kps', None)
-        if kps is None or not self._precomputed_kps:
-            return kps
-        entries = self._precomputed_kps.get(frame_idx)
-        if not entries:
-            return kps
-        c = np.asarray(kps, dtype=np.float64).mean(axis=0)
-        best, best_d = None, float('inf')
-        for raw_centroid, smoothed in entries:
-            d = float(np.linalg.norm(raw_centroid - c))
-            if d < best_d:
-                best_d, best = d, smoothed
-        return best if best is not None else kps

@@ -67,17 +67,10 @@ def landmarks_plausible(bbox, kps, det_score=None, min_det_score=MIN_DET_SCORE):
     kps = np.asarray(kps, dtype=np.float64)
     if kps.shape[0] < 5:
         return False
-    # Upright the keypoints to canonical orientation before anatomical checks
-    from roop.face_analyser import compute_canonical_roll_angle, build_canonical_rotation_matrix
-    from roop.utilities import transform_points
-    center = ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
-    _, theta_deg = compute_canonical_roll_angle(kps)
-    R, _, applied = build_canonical_rotation_matrix(center, theta_deg, threshold_deg=10.0)
-    kps_up = transform_points(kps, R) if applied else kps
 
-    eye_y = (kps_up[0, 1] + kps_up[1, 1]) / 2.0
-    nose_y = kps_up[2, 1]
-    mouth_y = (kps_up[3, 1] + kps_up[4, 1]) / 2.0
+    eye_y = (kps[0, 1] + kps[1, 1]) / 2.0
+    nose_y = kps[2, 1]
+    mouth_y = (kps[3, 1] + kps[4, 1]) / 2.0
     margin = 0.05 * max(w, h)
     if mouth_y < eye_y + margin:
         return False
@@ -285,7 +278,6 @@ def auto_capture(video, expect=None, samples=None, max_match_gate=0.85,
     here without measuring the actual swap outcome rather than the captured
     frame's pixels.
     """
-    from roop.face_util import solve_pose_5pt, offaxis_deg
     from roop.face_quality import blur_outlier
     from roop.utilities import compute_cosine_distance
 
@@ -347,11 +339,7 @@ def auto_capture(video, expect=None, samples=None, max_match_gate=0.85,
                     d_best, g_best = d, grp
             if g_best is None or d_best > max_match_gate:
                 continue
-            pose = solve_pose_5pt(f.kps)
-            if pose is None:
-                continue
-            off = offaxis_deg(pose[0], pose[1])
-            candidates.setdefault(g_best, []).append((off, f, idx, sharp))
+            candidates.setdefault(g_best, []).append((d_best, f, idx, sharp))
 
     targets, groups, per_person = [], [], []
     for i, grp in enumerate(seed_groups):

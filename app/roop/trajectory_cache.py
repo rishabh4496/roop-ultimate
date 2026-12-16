@@ -195,20 +195,11 @@ class TrajectoryCache:
     def build(cls, faces_by_frame: Mapping[int, List[Any]], *, frame_start: int = 0, sar: float = 1.0,
               fps: Optional[float] = None, total_frames: Optional[int] = None) -> "TrajectoryCache":
         """From `ProcessMgr._temporal_faces` ({scan frame: [Face]})."""
-        from roop.head_pose import head_pose_from_kps
         frames, tracks, flags, kps_arr, bbox_arr, _faces = cls._collect(faces_by_frame, frame_start)
         n = len(frames)
         rows = np.zeros(n, dtype=ROW)
         if n:
             poses = np.full((n, 3), np.nan, dtype=np.float32)
-            for i in range(n):
-                try:
-                    hp = head_pose_from_kps(kps_arr[i])
-                except Exception as exc:                  # a pose is a hint, never a reason to drop a row
-                    _swallowed("roop/trajectory_cache.py:pose", exc, "pose left NaN for this face")
-                    hp = None
-                if hp is not None:
-                    poses[i] = (hp.yaw, hp.pitch, hp.roll)
             rows["frame"], rows["track"], rows["flags"] = frames, tracks, flags
             rows["kps"], rows["bbox"], rows["pose"] = kps_arr, bbox_arr, poses
             m = similarity_matrices(kps_arr, template_points(), sar)
