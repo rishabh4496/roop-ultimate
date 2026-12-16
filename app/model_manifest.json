@@ -125,6 +125,17 @@
         "https://huggingface.co/Stable-Human/3ddfa_v2/resolve/main/tri.pkl",
         "https://github.com/cleardusk/3DDFA_V2/raw/master/configs/tri.pkl"
       ]
+    },
+    {
+      "file": "matanyone_e.pth",
+      "family": "matanyone",
+      "description": "MatAnyone-E sparse memory video matting weights (ROI hair-strand alpha matting)",
+      "size": 125662094,
+      "sha256": "196faa531f16065e1033e2a1b68996cbda10e9543f891e870d77b0d3a7055c8f",
+      "required": false,
+      "urls": [
+        "https://github.com/Shuyun-Wang/MatAnyone-E/releases/download/v1.0.0/matanyone_e.pth"
+      ]
     }
   ]
 }

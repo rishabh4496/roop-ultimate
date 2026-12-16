@@ -17,8 +17,10 @@ class Stage4Layer:
     alpha: np.ndarray
     aligned_plate: np.ndarray
     plate: np.ndarray
-    options: object = None              # ProcessOptions: the Stage 5 flags (ProcessOptions.STAGE5_FLAGS)
+    options: object = None              # ProcessOptions: the Stage 5/6 flags
     eye_gates: tuple = (1.0, 1.0)       # Stage 3 per-eye pose gates, image-left eye first
+    hair_alpha: object = None           # Optional (alpha_roi, roi_box) from Mask_HairMatte
+    glasses_labels: object = None       # Optional BiSeNet label map for eyeglass_preserver
 
 
 def laplacian_blend(source, target, alpha, levels=4):

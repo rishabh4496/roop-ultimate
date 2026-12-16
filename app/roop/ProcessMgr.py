@@ -618,6 +618,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         'mask_xseg3'        : 'Mask_XSeg3',
         'mask_occluder'     : 'Mask_Occluder',
         'mask_faceparser'   : 'Mask_FaceParser',
+        'mask_hairmatte'    : 'Mask_HairMatte',
         'mask_realityux'    : 'Mask_RealityUX',
         'mask_mobilesam'    : 'Mask_MobileSAM',
         'mask_fastsam'      : 'Mask_FastSAM',
@@ -997,6 +998,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # end-of-render summary reads.
         from roop.enhance_gate import EnhanceGate
         self._enhance_gate = EnhanceGate()
+        self._hair_matte = None
         # Decide ONCE per run whether AdaFace drives identity matching, and warm
         # every captured target face. All-or-nothing: a run must not compare some
         # pairs on one metric and some on another against a single threshold.
@@ -4605,13 +4607,19 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                                xseg_keep)
                     _stamp_occlusion_state(target_face, xseg_keep, matrix)
                     with _prof('stage4_mask'):
+                        _preserve = mouth_custody.dental_preserve(stage4.preserve, self.options, roop.globals)
+                        from roop.eyeglass_preserver import has_glasses_fast
+                        if has_glasses_fast(labels, mode=getattr(self.options, 'eyeglass_preservation', 'auto')):
+                            _preserve = _preserve - {'glasses'}
                         stage4_bundle = build_mask(
                             1.0 - xseg_keep, labels, boundary, taper=taper,
-                            preserve=mouth_custody.dental_preserve(stage4.preserve, self.options, roop.globals),
+                            preserve=_preserve,
                             erode_dilate=stage4.erode_dilate,
                             border_fade=stage4.border_fade, gaussian_blur=stage4.gaussian_blur,
                             occluder_size=stage4.occluder_size, stabilize=None)
                     _img_mask = 1.0 - stage4_bundle.final_alpha
+                    self._tls._stage6_labels = labels
+                    self._tls._stage6_xseg = xseg_keep
                     continue
 
                 _pre_mask_fake = fake_frame
@@ -5300,6 +5308,35 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 _swallowed('roop/ProcessMgr.py:smart_skip_cache', _exc, 'patch cache update skipped')
 
         stage4_layer = None
+        _s6_labels = getattr(self._tls, '_stage6_labels', None)
+        _s6_xseg = getattr(self._tls, '_stage6_xseg', None)
+        if _s6_labels is None:
+            for _mp in self.processors:
+                if hasattr(_mp, 'last_labels'):
+                    _s6_labels = _mp.last_labels(_mask_src)
+                    if _s6_labels is not None:
+                        break
+        if _s6_xseg is None:
+            for _mp in self.processors:
+                if hasattr(_mp, 'last_face_keep'):
+                    _s6_xseg = _mp.last_face_keep(_mask_src)
+                    if _s6_xseg is not None:
+                        break
+        if _s6_xseg is None and _img_mask is not None:
+            _s6_xseg = _img_mask
+        _hair_mode = getattr(self.options, 'hair_strand_matting', 'auto')
+        _hair_result = None
+        if str(_hair_mode or 'auto').lower() not in ('0', 'off', 'false', 'no', 'none'):
+            if self._hair_matte is None:
+                from roop.processors.Mask_HairMatte import Mask_HairMatte
+                self._hair_matte = Mask_HairMatte()
+                self._hair_matte.Initialize({})
+            _ha_roi, _ha_box, _ = self._hair_matte.compute_roi_alpha(
+                aligned_img, labels=_s6_labels, xseg_keep=_s6_xseg,
+                track_id=_temporal_tid, frame_idx=getattr(self._tls, 'frame_idx', None),
+                mode=_hair_mode)
+            if _ha_roi is not None and _ha_box is not None:
+                _hair_result = (_ha_roi, _ha_box)
         if stage4_bundle is not None:
             from roop.compositor import Stage4Layer
             from roop.mask_engine import fit_mask
@@ -5323,11 +5360,56 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     alpha = np.maximum(alpha, stage4_bundle.boundary * fit_mask(included))
             if stage4_brush is not None:
                 alpha *= 1.0 - fit_mask(stage4_brush)
+            if _hair_result is not None:
+                _ha_roi, _ha_box = _hair_result
+                _ah, _aw = alpha.shape[:2]
+                _ph, _pw = aligned_img.shape[:2]
+                _x0 = max(0, int(round(_ha_box[0] * _aw / float(_pw))))
+                _y0 = max(0, int(round(_ha_box[1] * _ah / float(_ph))))
+                _x1 = min(_aw, int(round(_ha_box[2] * _aw / float(_pw))))
+                _y1 = min(_ah, int(round(_ha_box[3] * _ah / float(_ph))))
+                if _x1 > _x0 and _y1 > _y0:
+                    _ha_s4 = cv2.resize(_ha_roi, (_x1 - _x0, _y1 - _y0), interpolation=cv2.INTER_LINEAR)
+                    _band_w = stage4_bundle.boundary[_y0:_y1, _x0:_x1] * stage4_bundle.xseg[_y0:_y1, _x0:_x1]
+                    alpha[_y0:_y1, _x0:_x1] = np.where(
+                        _ha_s4 < 0.98, np.maximum(alpha[_y0:_y1, _x0:_x1], _band_w), 0.0)
             _gates = (_geometry.eye_restore_gates()
                       if _geometry is not None and getattr(self.options, 'pose_gated_anatomical_restores', True)
                       else (1.0, 1.0))
             stage4_layer = Stage4Layer(stage4, stage4_bundle, alpha, aligned_img, plate,
-                                       options=self.options, eye_gates=_gates)
+                                       options=self.options, eye_gates=_gates,
+                                       hair_alpha=_hair_result, glasses_labels=_s6_labels)
+        else:
+            from roop import hdr_pipeline
+            _hr = hdr_pipeline.view_headroom()
+            if _hair_result is not None:
+                from roop.processors.Mask_HairMatte import composite_hair_over_skin
+                _ha_roi, _ha_box = _hair_result
+                if enhanced_frame is not None:
+                    _uh, _uw = enhanced_frame.shape[:2]
+                    _ph, _pw = aligned_img.shape[:2]
+                    _sroi = (
+                        int(round(_ha_box[0] * _uw / float(_pw))),
+                        int(round(_ha_box[1] * _uh / float(_ph))),
+                        int(round(_ha_box[2] * _uw / float(_pw))),
+                        int(round(_ha_box[3] * _uh / float(_ph))),
+                    )
+                    enhanced_frame = composite_hair_over_skin(
+                        enhanced_frame, aligned_img, _ha_roi, roi_box=_sroi, headroom=_hr)
+                else:
+                    fake_frame = composite_hair_over_skin(
+                        fake_frame, aligned_img, _ha_roi, roi_box=_ha_box, headroom=_hr)
+            if _s6_labels is not None:
+                from roop.eyeglass_preserver import preserve_eyeglasses
+                _eye_mode = getattr(self.options, 'eyeglass_preservation', 'auto')
+                if enhanced_frame is not None:
+                    enhanced_frame = preserve_eyeglasses(
+                        enhanced_frame, aligned_img, _s6_labels, mode=_eye_mode, headroom=_hr)
+                else:
+                    fake_frame = preserve_eyeglasses(
+                        fake_frame, aligned_img, _s6_labels, mode=_eye_mode, headroom=_hr)
+        self._tls._stage6_labels = None
+        self._tls._stage6_xseg = None
         with _prof('blend'):
             if enhanced_frame is None:
                 # M maps the frame onto the crop at orig_width; a crop that was
@@ -5662,6 +5744,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             self._temporal_expression.reset()
         if getattr(self, '_target_appearance', None) is not None:
             self._target_appearance.reset()
+        if getattr(self, '_hair_matte', None) is not None:
+            self._hair_matte.Release()
+            self._hair_matte = None
         self._track_assignments = None
         self._track_source_map = None
         self._over_gate_tracks = None

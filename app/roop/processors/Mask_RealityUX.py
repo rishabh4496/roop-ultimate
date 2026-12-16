@@ -428,6 +428,7 @@ class Mask_RealityUX():
             occlusion_erosion = int(getattr(roop.globals, 'occlusion_erosion', 3))
 
         xseg_mask, labels = self.RunLayers(img1, keywords)
+        self._telemetry_tls.last_labels = (img1, labels)
         if not self._parser_enabled:
             xseg_mask = xseg_mask.astype(np.float32)
             self._telemetry_tls.face_keep = (img1, xseg_mask)
@@ -659,6 +660,13 @@ class Mask_RealityUX():
         """BiSeNet's glasses/hair/hat map of `img` from this thread's last Run(),
         or None (other image, or no parser on this card)."""
         rec = getattr(self._telemetry_tls, 'face_protect', None)
+        if rec is None or rec[0] is not img:
+            return None
+        return rec[1]
+
+    def last_labels(self, img):
+        """BiSeNet's (512,512) class-id map from this thread's last Run() on `img`, or None."""
+        rec = getattr(self._telemetry_tls, 'last_labels', None)
         if rec is None or rec[0] is not img:
             return None
         return rec[1]

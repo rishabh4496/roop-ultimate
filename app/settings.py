@@ -1294,6 +1294,9 @@ class Settings:
         self.inner_mouth_dental_preserve = self.default_get(data, 'inner_mouth_dental_preserve', True)
         self.expression_micro_wrinkles = self.default_get(data, 'expression_micro_wrinkles', True)
         self.camera_lens_grain_match = self.default_get(data, 'camera_lens_grain_match', True)
+        # Stage 6 hair-strand matting & eyeglass preservation ('auto' | 'on' | 'off')
+        self.hair_strand_matting = self.default_get(data, 'hair_strand_matting', 'auto')
+        self.eyeglass_preservation = self.default_get(data, 'eyeglass_preservation', 'auto')
         self.pre_recognition_overlap_isolation = self.default_get(data, 'pre_recognition_overlap_isolation', 'auto')
         self.pose_gated_far_eye_damping = self.default_get(data, 'pose_gated_far_eye_damping', True)
         self.pose_gated_anatomical_restores = self.default_get(data, 'pose_gated_anatomical_restores', True)
@@ -1759,6 +1762,8 @@ class Settings:
             'inner_mouth_dental_preserve': self.inner_mouth_dental_preserve,
             'expression_micro_wrinkles': self.expression_micro_wrinkles,
             'camera_lens_grain_match': self.camera_lens_grain_match,
+            'hair_strand_matting': self.hair_strand_matting,
+            'eyeglass_preservation': self.eyeglass_preservation,
             'pre_recognition_overlap_isolation': self.pre_recognition_overlap_isolation,
             'pose_gated_far_eye_damping': self.pose_gated_far_eye_damping,
             'pose_gated_anatomical_restores': self.pose_gated_anatomical_restores,

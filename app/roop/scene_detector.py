@@ -77,6 +77,20 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
                 flushed['target_appearance'] = True
             except Exception as _exc:
                 _swallowed("scene_detector.py:flush_target_appearance", _exc, "fallback continued")
+        hair_matte = getattr(mgr, '_hair_matte', None)
+        if hair_matte is not None and hasattr(hair_matte, 'reset_temporal_memory'):
+            try:
+                hair_matte.reset_temporal_memory()
+                flushed['hair_matte'] = True
+            except Exception as _exc:
+                _swallowed("scene_detector.py:flush_hair_matte", _exc, "fallback continued")
+        for proc in getattr(mgr, 'processors', ()) or ():
+            if hasattr(proc, 'reset_temporal_memory'):
+                try:
+                    proc.reset_temporal_memory()
+                    flushed['hair_matte'] = True
+                except Exception as _exc:
+                    _swallowed("scene_detector.py:flush_proc_hair_matte", _exc, "fallback continued")
 
     return flushed
 

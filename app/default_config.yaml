@@ -81,6 +81,8 @@ corneal_catchlight_transfer: true
 inner_mouth_dental_preserve: true
 expression_micro_wrinkles: true
 camera_lens_grain_match: true
+hair_strand_matting: auto
+eyeglass_preservation: auto
 output_face_scale: 0
 output_image_format: png
 output_method: File

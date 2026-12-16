@@ -3,6 +3,7 @@ from roop.target_selection import normalize_target_selection
 
 STAGE5_FLAGS = ('hdr_cast_shadow_transfer', 'skin_undertone_continuity', 'corneal_catchlight_transfer',
                 'inner_mouth_dental_preserve', 'expression_micro_wrinkles', 'camera_lens_grain_match')
+STAGE6_FLAGS = ('hair_strand_matting', 'eyeglass_preservation')
 
 
 class ProcessOptions:
@@ -33,7 +34,8 @@ class ProcessOptions:
                  use_3dmm_geometry=None, auto_roll_recovery=None, profile_silhouette_clamp=None,
                  occlusion_weighted_alignment=None, pre_recognition_overlap_isolation=None,
                  pose_gated_far_eye_damping=None, pose_gated_anatomical_restores=None,
-                 temporal_trajectory_smooth=None, temporal_flow_mask_lock=None, temporal_hf_detail_carry=None):
+                 temporal_trajectory_smooth=None, temporal_flow_mask_lock=None, temporal_hf_detail_carry=None,
+                 hair_strand_matting=None, eyeglass_preservation=None):
         self.processors = processordefines
         self.face_distance_threshold = face_distance
         self.blend_ratio = blend_ratio
@@ -115,12 +117,18 @@ class ProcessOptions:
         # Stage 5 photometric / lens realism, read by roop/compositor.py through Stage4Layer.options.
         for key in STAGE5_FLAGS:
             setattr(self, key, bool(getattr(cfg, key, True)))
+        # Stage 6 hair-strand matting & eyeglass preservation ('auto' | 'on' | 'off' | 'matanyone2')
+        _pick = lambda v, k, d: getattr(_g, k, d) if v is None else v  # noqa: E731
+        for key, explicit in (('hair_strand_matting', hair_strand_matting),
+                              ('eyeglass_preservation', eyeglass_preservation)):
+            val = explicit if explicit is not None else (
+                getattr(cfg, key, None) if cfg is not None else getattr(_g, key, 'auto'))
+            setattr(self, key, str(val if val is not None else 'auto'))
         self.use_3dmm_geometry = bool(getattr(_g, 'use_3dmm_geometry', True) if use_3dmm_geometry is None else use_3dmm_geometry)
         self.auto_roll_recovery = bool(getattr(_g, 'auto_roll_recovery', True) if auto_roll_recovery is None else auto_roll_recovery)
         self.profile_silhouette_clamp = bool(getattr(_g, 'profile_silhouette_clamp', True)
                                              if profile_silhouette_clamp is None else profile_silhouette_clamp)
         # Stage 3 occlusion / interaction / pose-gated restores, on by default; None = the global setting.
-        _pick = lambda v, k, d: getattr(_g, k, d) if v is None else v  # noqa: E731
         self.occlusion_weighted_alignment = bool(_pick(occlusion_weighted_alignment, 'occlusion_weighted_alignment', True))
         self.pre_recognition_overlap_isolation = str(_pick(pre_recognition_overlap_isolation,
                                                            'pre_recognition_overlap_isolation', 'auto'))

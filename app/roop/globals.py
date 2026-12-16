@@ -111,6 +111,8 @@ occlusion_weighted_alignment = True
 pre_recognition_overlap_isolation = 'auto'
 pose_gated_far_eye_damping = True
 pose_gated_anatomical_restores = True
+hair_strand_matting = 'auto'
+eyeglass_preservation = 'auto'
 # Swap-model face mask (hififace / hyperswap emit one as a second graph output).
 # Percent: how strongly to trim the paste matte to where the NET says it drew a
 # face. Unlike the two above this is not pose-gated — the model's verdict is

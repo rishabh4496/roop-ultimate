@@ -727,6 +727,31 @@ class MaskingMixin:
                 upsk_face = crop_grade(upsk_face, stage4.aligned_plate, stage4.masks,
                                        alpha, crop_kps, stage4.settings,
                                        options=stage4.options, eye_gates=stage4.eye_gates)
+            # Stage 6: linear premultiplied hair-strand composite + eyeglass preservation
+            if stage4.hair_alpha is not None:
+                from roop.processors.Mask_HairMatte import composite_hair_over_skin
+                from roop import hdr_pipeline
+                _ha, _hroi = stage4.hair_alpha
+                if _ha is not None and _hroi is not None:
+                    _ax, _ay, _ax1, _ay1 = _hroi
+                    _ph, _pw = stage4.aligned_plate.shape[:2]
+                    _uh, _uw = upsk_face.shape[:2]
+                    _sroi = (
+                        int(round(_ax * _uw / float(_pw))),
+                        int(round(_ay * _uh / float(_ph))),
+                        int(round(_ax1 * _uw / float(_pw))),
+                        int(round(_ay1 * _uh / float(_ph))),
+                    )
+                    upsk_face = composite_hair_over_skin(
+                        upsk_face, stage4.aligned_plate, _ha,
+                        roi_box=_sroi, headroom=hdr_pipeline.view_headroom())
+            if stage4.glasses_labels is not None:
+                from roop.eyeglass_preserver import preserve_eyeglasses
+                from roop import hdr_pipeline
+                _eye_mode = getattr(stage4.options, 'eyeglass_preservation', 'auto')
+                upsk_face = preserve_eyeglasses(
+                    upsk_face, stage4.aligned_plate, stage4.glasses_labels,
+                    mode=_eye_mode, headroom=hdr_pipeline.view_headroom())
             fake_face = upsk_face
         else:
             img_matte = np.zeros((upsk_face.shape[0], upsk_face.shape[1]), dtype=np.uint8)

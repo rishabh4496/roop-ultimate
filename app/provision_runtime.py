@@ -319,6 +319,24 @@ def _install_darwin_runtime(hardware: Hardware) -> None:
     )
 
 
+def provision_matting_weights(models_dir: str | None = None) -> bool:
+    """Provision optional MatAnyone-E weights via model_integrity with offline fallback."""
+    if _record_path() or os.environ.get("ROOP_OFFLINE") == "1":
+        return False
+    try:
+        app_dir = os.path.dirname(os.path.abspath(__file__))
+        if app_dir not in sys.path:
+            sys.path.insert(0, app_dir)
+        from roop.model_integrity import MATANYONE_E_MODEL_FILE, ensure_optional_model
+        path = ensure_optional_model(MATANYONE_E_MODEL_FILE, models_dir=models_dir, download=True, log=_print)
+        if path:
+            _print(f"MatAnyone-E weights verified at {path}")
+            return True
+    except Exception as exc:
+        _print(f"MatAnyone-E weights skipped ({exc}); guided-trimap fallback active")
+    return False
+
+
 def provision(hardware: Hardware, *, tensorrt_only: bool = False, xformers: bool = False) -> None:
     _print("hardware=" + json.dumps(asdict(hardware), sort_keys=True))
     if hardware.vendor == "nvidia" and not hardware.nvidia_smi:
@@ -344,15 +362,20 @@ def provision(hardware: Hardware, *, tensorrt_only: bool = False, xformers: bool
         _install_darwin_runtime(hardware)
     else:
         _install_cpu_runtime()
+    provision_matting_weights()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--tensorrt-only", action="store_true")
     parser.add_argument("--xformers", action="store_true")
+    parser.add_argument("--matting-weights", action="store_true")
     args = parser.parse_args(argv)
     try:
-        provision(detect_hardware(), tensorrt_only=args.tensorrt_only, xformers=args.xformers)
+        if args.matting_weights:
+            provision_matting_weights()
+        else:
+            provision(detect_hardware(), tensorrt_only=args.tensorrt_only, xformers=args.xformers)
     except (ProvisioningError, OSError) as exc:
         print(f"[FATAL] runtime provisioning failed: {exc}", file=sys.stderr, flush=True)
         return 1

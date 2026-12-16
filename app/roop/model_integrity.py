@@ -46,6 +46,7 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_MANIFEST = os.path.join(APP_DIR, "model_manifest.json")
 DEFAULT_MODELS_DIR = os.path.join(APP_DIR, "models")
 CACHE_NAME = ".integrity.json"
+MATANYONE_E_MODEL_FILE = "matanyone_e.pth"
 _HASH_CHUNK = 4 * 1024 * 1024
 _DOWNLOAD_CHUNK = 1024 * 1024
 _USER_AGENT = "roop-ultimate-model-integrity/1"
@@ -363,6 +364,36 @@ STATUS = IntegrityStatus()
 
 def get_status() -> dict:
     return STATUS.snapshot()
+
+
+def ensure_optional_model(filename: str, models_dir: Optional[str] = None,
+                          download: bool = True,
+                          log: Callable[[str], None] = print) -> Optional[str]:
+    """Return a SHA256-verified path for an optional manifest model, or None offline."""
+    models_dir = models_dir or DEFAULT_MODELS_DIR
+    entry = lookup(filename)
+    if entry is None:
+        return None
+    dest = os.path.join(models_dir, entry.file)
+    cache = _DigestCache(models_dir)
+    if os.path.isfile(dest):
+        try:
+            if file_digest(dest, cache) == entry.sha256:
+                cache.save()
+                return dest
+        except OSError as exc:
+            _swallowed("roop/model_integrity.py:ensure_optional_model", exc, "re-verifying download")
+    if not download:
+        return None
+    try:
+        os.makedirs(models_dir, exist_ok=True)
+        path = fetch_entry(entry, models_dir)
+        cache.put(entry.file, os.stat(path), entry.sha256)
+        cache.save()
+        return path
+    except (DownloadError, OSError) as exc:
+        log("[ModelIntegrity] optional model %s unavailable (%s); using fallback" % (entry.file, exc))
+        return None
 
 
 # ── the startup check ────────────────────────────────────────────────────────

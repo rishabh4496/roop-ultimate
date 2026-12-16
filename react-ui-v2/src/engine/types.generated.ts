@@ -221,6 +221,8 @@ export interface SwapPipelineConfig {
   inner_mouth_dental_preserve: boolean;
   expression_micro_wrinkles: boolean;
   camera_lens_grain_match: boolean;
+  hair_strand_matting: string;
+  eyeglass_preservation: string;
   pre_recognition_overlap_isolation: string;
   pose_gated_far_eye_damping: boolean;
   pose_gated_anatomical_restores: boolean;

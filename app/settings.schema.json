@@ -1266,6 +1266,14 @@
       "default": true,
       "type": "bool"
     },
+    "hair_strand_matting": {
+      "default": "auto",
+      "type": "str"
+    },
+    "eyeglass_preservation": {
+      "default": "auto",
+      "type": "str"
+    },
     "pre_recognition_overlap_isolation": {
       "default": "auto",
       "type": "str"
