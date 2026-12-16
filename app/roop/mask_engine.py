@@ -44,6 +44,24 @@ def smoothstep(t):
     return t * t * (3.0 - 2.0 * t)
 
 
+def lock_alpha(alpha, temporal, key):
+    """Carry soft alpha where the current frame still supports the same edge."""
+    flow, previous, current = temporal
+    fresh = np.asarray(alpha, dtype=np.float32)
+    old = previous.get(key)
+    locked = fresh
+    if flow is not None and old is not None and old.shape == fresh.shape:
+        shape = fresh.shape[:2]
+        warped = flow.warp(old, shape).reshape(fresh.shape)
+        confidence = flow.weight(shape)
+        if fresh.ndim == 3:
+            confidence = confidence[..., None]
+        weight = .9 * confidence * (np.abs(warped - fresh) < .33)
+        locked = np.minimum(fresh + weight * (warped - fresh), np.minimum(1.0, fresh * 2.0))
+    current[key] = locked.copy()
+    return locked
+
+
 def anatomy(landmarks, kps, matrix, yaw=0.0):
     """Build the landmark silhouette with the swap affine."""
     from roop.procmgr_masking import landmark_hull

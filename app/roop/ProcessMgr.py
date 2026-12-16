@@ -2621,6 +2621,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         if cut:
             from roop.scene_detector import flush_pipeline_temporal_buffers
             flush_pipeline_temporal_buffers(self)
+        _crop_flow = getattr(self, '_crop_flow', None)
+        if _crop_flow is not None and frame_idx is not None:
+            _crop_flow.begin(frame_idx)
+        _causal = getattr(self, '_causal_trajectory', None)
+        causal_index = getattr(self, '_causal_frame_index', None) if _causal is not None else None
+        self._tls.temporal_alignment_ready = _causal is not None
         do_kps_stab = False
         precomp = False
 
@@ -2645,6 +2651,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 # for warm-up. Alignment, rotated detection and the mask
                 # path replace Face fields, so each pass needs its own view.
                 _tfaces = [_copy_face_fields(face) for face in _tfaces]
+                self._tls.temporal_alignment_ready = getattr(self.options, 'temporal_trajectory_smooth', False)
 
         if self.options.swap_mode == "first":
             if not (0 <= self.options.selected_index < len(self.input_face_datas)):
@@ -2659,7 +2666,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         face = _detect_face_in_roi(frame, _last_bboxes[0])
             self._tls.retry_detected_faces = [face] if face is not None else None
             if face is None:
+                if _causal is not None:
+                    _causal.update([], causal_index)
                 return num_faces_found, frame
+            if _causal is not None:
+                face = _copy_face_fields(face)
+                _causal.update([face], causal_index)
             self._tls.last_found_bboxes = np.array([face.bbox])   # cache for next frame
             if temp_frame is None:
                 temp_frame = frame.copy()
@@ -2743,6 +2755,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     detected.get('_track_id', 2 ** 31 - 1)
                     if isinstance(detected, dict) else 2 ** 31 - 1))
             if not faces:
+                if _causal is not None:
+                    _causal.update([], causal_index)
                 # Counted, because a frame where the detector found NOTHING is
                 # the other half of the flicker and is invisible from the
                 # per-face buckets below — nothing reaches them to be refused.
@@ -2752,6 +2766,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 audit_detect_miss(getattr(roop.globals, 'face_detector_threshold', 0.5))
                 return num_faces_found, frame
             self._tls.last_found_bboxes = np.array([f.bbox for f in faces])   # cache for next frame
+            if _causal is not None:
+                faces = [_copy_face_fields(face) for face in faces]
+                _causal.update(faces, causal_index)
             self._tls.frame_faces = list(faces)
 
             if os.environ.get('ROOP_DEBUG_FACELIST') == '1' and frame_idx is not None:
@@ -4210,6 +4227,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # M is carried through masks/paste/mouth-restore generically, so the
         # rest of the pipeline is template-agnostic.
         swap_template = getattr(swap_p, 'model_template', 'arcface')
+        # Stage 2 and causal keyframes already own the crop trajectory.
+        # Replaying the previous mask's alignment repair here produced a
+        # second motion estimate and raised bar-occlusion flicker above its gate.
+        repair_alignment = (not getattr(self._tls, 'temporal_alignment_ready', False)
+                            and getattr(self.options, 'occlusion_weighted_alignment', True))
         with _prof('alignment'):
             from roop.buffer_pool import get_crop_buffer
             crop_dst = get_crop_buffer(subsample_size)
@@ -4224,7 +4246,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             # Occlusion-weighted alignment (roop/visibility_alignment): a keypoint the track's last occluder mask
             # covers is rebuilt from the track's last clean frame and the crop refit (partly covered keypoints
             # weighted, the clamp bounding the step). _M0, untouched, unless that happens.
-            if getattr(getattr(self, 'options', None), 'occlusion_weighted_alignment', True):
+            if repair_alignment:
                 from roop import visibility_alignment as _va
 
                 def _solve(kps2, w5):
@@ -4250,6 +4272,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
         _temporal_mgr = None
         _temporal_tid = self._temporal_track_id(target_face)
+        _crop_flow = getattr(self, '_crop_flow', None)
+        _crop_temporal = None
+        if (_crop_flow is not None and _temporal_tid is not None
+                and not any(getattr(target_face, key, False) for key in ('_occlusion_carry', '_coasted'))):
+            with _prof('crop_flow'):
+                _crop_temporal = _crop_flow.observe(_temporal_tid, _mask_src)
         _quality_mgr = None
         _quality_tid = None
         _quality_frame_idx = getattr(self._tls, 'frame_idx', None)
@@ -4331,7 +4359,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             (target_face.get('reuse_flow_warp', False) if isinstance(target_face, dict)
              else getattr(target_face, 'reuse_flow_warp', False))
         )
-        if _is_reuse_candidate and _temporal_tid is not None:
+        # Smart-Skip warps a whole enhanced patch. The crop layers require a
+        # current structural image and must never carry that old structure.
+        if _crop_flow is None and _is_reuse_candidate and _temporal_tid is not None:
             try:
                 from roop.temporal_smart_skip import (
                     is_smart_skip_enabled, get_track_patch, get_dense_flow_warper, patch_is_reusable)
@@ -4594,6 +4624,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         defer_composite=True, mask_input=_mask_src)
                     if enhanced_frame is not None:
                         enhanced_frame, _ = self.process_mask(p, aligned_img, enhanced_frame, orig_frame=plate, target_face=target_face, M=M, tgt_pitch_deg=0.0, reuse_mask=_img_mask, region=region, defer_composite=True)
+                if (stage4 is None and _img_mask is not None and _crop_temporal is not None
+                        and self.options.temporal_flow_mask_lock and p.processorname != 'mask_occluder'):
+                    from roop.mask_engine import lock_alpha
+
+                    with _prof('mask_flow_lock'):
+                        _img_mask = 1.0 - lock_alpha(1.0 - _img_mask, _crop_temporal, p.processorname)
                 # Stage 11 inclusion zones: where the user has drawn "swap here", the occluder mask
                 # (1 = restore the plate) is cancelled before it is composited. Frame-space geometry
                 # warped into this crop by the same affine the swap used.
@@ -4903,11 +4939,18 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             bar_write(f"[ProcessMgr] restorer region weights failed: {e}")
 
 
+        if (enhanced_frame is not None and _crop_temporal is not None
+                and self.options.temporal_hf_detail_carry):
+            from roop.processors.frequency_split import carry_detail
+
+            with _prof('detail_carry'):
+                enhanced_frame = carry_detail(enhanced_frame, _crop_temporal)
+
         # Occlusion-weighted alignment's evidence for the track's next frame (visibility_alignment.TrackAligner):
         # the RAW occluder map _stamp_occlusion_state saw, not _img_mask, which carries the mouth restore and the
         # neighbour's territory as "keep" and would read a restored mouth as an occluded one on clean frames.
         _occ_ev = target_face.pop('_occ_evidence', None) if isinstance(target_face, dict) else None
-        if _occ_ev is not None and getattr(self.options, 'occlusion_weighted_alignment', True):
+        if _occ_ev is not None and repair_alignment:
             try:
                 from roop import visibility_alignment as _va
                 _va.TRACKS.note(self._temporal_track_id(target_face), getattr(self._tls, 'frame_idx', None),
@@ -5239,7 +5282,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         _composite_tid = _temporal_tid
 
         # Update Temporal Smart-Skip patch cache for this track
-        if _temporal_tid is not None:
+        if _crop_flow is None and _temporal_tid is not None:
             try:
                 from roop.temporal_smart_skip import set_track_patch
                 _cur_patch = enhanced_frame if enhanced_frame is not None else fake_frame
@@ -5260,6 +5303,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             from roop.compositor import Stage4Layer
             from roop.mask_engine import fit_mask
             alpha = stage4_bundle.final_alpha.copy()
+            if _crop_temporal is not None and self.options.temporal_flow_mask_lock:
+                from roop.mask_engine import lock_alpha
+
+                with _prof('mask_flow_lock'):
+                    alpha = lock_alpha(alpha, _crop_temporal, 'realityux')
+                    alpha = np.minimum(alpha, stage4_bundle.semantic)
             if stage4_keep is not None:
                 alpha *= 1.0 - stage4_keep
             if getattr(roop.globals, 'roto_polygons', None):

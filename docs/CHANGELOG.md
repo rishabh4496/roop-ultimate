@@ -5,6 +5,27 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-17
+
+- **Stage 4 temporal engine.** Video defaults now enable `temporal_trajectory_smooth`,
+  `temporal_flow_mask_lock`, and `temporal_hf_detail_carry`. Stage 2 fits centered,
+  visibility-weighted trajectories and seals them with the packed 3DMM pose and projected
+  landmarks in version 2 checkpoints. Live camera keyframes and contiguous video preview
+  requests use the causal trajectory filter, and still images bypass it.
+- The active trajectory supplies the alignment directly. Applying the previous
+  mask's landmark repair to the same trajectory raised the moving-bar fixture's
+  luma flicker from 0.82 to 1.20 levels against the 1.0-level gate.
+- The mask and restorer share bidirectionally checked face-crop flow. Current occlusions
+  and manual exclusions take precedence over carried alpha. Restorers carry only
+  linear-light high frequencies. The ordered renderer keeps two frame slots per active
+  track and bypasses whole-patch Smart-Skip while crop history is active. The flow backend
+  tries NVIDIA Optical Flow or CUDA Farneback when OpenCV exposes them and uses DIS on this
+  OpenCV build. Resuming from disk uses the sealed trajectory and starts with fresh crop history.
+- All seven Stage 4 checks and the 23 active interaction checks passed. The RTX 4070
+  regression visibly swapped all 300 frames with mean face SSIM 0.982. Its advisory
+  throughput was 7.69 fps against the stored 10.09 fps baseline. CUDA optical flow,
+  the RTX 3060, and a counterbalanced 600-frame throughput run remain unverified.
+
 ## 2026-12-16
 
 - **Stage 3 brief: occlusion-weighted alignment, pre-ArcFace overlap isolation, pose-gated far-eye damping and anatomical restores. All four default ON as the brief requires (`occlusion_weighted_alignment`, `pre_recognition_overlap_isolation: auto`, `pose_gated_far_eye_damping`, `pose_gated_anatomical_restores`). Two of the four go against an earlier measured negative; that is recorded here, not hidden.**

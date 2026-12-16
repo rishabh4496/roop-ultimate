@@ -72,6 +72,9 @@ mouth_top_scale: 1
 no_face_action: Use untouched original frame
 num_swap_steps: 1
 occlusion_weighted_alignment: true
+temporal_trajectory_smooth: true
+temporal_flow_mask_lock: true
+temporal_hf_detail_carry: true
 output_face_scale: 0
 output_image_format: png
 output_method: File

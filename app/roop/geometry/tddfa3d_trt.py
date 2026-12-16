@@ -316,6 +316,13 @@ def geometry_for(face, frame_shape, crop_size: int, template: str, full: bool = 
     model = get_regressor()
     if model is None:
         return None
-    return fg.FaceGeometry.build(packed, face.kps if kps is None else kps, model.mesh, crop_size, template, frame_shape,
-                                 roll_pre_rot_deg=float(face.get("_roll_pre_rot", 0.0) or 0.0), full=full,
-                                 kps_weights=kps_weights)
+    geometry = fg.FaceGeometry.build(
+        packed, face.kps if kps is None else kps, model.mesh, crop_size, template, frame_shape,
+        roll_pre_rot_deg=float(face.get("_roll_pre_rot", 0.0) or 0.0), full=full,
+        kps_weights=kps_weights)
+    dense = face.get("_trajectory_68")
+    if dense is not None and kps is None:
+        from dataclasses import replace
+
+        geometry = replace(geometry, kps_68_2d=fg._ro(dense, np.float32))
+    return geometry

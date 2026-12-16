@@ -113,9 +113,22 @@ class LiveVirtualCamera:
                                     or getattr(options, "stabilize_landmarks", False)),
         }
         scene_detector = ContentAwareSceneDetector(use_gpu=False)
+        causal = None
+        if options.temporal_trajectory_smooth:
+            from roop.trajectory_cache import CausalTrajectory
+
+            causal = CausalTrajectory(max_step=self.detector_interval)
 
         def swap_frame(frame):
             return live_swap(frame, options)
+
+        def swap_indexed(frame, index):
+            return live_swap(frame, options, frame_index=index, causal=causal)
+
+        def flush():
+            if causal is not None:
+                causal.reset()
+            flush_pipeline_temporal_buffers()
 
         def detect_faces(frame):
             # Detection is deliberately called only by LiveFrameProcessor on its
@@ -128,7 +141,8 @@ class LiveVirtualCamera:
             detect_faces=detect_faces,
             detector_interval=self.detector_interval,
             scene_detector=scene_detector,
-            flush_callback=lambda: flush_pipeline_temporal_buffers(),
+            flush_callback=flush,
+            swap_indexed=swap_indexed if causal is not None else None,
         )
 
     def _open_virtual_camera(self):

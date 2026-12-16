@@ -1294,7 +1294,7 @@ def fast_path_bypass(frame, target_faces=None, threshold=None):
     return should_bypass
 
 
-def live_swap(frame, options, input_facesets=None):
+def live_swap(frame, options, input_facesets=None, *, frame_index=None, preview_media=None, causal=None):
     """Swap a single frame. `input_facesets` overrides the loaded source
     facesets (the API passes a person-ordered remap); None = use them as-is."""
     global _preview_process_mgr
@@ -1318,7 +1318,21 @@ def live_swap(frame, options, input_facesets=None):
             _preview_process_mgr.is_preview = True
 
         _preview_process_mgr.initialize(facesets, roop.globals.TARGET_FACES, options)
-        newframe = _preview_process_mgr.process_frame(frame)
+        if preview_media is not None and getattr(options, 'temporal_trajectory_smooth', False):
+            from roop.live_preview import PreviewTrajectory
+
+            stream = getattr(_preview_process_mgr, '_preview_trajectory', None)
+            if stream is None:
+                stream = _preview_process_mgr._preview_trajectory = PreviewTrajectory()
+            causal = stream.observe(preview_media, frame_index, frame)
+        elif getattr(_preview_process_mgr, '_preview_trajectory', None) is not None:
+            _preview_process_mgr._preview_trajectory = None
+        _preview_process_mgr._causal_trajectory = causal
+        _preview_process_mgr._causal_frame_index = frame_index
+        try:
+            newframe = _preview_process_mgr.process_frame(frame)
+        finally:
+            _preview_process_mgr._causal_trajectory = None
     if newframe is None:
         return frame
     return newframe

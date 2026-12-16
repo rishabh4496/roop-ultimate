@@ -2802,14 +2802,11 @@ class TrackingMixin:
           - gap-fill: linearly interpolate bbox/kps/landmarks across detection
             misses of up to ROOP_TEMPORAL_GAP frames (default 10), so a face
             that blinks out of detection for a few frames keeps being swapped;
-          - smoothing: when "Stabilize face" is on, run kps/lm106/bbox through
-            the configured One Euro/EMA filter sequentially over the track
-            (subsumes the kps-only 2-pass, and additionally covers the mask
-            hull + mouth-restore landmarks, so mask/mouth edges stop shimmering).
+          - smoothing: fit the raw trajectory on a centered window per shot
+            before sealing the Stage 2 hand-off.
 
         swap_faces then reads self._temporal_faces[frame_idx] instead of
-        re-detecting — the swap pass stays fully multi-threaded and per-frame
-        detection cost leaves the hot loop entirely. The scan also fills
+        re-detecting, so per-frame detection leaves the hot loop. The scan also fills
         self._track_assignments, so identity locking rides along for free."""
         try:
             gap_max = int(os.environ.get('ROOP_TEMPORAL_GAP', '10') or '10')
@@ -3473,6 +3470,14 @@ class TrackingMixin:
                           f"({100.0*len(idxs)/span:.1f}% observed), "
                           f"{len(too_big)} gap(s) over the {gap_max}-frame limit "
                           f"(missed frames: {sum(too_big)}, worst: {sorted(too_big, reverse=True)[:5]})")
+
+            if getattr(getattr(self, 'options', None), 'temporal_trajectory_smooth', False):
+                from roop.trajectory_cache import smooth_trajectory
+
+                # Tracker-smoothed points drive the ROI planner only. Filter the raw
+                # detector observations once, after association and gap reconstruction.
+                smooth_trajectory(merged, cuts)
+                self._prepass_filter = 'centered visibility-weighted SO(3)'
 
             # Motion-Compensated Temporal Smart-Skip (ROI Delta-Skipper)
             try:

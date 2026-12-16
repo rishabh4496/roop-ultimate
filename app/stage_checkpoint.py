@@ -141,6 +141,8 @@ class ProjectStageCache:
             entry = _sc.write_stage2(path, pm, frame_start=frame_start, frame_count=frame_count,
                                      ranges_abs=self._current_ranges_abs(pm, frame_start),
                                      plan=getattr(pm, "stage2_frame_plan", None) or {})
+            entry["trajectory_smoothing"] = bool(
+                getattr(getattr(pm, "options", None), "temporal_trajectory_smooth", False))
         except _sc.Unserializable as exc:
             _swallowed("stage_checkpoint.py:save_stage2", exc, "a value the cache cannot restore exactly; not cached")
             self._log(f"[StageCache] Stage 2 not recorded: {exc}")
@@ -170,6 +172,10 @@ class ProjectStageCache:
     def restore_stage2(self, pm: Any, *, frame_start: int, frame_count: int) -> bool:
         entry = self.usable().get("stage2")
         if not entry:
+            return False
+        enabled = bool(getattr(getattr(pm, "options", None), "temporal_trajectory_smooth", False))
+        if entry.get("trajectory_smoothing") != enabled:
+            self._log("[StageCache] Stage 2 not used: trajectory smoothing configuration changed.")
             return False
         from roop.stage2_plan import build_stage2_plan
         path = _pc.stage_sidecar_path(self.project_id, "stage2")

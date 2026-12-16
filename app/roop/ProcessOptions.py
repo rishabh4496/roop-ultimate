@@ -28,7 +28,8 @@ class ProcessOptions:
                  live_mode=False, auto_bypass_restorer_native_swap=None,
                  use_3dmm_geometry=None, auto_roll_recovery=None, profile_silhouette_clamp=None,
                  occlusion_weighted_alignment=None, pre_recognition_overlap_isolation=None,
-                 pose_gated_far_eye_damping=None, pose_gated_anatomical_restores=None):
+                 pose_gated_far_eye_damping=None, pose_gated_anatomical_restores=None,
+                 temporal_trajectory_smooth=None, temporal_flow_mask_lock=None, temporal_hf_detail_carry=None):
         self.processors = processordefines
         self.face_distance_threshold = face_distance
         self.blend_ratio = blend_ratio
@@ -100,6 +101,13 @@ class ProcessOptions:
         # 3-D face geometry (roop/geometry), on by default; None = the global setting. Detection (face_util) reads
         # the globals, which these default to, so a caller passing one here overrides only the swap side.
         import roop.globals as _g
+        cfg = getattr(_g, 'CFG', None)
+        self.temporal_trajectory_smooth = bool(getattr(cfg, 'temporal_trajectory_smooth', True)
+                                               if temporal_trajectory_smooth is None else temporal_trajectory_smooth)
+        self.temporal_flow_mask_lock = bool(getattr(cfg, 'temporal_flow_mask_lock', True)
+                                            if temporal_flow_mask_lock is None else temporal_flow_mask_lock)
+        self.temporal_hf_detail_carry = bool(getattr(cfg, 'temporal_hf_detail_carry', True)
+                                             if temporal_hf_detail_carry is None else temporal_hf_detail_carry)
         self.use_3dmm_geometry = bool(getattr(_g, 'use_3dmm_geometry', True) if use_3dmm_geometry is None else use_3dmm_geometry)
         self.auto_roll_recovery = bool(getattr(_g, 'auto_roll_recovery', True) if auto_roll_recovery is None else auto_roll_recovery)
         self.profile_silhouette_clamp = bool(getattr(_g, 'profile_silhouette_clamp', True)

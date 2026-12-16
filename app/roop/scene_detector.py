@@ -67,6 +67,9 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
 
     # 2. Reset target appearance stats when present.
     if mgr is not None:
+        crop_flow = getattr(mgr, '_crop_flow', None)
+        if crop_flow is not None:
+            crop_flow.reset()
         target_app = getattr(mgr, '_target_appearance', None)
         if target_app is not None and hasattr(target_app, 'reset'):
             try:

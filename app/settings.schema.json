@@ -1230,6 +1230,18 @@
       "default": true,
       "type": "bool"
     },
+    "temporal_trajectory_smooth": {
+      "default": true,
+      "type": "bool"
+    },
+    "temporal_flow_mask_lock": {
+      "default": true,
+      "type": "bool"
+    },
+    "temporal_hf_detail_carry": {
+      "default": true,
+      "type": "bool"
+    },
     "pre_recognition_overlap_isolation": {
       "default": "auto",
       "type": "str"

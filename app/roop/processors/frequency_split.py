@@ -37,6 +37,8 @@ import numpy as np
 # Guard for the variance divisions below. Small enough not to bias `a` on real
 # image variance, large enough that a perfectly flat patch cannot divide by 0.
 _EPS = 1e-6
+_SRGB = np.arange(256, dtype=np.float32) / 255.0
+_LINEAR = np.where(_SRGB <= .04045, _SRGB / 12.92, ((_SRGB + .055) / 1.055) ** 2.4)
 
 
 def guided_filter(image, radius=8, eps=0.04, guide=None):
@@ -82,6 +84,27 @@ def guided_filter(image, radius=8, eps=0.04, guide=None):
     a = cov / (var_G + float(eps) + _EPS)
     b = mean_I - a * mean_G
     return _box(a) * G + _box(b)
+
+
+def carry_detail(image, temporal):
+    """Keep the current linear-light structure and carry only flow-aligned detail."""
+    flow, previous, current = temporal
+    linear = _LINEAR[image]
+    low = guided_filter(linear, radius=2, eps=.0008)
+    high = linear - low
+    luma = cv2.cvtColor(low, cv2.COLOR_BGR2GRAY)
+    old = previous.get("detail")
+    if flow is None or old is None or old[0].shape != high.shape:
+        current["detail"] = high, luma
+        return image
+    delta = np.abs(flow.warp(old[1], luma.shape) - luma)
+    weight = (.8 * flow.weight(luma.shape) * np.clip((.025 - delta) / .018, 0, 1))[..., None]
+    warped_high = flow.warp(old[0], luma.shape)
+    high += weight * np.clip(warped_high - high, -.025, .025)
+    current["detail"] = high, luma
+    rgb = np.clip(low + high, 0.0, 1.0)
+    srgb = np.where(rgb <= .0031308, 12.92 * rgb, 1.055 * rgb ** (1.0 / 2.4) - .055)
+    return np.rint(srgb * 255.0).astype(np.uint8)
 
 
 def frequency_split(structural, detail, radius=8, eps=0.04, gain=1.25,

@@ -1284,6 +1284,9 @@ class Settings:
         self.profile_silhouette_clamp = self.default_get(data, 'profile_silhouette_clamp', True)
         # Stage 3: occlusion-weighted alignment, pre-ArcFace overlap isolation ('auto' | 'off'), pose-gated restores
         self.occlusion_weighted_alignment = self.default_get(data, 'occlusion_weighted_alignment', True)
+        self.temporal_trajectory_smooth = self.default_get(data, 'temporal_trajectory_smooth', True)
+        self.temporal_flow_mask_lock = self.default_get(data, 'temporal_flow_mask_lock', True)
+        self.temporal_hf_detail_carry = self.default_get(data, 'temporal_hf_detail_carry', True)
         self.pre_recognition_overlap_isolation = self.default_get(data, 'pre_recognition_overlap_isolation', 'auto')
         self.pose_gated_far_eye_damping = self.default_get(data, 'pose_gated_far_eye_damping', True)
         self.pose_gated_anatomical_restores = self.default_get(data, 'pose_gated_anatomical_restores', True)
@@ -1740,6 +1743,9 @@ class Settings:
             'auto_roll_recovery': self.auto_roll_recovery,
             'profile_silhouette_clamp': self.profile_silhouette_clamp,
             'occlusion_weighted_alignment': self.occlusion_weighted_alignment,
+            'temporal_trajectory_smooth': self.temporal_trajectory_smooth,
+            'temporal_flow_mask_lock': self.temporal_flow_mask_lock,
+            'temporal_hf_detail_carry': self.temporal_hf_detail_carry,
             'pre_recognition_overlap_isolation': self.pre_recognition_overlap_isolation,
             'pose_gated_far_eye_damping': self.pose_gated_far_eye_damping,
             'pose_gated_anatomical_restores': self.pose_gated_anatomical_restores,

@@ -4864,7 +4864,8 @@ def preview(payload: dict = Body(...)):
 
         filename = list_files_process[idx].filename
         target_info = None
-        if util.is_video(filename) or filename.lower().endswith("gif") or util.is_animated_webp(filename):
+        is_moving_preview = util.is_video(filename) or filename.lower().endswith("gif") or util.is_animated_webp(filename)
+        if is_moving_preview:
             from roop.capturer import _probe_video
             target_info = _probe_video(filename)
             if target_info and "sar_val" in target_info:
@@ -5132,7 +5133,11 @@ def preview(payload: dict = Body(...)):
                 from roop import preview_diagnostics as _pdiag
                 _diag_sink = _pdiag.begin()
             try:
-                swapped = live_swap(current_frame, options, input_facesets=mapped)
+                if is_moving_preview:
+                    swapped = live_swap(current_frame, options, input_facesets=mapped,
+                                        frame_index=int(frame), preview_media=filename)
+                else:
+                    swapped = live_swap(current_frame, options, input_facesets=mapped)
             finally:
                 if _want_diag:
                     _pdiag.end()

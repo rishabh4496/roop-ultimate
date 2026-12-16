@@ -211,9 +211,17 @@ class BatchProcessingMixin:
         _prof_reset()
         _temporal_expression_enabled = bool(
             getattr(getattr(self, '_temporal_expression', None), 'enabled', False))
+        flow_mask = getattr(self.options, 'temporal_flow_mask_lock', False)
+        carry_detail = getattr(self.options, 'temporal_hf_detail_carry', False)
+        face_video = not getattr(self.options, 'frame_processing', False)
+        ordered_crops = face_video and any(
+            (flow_mask and p.type == 'mask' and p.processorname != 'mask_occluder')
+            or (carry_detail and p.type == 'enhance') for p in self.processors)
         self._temporal_mode = bool(
             getattr(roop.globals, 'temporal_detection', False)
-            or _temporal_expression_enabled)
+            or _temporal_expression_enabled
+            or ordered_crops
+            or (face_video and getattr(self.options, 'temporal_trajectory_smooth', False)))
         self._temporal_faces = None
         self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
         self.stage2_frame_plan = {}
@@ -864,14 +872,19 @@ class BatchProcessingMixin:
             gc.disable()
 
         progress_bar_format = PROGRESS_BAR_FORMAT
+        if ordered_crops:
+            from roop.flow_backend import CropFlowHistory
+
+            self._crop_flow = CropFlowHistory()
         try:
             scheduler_enabled = str(os.environ.get(
                 'ROOP_UNIFIED_SCHEDULER', '1')).strip().lower() not in (
                     '0', 'false', 'no', 'off')
             use_unified_scheduler = bool(
-                scheduler_enabled and self._runtime_scheduler is not None and
-                self._runtime_scheduler.frame_pipeline_allowed(
-                    stateful_stabilization=False))
+                scheduler_enabled and self._runtime_scheduler is not None
+                and self._runtime_scheduler.frame_pipeline_allowed(stateful_stabilization=ordered_crops))
+            if ordered_crops and not use_unified_scheduler:
+                threads = self.num_threads = self.processing_threads = 1
             if scheduler_enabled and self._runtime_scheduler is not None:
                 print('[RuntimeScheduler] unified coordinator ON: '
                       f"mode={'frame' if use_unified_scheduler else 'ordered-chunk'}, "
@@ -994,6 +1007,7 @@ class BatchProcessingMixin:
             _hdr_pipeline.end_session()
             self.frames_queue.clear()
             self.processed_queue.clear()
+            self._crop_flow = None
             self._temporal_mode = False
             self._temporal_faces = None
             self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
