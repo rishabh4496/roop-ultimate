@@ -687,25 +687,6 @@ def track_occ_absorb_max() -> int:
         return 15
 
 
-# ── A track's IDENTITY is read off its frontal frames (2026-12-12) ────────────
-# A track's identity mean (finalised after the scan, used to bind the track to a
-# person and to carry hard frames past the identity-confidence gate) averaged
-# every accepted observation equally. A head turn drags it: on a scripted
-# 0->70->0 deg turn whose frontal frames sit 0.15-0.25 from the person, the
-# profile frames pulled the mean far enough that, under the identity-confidence
-# setting this install runs (0.7), the track was refused binding and 26 of 30
-# frames went unswapped. The embedder is least reliable exactly where the head is
-# turned, so a turned frame now counts for less: full weight up to POSE_W_FULL
-# degrees of yaw, falling linearly to POSE_W_FLOOR at POSE_W_ZERO. A track that is
-# all-frontal or all-profile gets the same mean as before (uniform weights), and
-# the ONLINE association EMA is untouched -- it should follow what the face looks
-# like now. ROOP_TRACK_POSE_WEIGHT=0 restores the unweighted mean.
-_TRACK_POSE_WEIGHT = os.environ.get('ROOP_TRACK_POSE_WEIGHT', '1').strip().lower() not in ('0', 'off', 'false')
-_POSE_W_FULL_DEG = 30.0
-_POSE_W_ZERO_DEG = 60.0
-_POSE_W_FLOOR = 0.1
-
-
 # ── Judging a leftover fragment against the TRACK instead of the photo ───────
 # Every gate above compares a track's mean to the CAPTURED STILLS, and that
 # comparison has a floor nothing can lower: the same person's turned or

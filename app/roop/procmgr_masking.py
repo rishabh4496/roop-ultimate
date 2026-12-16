@@ -934,8 +934,6 @@ class MaskingMixin:
                            '[Grain] sensor-noise match failed; this face was composited without it: %s: %s'
                            % (type(exc).__name__, str(exc)[:160]))
 
-        _compositing_engine = str(os.environ.get('ROOP_COMPOSITING_ENGINE', '0')).strip().lower() not in (
-            '0', 'false', 'no', 'off')
         if stage4 is not None:
             from roop.compositor import camera_match, laplacian_blend
 
@@ -955,22 +953,7 @@ class MaskingMixin:
                 blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
                                if stage4.settings.mode == 'multiband' else
                                linear_blend.blend(roi_paste, roi_target, roi_matte))
-        elif _compositing_engine:
-            try:
-                from roop.compositing_engine import COMPOSITING_ENGINE
-                blended_roi = COMPOSITING_ENGINE.composite_roi(
-                    roi_paste, roi_target, roi_matte,
-                    enable_photometric=True,
-                    enable_linear_blend=True,
-                    enable_multiband=True,
-                    enable_sharpening=True
-                )
-            except Exception as exc:
-                _swallowed("roop/procmgr_masking.py:compositing_engine", exc, "compositing engine fallback")
-                blended_roi = None
         else:
-            blended_roi = None
-        if blended_roi is None:
             # The default composite, mixed in LINEAR LIGHT and rounded (roop.linear_blend):
             # an sRGB code-value mix darkened every soft matte edge that meets a contrasting
             # occluder, and the truncating cast below took another 0.5 level off the same
@@ -1887,7 +1870,7 @@ class MaskingMixin:
             plate = self.apply_color_transfer(plate, roi)
 
             m = mask[:, :, np.newaxis]
-            frame[min_y:max_y, min_x:max_x] = (plate * m + roi * (1 - m)).astype(np.uint8)
+            frame[min_y:max_y, min_x:max_x] = linear_blend.blend(plate, roi, m)
 
             if self.options.show_face_area_overlay:
                 blue = np.zeros_like(frame[min_y:max_y, min_x:max_x])
@@ -1964,7 +1947,7 @@ class MaskingMixin:
             mask *= max(0.0, min(1.0, float(strength)))
 
             mask = mask[:, :, np.newaxis]
-            blended = (color_corrected_mouth * mask + roi * (1 - mask)).astype(np.uint8)
+            blended = linear_blend.blend(color_corrected_mouth, roi, mask)
             frame[min_y:max_y, min_x:max_x] = blended
 
             if self.options.show_face_area_overlay:

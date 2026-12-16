@@ -422,13 +422,6 @@ class UltraMaxRuntimeState:
             "composite": 0,
             "encode": 0,
         }
-        try:
-            from roop import pipeline_concurrency
-            engine = getattr(pipeline_concurrency, "_ACTIVE_ENGINE", None)
-            if engine and hasattr(engine, "get_queue_depths"):
-                queue_depths = engine.get_queue_depths()
-        except Exception as exc:
-            swallowed("enhancer_routes.queue_sample", exc)
 
         return TelemetryMetrics(
             timestamp=now,

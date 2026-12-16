@@ -195,47 +195,5 @@ class OcclusionDoesNotRefuseTheSwapTest(unittest.TestCase):
         self.assertEqual(list(updated), ['faceswap', 'mask_xseg', 'mask_occluder'])
 
 
-class SwapperSurfaceTest(unittest.TestCase):
-    """Spec 2: `face_swapper.py`'s own surface, and its honesty about scope."""
-
-    def test_it_exposes_tracklet_persistence(self):
-        from roop.processors.frame import face_swapper
-
-        self.assertTrue(callable(face_swapper.track_faces))
-        self.assertTrue(callable(face_swapper.process_frame_tracked))
-
-    def test_the_occluder_mask_precedes_the_landmark_consumers(self):
-        """Blink and mouth retention must not read hallucinated landmarks.
-
-        The mask is the only thing in that function that knows which landmarks
-        are behind an object. Computed after them -- as it was -- it cannot
-        inform them, and the target's eyelid gets pasted through the hand.
-        """
-        source = (APP / 'roop' / 'processors' / 'frame' /
-                  'face_swapper.py').read_text(encoding='utf-8')
-        mask_at = source.index('occlusion_mask = compute_occlusion_mask(')
-        repair_at = source.index('pts_crop, occlusion_state = _repair_occluded_landmarks(')
-        dynamics_at = source.index('swapped_crop, _ = apply_facial_dynamics(')
-        self.assertLess(mask_at, repair_at)
-        self.assertLess(repair_at, dynamics_at)
-
-    def test_clearing_temporal_state_also_clears_the_tracklets(self):
-        """A tracker carried across clips coasts the last clip's people into this one."""
-        from roop.processors.frame import face_swapper
-
-        face_swapper._GLOBAL_TRACKER.update(
-            [{'bbox': (0.0, 0.0, 10.0, 10.0)}], 0)
-        self.assertTrue(face_swapper._GLOBAL_TRACKER.tracks)
-        face_swapper.clear_temporal_state()
-        self.assertFalse(face_swapper._GLOBAL_TRACKER.tracks)
-
-    def test_it_says_it_is_not_the_render_path(self):
-        """Its header must keep pointing at ProcessMgr, or the next reader edits dead code."""
-        source = (APP / 'roop' / 'processors' / 'frame' /
-                  'face_swapper.py').read_text(encoding='utf-8')
-        self.assertIn('It is not', source)
-        self.assertIn('roop.ProcessMgr', source)
-
-
 if __name__ == '__main__':
     unittest.main()

@@ -10,6 +10,8 @@ import math
 import cv2
 import numpy as np
 
+from roop import linear_blend
+
 import roop.globals
 from roop.typing import Frame
 from roop.degrade import swallowed as _swallowed
@@ -347,9 +349,8 @@ def reconstruct_inner_mouth_geometry(swapped_frame: Frame, plate_frame: Frame, f
             alpha *= np.clip(own, 0.0, 1.0)
 
     # Blend restored inner mouth into swapped ROI
-    blended_roi = swap_roi * (1.0 - alpha) + restored_interior * alpha
     out = swapped_frame.copy()
-    out[ry1:ry2, rx1:rx2] = np.clip(blended_roi, 0, 255).astype(np.uint8)
+    out[ry1:ry2, rx1:rx2] = linear_blend.blend(restored_interior, swap_roi, alpha)
     return out
 
 

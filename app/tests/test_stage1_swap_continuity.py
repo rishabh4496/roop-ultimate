@@ -237,14 +237,6 @@ class GateB_HeadTurn(unittest.TestCase):
         out, audit, _ = run_clip(turn_script(), [A], idconf=0.7)
         self.assertEqual(bad_frames(out, self.expect), [], audit)
 
-    def test_without_pose_weighting_the_profile_frames_drop_under_that_gate(self):
-        """The control: the unweighted track mean misses the 0.30 bar, so every frame
-        whose own distance is over it goes unswapped."""
-        with patch('roop.procmgr_tracking._TRACK_POSE_WEIGHT', False):
-            out, _audit, _ = run_clip(turn_script(), [A], idconf=0.7)
-        self.assertGreaterEqual(len(bad_frames(out, self.expect)), 10)
-
-
 # ── (c) two faces crossing ───────────────────────────────────────────────────
 
 def _xa(f):

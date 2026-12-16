@@ -1048,8 +1048,8 @@ def get_processing_plugins(masking_engine, swap_model='inswapper', target_face=N
         return dispatch_adaptive_lod(target_face, masking_engine=str(effective_mask or 'RealityUX')).plugins
 
     # File-style names (hyperswap_1a_256, hififace_256) -> SWAP_MODELS keys;
-    # every existing key passes through unchanged. See model_registry.
-    from roop.processors.frame.model_registry import canonical_swap_model
+    # every existing key passes through unchanged. See swapper_contract.
+    from roop.swapper_contract import canonical_swap_model
     processors = {"faceswap": {"swap_model": canonical_swap_model(swap_model)}}
 
     # Normalize alternate casing from UI/profiles (e.g. CodeFormer -> Codeformer)
@@ -1447,7 +1447,7 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
     global clip_text, process_mgr
 
     # One name for the governor, ProcessOptions and the plugins below.
-    from roop.processors.frame.model_registry import canonical_swap_model
+    from roop.swapper_contract import canonical_swap_model
     swap_model = canonical_swap_model(swap_model)
     roop.globals.is_preview = False
     release_resources()

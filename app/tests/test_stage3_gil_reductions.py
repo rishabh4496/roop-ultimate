@@ -80,25 +80,20 @@ class ParserClassLookupIsBitIdentical(unittest.TestCase):
 
 
 def _reference_hist_match(face_img, orig_crop, strength):
-    """The pre-Phase-3 MergerMixin.apply_hist_match, verbatim."""
+    """MergerMixin.apply_hist_match without OpenCV: the NumPy statement of the same match."""
     import cv2
+    from roop.appearance_conditioning import skin_stats_mask
+    from roop.procmgr_merger import _match_table
     s = float(strength)
     if abs(s) < 1e-6:
         return face_img
     s = min(1.0, max(0.0, s))
+    src_in, ref_in = skin_stats_mask(face_img.shape) > 0, skin_stats_mask(orig_crop.shape) > 0
     matched = np.empty_like(face_img)
     for c in range(3):
-        src_c = face_img[:, :, c]
-        src_hist = np.bincount(src_c.ravel(), minlength=256).astype(np.float64)
-        ref_hist = np.bincount(orig_crop[:, :, c].ravel(), minlength=256).astype(np.float64)
-        src_total, ref_total = src_hist.sum(), ref_hist.sum()
-        if src_total <= 0 or ref_total <= 0:
-            matched[:, :, c] = src_c
-            continue
-        src_cdf = np.cumsum(src_hist) / src_total
-        ref_cdf = np.cumsum(ref_hist) / ref_total
-        lut = np.interp(src_cdf, ref_cdf, np.arange(256, dtype=np.float64))
-        matched[:, :, c] = np.clip(lut, 0, 255).astype(np.uint8)[src_c]
+        src_hist = np.bincount(face_img[:, :, c][src_in], minlength=256).astype(np.float64)
+        ref_hist = np.bincount(orig_crop[:, :, c][ref_in], minlength=256).astype(np.float64)
+        matched[:, :, c] = _match_table(src_hist, ref_hist)[face_img[:, :, c]]
     if s >= 1.0 - 1e-6:
         return matched
     return cv2.addWeighted(matched, s, face_img, 1.0 - s, 0)

@@ -408,8 +408,8 @@ def test_the_prepass_seals_the_trajectory_and_the_batch_runner_records_it():
 
 def test_stage3_does_not_read_it():
     """The honest limit: nothing on the swap path takes a matrix from this cache (see the module docstring)."""
-    for rel in ('roop/ProcessMgr.py', 'roop/face_util.py', 'roop/processors/frame/face_swapper.py',
-                'roop/processors/frame/onnx_swappers.py', 'roop/procmgr_masking.py'):
+    for rel in ('roop/ProcessMgr.py', 'roop/face_util.py', 
+                'roop/procmgr_masking.py'):
         assert 'trajectory_cache' not in _src(rel), rel
 
 

@@ -61,7 +61,6 @@ def _workload(faces=1, enhanced=True, stabilized=True, width=1280, height=720):
         faces_per_frame=faces,
         enhancement_enabled=enhanced,
         enhancement_model="UltraMax" if enhanced else "",
-        stabilization_enabled=stabilized,
         upscaling_enabled=False,
         temporal_detection_enabled=stabilized,
         video_length_frames=1000,
@@ -71,40 +70,6 @@ def _workload(faces=1, enhanced=True, stabilized=True, width=1280, height=720):
 
 
 class RuntimeOptimizerTests(unittest.TestCase):
-    def test_mask_and_enhancer_smoothing_receive_stabilization_workers(self):
-        # Face-position smoothing can be off while mask/enhancer smoothing
-        # still needs the ordered parallel-block scheduler.
-        for enabled in ('stabilize_face', 'stabilize_mask', 'stabilize_enhancer'):
-            with self.subTest(enabled=enabled):
-                settings = {name: name == enabled for name in
-                            ('stabilize_face', 'stabilize_mask', 'stabilize_enhancer')}
-                workload = WorkloadProfiler().profile(
-                    settings=settings, resolution=(1280, 720), faces_per_frame=2)
-                self.assertTrue(workload.stabilization_enabled)
-                for vram in (6.0, 12.0):
-                    tuning, *_ = AutoTuner().tune(_hardware(vram), workload)
-                    self.assertGreater(tuning.stabilization_workers, 1)
-                    self.assertLessEqual(tuning.stabilization_workers, tuning.worker_count)
-
-    def test_no_smoothing_does_not_allocate_stabilization_workers(self):
-        workload = WorkloadProfiler().profile(settings={}, resolution=(1280, 720))
-        self.assertFalse(workload.stabilization_enabled)
-        tuning, *_ = AutoTuner().tune(_hardware(12.0), workload)
-        self.assertEqual(tuning.stabilization_workers, 1)
-
-    def test_explicit_4070_twelve_thread_profile_reaches_stabilization(self):
-        settings = {
-            'max_threads': 12,
-            '_threads_auto': False,
-            'auto_thread_selection': False,
-            'stabilize_face': False,
-            'stabilize_mask': True,
-            'stabilize_enhancer': True,
-        }
-        tuning, *_ = AutoTuner().tune(
-            _hardware(12.0), _workload(), settings)
-        self.assertEqual(tuning.worker_count, 12)
-        self.assertEqual(tuning.stabilization_workers, 12)
 
     def test_two_face_default_preserves_both_vram_tiers(self):
         for vram, expected in ((6.0, 0), (11.99, 2), (12.0, 2)):

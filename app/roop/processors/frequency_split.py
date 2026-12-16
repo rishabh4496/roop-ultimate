@@ -34,13 +34,6 @@ algorithm.
 import cv2
 import numpy as np
 
-# Reinhard std ratios are clamped to this band. `procmgr_color` bounds its own
-# LAB transfer to exactly the same [0.80, 1.20] and for the same reason: an
-# unbounded ratio multiplies a colour cast instead of removing one, and on a
-# low-variance crop (an evenly lit cheek filling the frame) the ratio runs away
-# entirely.
-_STD_LO, _STD_HI = 0.80, 1.20
-
 # Guard for the variance divisions below. Small enough not to bias `a` on real
 # image variance, large enough that a perfectly flat patch cannot divide by 0.
 _EPS = 1e-6
@@ -178,41 +171,3 @@ def frequency_split_luma(structural, detail, radius=8, eps=0.04, gain=1.25,
     return cv2.convertScaleAbs(out)
 
 
-def reinhard_lab(image, reference, strength=1.0, l_weight=1.0):
-    """Match `image`'s LAB mean/std to `reference`'s (Reinhard et al. 2001).
-
-    `image` and `reference` are uint8 BGR; they need not share a shape, since
-    only their global statistics are used.
-
-    The per-channel std ratio is clamped to [0.80, 1.20]. An affine rescale
-    about the mean cannot blur -- it scales every deviation, high-frequency
-    ones included, by one constant -- but an UNCLAMPED ratio can amplify a
-    low-variance crop's noise without bound, and can multiply a cast rather
-    than remove it. `procmgr_color`'s RCT already carries this clamp.
-
-    `l_weight` scales the luminance transfer separately from chrominance. Full
-    L matching drags the restored face's contrast back toward the degraded
-    crop's, giving back part of what the restorer just recovered; the A/B
-    channels carry the colour cast this transfer exists to remove and have no
-    such downside.
-    """
-    src = cv2.cvtColor(np.ascontiguousarray(image, dtype=np.uint8),
-                       cv2.COLOR_BGR2LAB).astype(np.float32)
-    ref = cv2.cvtColor(np.ascontiguousarray(reference, dtype=np.uint8),
-                       cv2.COLOR_BGR2LAB).astype(np.float32)
-
-    s_mean, s_std = cv2.meanStdDev(src)
-    r_mean, r_std = cv2.meanStdDev(ref)
-    s_mean = s_mean.reshape(3).astype(np.float32)
-    s_std = s_std.reshape(3).astype(np.float32)
-    r_mean = r_mean.reshape(3).astype(np.float32)
-    r_std = r_std.reshape(3).astype(np.float32)
-
-    ratio = np.clip(r_std / np.maximum(s_std, 1e-3), _STD_LO, _STD_HI)
-    matched = (src - s_mean) * ratio + r_mean
-
-    w = np.array([float(strength) * float(l_weight),
-                  float(strength), float(strength)], dtype=np.float32)
-    out = src + w * (matched - src)
-    return cv2.cvtColor(np.clip(out, 0.0, 255.0).astype(np.uint8),
-                        cv2.COLOR_LAB2BGR)

@@ -86,7 +86,6 @@ class SchedulerBudget:
     in_flight_limit: int
     worker_limit: int
     worker_buffer_frames: int
-    stabilization_chunk_frames: int
     estimated_host_bytes: int
     vram_margin_ratio: float
     ram_margin_ratio: float
@@ -123,14 +122,10 @@ class SchedulerBudget:
         # 280-thread setting look like a multi-gigabyte queue requirement even
         # though the ordered stream has one active frame.
         worker_buffer_frames = 1
-        stabilization_chunk_frames = (max(0, int(tuning.stabilization_chunk_size or 0))
-                                       if workload.stabilization_enabled else 0)
-        # Reserve host memory for worker destinations and any stateful
-        # stabilizer chunk before admitting queue slots. This is an estimate,
-        # not an allocation: the existing stabilizer owns its chunk buffers.
+        # Reserve host memory for worker destinations before admitting queue
+        # slots. This is an estimate, not an allocation.
         per_frame_bytes = frame_bytes * 2
-        reserved_bytes = frame_bytes * (worker_buffer_frames +
-                                        stabilization_chunk_frames)
+        reserved_bytes = frame_bytes * worker_buffer_frames
         queue_budget = max(per_frame_bytes,
                            ram_budget - min(reserved_bytes,
                                             max(0, ram_budget - per_frame_bytes)))
@@ -145,8 +140,7 @@ class SchedulerBudget:
         # frame lease, not their sum, is the real number of live frames.
         buffered_frames = in_flight
         estimated_host_bytes = frame_bytes * (
-            buffered_frames * 2 + worker_buffer_frames +
-            stabilization_chunk_frames)
+            buffered_frames * 2 + worker_buffer_frames)
 
         # Margins are environment-tunable fractions of detected capacity.  A
         # small-card policy therefore gets the same rule as a desktop card,
@@ -162,7 +156,6 @@ class SchedulerBudget:
             in_flight_limit=in_flight,
             worker_limit=workers,
             worker_buffer_frames=worker_buffer_frames,
-            stabilization_chunk_frames=stabilization_chunk_frames,
             estimated_host_bytes=estimated_host_bytes,
             vram_margin_ratio=max(0.01, min(0.50, vram_margin)),
             ram_margin_ratio=max(0.01, min(0.50, ram_margin)),
@@ -653,7 +646,6 @@ class UnifiedRuntimeScheduler:
                 "frame_bytes": self.budget.frame_bytes,
                 "ram_budget_bytes": self.budget.ram_budget_bytes,
                 "worker_buffer_frames": self.budget.worker_buffer_frames,
-                "stabilization_chunk_frames": self.budget.stabilization_chunk_frames,
                 "estimated_host_bytes": self.budget.estimated_host_bytes,
                 "pinned_host_memory": self.budget.pinned_host_memory,
                 "pinned_memory_reason": self.budget.pinned_memory_reason,

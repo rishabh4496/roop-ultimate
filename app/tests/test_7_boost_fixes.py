@@ -67,7 +67,6 @@ class TestBoostFixes(unittest.TestCase):
         mock_profile = MagicMock()
         mock_profile.hardware.vram_total_gb = 12.0
         mock_profile.tuning.stabilization_chunk_size = 32
-        mock_profile.tuning.stabilization_workers = 4
         mock_profile.tuning.queue_depth = 8
         mock_profile.tuning.batch_size = 2
         mock_profile.tuning.tile_batch_size = 2

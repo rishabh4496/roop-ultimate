@@ -36,12 +36,9 @@ UNMANAGED = {
 
     # -- own ladders that already verify the built session ---------------------
     "roop/recognition_engine.py": (1, "tiered engine: warm-up inference + provider post-check per tier, final tier CPU by design"),
-    "roop/processors/frame/inference_engine.py": (2, "_check_finite diagnostic + OptimizedInferenceSession (own tiers, ProviderFallbackError under strict)"),
-    "roop/processors/frame/onnx_swappers.py": (2, "the non-CUDA/TensorRT branch by construction + a CPU converter"),
     "roop/optimized_processor.py": (1, "create_onnx_session: candidate ladder that rejects GPU-requested sessions with no active GPU provider; no bare-CPU candidate after a GPU request"),
     "roop/trt_session_builder.py": (2, "TensorRT-only strict builder (own assert, no fallback) + a CPU metadata read"),
     "roop/trt_bound_session.py": (2, "TensorRT bound/graph sessions: own provider check, opt-in ROOP_TRT_BOUND"),
-    "roop/trt_engine.py": (1, "TensorrtInferenceSession: checks active_providers[0] itself"),
     "roop/trt_quant.py": (1, "offline calibration run"),
     "core/trt_precision_surgeon.py": (2, "TRT precision surgeon probe sessions"),
     "roop/retinaface.py": (2, "CPU default in the constructor + a build_session_with_fallback lambda (detectors keep its printed, recorded CPU rung: get_all_faces swallows detector exceptions, so a raise there would give a silently unswapped render)"),
@@ -50,7 +47,6 @@ UNMANAGED = {
     # -- measurement tools --------------------------------------------------
     "benchmark_speed.py": (1, "benchmark harness: builds the session it measures with the providers under test"),
     "roop/bench.py": (1, "stage benchmark: builds with the providers under test"),
-    "roop/inference_optimizer.py": (1, "mode comparison that includes a CPU mode on purpose"),
 }
 
 # Modules whose GPU sessions were moved onto the factory. Each must still use it.
@@ -64,8 +60,8 @@ MIGRATED = [
     "roop/processors/Mask_XSeg3.py", "roop/processors/Frame_Masking.py",
     "roop/processors/Frame_Upscale.py", "roop/processors/Frame_Colorizer.py",
     "roop/processors/Lipsync_Wav2Lip.py", "roop/processors/FaceSwapInsightFace.py",
-    "roop/processors/Expression_LivePortrait.py", "roop/processors/frame/face_swapper.py",
-    "roop/processors/frame/onnx_swappers.py", "roop/rife.py", "roop/yoloface.py",
+    "roop/processors/Expression_LivePortrait.py",
+    "roop/rife.py", "roop/yoloface.py",
     "roop/recognizer_adaface.py",
 ]
 

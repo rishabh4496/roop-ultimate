@@ -14,7 +14,7 @@ for p in (str(REPO_ROOT), str(APP_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from roop.processors.frame import face_swapper
+from roop import eyelid_preserver
 from roop.procmgr_masking import MaskingMixin
 
 
@@ -107,13 +107,13 @@ class EyeMouthPassthroughTest(unittest.TestCase):
     def test_ear_calculation_open_and_closed_eyes(self):
         """Confirm EAR formula differentiates open eyes (> 0.25) from closed eyes (< 0.21)."""
         open_pts = create_mock_68_landmarks(left_eye_open=True, right_eye_open=True)
-        l_ear_open, r_ear_open, mean_open = face_swapper.compute_eye_aspect_ratios(open_pts)
+        l_ear_open, r_ear_open, mean_open = eyelid_preserver.compute_eye_aspect_ratios(open_pts)
 
         self.assertGreater(l_ear_open, 0.25, "Open left eye EAR should be well above threshold")
         self.assertGreater(r_ear_open, 0.25, "Open right eye EAR should be well above threshold")
 
         closed_pts = create_mock_68_landmarks(left_eye_open=False, right_eye_open=False)
-        l_ear_closed, r_ear_closed, mean_closed = face_swapper.compute_eye_aspect_ratios(closed_pts)
+        l_ear_closed, r_ear_closed, mean_closed = eyelid_preserver.compute_eye_aspect_ratios(closed_pts)
 
         self.assertLess(l_ear_closed, 0.21, "Closed left eye EAR must be below 0.21 threshold")
         self.assertLess(r_ear_closed, 0.21, "Closed right eye EAR must be below 0.21 threshold")
@@ -121,7 +121,7 @@ class EyeMouthPassthroughTest(unittest.TestCase):
     def test_ear_triggers_eyelid_passthrough_mask(self):
         """Validating that EAR correctly triggers the passthrough mask when fed closed-eye coordinates."""
         closed_pts = create_mock_68_landmarks(left_eye_open=False, right_eye_open=False)
-        mask_closed = face_swapper.build_blink_eyelid_mask(closed_pts, self.shape, ear_threshold=0.21)
+        mask_closed = eyelid_preserver.build_blink_eyelid_mask(closed_pts, self.shape, ear_threshold=0.21)
 
         # Confirm mask is triggered and active in the eye regions
         left_eye_region = mask_closed[85:105, 65:95]
@@ -133,16 +133,16 @@ class EyeMouthPassthroughTest(unittest.TestCase):
 
         # Open eyes must NOT trigger the passthrough mask
         open_pts = create_mock_68_landmarks(left_eye_open=True, right_eye_open=True)
-        mask_open = face_swapper.build_blink_eyelid_mask(open_pts, self.shape, ear_threshold=0.21)
+        mask_open = eyelid_preserver.build_blink_eyelid_mask(open_pts, self.shape, ear_threshold=0.21)
         self.assertEqual(float(np.sum(mask_open)), 0.0,
                          "Open eyes should produce an empty eyelid passthrough mask")
 
     def test_multiscale_eyelid_blend_preserves_target_blinks(self):
         """Confirm multi-scale blending composites target eyelid seamlessly onto swapped face."""
         closed_pts = create_mock_68_landmarks(left_eye_open=False, right_eye_open=True)
-        eyelid_mask = face_swapper.build_blink_eyelid_mask(closed_pts, self.shape)
+        eyelid_mask = eyelid_preserver.build_blink_eyelid_mask(closed_pts, self.shape)
 
-        blended = face_swapper.blend_eyelid_multiscale(self.target_crop, self.swapped_crop, eyelid_mask)
+        blended = eyelid_preserver.blend_eyelid_multiscale(self.target_crop, self.swapped_crop, eyelid_mask)
 
         # The closed left eye region in blended crop should match target crop (B~120, R~210, G~160)
         left_eye_blended = blended[90:100, 75:85]
@@ -161,7 +161,7 @@ class EyeMouthPassthroughTest(unittest.TestCase):
     def test_restorer_attenuation_on_closed_eye_bbox(self):
         """Confirm GPEN/restorer enhancement is attenuated on the closed eye bounding box."""
         closed_pts = create_mock_68_landmarks(left_eye_open=False, right_eye_open=True)
-        is_blinking, att_mask = face_swapper.get_closed_eyes_attenuation(closed_pts, self.shape)
+        is_blinking, att_mask = eyelid_preserver.get_closed_eyes_attenuation(closed_pts, self.shape)
 
         self.assertTrue(is_blinking, "Blink state must be detected")
         # Attenuation mask should be near 0 over closed eye bbox
@@ -173,54 +173,6 @@ class EyeMouthPassthroughTest(unittest.TestCase):
         forehead_att = att_mask[30:50, 100:150]
         self.assertGreater(float(forehead_att.mean()), 0.95,
                            "Rest of face should receive full restoration")
-
-    def test_inner_mouth_passthrough_when_lip_separation_greater_than_8px(self):
-        """Confirm inner mouth mask activates and feathers by 3px when lip separation > 8px."""
-        open_mouth_pts = create_mock_68_landmarks(mouth_open=True)
-        mouth_mask = face_swapper.extract_inner_mouth_mask(open_mouth_pts, self.shape, min_separation=8.0, feather_px=3)
-
-        # Check mask activation inside oral cavity
-        cavity_center = mouth_mask[178:182, 125:131]
-        self.assertGreater(float(cavity_center.mean()), 0.80,
-                           "Oral cavity center should have high passthrough weight")
-
-        # Check 3-pixel contour feathering
-        # Boundary contour pixels should have smooth intermediate values (0.05 < value < 0.95)
-        boundary_px = mouth_mask[172, 128]
-        self.assertTrue(0.05 < boundary_px < 0.95,
-                        f"Boundary should be softly feathered by 3px, got {boundary_px}")
-
-        # Check passthrough composite preserves target mouth
-        composite = face_swapper.blend_inner_mouth_passthrough(self.target_crop, self.swapped_crop, mouth_mask)
-        mouth_pixels = composite[178:182, 125:131]
-        self.assertGreater(float(mouth_pixels[..., 0].mean()), 100.0,
-                           "Target actor's native oral cavity should be passed through")
-
-    def test_inner_mouth_passthrough_inactive_when_mouth_closed(self):
-        """Confirm inner mouth mask is completely disabled when lip separation <= 8px."""
-        closed_mouth_pts = create_mock_68_landmarks(mouth_open=False)
-        mouth_mask = face_swapper.extract_inner_mouth_mask(closed_mouth_pts, self.shape, min_separation=8.0)
-
-        self.assertEqual(float(np.sum(mouth_mask)), 0.0,
-                         "Closed mouth (sep <= 8px) must produce an empty inner mouth mask")
-
-    def test_unified_facial_dynamics_pipeline(self):
-        """Confirm unified apply_facial_dynamics integrates both blinks and inner-mouth retention."""
-        pts = create_mock_68_landmarks(left_eye_open=False, right_eye_open=True, mouth_open=True)
-        out, meta = face_swapper.apply_facial_dynamics(self.target_crop, self.swapped_crop, pts)
-
-        self.assertTrue(meta['is_blinking'])
-        self.assertTrue(meta['mouth_open'])
-        self.assertLess(meta['left_ear'], 0.21)
-        self.assertGreater(meta['right_ear'], 0.25)
-        self.assertGreater(meta['lip_separation'], 8.0)
-
-        # Both left eye and inner mouth should be blended from target
-        left_eye_pixels = out[90:100, 75:85]
-        self.assertGreater(float(left_eye_pixels[..., 0].mean()), 100.0)
-
-        mouth_pixels = out[178:182, 125:131]
-        self.assertGreater(float(mouth_pixels[..., 0].mean()), 100.0)
 
     def test_active_pipeline_preserves_only_visible_teeth(self):
         """Visible teeth survive the active 106-point full-frame compositor."""

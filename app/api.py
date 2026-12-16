@@ -1511,7 +1511,6 @@ _SETTINGS_INT_RANGES = {
     "max_threads": (1, 128),
     "num_swap_steps": (1, 5),
     "trt_contexts": (1, 4),
-    "stabilization_workers": (1, 12),
     "identity_lock_hold": (1, 30),
     "occlusion_grace_frames": (0, 45),
     "distributed_halo_frames": (0, 120),

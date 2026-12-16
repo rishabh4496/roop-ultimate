@@ -295,7 +295,6 @@ class BatchProcessingMixin:
         # laptop tier it may clamp the caller's worker count to one because
         # the measured multi-worker path violates the 2.5GB RSS ceiling.
         self.runtime_profile = None
-        self._runtime_stab_chunk = None
         self._runtime_stab_small = False
         self._runtime_queue_depth = None
         self._runtime_swap_batch_size = 1
@@ -346,7 +345,6 @@ class BatchProcessingMixin:
                 # saved/user-facing setting is never rewritten. An explicit
                 # codec remains authoritative.
                 roop.globals.video_encoder = self.runtime_profile.tuning.encoder
-            self._runtime_stab_chunk = self.runtime_profile.tuning.stabilization_chunk_size
             self._runtime_stab_small = self.runtime_profile.hardware.vram_total_gb < 7.0
             self._runtime_queue_depth = self.runtime_profile.tuning.queue_depth
             self._runtime_swap_batch_size = self.runtime_profile.tuning.batch_size
@@ -405,7 +403,6 @@ class BatchProcessingMixin:
                   f"swap_tile_batch={self._runtime_swap_tile_batch_size}, "
                   f"face_concurrency={self._runtime_face_concurrency}, "
                   f"in_flight={self._runtime_in_flight_frames}, "
-                  f"stab_chunk={self._runtime_stab_chunk}, "
                   f"profile={self.runtime_profile.cache_key}", flush=True)
             autotune = getattr(self.runtime_profile, 'autotune', {}) or {}
             if autotune:

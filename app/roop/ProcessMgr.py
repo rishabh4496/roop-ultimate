@@ -1164,7 +1164,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             p = self.reuseOldProcessor(key)
             if p is None:
                 classname = self.plugins[key]
-                module = 'roop.processors.' + classname
+                # the adaptive wrapper is not a processors/ plugin: no one-line bridge file for it
+                module = 'roop.adaptive_enhancer' if classname == 'AdaptiveEnhancer' else 'roop.processors.' + classname
                 p = str_to_class(module, classname)
             if p is not None:
                 extoption.update({"devicename": devicename})
@@ -4723,9 +4724,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         # a GAN prior to try to reproduce.
                         _cov = cv2.GaussianBlur(_cov, (0, 0), sigmaX=2)
                         _cov = (_cov.astype(np.float32) / 255.0)[:, :, None]
-                        enh_input = (_sw.astype(np.float32) * _cov
-                                     + _ctx.astype(np.float32) * (1.0 - _cov)
-                                     ).astype(np.uint8)
+                        enh_input = _linear_blend.blend(_sw, _ctx, _cov)
                     except Exception as e:
                         bar_write(f"[ProcessMgr] enhancer re-align failed: {e}")
                         _A, enh_input = None, _src_crop

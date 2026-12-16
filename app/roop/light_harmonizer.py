@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
+
+from roop import linear_blend
 from typing import Dict, Optional, Tuple, Any
 
 import roop.globals
@@ -389,7 +391,7 @@ def restore_eye_catchlights(
         # Transfer glint color and peak intensity onto swapped eye
         glint_pixels = tgt_roi.astype(np.float32)
         swp_float = swp_roi.astype(np.float32)
-        blended_roi = np.maximum(swp_float, swp_float * (1.0 - strength * glint_float) + glint_pixels * (strength * glint_float))
+        blended_roi = np.maximum(swp_float, linear_blend.blend(glint_pixels, swp_float, strength * glint_float))
         out[y0:y1, x0:x1] = np.clip(blended_roi, 0, 255).astype(np.uint8)
 
     return out

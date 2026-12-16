@@ -13,10 +13,6 @@ BENCH = (APP / "tests" / "phase12_benchmark.py").read_text(encoding="utf-8")
 
 
 class Phase12SchedulingContract(unittest.TestCase):
-    def test_small_vram_does_not_force_end_to_end_one_worker(self):
-        self.assertIn("stabilization_workers = worker if workload.stabilization_enabled",
-                      OPT)
-        self.assertNotIn("if self._runtime_stab_small and threads > 1:", PM)
 
 
 

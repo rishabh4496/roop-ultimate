@@ -720,8 +720,7 @@ class InstallerSignoff(unittest.TestCase):
             'mac-arm': {'sys_platform': 'darwin', 'platform_machine': 'arm64'},
             'win-arm': {'sys_platform': 'win32', 'platform_machine': 'ARM64'},
         }
-        expect = {'pynvvideocodec': (True, True, False, False), 'cuda-python': (True, True, False, False),
-                  'triton-windows': (True, False, False, False)}
+        expect = {'pynvvideocodec': (True, True, False, False), 'cuda-python': (True, True, False, False)}
         for name, want in expect.items():
             with self.subTest(package=name):
                 self.assertIn(name, reqs, f'{name} is used by the render path but is not in requirements.txt')

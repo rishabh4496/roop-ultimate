@@ -63,8 +63,7 @@ def track_source_index(binding):
         return binding[0] if binding else None
     return binding
 
-from roop.procmgr_runtime import (_TRACK_OCC_ABSORB, _TRACK_OCC_ABSORB_MAX, _TRACK_POSE_WEIGHT,
-                                  _POSE_W_FULL_DEG, _POSE_W_ZERO_DEG, _POSE_W_FLOOR)
+from roop.procmgr_runtime import (_TRACK_OCC_ABSORB, _TRACK_OCC_ABSORB_MAX,)
 from roop.procmgr_runtime import (_DEBUG_MATCH, _TRACK_EMB_MAX, _TRACK_ASSIGN_MAX,
                                   _TRACK_ASSIGN_MARGIN, _TRACK_ASSIGN_FLOOR,
                                   _TRACK_ASSIGN_FLOOR_ADAFACE,
@@ -131,11 +130,6 @@ def no_source_reason(dd, near, assign_max):
     if near > assign_max:
         return 'over the gate'
     return 'refused by margin/concurrency'
-
-
-def identity_weight(face):
-    """How much one observation counts toward its track's IDENTITY mean (0..1]."""
-    return 1.0
 
 
 def _readahead_depth(cap, budget_mb=256.0, lo=4, hi=16):
@@ -978,7 +972,6 @@ class TrackingMixin:
                         _lm = getattr(face, 'kps', None)
                     _pose = getattr(face, 'pose', None)
                     _mask = getattr(face, 'mask', None)
-                    _w0 = identity_weight(face)
                     best = {
                         'id': next_id,
                         'bbox': bbox,
@@ -993,10 +986,6 @@ class TrackingMixin:
                         'emb_sum': emb.astype(np.float64).copy(),
                         'emb_n': 1,
                         'emb_mean': emb.copy(),
-                        # The pose-weighted twin of emb_sum/emb_n, read only by
-                        # the identity finalisation after the scan.
-                        'id_wsum': emb.astype(np.float64) * _w0,
-                        'id_w': _w0,
                         'ada_sum': (None if dirty or ada_emb is None
                                     else np.asarray(ada_emb, dtype=np.float64).copy()),
                         'ada_n': (0 if dirty or ada_emb is None else 1),
@@ -1107,9 +1096,6 @@ class TrackingMixin:
                             best['emb_sum'] = emb.astype(np.float64).copy()
                             best['emb_n'] = 1
                             best['emb_mean'] = emb.copy()
-                            _w = identity_weight(face)
-                            best['id_wsum'] = emb.astype(np.float64) * _w
-                            best['id_w'] = _w
                             best['emb_dirty'] = False
                         else:
                             # Outlier filter: only update mean embedding if clean enough (distance <= 0.5)
@@ -1119,10 +1105,6 @@ class TrackingMixin:
                                 best['emb_mean'] = ((1.0 - alpha) * best['emb_mean'] + alpha * emb).astype(np.float32)
                                 best['emb_sum'] += emb
                                 best['emb_n'] += 1
-                                if best.get('id_wsum') is not None:
-                                    _w = identity_weight(face)
-                                    best['id_wsum'] = best['id_wsum'] + emb.astype(np.float64) * _w
-                                    best['id_w'] = float(best.get('id_w') or 0.0) + _w
                         if ada_emb is not None:
                             if best.get('emb_dirty') or not best.get('ada_n'):
                                 best['ada_sum'] = np.asarray(ada_emb, dtype=np.float64).copy()
@@ -1614,14 +1596,7 @@ class TrackingMixin:
             for t in tracks:
                 n = int(t.get('emb_n') or 0)
                 if n > 1 and t.get('emb_sum') is not None:
-                    # Pose-weighted when every observation was weighted (see
-                    # identity_weight); bit-identical to the plain mean when all
-                    # weights are 1.0.
-                    _wt = float(t.get('id_w') or 0.0)
-                    if t.get('id_wsum') is not None and _wt > 0.0:
-                        t['emb_mean'] = (np.asarray(t['id_wsum'], np.float64) / _wt).astype(np.float32)
-                    else:
-                        t['emb_mean'] = (np.asarray(t['emb_sum'], np.float64) / float(n)).astype(np.float32)
+                    t['emb_mean'] = (np.asarray(t['emb_sum'], np.float64) / float(n)).astype(np.float32)
 
         # Captured-target identity assignment must use the same recogniser on
         # both sides. Temporal continuity still uses the established w600k
@@ -1935,13 +1910,6 @@ class TrackingMixin:
             if src.get('emb_sum') is not None and dst.get('emb_sum') is not None:
                 dst['emb_sum'] = np.asarray(dst['emb_sum'], np.float64) + np.asarray(src['emb_sum'], np.float64)
                 dst['emb_n'] = int(dst.get('emb_n') or 0) + int(src.get('emb_n') or 0)
-                if dst.get('id_wsum') is not None and src.get('id_wsum') is not None:
-                    dst['id_wsum'] = (np.asarray(dst['id_wsum'], np.float64)
-                                      + np.asarray(src['id_wsum'], np.float64))
-                    dst['id_w'] = float(dst.get('id_w') or 0.0) + float(src.get('id_w') or 0.0)
-                else:
-                    dst.pop('id_wsum', None)        # one side unweighted: fall back to emb_sum
-                    dst.pop('id_w', None)
             src_ada_n = int(src.get('ada_n') or 0)
             if src_ada_n and src.get('ada_sum') is not None:
                 if int(dst.get('ada_n') or 0) and dst.get('ada_sum') is not None:

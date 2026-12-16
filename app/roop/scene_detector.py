@@ -53,25 +53,11 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
     carry-over across cut transitions.
     """
     flushed = {
-        'face_swapper_temporal': False,
-        'landmark_smoother': False,
-        'hf_stabilizer': False,
         'target_appearance': False,
-        'occlusion_mask': False,
         'smart_skip_patches': False,
-        'temporal_color': False,
-        'enhancer_stabilizer': False,
     }
 
-    # 1. Flush face_swapper's global smoother, motion blur, and injected maskers
-    try:
-        from roop.processors.frame.face_swapper import clear_temporal_state
-        clear_temporal_state()
-        flushed['face_swapper_temporal'] = True
-    except Exception as _exc:
-        _swallowed("scene_detector.py:flush_face_swapper", _exc, "fallback continued")
-
-    # 2. Flush Temporal ROI Delta-Skipper warped patch cache
+    # 1. Flush Temporal ROI Delta-Skipper warped patch cache
     try:
         from roop.temporal_smart_skip import clear_track_patches
         clear_track_patches()
@@ -79,7 +65,7 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
     except Exception as _exc:
         _swallowed("scene_detector.py:flush_smart_skip", _exc, "fallback continued")
 
-    # 3. Reset target appearance stats when present.
+    # 2. Reset target appearance stats when present.
     if mgr is not None:
         target_app = getattr(mgr, '_target_appearance', None)
         if target_app is not None and hasattr(target_app, 'reset'):
