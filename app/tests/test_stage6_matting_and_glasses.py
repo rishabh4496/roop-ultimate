@@ -37,6 +37,11 @@ import settings  # noqa: E402
 import provision_runtime  # noqa: E402
 
 
+def load_tests(loader, tests, pattern):
+    from tests.unittest_shim import load_tests_for
+    return load_tests_for(globals())
+
+
 def _make_hair_scene(h: int = 512, w: int = 512):
     """Target with dark hair + semi-transparent wispy strands over forehead; swapped with lighter skin."""
     target = np.full((h, w, 3), (140, 170, 210), dtype=np.uint8)
@@ -309,3 +314,66 @@ def test_eyeglass_frame_iou_glare_and_fast_short_circuit():
     per_call_ms = ((time.perf_counter() - t0) * 1000.0) / iters
     assert res is swapped
     assert per_call_ms < 0.05, f"Non-glasses short-circuit took {per_call_ms:.4f} ms (>= 0.05 ms)"
+
+
+def test_stage4_paste_upscale_integrates_hair_matte_and_eyeglasses():
+    """Verify Stage4Layer carries hair_alpha and glasses_labels cleanly through paste_upscale."""
+    from types import SimpleNamespace
+    from roop.compositor import Stage4Layer
+    from roop.mask_engine import SIZE, build_mask
+    from roop.procmgr_masking import MaskingMixin
+    from roop.stage4_settings import Stage4Settings, values
+
+    target, swapped, labels, frame_gt, glare_soft, _ = _make_glasses_scene(512, 512)
+    hair_tgt, hair_swp, hair_lbls, _ = _make_hair_scene(512, 512)
+    # Combine hair cap onto top of glasses target/swapped/labels
+    target[:160, :] = hair_tgt[:160, :]
+    swapped[:160, :] = hair_swp[:160, :]
+    labels[:160, :] = hair_lbls[:160, :]
+
+    engine = Mask_HairMatte()
+    engine.Initialize({})
+    ha_roi, ha_box, _ = engine.compute_roi_alpha(target, labels=labels, mode="auto")
+    assert ha_roi is not None and ha_box is not None
+
+    ones = np.ones((SIZE, SIZE), np.float32)
+    s4_settings = Stage4Settings.from_values(values({
+        "compositing_mode": "soft_alpha",
+        "stage4_color_mode": "none",
+        "stage4_lighting_strength": 0.0,
+        "dynamic_detail_strength": 0.0,
+        "stage4_acuity_strength": 0.0,
+        "stage4_grain_strength": 0.0,
+    }))
+    bundle = build_mask(ones, labels, ones, preserve=s4_settings.preserve - {"glasses"}, gaussian_blur=0)
+    layer = Stage4Layer(
+        s4_settings, bundle, bundle.final_alpha, target, target.copy(),
+        options=SimpleNamespace(
+            hair_strand_matting="auto",
+            eyeglass_preservation="auto",
+            hdr_cast_shadow_transfer=False,
+            skin_undertone_continuity=False,
+            corneal_catchlight_transfer=False,
+            expression_micro_wrinkles=False,
+            camera_lens_grain_match=False,
+        ),
+        hair_alpha=(ha_roi, ha_box),
+        glasses_labels=labels,
+    )
+
+    class _DummyMgr(MaskingMixin):
+        options = SimpleNamespace(
+            blend_ratio=1.0,
+            show_face_area_overlay=False,
+            profile_silhouette_clamp=False,
+        )
+
+    mgr = _DummyMgr()
+    M = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
+    frame_out = mgr.paste_upscale(
+        swapped, swapped, M, target.copy(), 1.0, [0, 0, 0, 0, 20.0, 10.0], stage4=layer
+    )
+    assert frame_out.shape == target.shape and frame_out.dtype == np.uint8
+    # Eyeglass glare & frame survived paste_upscale
+    assert float(frame_out[glare_soft > 0.5].max()) >= 220.0
+    assert float(frame_out[frame_gt > 0].mean()) < 45.0

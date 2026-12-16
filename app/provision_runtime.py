@@ -332,8 +332,8 @@ def provision_matting_weights(models_dir: str | None = None) -> bool:
         if path:
             _print(f"MatAnyone-E weights verified at {path}")
             return True
-    except Exception as exc:
-        _print(f"MatAnyone-E weights skipped ({exc}); guided-trimap fallback active")
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        print(f"[Provision] MatAnyone-E weights skipped ({exc}); guided-trimap fallback active", flush=True)
     return False
 
 
