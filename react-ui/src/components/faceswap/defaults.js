@@ -14,6 +14,8 @@
 // output codec/quality, server options, perf knobs) so a reset never touches
 // anything outside this tab.
 export const FACESWAP_DEFAULTS = {
+  active_preset: 'cinematic_video',
+  debug_overlay_mode: 'off',
   // Swap settings
   swap_model: 'realswap',
   face_detection_mode: 'Selected face',
@@ -24,15 +26,24 @@ export const FACESWAP_DEFAULTS = {
   face_detector_nms: 0.3,
   detector_scale_pyramid: 'auto',
   refine_landmarks: true,
-  // Angled-face alignment sits in the same alignment group as the two settings
-  // either side of it and was the last Face Swap control missing here, so
-  // "Reset defaults" restored its neighbours and silently left this one at
-  // whatever it was — the same gap expression_restore_strength had below.
-  // 'off'. All three angle layers below key on a 5-point pose solve that fits ONE
-  // reference head, and nose protrusion carries most of the yaw signal — so a
-  // prominent-nosed person turning 30° is read as 45° and gets a crop, a trim and
-  // a fade meant for a pose they are not in. Kept selectable; see
-  // The other two layers of the same angle structure.
+  // Stage 2 & 3 3DMM geometry, occlusion & multiview (Default-ON)
+  use_3dmm_geometry: true,
+  auto_roll_recovery: 'auto',
+  profile_silhouette_clamp: true,
+  occlusion_weighted_alignment: true,
+  pre_recognition_overlap_isolation: 'auto',
+  pose_gated_far_eye_damping: true,
+  pose_gated_anatomical_restores: true,
+  multiview_identity_blending: 'auto',
+  // Stage 5 & 6 optical realism, matting & eyeglasses (Default-ON)
+  hdr_cast_shadow_transfer: true,
+  skin_undertone_continuity: true,
+  corneal_catchlight_transfer: true,
+  inner_mouth_dental_preserve: true,
+  expression_micro_wrinkles: true,
+  camera_lens_grain_match: true,
+  hair_strand_matting: 'auto',
+  eyeglass_preservation: 'auto',
   // Only hififace / hyperswap emit a mask; ignored by every other swapper.
   swap_model_mask_strength: 0,
   rescue_small_faces: true,
@@ -146,17 +157,6 @@ export const FACESWAP_DEFAULTS = {
   mouth_left_scale: 1,
   mouth_right_scale: 1,
   mouth_mask_blend: 10,
-  // Both measured OFF, twice, and kept off deliberately — a reset must not
-  // switch them back on. use_source_bank costs 0.05-0.11 of identity at EVERY
-  // yaw (re-verified 2026-08-15 under the production swapper), and handing the
-  // swap a correctly pose-matched source plate by hand is still worse than the
-  // averaged faceset embedding, so the loss is not its pose estimate. Its
-  // partner use_3d_recon is a structural no-op for this swapper family anyway
-  // (ProcessMgr gates the 3D pose-warp to image-source swappers).
-  use_3d_recon: false,
-  use_source_bank: false,
-  use_frontalization: false,
-  frontalization_threshold: 15,
   jaw_reshape: false,
   jaw_reshape_strength: 0.5,
   detail_transfer_strength: 0.4,
@@ -206,14 +206,13 @@ export const FACESWAP_DEFAULTS = {
   identity_lock_margin: 0.08,
   identity_lock_hold: 3,
 
-  // Video parameters
+  // Video parameters & 3-Layer Temporal Lock
   no_face_action: 'Use untouched original frame',
   temporal_detection: true,
+  temporal_trajectory_smooth: true,
+  temporal_flow_mask_lock: true,
+  temporal_hf_detail_carry: true,
   vr_mode: false,
-  stabilize_enhancer: true,
-  stabilize_enhancer_strength: 0.25,
-  stabilize_mask: true,
-  stabilize_mask_strength: 0.5,
   mask_flow_warp: true,
   mask_guided_filter: false,
   restore_ultra_frequency_blend: true,
@@ -221,21 +220,12 @@ export const FACESWAP_DEFAULTS = {
   ultramax_swap_lowband: true,
   ultramax_detail_weight: 0.75,
   restore_ultra_inner_only: false,
-  // Dense-landmark smoothing rides on stabilize_face; it is what keeps the
-  // paste matte's OUTLINE steady, which the 5-point kps filter never touched.
-  stabilize_landmarks: true,
-  stabilize_hf_texture: true,
-  stabilize_hf_texture_weight: 0.15,
 
   // System options
   autorotate_faces: true,
 
   // Enhancements
   track_identities: true,
-  stabilize_face: true,
-  stabilize_method: 'one_euro',
-  stabilize_min_cutoff: 0.1,
-  stabilize_beta: 0.1,
   restore_original_mouth: false,
   mouth_open_threshold: 0.18,
   enable_xseg_occlusion: false,

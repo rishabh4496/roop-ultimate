@@ -1,3 +1,4 @@
+from roop.render_policy import STAGE8A_DEFAULT_MATRIX
 from roop.target_selection import normalize_target_selection
 
 
@@ -22,20 +23,20 @@ class ProcessOptions:
         if getattr(self, "_selection_state_initialized", False):
             self.selection_state_provided = True
 
-    def __init__(self, processordefines:dict, face_distance,  blend_ratio, swap_mode, selected_index, masking_text, imagemask, num_steps, subsample_size, show_face_area, restore_original_mouth, show_mask=False, use_3d_recon=False,
-                 use_source_bank=False, use_frontalization=False, frontalization_threshold=25.0, swap_model='inswapper',
-                 stabilize_face=False, stabilize_method='one_euro', stabilize_min_cutoff=0.05, stabilize_beta=0.02,
-                 stabilize_enhancer=False, stabilize_enhancer_strength=0.5,
-                 stabilize_mask=False, stabilize_mask_strength=0.5,
-                 stabilize_landmarks=True, stabilize_hf_texture=True,
-                 stabilize_hf_texture_weight=0.15, selection_state=None,
+    def __init__(self, processordefines:dict, face_distance,  blend_ratio, swap_mode, selected_index, masking_text, imagemask, num_steps, subsample_size, show_face_area, restore_original_mouth, show_mask=False,
+                 swap_model='inswapper', selection_state=None,
                  processing_request=None, identity_confidence_threshold=None,
                  live_mode=False, auto_bypass_restorer_native_swap=None,
+                 active_preset=None, debug_overlay_mode=None,
                  use_3dmm_geometry=None, auto_roll_recovery=None, profile_silhouette_clamp=None,
                  occlusion_weighted_alignment=None, pre_recognition_overlap_isolation=None,
                  pose_gated_far_eye_damping=None, pose_gated_anatomical_restores=None,
                  temporal_trajectory_smooth=None, temporal_flow_mask_lock=None, temporal_hf_detail_carry=None,
-                 hair_strand_matting=None, eyeglass_preservation=None):
+                 hdr_cast_shadow_transfer=None, skin_undertone_continuity=None, corneal_catchlight_transfer=None,
+                 inner_mouth_dental_preserve=None, expression_micro_wrinkles=None, camera_lens_grain_match=None,
+                 hair_strand_matting=None, eyeglass_preservation=None,
+                 multiview_identity_blending=None, ultra_diffusion_refiner=None,
+                 **deprecated_kwargs):
         self.processors = processordefines
         self.face_distance_threshold = face_distance
         self.blend_ratio = blend_ratio
@@ -77,64 +78,68 @@ class ProcessOptions:
         self.subsample_size = subsample_size
         self.restore_original_mouth = restore_original_mouth
         self.max_num_reuse_frame = 15
-        # 3D source pose matching
-        self.use_3d_recon = use_3d_recon
-        # Multi-angle source bank (Option 1)
-        self.use_source_bank = use_source_bank
-        # Target frontalization (Option 2)
-        self.use_frontalization = use_frontalization
-        self.frontalization_threshold = frontalization_threshold
         self.swap_model = swap_model
-        # One Euro temporal stabilization of face keypoints (video only)
-        self.stabilize_face = stabilize_face
-        self.stabilize_method = stabilize_method
-        self.stabilize_min_cutoff = stabilize_min_cutoff
-        self.stabilize_beta = stabilize_beta
-        # One Euro temporal smoothing of the enhancer output (anti-flicker)
-        self.stabilize_enhancer = stabilize_enhancer
-        self.stabilize_enhancer_strength = stabilize_enhancer_strength
-        # One Euro temporal smoothing of the mask edge (anti-flicker)
-        self.stabilize_mask = stabilize_mask
-        self.stabilize_mask_strength = stabilize_mask_strength
-        # Dense-landmark smoothing, in step with the kps filter above; and the
-        # flow-warped high-frequency carry over the restorer's output.
-        self.stabilize_landmarks = stabilize_landmarks
-        self.stabilize_hf_texture = stabilize_hf_texture
-        self.stabilize_hf_texture_weight = stabilize_hf_texture_weight
         # Dedicated live mode is intentionally explicit so the batch renderer
         # never inherits its low-latency shortcuts.
         self.live_mode = bool(live_mode)
-        # 3-D face geometry (roop/geometry), on by default; None = the global setting. Detection (face_util) reads
-        # the globals, which these default to, so a caller passing one here overrides only the swap side.
+        # Stage 8A unified defaults: explicit arg -> roop.globals -> CFG -> STAGE8A_DEFAULT_MATRIX.
         import roop.globals as _g
         cfg = getattr(_g, 'CFG', None)
-        self.temporal_trajectory_smooth = bool(getattr(cfg, 'temporal_trajectory_smooth', True)
-                                               if temporal_trajectory_smooth is None else temporal_trajectory_smooth)
-        self.temporal_flow_mask_lock = bool(getattr(cfg, 'temporal_flow_mask_lock', True)
-                                            if temporal_flow_mask_lock is None else temporal_flow_mask_lock)
-        self.temporal_hf_detail_carry = bool(getattr(cfg, 'temporal_hf_detail_carry', True)
-                                             if temporal_hf_detail_carry is None else temporal_hf_detail_carry)
+
+        def _resolve(key, explicit):
+            if explicit is not None:
+                return explicit
+            sentinel = object()
+            g_val = getattr(_g, key, sentinel)
+            if g_val is not sentinel and g_val is not None:
+                return g_val
+            if cfg is not None and hasattr(cfg, key):
+                c_val = getattr(cfg, key)
+                if c_val is not None:
+                    return c_val
+            return STAGE8A_DEFAULT_MATRIX[key]
+
+        def _bool_opt(key, explicit):
+            return bool(_resolve(key, explicit))
+
+        def _str_opt(key, explicit):
+            val = _resolve(key, explicit)
+            if isinstance(val, bool):
+                return 'auto' if val else 'off'
+            return str(val if val is not None else STAGE8A_DEFAULT_MATRIX[key])
+
+        self.active_preset = _str_opt('active_preset', active_preset)
+        self.debug_overlay_mode = _str_opt('debug_overlay_mode', debug_overlay_mode)
+        self.temporal_trajectory_smooth = _bool_opt('temporal_trajectory_smooth', temporal_trajectory_smooth)
+        self.temporal_flow_mask_lock = _bool_opt('temporal_flow_mask_lock', temporal_flow_mask_lock)
+        self.temporal_hf_detail_carry = _bool_opt('temporal_hf_detail_carry', temporal_hf_detail_carry)
         # Stage 5 photometric / lens realism, read by roop/compositor.py through Stage4Layer.options.
+        s5_explicit = {
+            'hdr_cast_shadow_transfer': hdr_cast_shadow_transfer,
+            'skin_undertone_continuity': skin_undertone_continuity,
+            'corneal_catchlight_transfer': corneal_catchlight_transfer,
+            'inner_mouth_dental_preserve': inner_mouth_dental_preserve,
+            'expression_micro_wrinkles': expression_micro_wrinkles,
+            'camera_lens_grain_match': camera_lens_grain_match,
+        }
         for key in STAGE5_FLAGS:
-            setattr(self, key, bool(getattr(cfg, key, True)))
-        # Stage 6 hair-strand matting & eyeglass preservation ('auto' | 'on' | 'off' | 'matanyone2')
-        _pick = lambda v, k, d: getattr(_g, k, d) if v is None else v  # noqa: E731
+            setattr(self, key, _bool_opt(key, s5_explicit[key]))
+        # Stage 6 & 7 hair-strand matting, eyeglass preservation & multiview blending ('auto' | 'on' | 'off' | ...)
         for key, explicit in (('hair_strand_matting', hair_strand_matting),
-                              ('eyeglass_preservation', eyeglass_preservation)):
-            val = explicit if explicit is not None else (
-                getattr(cfg, key, None) if cfg is not None else getattr(_g, key, 'auto'))
-            setattr(self, key, str(val if val is not None else 'auto'))
-        self.use_3dmm_geometry = bool(getattr(_g, 'use_3dmm_geometry', True) if use_3dmm_geometry is None else use_3dmm_geometry)
-        self.auto_roll_recovery = bool(getattr(_g, 'auto_roll_recovery', True) if auto_roll_recovery is None else auto_roll_recovery)
-        self.profile_silhouette_clamp = bool(getattr(_g, 'profile_silhouette_clamp', True)
-                                             if profile_silhouette_clamp is None else profile_silhouette_clamp)
-        # Stage 3 occlusion / interaction / pose-gated restores, on by default; None = the global setting.
-        self.occlusion_weighted_alignment = bool(_pick(occlusion_weighted_alignment, 'occlusion_weighted_alignment', True))
-        self.pre_recognition_overlap_isolation = str(_pick(pre_recognition_overlap_isolation,
-                                                           'pre_recognition_overlap_isolation', 'auto'))
-        self.pose_gated_far_eye_damping = bool(_pick(pose_gated_far_eye_damping, 'pose_gated_far_eye_damping', True))
-        self.pose_gated_anatomical_restores = bool(_pick(pose_gated_anatomical_restores,
-                                                         'pose_gated_anatomical_restores', True))
+                              ('eyeglass_preservation', eyeglass_preservation),
+                              ('multiview_identity_blending', multiview_identity_blending)):
+            setattr(self, key, _str_opt(key, explicit))
+        self.ultra_diffusion_refiner = _bool_opt('ultra_diffusion_refiner', ultra_diffusion_refiner)
+        self.use_3dmm_geometry = _bool_opt('use_3dmm_geometry', use_3dmm_geometry)
+        self.auto_roll_recovery = _str_opt('auto_roll_recovery', auto_roll_recovery)
+        self.profile_silhouette_clamp = _bool_opt('profile_silhouette_clamp', profile_silhouette_clamp)
+        # Stage 3 occlusion / interaction / pose-gated restores, on by default.
+        self.occlusion_weighted_alignment = _bool_opt('occlusion_weighted_alignment', occlusion_weighted_alignment)
+        self.pre_recognition_overlap_isolation = _str_opt('pre_recognition_overlap_isolation',
+                                                          pre_recognition_overlap_isolation)
+        self.pose_gated_far_eye_damping = _bool_opt('pose_gated_far_eye_damping', pose_gated_far_eye_damping)
+        self.pose_gated_anatomical_restores = _bool_opt('pose_gated_anatomical_restores',
+                                                        pose_gated_anatomical_restores)
         import os
         if identity_confidence_threshold is not None:
             self.identity_confidence_threshold = float(identity_confidence_threshold)

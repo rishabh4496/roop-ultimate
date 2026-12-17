@@ -84,7 +84,7 @@ def _function_body(src, marker, from_index=0):
 # if a knob is ever removed). Both literal forms are accepted so a helper that
 # reads one key directly is not silently missed.
 SETTINGS_HELPERS = ("_apply_merger_settings", "_apply_eye_restore_settings",
-                    "_apply_surgical_settings",
+                    "_apply_surgical_settings", "_apply_geometry_settings",
                     "_apply_parser_region_settings", "_apply_enhancer_settings",
                     "_target_selection_for_payload")
 
@@ -93,7 +93,7 @@ def _helper_keys(name):
     src = _api_source()
     start = src.index(f"def {name}(")
     body = src[start:src.index("\ndef ", start + 1)]
-    return (set(re.findall(r'\(\s*"([a-z_0-9]+)"\s*,\s*[-0-9.]+\s*\)', body))
+    return (set(re.findall(r'\(\s*"([a-z_0-9]+)"\s*,\s*(?:[-0-9.]+|"[^"]*")\s*\)', body))
             | set(re.findall(r'payload\.get\(\s*"([a-z_0-9]+)"', body)))
 
 
@@ -129,21 +129,15 @@ VIA_MASK_OFFSET_HELPER = {
 # Preview-only concepts, meaningless to a full render.
 # `diagnostics` (Stage 6): asks the preview to also report the mattes and identity verdicts it used
 # (roop/preview_diagnostics.py); it changes no pixel, so a render has nothing to read.
-PREVIEW_ONLY = {"index", "frame", "fake_preview", "show_mask_offsets", "solo_stage", "diagnostics"}
+PREVIEW_ONLY = {"index", "frame", "fake_preview", "show_mask_offsets", "solo_stage",
+                "diagnostics", "debug_overlay_mode"}
 
 # Run-only: temporal settings that need more than one frame, and output/pipeline
 # settings that do not affect pixels. A single-frame preview cannot show these,
 # so their absence from preview() is correct, not an oversight.
 RUN_ONLY_TEMPORAL = {
-    "stabilize_enhancer", "stabilize_enhancer_strength", "stabilize_beta",
-    "stabilize_min_cutoff", "track_identities", "temporal_detection",
-    "lipsync_enabled", "stabilize_mask", "stabilize_mask_strength",
-    # Both filters in roop/temporal_smoother.py refuse to act unless their
-    # stored state is frame_index - 1 for the same track, so on a single
-    # preview frame they are seeds and nothing else. Wiring them into preview()
-    # would show the user a frame in which they demonstrably did nothing,
-    # which is a worse answer than their absence.
-    "stabilize_landmarks", "stabilize_hf_texture", "stabilize_hf_texture_weight",
+    "track_identities", "temporal_detection", "lipsync_enabled",
+    "temporal_trajectory_smooth", "temporal_flow_mask_lock", "temporal_hf_detail_carry",
     "sparse_auto_range",
 }
 RUN_ONLY_OUTPUT = {

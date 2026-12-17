@@ -73,8 +73,8 @@ RULE = "\033[38;5;240m"
 # id, short name, long title, colour. S1 cyan, S2 magenta, S3 emerald (percent in gold), S4 blue.
 STAGES: Tuple[Tuple[str, str, str, str], ...] = (
     ("S1", "Probe", "Audio, demux & GOP/segment probe", "\033[38;5;45m"),
-    ("S2", "Analysis", "Pre-scan, scene cuts & face tracking", "\033[38;5;201m"),
-    ("S3", "Swap", "Core swap & restoration", "\033[38;5;42m"),
+    ("S2", "Analysis", "Stage 2: 3DMM + Zero-Phase Prepass", "\033[38;5;201m"),
+    ("S3", "Swap", "Stage 3: TRT Render + Matting + HDR", "\033[38;5;42m"),
     ("S4", "Finalize", "Custody, lossless concat & remux", "\033[38;5;33m"),
 )
 STAGE_NAME = {s[0]: s[1] for s in STAGES}
@@ -1945,6 +1945,11 @@ class TerminalProgressManager:
         ss = view.get("smart_skip") or {}
         vram = st.vram_view()
         return {"window_s": self.WINDOW_S, "frames": int(frames), "basis": LATENCY_BASIS, "latency_ms": lat, "bottleneck": bottleneck,
+                "pipeline_flow": "Stage 1 -> Stage 2 (3DMM + Zero-Phase Prepass) -> Stage 3 (TRT Render + Matting + HDR)",
+                "stage_fps": {sid: _r(((view.get("stages") or {}).get(st_key) or {}).get("fps"), 1)
+                              for sid, st_key in (("S1", st.STAGE_1_SPARSE_PRESCAN),
+                                                  ("S2", st.STAGE_2_ACTIVE_PREPASS),
+                                                  ("S3", st.STAGE_3_MAIN_SWAP))},
                 "hit_rates": {"smart_skip_roi_reused_pct": None if ss.get("smart_skip_enabled") is False and not ss.get("smart_skip_faces")
                               else _r(ss.get("smart_skip_ratio_pct"), 1),
                               "smart_skip_enabled": ss.get("smart_skip_enabled"),
@@ -2194,9 +2199,19 @@ def render_telemetry_lines(snap: Dict[str, Any], *, color: bool, width: int = 11
     else:
         tag = f"{DIM if color else ''}[bottleneck: measuring]{RESET if color else ''}"
     roi = "off" if hr.get("smart_skip_enabled") is False and hr["smart_skip_roi_reused_pct"] is None else f"{_num(hr['smart_skip_roi_reused_pct'])}%"
+    s2 = snap.get("stages", {}).get("S2") or {}
+    s3 = snap.get("stages", {}).get("S3") or {}
+    s2_fps = _num(s2.get("rate"))
+    s3_fps = _num(s3.get("rate"))
+    flow_hdr = (
+        f"Stage 1 -> Stage 2 (3DMM + Zero-Phase Prepass {s2_fps} fps) -> "
+        f"Stage 3 (TRT Render + Matting + HDR {s3_fps} fps)"
+    )
     line2 = (f"{tag}  Smart-Skip ROI reused {roi} · Stage-2 face-free skipped {_num(hr['stage2_face_free_skipped_pct'])}% · "
              f"VRAM {_num(hr['vram_allocated_gb'], '{:.2f}')} / peak {_num(hr['vram_peak_gb'], '{:.2f}')} GB")
     lines = [line1, line2]
+    if detailed or (snap.get("stages") is not None):
+        lines.append(flow_hdr)
     queue_line = render_queue_line(t.get("queues"), color=color)
     if queue_line:
         lines.append(queue_line)

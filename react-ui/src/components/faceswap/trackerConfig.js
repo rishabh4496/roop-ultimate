@@ -115,30 +115,6 @@ export const TRACKER_SLIDERS = [
     format: (v) => Number(v ?? 0.5).toFixed(2),
     info: 'Blends source jaw & chin contours onto target face.',
   },
-  {
-    key: 'stabilize_enhancer_strength',
-    group: GROUP_CORE,
-    label: 'Flicker Reduction',
-    min: 0,
-    max: 1,
-    step: 0.05,
-    defaultVal: 0.5,
-    bypassVal: 0,
-    format: (v) => Number(v ?? 0.5).toFixed(2),
-    info: 'Temporal stabilization strength for video frames.',
-  },
-  {
-    key: 'stabilize_mask_strength',
-    group: GROUP_CORE,
-    label: 'Mask Flicker Reduction',
-    min: 0,
-    max: 1,
-    step: 0.05,
-    defaultVal: 0.5,
-    bypassVal: 0,
-    format: (v) => Number(v ?? 0.5).toFixed(2),
-    info: 'Temporal smoothing strength for the mask edge (the swap/original blend boundary).',
-  },
 
   // ── DeepFaceLab merger post-ops ────────────────────────────────────────
   // Every one is a no-op at 0, so default and bypass are the same value here

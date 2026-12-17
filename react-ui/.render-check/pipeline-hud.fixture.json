@@ -1,6 +1,12 @@
 {
  "live": {
   "stage": "STAGE_3_MAIN_SWAP",
+  "pipeline_flow": "Stage 1 -> Stage 2 (3DMM + Zero-Phase Prepass) -> Stage 3 (TRT Render + Matting + HDR)",
+  "vram": {
+   "allocated_gb": null,
+   "peak_gb": null,
+   "total_gb": null
+  },
   "stages": {
    "STAGE_1_SPARSE_PRESCAN": {
     "state": "DONE",
@@ -11,7 +17,8 @@
     "eta_seconds": 0.0,
     "wall_s": 4.0,
     "fps": 10.0,
-    "scene_cuts": 3
+    "scene_cuts": 3,
+    "ms_per_frame": 100.0
    },
    "STAGE_2_ACTIVE_PREPASS": {
     "state": "DONE",
@@ -25,7 +32,8 @@
     "neural_detected_frames": 25,
     "flow_tracked_frames": 75,
     "flow_ratio_pct": 75.0,
-    "flow_backend": null
+    "flow_backend": null,
+    "ms_per_frame": 50.0
    },
    "STAGE_3_MAIN_SWAP": {
     "state": "RUNNING",
@@ -38,32 +46,32 @@
     "fps": 30.0,
     "ops": {
      "decode": {
-      "ms": 2.003,
+      "ms": 2.004,
       "calls": 5,
       "backend": "ffmpeg / cv2",
       "timing": "host wall (blocking call)"
      },
      "warp": {
-      "ms": 3.002,
+      "ms": 3.008,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "model": {
-      "ms": 11.007,
+      "ms": 11.009,
       "calls": 5,
       "backend": "TensorRT",
       "timing": "host wall (blocking call)"
      },
      "restore": null,
      "blend": {
-      "ms": 4.003,
+      "ms": 4.004,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "encode": {
-      "ms": 6.006,
+      "ms": 6.007,
       "calls": 5,
       "backend": "h264_nvenc",
       "timing": "host wall (blocking call)"
@@ -76,7 +84,8 @@
     "smart_skip_faces": 40,
     "smart_skip_ratio_pct": 30.8,
     "smart_skip_enabled": true,
-    "fps_basis": "retired (frames accepted by the output writer)"
+    "fps_basis": "retired (frames accepted by the output writer)",
+    "ms_per_frame": 33.3
    }
   },
   "summary": {}
@@ -167,32 +176,32 @@
     "fps_basis": "retired (frames accepted by the output writer)",
     "ops": {
      "decode": {
-      "ms": 2.003,
+      "ms": 2.004,
       "calls": 5,
       "backend": "ffmpeg / cv2",
       "timing": "host wall (blocking call)"
      },
      "warp": {
-      "ms": 3.002,
+      "ms": 3.008,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "model": {
-      "ms": 11.007,
+      "ms": 11.009,
       "calls": 5,
       "backend": "TensorRT",
       "timing": "host wall (blocking call)"
      },
      "restore": null,
      "blend": {
-      "ms": 4.003,
+      "ms": 4.004,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "encode": {
-      "ms": 6.006,
+      "ms": 6.007,
       "calls": 5,
       "backend": "h264_nvenc",
       "timing": "host wall (blocking call)"

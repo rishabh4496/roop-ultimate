@@ -753,6 +753,10 @@ class Settings:
     keep_frames = False
     wait_after_extraction = False
     sparse_auto_range = True
+    use_3d_recon = False
+    use_source_bank = False
+    use_frontalization = False
+    frontalization_threshold = 15.0
 
     def __init__(self, config_file):
         self.config_file = config_file
@@ -1174,28 +1178,14 @@ class Settings:
         self.mouth_bottom_scale = self.default_get(data, 'mouth_bottom_scale', 1.0)
         self.mouth_left_scale = self.default_get(data, 'mouth_left_scale', 1.0)
         self.mouth_right_scale = self.default_get(data, 'mouth_right_scale', 1.0)
-        # 3D source pose matching
-        self.use_3d_recon = self.default_get(data, 'use_3d_recon', False)
-        # Multi-angle source bank (Option 1)
-        self.use_source_bank = self.default_get(data, 'use_source_bank', False)
-        # Target frontalization (Option 2)
-        self.use_frontalization = self.default_get(data, 'use_frontalization', False)
-        self.frontalization_threshold = self.default_get(data, 'frontalization_threshold', 15.0)
         self.swap_model = self.default_get(data, 'swap_model', 'realswap')
+        self.active_preset = self.default_get(data, 'active_preset', 'cinematic_video')
+        self.debug_overlay_mode = self.default_get(data, 'debug_overlay_mode', 'off')
         # Face recognition backend for the embedding API (face_analyser.set_recognition_model).
         # Does NOT switch live swap matching -- see roop/ui_recognition.SCOPE_NOTE. 'app' =
         # follow the provider the rest of the app runs on.
         self.recognition_model = self.default_get(data, 'recognition_model', 'default')
         self.recognition_provider = self.default_get(data, 'recognition_provider', 'app')
-        # One Euro temporal face stabilization (video)
-        self.stabilize_face = self.default_get(data, 'stabilize_face', True)
-        self.stabilize_method = self.default_get(data, 'stabilize_method', 'one_euro')
-        self.stabilize_min_cutoff = self.default_get(data, 'stabilize_min_cutoff', 0.1)
-        self.stabilize_beta = self.default_get(data, 'stabilize_beta', 0.1)
-        self.stabilize_enhancer = self.default_get(data, 'stabilize_enhancer', True)
-        self.stabilize_enhancer_strength = self.default_get(data, 'stabilize_enhancer_strength', 0.25)
-        self.stabilize_mask = self.default_get(data, 'stabilize_mask', True)
-        self.stabilize_mask_strength = self.default_get(data, 'stabilize_mask_strength', 0.5)
         self.mask_flow_warp = self.default_get(data, 'mask_flow_warp', True)
         self.mask_guided_filter = self.default_get(data, 'mask_guided_filter', False)
         self.restore_ultra_frequency_blend = self.default_get(data, 'restore_ultra_frequency_blend', True)
@@ -1212,17 +1202,6 @@ class Settings:
         self.ultramax_grain_match = float(self.default_get(data, 'ultramax_grain_match', 0.30))
         self.ultramax_local_color = bool(self.default_get(data, 'ultramax_local_color', True))
         self.ultramax_eye_protect = float(self.default_get(data, 'ultramax_eye_protect', 0.65))
-        # Dense-landmark smoothing. Rides on stabilize_face: the kps filter above
-        # left `landmark_2d_106` raw, and that array is what the paste matte's
-        # outline is drawn from, so the crop was stabilised while its own edge
-        # jittered. Defaults on because that IS the boundary-crawl fix, not an
-        # experiment -- it declines safely wherever frames are non-contiguous.
-        self.stabilize_landmarks = self.default_get(data, 'stabilize_landmarks', True)
-        # Flow-warped high-frequency carry over the restorer's output. It is
-        # safe to decline on non-contiguous worker frames, so ship the temporal
-        # lock on by default while retaining an explicit persisted opt-out.
-        self.stabilize_hf_texture = self.default_get(data, 'stabilize_hf_texture', True)
-        self.stabilize_hf_texture_weight = self.default_get(data, 'stabilize_hf_texture_weight', 0.15)
         self.hf_flow_backend = self.default_get(data, 'hf_flow_backend', 'auto')
         self.hf_flow_vram = self.default_get(data, 'hf_flow_vram', 'auto')
         self.hf_flow_weights = self.default_get(data, 'hf_flow_weights', '')
@@ -1280,7 +1259,7 @@ class Settings:
         self.refine_landmarks = self.default_get(data, 'refine_landmarks', True)
         # 3-D face geometry (roop/geometry): 3DMM alignment, roll pre-orientation, silhouette clamp
         self.use_3dmm_geometry = self.default_get(data, 'use_3dmm_geometry', True)
-        self.auto_roll_recovery = self.default_get(data, 'auto_roll_recovery', True)
+        self.auto_roll_recovery = self.default_get(data, 'auto_roll_recovery', 'auto')
         self.profile_silhouette_clamp = self.default_get(data, 'profile_silhouette_clamp', True)
         # Stage 3: occlusion-weighted alignment, pre-ArcFace overlap isolation ('auto' | 'off'), pose-gated restores
         self.occlusion_weighted_alignment = self.default_get(data, 'occlusion_weighted_alignment', True)
@@ -1670,27 +1649,12 @@ class Settings:
             'mouth_bottom_scale': self.mouth_bottom_scale,
             'mouth_left_scale': self.mouth_left_scale,
             'mouth_right_scale': self.mouth_right_scale,
-            # 3D source pose matching
-            'use_3d_recon': self.use_3d_recon,
-            # Multi-angle source bank
-            'use_source_bank': self.use_source_bank,
-            # Target frontalization
-            'use_frontalization': self.use_frontalization,
-            'frontalization_threshold': self.frontalization_threshold,
-            # Swap model
             'swap_model': self.swap_model,
+            'active_preset': self.active_preset,
+            'debug_overlay_mode': self.debug_overlay_mode,
             # Face recognition backend (embedding API only)
             'recognition_model': self.recognition_model,
             'recognition_provider': self.recognition_provider,
-            # One Euro temporal face stabilization
-            'stabilize_face': self.stabilize_face,
-            'stabilize_method': self.stabilize_method,
-            'stabilize_min_cutoff': self.stabilize_min_cutoff,
-            'stabilize_beta': self.stabilize_beta,
-            'stabilize_enhancer': self.stabilize_enhancer,
-            'stabilize_enhancer_strength': self.stabilize_enhancer_strength,
-            'stabilize_mask': self.stabilize_mask,
-            'stabilize_mask_strength': self.stabilize_mask_strength,
             'mask_flow_warp': self.mask_flow_warp,
             'mask_guided_filter': self.mask_guided_filter,
             'restore_ultra_frequency_blend': self.restore_ultra_frequency_blend,
@@ -1705,9 +1669,6 @@ class Settings:
             'ultramax_grain_match': self.ultramax_grain_match,
             'ultramax_local_color': self.ultramax_local_color,
             'ultramax_eye_protect': self.ultramax_eye_protect,
-            'stabilize_landmarks': self.stabilize_landmarks,
-            'stabilize_hf_texture': self.stabilize_hf_texture,
-            'stabilize_hf_texture_weight': self.stabilize_hf_texture_weight,
             'hf_flow_backend': self.hf_flow_backend,
             'hf_flow_vram': self.hf_flow_vram,
             'hf_flow_weights': self.hf_flow_weights,

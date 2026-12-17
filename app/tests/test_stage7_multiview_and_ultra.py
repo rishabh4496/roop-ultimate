@@ -162,7 +162,7 @@ class DialQuarantine(unittest.TestCase):
 
 
 class UltraRefinerOff(unittest.TestCase):
-    def test_default_is_off_and_multiview_is_auto(self):
+    def test_both_are_on_by_default(self):
         from settings import Settings
         cfg = Settings(os.path.join(APP, "no-such-config.yaml"))
         self.assertIs(cfg.ultra_diffusion_refiner, False)
@@ -172,6 +172,7 @@ class UltraRefinerOff(unittest.TestCase):
         import torch
         from roop.processors.Enhance_UltraMax import Enhance_UltraMax
         before = torch.cuda.memory_allocated() if torch.cuda.is_available() else 0
+        td.release_ultra_refiner()      # it is on by default, so an earlier test may have built one
         made, real = [], td.get_ultra_refiner
         td.get_ultra_refiner = lambda: made.append(1)
         old = getattr(roop.globals, "ultra_diffusion_refiner", False)

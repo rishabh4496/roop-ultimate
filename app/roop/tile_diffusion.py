@@ -579,7 +579,7 @@ class RestorationSwitcher:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 5. Ultra Photoreal (Offline): opt-in detail refiner behind `ultra_diffusion_refiner`
+# 5. Ultra Photoreal (Offline): detail refiner behind `ultra_diffusion_refiner` (opt-in, off by default)
 # ─────────────────────────────────────────────────────────────────────────────
 # The model is whatever image-to-image / Rectified Flow pipeline is installed in app/models/diffusion/ultra. None
 # ships. Without one the refiner passes faces through and says so once: the built-in Laplacian synthesizer above is
@@ -589,6 +589,10 @@ ULTRA_MODEL = "ultra"
 ULTRA_NEED_MB = 4500.0          # free VRAM asked of the governor before an fp16 img2img pipeline is loaded
 _PREV_MAX_GAP = 3               # frames a previous residual stays usable for the temporal blend
 _PREV_BLEND = 0.5
+
+
+def ultra_model_installed() -> bool:
+    return os.path.isdir(os.path.join(os.path.dirname(__file__), "..", "models", "diffusion", ULTRA_MODEL))
 
 
 def ultra_conditioning(base_bgr: np.ndarray, target_crop_bgr, face: Any) -> Dict[str, Any]:
@@ -656,8 +660,7 @@ class UltraRefiner:
 
     def _load(self):
         from roop import vram_governor
-        folder = os.path.join(os.path.dirname(__file__), "..", "models", "diffusion", ULTRA_MODEL)
-        if self._default and not os.path.isdir(folder):
+        if self._default and not ultra_model_installed():
             print(f"[UltraRefiner] no model in app/models/diffusion/{ULTRA_MODEL}: faces are NOT refined", flush=True)
             self.failed = True             # nothing to load, so nothing is evicted
             return

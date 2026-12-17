@@ -101,6 +101,11 @@ ENUMS = {
     'upscale_model_after': set(re.findall(
         r"value:\s*'([^']+)'", re.search(r'AI_UPSCALE_MODELS = \[(.*?)\];',
                                          _read(UI, 'FaceSwap.jsx'), re.S).group(1))),
+    'hair_strand_matting': {'auto', 'guided_trimap', 'matanyone_e', 'matanyone2', 'off'},
+    'eyeglass_preservation': {'auto', 'on', 'off'},
+    'debug_overlay_mode': {'off', 'silhouette', 'self_occlusion', 'hair_matte',
+                           'flow_disocclusion', 'overlap_ownership'},
+    'active_preset': {'realtime_trt', 'cinematic_video', 'ultra_photoreal'},
 }
 
 # Every setting the Face Swap tab can change, straight from its set('key', …)
@@ -149,7 +154,7 @@ class PresetKeysTest(unittest.TestCase):
             self._check(f'SliderTrackerBar preset {i}', _pairs(body))
 
     def test_quick_recipes(self):
-        """The four recipes on the inspector's preset bar (faceswap/recipes.js).
+        """The three canonical top-level presets on the inspector's bar (faceswap/recipes.js).
 
         Same two questions as every other preset source: is each key a real
         setting, and is each enum value one the backend offers. A fifth question
@@ -159,7 +164,7 @@ class PresetKeysTest(unittest.TestCase):
         """
         src = _read(UI, 'faceswap', 'recipes.js')
         recipes = _blocks(src, 'patch:')
-        self.assertEqual(len(recipes), 4, 'the four quick recipes were not parsed')
+        self.assertEqual(len(recipes), 3, 'the three top-level presets were not parsed')
         for i, body in enumerate(recipes):
             params = _pairs(body)
             self.assertTrue(params, f'quick recipe {i} parsed to no params')
@@ -183,8 +188,7 @@ class PresetKeysTest(unittest.TestCase):
             for key, value in _pairs(body).items():
                 with self.subTest(mode=i, key=key):
                     self.assertIn(key, _SETTINGS_KEYS, f"temporal mode {i}: '{key}' is not a real setting")
-                    if key == 'stabilize_method':
-                        self.assertIn(value, ('one_euro', 'ema', 'kalman'))
+                    self.assertIsInstance(value, bool, f"temporal mode {i}: '{key}' should be boolean")
 
     def test_the_factory_defaults_are_themselves_valid(self):
         """FACESWAP_DEFAULTS was the one table nothing checked.

@@ -1606,7 +1606,7 @@ class Enhance_UltraMax:
             )
         except Exception as _st7_err:
             _swallowed(f"roop/processors/Enhance_UltraMax.py:stage7_{tag}", _st7_err, "stage7 fallback")
-        # Ultra Photoreal (Offline), opt-in. Off: this one attribute read, nothing imported, no VRAM.
+        # Ultra Photoreal (Offline), opt-in (off by default); a no-op without a model. Off: nothing imported, no VRAM.
         if getattr(roop.globals, 'ultra_diffusion_refiner', False) and hasattr(target_face, 'get'):
             try:
                 from roop import tile_diffusion

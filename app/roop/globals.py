@@ -102,8 +102,9 @@ light_harmonizer_shadow_occlusion = 0.6
 refine_landmarks = False
 # 3-D face geometry (roop/geometry): the 3DMM fit and its crop matrix on turned heads, the upright re-detection of
 # rolled faces before landmarking (face_util._preorient_faces), and the mesh-silhouette bound on the paste matte.
+active_preset = 'cinematic_video'
 use_3dmm_geometry = True
-auto_roll_recovery = True
+auto_roll_recovery = 'auto'
 profile_silhouette_clamp = True
 # Stage 3 (2026-12-16): occlusion-weighted alignment, pre-ArcFace overlap isolation ('auto' | 'off'),
 # pose-gated far-eye enhancer damping and eye / mouth restores.
@@ -111,11 +112,23 @@ occlusion_weighted_alignment = True
 pre_recognition_overlap_isolation = 'auto'
 pose_gated_far_eye_damping = True
 pose_gated_anatomical_restores = True
-# Stage 7: FaceSets with 2+ references blend them by view angle ('auto' | 'off'); the offline diffusion refiner.
-multiview_identity_blending = 'auto'
-ultra_diffusion_refiner = False
+# Stage 4: 3-Layer Temporal Lock.
+temporal_trajectory_smooth = True
+temporal_flow_mask_lock = True
+temporal_hf_detail_carry = True
+# Stage 5: Photometric & optical realism (compositor / mouth_custody).
+hdr_cast_shadow_transfer = True
+skin_undertone_continuity = True
+corneal_catchlight_transfer = True
+inner_mouth_dental_preserve = True
+expression_micro_wrinkles = True
+camera_lens_grain_match = True
+# Stage 6 & 7: Matting, eyeglass preservation, multiview blending, and opt-in offline refiner.
 hair_strand_matting = 'auto'
 eyeglass_preservation = 'auto'
+multiview_identity_blending = 'auto'
+ultra_diffusion_refiner = False
+debug_overlay_mode = 'off'
 # Swap-model face mask (hififace / hyperswap emit one as a second graph output).
 # Percent: how strongly to trim the paste matte to where the NET says it drew a
 # face. Unlike the two above this is not pose-gated — the model's verdict is

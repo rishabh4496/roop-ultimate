@@ -103,6 +103,8 @@ export default function InteractivePreview({
   soloStage = null,
   onSoloStage = null,
   previewHeight = 0,
+  diagnosticOverlaySrc = null,
+  debugOverlayMode = 'off',
 }) {
   // ── State & Refs ──────────────────────────────────────────────────────────
   const onSlotHotkeyRef = useRef(onSlotHotkey);
@@ -1623,6 +1625,14 @@ export default function InteractivePreview({
           {colorBadge}
         </span>
       )}
+      {debugOverlayMode && debugOverlayMode !== 'off' && (
+        <span
+          data-testid="interactive-preview-diag-badge"
+          className="rounded-lg bg-cyan-500/25 text-cyan-200 backdrop-blur-md px-2.5 py-1 text-micro font-bold border border-cyan-400/40 shadow-lg"
+        >
+          Overlay: {debugOverlayMode.replace(/_/g, ' ')}
+        </span>
+      )}
       {soloStage && (
         <div
           role="status"
@@ -2067,6 +2077,15 @@ export default function InteractivePreview({
 
           <div className="absolute inset-0 pointer-events-none z-30">
             {faceBoxes}
+            {diagnosticOverlaySrc && debugOverlayMode && debugOverlayMode !== 'off' && (
+              <img
+                src={diagnosticOverlaySrc}
+                alt={`Diagnostic overlay: ${debugOverlayMode}`}
+                data-testid="diagnostic-overlay-image"
+                className="absolute inset-0 w-full h-full object-contain pointer-events-none z-20"
+                draggable={false}
+              />
+            )}
             {debugOverlay}
           </div>
 

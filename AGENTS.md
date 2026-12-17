@@ -287,6 +287,13 @@ invisible: each LOOKED shipped. So:
 5. **Twelve settings have no UI** — `identity_detail_strength`, `temporal_compositing_*`,
    `temporal_quality_*`. Deliberately not added; their own handoffs record them incomplete.
 
+## Stage 8A Architecture & Defaults Contract (Single Truth)
+
+- **Canonical Default-ON Matrix (`app/roop/render_policy.py::STAGE8A_DEFAULT_MATRIX`):** Active preset defaults to `"cinematic_video"` (`Cinematic Video (Recommended)`) across `app/default_config.yaml`, `app/settings.py`, `app/settings.schema.json`, `app/roop/ProcessOptions.py`, and React defaults (`react-ui/src/components/faceswap/defaults.js`, `react-ui/src/store/recipeStore.ts`). All 19 core realism toggles default ON (`True` / `"auto"`): `use_3dmm_geometry`, `auto_roll_recovery="auto"`, `profile_silhouette_clamp`, `occlusion_weighted_alignment`, `pre_recognition_overlap_isolation="auto"`, `pose_gated_far_eye_damping`, `pose_gated_anatomical_restores`, `temporal_trajectory_smooth`, `temporal_flow_mask_lock`, `temporal_hf_detail_carry`, `hdr_cast_shadow_transfer`, `skin_undertone_continuity`, `corneal_catchlight_transfer`, `inner_mouth_dental_preserve`, `expression_micro_wrinkles`, `camera_lens_grain_match`, `hair_strand_matting="auto"`, `eyeglass_preservation="auto"`, `multiview_identity_blending="auto"`. Opt-ins remain OFF by default: `ultra_diffusion_refiner=False`, `debug_overlay_mode="off"`.
+- **Top-Level Presets (`render_policy.TOP_LEVEL_PRESETS`, `/api/presets`, `react-ui/src/components/faceswap/recipes.js`):** `realtime_trt` (`Real-Time / High-FPS TRT`), `cinematic_video` (`Cinematic Video (Recommended)`), and `ultra_photoreal` (`Ultra Photoreal (Offline)`).
+- **Zero Dead Toggles:** Legacy toggles (`use_frontalization`, `frontalization_threshold`, `use_source_bank`, `use_3d_recon`, old `stabilize_*` EMA toggles/sliders, broken `age`/`gender`/`expression` dials) are excluded from active UI and schemas while `app/roop/project_io.py` and `app/project_checkpoint.py` migrate legacy `.roop` / checkpoint payloads on load.
+- **Diagnostic Overlays & Stage 1->2->3 Telemetry:** `app/roop/preview_diagnostics.py` renders `silhouette`, `self_occlusion`, `hair_matte`, `flow_disocclusion`, and `overlap_ownership` over `/api/preview` into `InteractivePreview.jsx`. `stage_telemetry.py` and `terminal_dashboard.py` report live `Stage 1 -> Stage 2 (3DMM + Zero-Phase Prepass) -> Stage 3 (TRT Render + Matting + HDR)` FPS, per-stage ms, and VRAM. Verify with `pytest app/tests/test_stage8a_schema_ui_parity.py`.
+
 ---
 
 # Part 2 — Pinokio launcher development guide

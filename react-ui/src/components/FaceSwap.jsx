@@ -204,6 +204,7 @@ export default function FaceSwap({
   // preview endpoint for why it is not re-derived here.
   const [previewPose, setPreviewPose] = useState([]);
   const [previewDiagnostic, setPreviewDiagnostic] = useState(null);
+  const [previewDiagOverlay, setPreviewDiagOverlay] = useState(null);
   const [previewSar, setPreviewSar] = useState(1.0);
   const [previewDar, setPreviewDar] = useState(0.0);
   const [previewColorBadge, setPreviewColorBadge] = useState('');
@@ -1421,8 +1422,25 @@ export default function FaceSwap({
       no_face_action: activeParams.no_face_action, vr_mode: activeParams.vr_mode, autorotate: activeParams.autorotate_faces,
       show_mask_offsets: activeParams.show_mask_offsets, restore_original_mouth: activeParams.restore_original_mouth,
       num_swap_steps: num(activeParams.num_swap_steps, 1), upscale: activeParams.subsample_upscale,
-      use_3d_recon: activeParams.use_3d_recon, use_source_bank: activeParams.use_source_bank,
-      use_frontalization: activeParams.use_frontalization, frontalization_threshold: num(activeParams.frontalization_threshold, 30),
+      active_preset: activeParams.active_preset || 'cinematic_video',
+      debug_overlay_mode: activeParams.debug_overlay_mode || 'off',
+      diagnostics: (activeParams.debug_overlay_mode || 'off') !== 'off',
+      use_3dmm_geometry: activeParams.use_3dmm_geometry !== false,
+      auto_roll_recovery: activeParams.auto_roll_recovery ?? 'auto',
+      profile_silhouette_clamp: activeParams.profile_silhouette_clamp !== false,
+      occlusion_weighted_alignment: activeParams.occlusion_weighted_alignment !== false,
+      pre_recognition_overlap_isolation: activeParams.pre_recognition_overlap_isolation || 'auto',
+      pose_gated_far_eye_damping: activeParams.pose_gated_far_eye_damping !== false,
+      pose_gated_anatomical_restores: activeParams.pose_gated_anatomical_restores !== false,
+      multiview_identity_blending: activeParams.multiview_identity_blending || 'auto',
+      hdr_cast_shadow_transfer: activeParams.hdr_cast_shadow_transfer !== false,
+      skin_undertone_continuity: activeParams.skin_undertone_continuity !== false,
+      corneal_catchlight_transfer: activeParams.corneal_catchlight_transfer !== false,
+      inner_mouth_dental_preserve: activeParams.inner_mouth_dental_preserve !== false,
+      expression_micro_wrinkles: activeParams.expression_micro_wrinkles !== false,
+      camera_lens_grain_match: activeParams.camera_lens_grain_match !== false,
+      hair_strand_matting: activeParams.hair_strand_matting || 'auto',
+      eyeglass_preservation: activeParams.eyeglass_preservation || 'auto',
       jaw_reshape: activeParams.jaw_reshape, jaw_reshape_strength: num(activeParams.jaw_reshape_strength, 0.5),
       detail_transfer_strength: num(activeParams.detail_transfer_strength, 0),
       enhancer_align: activeParams.enhancer_align,
@@ -1740,6 +1758,7 @@ export default function FaceSwap({
         setPreviewAnchors(cached.anchors || []);
         setPreviewPose(cached.pose || []);
         setPreviewDiagnostic(cached.diagnostic || null);
+        setPreviewDiagOverlay(cached.diagOverlay || null);
         if (cached.sar !== undefined) setPreviewSar(cached.sar);
         if (cached.dar !== undefined) setPreviewDar(cached.dar);
         if (cached.colorBadge !== undefined) setPreviewColorBadge(cached.colorBadge);
@@ -1830,6 +1849,7 @@ export default function FaceSwap({
             anchors: res.anchors || [],
             pose: res.pose || [], image: own,
             diagnostic: res.selection_diagnostic || (res.target_required ? 'target_required' : null),
+            diagOverlay: res.preview_diagnostics?.mask_overlay || null,
             signature: res.preview_signature || null, requestId: res.request_id || null,
             sar: res.sar_val ?? 1.0, dar: res.dar_val ?? 0.0,
           colorBadge: res.color_badge || '',
@@ -1858,6 +1878,8 @@ export default function FaceSwap({
       const diagnostic = res.selection_diagnostic
         || (res.target_required ? 'target_required' : null);
       setPreviewDiagnostic(diagnostic);
+      const diagOverlay = res.preview_diagnostics?.mask_overlay || null;
+      setPreviewDiagOverlay(diagOverlay);
       // The backend hands back a base64 data URL. It is converted here, ONCE,
       // at the only point it enters the client — so nothing downstream (React
       // state, the cache, the pop-out, localStorage) ever holds the megabytes.
@@ -1874,7 +1896,7 @@ export default function FaceSwap({
         setCachedPreviewByKey(request.key, {
           faces: res.faces || [], personIds: res.person_ids || [], kps: res.kps || [],
           anchors: res.anchors || [],
-          pose: res.pose || [], image: blobSrc, diagnostic,
+          pose: res.pose || [], image: blobSrc, diagnostic, diagOverlay,
           signature: res.preview_signature || null, requestId: res.request_id || null,
           sar: res.sar_val ?? 1.0, dar: res.dar_val ?? 0.0,
         });
@@ -3927,38 +3949,45 @@ export default function FaceSwap({
           </Disclosure>
         </InspectorGroup>
 
-        <InspectorGroup id="temporal" title="Temporal" icon={Icon.film} badge={TEMPORAL_BADGE[temporalModeOf(p)]}>
+        <InspectorGroup id="temporal" title="Temporal Lock" icon={Icon.film} badge={TEMPORAL_BADGE[temporalModeOf(p)]}>
           <TemporalModeControl settings={p} onApply={setMany}>
-            <Toggle label="Temporal detection (anti-flicker)" info="Video (In-Memory method): one tracked detection pre-pass over the clip. Short detection misses (≤10 frames) are gap-filled by interpolating the face's position, so the swap can't blink out; with 'Stabilize face' also on, keypoints AND mask/mouth landmarks are smoothed per person. The swap pass then skips per-frame detection and stays multi-threaded. Includes identity locking when that toggle is on." checked={!!p.temporal_detection} onChange={(v) => set('temporal_detection', v)} />
-            <Toggle label="Stabilize face (video)" info="Temporal keypoint smoothing — reduces swap wobble. Runs at Max Threads (2-pass) unless Enhancer Flicker is on." checked={!!p.stabilize_face} onChange={(v) => set('stabilize_face', v)} />
-            {p.stabilize_face && (
-              <>
-                <Select label="Smoothing method" info="One Euro = adaptive (default). Kalman = removes more high-frequency jitter on a still head (about 80% against 51%) with no lag on steady motion; measured no better on footage where the head moves and talks. EMA = simpler fixed smoothing." value={p.stabilize_method || 'one_euro'} onChange={(v) => set('stabilize_method', v)} options={['one_euro', 'kalman', 'ema']} />
-                {(p.stabilize_method || 'one_euro') === 'one_euro' && (
-                  <>
-                    <Slider label="Smoothing (min cutoff)" info="lower = smoother, more lag" min={0.01} max={0.3} step={0.01} value={num(p.stabilize_min_cutoff, 0.05)} onChange={(v) => set('stabilize_min_cutoff', v)} defaultValue={FACESWAP_DEFAULTS.stabilize_min_cutoff} />
-                    <Slider label="Reactivity (beta)" info="higher = less lag on fast motion" min={0} max={0.2} step={0.01} value={num(p.stabilize_beta, 0.02)} onChange={(v) => set('stabilize_beta', v)} defaultValue={FACESWAP_DEFAULTS.stabilize_beta} />
-                  </>
-                )}
-              </>
-            )}
-            <Toggle label="Smooth face landmarks (boundary crawl)" info="Requires 'Stabilize face'. That filter smooths the 5 alignment keypoints only, leaving the 106-point landmarks raw — and those are what the paste mask's OUTLINE is drawn from, so the face sat still while its own edge crawled a pixel or two every frame along the jaw and hairline. This smooths both under one velocity-adaptive factor, so the crop and its outline cannot drift apart during motion: heavy smoothing when the head is nearly still, near-instant response on a fast turn." checked={p.stabilize_landmarks !== false} onChange={(v) => set('stabilize_landmarks', v)} />
-            <Toggle label="Reduce enhancer flicker" info="Temporally blends the enhanced face. Runs multi-threaded (work-stealing) when the launcher's ROOP_STAB_PARALLEL is on (the Pinokio default) — otherwise it forces single-thread. Either way it costs some extra compute (blending + per-block warm-up), so it's somewhat slower, not free." checked={!!p.stabilize_enhancer} onChange={(v) => set('stabilize_enhancer', v)} />
-            {p.stabilize_enhancer && (
-              <Slider label="Flicker reduction strength" info="higher = smoother" min={0} max={1} step={0.05} value={num(p.stabilize_enhancer_strength, 0.5)} onChange={(v) => set('stabilize_enhancer_strength', v)} defaultValue={FACESWAP_DEFAULTS.stabilize_enhancer_strength} />
-            )}
-            <Toggle label="Reduce mask flicker" info="Temporally blends the mask edge (the boundary between swapped and original pixels). XSeg/Face Parser/RealityUX all recompute this edge from scratch every frame with no memory of the last one, so on a close-up with hair moving across an eye it can jitter — most visible as the swapped face's own features flickering in and out right at the edge. Runs on the same multi-threaded chunked pipeline as the other stabilizers; unlike enhancer flicker reduction it does not back off during head motion, since the mask lives in the already motion-compensated aligned crop." checked={!!p.stabilize_mask} onChange={(v) => set('stabilize_mask', v)} />
-            {p.stabilize_mask && (
-              <Slider label="Mask flicker reduction strength" info="higher = smoother" min={0} max={1} step={0.05} value={num(p.stabilize_mask_strength, 0.5)} onChange={(v) => set('stabilize_mask_strength', v)} defaultValue={FACESWAP_DEFAULTS.stabilize_mask_strength} />
-            )}
-            {p.stabilize_mask && (
-              <Toggle label="Motion-compensated mask smoothing" info="Before blending last frame's mask into this one, moves it along the optical flow between the two face crops, so an edge that moves relative to the face (hair, a hand, an expression) is followed instead of leaving a fading trail. Measured on 10 clips against an independent face parser: less residual jitter than plain smoothing (0.040 vs 0.047) and closer to the parser boundary. Costs about 0.75 ms of CPU per face." checked={!!p.mask_flow_warp} onChange={(v) => set('mask_flow_warp', v)} />
-            )}
-            <Toggle label="Flow-warped texture carry (pore boiling)" info="Reduces texture flicker in the swapped or enhanced crop. Optical flow aligns detail from the previous frame while brightness, colour and broad facial motion come from the current crop. Costs extra CPU per face." checked={!!p.stabilize_hf_texture} onChange={(v) => set('stabilize_hf_texture', v)} />
-            {p.stabilize_hf_texture && (
-              <Slider label="Texture carry amount" info="Fraction of the previous frame's detail retained. 0.15 gives the pore field about a 6-frame memory while leaving 85% of the current frame, so genuinely new texture — a turn revealing a new cheek — is not held back." min={0} max={0.9} step={0.05} value={num(p.stabilize_hf_texture_weight, 0.15)} onChange={(v) => set('stabilize_hf_texture_weight', v)} defaultValue={FACESWAP_DEFAULTS.stabilize_hf_texture_weight} />
-            )}
+            <Toggle label="Temporal detection (anti-flicker)" info="Video (In-Memory method): one tracked detection pre-pass over the clip. Short detection misses (<=10 frames) are gap-filled cleanly." checked={!!p.temporal_detection} onChange={(v) => set('temporal_detection', v)} />
+            <Toggle label="3D trajectory & landmark lock" info="Zero-phase forward-backward smoothing across trajectories and 3DMM landmarks (resets at scene cuts)." checked={p.temporal_trajectory_smooth !== false} onChange={(v) => set('temporal_trajectory_smooth', v)} />
+            <Toggle label="Flow-warped mask boundary lock" info="Optical-flow alignment of the paste alpha boundary across frames to eliminate edge crawl." checked={p.temporal_flow_mask_lock !== false} onChange={(v) => set('temporal_flow_mask_lock', v)} />
+            <Toggle label="HF texture pore carry" info="Flow-warped high-frequency detail carry over the restored crop to suppress skin-pore boiling." checked={p.temporal_hf_detail_carry !== false} onChange={(v) => set('temporal_hf_detail_carry', v)} />
           </TemporalModeControl>
+        </InspectorGroup>
+
+        <InspectorGroup id="photometric" title="Photometric & Optical Realism" icon={Icon.wand}>
+          <Toggle label="HDR cast shadow transfer" info="Proportional linear-light shadow transfer from the target plate across occluders and scene geometry." checked={p.hdr_cast_shadow_transfer !== false} onChange={(v) => set('hdr_cast_shadow_transfer', v)} />
+          <Toggle label="Skin undertone continuity" info="Smooths LAB chromaticity at the jawline/neck boundary without washing out interior tone." checked={p.skin_undertone_continuity !== false} onChange={(v) => set('skin_undertone_continuity', v)} />
+          <Toggle label="Corneal catchlight transfer" info="Preserves physical ocular catchlights from the target eyes without doubling." checked={p.corneal_catchlight_transfer !== false} onChange={(v) => set('corneal_catchlight_transfer', v)} />
+          <Toggle label="Inner-mouth & dental preserve" info="Protects authentic target inner teeth and oral cavity on wide-open expressions (yields automatically when Lip-Sync is active)." checked={p.inner_mouth_dental_preserve !== false} onChange={(v) => set('inner_mouth_dental_preserve', v)} />
+          <Toggle label="Expression micro-wrinkles" info="Re-injects dynamic expression micro-creases (nasolabial folds, crow's feet) smoothed by the swapper." checked={p.expression_micro_wrinkles !== false} onChange={(v) => set('expression_micro_wrinkles', v)} />
+          <Toggle label="Camera lens & grain match" info="Solves plate MTF point-spread function, lateral chromatic shift, and luminance-scaled film grain." checked={p.camera_lens_grain_match !== false} onChange={(v) => set('camera_lens_grain_match', v)} />
+        </InspectorGroup>
+
+        <InspectorGroup id="matting" title="Matting & Occluders" icon={Icon.preview}>
+          <Select
+            label="Hair-strand matting"
+            info="ROI soft hair alpha matting around bangs/hairline: Auto picks MatAnyone-E on >=10GB cards or Guided Trimap on smaller GPUs."
+            value={p.hair_strand_matting || 'auto'}
+            onChange={(v) => set('hair_strand_matting', v)}
+            options={meta.hair_matting_modes || ['auto', 'guided_trimap', 'matanyone_e', 'off']}
+          />
+          <Select
+            label="Eyeglass frame preservation"
+            info="Preserves eyeglass rims, bridge, and lens specular glare over the swapped face."
+            value={p.eyeglass_preservation || 'auto'}
+            onChange={(v) => set('eyeglass_preservation', v)}
+            options={meta.tristate || ['auto', 'on', 'off']}
+          />
+          <Toggle
+            label="Ultra Diffusion Refiner (Offline)"
+            info="Opt-in offline diffusion detail pass (requires local Ultra diffusion weights in app/models/diffusion/ultra). Off by default."
+            checked={!!p.ultra_diffusion_refiner}
+            onChange={(v) => set('ultra_diffusion_refiner', v)}
+          />
         </InspectorGroup>
 
         <InspectorGroup id="mouth-custody" title="Audio & Mouth Custody" icon={Icon.preview} badge={modeOf(p) === 'off' ? undefined : MODE_LABELS[modeOf(p)]}>
@@ -4038,13 +4067,15 @@ export default function FaceSwap({
           )}
         </InspectorGroup>
 
-        <InspectorGroup id="pose" title="Pose, angle & system" icon={Icon.tune}>
-          <Toggle label="3D source pose matching" info="Only affects image-source swappers (BlendSwap / UniFace) — feeds them a pose-matched source crop. Has NO effect on inswapper/ghost/hyperswap/simswap (their identity vector is pose-invariant, so warping the source would only degrade it)." checked={!!p.use_3d_recon} onChange={(v) => set('use_3d_recon', v)} />
-          <Toggle label="Multi-angle source bank" info="auto-pick best source per frame" checked={!!p.use_source_bank} onChange={(v) => set('use_source_bank', v)} />
-          <Toggle label="↔️ Frontalize angled faces" info="Un-rotates steep profile/side (lateral) faces before swapping, then restores the original angle. WARNING, measured 2026-09-25 (hyperswap, angle clips, 218 frames). Until that date it swapped the face upside down and lost the swap entirely; that is fixed, but a flat 2D warp cannot really turn a head, so it still costs identity at every angle: identity to the source 0.53 → 0.37 at 45-60°, 0.52 → 0.22 at 60-75°, 0.35 → 0.18 at 75-90°, with a visible seam on the far cheek. It does place the eyes, nose and mouth more accurately past 75°. Keep off unless you have checked the result on your footage." checked={!!p.use_frontalization} onChange={(v) => set('use_frontalization', v)} />
-          {p.use_frontalization && (
-            <Slider label="Frontalize above angle (°)" info="Frontalization kicks in when the face yaw/pitch exceeds this. Lower = frontalize more; higher = only the steepest." min={10} max={60} step={5} value={num(p.frontalization_threshold, 30)} onChange={(v) => set('frontalization_threshold', v)} defaultValue={FACESWAP_DEFAULTS.frontalization_threshold} />
-          )}
+        <InspectorGroup id="pose" title="3D Geometry & Angles" icon={Icon.tune}>
+          <Toggle label="3-D face geometry (3DMM)" info="Fits a 3-DMM mesh for turned-head crop alignment and pose estimation (ON by default)." checked={p.use_3dmm_geometry !== false} onChange={(v) => set('use_3dmm_geometry', v)} />
+          <Select label="Auto roll recovery" info="Re-orients heavily rolled or upside-down faces before alignment ('auto' by default)." value={p.auto_roll_recovery ?? 'auto'} onChange={(v) => set('auto_roll_recovery', v)} options={meta.tristate || ['auto', 'on', 'off']} />
+          <Toggle label="Profile silhouette clamp" info="Clamps paste alpha strictly inside the projected 3-D facial silhouette past 20 degrees yaw." checked={p.profile_silhouette_clamp !== false} onChange={(v) => set('profile_silhouette_clamp', v)} />
+          <Toggle label="Occlusion-weighted alignment" info="Downweights occluded facial landmarks during Similarity transform estimation." checked={p.occlusion_weighted_alignment !== false} onChange={(v) => set('occlusion_weighted_alignment', v)} />
+          <Select label="Pre-recognition overlap isolation" info="Neutralises neighbouring face pixels before ArcFace embedding when two faces overlap." value={p.pre_recognition_overlap_isolation || 'auto'} onChange={(v) => set('pre_recognition_overlap_isolation', v)} options={['auto', 'off']} />
+          <Toggle label="Pose-gated far-eye damping" info="Softly damps enhancer strength over the foreshortened far eye on steep yaw." checked={p.pose_gated_far_eye_damping !== false} onChange={(v) => set('pose_gated_far_eye_damping', v)} />
+          <Toggle label="Pose-gated anatomical restores" info="Tapers original eye/mouth restores off smoothly at steep profile angles to prevent double sockets." checked={p.pose_gated_anatomical_restores !== false} onChange={(v) => set('pose_gated_anatomical_restores', v)} />
+          <Select label="Multi-view identity blending" info="Blends multiple reference poses in a Faceset by camera view angle ('auto' by default)." value={p.multiview_identity_blending || 'auto'} onChange={(v) => set('multiview_identity_blending', v)} options={['auto', 'off']} />
           <Toggle label="Reshape jaw/chin to source" info="Identity swappers (inswapper/hyperswap/reswapper…) keep the TARGET's jaw & chin bone structure. This warps the swapped face's lower-silhouette toward your SOURCE person's jaw/chin shape after the swap (a smooth liquify — no re-swap, so swap quality is untouched). Best for moderate shape differences; very large changes can distort the neck/background near the jaw. Landmark jitter is smoothed when Temporal detection is on." checked={!!p.jaw_reshape} onChange={(v) => set('jaw_reshape', v)} />
           {p.jaw_reshape && (
             <Slider label="Jaw reshape strength" info="0 = off (target's jaw), 1 = full source jaw/chin shape. Start around 0.4–0.6 and back off if the chin looks distorted." min={0} max={1} step={0.05} value={num(p.jaw_reshape_strength, 0.5)} onChange={(v) => set('jaw_reshape_strength', v)} defaultValue={FACESWAP_DEFAULTS.jaw_reshape_strength} />
@@ -4714,6 +4745,8 @@ export default function FaceSwap({
                     sarVal={previewSar}
                     darVal={previewDar}
                     colorBadge={previewColorBadge || targets[selTarget]?.color_badge || ''}
+                    diagnosticOverlaySrc={previewDiagOverlay}
+                    debugOverlayMode={p.debug_overlay_mode || 'off'}
                   />
                 </div>
               )
@@ -4935,6 +4968,21 @@ export default function FaceSwap({
               <Toggle label="Mask Grid" checked={comparingMasks} onChange={(v) => { setComparingMasks(v); if (v) { setCompare(false); setComparingEnhancers(false); setComparingSwappers(false); setComparingUpscalers(false); } }} />
               <Toggle label="Swapper Grid" checked={comparingSwappers} onChange={(v) => { setComparingSwappers(v); if (v) { setCompare(false); setComparingEnhancers(false); setComparingMasks(false); setComparingUpscalers(false); } }} />
               <Toggle label="Upscale Grid" checked={comparingUpscalers} onChange={(v) => { setComparingUpscalers(v); if (v) { setCompare(false); setComparingEnhancers(false); setComparingMasks(false); setComparingSwappers(false); } }} />
+              <div className="min-w-[210px]">
+                <Select
+                  label="Diagnostic overlay"
+                  value={p.debug_overlay_mode || 'off'}
+                  onChange={(v) => set('debug_overlay_mode', v)}
+                  options={[
+                    { value: 'off', label: 'Off' },
+                    { value: 'silhouette', label: '3D Silhouette Contour' },
+                    { value: 'self_occlusion', label: 'Self-Occlusion Heatmap' },
+                    { value: 'hair_matte', label: 'Hair Alpha Matte' },
+                    { value: 'flow_disocclusion', label: 'Flow Disocclusion Map' },
+                    { value: 'overlap_ownership', label: 'Overlap Ownership Map' },
+                  ]}
+                />
+              </div>
             </div>
           </Section>
 

@@ -65,7 +65,9 @@ export const BUILTIN_PROFILES = [
       merger_hist_match: 0.40,
       merger_grain_match: 0.45,
       merger_sharpen: 0.35,
-      stabilize_enhancer_strength: 0.25,
+      temporal_trajectory_smooth: true,
+      temporal_flow_mask_lock: true,
+      temporal_hf_detail_carry: true,
     },
   },
   {

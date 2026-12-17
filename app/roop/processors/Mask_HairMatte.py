@@ -74,8 +74,10 @@ def select_matting_backend(
     m = _norm_mode(mode)
     if m in ("0", "off", "false", "no", "none"):
         return "none"
-    if m == "auto" and not hair_overlap:
+    if m in ("auto", "guided_trimap", "trimap") and not hair_overlap:
         return "none"
+    if m in ("guided_trimap", "trimap"):
+        return "guided_trimap"
 
     dev = int(getattr(roop.globals, "cuda_device_id", 0) or 0) if device_id is None else int(device_id)
     reading = vram_governor.query_vram_mb(dev)

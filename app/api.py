@@ -2005,6 +2005,19 @@ def get_meta():
         "image_formats": ["jpg", "png", "webp"],
         "video_formats": ["avi", "mkv", "mp4", "webm"],
         "video_codecs": _available_video_codecs(),
+        "presets": list(render_policy.TOP_LEVEL_PRESETS.values()),
+        "debug_overlay_modes": ["off", "silhouette", "self_occlusion", "hair_matte",
+                                "flow_disocclusion", "overlap_ownership"],
+        "hair_matting_modes": ["auto", "guided_trimap", "matanyone_e", "off"],
+    }
+
+
+@app.get("/api/presets")
+def get_presets():
+    """Three canonical top-level quality/throughput presets."""
+    return {
+        "default_preset": render_policy.DEFAULT_ACTIVE_PRESET,
+        "presets": list(render_policy.TOP_LEVEL_PRESETS.values()),
     }
 
 
@@ -4604,16 +4617,36 @@ def _apply_surgical_settings(payload):
 
 
 def _apply_geometry_settings(payload):
-    """3-D face geometry (roop/geometry): preview and run must agree, as for every helper here."""
-    for key in ("use_3dmm_geometry", "auto_roll_recovery", "profile_silhouette_clamp",
-                "occlusion_weighted_alignment", "pose_gated_far_eye_damping", "pose_gated_anatomical_restores"):
-        setattr(roop_globals, key, bool(payload.get(key, getattr(roop_globals.CFG, key, True))))
-    roop_globals.pre_recognition_overlap_isolation = str(payload.get(
-        "pre_recognition_overlap_isolation", getattr(roop_globals.CFG, "pre_recognition_overlap_isolation", "auto")))
-    for key in ("hair_strand_matting", "eyeglass_preservation", "multiview_identity_blending"):
-        setattr(roop_globals, key, str(payload.get(key, getattr(roop_globals.CFG, key, "auto"))))
+    """3-D face geometry, temporal lock & Stage 5-7 realism: preview and run must agree."""
+    from roop.ProcessOptions import STAGE5_FLAGS
+    cfg = roop_globals.CFG
+    for key in (
+        "use_3dmm_geometry", "profile_silhouette_clamp",
+        "occlusion_weighted_alignment", "pose_gated_far_eye_damping",
+        "pose_gated_anatomical_restores",
+        "temporal_trajectory_smooth", "temporal_flow_mask_lock",
+        "temporal_hf_detail_carry",
+    ):
+        setattr(roop_globals, key, bool(payload.get(key, getattr(cfg, key, True))))
+    for key in STAGE5_FLAGS:
+        setattr(roop_globals, key, bool(payload.get(key, getattr(cfg, key, True))))
+    for key, default in (
+        ("auto_roll_recovery", "auto"),
+        ("pre_recognition_overlap_isolation", "auto"),
+        ("hair_strand_matting", "auto"),
+        ("eyeglass_preservation", "auto"),
+        ("multiview_identity_blending", "auto"),
+        ("active_preset", "cinematic_video"),
+        ("debug_overlay_mode", "off"),
+    ):
+        raw = payload.get(key, getattr(cfg, key, default))
+        if isinstance(raw, bool):
+            val = "auto" if raw else "off"
+        else:
+            val = str(default if raw is None else raw)
+        setattr(roop_globals, key, val)
     roop_globals.ultra_diffusion_refiner = bool(payload.get(
-        "ultra_diffusion_refiner", getattr(roop_globals.CFG, "ultra_diffusion_refiner", False)))
+        "ultra_diffusion_refiner", getattr(cfg, "ultra_diffusion_refiner", False)))
 
 
 def _apply_enhancer_settings(payload):
@@ -5061,13 +5094,7 @@ def preview(payload: dict = Body(...)):
                 int(payload.get("num_swap_steps", 1)), roop_globals.subsample_size,
                 bool(payload.get("show_mask_offsets", False)),
                 bool(payload.get("restore_original_mouth", False)),
-                use_3d_recon=bool(payload.get("use_3d_recon", False)),
-                use_source_bank=bool(payload.get("use_source_bank", False)),
-                use_frontalization=bool(payload.get("use_frontalization", False)),
-                frontalization_threshold=float(payload.get("frontalization_threshold", 30.0)),
                 swap_model=swap_model,
-                stabilize_method=payload.get("stabilize_method", "one_euro"),
-                stabilize_face=bool(payload.get("stabilize_face", False)),
                 selection_state=selection_state,
                 processing_request=processing_request)
 
@@ -5132,10 +5159,11 @@ def preview(payload: dict = Body(...)):
                 # Swap + enhancer, no photometric relighting
                 roop_globals.light_harmonizer = False
 
-            _want_diag = bool(payload.get("diagnostics"))
+            _debug_mode = str(getattr(roop_globals, "debug_overlay_mode", "off") or "off").strip().lower()
+            _want_diag = bool(payload.get("diagnostics")) or (_debug_mode != "off")
             if _want_diag:
                 from roop import preview_diagnostics as _pdiag
-                _diag_sink = _pdiag.begin()
+                _diag_sink = _pdiag.begin(mode=_debug_mode)
             try:
                 if is_moving_preview:
                     swapped = live_swap(current_frame, options, input_facesets=mapped,
@@ -5155,7 +5183,8 @@ def preview(payload: dict = Body(...)):
                     _w600k = float(roop_globals.distance_threshold)
                     diagnostics = _pdiag.collect(
                         _diag_sink, current_frame.shape, faces_list, kps_list, person_ids,
-                        acquire=_ada.active_threshold(_w600k), hold=_ada.scale(selected_hold_dist(), _w600k))
+                        acquire=_ada.active_threshold(_w600k), hold=_ada.scale(selected_hold_dist(), _w600k),
+                        mode=_debug_mode)
                 except Exception as _diag_err:
                     _swallowed("api:preview_diagnostics", _diag_err)
                     diagnostics = {"error": f"{type(_diag_err).__name__}: {_diag_err}"}
@@ -5902,23 +5931,8 @@ def _run_swap(payload, *, output_directory=None):
             int(payload.get("num_swap_steps", roop_globals.CFG.num_swap_steps)),
             ApiProgress(),
             processing_request["source_index"],
-            use_3d_recon=bool(payload.get("use_3d_recon", roop_globals.CFG.use_3d_recon)),
             mask_per_frame_json="",
-            use_source_bank=bool(payload.get("use_source_bank", roop_globals.CFG.use_source_bank)),
-            use_frontalization=bool(payload.get("use_frontalization", roop_globals.CFG.use_frontalization)),
-            frontalization_threshold=float(payload.get("frontalization_threshold", roop_globals.CFG.frontalization_threshold)),
             swap_model=payload.get("swap_model", roop_globals.CFG.swap_model),
-            stabilize_face=bool(payload.get("stabilize_face", roop_globals.CFG.stabilize_face)),
-            stabilize_method=payload.get("stabilize_method", roop_globals.CFG.stabilize_method),
-            stabilize_min_cutoff=float(payload.get("stabilize_min_cutoff", roop_globals.CFG.stabilize_min_cutoff)),
-            stabilize_beta=float(payload.get("stabilize_beta", roop_globals.CFG.stabilize_beta)),
-            stabilize_enhancer=bool(payload.get("stabilize_enhancer", roop_globals.CFG.stabilize_enhancer)),
-            stabilize_enhancer_strength=float(payload.get("stabilize_enhancer_strength", roop_globals.CFG.stabilize_enhancer_strength)),
-            stabilize_mask=bool(payload.get("stabilize_mask", roop_globals.CFG.stabilize_mask)),
-            stabilize_mask_strength=float(payload.get("stabilize_mask_strength", roop_globals.CFG.stabilize_mask_strength)),
-            stabilize_landmarks=bool(payload.get("stabilize_landmarks", roop_globals.CFG.stabilize_landmarks)),
-            stabilize_hf_texture=bool(payload.get("stabilize_hf_texture", roop_globals.CFG.stabilize_hf_texture)),
-            stabilize_hf_texture_weight=float(payload.get("stabilize_hf_texture_weight", roop_globals.CFG.stabilize_hf_texture_weight)),
             input_facesets=run_facesets,
             selection_state=selection_state,
             processing_request=processing_request)

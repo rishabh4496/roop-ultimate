@@ -760,7 +760,16 @@ def snapshot() -> Dict[str, Any]:
             # Which optical-flow engine carried the frames between detections ('nvof' | 'cv' | 'torch'); the UI names
             # the engine from this and says plain "flow" when it is absent, so it never claims NVOFA unreported.
             flow_backend=c2.get("flow_backend"))
-        return {"stage": current, "stages": out, "summary": dict(_summary)}
+        for _sn in STAGES:
+            _fps_s = out[_sn].get("fps")
+            out[_sn]["ms_per_frame"] = round(1000.0 / _fps_s, 1) if (_fps_s and _fps_s > 0) else None
+        return {
+            "stage": current,
+            "pipeline_flow": "Stage 1 -> Stage 2 (3DMM + Zero-Phase Prepass) -> Stage 3 (TRT Render + Matting + HDR)",
+            "vram": vram_view(),
+            "stages": out,
+            "summary": dict(_summary),
+        }
 
 
 def busy_stage() -> Optional[str]:

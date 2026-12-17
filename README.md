@@ -25,7 +25,9 @@ renders the result locally on your GPU; nothing leaves the machine.
 
 ### Workstation features
 
-- **Full-bleed media canvas:** sub-pixel coordinate mapping, persistent crossfading, split comparison wipe, alpha blend, diff map, a 3.5x magnifier loupe and a paint/erase mask brush.
+- **Full-bleed media canvas:** sub-pixel coordinate mapping, persistent crossfading, split comparison wipe, alpha blend, diff map, a 3.5x magnifier loupe, a paint/erase mask brush, and live diagnostic overlays (`3D Silhouette Contour`, `Self-Occlusion Heatmap`, `Hair Alpha Matte`, `Flow Disocclusion Map`, `Overlap Ownership Map`).
+- **Default-ON Realism Architecture (Stage 8A):** ships on the **Cinematic Video (Recommended)** preset (`cinematic_video`) with 3DMM geometry, auto roll recovery (`"auto"`), profile silhouette clamp, occlusion-weighted alignment, pre-recognition overlap isolation (`"auto"`), pose-gated eye/anatomical restores, 3-Layer Temporal Lock, HDR cast shadows, undertone continuity, catchlights, inner-mouth custody, micro-wrinkles, lens/grain match, hair-strand matting (`"auto"`), eyeglass preservation (`"auto"`), and multi-view identity blending (`"auto"`) enabled out of the box; opt-in `Real-Time / High-FPS TRT` and `Ultra Photoreal (Offline)` presets sit alongside it.
+- **Stage 1 -> Stage 2 -> Stage 3 Telemetry:** live Stage 1 (sparse presence) -> Stage 2 (`3DMM + Zero-Phase Prepass`) -> Stage 3 (`TRT Render + Matting + HDR`) FPS, per-stage millisecond splits, and VRAM telemetry across terminal dashboard and WebSocket HUD.
 - **Timeline:** filmstrip thumbnails, a measured timecode ruler, in/out trim points, chapter markers and 0.25x-4x playback.
 - **3D head pose & tracking:** 5-point ArcFace landmark overlays with live `yaw`/`pitch`/`roll` readouts.
 - **Face banking & person grouping:** rank-preserved target clustering, identity renaming, multi-angle galleries and a `.fsz` archive manager.

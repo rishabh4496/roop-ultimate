@@ -7,6 +7,24 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-17
 
+- **Stage 8A: Fullstack schema/UI parity, default-on matrix, 3 presets, clean controls, live diagnostic overlays & telemetry** (`feat/stage8a-fullstack-sync`).
+  - Default active preset set to `cinematic_video` ("Cinematic Video (Recommended)") across
+    `app/default_config.yaml`, `app/settings.py`, `app/settings.schema.json`, `app/roop/globals.py`,
+    `app/roop/ProcessOptions.py`, `app/roop/render_policy.py`, FastAPI routes (`app/api.py`),
+    and the React UI store/defaults (`react-ui/`).
+  - Enforced 19 core realism settings **ON by default** (`True` / `"auto"`), with `ultra_diffusion_refiner`
+    opt-in **OFF** (`False`) and `debug_overlay_mode` **`'off'`**.
+  - Added 3 clean top-level presets (`realtime_trt`, `cinematic_video`, `ultra_photoreal`) exposed in `/api/meta`,
+    `GET /api/presets`, `RecipePresetBar.jsx`, and `PresetStudioModal.jsx`.
+  - Removed dead legacy toggles (`use_frontalization`, `frontalization_threshold`, `use_source_bank`,
+    `use_3d_recon`, old `stabilize_*` EMA toggles/sliders) from React UI and active schemas while keeping
+    `project_io.py` / `project_checkpoint.py` migrating legacy project JSON/checkpoints cleanly on load.
+  - Wired 5 live preview diagnostic overlays in `app/roop/preview_diagnostics.py` + `ProcessMgr.py` +
+    `InteractivePreview.jsx`: `silhouette`, `self_occlusion`, `hair_matte`, `flow_disocclusion`, and
+    `overlap_ownership`.
+  - Updated `stage_telemetry.py` and `terminal_dashboard.py` to report `Stage 1 -> Stage 2 (3DMM + Zero-Phase Prepass) -> Stage 3 (TRT Render + Matting + HDR)` FPS, per-stage ms, and VRAM telemetry.
+  - Added `app/tests/test_stage8a_schema_ui_parity.py` asserting full schema/config/UI default parity.
+
 - **Stage 7: multi-view source identity, opt-in Ultra Photoreal refiner** (`feat/stage7-multiview-and-ultra`).
   - `multiview_identity_blending` (default **auto**). Until now a multi-photo V2 FaceSet swapped with its
     first photo only. With 2+ references the source vector is now a von Mises-Fisher weighted blend
@@ -15,12 +33,14 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
     **This changes output for existing multi-photo sets.** One-photo sets take `faces[0]` untouched.
     Not applied to image-mode and CSCS swappers. Paths without a pre-pass (preview, live) use the
     frame's own pose.
-  - `ultra_diffusion_refiner` (default **off**; preset "Ultra Photoreal (Offline)"). Runs after UltraMax and
+  - `ultra_diffusion_refiner` (default **off** as of Stage 8A, opt-in via preset "Ultra Photoreal (Offline)").
+    Runs after UltraMax and
     adds only the model's high-frequency luma, gated by the 3-D normal map and target shading, blended with
     the flow-warped previous residual. **No model ships**: without one in `app/models/diffusion/ultra` faces
     are not refined and the console says so. A stock img2img pipeline reads the image only; the source
     embedding, normals and shading reach it only through a backend written to take them. Picture quality
-    is unmeasured. While on, the native-swap restorer bypass is disabled.
+    is unmeasured. Once a model is installed every UltraMax render runs diffusion (expect a large slowdown)
+    and the native-swap restorer bypass is skipped for UltraMax.
   - The age / gender / expression identity dials are refused even if the render-validation file is missing.
     `identity_directions.npz` stays: the jawline dial reads it.
   - Checked: `app/tests/test_stage7_multiview_and_ultra.py`, and a 90-frame real render with a two-photo set

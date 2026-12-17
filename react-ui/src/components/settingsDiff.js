@@ -65,7 +65,11 @@ export const LABELS = {
   merger_grain_match: 'Grain match',
   merger_degrade: 'Degrade',
   output_face_scale: 'Face size',
-  stabilize_face: 'Stabilize face',
+  active_preset: 'Active preset',
+  debug_overlay_mode: 'Debug overlay mode',
+  temporal_trajectory_smooth: 'Trajectory smooth',
+  temporal_flow_mask_lock: 'Flow mask lock',
+  temporal_hf_detail_carry: 'HF detail carry',
 };
 
 // The handful of settings that most define what a run looked like, shown as
@@ -124,7 +128,6 @@ Object.assign(LABELS, {
   mouth_mask_blend: 'Mouth mask feather',
   mask_erode_dilate_radius: 'Mask erode / dilate',
   restore_ultra_detail_weight: 'Restoration detail weight',
-  stabilize_enhancer_strength: 'Flicker reduction strength',
   eyes_blend_amount: 'Eyes blend amount',
 });
 

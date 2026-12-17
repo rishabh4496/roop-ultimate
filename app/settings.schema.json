@@ -650,22 +650,6 @@
       "default": 1.0,
       "type": "float"
     },
-    "use_3d_recon": {
-      "default": false,
-      "type": "bool"
-    },
-    "use_source_bank": {
-      "default": false,
-      "type": "bool"
-    },
-    "use_frontalization": {
-      "default": false,
-      "type": "bool"
-    },
-    "frontalization_threshold": {
-      "default": 15.0,
-      "type": "float"
-    },
     "swap_model": {
       "default": "realswap",
       "type": "str",
@@ -674,6 +658,14 @@
         "section": "3-stage pipeline"
       }
     },
+    "active_preset": {
+      "default": "cinematic_video",
+      "type": "str"
+    },
+    "debug_overlay_mode": {
+      "default": "off",
+      "type": "str"
+    },
     "recognition_model": {
       "default": "default",
       "type": "str"
@@ -681,38 +673,6 @@
     "recognition_provider": {
       "default": "app",
       "type": "str"
-    },
-    "stabilize_face": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_method": {
-      "default": "one_euro",
-      "type": "str"
-    },
-    "stabilize_min_cutoff": {
-      "default": 0.1,
-      "type": "float"
-    },
-    "stabilize_beta": {
-      "default": 0.1,
-      "type": "float"
-    },
-    "stabilize_enhancer": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_enhancer_strength": {
-      "default": 0.25,
-      "type": "float"
-    },
-    "stabilize_mask": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_mask_strength": {
-      "default": 0.5,
-      "type": "float"
     },
     "mask_flow_warp": {
       "default": true,
@@ -768,18 +728,6 @@
     },
     "ultramax_eye_protect": {
       "default": 0.65,
-      "type": "float"
-    },
-    "stabilize_landmarks": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_hf_texture": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_hf_texture_weight": {
-      "default": 0.15,
       "type": "float"
     },
     "hf_flow_backend": {
@@ -1211,8 +1159,8 @@
       }
     },
     "auto_roll_recovery": {
-      "default": true,
-      "type": "bool",
+      "default": "auto",
+      "type": "str",
       "ui": {
         "label": "Rolled / upside-down face recovery",
         "section": "Identity & tracking"

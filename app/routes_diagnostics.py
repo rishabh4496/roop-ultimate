@@ -238,9 +238,9 @@ def settings_advisor(payload: dict = Body(...)):
             rec("face_detector_threshold", 0.4,
                 f"Dark footage (median brightness {stats['brightness']}/255) — detections score "
                 f"lower in low light; a lower threshold keeps them.")
-    if is_vid and mot < 2.5 and not cur.get("stabilize_face"):
-        rec("stabilize_face", True,
-            "Near-static shot — keypoint smoothing removes residual frame-to-frame jitter "
+    if is_vid and mot < 2.5 and not cur.get("temporal_trajectory_smooth", True):
+        rec("temporal_trajectory_smooth", True,
+            "Near-static shot — 3-Layer Temporal Trajectory Lock removes residual frame-to-frame jitter "
             "with no downside at this motion level.")
     if is_vid and mot > 14:
         rec("temporal_detection", True,

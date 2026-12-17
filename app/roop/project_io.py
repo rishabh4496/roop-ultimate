@@ -138,6 +138,9 @@ def _with_ultramax_defaults(settings: Mapping[str, Any] | None) -> dict:
     for k, v in defaults.items():
         if k not in data or data[k] is None:
             data[k] = v
+    for k, v in render_policy.STAGE8A_DEFAULT_MATRIX.items():
+        if k not in data or data[k] is None:
+            data[k] = v
     return data
 
 

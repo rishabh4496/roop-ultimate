@@ -55,6 +55,7 @@ export interface ExecutionInfo {
 
 export interface DiagnosticFrameMeta {
   mask_overlay: string | null;
+  overlay_mode?: string;
   faces: DiagnosticFace[];
   thresholds: { acquire: number; hold: number };
   colors: { swap: string; xseg_carve: string; parser_preserve: string; brush: string };

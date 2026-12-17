@@ -4245,9 +4245,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             # The face's 3-D geometry (roop/geometry): on a turned head its crop matrix replaces estimate_norm's
             # (identical below 30 degrees of yaw) and its mesh silhouette bounds the paste. None = the 2-D path.
             _geometry = None
+            _diag_full_geom = bool(
+                getattr(roop.globals, 'preview_diagnostics', None)
+                and getattr(roop.globals.preview_diagnostics, 'mode', 'off') in ('silhouette', 'self_occlusion', 'all')
+            )
             if getattr(getattr(self, 'options', None), 'use_3dmm_geometry', True):
                 from roop.geometry.tddfa3d_trt import geometry_for
-                _geometry = geometry_for(target_face, plate.shape, subsample_size, swap_template)
+                _geometry = geometry_for(target_face, plate.shape, subsample_size, swap_template, full=_diag_full_geom)
             _M0 = (np.array(_geometry.M_frame_to_crop) if _geometry is not None
                    else estimate_norm(target_face.kps, subsample_size, swap_template))
             # Occlusion-weighted alignment (roop/visibility_alignment): a keypoint the track's last occluder mask
@@ -4260,7 +4264,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     nonlocal _geometry
                     if _geometry is not None:
                         _geometry = geometry_for(target_face, plate.shape, subsample_size, swap_template,
-                                                 kps=kps2, kps_weights=w5)
+                                                 full=_diag_full_geom, kps=kps2, kps_weights=w5)
                         if _geometry is not None:
                             return np.array(_geometry.M_frame_to_crop)
                     return estimate_norm(np.asarray(kps2, np.float32), subsample_size, swap_template, weights=w5)
@@ -4843,7 +4847,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 _swap_m = getattr(self.options, 'swap_model', None) or getattr(_swap_proc, 'loaded_model_key', None)
                 _bypass_toggle = getattr(self.options, 'auto_bypass_restorer_native_swap', False) or (
                     getattr(getattr(roop.globals, "CFG", None), "auto_bypass_restorer_native_swap", False)
-                ) and not getattr(roop.globals, 'ultra_diffusion_refiner', False)   # Ultra refines every face
+                )
+                if (_bypass_toggle and getattr(p, 'processorname', '') == 'ultramax'
+                        and getattr(roop.globals, 'ultra_diffusion_refiner', False)):
+                    from roop.tile_diffusion import ultra_model_installed
+                    _bypass_toggle = not ultra_model_installed()      # an active refiner refines every face
                 if should_bypass_restorer(target_face, _swap_m, p, enabled=_bypass_toggle, max_height_px=320.0):
                     # Its own row: with the bypass on, most faces of a 720p clip
                     # never reach the restorer network, and without this the
@@ -5462,14 +5470,34 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     _swallowed("roop/ProcessMgr.py:diagnostics gate distance", _diag_err,
                                "HUD shows the distance as unknown")
                     _gate_d = None
+            _diag_flow_disocc = None
+            if _crop_temporal is not None and _crop_temporal[0] is not None:
+                try:
+                    _diag_flow_disocc = np.clip(1.0 - _crop_temporal[0].weight((_S4, _S4)), 0.0, 1.0)
+                except Exception as _diag_flow_err:
+                    _swallowed("roop/ProcessMgr.py:diagnostics_flow_disocclusion", _diag_flow_err)
+                    _diag_flow_disocc = None
+            _diag_overlap = None
+            if region is not None and hasattr(region, 'own'):
+                try:
+                    _own_full = np.ones((orig_fh, orig_fw), np.float32)
+                    _own_full[region.y0:region.y1, region.x0:region.x1] = np.asarray(region.own, np.float32)
+                    _m_s4 = (M * (_S4 / aligned_img.shape[1])) if stage4_bundle is not None else M
+                    _diag_overlap = cv2.warpAffine(_own_full, _m_s4, (_S4, _S4), flags=cv2.INTER_LINEAR,
+                                                   borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+                except Exception as _diag_ov_err:
+                    _swallowed("roop/ProcessMgr.py:diagnostics_overlap_ownership", _diag_ov_err)
+                    _diag_overlap = None
             _diag_sink.record(
                 source_index=face_index, target_face=target_face,
                 source_embedding=_pdiag.source_embedding(_src_fs),
                 gate_distance=_gate_d, gated=_gated,
-                matrix=(M * (_S4 / aligned_img.shape[1])) if stage4_bundle is not None else None,
+                matrix=(M * (_S4 / aligned_img.shape[1])) if stage4_bundle is not None else M,
                 bundle=stage4_bundle,
                 alpha=stage4_layer.alpha if stage4_layer is not None else None,
-                brush=stage4_brush, rotation_action=None)
+                brush=stage4_brush, rotation_action=None,
+                geometry=_geometry, hair_alpha=_hair_result, crop_shape=aligned_img.shape[:2],
+                flow_disocclusion=_diag_flow_disocc, overlap_mask=_diag_overlap)
         _dbg_rng = os.environ.get('ROOP_DEBUG_DUMP_RANGE')
         if _dbg_rng:
             try:

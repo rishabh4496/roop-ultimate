@@ -1425,7 +1425,8 @@ def _enrich_detected_faces(frame, faces):
             _note_merged(_merged)
 
     # Before the landmarks are refined or read: a rolled face is re-landmarked upright.
-    if faces and getattr(roop.globals, 'auto_roll_recovery', True):
+    from roop.render_policy import flag_on as _flag_on
+    if faces and _flag_on(getattr(roop.globals, 'auto_roll_recovery', 'auto')):
         faces = _preorient_faces(frame, faces)
 
     # On the keypoints the recogniser cropped with, i.e. after the pre-orientation (face_contact.stamp_contamination).
@@ -1447,9 +1448,9 @@ def _enrich_detected_faces(frame, faces):
     # exit every analyser path shares. See roop/face_sanity.py.
     faces = sanitize_faces(faces) if faces else []
     # Last: the 3DMM fit reads the final keypoints (roop/geometry; a no-op without its weights).
-    if faces and getattr(roop.globals, 'use_3dmm_geometry', True):
+    if faces and _flag_on(getattr(roop.globals, 'use_3dmm_geometry', True)):
         from roop.geometry.tddfa3d_trt import fit_faces
-        if fit_faces(frame, faces) < len(faces) and getattr(roop.globals, 'auto_roll_recovery', True):
+        if fit_faces(frame, faces) < len(faces) and _flag_on(getattr(roop.globals, 'auto_roll_recovery', 'auto')):
             turned = _reorient_inverted(frame, faces)
             if any(a is not b for a, b in zip(turned, faces)):
                 face_contact.stamp_contamination(turned)
