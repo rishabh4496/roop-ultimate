@@ -1,5 +1,7 @@
 # Stage 22 Session Handoff - React UI 2.0 removed, its real capabilities migrated
 
+> **Stage 3 validation (2026-12-18).** The counterbalanced k1/Harjot comparison on the RTX 4070 found 8.41 → 13.82 Stage 3 FPS for the opt-in **K1 Harjot Faster** profile. The tested compositor experiments had small whole-render gains and changed the decoded output. The application uses the reference compositor. See [Optimization Progress](../OPTIMIZATION_PROGRESS.md) for the measured settings and remaining validation.
+
 > **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
 
 ## What changed

@@ -1,5 +1,27 @@
 # Optimization Progress
 
+## Stage 3 shadow-transfer profiling (2026-12-18, RTX 4070)
+
+The live 720p TensorRT render averaged about 12 FPS with one ordered frame worker. The sampled GPU was at 32–42% utilization and roughly 56–83 W against a 200 W limit. The encode queue was empty and the decode queue had frames ready. The compositor appeared in 279 of 999 active Python stack samples.
+
+The isolated shadow-fill FFT experiment measured 22.80–23.16 ms before and 3.80–3.83 ms after for a synthetic 160×160 crop. All 22 focused tests passed, with a maximum synthetic output delta of 0.000168 on the 8-bit scale across four crop sizes.
+
+### k1.mp4 with the Harjot faceset (RTX 4070)
+
+First 600 frames (480×854 at 30 fps), TensorRT, 20 requested threads, installed Hyperswap, GPEN 256, RealityUX, RetinaFace R50, 256 px crop and HEVC NVENC. The first two baseline renders had identical decoded frames. The table pools two runs per arm in each counterbalanced comparison.
+
+| Experiment | Stage 3 FPS | End-to-end FPS | Faces swapped per run |
+|---|---:|---:|---:|
+| Shadow-only control → experiment | 8.31 → 8.45 | 5.81 → 5.87 | 600 |
+| Shadow and camera control → experiment | 8.22 → 8.55 | 5.76 → 5.94 | 600 |
+| Installed control | 8.41 | 5.89 | 600 |
+| K1 Harjot Faster | 13.82 | 8.08 | 600 |
+| Real-Time / High-FPS TRT | 10.26 | 6.77 | 601 |
+
+The two compositor experiments changed the decoded output by 1.14 and 1.16 levels on the 8-bit scale, respectively, against identical baseline repeats. Their whole-render gains were 1.1% and 3.2%. The application uses the reference compositor. Reproduction logs, per-arm JSON, decoded-frame comparisons and exported samples are in the local benchmark output folder.
+
+The opt-in **K1 Harjot Faster** profile disables flow mask lock and HF detail carry. Stage 3 used 10 workers instead of one and swapped 600 faces in each run, with two and three of those faces served by Smart-Skip. End-to-end throughput improved 37.3% and Stage 3 faces/s improved 64.3%. The preset averaged 40.8% GPU utilization and 87.4 W across the two full timed runs. Its decoded outputs differed from the installed control by a mean of 1.19–1.21 levels, with peaks of 154–158 on the 8-bit scale. Physical RTX 3060 and full-length clip validation remain open.
+
 ## Stage 8B certification (2026-12-17)
 
 See [the Stage 8B report](CERTIFICATION_REPORT.md) for the numerical, throughput, memory, and hardware evidence. The physical RTX 3060 gate remains open.

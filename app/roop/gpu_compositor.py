@@ -955,6 +955,7 @@ def _shading_ratio_t(face: "torch.Tensor", plate: "torch.Tensor", sample: "torch
         if int(own.sum().item()) < 16:
             own = keep
         ow = own.float()
+        # The k1 FFT trial changed decoded output and its throughput gain fell within run-to-run variation.
         sig = 3.0 * radius
         low = _gaussian_blur_t(y * ow, sig) / torch.clamp(_gaussian_blur_t(ow, sig), min=1e-6)
         y_fill = torch.where(own, y, low)

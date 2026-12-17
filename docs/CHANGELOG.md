@@ -5,6 +5,10 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-18
+
+- The local **K1 Harjot Faster** preset lets Stage 3 use parallel workers by disabling flow mask lock and HF detail carry. On the 600-frame RTX 4070 comparison it improved end-to-end throughput from 5.89 to 8.08 FPS with 600 swaps in each arm. The compositor experiments were closed after the real-clip test. See [Optimization Progress](OPTIMIZATION_PROGRESS.md) for the comparisons.
+
 ## 2026-12-17
 
 - **"Find angles" restored, and UI fixes.**
