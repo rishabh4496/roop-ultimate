@@ -83,3 +83,45 @@ def test_undertone_and_linear_light_gpu_match_cpu(monkeypatch):
     c_view = hdr_color.linear_to_view(c_lin, peak)
     assert g_lin is not None and g_lin.shape == face.shape and np.isfinite(g_lin).all()
     assert np.abs(g_lin - c_view).mean() < 2.0
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+def test_crop_grade_gpu_matches_cpu_pipeline(monkeypatch):
+    from types import SimpleNamespace
+    from roop.mask_engine import MaskBundle
+    from roop.stage4_settings import Stage4Settings, values
+
+    rng = np.random.default_rng(42)
+    shape = (256, 256)
+    yy, xx = np.mgrid[0:256, 0:256].astype(np.float32)
+    face = np.clip(115.0 + 30.0 * np.sin(xx / 28.0)[..., None] + rng.normal(0, 6.0, (*shape, 3)), 10, 240).astype(np.float32)
+    plate = np.clip(face * 0.92 + np.array([10.0, 4.0, -4.0], np.float32), 10, 240).astype(np.float32)
+    alpha = np.clip(1.0 - np.hypot(yy - 128.0, xx - 128.0) / 100.0, 0.0, 1.0).astype(np.float32)
+    skin = (alpha > 0.25).astype(np.float32)
+    labels = np.ones(shape, np.uint8)
+    labels[195:, :] = 14
+    labels[80:95, 70:105] = 4
+    labels[80:95, 150:185] = 5
+    bundle = MaskBundle(
+        xseg=alpha, semantic=alpha, boundary=alpha,
+        skin=skin, neck=(labels == 14).astype(np.float32),
+        final_alpha=alpha, labels=labels,
+    )
+    points = np.array([[88.0, 88.0], [168.0, 88.0], [128.0, 132.0], [100.0, 178.0], [156.0, 178.0]], np.float32)
+    settings = Stage4Settings.from_values(values({}))
+    options = SimpleNamespace(
+        skin_undertone_continuity=True,
+        expression_micro_wrinkles=True,
+        hdr_cast_shadow_transfer=True,
+        corneal_catchlight_transfer=True,
+    )
+
+    monkeypatch.setenv("ROOP_GPU_COMPOSITOR", "1")
+    out_gpu = compositor.crop_grade(face, plate, bundle, alpha, points, settings, options=options)
+    monkeypatch.setenv("ROOP_GPU_COMPOSITOR", "0")
+    out_cpu = compositor.crop_grade(face, plate, bundle, alpha, points, settings, options=options)
+    monkeypatch.setenv("ROOP_GPU_COMPOSITOR", "1")
+
+    assert out_gpu.dtype == np.uint8 and out_gpu.shape == (*shape, 3)
+    diff = np.abs(out_gpu.astype(np.float32) - out_cpu.astype(np.float32))
+    assert diff.mean() < 1.25

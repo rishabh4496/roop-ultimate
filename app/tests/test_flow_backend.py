@@ -284,3 +284,41 @@ class TestSelect:
         text = open(os.path.join(APP, 'roop', 'procmgr_tracking.py'), encoding='utf-8').read()
         assert 'flow_backend.select(' in text
         assert text.count('FlowCoaster(tracker=flow_tracker)') == 2 and 'FlowCoaster()' not in text
+
+
+class TestCropFlowGate:
+    def test_orders_parallel_frames_and_supports_reentrant_acquire(self):
+        import threading
+        gate = fb.CropFlowGate(start_frame=0)
+        seen = []
+
+        def worker(idx):
+            assert gate.acquire(idx) is True
+            assert gate.acquire(idx) is True
+            seen.append(idx)
+            gate.release(idx)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in (3, 1, 2, 0)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=2.0)
+            assert not t.is_alive()
+        assert seen == [0, 1, 2, 3]
+        assert gate.is_past(3)
+
+    def test_abort_cancels_waiting_frame(self):
+        import threading
+        gate = fb.CropFlowGate(start_frame=0)
+        cancelled = False
+        result = []
+
+        def waiter():
+            result.append(gate.acquire(1, abort=lambda: cancelled))
+
+        t = threading.Thread(target=waiter)
+        t.start()
+        cancelled = True
+        gate.wake()
+        t.join(timeout=2.0)
+        assert result == [False]

@@ -295,6 +295,48 @@ class CropFlow:
         return np.where(weight >= .8, weight, 0.0)
 
 
+class CropFlowGate:
+    """Orders CropFlowHistory frame transitions across parallel Stage 3 workers."""
+
+    def __init__(self, start_frame: int = 0):
+        import threading
+        self._cond = threading.Condition()
+        self._next = int(start_frame)
+        self._owner = None
+        self._held_frame = None
+
+    def acquire(self, frame_idx: int, abort=None) -> bool:
+        import threading
+        me = threading.get_ident()
+        with self._cond:
+            if self._held_frame == frame_idx and self._owner == me:
+                return True
+            while self._next != frame_idx:
+                if abort is not None and abort():
+                    return False
+                self._cond.wait(timeout=0.05)
+            self._owner = me
+            self._held_frame = frame_idx
+            return True
+
+    def is_past(self, frame_idx: int) -> bool:
+        with self._cond:
+            return self._next > frame_idx
+
+    def release(self, frame_idx: int) -> None:
+        with self._cond:
+            if self._next == frame_idx:
+                self._next = frame_idx + 1
+                if self._held_frame == frame_idx:
+                    self._owner = None
+                    self._held_frame = None
+                self._cond.notify_all()
+
+    def wake(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+
 class CropFlowHistory:
     """Two frame slots per recently active track, independent of clip length."""
 

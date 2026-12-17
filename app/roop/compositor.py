@@ -88,18 +88,49 @@ def crop_grade(face, aligned_plate, bundle, alpha, points, settings, options=Non
     weight = fit_mask(alpha, (h, w))
     skin = (fit_mask(bundle.skin, (h, w)) >= .999) & (weight > .7)
     result = color_engine.transfer(face, plate, skin, settings.color_mode)
+    undertone = flag("skin_undertone_continuity") and bundle.labels is not None
+    wrinkles = flag("expression_micro_wrinkles") and settings.dynamic_detail > 0
+    shadow, catchlights = flag("hdr_cast_shadow_transfer"), flag("corneal_catchlight_transfer")
+    has_grades = bundle.labels is not None and any(any(grade) for grade in settings.grades.values())
+    if wrinkles or settings.dynamic_detail <= 0:
+        try:
+            from roop import gpu_compositor, hdr_pipeline
+            if gpu_compositor.is_enabled():
+                wr = None
+                if wrinkles:
+                    found = color_engine.wrinkle_regions((h, w), points)
+                    wr = found[0] if found is not None else None
+                ew = _eye_weight(bundle.labels, (h, w), points, eye_gates) if (catchlights and bundle.labels is not None) else None
+                out_gpu = gpu_compositor.crop_grade_gpu(
+                    result, plate, weight, skin, alpha, bundle.labels,
+                    lighting=settings.lighting,
+                    undertone=undertone,
+                    detail=settings.dynamic_detail,
+                    peak=hdr_pipeline.view_headroom(),
+                    shadow=shadow,
+                    wrinkle_regions_np=wr,
+                    eye_weight_np=ew,
+                    return_uint8=not has_grades,
+                )
+                if out_gpu is not None:
+                    if has_grades:
+                        labels = cv2.resize(bundle.labels, (w, h), interpolation=cv2.INTER_NEAREST)
+                        out_gpu = color_engine.grade_regions(out_gpu, labels, weight, settings.grades)
+                        return np.rint(out_gpu).clip(0, 255).astype(np.uint8)
+                    return out_gpu
+        except Exception as exc:
+            from roop.degrade import swallowed as _swallowed
+            _swallowed("roop/compositor.py:crop_grade", exc, "CPU fallback")
     result = color_engine.match_lighting(result, plate, skin, settings.lighting)
-    if flag("skin_undertone_continuity"):
+    if undertone:
         from roop.light_harmonizer import undertone_continuity
         result = undertone_continuity(result, plate, alpha, bundle.labels)
-    wrinkles = flag("expression_micro_wrinkles") and settings.dynamic_detail > 0
     if not wrinkles:
         result = color_engine.expression_detail(result, plate, skin, points, settings.dynamic_detail)
-    shadow, catchlights = flag("hdr_cast_shadow_transfer"), flag("corneal_catchlight_transfer")
     if shadow or wrinkles or catchlights:
         result = _linear_light(result, plate, bundle, weight, skin, points, settings.dynamic_detail,
                                shadow=shadow, wrinkles=wrinkles, catchlights=catchlights, eye_gates=eye_gates)
-    if bundle.labels is not None and any(any(grade) for grade in settings.grades.values()):
+    if has_grades:
         labels = cv2.resize(bundle.labels, (w, h), interpolation=cv2.INTER_NEAREST)
         result = color_engine.grade_regions(result, labels, weight, settings.grades)
     return np.rint(result).clip(0, 255).astype(np.uint8)

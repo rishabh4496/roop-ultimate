@@ -1355,11 +1355,6 @@ class TrackingMixin:
                     if cut:
                         shot_boundaries.add(idx)
                         flush_pipeline_temporal_buffers(self)
-                        # Freeing the previous shot's cached frames here is the
-                        # behaviour this hook already had; it is kept, but it is
-                        # no longer the ONLY thing a cut does.
-                        import gc
-                        gc.collect()
 
                 # Skip frames to speed up detection and save memory
                 if TRACK_STEP > 1 and idx > 0 and idx % TRACK_STEP != 0:

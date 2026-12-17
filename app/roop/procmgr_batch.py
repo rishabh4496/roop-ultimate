@@ -884,19 +884,24 @@ class BatchProcessingMixin:
             gc.disable()
 
         progress_bar_format = PROGRESS_BAR_FORMAT
-        if ordered_crops:
-            from roop.flow_backend import CropFlowHistory
-
-            self._crop_flow = CropFlowHistory()
         try:
             scheduler_enabled = str(os.environ.get(
                 'ROOP_UNIFIED_SCHEDULER', '1')).strip().lower() not in (
                     '0', 'false', 'no', 'off')
             use_unified_scheduler = bool(
                 scheduler_enabled and self._runtime_scheduler is not None
-                and self._runtime_scheduler.frame_pipeline_allowed(stateful_stabilization=ordered_crops))
-            if ordered_crops and not use_unified_scheduler:
-                threads = self.num_threads = self.processing_threads = 1
+                and self._runtime_scheduler.frame_pipeline_allowed(stateful_stabilization=False))
+            if ordered_crops:
+                from roop.flow_backend import CropFlowGate, CropFlowHistory
+
+                self._crop_flow = CropFlowHistory()
+                self._crop_flow_gate = CropFlowGate() if (threads > 1 and not use_unified_scheduler) else None
+                if (getattr(self, '_hair_matte', None) is None
+                        and str(getattr(self.options, 'hair_strand_matting', 'auto') or 'auto').lower()
+                        not in ('0', 'off', 'false', 'no', 'none')):
+                    from roop.processors.Mask_HairMatte import Mask_HairMatte
+                    self._hair_matte = Mask_HairMatte()
+                    self._hair_matte.Initialize({})
             if scheduler_enabled and self._runtime_scheduler is not None:
                 print('[RuntimeScheduler] unified coordinator ON: '
                       f"mode={'frame' if use_unified_scheduler else 'ordered-chunk'}, "
@@ -1020,6 +1025,10 @@ class BatchProcessingMixin:
             self.frames_queue.clear()
             self.processed_queue.clear()
             self._crop_flow = None
+            _cfg_gate = getattr(self, '_crop_flow_gate', None)
+            if _cfg_gate is not None:
+                _cfg_gate.wake()
+                self._crop_flow_gate = None
             self._temporal_mode = False
             self._temporal_faces = None
             self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)

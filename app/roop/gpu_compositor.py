@@ -39,6 +39,12 @@ _PYR_1D = (1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0)
 _CURVE_BINS = 4
 _CURVE_MIN = 64
 _MAX_SAMPLES = 16384
+_GRAIN_G = np.array([math.exp(-0.5 / (0.7 * 0.7)), 1.0, math.exp(-0.5 / (0.7 * 0.7))], dtype=np.float32)
+_GRAIN_G /= _GRAIN_G.sum()
+_GRAIN_IMPULSE_GAIN = float(np.linalg.norm(
+    np.outer(np.array([0.0, 1.0, 0.0], dtype=np.float32), np.array([0.0, 1.0, 0.0], dtype=np.float32))
+    - np.outer(_GRAIN_G, _GRAIN_G)
+))
 
 
 def is_enabled() -> bool:
@@ -138,10 +144,27 @@ def _static_kernels(device_str: str):
         p1 = torch.tensor(_PYR_1D, dtype=torch.float32, device=dev)
         pyr5 = torch.outer(p1, p1).view(1, 1, 5, 5)
         pyr5_3 = pyr5.expand(3, 1, 5, 5).contiguous()
+        w_bgr = torch.tensor([0.114, 0.587, 0.299], dtype=torch.float32, device=dev).view(1, 3, 1, 1)
+        rec709 = torch.tensor([0.0722, 0.7152, 0.2126], dtype=torch.float32, device=dev).view(1, 3, 1, 1)
+        lab_m = torch.tensor(
+            [[0.412453, 0.357580, 0.180423],
+             [0.212671, 0.715160, 0.072169],
+             [0.019334, 0.119193, 0.950227]],
+            dtype=torch.float32, device=dev,
+        )
+        lab_m_inv = torch.tensor(
+            [[3.2404542, -1.5371385, -0.4985314],
+             [-0.9692660, 1.8760108, 0.0415560],
+             [0.0556434, -0.2040259, 1.0572252]],
+            dtype=torch.float32, device=dev,
+        )
+        lab_white = torch.tensor([0.950456, 1.0, 1.088754], dtype=torch.float32, device=dev).view(1, 3, 1, 1)
         res = {
             "lap3": lap3, "imm3": imm3,
             "sobel_x": sobel_x, "sobel_y": sobel_y,
             "pyr5": pyr5, "pyr5_3": pyr5_3,
+            "w_bgr": w_bgr, "rec709": rec709,
+            "lab_m": lab_m, "lab_m_inv": lab_m_inv, "lab_white": lab_white,
         }
         _STATIC_CACHE[device_str] = res
         return res
@@ -249,13 +272,12 @@ def _match_defocus_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
     """GPU port of ``roop.motion_blur.match_defocus``."""
     if strength <= 0.0:
         return src_t
-    src_count = int(src_where.sum().item())
-    ref_count = int(ref_where.sum().item())
+    src_count, ref_count = torch.stack((src_where.sum(), ref_where.sum())).tolist()
     if src_count < 32 or ref_count < 32:
         return src_t
 
     # Exact BT.601 luma for both gray (BGR2GRAY) and noise_sigma
-    w_bgr = torch.tensor([0.114, 0.587, 0.299], dtype=torch.float32, device=src_t.device).view(1, 3, 1, 1)
+    w_bgr = kernels["w_bgr"]
     src_gray = (src_t * w_bgr).sum(dim=1, keepdim=True)
     dst_gray = (tgt_t * w_bgr).sum(dim=1, keepdim=True)
 
@@ -268,8 +290,10 @@ def _match_defocus_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
     _, _, h, w = src_t.shape
     coords = src_where.nonzero(as_tuple=False).to(torch.float32)
     ys, xs = coords[:, 0], coords[:, 1]
-    cy, cx = float(ys.mean().item()), float(xs.mean().item())
-    half = 0.5 * max(float((ys.max() - ys.min()).item()), float((xs.max() - xs.min()).item()), 1.0)
+    cy, cx, span_y, span_x = torch.stack((
+        ys.mean(), xs.mean(), ys.max() - ys.min(), xs.max() - xs.min()
+    )).tolist()
+    half = 0.5 * max(float(span_y), float(span_x), 1.0)
 
     yy = torch.arange(h, dtype=torch.float32, device=src_t.device).view(h, 1) - cy
     xx = torch.arange(w, dtype=torch.float32, device=src_t.device).view(1, w) - cx
@@ -278,7 +302,10 @@ def _match_defocus_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
 
     parts_s = (src_where & centre, src_where & (~centre))
     parts_r = (ref_where & centre, ref_where & (~centre))
-    split_ok = all(int(s.sum().item()) >= 200 and int(r.sum().item()) >= 200 for s, r in zip(parts_s, parts_r))
+    p_counts = torch.stack((
+        parts_s[0].sum(), parts_r[0].sum(), parts_s[1].sum(), parts_r[1].sum()
+    )).tolist()
+    split_ok = all(c >= 200 for c in p_counts)
     if split_ok:
         sigmas = []
         for s_m, r_m in zip(parts_s, parts_r):
@@ -331,10 +358,10 @@ def _grain_curve_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
                    skin_t: "torch.Tensor", ref_t: "torch.Tensor",
                    strength: float, seed: int) -> "torch.Tensor":
     """GPU port of ``compositor._grain(..., curve=True)``."""
-    if strength <= 0.0 or int(skin_t.sum().item()) < 32:
+    if strength <= 0.0:
         return src_t
-    ref_n = int(ref_t.sum().item())
-    if ref_n < 32:
+    skin_n, ref_n = torch.stack((skin_t.sum(), ref_t.sum())).tolist()
+    if skin_n < 32 or ref_n < 32:
         return src_t
 
     src_ycc = _bgr_to_ycrcb_t(src_t)
@@ -354,14 +381,17 @@ def _grain_curve_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
             vals = vals[::stride]
             lv = lv[::stride]
         overall = _mad_per_channel(vals)
-        rows = []
-        for i in range(_CURVE_BINS):
-            sel = (lv >= edges[i]) & (lv <= edges[i + 1])
-            # Pad empty bins cleanly so median avoids NaN without .sum().item() sync
-            cnt = sel.sum()
-            safe_vals = vals[sel]
-            mad_row = _mad_per_channel(safe_vals) if safe_vals.shape[0] >= _CURVE_MIN else overall
-            rows.append(torch.where(cnt >= _CURVE_MIN, mad_row, overall))
+        # Sort once + searchsorted avoids per-bin boolean mask nonzero() CUDA syncs.
+        order = torch.argsort(lv)
+        lv_s = lv[order]
+        vals_s = vals[order]
+        starts = torch.searchsorted(lv_s, edges[:-1], right=False)
+        ends = torch.searchsorted(lv_s, edges[1:], right=True)
+        bounds = torch.stack((starts, ends), dim=1).tolist()
+        rows = [
+            _mad_per_channel(vals_s[s_i:e_i]) if (e_i - s_i) >= _CURVE_MIN else overall
+            for s_i, e_i in bounds
+        ]
         return torch.stack(rows, dim=0)
 
     src_curve = _curve(res_src, lev_src, skin_t)
@@ -385,13 +415,7 @@ def _grain_curve_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
     gen = torch.Generator(device=src_t.device)
     gen.manual_seed(int(seed) & 0xFFFFFFFF)
     noise = torch.randn(src_t.shape, dtype=torch.float32, device=src_t.device, generator=gen) * sigma_hw3
-
-    # Exact impulse gain normalisation matching compositor._grain:
-    g = np.array([math.exp(-0.5 / (0.7 * 0.7)), 1.0, math.exp(-0.5 / (0.7 * 0.7))], dtype=np.float32)
-    g /= g.sum()
-    imp = np.array([0.0, 1.0, 0.0], dtype=np.float32)
-    gain = float(np.linalg.norm(np.outer(imp, imp) - np.outer(g, g)))
-    noise = noise / gain
+    noise = noise / _GRAIN_IMPULSE_GAIN
 
     ny, ncr, ncb = noise[:, 0:1], noise[:, 1:2], noise[:, 2:3]
     delta = torch.cat((ny + 1.773 * ncb, ny - 0.714 * ncr - 0.344 * ncb, ny + 1.403 * ncr), dim=1)
@@ -413,8 +437,11 @@ def _chromatic_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
     coords = ref_t.nonzero(as_tuple=False)
     if coords.shape[0] < 400:
         return src_t
-    y0, y1 = int(coords[:, 0].min().item()), int(coords[:, 0].max().item()) + 1
-    x0, x1 = int(coords[:, 1].min().item()), int(coords[:, 1].max().item()) + 1
+    y0, y1_m, x0, x1_m = torch.stack((
+        coords[:, 0].min(), coords[:, 0].max(), coords[:, 1].min(), coords[:, 1].max()
+    )).tolist()
+    y1, x1 = int(y1_m) + 1, int(x1_m) + 1
+    y0, x0 = int(y0), int(x0)
     rh, rw = y1 - y0, x1 - x0
     if min(rh, rw) < 16:
         return src_t
@@ -428,9 +455,11 @@ def _chromatic_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
     gx = F.conv2d(gp, kernels["sobel_x"])[:, :, 4:-4, 4:-4]
     gy = F.conv2d(gp, kernels["sobel_y"])[:, :, 4:-4, 4:-4]
 
-    a00 = float((gx * gx).sum(dtype=torch.float64).item())
-    a01 = float((gx * gy).sum(dtype=torch.float64).item())
-    a11 = float((gy * gy).sum(dtype=torch.float64).item())
+    a00, a01, a11 = torch.stack((
+        (gx * gx).sum(dtype=torch.float64),
+        (gx * gy).sum(dtype=torch.float64),
+        (gy * gy).sum(dtype=torch.float64),
+    )).tolist()
     trace = a00 + a11
     det = a00 * a11 - a01 * a01
     disc = math.sqrt(max(0.0, trace * trace - 4.0 * det))
@@ -449,22 +478,25 @@ def _chromatic_t(src_t: "torch.Tensor", tgt_t: "torch.Tensor",
     base_gx = xs_g.view(1, rw).expand(rh, rw)
     sx_scale = 2.0 / rw
     sy_scale = 2.0 / rh
-    dx_t = torch.zeros((), dtype=torch.float64, device=src_t.device)
-    dy_t = torch.zeros((), dtype=torch.float64, device=src_t.device)
-    for c in (0, 2):
-        dx_t.zero_()
-        dy_t.zero_()
-        plane_c = planes[:, c:c + 1]
-        for _ in range(3):
-            grid = torch.stack((base_gx + dx_t.float() * sx_scale,
-                                base_gy + dy_t.float() * sy_scale), dim=-1).unsqueeze(0)
-            back = F.grid_sample(plane_c, grid, mode="bilinear", padding_mode="reflection", align_corners=False)
-            diff = back[:, :, 4:-4, 4:-4] - g_core
-            bx_t = (gx * diff).sum(dtype=torch.float64)
-            by_t = (gy * diff).sum(dtype=torch.float64)
-            dx_t = dx_t - (inv00 * bx_t + inv01 * by_t)
-            dy_t = dy_t - (inv01 * bx_t + inv11 * by_t)
-        dx, dy = float(dx_t.item()), float(dy_t.item())
+
+    planes_02 = planes[0, (0, 2)].unsqueeze(1)
+    g_core_2 = g_core.expand(2, 1, -1, -1)
+    gx_2 = gx.expand(2, 1, -1, -1)
+    gy_2 = gy.expand(2, 1, -1, -1)
+    dx_t = torch.zeros(2, dtype=torch.float64, device=src_t.device)
+    dy_t = torch.zeros(2, dtype=torch.float64, device=src_t.device)
+    for _ in range(3):
+        grid = torch.stack((
+            base_gx.unsqueeze(0) + dx_t.float().view(2, 1, 1) * sx_scale,
+            base_gy.unsqueeze(0) + dy_t.float().view(2, 1, 1) * sy_scale,
+        ), dim=-1)
+        back = F.grid_sample(planes_02, grid, mode="bilinear", padding_mode="reflection", align_corners=False)
+        diff = back[:, :, 4:-4, 4:-4] - g_core_2
+        bx_t = (gx_2 * diff).sum(dim=(1, 2, 3), dtype=torch.float64)
+        by_t = (gy_2 * diff).sum(dim=(1, 2, 3), dtype=torch.float64)
+        dx_t = dx_t - (inv00 * bx_t + inv01 * by_t)
+        dy_t = dy_t - (inv01 * bx_t + inv11 * by_t)
+    for c, (dx, dy) in zip((0, 2), torch.stack((dx_t, dy_t), dim=1).tolist()):
         if abs(dx) < 4.0 and abs(dy) < 4.0 and 0.1 <= math.hypot(dx, dy) <= 3.0:
             if out is None:
                 out = src_t.clone()
@@ -779,18 +811,12 @@ def camera_and_blend_gpu(
         return blended_t.cpu().numpy()
 
 
-def _bgr01_to_lab_t(bgr: "torch.Tensor") -> "torch.Tensor":
+def _bgr01_to_lab_t(bgr: "torch.Tensor", kernels: Optional[dict] = None) -> "torch.Tensor":
     """Convert ``(1, 3, H, W)`` float32 BGR in ``[0, 1]`` to CIE L*a*b* matching OpenCV ``COLOR_BGR2Lab``."""
+    k = kernels if kernels is not None else _static_kernels(str(bgr.device))
     rgb = torch.clamp(bgr[:, (2, 1, 0)], 0.0, 1.0)
     lin = torch.where(rgb <= 0.04045, rgb * (1.0 / 12.92), torch.pow((rgb + 0.055) * (1.0 / 1.055), 2.4))
-    m = torch.tensor(
-        [[0.412453, 0.357580, 0.180423],
-         [0.212671, 0.715160, 0.072169],
-         [0.019334, 0.119193, 0.950227]],
-        dtype=torch.float32, device=bgr.device,
-    )
-    white = torch.tensor([0.950456, 1.0, 1.088754], dtype=torch.float32, device=bgr.device).view(1, 3, 1, 1)
-    xyz = torch.einsum("ij,bjhw->bihw", m, lin) / white
+    xyz = torch.einsum("ij,bjhw->bihw", k["lab_m"], lin) / k["lab_white"]
     thresh = (6.0 / 29.0) ** 3
     slope = 1.0 / (3.0 * (6.0 / 29.0) ** 2)
     f = torch.where(xyz > thresh, torch.pow(torch.clamp(xyz, min=1e-9), 1.0 / 3.0), xyz * slope + (4.0 / 29.0))
@@ -801,8 +827,9 @@ def _bgr01_to_lab_t(bgr: "torch.Tensor") -> "torch.Tensor":
     return torch.cat((L, a, b), dim=1)
 
 
-def _lab_to_bgr01_t(lab: "torch.Tensor") -> "torch.Tensor":
+def _lab_to_bgr01_t(lab: "torch.Tensor", kernels: Optional[dict] = None) -> "torch.Tensor":
     """Convert ``(1, 3, H, W)`` float32 CIE L*a*b* back to BGR in ``[0, 1]``."""
+    k = kernels if kernels is not None else _static_kernels(str(lab.device))
     L, a, b = lab[:, 0:1], lab[:, 1:2], lab[:, 2:3]
     fy = (L + 16.0) * (1.0 / 116.0)
     fx = fy + a * (1.0 / 500.0)
@@ -811,18 +838,65 @@ def _lab_to_bgr01_t(lab: "torch.Tensor") -> "torch.Tensor":
     delta = 6.0 / 29.0
     scale = 3.0 * delta * delta
     xyz = torch.where(f > delta, f * f * f, (f - 4.0 / 29.0) * scale)
-    white = torch.tensor([0.950456, 1.0, 1.088754], dtype=torch.float32, device=lab.device).view(1, 3, 1, 1)
-    xyz = xyz * white
-    m_inv = torch.tensor(
-        [[3.2404542, -1.5371385, -0.4985314],
-         [-0.9692660, 1.8760108, 0.0415560],
-         [0.0556434, -0.2040259, 1.0572252]],
-        dtype=torch.float32, device=lab.device,
-    )
-    rgb = torch.einsum("ij,bjhw->bihw", m_inv, xyz)
+    xyz = xyz * k["lab_white"]
+    rgb = torch.einsum("ij,bjhw->bihw", k["lab_m_inv"], xyz)
     rgb = torch.clamp(rgb, 0.0, 1.0)
     srgb = torch.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * torch.pow(torch.clamp(rgb, min=1e-9), 1.0 / 2.4) - 0.055)
     return torch.clamp(srgb[:, (2, 1, 0)], 0.0, 1.0)
+
+
+def _prepare_undertone_masks(alpha: np.ndarray, labels: np.ndarray):
+    from roop.mask_engine import SIZE, fit_mask
+
+    a = fit_mask(alpha)
+    inner = (a > 0.5).astype(np.uint8)
+    reach = 0.12 * SIZE
+    outside = cv2.distanceTransform(1 - inner, cv2.DIST_L2, 3)
+    inside = cv2.distanceTransform(inner, cv2.DIST_L2, 3)
+    ring = np.isin(labels, (1, 7, 8, 14)) & (a < 0.05) & (outside < reach)
+    band = (labels == 1) & (a > 0.9) & (inside < reach)
+    if np.count_nonzero(ring) < 64 or np.count_nonzero(band) < 64:
+        return None
+    return a, inside, ring.astype(np.float32), band.astype(np.float32), SIZE
+
+
+def _undertone_continuity_t(
+    f_full: "torch.Tensor",
+    p_full: "torch.Tensor",
+    masks: Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int],
+    kernels: dict,
+) -> "torch.Tensor":
+    a, inside, ring_f, band_f, size = masks
+    dev = f_full.device
+    sigma = 0.06 * size
+    out_hw = f_full.shape[-2:]
+    f_t = F.interpolate(f_full, size=(size, size), mode="area") if out_hw != (size, size) else f_full
+    p_t = F.interpolate(p_full, size=(size, size), mode="area") if p_full.shape[-2:] != (size, size) else p_full
+    stacked = torch.from_numpy(np.ascontiguousarray(np.stack((a, inside, ring_f, band_f), axis=0))).to(dev, non_blocking=True).unsqueeze(0)
+    a_t, in_t, ring_t, band_t = stacked[:, 0:1], stacked[:, 1:2], stacked[:, 2:3], stacked[:, 3:4]
+
+    lab_f = _bgr01_to_lab_t(f_t * (1.0 / 255.0), kernels)
+    lab_p = _bgr01_to_lab_t(p_t * (1.0 / 255.0), kernels)
+
+    blurred = _gaussian_blur_t(
+        torch.cat((ring_t, lab_p * ring_t, band_t, lab_f * band_t), dim=1),
+        sigma,
+    )
+    w_ring = blurred[:, 0:1]
+    target = blurred[:, 1:4] / torch.clamp(w_ring, min=1e-6)
+    w_band = blurred[:, 4:5]
+    own = blurred[:, 5:8] / torch.clamp(w_band, min=1e-6)
+
+    confidence = torch.clamp(torch.minimum(w_ring, w_band) / 0.05, 0.0, 1.0)
+    fade = torch.exp(-torch.pow(in_t / (0.08 * size), 2))
+    delta = torch.clamp(target - own, -8.0, 8.0) * (a_t * confidence * fade)
+    delta[:, 0:1].zero_()
+
+    shifted = _lab_to_bgr01_t(lab_f + delta, kernels) * 255.0
+    diff_s = shifted - f_t
+    if diff_s.shape[-2:] != out_hw:
+        diff_s = F.interpolate(diff_s, size=out_hw, mode="bilinear", align_corners=False)
+    return torch.clamp(f_full + diff_s, 0.0, 255.0)
 
 
 def undertone_continuity_gpu(
@@ -834,52 +908,16 @@ def undertone_continuity_gpu(
     """GPU port of ``roop.light_harmonizer.undertone_continuity``."""
     if not is_enabled() or labels is None:
         return None
-    from roop.mask_engine import SIZE, fit_mask
-
-    out_hw = face.shape[:2]
-    a = fit_mask(alpha)
-    inner = (a > 0.5).astype(np.uint8)
-    reach = 0.12 * SIZE
-    outside = cv2.distanceTransform(1 - inner, cv2.DIST_L2, 3)
-    inside = cv2.distanceTransform(inner, cv2.DIST_L2, 3)
-    ring = np.isin(labels, (1, 7, 8, 14)) & (a < 0.05) & (outside < reach)
-    band = (labels == 1) & (a > 0.9) & (inside < reach)
-    if np.count_nonzero(ring) < 64 or np.count_nonzero(band) < 64:
+    masks = _prepare_undertone_masks(alpha, labels)
+    if masks is None:
         return np.asarray(face, np.float32)
 
-    face_s = cv2.resize(np.asarray(face, np.float32), (SIZE, SIZE), interpolation=cv2.INTER_AREA)
-    plate_s = cv2.resize(np.asarray(plate, np.float32), (SIZE, SIZE), interpolation=cv2.INTER_AREA)
     dev = _device()
-    sigma = 0.06 * SIZE
-
+    kernels = _static_kernels(str(dev))
     with torch.no_grad():
         f_full = torch.from_numpy(np.ascontiguousarray(face, dtype=np.float32)).to(dev, non_blocking=True).permute(2, 0, 1).unsqueeze(0)
-        f_t = torch.from_numpy(np.ascontiguousarray(face_s)).to(dev, non_blocking=True).permute(2, 0, 1).unsqueeze(0)
-        p_t = torch.from_numpy(np.ascontiguousarray(plate_s)).to(dev, non_blocking=True).permute(2, 0, 1).unsqueeze(0)
-        a_t = torch.from_numpy(np.ascontiguousarray(a)).to(dev, non_blocking=True).view(1, 1, SIZE, SIZE)
-        in_t = torch.from_numpy(np.ascontiguousarray(inside)).to(dev, non_blocking=True).view(1, 1, SIZE, SIZE)
-        ring_t = torch.from_numpy(np.ascontiguousarray(ring.astype(np.float32))).to(dev, non_blocking=True).view(1, 1, SIZE, SIZE)
-        band_t = torch.from_numpy(np.ascontiguousarray(band.astype(np.float32))).to(dev, non_blocking=True).view(1, 1, SIZE, SIZE)
-
-        lab_f = _bgr01_to_lab_t(f_t * (1.0 / 255.0))
-        lab_p = _bgr01_to_lab_t(p_t * (1.0 / 255.0))
-
-        w_ring = _gaussian_blur_t(ring_t, sigma)
-        target = _gaussian_blur_t(lab_p * ring_t, sigma) / torch.clamp(w_ring, min=1e-6)
-        w_band = _gaussian_blur_t(band_t, sigma)
-        own = _gaussian_blur_t(lab_f * band_t, sigma) / torch.clamp(w_band, min=1e-6)
-
-        confidence = torch.clamp(torch.minimum(w_ring, w_band) / 0.05, 0.0, 1.0)
-        fade = torch.exp(-torch.pow(in_t / (0.08 * SIZE), 2))
-        delta = torch.clamp(target - own, -8.0, 8.0) * (a_t * confidence * fade)
-        # Keep L* untouched
-        delta[:, 0:1].zero_()
-
-        shifted = _lab_to_bgr01_t(lab_f + delta) * 255.0
-        diff_s = shifted - f_t
-        if diff_s.shape[-2:] != out_hw:
-            diff_s = F.interpolate(diff_s, size=out_hw, mode="bilinear", align_corners=False)
-        out = torch.clamp(f_full + diff_s, 0.0, 255.0)
+        p_full = torch.from_numpy(np.ascontiguousarray(plate, dtype=np.float32)).to(dev, non_blocking=True).permute(2, 0, 1).unsqueeze(0)
+        out = _undertone_continuity_t(f_full, p_full, masks, kernels)
         return out[0].permute(1, 2, 0).contiguous().cpu().numpy()
 
 
@@ -934,9 +972,11 @@ def _linear_to_view_t(lin: "torch.Tensor", headroom: float) -> "torch.Tensor":
 
 
 def _shading_ratio_t(face: "torch.Tensor", plate: "torch.Tensor", sample: "torch.Tensor",
-                     weight: "torch.Tensor", knee: float = 0.9, peak: float = 1.0) -> "torch.Tensor":
+                     weight: "torch.Tensor", kernels: Optional[dict] = None,
+                     knee: float = 0.9, peak: float = 1.0) -> "torch.Tensor":
     if int(sample.sum().item()) < 64:
         return face
+    k = kernels if kernels is not None else _static_kernels(str(face.device))
     _, _, h, w = face.shape
     specular = torch.clamp(face - knee, min=0.0)
     diffuse = face - specular
@@ -945,47 +985,61 @@ def _shading_ratio_t(face: "torch.Tensor", plate: "torch.Tensor", sample: "torch
     small = (lambda x: F.interpolate(x, size=(gh, gw), mode="area")) if scale < 1.0 else (lambda x: x)
     keep = small(sample.float().view(1, 1, h, w)) > 0.5
     radius = max(2, int(round(0.10 * min(gh, gw))))
-    rec709 = torch.tensor([0.0722, 0.7152, 0.2126], dtype=torch.float32, device=face.device).view(1, 3, 1, 1)
+    rec709 = k["rec709"]
 
-    logs = []
-    for img in (plate, face):
-        y = small((img * rec709).sum(dim=1, keepdim=True))
-        cmax = img.max(dim=1, keepdim=True).values
-        own = keep & (small((cmax <= knee).float()) > 0.99)
-        if int(own.sum().item()) < 16:
-            own = keep
-        ow = own.float()
-        # The k1 FFT trial changed decoded output and its throughput gain fell within run-to-run variation.
-        sig = 3.0 * radius
-        low = _gaussian_blur_t(y * ow, sig) / torch.clamp(_gaussian_blur_t(ow, sig), min=1e-6)
-        y_fill = torch.where(own, y, low)
-        logs.append(torch.log(torch.clamp(y_fill, min=1e-4)))
+    y_p = small((plate * rec709).sum(dim=1, keepdim=True))
+    y_f = small((face * rec709).sum(dim=1, keepdim=True))
+    own_p = keep & (small((plate.max(dim=1, keepdim=True).values <= knee).float()) > 0.99)
+    own_f = keep & (small((face.max(dim=1, keepdim=True).values <= knee).float()) > 0.99)
+    own_p_n, own_f_n = torch.stack((own_p.sum(), own_f.sum())).tolist()
+    if own_p_n < 16:
+        own_p = keep
+    if own_f_n < 16:
+        own_f = keep
+    ow_p = own_p.float()
+    ow_f = own_f.float()
 
-    base_p = _guided_filter_t(logs[0], radius, eps=0.01)
-    base_f = _guided_filter_t(logs[1], radius, eps=0.01, guide=logs[0])
+    sig = 3.0 * radius
+    stack = torch.cat((y_p * ow_p, ow_p, y_f * ow_f, ow_f), dim=1)
+    if sig >= 16.0 and min(gh, gw) >= 128:
+        sh, sw = max(8, gh // 4), max(8, gw // 4)
+        blurred = F.interpolate(
+            _gaussian_blur_t(F.interpolate(stack, size=(sh, sw), mode="area"), sig * (sh / gh)),
+            size=(gh, gw), mode="bilinear", align_corners=False,
+        )
+    else:
+        blurred = _gaussian_blur_t(stack, sig)
+    low_p, norm_p = blurred[:, 0:1], torch.clamp(blurred[:, 1:2], min=1e-6)
+    low_f, norm_f = blurred[:, 2:3], torch.clamp(blurred[:, 3:4], min=1e-6)
+    log_p = torch.log(torch.clamp(torch.where(own_p, y_p, low_p / norm_p), min=1e-4))
+    log_f = torch.log(torch.clamp(torch.where(own_f, y_f, low_f / norm_f), min=1e-4))
+
+    base_p = _guided_filter_t(log_p, radius, eps=0.01)
+    base_f = _guided_filter_t(log_f, radius, eps=0.01, guide=log_p)
     log_ratio = torch.clamp(base_p - base_f, math.log(1.0 / 8.0), math.log(1.1))
     if scale < 1.0:
         log_ratio = F.interpolate(log_ratio, size=(h, w), mode="bilinear", align_corners=False)
     ratio = torch.exp(log_ratio * weight.view(1, 1, h, w))
     out = diffuse * ratio + specular
-    if float(ratio.max().item()) > 1.0:
+    if bool(((ratio.max() > 1.0) & (out.max(dim=1, keepdim=True).values > peak).any()).item()):
         over = out.max(dim=1, keepdim=True).values > peak
-        if bool(over.any().item()):
-            delta = out - face
-            room = torch.where(delta > 0.0, torch.clamp(peak - face, min=0.0), torch.full_like(delta, float("inf")))
-            lim = torch.clamp((room / torch.clamp(delta, min=1e-12)).min(dim=1, keepdim=True).values, max=1.0)
-            out = torch.where(over, face + delta * lim, out)
+        delta = out - face
+        room = torch.where(delta > 0.0, torch.clamp(peak - face, min=0.0), torch.full_like(delta, float("inf")))
+        lim = torch.clamp((room / torch.clamp(delta, min=1e-12)).min(dim=1, keepdim=True).values, max=1.0)
+        out = torch.where(over, face + delta * lim, out)
     return out
 
 
 def _quotient_detail_t(face_lin: "torch.Tensor", plate_lin: "torch.Tensor",
-                       regions: "torch.Tensor", strength: float) -> "torch.Tensor":
+                       regions: "torch.Tensor", strength: float,
+                       kernels: Optional[dict] = None) -> "torch.Tensor":
     _, _, h, w = face_lin.shape
     if strength <= 0.0 or not bool((regions > 1e-3).any().item()):
         return face_lin
+    k = kernels if kernels is not None else _static_kernels(str(face_lin.device))
     radius = max(2, int(round(0.025 * w)))
     pore = max(0.7, 0.004 * w)
-    rec709 = torch.tensor([0.0722, 0.7152, 0.2126], dtype=torch.float32, device=face_lin.device).view(1, 3, 1, 1)
+    rec709 = k["rec709"]
 
     def band(lin: "torch.Tensor") -> "torch.Tensor":
         y = torch.log(torch.clamp((lin * rec709).sum(dim=1, keepdim=True), min=1e-3))
@@ -1002,16 +1056,79 @@ def _quotient_detail_t(face_lin: "torch.Tensor", plate_lin: "torch.Tensor",
 
 
 def _transfer_catchlights_t(face_lin: "torch.Tensor", plate_lin: "torch.Tensor",
-                            weight: "torch.Tensor") -> "torch.Tensor":
+                            weight: "torch.Tensor", kernels: Optional[dict] = None) -> "torch.Tensor":
     if not bool((weight > 1e-3).any().item()):
         return face_lin
+    k = kernels if kernels is not None else _static_kernels(str(face_lin.device))
     _, _, h, w = face_lin.shape
     sigma = max(1.5, 0.03 * w)
-    rec709 = torch.tensor([0.0722, 0.7152, 0.2126], dtype=torch.float32, device=face_lin.device).view(1, 3, 1, 1)
-    luma = (plate_lin * rec709).sum(dim=1, keepdim=True)
+    luma = (plate_lin * k["rec709"]).sum(dim=1, keepdim=True)
     is_glint = ((luma > 2.0 * _gaussian_blur_t(luma, sigma)) & (luma > 0.05)).float()
     lack = torch.clamp(plate_lin - face_lin, min=0.0)
     return face_lin + (weight.view(1, 1, h, w) * is_glint) * lack
+
+
+def _masked_low_pair_t(sy: "torch.Tensor", dy: "torch.Tensor", wf: "torch.Tensor", sigma: float) -> Tuple["torch.Tensor", "torch.Tensor"]:
+    h, w = sy.shape[-2], sy.shape[-1]
+    shrink = min(4, max(1, int(sigma / 3.0)))
+    fields = torch.cat((sy * wf, dy * wf, wf), dim=1)
+    if shrink > 1:
+        fields = F.interpolate(fields, size=(max(1, h // shrink), max(1, w // shrink)), mode="area")
+    fields = _gaussian_blur_t(fields, sigma / shrink)
+    if shrink > 1:
+        fields = F.interpolate(fields, size=(h, w), mode="bilinear", align_corners=False)
+    norm = fields[:, 2:3]
+    safe = torch.clamp(norm, min=1e-4)
+    low_s = torch.where(norm > 1e-4, fields[:, 0:1] / safe, sy)
+    low_d = torch.where(norm > 1e-4, fields[:, 1:2] / safe, dy)
+    return low_s, low_d
+
+
+def _match_lighting_t(src_t: "torch.Tensor", plt_t: "torch.Tensor",
+                      skin_t: "torch.Tensor", edge_t: "torch.Tensor",
+                      strength: float, kernels: dict) -> "torch.Tensor":
+    """GPU port of ``color_engine.match_lighting``."""
+    if strength <= 0.0:
+        return src_t
+    _, _, h, w = src_t.shape
+    w_bgr = kernels["w_bgr"]
+    src_y = (src_t * w_bgr).sum(dim=1, keepdim=True)
+    dst_y = (plt_t * w_bgr).sum(dim=1, keepdim=True)
+    wf = skin_t.float().view(1, 1, h, w)
+    sigma = max(2.0, min(h, w) * 0.065)
+    low_src, low_dst = _masked_low_pair_t(src_y, dst_y, wf, sigma)
+    shadow = torch.clamp(low_dst - low_src, -40.0, 40.0)
+    highlight_scale = max(1.0, sigma * 0.22)
+    hi_src, hi_dst = _masked_low_pair_t(src_y, dst_y, wf, highlight_scale)
+    spec = (hi_dst - low_dst) - (hi_src - low_src)
+    spec = torch.clamp(spec, 0.0, 12.0) * torch.clamp((dst_y - 155.0) / 80.0, 0.0, 1.0)
+    delta = (shadow + spec * 0.25) * edge_t.view(1, 1, h, w) * float(strength)
+    return _limit_delta_t(src_t, delta.expand_as(src_t))
+
+
+def _linear_light_t(
+    face_t: "torch.Tensor",
+    plate_t: "torch.Tensor",
+    w_t: "torch.Tensor",
+    skin_t: "torch.Tensor",
+    detail: float,
+    *,
+    peak: float,
+    shadow: bool,
+    wrinkle_regions_t: Optional["torch.Tensor"],
+    eye_weight_t: Optional["torch.Tensor"],
+    kernels: dict,
+) -> "torch.Tensor":
+    face_lin = _view_to_linear_t(face_t, peak)
+    plate_lin = _view_to_linear_t(plate_t, peak)
+    if shadow:
+        face_lin = _shading_ratio_t(face_lin, plate_lin, skin_t, w_t, kernels=kernels, peak=peak)
+    if wrinkle_regions_t is not None:
+        safe_t = _erode5_t(skin_t).float() * wrinkle_regions_t
+        face_lin = _quotient_detail_t(face_lin, plate_lin, safe_t, float(detail), kernels=kernels)
+    if eye_weight_t is not None:
+        face_lin = _transfer_catchlights_t(face_lin, plate_lin, eye_weight_t * w_t, kernels=kernels)
+    return _linear_to_view_t(face_lin, peak)
 
 
 def linear_light_gpu(
@@ -1033,6 +1150,7 @@ def linear_light_gpu(
     if min(h, w) < _MIN_GPU_SIDE:
         return None
     dev = _device()
+    kernels = _static_kernels(str(dev))
     with torch.no_grad():
         def _img(arr: np.ndarray) -> "torch.Tensor":
             t = torch.from_numpy(np.ascontiguousarray(arr)).to(dev, non_blocking=True)
@@ -1040,18 +1158,78 @@ def linear_light_gpu(
                 t = t.to(torch.float32)
             return t.permute(2, 0, 1).unsqueeze(0)
 
-        face_lin = _view_to_linear_t(_img(result), peak)
-        plate_lin = _view_to_linear_t(_img(plate), peak)
         w_t = torch.from_numpy(np.ascontiguousarray(weight, dtype=np.float32)).to(dev, non_blocking=True)
         skin_t = torch.from_numpy(np.ascontiguousarray(skin)).to(dev, non_blocking=True)
-        if shadow:
-            face_lin = _shading_ratio_t(face_lin, plate_lin, skin_t, w_t, peak=peak)
-        if wrinkle_regions_np is not None:
-            reg_t = torch.from_numpy(np.ascontiguousarray(wrinkle_regions_np, dtype=np.float32)).to(dev, non_blocking=True)
-            safe_t = _erode5_t(skin_t).float() * reg_t
-            face_lin = _quotient_detail_t(face_lin, plate_lin, safe_t, float(detail))
-        if eye_weight_np is not None:
-            eye_t = torch.from_numpy(np.ascontiguousarray(eye_weight_np, dtype=np.float32)).to(dev, non_blocking=True) * w_t
-            face_lin = _transfer_catchlights_t(face_lin, plate_lin, eye_t)
-        out_t = _linear_to_view_t(face_lin, peak)
+        reg_t = torch.from_numpy(np.ascontiguousarray(wrinkle_regions_np, dtype=np.float32)).to(dev, non_blocking=True) if wrinkle_regions_np is not None else None
+        eye_t = torch.from_numpy(np.ascontiguousarray(eye_weight_np, dtype=np.float32)).to(dev, non_blocking=True) if eye_weight_np is not None else None
+        out_t = _linear_light_t(
+            _img(result), _img(plate), w_t, skin_t, detail,
+            peak=peak, shadow=shadow, wrinkle_regions_t=reg_t, eye_weight_t=eye_t, kernels=kernels,
+        )
         return out_t[0].permute(1, 2, 0).contiguous().cpu().numpy()
+
+
+def crop_grade_gpu(
+    result: np.ndarray,
+    plate: np.ndarray,
+    weight: np.ndarray,
+    skin: np.ndarray,
+    alpha: np.ndarray,
+    labels: Optional[np.ndarray],
+    *,
+    lighting: float,
+    undertone: bool,
+    detail: float,
+    peak: float,
+    shadow: bool,
+    wrinkle_regions_np: Optional[np.ndarray],
+    eye_weight_np: Optional[np.ndarray],
+    return_uint8: bool = True,
+) -> Optional[np.ndarray]:
+    """Run Stage 4 lighting + undertone + Stage 5 linear-light in one CUDA round-trip."""
+    if not is_enabled():
+        return None
+    h, w = skin.shape[:2]
+    if min(h, w) < _MIN_GPU_SIDE:
+        return None
+
+    has_skin = bool(skin.any())
+    edge_np = np.minimum(cv2.distanceTransform(skin.astype(np.uint8), cv2.DIST_L2, 3) / 3.0, 1.0) if (lighting > 0 and has_skin) else None
+    ut_masks = _prepare_undertone_masks(alpha, labels) if (undertone and labels is not None) else None
+
+    dev = _device()
+    kernels = _static_kernels(str(dev))
+    with torch.no_grad():
+        def _img(arr: np.ndarray) -> "torch.Tensor":
+            t = torch.from_numpy(np.ascontiguousarray(arr)).to(dev, non_blocking=True)
+            if t.dtype != torch.float32:
+                t = t.to(torch.float32)
+            return t.permute(2, 0, 1).unsqueeze(0)
+
+        face_t = _img(result)
+        plt_t = _img(plate)
+
+        if edge_np is not None:
+            skin_t = torch.from_numpy(np.ascontiguousarray(skin)).to(dev, non_blocking=True)
+            edge_t = torch.from_numpy(np.ascontiguousarray(edge_np, dtype=np.float32)).to(dev, non_blocking=True)
+            face_t = _match_lighting_t(face_t, plt_t, skin_t, edge_t, float(lighting), kernels)
+        else:
+            skin_t = None
+
+        if ut_masks is not None:
+            face_t = _undertone_continuity_t(face_t, plt_t, ut_masks, kernels)
+
+        if shadow or wrinkle_regions_np is not None or eye_weight_np is not None:
+            if skin_t is None:
+                skin_t = torch.from_numpy(np.ascontiguousarray(skin)).to(dev, non_blocking=True)
+            w_t = torch.from_numpy(np.ascontiguousarray(weight, dtype=np.float32)).to(dev, non_blocking=True)
+            reg_t = torch.from_numpy(np.ascontiguousarray(wrinkle_regions_np, dtype=np.float32)).to(dev, non_blocking=True) if wrinkle_regions_np is not None else None
+            eye_t = torch.from_numpy(np.ascontiguousarray(eye_weight_np, dtype=np.float32)).to(dev, non_blocking=True) if eye_weight_np is not None else None
+            face_t = _linear_light_t(
+                face_t, plt_t, w_t, skin_t, detail,
+                peak=peak, shadow=shadow, wrinkle_regions_t=reg_t, eye_weight_t=eye_t, kernels=kernels,
+            )
+
+        if return_uint8:
+            face_t = torch.round(face_t).clamp(0.0, 255.0).to(torch.uint8)
+        return face_t[0].permute(1, 2, 0).contiguous().cpu().numpy()

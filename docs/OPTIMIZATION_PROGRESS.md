@@ -1,5 +1,27 @@
 # Optimization Progress
 
+## Full 3-stage optimization pass on installed config (2026-12-18, RTX 4070)
+
+With the full `installed` preset active (`temporal_flow_mask_lock=true`, `temporal_hf_detail_carry=true`, `temporal_trajectory_smooth=true`, `hyperswap`, `GPEN 256`, `RealityUX`, `retinaface_r50` 640px, 256px crop, TensorRT, 20 requested threads):
+
+1. **Stage 1 (`app/roop/face_util.py`, `app/roop/sparse_range_scan.py`)**: Reused resident hybrid `FaceAnalysis` pools whenever `.models` satisfies the requested subset (`_modules_satisfied`) and batched uniform `gpu_luma_thumbs` into a single `adaptive_avg_pool2d` call.
+2. **Stage 2 (`app/roop/procmgr_tracking.py`)**: Removed synchronous `gc.collect()` inside the hard-cut tracking loop.
+3. **Stage 3 parallel crop-flow workers (`app/roop/flow_backend.py`, `app/roop/procmgr_batch.py`, `app/roop/ProcessMgr.py`)**: Added `CropFlowGate` so `ordered_crops` runs across the worker pool instead of forcing `threads = 1` or falling back to the single-owner stream scheduler. Only `CropFlowHistory` (`begin` / `observe` / `carry_detail` / `lock_alpha`) is serialized in frame order; detection/alignment/swap/mask/enhance/color/blend run concurrently.
+4. **Stage 3 GPU compositor (`app/roop/gpu_compositor.py`, `app/roop/compositor.py`)**: Fused `match_lighting`, `undertone_continuity`, `linear_light`, and uint8 rounding into a single CUDA upload/download round-trip (`crop_grade_gpu`); cached static color/kernel tensors in `_static_kernels`; batched `plate`/`face` shadow blurs in `_shading_ratio_t` with 4× downsampling for large Gaussians (`sig >= 16`, `min(gh, gw) >= 128`); batched `(0, 2)` channels in `_chromatic_t`; replaced per-bin `vals[sel]` syncs in `_grain_curve_t` with `argsort` + `searchsorted`; batched `.item()` syncs in `_match_defocus_t`.
+
+On an isolated 256×256 crop benchmark (`ROOP_GPU_COMPOSITOR=1` vs `"0"`), `compositor.crop_grade` dropped from ~`20.18 ms` to `8.54 ms` (`CPU 12.94 ms`, mean pixel delta `0.0000`, max `1.0`), and `warp_camera_and_blend_gpu` dropped from ~`12.58 ms` to `9.18 ms`.
+
+| Metric (`extreme/k1.mp4`, 600 frames, `harjot`, `installed`, `tensorrt`) | Baseline (`f85df21f`) | After 3-stage pass | Delta |
+|---|---:|---:|---:|
+| Telemetry `total_wall_s` | 97.043 s | 67.044 s | -30.9% |
+| Effective output FPS | 6.39 fps | 9.42 fps | +47.4% |
+| Stage 1 (`STAGE_1_SPARSE_PRESCAN`) | 5.927 s | 5.547 s | -6.4% |
+| Stage 2 (`STAGE_2_ACTIVE_PREPASS`) | 11.367 s (52.78 fps) | 11.300 s (53.10 fps) | -0.6% |
+| Stage 3 (`STAGE_3_MAIN_SWAP`) | 76.030 s (7.89 fps) | 46.486 s (12.91 fps) | +63.6% |
+| Swapped / peak VRAM | 600/600 / 6.843 GB | 600/600 / 7.201 GB | — |
+
+Decoded `k1.mp4` frames (600 frames) differed from baseline by `1.1640/255` mean (`p95 = 1.3354/255`, max `27.0/255`). A 600-frame multi-face `double/d4.mp4` (`ashna`, `installed`) run completed in `87.77 s` (`8.53` Stage 3 FPS, `696/696` faces swapped = `100.0%`, peak VRAM `7.05 GB`). Note: single before/after runs on RTX 4070 only (not counterbalanced ABBA across commits); physical RTX 3060 validation remains open.
+
 ## Stage 3 shadow-transfer profiling (2026-12-18, RTX 4070)
 
 The live 720p TensorRT render averaged about 12 FPS with one ordered frame worker. The sampled GPU was at 32–42% utilization and roughly 56–83 W against a 200 W limit. The encode queue was empty and the decode queue had frames ready. The compositor appeared in 279 of 999 active Python stack samples.

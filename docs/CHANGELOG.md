@@ -7,6 +7,11 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-18
 
+- **All-stage throughput pass for default ordered pipeline (`CropFlowGate`, GPU compositor fusion, hybrid pool reuse):**
+  - Enabled parallel Stage 3 worker execution when `temporal_flow_mask_lock` or `temporal_hf_detail_carry` is active by introducing `CropFlowGate` (`app/roop/flow_backend.py`) so only frame-ordered `CropFlowHistory` transitions serialize across workers instead of collapsing to `threads = 1` or the single-owner stream scheduler.
+  - Added `crop_grade_gpu` (`app/roop/gpu_compositor.py`, wired from `app/roop/compositor.py`) to run `match_lighting`, `undertone_continuity`, `linear_light`, and uint8 rounding in one GPU round-trip, cached static color/kernel tensors, batched shadow blurs (with 4× downsampling when `sig >= 16` and `min(gh, gw) >= 128`), batched `(0, 2)` chromatic channels, and eliminated per-bin CUDA syncs in `_grain_curve_t`.
+  - Added `_modules_satisfied` in `app/roop/face_util.py` to reuse resident hybrid `FaceAnalysis` pools across subset requests, batched `gpu_luma_thumbs` in `app/roop/sparse_range_scan.py`, and removed synchronous `gc.collect()` from Stage 2 hard cuts in `app/roop/procmgr_tracking.py`.
+  - On RTX 4070 (`installed` preset, 600 frames of `extreme/k1.mp4` with `harjot`, `tensorrt`, 20 threads), Stage 3 rose from `7.89` to `12.91` FPS (`+63.6%`), and effective end-to-end throughput rose from `6.39` to `9.42` FPS (`+47.4%`) with `600/600` swaps (`mean_abs_diff = 1.1640/255`). Physical RTX 3060 validation remains open.
 - The local **K1 Harjot Faster** preset lets Stage 3 use parallel workers by disabling flow mask lock and HF detail carry. On the 600-frame RTX 4070 comparison it improved end-to-end throughput from 5.89 to 8.08 FPS with 600 swaps in each arm. The compositor experiments were closed after the real-clip test. See [Optimization Progress](OPTIMIZATION_PROGRESS.md) for the comparisons.
 
 ## 2026-12-17

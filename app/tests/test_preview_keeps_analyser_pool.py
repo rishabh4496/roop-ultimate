@@ -140,6 +140,34 @@ class PreviewReusesAResidentPool(unittest.TestCase):
         self._run(is_preview=True)
         self.assertTrue(self.built, 'a changed module set did not rebuild')
 
+    def test_resident_wide_hybrid_pool_reused_when_desired_is_strict_subset(self):
+        """A hybrid pool built with genderage included must satisfy a render requesting
+        all modules except genderage without tearing down the pool."""
+        class _HybridAnalyser:
+            models = {
+                'detection': object(),
+                'landmark_2d_106': object(),
+                'landmark_3d_68': object(),
+                'recognition': object(),
+                'genderage': object(),
+            }
+
+        roop.globals.g_desired_face_analysis = 'all'
+        roop.globals.g_current_face_analysis = 'all'
+        face_util.FACE_ANALYSER_POOL = [_HybridAnalyser(), _HybridAnalyser()]
+        face_util.FACE_ANALYSER = face_util.FACE_ANALYSER_POOL[0]
+        face_util._ANALYSER_DET_SIZE = face_util._desired_det_size()
+        face_util._ANALYSER_DET_THRESH = getattr(
+            roop.globals, 'face_detector_threshold', 0.60)
+        face_util._ANALYSER_ENGINE = 'hybrid'
+        face_util._ANALYSER_LM68_LAZY = bool(
+            getattr(roop.globals, 'lm68_lazy', False))
+        roop.globals.g_desired_face_analysis = [
+            'landmark_3d_68', 'landmark_2d_106', 'detection', 'recognition']
+        with mock.patch.object(face_util, '_current_engine', return_value='hybrid'):
+            self._run(is_preview=False)
+        self.assertEqual(self.built, [], 'hybrid pool rebuilt unnecessarily for module subset')
+
 
 if __name__ == '__main__':
     unittest.main()

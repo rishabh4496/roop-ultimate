@@ -401,6 +401,18 @@ def _cleanup_fa_pool(pool):
         pass
 
 
+def _modules_satisfied(pool, desired) -> bool:
+    """True when resident `pool` already provides every module in `desired` without rebuilding."""
+    if roop.globals.g_current_face_analysis == desired:
+        return True
+    if _current_engine() == 'scrfd' or not isinstance(desired, (list, tuple, set)):
+        return False
+    if not pool or not all(isinstance(getattr(fa, 'models', None), dict) for fa in pool):
+        return False
+    needed = {m for m in desired if m != 'detection'}
+    return all(needed.issubset(fa.models.keys()) for fa in pool)
+
+
 def _ensure_face_analyser():
     """(Re)build the FaceAnalysis pool when missing, when the requested module set
     changed, or when the detection resolution (face_detector_size) or threshold changed. Returns
@@ -438,11 +450,12 @@ def _ensure_face_analyser():
         target_pool_size = len(FACE_ANALYSER_POOL)
     if (FACE_ANALYSER_POOL
             and len(FACE_ANALYSER_POOL) == target_pool_size
-            and roop.globals.g_current_face_analysis == roop.globals.g_desired_face_analysis
+            and _modules_satisfied(FACE_ANALYSER_POOL, roop.globals.g_desired_face_analysis)
             and _ANALYSER_DET_SIZE == _desired_det_size()
             and _ANALYSER_DET_THRESH == cur_det_thresh
             and _ANALYSER_ENGINE == cur_engine
             and _ANALYSER_LM68_LAZY == cur_lm68_lazy):
+        roop.globals.g_current_face_analysis = roop.globals.g_desired_face_analysis
         return FACE_ANALYSER
     with THREAD_LOCK_ANALYSER:
         # If pool already satisfies the structural configuration and only det_thresh changed,
@@ -450,12 +463,13 @@ def _ensure_face_analyser():
         structural_match = (
             bool(FACE_ANALYSER_POOL)
             and len(FACE_ANALYSER_POOL) == target_pool_size
-            and roop.globals.g_current_face_analysis == roop.globals.g_desired_face_analysis
+            and _modules_satisfied(FACE_ANALYSER_POOL, roop.globals.g_desired_face_analysis)
             and _ANALYSER_DET_SIZE == _desired_det_size()
             and _ANALYSER_ENGINE == cur_engine
             and _ANALYSER_LM68_LAZY == cur_lm68_lazy
         )
         if structural_match:
+            roop.globals.g_current_face_analysis = roop.globals.g_desired_face_analysis
             if _ANALYSER_DET_THRESH != cur_det_thresh:
                 _ANALYSER_DET_THRESH = cur_det_thresh
                 targets = list(FACE_ANALYSER_POOL)
@@ -472,7 +486,7 @@ def _ensure_face_analyser():
 
         if (not FACE_ANALYSER_POOL
                 or len(FACE_ANALYSER_POOL) != target_pool_size
-                or roop.globals.g_current_face_analysis != roop.globals.g_desired_face_analysis
+                or not _modules_satisfied(FACE_ANALYSER_POOL, roop.globals.g_desired_face_analysis)
                 or _ANALYSER_DET_SIZE != _desired_det_size()
                 or _ANALYSER_ENGINE != cur_engine
                 or _ANALYSER_LM68_LAZY != cur_lm68_lazy):
@@ -1092,8 +1106,12 @@ def _hybrid_detector_faces(frame, fa, bboxes, kpss, aux=True):
         face = Face(bbox=np.array([x1, y1, x2, y2], dtype=np.float32),
                     kps=kps, det_score=float(raw_box[4]))
         if aux:
+            allowed = getattr(roop.globals, 'g_desired_face_analysis', None)
+            allowed_set = set(allowed) if isinstance(allowed, (list, tuple, set)) else None
             for taskname, model in fa.models.items():
                 if taskname == 'detection':
+                    continue
+                if allowed_set is not None and taskname not in allowed_set:
                     continue
                 model.get(frame, face)
         ret.append(face)

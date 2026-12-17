@@ -1692,6 +1692,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     audit_frame_failed(exc)
                     if _gpu_recovery.is_fatal_cuda_error(exc):
                         roop.globals.processing = False
+                        _gate = getattr(self, '_crop_flow_gate', None)
+                        if _gate is not None:
+                            _gate.wake()
                         bar_write(
                             f'[ProcessMgr] fatal GPU error at frame {frame_idx} '
                             f'({type(exc).__name__}): {err_str[:200]} — aborting render'
@@ -1706,6 +1709,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     )
                     resimg = fallback_frame
                     pause_controller.pending_output(1)
+                finally:
+                    _gate = getattr(self, '_crop_flow_gate', None)
+                    if _gate is not None and not _gate.is_past(frame_idx):
+                        if self._enter_crop_flow_order(frame_idx):
+                            _gate.release(frame_idx)
                 if resimg is None:
                     bar_write(
                         f'[ProcessMgr] frame {frame_idx} produced no output — '
@@ -2625,12 +2633,18 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             _ = self._trajectory.get_frame(frame_idx)
         cuts = getattr(self, '_shot_boundaries', None)
         cut = bool(cuts and frame_idx is not None and frame_idx in cuts)
-        if cut:
-            from roop.scene_detector import flush_pipeline_temporal_buffers
-            flush_pipeline_temporal_buffers(self)
         _crop_flow = getattr(self, '_crop_flow', None)
-        if _crop_flow is not None and frame_idx is not None:
-            _crop_flow.begin(frame_idx)
+        _crop_gate = getattr(self, '_crop_flow_gate', None)
+        if _crop_gate is not None and frame_idx is not None:
+            self._tls._cut_for_frame = cut
+            self._tls._crop_flow_begun_frame = None
+            self._tls._frame_faces_count = 1
+        else:
+            if cut:
+                from roop.scene_detector import flush_pipeline_temporal_buffers
+                flush_pipeline_temporal_buffers(self)
+            if _crop_flow is not None and frame_idx is not None:
+                _crop_flow.begin(frame_idx)
         _causal = getattr(self, '_causal_trajectory', None)
         causal_index = getattr(self, '_causal_frame_index', None) if _causal is not None else None
         self._tls.temporal_alignment_ready = _causal is not None
@@ -4079,6 +4093,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             bar_write(f"[Regions] n_pending={len(pending)} n_bystanders={len(bystanders or ())} "
                       f"order={list(order)} regions={'None' if regions is None else sorted(regions.keys())} "
                       f"bboxes={[[round(float(v),0) for v in f.bbox] for f in claimants]}")
+        if hasattr(self, '_tls') and self._tls is not None:
+            self._tls._frame_faces_count = len(order)
         for k in order:
             src_index, face = pending[k]
             temp_frame = self.process_face(
@@ -4136,6 +4152,23 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
 
     def _stabilize_enhanced(self, enhanced_frame, target_face, rotation_action=None):
         return enhanced_frame, False
+
+    def _enter_crop_flow_order(self, frame_idx):
+        gate = getattr(self, '_crop_flow_gate', None)
+        if gate is None or frame_idx is None:
+            return True
+        if not gate.acquire(frame_idx, abort=lambda: not roop.globals.processing):
+            return False
+        if getattr(self._tls, '_crop_flow_begun_frame', None) != frame_idx:
+            if getattr(self._tls, '_cut_for_frame', False):
+                from roop.scene_detector import flush_pipeline_temporal_buffers
+                flush_pipeline_temporal_buffers(self)
+                self._tls._cut_for_frame = False
+            crop_flow = getattr(self, '_crop_flow', None)
+            if crop_flow is not None:
+                crop_flow.begin(frame_idx)
+            self._tls._crop_flow_begun_frame = frame_idx
+        return True
 
     def process_face(self, face_index, target_face:Face, frame:Frame, plate:Frame=None, region=None, owner=None):
         """Swap one face and composite it into `frame`.
@@ -4284,11 +4317,21 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         _temporal_mgr = None
         _temporal_tid = self._temporal_track_id(target_face)
         _crop_flow = getattr(self, '_crop_flow', None)
+        _crop_gate = getattr(self, '_crop_flow_gate', None)
+        _cf_frame_idx = getattr(self._tls, 'frame_idx', None)
+        _cf_defer = bool(
+            _crop_gate is not None
+            and _cf_frame_idx is not None
+            and stage4 is not None
+            and getattr(self._tls, '_frame_faces_count', 1) == 1
+        )
         _crop_temporal = None
-        if (_crop_flow is not None and _temporal_tid is not None
-                and not any(getattr(target_face, key, False) for key in ('_occlusion_carry', '_coasted'))):
-            with _prof('crop_flow'):
-                _crop_temporal = _crop_flow.observe(_temporal_tid, _mask_src)
+        if _crop_flow is not None and _temporal_tid is not None and not _cf_defer:
+            if _crop_gate is not None and _cf_frame_idx is not None:
+                self._enter_crop_flow_order(_cf_frame_idx)
+            if not any(getattr(target_face, key, False) for key in ('_occlusion_carry', '_coasted')):
+                with _prof('crop_flow'):
+                    _crop_temporal = _crop_flow.observe(_temporal_tid, _mask_src)
         _quality_mgr = None
         _quality_tid = None
         _quality_frame_idx = getattr(self._tls, 'frame_idx', None)
@@ -4971,6 +5014,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             bar_write(f"[ProcessMgr] restorer region weights failed: {e}")
 
 
+        if _cf_defer and _crop_flow is not None and _temporal_tid is not None:
+            if self._enter_crop_flow_order(_cf_frame_idx):
+                if not any(getattr(target_face, key, False) for key in ('_occlusion_carry', '_coasted')):
+                    with _prof('crop_flow'):
+                        _crop_temporal = _crop_flow.observe(_temporal_tid, _mask_src)
         if (enhanced_frame is not None and _crop_temporal is not None
                 and self.options.temporal_hf_detail_carry):
             from roop.processors.frequency_split import carry_detail
@@ -5370,6 +5418,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 with _prof('mask_flow_lock'):
                     alpha = lock_alpha(alpha, _crop_temporal, 'realityux')
                     alpha = np.minimum(alpha, stage4_bundle.semantic)
+            if _cf_defer and _crop_gate is not None:
+                _crop_gate.release(_cf_frame_idx)
             if stage4_keep is not None:
                 alpha *= 1.0 - stage4_keep
             if getattr(roop.globals, 'roto_polygons', None):
