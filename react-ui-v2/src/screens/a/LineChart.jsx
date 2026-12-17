@@ -31,12 +31,14 @@ export default function LineChart({ id, title, unit, points, color = 'var(--acce
   const fmt = format || ((v) => v.toFixed(digits));
   const pts = points.slice().sort((a, b) => a.t - b.t);
   const n = pts.length;
-  const iw = w - PAD.l - PAD.r;
   const ih = H - PAD.t - PAD.b;
   const t0 = n ? pts[0].t : 0;
   const t1 = n ? pts[n - 1].t : 1;
   const top = niceMax(Math.max(0, ...pts.map((p) => p.v)));
-  const x = (t) => PAD.l + (t1 === t0 ? iw / 2 : ((t - t0) / (t1 - t0)) * iw);
+  // Durations label longer than rates ("13h 53m"); the tick font is 10px mono.
+  const left = Math.max(PAD.l, 10 + 6.2 * fmt(top).length);
+  const iw = w - left - PAD.r;
+  const x = (t) => left + (t1 === t0 ? iw / 2 : ((t - t0) / (t1 - t0)) * iw);
   const y = (v) => PAD.t + ih - (v / top) * ih;
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
   const area = n > 1 ? `${line} L${x(t1).toFixed(1)} ${PAD.t + ih} L${x(t0).toFixed(1)} ${PAD.t + ih} Z` : '';
@@ -81,16 +83,16 @@ export default function LineChart({ id, title, unit, points, color = 'var(--acce
             </defs>
             {[0, 0.5, 1].map((f) => (
               <g key={f}>
-                <line x1={PAD.l} x2={w - PAD.r} y1={y(top * f)} y2={y(top * f)} stroke="rgba(255,255,255,0.08)" strokeDasharray={f ? '3 4' : undefined} />
-                <text x={PAD.l - 6} y={y(top * f) + 3.5} textAnchor="end" className="sa-chart-tick">{fmt(top * f)}</text>
+                <line x1={left} x2={w - PAD.r} y1={y(top * f)} y2={y(top * f)} stroke="rgba(255,255,255,0.08)" strokeDasharray={f ? '3 4' : undefined} />
+                <text x={left - 6} y={y(top * f) + 3.5} textAnchor="end" className="sa-chart-tick">{fmt(top * f)}</text>
               </g>
             ))}
-            {avg > 0 && <line x1={PAD.l} x2={w - PAD.r} y1={y(avg)} y2={y(avg)} stroke={color} strokeOpacity="0.45" strokeDasharray="2 4" />}
+            {avg > 0 && <line x1={left} x2={w - PAD.r} y1={y(avg)} y2={y(avg)} stroke={color} strokeOpacity="0.45" strokeDasharray="2 4" />}
             {area && <path d={area} fill={`url(#g${gid})`} />}
             {n > 1 && <path d={line} fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />}
             {pts.map((p, i) => <circle key={p.id} cx={x(p.t)} cy={y(p.v)} r={i === hover ? 4.5 : p.id === activeId ? 4 : 2.5} fill={p.id === activeId || i === hover ? '#fff' : color} stroke={color} strokeWidth="1.5" />)}
             {hp && <line x1={x(hp.t)} x2={x(hp.t)} y1={PAD.t} y2={PAD.t + ih} stroke="rgba(255,255,255,0.25)" />}
-            <text x={PAD.l} y={H - 5} className="sa-chart-tick">{dateLabel(t0)}</text>
+            <text x={left} y={H - 5} className="sa-chart-tick">{dateLabel(t0)}</text>
             {t1 > t0 && <text x={w - PAD.r} y={H - 5} textAnchor="end" className="sa-chart-tick">{dateLabel(t1)}</text>}
           </svg>
         )}

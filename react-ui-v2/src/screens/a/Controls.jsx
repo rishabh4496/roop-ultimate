@@ -41,7 +41,7 @@ export function SearchBox({ value, onChange, label, placeholder, className = 'w-
     <label className="relative">
       <span className="sr-only">{label}</span>
       <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-faint)]" />
-      <input type="search" className={`input !h-9 pl-8 ${className}`} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <input type="search" className={`input !h-9 !pl-8 ${className}`} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
 }

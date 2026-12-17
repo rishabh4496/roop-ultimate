@@ -150,5 +150,45 @@ class RelativeBlurRuleTest(unittest.TestCase):
         self.assertFalse(blur_outlier(0.09, samples))
 
 
+class EndpointHarvestsTest(unittest.TestCase):
+    """The route was once a stub answering "angle capture removed": drive it end to end."""
+
+    def test_a_new_pose_of_the_person_is_banked(self):
+        from unittest import mock
+        import api
+        import roop.face_util as face_util
+        import roop.globals as g
+        import ui.globals as ui_g
+
+        def face(yaw, emb):
+            f = _Face(px=120, yaw=yaw)
+            f.embedding = np.asarray(emb, np.float32)
+            return type('F', (), dict(vars(f), __getitem__=lambda self, k: getattr(self, k)))()
+
+        seed, turned = face(0.0, [1.0, 0.0]), face(70.0, [0.8, 0.6])
+        person, asked = 'person-a', []
+        with mock.patch.object(api, 'list_files_process', [type('E', (), {'filename': 'clip.mp4'})()]), \
+             mock.patch.object(api, '_activate_target_from_payload', lambda *a, **k: (0, 'm', None)), \
+             mock.patch.object(api, '_target_person_id_for_payload', lambda p: person), \
+             mock.patch.object(api, '_target_face_indices_for_person', lambda pid: [0]), \
+             mock.patch.object(api, '_save_active_target_context_locked', lambda: None), \
+             mock.patch.object(api, '_target_faces_payload', lambda extra=None: extra), \
+             mock.patch.object(api, 'get_video_frame_total', lambda p: 1000), \
+             mock.patch.object(api, 'get_video_frame', lambda p, n: asked.append(n) or _face_image()), \
+             mock.patch.object(face_util, 'get_all_faces', lambda img: [turned]), \
+             mock.patch.object(face_util, '_attach_source_crops', lambda f, img: None), \
+             mock.patch.object(g, 'TARGET_FACES', [seed]), \
+             mock.patch.object(g, 'TARGET_FACE_GROUP', [0]), \
+             mock.patch.object(g, 'TARGET_FACE_PERSON_IDS', [person]), \
+             mock.patch.object(g, 'TARGET_REFERENCE_FACE_IDS', ['r0']), \
+             mock.patch.object(g, 'target_path', None), \
+             mock.patch.object(ui_g, 'ui_target_thumbs', [None]):
+            out = api.target_auto_angles({'target_person_id': person, 'index': 0})
+            self.assertEqual(out['count'], 1, out)
+            self.assertEqual(g.TARGET_FACE_PERSON_IDS, [person, person])
+            # A budget that cuts the scan short must not cut off the end of the clip.
+            self.assertGreater(max(asked[:20]), 700, asked[:20])
+
+
 if __name__ == '__main__':
     unittest.main()

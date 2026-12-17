@@ -47,6 +47,45 @@ def _mask_offsets_from_cfg():
             c.mouth_top_scale, c.mouth_bottom_scale,
             c.mouth_left_scale, c.mouth_right_scale]
 
+def estimate_face_pose_from_kps(kps):
+    try:
+        left_eye_x, left_eye_y = kps[0]
+        right_eye_x, right_eye_y = kps[1]
+        nose_x, nose_y = kps[2]
+        left_mouth_x, left_mouth_y = kps[3]
+        right_mouth_x, right_mouth_y = kps[4]
+        
+        dx_left = abs(nose_x - left_eye_x)
+        dx_right = abs(right_eye_x - nose_x)
+        ratio = dx_left / (dx_right + 1e-6)
+        
+        yaw_label = "Front"
+        if ratio < 0.65:
+            yaw_label = "Left Profile"
+        elif ratio > 1.55:
+            yaw_label = "Right Profile"
+            
+        eye_y = (left_eye_y + right_eye_y) * 0.5
+        mouth_y = (left_mouth_y + right_mouth_y) * 0.5
+        dy_eyes = abs(nose_y - eye_y)
+        dy_mouth = abs(mouth_y - nose_y)
+        v_ratio = dy_eyes / (dy_mouth + 1e-6)
+        
+        pitch_label = ""
+        if v_ratio < 0.65:
+            pitch_label = "Up Tilt"
+        elif v_ratio > 1.45:
+            pitch_label = "Down Tilt"
+            
+        if pitch_label:
+            if yaw_label == "Front":
+                return pitch_label
+            return f"{yaw_label} + {pitch_label}"
+        return yaw_label
+    except Exception as _degrade_error:
+        _swallowed("source_gallery.py:76", _degrade_error, "fallback continued")
+        return "Front"
+
 def _get_source_faces_info():
     source_faces_info = []
     for source_index, fs in enumerate(roop_globals.INPUT_FACESETS):

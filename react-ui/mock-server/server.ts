@@ -958,7 +958,7 @@ async function startServer() {
       bbox: [180, 50, 150, 170],
       pose: 'Profile'
     });
-    res.json(getTargetFacesPayload());
+    res.json(getTargetFacesPayload({ count: 1 }));
   });
 
   app.post('/api/target/auto_angles', (req, res) => {
@@ -977,7 +977,7 @@ async function startServer() {
         pose
       });
     });
-    res.json(getTargetFacesPayload({ scanned: 180, seconds: 1.2, bins: 5, new_angles: 2 }));
+    res.json(getTargetFacesPayload({ scanned: 180, seconds: 1.2, bins: 5, count: 2 }));
   });
 
   app.post('/api/target/auto_capture', (req, res) => {

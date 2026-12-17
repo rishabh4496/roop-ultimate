@@ -277,7 +277,7 @@ export const ATIER_PRESETS: ReadonlyArray<ATierPreset> = [
   },
   {
     id: 'extreme', name: 'Extreme Angle / Heavy Occlusion',
-    hint: 'Keeps the swap through profiles and hands: looser hold, 30 grace frames, pose-matched source angle, bidirectional pre-pass, grown XSeg carve.',
+    hint: 'Keeps the swap through profiles and hands: looser hold, 30 grace frames, identity blend 0.9, grown XSeg carve.',
     patch: {
       mask_engine: 'RealityUX', detector_scale_pyramid: 'auto',
       max_face_distance: 0.8, track_hold_distance: 1.05, occlusion_grace_frames: 30,

@@ -252,7 +252,7 @@ function PoseRadar({ radar, onPruned, focus, onPick }) {
             );
           })}
         </svg>
-        {radar?.missing?.length > 0 && <div className="mt-1 text-center text-[12px] text-[var(--warn)]">No faces looking {radar.missing.map((m) => String(m).replace(/_/g, ' ')).join(', ')} - swaps at those angles fall back to the nearest face.</div>}
+        {pts.length > 0 && radar?.missing?.length > 0 && <div className="mt-1 text-center text-[12px] text-[var(--warn)]">No faces looking {radar.missing.map((m) => String(m).replace(/_/g, ' ')).join(', ')} - swaps at those angles fall back to the nearest face.</div>}
         {!pts.length && <div className="text-[12px] text-[var(--fg-faint)]">Add faces in the builder to see their pose coverage.</div>}
       </div>
     </Panel>

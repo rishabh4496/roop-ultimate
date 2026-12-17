@@ -60,7 +60,7 @@ export function SwapPairs() {
   const bind = (p, i) => { mapPerson(p.id, i); if (Number.isInteger(i) && i >= 0) notify(`${p.name} becomes ${nameOf(i)}`, 'info'); };
 
   return (
-    <Panel title="Swap pairs" accent={people.length ? `${people.length} people` : undefined} data-testid="swap-pairs">
+    <Panel title="Swap pairs" accent={people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'}` : undefined} data-testid="swap-pairs">
       {!people.length && (
         <p className="text-[12px] text-[var(--fg-dim)]">No target people yet. In the Studio, capture each person in the video (click their face, or use Scan), then pair them with cast faces here.</p>
       )}

@@ -282,7 +282,7 @@ function EngineSettings({ focus }) {
         <label className="relative">
           <span className="sr-only">Search settings</span>
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-faint)]" />
-          <input ref={search} className="input !h-9 w-72 max-w-full pl-8 pr-8" placeholder="Search settings (e.g. thread, nvenc)  ·  /" value={q}
+          <input ref={search} className="input !h-9 w-72 max-w-full !pl-8 !pr-8" placeholder="Search settings (e.g. thread, nvenc)  ·  /" value={q}
             onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); e.currentTarget.blur(); } }} data-testid="settings-search" />
           {q && <button type="button" className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-[var(--fg-faint)] hover:text-white" aria-label="Clear search" onClick={() => { setQ(''); search.current?.focus(); }}><X size={13} /></button>}
         </label>

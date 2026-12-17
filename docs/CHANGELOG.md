@@ -7,6 +7,20 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-17
 
+- **"Find angles" restored, and UI fixes.**
+  - `/api/target/auto_angles` had been a stub answering "angle capture removed" since `019c14d`; the scanner and its
+    two pose-bin helpers are back (no removed module is imported). Auto-capture calls it too, so "Scan" again takes up
+    to 90 s more per person. Its coarse pass is now interleaved: a scan cut by the time budget still covers the whole
+    clip. One run per person on a 48 min clip banked 21 and 40 angles (86 s and 63 s, separate process).
+  - Captured faces show their real pose label again (every one read "Front").
+  - "Angle here" no longer reports success when the engine refuses the face.
+  - Search icons no longer overlap the placeholder, the render-time chart no longer cuts "13h" to "3h", the frame
+    readout no longer sits under the view-mode buttons in a narrow viewport, and an empty pose radar no longer warns.
+  - Studio Fine-tune no longer shows 18 controls whose stages were removed (`stabilize_*`, `use_source_bank`,
+    `use_3d_recon`, `use_frontalization`, dense warp). The two browser tests that still drove them were updated, and
+    the "Extreme Angle" preset no longer claims a pose-matched source or a bidirectional pre-pass.
+  - Unverified, left in place: no engine reader was found for `boundary_illumination_strength`.
+
 - **Stage 8B certification** (`chore/stage8b-certification`). The 3DMM fit keeps healthy faces when one model row is invalid and releases its provider-bound session during application cleanup. Invalid overlap boxes and multi-view poses are rejected before they reach recognition. A corrupt neural matte clears its track state and uses the guided matte. Fresh installations use the complete Cinematic preset. CUDA event snapshots survive batch cleanup, and detailed allocator means retain constant-size state. See [the certification report](CERTIFICATION_REPORT.md) for test results and open hardware gates.
 
 - **Stage 8A: Fullstack schema/UI parity, default-on matrix, 3 presets, clean controls, live diagnostic overlays & telemetry** (`feat/stage8a-fullstack-sync`).
