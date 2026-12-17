@@ -180,6 +180,12 @@ class TDDFA:
         self.model_path = os.path.join(folder, ONNX_FILE)
         self.session = self._session(providers)
         self.input_name = self.session.get_inputs()[0].name
+        try:
+            from roop.trt_shape_profile import _batch_band
+            self._max_batch = max(1, int(_batch_band(self.session_path)[2])) if self.batched else 1
+        except Exception as exc:
+            _swallowed("roop/geometry/tddfa3d_trt.py:_max_batch", exc, "default batch cap")
+            self._max_batch = 8 if self.batched else 1
         # shortcut: one session behind a lock (a batch of every face in the frame is ~1 ms); add a SessionPool lease if
         # a profile ever shows workers queueing here.
         self._lock = threading.Lock()
@@ -211,13 +217,18 @@ class TDDFA:
 
     def regress(self, crops: np.ndarray) -> np.ndarray:
         """(N, 120, 120, 3) uint8 BGR -> (N, 62) de-normalised parameters."""
+        if len(crops) == 0:
+            return np.zeros((0, 62), np.float32)
         x = (crops.astype(np.float32).transpose(0, 3, 1, 2) - 127.5) / 128.0
+        step = max(1, int(getattr(self, "_max_batch", 8 if self.batched else 1)))
         with self._lock:
-            if self.batched:
+            if len(x) <= step:
                 out = self.session.run(None, {self.input_name: np.ascontiguousarray(x)})[0]
             else:
-                out = np.concatenate([self.session.run(None, {self.input_name: np.ascontiguousarray(x[i:i + 1])})[0]
-                                      for i in range(len(x))])
+                out = np.concatenate([
+                    self.session.run(None, {self.input_name: np.ascontiguousarray(x[i:i + step])})[0]
+                    for i in range(0, len(x), step)
+                ])
         return out.reshape(len(crops), -1)[:, :62] * self.std + self.mean
 
     def _pass(self, frame, windows):

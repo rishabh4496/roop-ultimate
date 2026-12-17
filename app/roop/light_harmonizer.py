@@ -670,6 +670,15 @@ def undertone_continuity(face: np.ndarray, plate: np.ndarray, alpha: np.ndarray,
 
     if labels is None:
         return face
+    try:
+        from roop import gpu_compositor
+        if gpu_compositor.is_enabled():
+            out_gpu = gpu_compositor.undertone_continuity_gpu(face, plate, alpha, labels)
+            if out_gpu is not None:
+                return out_gpu
+    except Exception as exc:
+        from roop.degrade import swallowed as _swallowed
+        _swallowed("roop/light_harmonizer.py:undertone_continuity", exc, "CPU fallback")
     out_hw = face.shape[:2]
     face_s = cv2.resize(np.asarray(face, np.float32), (SIZE, SIZE), interpolation=cv2.INTER_AREA)
     plate_s = cv2.resize(np.asarray(plate, np.float32), (SIZE, SIZE), interpolation=cv2.INTER_AREA)

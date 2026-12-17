@@ -122,9 +122,27 @@ def _linear_light(result, plate, bundle, weight, skin, points, detail, *, shadow
     from roop import hdr_color, hdr_pipeline
 
     peak = hdr_pipeline.view_headroom()
+    shape = skin.shape
+    try:
+        from roop import gpu_compositor
+        if gpu_compositor.is_enabled():
+            wr = None
+            if wrinkles:
+                found = color_engine.wrinkle_regions(shape, points)
+                wr = found[0] if found is not None else None
+            ew = _eye_weight(bundle.labels, shape, points, eye_gates) if (catchlights and bundle.labels is not None) else None
+            out_gpu = gpu_compositor.linear_light_gpu(
+                result, plate, weight, skin, detail,
+                peak=peak, shadow=bool(shadow),
+                wrinkle_regions_np=wr, eye_weight_np=ew,
+            )
+            if out_gpu is not None:
+                return out_gpu
+    except Exception as exc:
+        from roop.degrade import swallowed as _swallowed
+        _swallowed("roop/compositor.py:_linear_light", exc, "CPU fallback")
     face_lin = hdr_color.view_to_linear(result, peak)
     plate_lin = hdr_color.view_to_linear(plate, peak)
-    shape = skin.shape
     if shadow:
         from roop.light_harmonizer import shading_ratio_transfer
         face_lin = shading_ratio_transfer(face_lin, plate_lin, skin, weight, peak=peak)

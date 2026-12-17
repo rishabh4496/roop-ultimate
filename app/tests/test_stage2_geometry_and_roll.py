@@ -176,6 +176,32 @@ def test_invalid_box_and_empty_frame_never_invoke_regressor(bbox):
     assert model.fit(frame, [_Face(bbox=bbox, kps=ARC)]) == 0
 
 
+def test_regress_chunks_large_crowds_to_trt_max_batch():
+    import threading
+
+    seen = []
+
+    def fake_run(_out, feeds):
+        arr = next(iter(feeds.values()))
+        seen.append(len(arr))
+        assert len(arr) <= 8
+        return [np.ones((len(arr), 62), np.float32)]
+
+    model = object.__new__(td.TDDFA)
+    model.batched = True
+    model._max_batch = 8
+    model.input_name = "input"
+    model._lock = threading.Lock()
+    model.std = np.ones(62, np.float32)
+    model.mean = np.zeros(62, np.float32)
+    model.session = mock.Mock(run=mock.Mock(side_effect=fake_run))
+
+    out = model.regress(np.zeros((12, td.INPUT, td.INPUT, 3), np.uint8))
+    assert seen == [8, 4]
+    assert out.shape == (12, 62)
+    assert model.regress(np.zeros((0, td.INPUT, td.INPUT, 3), np.uint8)).shape == (0, 62)
+
+
 @pytest.mark.parametrize("quat", [[0, 0, 0, 0], [np.nan, 0, 0, 1], [0, np.inf, 0, 1]])
 def test_invalid_checkpoint_pose_falls_back_to_2d(quat, monkeypatch):
     from roop.trajectory_cache import _geometry_observation

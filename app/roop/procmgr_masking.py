@@ -906,7 +906,34 @@ class MaskingMixin:
             else:
                 _count_warpback_prefilter()
 
-        if roi_warp:
+        roi_target_u8 = target_img[y0:y1, x0:x1]
+        blended_roi = None
+        if stage4 is not None and roi_warp:
+            from roop import gpu_compositor
+            if gpu_compositor.is_enabled():
+                roi_IM = IM.copy()
+                roi_IM[0, 2] -= x0
+                roi_IM[1, 2] -= y0
+                crop_roi = crop_to_frame.copy()
+                crop_roi[:, 2] -= (x0, y0)
+                _lens = bool(getattr(stage4.options, 'camera_lens_grain_match', False))
+                _seed = grain_match._seed(frame_index, track_id, (x0, y0))
+                try:
+                    with _prof('stage4_camera'):
+                        blended_roi = gpu_compositor.warp_camera_and_blend_gpu(
+                            _wb_src, roi_IM, (_paste_interp() == cv2.INTER_CUBIC),
+                            (_wb_scale is not None),
+                            stage4.masks.skin, stage4.masks.neck, crop_roi,
+                            stage4.plate[y0:y1, x0:x1], roi_target_u8, roi_matte,
+                            acuity=stage4.settings.acuity, grain=stage4.settings.grain,
+                            seed=_seed, lens=_lens,
+                            mode=stage4.settings.mode, levels=stage4.settings.levels,
+                        )
+                except Exception as _gc_exc:
+                    _swallowed('roop/procmgr_masking.py:gpu_warp_compositor', _gc_exc, 'CPU compositor fallback')
+                    blended_roi = None
+
+        if blended_roi is None and roi_warp:
             roi_IM = IM.copy()
             roi_IM[0, 2] -= x0
             roi_IM[1, 2] -= y0
@@ -937,7 +964,7 @@ class MaskingMixin:
                 roi_paste = cv2.addWeighted(
                     roi_paste.astype(np.uint8), self.options.blend_ratio,
                     roi_fake, 1.0 - self.options.blend_ratio, 0).astype(np.float32)
-        else:
+        if blended_roi is None and not roi_warp:
             paste_face = cv2.warpAffine(
                 _wb_src, IM, (target_img.shape[1], target_img.shape[0]),
                 flags=_paste_interp(),
@@ -960,55 +987,64 @@ class MaskingMixin:
                     paste_face, self.options.blend_ratio,
                     fake_face, 1.0 - self.options.blend_ratio, 0)
             roi_paste = paste_face[y0:y1, x0:x1].astype(np.float32)
-        roi_target = target_img[y0:y1, x0:x1].astype(np.float32)
+        if blended_roi is None:
+            # ── Rim-only illumination match ──────────────────────────────────────
+            # A seam that survives a perfect alpha ramp is an ILLUMINATION step, not
+            # a geometry one: the restorer regrades the face, so swapped skin meets
+            # untouched skin at a slightly different brightness and the eye reads
+            # the ramp as an edge however soft it is. Correct the paste's LOW
+            # frequencies toward the plate, weighted by the ramp itself, so the
+            # correction is full strength at the rim and exactly zero where alpha
+            # saturates -- the identity region is bit-unchanged. Only the low band
+            # moves, so no target texture is copied onto the face.
+            _grain = 0.0 if stage4 is not None else grain_match.strength()
+            if _grain > 0.0:
+                try:
+                    roi_target = roi_target_u8.astype(np.float32)
+                    roi_paste, _ = grain_match.match(
+                        roi_paste, roi_target, roi_matte[:, :, 0], strength=_grain,
+                        frame_index=frame_index, track_id=track_id, origin=(x0, y0))
+                except Exception as exc:
+                    _swallowed("roop/procmgr_masking.py:grain_match", exc, "fallback continued")
+                    _warn_once('grain_match',
+                               '[Grain] sensor-noise match failed; this face was composited without it: %s: %s'
+                               % (type(exc).__name__, str(exc)[:160]))
+            else:
+                roi_target = None
 
-        # ── Rim-only illumination match ──────────────────────────────────────
-        # A seam that survives a perfect alpha ramp is an ILLUMINATION step, not
-        # a geometry one: the restorer regrades the face, so swapped skin meets
-        # untouched skin at a slightly different brightness and the eye reads
-        # the ramp as an edge however soft it is. Correct the paste's LOW
-        # frequencies toward the plate, weighted by the ramp itself, so the
-        # correction is full strength at the rim and exactly zero where alpha
-        # saturates -- the identity region is bit-unchanged. Only the low band
-        # moves, so no target texture is copied onto the face.
-        _grain = 0.0 if stage4 is not None else grain_match.strength()
-        if _grain > 0.0:
-            try:
-                roi_paste, _ = grain_match.match(
-                    roi_paste, roi_target, roi_matte[:, :, 0], strength=_grain,
-                    frame_index=frame_index, track_id=track_id, origin=(x0, y0))
-            except Exception as exc:
-                _swallowed("roop/procmgr_masking.py:grain_match", exc, "fallback continued")
-                _warn_once('grain_match',
-                           '[Grain] sensor-noise match failed; this face was composited without it: %s: %s'
-                           % (type(exc).__name__, str(exc)[:160]))
+            if stage4 is not None:
+                from roop.compositor import camera_match, laplacian_blend
 
-        if stage4 is not None:
-            from roop.compositor import camera_match, laplacian_blend
-
-            crop_roi = crop_to_frame.copy()
-            crop_roi[:, 2] -= (x0, y0)
-            samples = np.stack((stage4.masks.skin, stage4.masks.neck), axis=-1).astype(np.float32)
-            roi_samples = cv2.warpAffine(samples, crop_roi, (x1 - x0, y1 - y0),
-                                         flags=cv2.INTER_LINEAR)
-            skin = (roi_samples[..., 0] >= .999) & (roi_matte[..., 0] > .8)
-            plate_roi = stage4.plate[y0:y1, x0:x1].astype(np.float32)
-            with _prof('stage4_camera'):
-                roi_paste = camera_match(
-                    roi_paste, plate_roi, skin, roi_samples[..., 1] >= .999,
-                    acuity=stage4.settings.acuity, grain=stage4.settings.grain,
-                    seed=grain_match._seed(frame_index, track_id, (x0, y0)),
-                    lens=bool(getattr(stage4.options, 'camera_lens_grain_match', False)))
-            with _prof('stage4_composite'):
-                blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
-                               if stage4.settings.mode == 'multiband' else
-                               linear_blend.blend(roi_paste, roi_target, roi_matte))
-        else:
-            # The default composite, mixed in LINEAR LIGHT and rounded (roop.linear_blend):
-            # an sRGB code-value mix darkened every soft matte edge that meets a contrasting
-            # occluder, and the truncating cast below took another 0.5 level off the same
-            # band. Exact wherever the matte is 0 or 1.
-            blended_roi = linear_blend.blend(roi_paste, roi_target, roi_matte)
+                crop_roi = crop_to_frame.copy()
+                crop_roi[:, 2] -= (x0, y0)
+                samples = np.stack((stage4.masks.skin, stage4.masks.neck), axis=-1).astype(np.float32)
+                roi_samples = cv2.warpAffine(samples, crop_roi, (x1 - x0, y1 - y0),
+                                             flags=cv2.INTER_LINEAR)
+                skin = (roi_samples[..., 0] >= .999) & (roi_matte[..., 0] > .8)
+                neck = roi_samples[..., 1] >= .999
+                plate_roi_u8 = stage4.plate[y0:y1, x0:x1]
+                _lens = bool(getattr(stage4.options, 'camera_lens_grain_match', False))
+                _seed = grain_match._seed(frame_index, track_id, (x0, y0))
+                if roi_target is None:
+                    roi_target = roi_target_u8.astype(np.float32)
+                plate_roi = plate_roi_u8.astype(np.float32)
+                with _prof('stage4_camera'):
+                    roi_paste = camera_match(
+                        roi_paste, plate_roi, skin, neck,
+                        acuity=stage4.settings.acuity, grain=stage4.settings.grain,
+                        seed=_seed, lens=_lens)
+                with _prof('stage4_composite'):
+                    blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
+                                   if stage4.settings.mode == 'multiband' else
+                                   linear_blend.blend(roi_paste, roi_target, roi_matte))
+            else:
+                if roi_target is None:
+                    roi_target = roi_target_u8.astype(np.float32)
+                # The default composite, mixed in LINEAR LIGHT and rounded (roop.linear_blend):
+                # an sRGB code-value mix darkened every soft matte edge that meets a contrasting
+                # occluder, and the truncating cast below took another 0.5 level off the same
+                # band. Exact wherever the matte is 0 or 1.
+                blended_roi = linear_blend.blend(roi_paste, roi_target, roi_matte)
 
         # ProcessMgr supplies an accumulating destination that is already
         # private from the original plate.  Re-copying that entire frame here
