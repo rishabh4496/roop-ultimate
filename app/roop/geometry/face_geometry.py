@@ -212,6 +212,15 @@ def pack(quat, scale, trans, alpha_shp, alpha_exp, kps_fit) -> np.ndarray:
     return v
 
 
+def valid_packed(v) -> bool:
+    """A fitted pose with a usable quaternion and positive scale."""
+    if v is None:
+        return False
+    v = np.asarray(v)
+    return bool(v.shape == (PACKED_LEN,) and np.isfinite(v).all()
+                and v[_S] > 0 and np.max(np.abs(v[_Q])) > 1e-8)
+
+
 def unpack(v):
     v = np.asarray(v, np.float32)
     return (v[_Q].astype(np.float64), float(v[_S]), v[_T].astype(np.float64), v[_SHP], v[_EXP],

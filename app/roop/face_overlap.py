@@ -230,15 +230,19 @@ def _claim_polygon(face):
     in the detection box when the 106-point landmarks are absent (they are
     optional — several detector engines here do not produce them).
     """
+    bbox = getattr(face, 'bbox', None)
+    if bbox is not None:
+        bbox = np.asarray(bbox, np.float64)
+        if bbox.shape != (4,) or not np.isfinite(bbox).all() or np.any(bbox[2:] <= bbox[:2]):
+            return None
     lm = getattr(face, 'landmark_2d_106', None)
-    if lm is not None:
+    if lm is not None and np.isfinite(lm).all():
         try:
             hull, _, _ = landmark_hull(lm, getattr(face, 'kps', None))
             return hull.reshape(-1, 2).astype(np.int32)
         except Exception as _degrade_error:
             _swallowed("roop/face_overlap.py:217", _degrade_error, "fallback continued")
             pass
-    bbox = getattr(face, 'bbox', None)
     if bbox is None:
         return None
     x0, y0, x1, y1 = (float(v) for v in bbox)
@@ -499,9 +503,9 @@ def _face_depth(face, r):
     """Camera depth for ordering, smaller = nearer: the 3DMM weak-perspective z (FaceGeometry.translation[2] is
     focal / scale, so 1 / scale orders the same) when the face carries `_geom`, else 1 / claim radius."""
     g = face.get('_geom') if hasattr(face, 'get') else None
-    if g is not None and np.size(g) == 68:
-        s = float(np.asarray(g, np.float32)[4])
-        if s > 0:
+    if g is not None and np.shape(g) == (68,):
+        s = float(g[4])
+        if np.isfinite(s) and s > 0:
             return 1.0 / s
     return 1.0 / max(r, 1.0)
 

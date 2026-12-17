@@ -1,5 +1,9 @@
 # Optimization Progress
 
+## Stage 8B certification (2026-12-17)
+
+See [the Stage 8B report](CERTIFICATION_REPORT.md) for the numerical, throughput, memory, and hardware evidence. The physical RTX 3060 gate remains open.
+
 ## FINAL VALIDATION CAMPAIGN — RTX 4070 (2026-09-01, later session)
 
 Full record: `docs/FINAL_VALIDATION_MATRIX.md`, section

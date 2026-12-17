@@ -2005,7 +2005,7 @@ def get_meta():
         "image_formats": ["jpg", "png", "webp"],
         "video_formats": ["avi", "mkv", "mp4", "webm"],
         "video_codecs": _available_video_codecs(),
-        "presets": list(render_policy.TOP_LEVEL_PRESETS.values()),
+        "presets": list(_render_policy.TOP_LEVEL_PRESETS.values()),
         "debug_overlay_modes": ["off", "silhouette", "self_occlusion", "hair_matte",
                                 "flow_disocclusion", "overlap_ownership"],
         "hair_matting_modes": ["auto", "guided_trimap", "matanyone_e", "off"],
@@ -2016,8 +2016,8 @@ def get_meta():
 def get_presets():
     """Three canonical top-level quality/throughput presets."""
     return {
-        "default_preset": render_policy.DEFAULT_ACTIVE_PRESET,
-        "presets": list(render_policy.TOP_LEVEL_PRESETS.values()),
+        "default_preset": _render_policy.DEFAULT_ACTIVE_PRESET,
+        "presets": list(_render_policy.TOP_LEVEL_PRESETS.values()),
     }
 
 
@@ -5161,9 +5161,10 @@ def preview(payload: dict = Body(...)):
 
             _debug_mode = str(getattr(roop_globals, "debug_overlay_mode", "off") or "off").strip().lower()
             _want_diag = bool(payload.get("diagnostics")) or (_debug_mode != "off")
+            _diag_mode = "matte" if _debug_mode == "off" else _debug_mode
             if _want_diag:
                 from roop import preview_diagnostics as _pdiag
-                _diag_sink = _pdiag.begin(mode=_debug_mode)
+                _diag_sink = _pdiag.begin(mode=_diag_mode)
             try:
                 if is_moving_preview:
                     swapped = live_swap(current_frame, options, input_facesets=mapped,
@@ -5184,7 +5185,7 @@ def preview(payload: dict = Body(...)):
                     diagnostics = _pdiag.collect(
                         _diag_sink, current_frame.shape, faces_list, kps_list, person_ids,
                         acquire=_ada.active_threshold(_w600k), hold=_ada.scale(selected_hold_dist(), _w600k),
-                        mode=_debug_mode)
+                        mode=_diag_mode)
                 except Exception as _diag_err:
                     _swallowed("api:preview_diagnostics", _diag_err)
                     diagnostics = {"error": f"{type(_diag_err).__name__}: {_diag_err}"}

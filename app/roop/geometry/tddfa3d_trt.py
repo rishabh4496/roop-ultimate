@@ -104,8 +104,9 @@ class Mesh:
 def roi_window(face) -> Optional[np.ndarray]:
     """Frame -> 120 x 120 window affine: 3DDFA_V2's parse_roi_box_from_bbox, rotated upright by the keypoint roll."""
     bbox = np.asarray(getattr(face, "bbox", None), np.float64).reshape(-1)
-    kps = getattr(face, "kps", None)
-    if bbox.size < 4 or kps is None:
+    kps = np.asarray(getattr(face, "kps", None), np.float64)
+    if (bbox.shape != (4,) or not np.isfinite(bbox).all() or np.any(bbox[2:] <= bbox[:2])
+            or kps.shape != (5, 2) or not np.isfinite(kps).all()):
         return None
     roll = fg.roll_from_kps(kps)
     a = math.radians(roll)
@@ -118,13 +119,15 @@ def roi_window(face) -> Optional[np.ndarray]:
     return fg.upright_window(centre, old * 1.58, roll, INPUT)
 
 
-def landmark_window(pts, roll: float) -> np.ndarray:
+def landmark_window(pts, roll: float) -> Optional[np.ndarray]:
     """3DDFA_V2's parse_roi_box_from_landmark (its second pass), in the face's upright frame."""
     rz = fg.rot_z(-roll)[:2, :2]
     up = np.asarray(pts, np.float64) @ rz.T
     lo, hi = up.min(0), up.max(0)
     centre = rz.T @ (0.5 * (lo + hi))
     side = float((hi - lo).max()) * math.sqrt(2.0)
+    if not math.isfinite(side) or side <= 0.0:
+        return None
     return fg.upright_window(centre, side, roll, INPUT)
 
 
@@ -142,14 +145,22 @@ def anchor_error(mesh, r, s, t, shp, exp, kps, bbox) -> float:
     return float(np.linalg.norm(a - np.asarray(kps, np.float64).reshape(5, 2), axis=1).mean() / diag)
 
 
-def decode(param, window) -> tuple:
+def decode(param, window) -> Optional[tuple]:
     """62 de-normalised parameters + the window affine -> frame-space (R, s, t_xy, shp, exp)."""
     p = np.asarray(param, np.float64)
+    if not np.isfinite(p).all():
+        return None
     P = p[:12].reshape(3, 4)
     r1, r2 = P[0, :3], P[1, :3]
-    s = 0.5 * (np.linalg.norm(r1) + np.linalg.norm(r2))
-    r_bfm = fg.project_so3(np.stack([r1 / np.linalg.norm(r1), r2 / np.linalg.norm(r2),
-                                     np.cross(r1, r2) / (np.linalg.norm(r1) * np.linalg.norm(r2))]))
+    n1, n2 = np.linalg.norm(r1), np.linalg.norm(r2)
+    if min(n1, n2) <= 1e-8:
+        return None
+    a, b = r1 / n1, r2 / n2
+    normal = np.cross(a, b)
+    if np.linalg.norm(normal) <= 1e-8:
+        return None
+    s = 0.5 * (n1 + n2)
+    r_bfm = fg.project_so3(np.stack([a, b, normal]))
     r_view = np.diag(_C) @ r_bfm @ np.diag(_C)
     # upstream similar_transform: x - 1, y = size - y (window pixels)
     t_win = np.array([P[0, 3] - 1.0, INPUT - P[1, 3]])
@@ -226,13 +237,23 @@ class TDDFA:
                 windows.append(w)
         if not todo:
             return 0
-        first = self._pass(frame, windows)
-        windows = [landmark_window(frame_points(self.mesh, *fit, self.mesh.kp_rows), fg.roll_from_kps(f.kps))
-                   for f, fit in zip(todo, first)]
+        refined, windows_next = [], []
+        for f, fit in zip(todo, self._pass(frame, windows)):
+            f["_geom"] = FIT_FAILED
+            if fit is None:
+                continue
+            w = landmark_window(frame_points(self.mesh, *fit, self.mesh.kp_rows), fg.roll_from_kps(f.kps))
+            if w is not None:
+                refined.append(f)
+                windows_next.append(w)
+        if not refined:
+            return 0
         fitted = 0
-        for f, (r, s, t, shp, exp) in zip(todo, self._pass(frame, windows)):
-            if anchor_error(self.mesh, r, s, t, shp, exp, f.kps, f.bbox) > MAX_ANCHOR_ERROR:
-                f["_geom"] = FIT_FAILED                 # the 3DMM lost this face: the 2-D path, not re-tried
+        for f, fit in zip(refined, self._pass(frame, windows_next)):
+            if fit is None:
+                continue
+            r, s, t, shp, exp = fit
+            if not anchor_error(self.mesh, r, s, t, shp, exp, f.kps, f.bbox) <= MAX_ANCHOR_ERROR:
                 continue
             f["_geom"] = fg.pack(fg.quat_from_matrix(r), s, [t[0], t[1], 0.0], shp, exp, f.kps)
             fitted += 1
@@ -311,7 +332,7 @@ def geometry_for(face, frame_shape, crop_size: int, template: str, full: bool = 
     """The FaceGeometry of `face` for the crop the swap uses, or None (no 3DMM state: the 2-D path).
     `kps` / `kps_weights`: occlusion-repaired keypoints and their confidence (visibility_alignment)."""
     packed = face.get("_geom") if hasattr(face, "get") else None
-    if packed is None or np.size(packed) != fg.PACKED_LEN:
+    if not fg.valid_packed(packed):
         return None
     model = get_regressor()
     if model is None:

@@ -234,6 +234,12 @@ def test_vram_tier_gating_and_guided_trimap_fallback():
         with patch.object(vram_governor, "query_vram_mb", return_value=(3500.0, 2644.0, 6144.0)):
             assert select_matting_backend(
                 True, mode="auto", weights_path=fake_weights, runtime_available=True) == "guided_trimap"
+            engine = Mask_HairMatte()
+            target, _, labels, _ = _make_hair_scene(256, 256)
+            with patch.object(engine, "_run_matanyone_roi", side_effect=AssertionError("neural matting ran")):
+                alpha, roi, backend = engine.compute_roi_alpha(target, labels=labels, mode="auto")
+            assert backend == "guided_trimap" and roi is not None
+            assert np.isfinite(alpha).all() and np.any((alpha > 0) & (alpha < 1))
 
         # 3) >= 10 GB VRAM under heavy load (low free VRAM) -> guided_trimap fallback
         with patch.object(vram_governor, "query_vram_mb", return_value=(1024.0, 11264.0, 12288.0)):
@@ -241,9 +247,60 @@ def test_vram_tier_gating_and_guided_trimap_fallback():
                 True, mode="auto", weights_path=fake_weights, runtime_available=True) == "guided_trimap"
 
     # 4) Missing weights -> guided_trimap fallback
-    with patch.object(vram_governor, "query_vram_mb", return_value=(9000.0, 3288.0, 12288.0)):
+    with patch.object(vram_governor, "query_vram_mb", return_value=(9000.0, 3288.0, 12288.0)), \
+         patch("roop.processors.Mask_HairMatte._resolve_weights", return_value=None):
         assert select_matting_backend(
-            True, mode="auto", weights_path="Z:/nonexistent/matanyone_e.pth", runtime_available=True) == "guided_trimap"
+            True, mode="auto", runtime_available=True) == "guided_trimap"
+
+
+@pytest.mark.gpu
+def test_guided_passes_share_one_gpu_download(monkeypatch):
+    import torch
+    from roop.processors.Mask_HairMatte import _guided_filter_roi
+
+    if not torch.cuda.is_available():
+        pytest.skip("requires CUDA ROI filtering")
+    rng = np.random.default_rng(6)
+    guide = rng.random((56, 256), dtype=np.float32)
+    seed = (guide > 0.5).astype(np.float32)
+    coarse, fine = (4, 1.5e-3), (2, 5e-4)
+    expected = _guided_filter_roi(_guided_filter_roi(seed, guide, (coarse,)), guide, (fine,))
+    download = torch.Tensor.cpu
+    copies = []
+
+    def count_download(tensor):
+        copies.append(tensor.is_cuda)
+        return download(tensor)
+
+    monkeypatch.setattr(torch.Tensor, "cpu", count_download)
+    result = _guided_filter_roi(seed, guide, (coarse, fine))
+    assert copies == [True]
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf")])
+def test_corrupt_neural_alpha_resets_track_and_computes_guided_matte(invalid, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    torch = pytest.importorskip("torch")
+    target, _, labels, _ = _make_hair_scene(256, 256)
+    engine = Mask_HairMatte()
+    engine.Initialize({})
+    network_call = Mock(return_value=torch.stack((torch.ones((16, 16)), torch.full((16, 16), invalid))))
+    engine._memory.put(7, {
+        "kind": "matanyone_e", "last_frame": 10,
+        "core": SimpleNamespace(device="cpu", step=network_call, output_prob_to_mask=lambda prob: prob[1]),
+    })
+    monkeypatch.setattr(engine, "_ensure_matanyone_model", lambda *_: object())
+    monkeypatch.setattr("roop.processors.Mask_HairMatte.select_matting_backend", lambda **_: "matanyone_e")
+    alpha, roi, backend = engine.compute_roi_alpha(target, labels=labels, track_id=7, frame_idx=11)
+    network_call.assert_called_once()
+    assert backend == "guided_trimap" and roi is not None
+    assert np.isfinite(alpha).all()
+    assert np.any((alpha > 0) & (alpha < 1))
+    assert engine._memory.get(7)["kind"] == "guided_trimap"
+    assert "core" not in engine._memory.get(7)
 
 
 def test_hair_temporal_memory_and_scene_cut_reset():
@@ -377,3 +434,10 @@ def test_stage4_paste_upscale_integrates_hair_matte_and_eyeglasses():
     # Eyeglass glare & frame survived paste_upscale
     assert float(frame_out[glare_soft > 0.5].max()) >= 220.0
     assert float(frame_out[frame_gt > 0].mean()) < 45.0
+
+
+def test_empty_eyeglass_inputs_return_none_safely():
+    from roop.eyeglass_preserver import detect_eyeglass_geometry
+
+    assert detect_eyeglass_geometry(np.zeros((0, 0, 3), np.uint8), np.zeros((0, 0), np.uint8)) == (None, None)
+    assert detect_eyeglass_geometry(np.zeros((32, 32, 3), np.uint8), None) == (None, None)

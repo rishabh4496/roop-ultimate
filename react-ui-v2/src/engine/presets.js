@@ -24,7 +24,7 @@ export const PROFILE_PATCHES = {
     swap_model: 'realswap', selected_enhancer: 'UltraMax', mask_engine: 'RealityUX', subsample_upscale: '512px',
     max_face_distance: 0.75, num_swap_steps: 1, blend_ratio: 1.0, face_mask_blend: 12, swap_model_mask_strength: 0,
     detail_transfer_strength: 0.4, color_match_after_enhance: true, merger_degrade: 0, merger_hist_match: 0.4,
-    merger_grain_match: 0.45, merger_sharpen: 0.35, stabilize_enhancer_strength: 0.25,
+    merger_grain_match: 0.45, merger_sharpen: 0.35,
   },
   // 1.0 wrote 'CodeFormer'; /api/meta lists 'Codeformer' (roop/core.py normalises the other spelling), so fitToMeta would drop it.
   group: { selected_enhancer: 'Codeformer', max_face_distance: 0.75, track_identities: true },

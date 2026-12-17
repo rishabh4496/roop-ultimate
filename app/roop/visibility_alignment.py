@@ -81,7 +81,7 @@ def weighted_similarity(src: np.ndarray, dst: np.ndarray,
     X = np.asarray(src, np.float64).reshape(-1, 2)
     Y = np.asarray(dst, np.float64).reshape(-1, 2)
     n = len(X)
-    if n < 2 or len(Y) != n:
+    if n < 2 or len(Y) != n or not np.isfinite(X).all() or not np.isfinite(Y).all():
         return None
     wt = np.ones(n) if w is None else np.asarray(w, np.float64).reshape(-1)
     s = wt.sum()

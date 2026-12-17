@@ -135,6 +135,65 @@ class _Face(dict):
         self[k] = v
 
 
+@pytest.mark.parametrize("bad_value", [0.0, np.nan, np.inf])
+def test_invalid_regressor_row_keeps_healthy_face(bad_value, monkeypatch):
+    face = _Face(bbox=[20, 30, 100, 115], kps=ARC)
+    bad_face = _Face(face)
+    mesh = mock.Mock(kp_rows=np.arange(68))
+    vertices = np.zeros((68, 3))
+    for rows, value in zip((slice(36, 42), slice(42, 48), 30, 48, 54), ARC):
+        vertices[rows, :2] = value
+    mesh.vertices.return_value = vertices
+    model = object.__new__(td.TDDFA)
+    model.mesh = mesh
+    initial = td.roi_window(face)
+    refined = td.landmark_window(vertices[:, :2], fg.roll_from_kps(ARC))
+
+    def row(window):
+        s = np.linalg.norm(window[0, :2])
+        x, y = window[:, 2]
+        result = np.zeros(62)
+        result[:12] = [s, 0, 0, x + 1, 0, s, 0, td.INPUT - y, 0, 0, s, 0]
+        return result
+
+    healthy = row(initial)
+    broken = healthy.copy()
+    broken[:3] = bad_value
+    regress = mock.Mock(side_effect=[np.stack([broken, healthy]), row(refined)[None]])
+    monkeypatch.setattr(model, "regress", regress)
+    with np.errstate(all="raise"):
+        assert model.fit(np.zeros((128, 128, 3), np.uint8), [bad_face, face]) == 1
+    assert [len(call.args[0]) for call in regress.call_args_list] == [2, 1]
+    assert bad_face["_geom"].size == 0
+    assert fg.valid_packed(face["_geom"])
+
+
+@pytest.mark.parametrize("bbox", [[20, 30, 20, 115], [20, 30, 100, 30], [20, 30, np.inf, 115]])
+def test_invalid_box_and_empty_frame_never_invoke_regressor(bbox):
+    model = object.__new__(td.TDDFA)
+    frame = np.zeros((128, 128, 3), np.uint8)
+    assert model.fit(frame, []) == 0
+    assert model.fit(frame, [_Face(bbox=bbox, kps=ARC)]) == 0
+
+
+@pytest.mark.parametrize("quat", [[0, 0, 0, 0], [np.nan, 0, 0, 1], [0, np.inf, 0, 1]])
+def test_invalid_checkpoint_pose_falls_back_to_2d(quat, monkeypatch):
+    from roop.trajectory_cache import _geometry_observation
+
+    face = _Face(kps=ARC, _geom=fg.pack(quat, 1, [0, 0, 0], np.zeros(40), np.zeros(10), ARC))
+    monkeypatch.setattr(td, "get_regressor", mock.Mock(side_effect=AssertionError("model should not load")))
+    assert td.geometry_for(face, (128, 128), 128, "arcface") is None
+    assert _geometry_observation(face) is None
+
+
+def test_application_cleanup_releases_the_shared_3dmm_session(monkeypatch):
+    from roop import core
+
+    monkeypatch.setattr(td, "_STATE", {"model": object(), "tried": True})
+    core.release_resources()
+    assert td._STATE == {"model": None, "tried": False}
+
+
 class RollPreOrientation(unittest.TestCase):
     ANGLES = (0.0, 45.0, 90.0, 180.0, 270.0)
 

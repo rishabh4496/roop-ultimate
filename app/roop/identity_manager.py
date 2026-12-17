@@ -36,7 +36,6 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 
-from roop.faceset_v2 import multiview_bank, view_from_geom
 from roop.identity_algebra import l2_normalize, slerp
 
 try:
@@ -119,9 +118,12 @@ def cosine_similarity(emb1: Optional[Sequence[float]],
         return 0.0
     norm_a = float(np.linalg.norm(a))
     norm_b = float(np.linalg.norm(b))
-    if norm_a <= 1e-6 or norm_b <= 1e-6:
+    if (not math.isfinite(norm_a) or not math.isfinite(norm_b)
+            or norm_a <= 1e-6 or norm_b <= 1e-6):
         return 0.0
     cos_val = float(np.dot(a, b) / (norm_a * norm_b))
+    if not math.isfinite(cos_val):
+        return 0.0
     return float(np.clip(cos_val, -1.0, 1.0))
 
 
@@ -138,6 +140,8 @@ def bbox_iou(box1: Optional[Sequence[float]],
         return 0.0
     ax1, ay1, ax2, ay2 = [float(v) for v in box1[:4]]
     bx1, by1, bx2, by2 = [float(v) for v in box2[:4]]
+    if not all(math.isfinite(v) for v in (ax1, ay1, ax2, ay2, bx1, by1, bx2, by2)):
+        return 0.0
 
     ix1 = max(ax1, bx1)
     iy1 = max(ay1, by1)
@@ -167,6 +171,8 @@ def generalized_iou(box1: Optional[Sequence[float]],
         return 0.0
     ax1, ay1, ax2, ay2 = [float(v) for v in box1[:4]]
     bx1, by1, bx2, by2 = [float(v) for v in box2[:4]]
+    if not all(math.isfinite(v) for v in (ax1, ay1, ax2, ay2, bx1, by1, bx2, by2)):
+        return 0.0
 
     # Ensure min < max
     ax1, ax2 = min(ax1, ax2), max(ax1, ax2)
@@ -721,7 +727,11 @@ def target_view(face: Any) -> Optional[np.ndarray]:
     if not hasattr(face, 'get'):
         return None
     view = face.get('_id_view')
-    return view if view is not None else view_from_geom(face.get('_geom'))
+    if view is not None and np.shape(view) == (3,) and np.isfinite(view).all():
+        return view
+    from roop.faceset_v2 import view_from_geom
+
+    return view_from_geom(face.get('_geom'))
 
 
 def multiview_embedding(bank, view) -> Optional[np.ndarray]:
@@ -739,6 +749,8 @@ def multiview_source(faceset: Any, target_face: Any, wrap) -> Any:
     faces = faceset.faces
     if len(faces) < 2:
         return faces[0]
+    from roop.faceset_v2 import multiview_bank
+
     bank = multiview_bank(faceset)
     unit = None if bank is None else multiview_embedding(bank, target_view(target_face))
     return faces[0] if unit is None else wrap(faces[0], unit)
@@ -748,6 +760,8 @@ def clamp_view_track(faces_by_frame: Dict[int, Any], cuts=()) -> None:
     """Stamp `_id_view` on one track's faces in frame order: the face's view vector, slerped so it turns at most
     MAX_VIEW_STEP_DEG per frame. A frame with no 3-D fit holds the last view; a shot cut restarts. Done in the
     pre-pass because render workers finish frames out of order."""
+    from roop.faceset_v2 import view_from_geom
+
     previous, previous_index = None, None
     for index in sorted(faces_by_frame):
         face = faces_by_frame[index]

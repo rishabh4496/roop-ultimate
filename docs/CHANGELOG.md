@@ -7,6 +7,8 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-17
 
+- **Stage 8B certification** (`chore/stage8b-certification`). The 3DMM fit keeps healthy faces when one model row is invalid and releases its provider-bound session during application cleanup. Invalid overlap boxes and multi-view poses are rejected before they reach recognition. A corrupt neural matte clears its track state and uses the guided matte. Fresh installations use the complete Cinematic preset. CUDA event snapshots survive batch cleanup, and detailed allocator means retain constant-size state. See [the certification report](CERTIFICATION_REPORT.md) for test results and open hardware gates.
+
 - **Stage 8A: Fullstack schema/UI parity, default-on matrix, 3 presets, clean controls, live diagnostic overlays & telemetry** (`feat/stage8a-fullstack-sync`).
   - Default active preset set to `cinematic_video` ("Cinematic Video (Recommended)") across
     `app/default_config.yaml`, `app/settings.py`, `app/settings.schema.json`, `app/roop/globals.py`,

@@ -96,10 +96,12 @@ def select_matting_backend(
         if w2 and _matanyone2_runtime_available():
             return "matanyone2"
 
-    has_weights = bool(weights_path and os.path.isfile(weights_path)) or (_resolve_weights(_MATANYONE_E_FILE) is not None)
-    has_runtime = _matanyone_runtime_available() if runtime_available is None else bool(runtime_available)
-    if total_gb >= _HIGH_VRAM_GB and effective_free_mb >= _MIN_FREE_MB_FOR_NN and has_weights and has_runtime:
-        return "matanyone_e"
+    if total_gb >= _HIGH_VRAM_GB and effective_free_mb >= _MIN_FREE_MB_FOR_NN:
+        has_weights = bool(weights_path and os.path.isfile(weights_path)) or (_resolve_weights(_MATANYONE_E_FILE) is not None)
+        if has_weights:
+            has_runtime = _matanyone_runtime_available() if runtime_available is None else bool(runtime_available)
+            if has_runtime:
+                return "matanyone_e"
     return "guided_trimap"
 
 
@@ -211,28 +213,22 @@ def build_hair_trimap(
     return fg, bg, band, seed
 
 
-def guided_filter_roi(
+def _guided_filter_roi(
     image: np.ndarray,
     guide: np.ndarray,
-    radius: int = 6,
-    eps: float = 1e-3,
-    force_cpu: bool = False,
+    passes,
 ) -> np.ndarray:
-    """Fast O(1) guided filter on the ROI (CUDA `avg_pool2d` when available, else CPU)."""
-    if not force_cpu:
-        try:
-            import torch
-            import torch.nn.functional as F
-            if torch.cuda.is_available():
-                dev = torch.device("cuda", int(getattr(roop.globals, "cuda_device_id", 0) or 0))
+    """Run the ROI filters on one device, returning only the final matte to the compositor."""
+    try:
+        import torch
+        import torch.nn.functional as F
+        if torch.cuda.is_available():
+            dev = torch.device("cuda", int(getattr(roop.globals, "cuda_device_id", 0) or 0))
+            img_t = torch.from_numpy(np.ascontiguousarray(image, np.float32)).to(dev)[None, None]
+            g_t = torch.from_numpy(np.ascontiguousarray(guide, np.float32)).to(dev)[None, None]
+            for radius, eps in passes:
                 r = max(1, int(radius))
                 k = 2 * r + 1
-                img_t = torch.from_numpy(np.ascontiguousarray(image, np.float32)).to(dev, non_blocking=False)
-                g_t = torch.from_numpy(np.ascontiguousarray(guide, np.float32)).to(dev, non_blocking=False)
-                if img_t.ndim == 2:
-                    img_t = img_t[None, None]
-                if g_t.ndim == 2:
-                    g_t = g_t[None, None]
 
                 def _box(x: "torch.Tensor") -> "torch.Tensor":
                     xp = F.pad(x, (r, r, r, r), mode="reflect")
@@ -244,11 +240,13 @@ def guided_filter_roi(
                 cov = _box(g_t * img_t) - mean_g * mean_i
                 a = cov / (var_g + float(eps) + 1e-6)
                 b = mean_i - a * mean_g
-                q = _box(a) * g_t + _box(b)
-                return q[0, 0].clamp(0.0, 1.0).detach().cpu().numpy().astype(np.float32)
-        except Exception as exc:
-            _swallowed("Mask_HairMatte.guided_filter_roi", exc, "CPU guided filter fallback")
-    return np.clip(_cpu_guided_filter(image, radius=radius, eps=eps, guide=guide), 0.0, 1.0).astype(np.float32)
+                img_t = (_box(a) * g_t + _box(b)).clamp(0.0, 1.0)
+            return img_t[0, 0].detach().cpu().numpy()
+    except Exception as exc:
+        _swallowed("Mask_HairMatte.guided_filter_roi", exc, "CPU guided filter fallback")
+    for radius, eps in passes:
+        image = np.clip(_cpu_guided_filter(image, radius=radius, eps=eps, guide=guide), 0.0, 1.0)
+    return image
 
 
 def _guided_trimap_matte(
@@ -262,8 +260,7 @@ def _guided_trimap_matte(
     gray = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
     r_coarse = max(3, int(round(min(roi_bgr.shape[:2]) * 0.045)))
     r_fine = max(2, r_coarse // 2)
-    q_coarse = guided_filter_roi(seed, gray, radius=r_coarse, eps=1.5e-3)
-    q_fine = guided_filter_roi(q_coarse, gray, radius=r_fine, eps=5e-4)
+    q_fine = _guided_filter_roi(seed, gray, ((r_coarse, 1.5e-3), (r_fine, 5e-4)))
     # Local linear contrast stretch along strands inside the unknown band.
     alpha = np.where(fg, 1.0, np.where(bg, 0.0, q_fine)).astype(np.float32)
     if np.any(unknown):
@@ -410,13 +407,22 @@ class Mask_HairMatte:
                     from matanyone2 import MatAnyone2
                     net = MatAnyone2.from_pretrained("PeiqingYang/MatAnyone2")
                 else:
-                    from matanyone_e.utils.get_default_model import get_matanyone_e_model
+                    from hydra import compose, initialize_config_dir
+                    from matanyone_e import __file__ as package_file
+                    from matanyone_e.model.matanyone_e import MatAnyoneE
+
                     w = self._weights_path or model_integrity.ensure_optional_model(_MATANYONE_E_FILE, download=True)
                     if not w or not os.path.isfile(w):
                         return None
                     self._weights_path = w
                     dev = torch.device("cuda", int(getattr(roop.globals, "cuda_device_id", 0) or 0))
-                    net = get_matanyone_e_model(w, dev)
+                    # Scope Hydra initialization so later jobs can load the model again.
+                    config_dir = os.path.join(os.path.dirname(package_file), "config")
+                    with initialize_config_dir(version_base="1.3", config_dir=config_dir):
+                        cfg = compose(config_name="eval_matanyone_config")
+                    net = MatAnyoneE(cfg, single_object=True)
+                    net.load_state_dict(torch.load(w, map_location="cpu", weights_only=True), strict=True)
+                    net.to(dev)
                 net.eval()
                 self._matanyone_net = net
                 self._matanyone_kind = kind
@@ -450,27 +456,36 @@ class Mask_HairMatte:
             if need_seed:
                 if kind == "matanyone2":
                     from matanyone2 import InferenceCore
+                    core = InferenceCore(net, cfg=getattr(net, "cfg", None))
                 else:
                     from matanyone_e.inference.inference_core import InferenceCore
-                core = InferenceCore(net, cfg=getattr(net, "cfg", None))
+                    core = InferenceCore(net, device=next(net.parameters()).device)
             else:
                 core = state["core"]
 
             rgb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
             img_t = torch.from_numpy(np.transpose(rgb, (2, 0, 1))).to(core.device)
-            with torch.inference_mode(), torch.amp.autocast("cuda", dtype=torch.float16):
+            with torch.inference_mode(), torch.amp.autocast(
+                    "cuda", dtype=torch.float16, enabled=torch.device(core.device).type == "cuda"):
                 if need_seed:
                     mask_t = torch.from_numpy((seed_alpha > 0.5).astype(np.float32) * 255.0).to(core.device)
-                    prob = core.step(img_t, mask_t, objects=[1], first_frame_pred=True)
+                    core.step(img_t, mask_t, objects=[1])
+                    prob = core.step(img_t, first_frame_pred=True)
                 else:
                     prob = core.step(img_t)
-            alpha = np.clip(prob.detach().float().cpu().numpy().squeeze(), 0.0, 1.0).astype(np.float32)
+                matte = core.output_prob_to_mask(prob)
+            alpha = matte.detach().float().cpu().numpy().squeeze()
+            if alpha.ndim != 2 or not np.isfinite(alpha).all():
+                raise ValueError("matting model returned invalid alpha")
+            alpha = np.clip(alpha, 0.0, 1.0)
             if alpha.shape[:2] != roi_bgr.shape[:2]:
                 alpha = cv2.resize(alpha, (roi_bgr.shape[1], roi_bgr.shape[0]), interpolation=cv2.INTER_LINEAR)
             if is_video:
                 self._memory.put(track_id, {"core": core, "kind": kind, "last_frame": int(frame_idx)})
             return alpha
         except Exception as exc:
+            if frame_idx is not None and track_id is not None:
+                self.reset_temporal_memory(track_id)
             _swallowed("Mask_HairMatte._run_matanyone_roi", exc, "falling back to guided_trimap")
             return None
 

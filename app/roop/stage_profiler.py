@@ -48,12 +48,7 @@ def _memory_snapshot(torch):
     try:
         allocated = float(torch.cuda.memory_allocated()) / (1024 ** 2)
         reserved = float(torch.cuda.memory_reserved()) / (1024 ** 2)
-        stats = torch.cuda.memory_stats()
-        allocated_total = float(stats.get("allocated_bytes.all.allocated", 0)) / (1024 ** 2)
-        freed_total = float(stats.get("allocated_bytes.all.freed", 0)) / (1024 ** 2)
-        return {"allocated_mb": allocated, "reserved_mb": reserved,
-                "allocated_total_mb": allocated_total,
-                "freed_total_mb": freed_total}
+        return {"allocated_mb": allocated, "reserved_mb": reserved}
     except Exception as _degrade_error:
         _swallowed("roop/stage_profiler.py:54", _degrade_error, "fallback continued")
         return None
@@ -77,7 +72,8 @@ class StageProfiler:
             "sync_seconds": 0.0, "sync_samples": 0,
             "alloc_delta_mb": 0.0, "reserved_delta_mb": 0.0,
             "alloc_peak_mb": None, "reserved_peak_mb": None,
-            "steady_state_allocated_mb": [], "steady_state_reserved_mb": [],
+            "steady_state_allocated_mb": 0.0, "steady_state_reserved_mb": 0.0,
+            "steady_state_samples": 0,
             "transfer_h2d_bytes": 0, "transfer_d2h_bytes": 0,
             "transfer_attribution": "unavailable: ORT provider transfers are opaque",
         })
@@ -141,13 +137,15 @@ class StageProfiler:
                 before = token["mem_start"]
                 data["alloc_delta_mb"] += float(mem_end["allocated_mb"] - before["allocated_mb"])
                 data["reserved_delta_mb"] += float(mem_end["reserved_mb"] - before["reserved_mb"])
+                if data["calls"] > 3:
+                    data["steady_state_samples"] += 1
                 for key, peak_key, steady_key in (
                         ("allocated_mb", "alloc_peak_mb", "steady_state_allocated_mb"),
                         ("reserved_mb", "reserved_peak_mb", "steady_state_reserved_mb")):
                     value = float(mem_end[key])
                     data[peak_key] = value if data[peak_key] is None else max(data[peak_key], value)
                     if data["calls"] > 3:
-                        data[steady_key].append(value)
+                        data[steady_key] += value
                     if key == "allocated_mb":
                         self._peak_allocated_mb = value if self._peak_allocated_mb is None else max(self._peak_allocated_mb, value)
                     else:
@@ -196,8 +194,9 @@ class StageProfiler:
                 item["cpu_ms_per_call"] = item["cpu_ms_total"] / max(1, item["calls"])
                 item["gpu_event_ms_per_call"] = item["gpu_event_ms_total"] / max(1, item["gpu_event_samples"])
                 item["sync_ms_per_call"] = item["sync_ms_total"] / max(1, item["sync_samples"])
-                item["steady_state_allocated_mb"] = self._mean(item["steady_state_allocated_mb"])
-                item["steady_state_reserved_mb"] = self._mean(item["steady_state_reserved_mb"])
+                samples = item.pop("steady_state_samples")
+                for field in ("steady_state_allocated_mb", "steady_state_reserved_mb"):
+                    item[field] = item[field] / samples if samples else None
                 stages[name] = item
             canonical = {}
             for name in REQUIRED_STAGES:

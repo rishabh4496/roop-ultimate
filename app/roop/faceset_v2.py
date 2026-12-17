@@ -1026,7 +1026,7 @@ def view_from_geom(packed):
     """Unit head-space vector from the head toward the camera of packed 3DMM state (`face['_geom']`), or None.
     Frontal is (0, 0, -1). In-plane roll does not move it."""
     from roop.geometry import face_geometry as fg
-    if packed is None or np.size(packed) != fg.PACKED_LEN:
+    if not fg.valid_packed(packed):
         return None
     return (-fg.matrix_from_quat(fg.unpack(packed)[0])[2]).astype(np.float32)
 

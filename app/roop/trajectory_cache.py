@@ -149,10 +149,10 @@ def _usable_observation(face):
 
 def _geometry_observation(face):
     """Use the canonical pose and visibility, with no new model inference."""
-    from roop.geometry.face_geometry import PACKED_LEN, quat_from_matrix, replace_on, unpack
+    from roop.geometry.face_geometry import quat_from_matrix, replace_on, unpack, valid_packed
 
     packed = _get(face, "_geom")
-    if packed is None or np.size(packed) != PACKED_LEN or not np.isfinite(packed).all():
+    if not valid_packed(packed):
         return None
     kps = _get(face, "kps")
     r, scale, trans = replace_on(packed, kps)
@@ -423,10 +423,10 @@ class TrajectoryCache:
             poses = np.full((n, 3), np.nan, dtype=np.float32)
             rows["geometry"].fill(np.nan)
             rows["landmarks68"].fill(np.nan)
-            from roop.geometry.face_geometry import PACKED_LEN, euler_deg, replace_on
+            from roop.geometry.face_geometry import euler_deg, replace_on, valid_packed
             for i, face in enumerate(faces):      # the 3DMM rotation moved onto the stored keypoints; NaN without one
                 g = _get(face, "_geom")
-                if g is not None and np.size(g) == PACKED_LEN:
+                if valid_packed(g):
                     poses[i] = euler_deg(replace_on(g, kps_arr[i])[0])
                     rows["geometry"][i] = g
                 dense = _get(face, "_trajectory_68")

@@ -18,7 +18,7 @@ cpu_ort_inter_threads: auto
 cpu_ort_intra_threads: auto
 custom_themes: []
 default_det_size: true
-detail_transfer_strength: 0
+detail_transfer_strength: 0.4
 detector_engine: retinaface_r50
 detector_scale_pyramid: auto
 enhancer_align: false
@@ -32,9 +32,9 @@ eyes_size_factor: 1
 face_demarcate: auto
 face_detection_mode: Selected face
 face_detector_nms: 0.3
-face_detector_size: '512'
+face_detector_size: '640'
 face_detector_threshold: 0.5
-face_mask_blend: 25
+face_mask_blend: 12
 mask_erode_dilate_radius: 0
 faceset_library_path: ''
 force_cpu: false
@@ -50,7 +50,7 @@ lipsync_enabled: false
 mask_bottom: 0
 mask_clip_text: cup,hands,hair,banana
 mask_edge_mode: gaussian
-mask_engine: DFL XSeg
+mask_engine: RealityUX
 mask_engine_2: None
 mask_left: 0
 mask_right: 0
@@ -60,10 +60,10 @@ max_threads: 10
 memory_limit: 0
 merger_clarity: 1
 merger_degrade: 0
-merger_grain_match: 0.75
-merger_hist_match: 0.45
+merger_grain_match: 0.45
+merger_hist_match: 0.4
 merger_motion_blur: 0
-merger_sharpen: 0.45
+merger_sharpen: 0.35
 mouth_bottom_scale: 1
 mouth_left_scale: 1
 mouth_mask_blend: 10
@@ -123,7 +123,7 @@ rescue_small_faces: true
 restore_original_eyes: false
 restore_original_mouth: false
 sam2_model_size: tiny
-selected_enhancer: Restore Ultra
+selected_enhancer: UltraMax
 selected_theme: AMOLED Gold
 server_name: ''
 server_port: 0
@@ -137,7 +137,7 @@ hf_flow_weights: ''
 hf_flow_cycle_sigma: 1.5
 hf_flow_bilateral_sigma: 10.0
 subsample_upscale: 256px
-swap_model: hyperswap
+swap_model: realswap
 swap_model_mask_strength: 0
 target_conditioned_appearance: false
 target_conditioned_appearance_cache_size: 256

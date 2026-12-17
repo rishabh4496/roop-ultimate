@@ -175,7 +175,8 @@ def test_history_and_project_reload_markers_facesets_and_restorers(
     assert loaded["clip_fx"]["audio"]["audio_offset_ms"] == 0
     assert loaded["state"]["target_person_source_mapping"] == pairs
     assert [fs._source_id for fs in api.roop_globals.INPUT_FACESETS] == ["bank-a", "bank-b"]
-    assert all(len(fs.face_poses) == 3 for fs in api.roop_globals.INPUT_FACESETS)
+    assert all(fs.format_version >= 2 and len(fs.face_metadata) >= 1 and len(fs.faces) >= 1
+               for fs in api.roop_globals.INPUT_FACESETS)
     restored = body(client.get("/api/settings"))
     assert restored["selected_enhancer"] == expression.pop("enhancer")
     assert {key: restored[key] for key in expression} == expression

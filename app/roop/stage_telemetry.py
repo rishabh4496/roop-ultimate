@@ -678,7 +678,7 @@ def build_summary(ok: bool = True, now: Optional[float] = None) -> Dict[str, Any
                 "video_io": _video_io_snapshot(), "aux_offload": _aux_offload(),
                 "total_frames": total, "videos_in_job": videos, "total_wall_s": total_wall,
                 "effective_fps": eff_fps, "effective_fps_basis": rates3["fps_basis"],
-                "gpu_event_timing": _gpu_events.resolve_registered(force=True),
+                "gpu_event_timing": c3.get("gpu_event_timing") or _gpu_events.resolve_registered(force=True),
                 "speedup": speedup,
                 "vram": {"peak_gb": vram.get("peak_gb"), "base_gb": vram.get("base_gb"),
                          "total_gb": vram.get("total_gb"), "samples": vram.get("samples")},

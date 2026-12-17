@@ -68,9 +68,24 @@ class BatchProcessingMixin:
         # The run's AdaFace decision (ProcessMgr.initialize -> begin_run) sets what detection does with recognition
         # crops for exactly the length of this render; see recognizer_adaface.crop_policy.
         from roop import recognizer_adaface as _ada
-        with _ada.render_scope():
-            return self._run_batch_inmem(output_method, source_video, target_video, frame_start, frame_end, fps,
-                                         threads=threads, skip_audio=skip_audio)
+        try:
+            with _ada.render_scope():
+                return self._run_batch_inmem(output_method, source_video, target_video, frame_start, frame_end, fps,
+                                             threads=threads, skip_audio=skip_audio)
+        finally:
+            profiler = getattr(self, "_stage_profiler", None)
+            if profiler is not None:
+                from roop import gpu_event_timer, procmgr_runtime, stage_telemetry
+
+                try:
+                    self._stage_profile_report = profiler.report()
+                    stage_telemetry.put(stage_telemetry.STAGE_3_MAIN_SWAP,
+                                        gpu_event_timing=gpu_event_timer.resolve_registered(force=True))
+                    profiler.print_report()
+                finally:
+                    self._stage_profiler = None
+                    procmgr_runtime.set_detailed_profiler(None)
+                    gpu_event_timer.register(None)
 
     def _run_batch_inmem(self, output_method, source_video, target_video, frame_start, frame_end, fps, threads: int = 1, skip_audio=False):
         try:
@@ -182,17 +197,14 @@ class BatchProcessingMixin:
                 _device_id = int(getattr(roop.globals, 'cuda_device_id', 0) or 0)
                 self._stage_profiler = StageProfiler(gpu_sync=_detail_sync,
                                                      device_id=_device_id)
-                set_detailed_profiler(self._stage_profiler)
-                _gpu_event_timer.register(self._stage_profiler.gpu_timer)
                 print('[Phase14] detailed stage profiler enabled; '
                       f"mode={'synchronized' if _detail_sync else 'event-only'}; "
                       'external telemetry is required for full-card VRAM.', flush=True)
             except Exception as _exc:
                 self._stage_profiler = None
                 print(f'[Phase14] detailed stage profiler unavailable: {_exc}', flush=True)
-        else:
-            set_detailed_profiler(None)
-        _gpu_event_timer.register(None)
+        set_detailed_profiler(self._stage_profiler)
+        _gpu_event_timer.register(self._stage_profiler.gpu_timer if self._stage_profiler else None)
         if getattr(self, '_temporal_expression', None) is not None:
             self._temporal_expression.reset()
         if getattr(self, '_target_appearance', None) is not None:
@@ -1077,12 +1089,6 @@ class BatchProcessingMixin:
                             'actions', 'errors')
                     }), flush=True)
                 self._runtime_scheduler = None
-            if self._stage_profiler is not None:
-                self._stage_profile_report = self._stage_profiler.report()
-                # Normal completion reaches _prof_report below; this fallback
-                # makes exception cleanup safe without leaving a global hook.
-                self._stage_profiler.print_report()
-                set_detailed_profiler(None)
         _prof_report()
         _audit_report()
         self._report_smoother_summaries()

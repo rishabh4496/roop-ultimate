@@ -191,6 +191,14 @@ class Stage8ASchemaUiParityTests(unittest.TestCase):
         self.assertFalse(render_policy.TOP_LEVEL_PRESETS["cinematic_video"]["patch"]["ultra_diffusion_refiner"])
         self.assertTrue(render_policy.TOP_LEVEL_PRESETS["ultra_photoreal"]["patch"]["ultra_diffusion_refiner"])
 
+    def test_fresh_install_uses_the_cinematic_patch(self):
+        yaml_defaults = Path(APP) / "default_config.yaml"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / yaml_defaults.name).write_bytes(yaml_defaults.read_bytes())
+            fresh = Settings(str(Path(tmp) / "config.yaml"))
+        patch = render_policy.TOP_LEVEL_PRESETS["cinematic_video"]["patch"]
+        self.assertEqual({key: getattr(fresh, key) for key in patch}, patch)
+
     def test_project_io_migrates_legacy_project_json_cleanly(self):
         legacy_doc = {
             "format": project_io.PROJECT_FORMAT,

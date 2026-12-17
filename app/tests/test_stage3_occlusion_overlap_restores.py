@@ -156,6 +156,12 @@ class OverlapIsolation(unittest.TestCase):
         self.faces = [self.far, self.near]
         self.img = _scene(self.faces)
 
+    def test_degenerate_detection_has_no_ownership_claim(self):
+        for bbox in ([300, 150, 300, 330], [210, 240, 390, 240], [210, 150, np.inf, 330]):
+            self.near.bbox = np.asarray(bbox)
+            self.assertIsNone(face_overlap.ownership_regions(self.faces, self.img.shape))
+            self.assertIsNone(face_overlap.build_regions(self.faces, self.img.shape))
+
     def test_each_face_crop_holds_none_of_the_other_face(self):
         regions = face_overlap.ownership_regions(self.faces, self.img.shape)
         self.assertEqual(sorted(regions), [0, 1])
@@ -311,6 +317,18 @@ class LipsyncYield(unittest.TestCase):
         self.assertTrue(opts.occlusion_weighted_alignment and opts.pose_gated_far_eye_damping
                         and opts.pose_gated_anatomical_restores)
         self.assertEqual(opts.pre_recognition_overlap_isolation, "auto")
+
+    def test_nan_embeddings_boxes_and_keypoints_stay_finite(self):
+        from roop import identity_manager as im, visibility_alignment as va
+
+        nan_emb = np.array([1.0, float("nan"), 0.0], np.float32)
+        ok_emb = np.array([1.0, 0.0, 0.0], np.float32)
+        self.assertEqual(im.cosine_similarity(nan_emb, ok_emb), 0.0)
+        self.assertEqual(im.bbox_iou([0.0, 0.0, float("nan"), 10.0], [0.0, 0.0, 10.0, 10.0]), 0.0)
+        self.assertEqual(im.generalized_iou([0.0, 0.0, float("inf"), 10.0], [0.0, 0.0, 10.0, 10.0]), 0.0)
+        bad_kps = np.array([[0.0, 0.0], [float("nan"), 1.0]], np.float32)
+        dst_kps = np.array([[0.0, 0.0], [1.0, 1.0]], np.float32)
+        self.assertIsNone(va.weighted_similarity(bad_kps, dst_kps))
 
 
 if __name__ == "__main__":

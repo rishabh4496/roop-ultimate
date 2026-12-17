@@ -77,6 +77,17 @@ class ContinuousSweep(unittest.TestCase):
         out = im.multiview_source(_faceset(), Face(_geom=_geom(10)), _with_unit_embedding)
         self.assertAlmostEqual(float(np.linalg.norm(out.embedding)), 20.0, places=4)
 
+    def test_corrupt_view_and_quaternion_use_a_finite_quality_weighted_blend(self):
+        fs = _faceset()
+        pose = _geom(0)
+        pose[:4] = 0
+        face = Face(_geom=pose, _id_view=[np.nan, np.inf, 0])
+        with np.errstate(all="raise"):
+            self.assertIsNone(im.target_view(face))
+            output = im.multiview_source(fs, face, _with_unit_embedding)
+        np.testing.assert_allclose(output.normed_embedding, im.multiview_embedding(multiview_bank(fs), None),
+                                   atol=1e-7)
+
     def test_yaw_sign_and_roll_invariance_of_the_view_vector(self):
         self.assertAlmostEqual(float(view_from_geom(_geom(0))[2]), -1.0, places=6)
         self.assertLess(float(view_from_geom(_geom(40))[0] * view_from_geom(_geom(-40))[0]), 0.0)

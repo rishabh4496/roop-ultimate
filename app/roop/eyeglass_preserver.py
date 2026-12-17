@@ -55,7 +55,11 @@ def detect_eyeglass_geometry(
     `frame_alpha`: opaque eyeglass rims, bridge, and nose-pads (`1.0` = keep plate).
     `lens_mask`: translucent lens interiors (`1.0` = inside lens, excluding rims).
     """
+    if plate_bgr is None or plate_bgr.size == 0 or labels is None or np.asarray(labels).size == 0:
+        return None, None
     h, w = plate_bgr.shape[:2]
+    if h < 8 or w < 8:
+        return None, None
     lbl = labels if labels.shape[:2] == (h, w) else cv2.resize(
         labels, (w, h), interpolation=cv2.INTER_NEAREST)
     gl = (lbl == GLASSES_CLASS).astype(np.uint8)
