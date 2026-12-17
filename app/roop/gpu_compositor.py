@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import math
 import os
+import threading
 from typing import Optional, Tuple
 
 import cv2
@@ -100,47 +101,50 @@ def _gauss_kernel_1d(sigma: float, ksize: int = 0) -> "torch.Tensor":
 
 
 _KERNEL_CACHE: dict = {}
+_CACHE_LOCK = threading.Lock()
 
 
 def _cached_gauss(device_str: str, sigma_q: float, ksize: int = 0) -> Tuple["torch.Tensor", "torch.Tensor", int]:
     key = (device_str, sigma_q, ksize)
-    hit = _KERNEL_CACHE.get(key)
-    if hit is not None:
-        return hit
-    k1 = _gauss_kernel_1d(sigma_q, ksize).to(torch.device(device_str))
-    pad = len(k1) // 2
-    kx = k1.view(1, 1, 1, -1)
-    ky = k1.view(1, 1, -1, 1)
-    if len(_KERNEL_CACHE) > 256:
-        _KERNEL_CACHE.clear()
-    _KERNEL_CACHE[key] = (kx, ky, pad)
-    return kx, ky, pad
+    with _CACHE_LOCK:
+        hit = _KERNEL_CACHE.get(key)
+        if hit is not None:
+            return hit
+        k1 = _gauss_kernel_1d(sigma_q, ksize).to(torch.device(device_str))
+        pad = len(k1) // 2
+        kx = k1.view(1, 1, 1, -1)
+        ky = k1.view(1, 1, -1, 1)
+        if len(_KERNEL_CACHE) > 256:
+            _KERNEL_CACHE.clear()
+        _KERNEL_CACHE[key] = (kx, ky, pad)
+        return kx, ky, pad
 
 
 _STATIC_CACHE: dict = {}
 
 
 def _static_kernels(device_str: str):
-    hit = _STATIC_CACHE.get(device_str)
-    if hit is not None:
-        return hit
-    dev = torch.device(device_str)
-    lap3 = torch.tensor(_LAPLACIAN_3X3, dtype=torch.float32, device=dev).view(1, 1, 3, 3)
-    imm3 = torch.tensor(_IMMERKAER_3X3, dtype=torch.float32, device=dev).view(1, 1, 3, 3)
-    sobel_x = torch.tensor([[-1., 0., 1.], [-2., 0., 2.], [-1., 0., 1.]],
-                           dtype=torch.float32, device=dev).view(1, 1, 3, 3) / 8.0
-    sobel_y = torch.tensor([[-1., -2., -1.], [0., 0., 0.], [1., 2., 1.]],
-                           dtype=torch.float32, device=dev).view(1, 1, 3, 3) / 8.0
-    p1 = torch.tensor(_PYR_1D, dtype=torch.float32, device=dev)
-    pyr5 = torch.outer(p1, p1).view(1, 1, 5, 5)
-    pyr5_3 = pyr5.expand(3, 1, 5, 5).contiguous()
-    res = {
-        "lap3": lap3, "imm3": imm3,
-        "sobel_x": sobel_x, "sobel_y": sobel_y,
-        "pyr5": pyr5, "pyr5_3": pyr5_3,
-    }
-    _STATIC_CACHE[device_str] = res
-    return res
+    with _CACHE_LOCK:
+        hit = _STATIC_CACHE.get(device_str)
+        if hit is not None:
+            return hit
+        dev = torch.device(device_str)
+        lap3 = torch.tensor(_LAPLACIAN_3X3, dtype=torch.float32, device=dev).view(1, 1, 3, 3)
+        imm3 = torch.tensor(_IMMERKAER_3X3, dtype=torch.float32, device=dev).view(1, 1, 3, 3)
+        sobel_x = torch.tensor([[-1., 0., 1.], [-2., 0., 2.], [-1., 0., 1.]],
+                               dtype=torch.float32, device=dev).view(1, 1, 3, 3) / 8.0
+        sobel_y = torch.tensor([[-1., -2., -1.], [0., 0., 0.], [1., 2., 1.]],
+                               dtype=torch.float32, device=dev).view(1, 1, 3, 3) / 8.0
+        p1 = torch.tensor(_PYR_1D, dtype=torch.float32, device=dev)
+        pyr5 = torch.outer(p1, p1).view(1, 1, 5, 5)
+        pyr5_3 = pyr5.expand(3, 1, 5, 5).contiguous()
+        res = {
+            "lap3": lap3, "imm3": imm3,
+            "sobel_x": sobel_x, "sobel_y": sobel_y,
+            "pyr5": pyr5, "pyr5_3": pyr5_3,
+        }
+        _STATIC_CACHE[device_str] = res
+        return res
 
 
 def _gaussian_blur_t(x: "torch.Tensor", sigma: float, ksize: int = 0) -> "torch.Tensor":
