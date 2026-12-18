@@ -53,6 +53,36 @@ def test_sh_fit_subtracts_high_frequency_residual_before_albedo_normalization():
     assert result.status=="ok"; np.testing.assert_allclose(result.coefficients,gamma,atol=1e-9)
 
 
+def test_surface_light_matches_v4_objective_with_variable_albedo_and_noise():
+    rng = np.random.default_rng(27)
+    normals = rng.normal(size=(260, 3))
+    basis = real_sh_basis(normals)
+    gamma = np.zeros((9, 3))
+    gamma[0] = [3.0, 2.4, 2.0]
+    gamma[1] = [0.10, -0.08, 0.05]
+    gamma[3] = [-0.06, 0.04, 0.07]
+    albedo = rng.uniform(0.25, 0.9, size=(260, 3))
+    weights = rng.uniform(0.1, 1.0, size=260)
+    noise = rng.normal(0.0, 0.04, size=(260, 3))
+    observed = albedo * (basis @ gamma) + noise
+
+    reference = np.zeros((9, 3))
+    root_weights = np.sqrt(weights)
+    for channel in range(3):
+        design = basis * albedo[:, channel, None]
+        reference[:, channel] = np.linalg.lstsq(
+            design * root_weights[:, None],
+            observed[:, channel] * root_weights,
+            rcond=None,
+        )[0]
+
+    result = estimate_surface_light(normals, observed, albedo, weights=weights)
+    assert result.status == "ok"
+    np.testing.assert_allclose(result.coefficients, reference, atol=1e-9)
+
+    naive, _, _, _ = fit_sh(normals, observed / albedo, weights=weights)
+    assert np.linalg.norm(naive - reference) > 1e-3
+
 def test_uv_shadow_neutral_fallback_and_bounded_transfer():
     mult,conf=transfer_uv_shadow([[.08,.7,2.]],[[1.,0.,1.]])
     np.testing.assert_allclose(mult,[[.15,1.,1.2]]); np.testing.assert_allclose(conf,[[1.,0.,1.]])

@@ -126,20 +126,64 @@ def exact_boundary_morph(source: object,target: object,laplacian: object,mass: o
     return DirichletResult(out,residual,int(A.shape[0]) if ok else 0,anchored,"ok" if ok else "residual_failure",condition)
 
 
-def fit_sh(normals: object,irradiance: object,weights: object|None=None,*,lambda1: float=0.,lambda2: float=0.,condition_limit: float=1e8,minimum_samples: int=9)->tuple[NDArray,int,float,float]:
-    """Weighted augmented SVD SH fit; ridge terms exclude DC; require positive light."""
-    B=real_sh_basis(normals).reshape(-1,9); Y=np.asarray(irradiance,dtype=np.float64)
-    if Y.shape!=(len(B),3) or not np.isfinite(Y).all() or np.any(Y<0): raise ValueError("irradiance must be finite nonnegative [N,3]")
-    w=np.ones(len(B)) if weights is None else np.asarray(weights,dtype=np.float64)
-    if w.shape!=(len(B),) or not np.isfinite(w).all() or np.any(w<0) or not np.isfinite(lambda1) or not np.isfinite(lambda2) or lambda1<0 or lambda2<0 or not np.isfinite(condition_limit) or condition_limit<=0: raise ValueError("invalid SH weights or regularization")
-    active=w>0
-    if active.sum()<minimum_samples: raise ValueError("insufficient SH samples")
-    D=np.array([0.]+[lambda1]*3+[lambda2]*5); A=np.vstack((B[active]*np.sqrt(w[active,None]),np.diag(np.sqrt(D)))); y=np.vstack((Y[active]*np.sqrt(w[active,None]),np.zeros((9,3))))
-    U,s,Vt=np.linalg.svd(A,full_matrices=False); tol=np.finfo(float).eps*max(A.shape)*s[0]; rank=int(np.count_nonzero(s>tol)); cond=float(s[0]/s[-1]) if s[-1]>tol else float("inf")
-    if rank!=9 or cond>condition_limit: raise ValueError(f"SH rank/condition failure (rank={rank}, condition={cond:g})")
-    gamma=Vt.T@((U.T@y)/s[:,None]); prediction=B@gamma
-    if not np.isfinite(gamma).all() or np.min(prediction)<1e-8: raise ValueError("SH fit has non-positive irradiance")
-    return gamma,rank,cond,float(np.clip(active.mean()/(1+cond/condition_limit),0,1))
+def fit_sh(normals: object, irradiance: object, weights: object | None = None, *,
+           lambda1: float = 0.0, lambda2: float = 0.0,
+           condition_limit: float = 1e8, minimum_samples: int = 9
+           ) -> tuple[NDArray, int, float, float]:
+    """Weighted augmented-SVD SH fit with ridge terms excluding DC.
+
+    ``weights`` may be shared per observation [N] or independent per channel
+    [N,3], as required when albedo-normalized observations are weighted in the
+    original intensity domain.
+    """
+    basis = real_sh_basis(normals).reshape(-1, 9)
+    values = np.asarray(irradiance, dtype=np.float64)
+    if values.shape != (len(basis), 3) or not np.isfinite(values).all() or np.any(values < 0):
+        raise ValueError("irradiance must be finite nonnegative [N,3]")
+
+    raw_weights = np.ones(len(basis), dtype=np.float64) if weights is None else np.asarray(weights, dtype=np.float64)
+    if raw_weights.shape == (len(basis),):
+        channel_weights = np.broadcast_to(raw_weights[:, None], (len(basis), 3))
+    elif raw_weights.shape == (len(basis), 3):
+        channel_weights = raw_weights
+    else:
+        raise ValueError("SH weights must be [N] or [N,3]")
+    if (not np.isfinite(channel_weights).all() or np.any(channel_weights < 0)
+            or not np.isfinite(lambda1) or not np.isfinite(lambda2)
+            or lambda1 < 0 or lambda2 < 0 or not np.isfinite(condition_limit)
+            or condition_limit <= 0):
+        raise ValueError("invalid SH weights or regularization")
+
+    ridge = np.array([0.0] + [lambda1] * 3 + [lambda2] * 5)
+    gamma = np.zeros((9, 3), dtype=np.float64)
+    ranks = []
+    conditions = []
+    confidences = []
+    for channel in range(3):
+        active = channel_weights[:, channel] > 0
+        if active.sum() < minimum_samples:
+            raise ValueError("insufficient SH samples")
+        root_weight = np.sqrt(channel_weights[active, channel])
+        design = np.vstack((
+            basis[active] * root_weight[:, None],
+            np.diag(np.sqrt(ridge)),
+        ))
+        target = np.concatenate((values[active, channel] * root_weight, np.zeros(9)))
+        left, singular, right_t = np.linalg.svd(design, full_matrices=False)
+        tolerance = np.finfo(float).eps * max(design.shape) * singular[0]
+        rank = int(np.count_nonzero(singular > tolerance))
+        condition = float(singular[0] / singular[-1]) if singular[-1] > tolerance else float("inf")
+        if rank != 9 or condition > condition_limit:
+            raise ValueError(f"SH rank/condition failure (rank={rank}, condition={condition:g})")
+        gamma[:, channel] = right_t.T @ ((left.T @ target) / singular)
+        prediction = basis[active] @ gamma[:, channel]
+        if not np.isfinite(gamma[:, channel]).all() or np.min(prediction) < 1e-8:
+            raise ValueError("SH fit has non-positive irradiance")
+        ranks.append(rank)
+        conditions.append(condition)
+        confidences.append(float(active.mean() / (1.0 + condition / condition_limit)))
+
+    return gamma, min(ranks), max(conditions), float(np.clip(min(confidences), 0.0, 1.0))
 
 
 def transfer_uv_shadow(shadow: object,confidence: object,*,minimum: float=.15,maximum: float=1.2)->tuple[NDArray,NDArray]:
@@ -163,26 +207,69 @@ def ggx_specular(normals: object,view: object,light: object,*,roughness: float=.
     return np.where((nv>0)&(nl>0)&safe,spec,0.)
 
 
-def estimate_surface_light(normals: object,observed_linear_rgb: object,albedo: object,weights: object|None=None,*,high_frequency_residual: object|None=None,uv_shadow: object|None=None,shadow_confidence: object|None=None,specular: object|None=None,condition_limit: float=1e8)->SurfaceLightResult:
-    """Fit effective diffuse irradiance from ``(I_tgt-Hhat_tgt)/A_tgt``."""
-    n=np.asarray(normals,dtype=np.float64); rgb=np.asarray(observed_linear_rgb,dtype=np.float64); alb=np.asarray(albedo,dtype=np.float64)
-    if n.ndim!=2 or n.shape[1]!=3 or rgb.shape!=alb.shape or rgb.shape!=(len(n),3) or not np.isfinite(rgb).all() or not np.isfinite(alb).all() or np.any(rgb<0) or np.any(alb<0): raise ValueError("expected finite nonnegative RGB/albedo and normals [N,3]")
-    w=np.ones(len(n)) if weights is None else np.asarray(weights,dtype=np.float64)
-    if w.shape!=(len(n),) or not np.isfinite(w).all() or np.any(w<0): raise ValueError("weights must be finite nonnegative [N]")
-    detail=np.zeros_like(rgb) if high_frequency_residual is None else np.asarray(high_frequency_residual,dtype=np.float64)
-    if detail.shape!=rgb.shape or not np.isfinite(detail).all(): raise ValueError("high_frequency_residual must be finite [N,3]")
-    active=(alb.max(axis=1)>1e-8)&(w>0); coeff=np.zeros((9,3)); confidence=0.; rank=0; status="neutral_fallback"
-    if active.sum()>=9:
-        try: coeff,rank,_,confidence=fit_sh(n[active],(rgb[active]-detail[active])/np.maximum(alb[active],1e-8),w[active],condition_limit=condition_limit); status="ok"
-        except ValueError: status="fit_rejected"
-    shadow=np.ones(0)
+def estimate_surface_light(normals: object, observed_linear_rgb: object, albedo: object,
+                           weights: object | None = None, *,
+                           high_frequency_residual: object | None = None,
+                           uv_shadow: object | None = None,
+                           shadow_confidence: object | None = None,
+                           specular: object | None = None,
+                           condition_limit: float = 1e8) -> SurfaceLightResult:
+    """Fit effective diffuse SH in the observed intensity domain.
+
+    The V4 objective fits ``albedo * SH(normal)`` against ``I - Hhat``.
+    Algebraically normalized observations use per-channel weights ``W*A^2``.
+    """
+    n = np.asarray(normals, dtype=np.float64)
+    rgb = np.asarray(observed_linear_rgb, dtype=np.float64)
+    alb = np.asarray(albedo, dtype=np.float64)
+    if (n.ndim != 2 or n.shape[1] != 3 or rgb.shape != alb.shape
+            or rgb.shape != (len(n), 3) or not np.isfinite(rgb).all()
+            or not np.isfinite(alb).all() or np.any(rgb < 0) or np.any(alb < 0)):
+        raise ValueError("expected finite nonnegative RGB/albedo and normals [N,3]")
+
+    observation_weights = np.ones(len(n), dtype=np.float64) if weights is None else np.asarray(weights, dtype=np.float64)
+    if (observation_weights.shape != (len(n),) or not np.isfinite(observation_weights).all()
+            or np.any(observation_weights < 0)):
+        raise ValueError("weights must be finite nonnegative [N]")
+    detail = (np.zeros_like(rgb) if high_frequency_residual is None
+              else np.asarray(high_frequency_residual, dtype=np.float64))
+    if detail.shape != rgb.shape or not np.isfinite(detail).all():
+        raise ValueError("high_frequency_residual must be finite [N,3]")
+
+    active = (alb.max(axis=1) > 1e-8) & (observation_weights > 0)
+    coefficients = np.zeros((9, 3), dtype=np.float64)
+    confidence = 0.0
+    rank = 0
+    status = "neutral_fallback"
+    if active.sum() >= 9:
+        try:
+            corrected = rgb - detail
+            safe_albedo = np.maximum(alb, 1e-8)
+            channel_weights = np.where(
+                alb > 1e-8, observation_weights[:, None] * np.square(alb), 0.0
+            )
+            normalized = corrected / safe_albedo
+            coefficients, rank, _, confidence = fit_sh(
+                n, normalized, channel_weights, condition_limit=condition_limit
+            )
+            status = "ok"
+        except ValueError:
+            status = "fit_rejected"
+
+    shadow = np.ones(0)
     if uv_shadow is not None:
-        if shadow_confidence is None: raise ValueError("shadow_confidence required")
-        shadow,_=transfer_uv_shadow(uv_shadow,shadow_confidence)
-    spec=np.zeros(len(n)) if specular is None else np.asarray(specular,dtype=np.float64)
-    if spec.shape!=(len(n),) or not np.isfinite(spec).all() or np.any(spec<0): raise ValueError("specular must be finite nonnegative [N]")
-    diag=Diagnostics(status=status,reason=None if status=="ok" else status,residuals={},rank=rank,coverage=float(active.mean()),timings_s={},provider="numpy",memory_bytes={},dtype="float64",device="cpu")
-    return SurfaceLightResult(coeff,shadow,spec,confidence,status,diag)
+        if shadow_confidence is None:
+            raise ValueError("shadow_confidence required")
+        shadow, _ = transfer_uv_shadow(uv_shadow, shadow_confidence)
+    spec = np.zeros(len(n)) if specular is None else np.asarray(specular, dtype=np.float64)
+    if spec.shape != (len(n),) or not np.isfinite(spec).all() or np.any(spec < 0):
+        raise ValueError("specular must be finite nonnegative [N]")
+    diagnostics = Diagnostics(
+        status=status, reason=None if status == "ok" else status, residuals={},
+        rank=rank, coverage=float(active.mean()), timings_s={}, provider="numpy",
+        memory_bytes={}, dtype="float64", device="cpu",
+    )
+    return SurfaceLightResult(coefficients, shadow, spec, confidence, status, diagnostics)
 
 
 __all__=["DirichletResult","SurfaceLightResult","srgb_to_linear","linear_to_srgb","real_sh_basis","solve_dirichlet_morph","exact_boundary_morph","fit_sh","transfer_uv_shadow","ggx_specular","estimate_surface_light"]
