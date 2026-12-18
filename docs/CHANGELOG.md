@@ -7,6 +7,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-18
 
+- **Extreme-yaw angle branch in 3D alignment:** `face_geometry.euler_deg` now selects the equivalent Euler branch with pitch in [-90, 90], so yaw beyond +/-90 no longer folds while pitch and roll jump by 180 degrees. Added rotation and crop-transform continuity regressions. Focused geometry suite: 31 passed, 2 deselected. The Mahek all-file sweep and render regression were paused before completion at the user's request.
 - **All-stage throughput pass for default ordered pipeline (`CropFlowGate`, GPU compositor fusion, hybrid pool reuse):**
   - Enabled parallel Stage 3 worker execution when `temporal_flow_mask_lock` or `temporal_hf_detail_carry` is active by introducing `CropFlowGate` (`app/roop/flow_backend.py`) so only frame-ordered `CropFlowHistory` transitions serialize across workers instead of collapsing to `threads = 1` or the single-owner stream scheduler.
   - Added `crop_grade_gpu` (`app/roop/gpu_compositor.py`, wired from `app/roop/compositor.py`) to run `match_lighting`, `undertone_continuity`, `linear_light`, and uint8 rounding in one GPU round-trip, cached static color/kernel tensors, batched shadow blurs (with 4× downsampling when `sig >= 16` and `min(gh, gw) >= 128`), batched `(0, 2)` chromatic channels, and eliminated per-bin CUDA syncs in `_grain_curve_t`.

@@ -89,6 +89,13 @@ class RotationMath(unittest.TestCase):
         nose = _pose(yaw=40.0) @ np.array([0.0, 0.0, -1.0])            # the nose points at the camera (-z) when frontal
         self.assertGreater(nose[0], 0.0)                                # +yaw: toward the viewer's right
 
+    def test_euler_keeps_the_pose_branch_through_yaw_90(self):
+        for yaw in (-120.0, -90.1, -89.9, 89.9, 90.1, 120.0):
+            for pitch in (-25.0, 15.0):
+                for roll in (-170.0, 40.0, 170.0):
+                    expected = (yaw, pitch, roll)
+                    np.testing.assert_allclose(fg.euler_deg(_pose(*expected)), expected, atol=1e-8)
+
     def test_packed_state_interpolates_on_the_rotation(self):
         kps = ARC * 3
         va = fg.pack(fg.quat_from_matrix(fg.rot_z(170.0)), 2.0, [10, 20, 0], np.zeros(40), np.zeros(10), kps)
@@ -285,8 +292,8 @@ class ProfileSilhouette(unittest.TestCase):
         cls.mesh = td.Mesh(td.load_pickle(os.path.join(td.model_dir(), td.BFM_FILE)),
                            td.load_pickle(os.path.join(td.model_dir(), td.TRI_FILE)))
 
-    def _geometry(self, yaw, pitch=0.0, full=True):
-        r = _pose(yaw, pitch)
+    def _geometry(self, yaw, pitch=0.0, full=True, roll=0.0):
+        r = _pose(yaw, pitch, roll)
         s, t = 2.5e-3, np.array([320.0, 240.0, 0.0])               # a ~250 px face in a 640 x 480 frame
         kp = td.frame_points(self.mesh, r, s, t, np.zeros(40), np.zeros(10), self.mesh.kp_rows)
         kps = np.stack([kp[36:42].mean(0), kp[42:48].mean(0), kp[30], kp[48], kp[54]])
@@ -348,6 +355,11 @@ class ProfileSilhouette(unittest.TestCase):
         naive = estimate_norm(kps.astype(np.float32), 256, "arcface", sar=1.0)
         self.assertLess(abs(scale(geo.M_frame_to_crop) / scale(geo0.M_frame_to_crop) - 1.0),
                         abs(scale(naive) / scale(geo0.M_frame_to_crop) - 1.0))
+
+    def test_alignment_stays_continuous_through_yaw_90_with_roll(self):
+        before, _ = self._geometry(89.9, pitch=10.0, roll=40.0, full=False)
+        after, _ = self._geometry(90.1, pitch=10.0, roll=40.0, full=False)
+        self.assertLess(float(np.abs(before.M_frame_to_crop - after.M_frame_to_crop).max()), 2.0)
 
 
 # ── cache / trajectory ───────────────────────────────────────────────────────────────────────────────────────────────

@@ -126,12 +126,23 @@ def slerp(q0, q1, t: float) -> np.ndarray:
 
 
 def euler_deg(r) -> Tuple[float, float, float]:
-    """(yaw, pitch, roll) in degrees for R = Rz(roll) Ry(-yaw) Rx(pitch). Telemetry and ramp input only."""
+    """(yaw, pitch, roll) in degrees for R = Rz(roll) Ry(-yaw) Rx(pitch).
+
+    Select the equivalent branch with |pitch| <= 90 degrees. Without that branch
+    correction, yaw folds at +/-90 and pitch/roll jump by 180 degrees.
+    """
     r = np.asarray(r, np.float64)
     phi = math.asin(max(-1.0, min(1.0, -r[2, 0])))
-    roll = math.atan2(r[1, 0], r[0, 0])
-    pitch = math.atan2(r[2, 1], r[2, 2])
-    return -math.degrees(phi), math.degrees(pitch), math.degrees(roll)
+    yaw = -math.degrees(phi)
+    pitch = math.degrees(math.atan2(r[2, 1], r[2, 2]))
+    roll = math.degrees(math.atan2(r[1, 0], r[0, 0]))
+    if pitch > 90.0:
+        yaw, pitch, roll = 180.0 - yaw, pitch - 180.0, roll - 180.0
+    elif pitch < -90.0:
+        yaw, pitch, roll = -180.0 - yaw, pitch + 180.0, roll + 180.0
+    else:
+        return yaw, pitch, roll
+    return (yaw + 180.0) % 360.0 - 180.0, pitch, (roll + 180.0) % 360.0 - 180.0
 
 
 # ── 2-D similarity ────────────────────────────────────────────────────────────────────────────────────────────────────
