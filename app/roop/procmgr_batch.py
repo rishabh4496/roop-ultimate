@@ -94,12 +94,12 @@ class BatchProcessingMixin:
         from queue import Queue
         from threading import Thread
         from roop.ProcessMgr import (
-            _MAX_STAB_WARMUP, _audit_report, _audit_reset,
+            _audit_report, _audit_reset,
             _configure_opencv_worker_threads, _prof, _prof_report, _prof_reset,
             bar_write, set_detailed_profiler, set_runtime_monitor,
             ChunkedProgress, FFMPEG_VideoWriter, PROGRESS_BAR_FORMAT,
             RuntimeMonitor, RuntimeOptimizer, SafeAdaptiveController,
-            StageProfiler, StreamingStabilizationHistory,
+            StageProfiler,
             StreamWriter, UnifiedRuntimeScheduler,
         )
         from roop.video_stream import (

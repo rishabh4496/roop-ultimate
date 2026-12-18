@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Sequence
 
 import numpy as np
@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 
 from .contracts import Calibration, Diagnostics, IdentityState, ModelAsset, TrackState
 from .kinematics import articulate, so3_exp, so3_left_jacobian, so3_log, so3_update
+from .oral_sync import LipContactFrame, check_oral_mesh_collision, evaluate_lip_contact
 from .projection import (
     CAMERA_FROM_HEAD,
     apply_homography,
@@ -67,6 +68,7 @@ class PoseFrame:
     cut: bool = False
     identity_association_confidence: float = 0.0
     rigid_contours: Mapping[str, Sequence[ContourObservation | Mapping[str, Any]]] = field(default_factory=dict)
+    lip_contact: LipContactFrame | None = None
 
     def __post_init__(self) -> None:
         width, height = self.image_size
@@ -132,6 +134,12 @@ class PoseSolverConfig:
     max_lm_retries: int = 8
     rigid_contour_edge_chains: Mapping[str, NDArray] = field(default_factory=dict)
     lambda_rigid_contour: float = 0.5
+    lip_tau0: float = 0.02
+    lip_tau1: float = 0.05
+    lip_contact_gap_m: float = 0.0003
+    lip_residual_scale_m: float = 0.001
+    lambda_lip_seal: float = 1.0
+    lambda_lip_penetration: float = 1.0
 
     def __post_init__(self) -> None:
         for field_name in ("contour_edge_chains", "rigid_contour_edge_chains"):
@@ -145,6 +153,13 @@ class PoseSolverConfig:
                 frozen_chains[name] = edges
             object.__setattr__(self, field_name, frozen_chains)
         object.__setattr__(self, "allow_open_boundary_chains", frozenset(self.allow_open_boundary_chains))
+        lip_scalars = (self.lip_tau0, self.lip_tau1, self.lip_contact_gap_m,
+                       self.lip_residual_scale_m, self.lambda_lip_seal, self.lambda_lip_penetration)
+        if (not np.isfinite(lip_scalars).all() or self.lip_tau0 < 0
+                or self.lip_tau1 <= self.lip_tau0 or self.lip_contact_gap_m < 0
+                or self.lip_residual_scale_m <= 0
+                or min(self.lambda_lip_seal, self.lambda_lip_penetration) < 0):
+            raise ValueError("invalid lip contact thresholds or weights")
         if len(set(self.rigid_anchor_names)) != len(self.rigid_anchor_names):
             raise ValueError("rigid_anchor_names must be unique")
         if len(self.rigid_anchor_names) < 4:
@@ -1058,10 +1073,119 @@ def _contour_errors(asset: ModelAsset, theta: NDArray, psi: NDArray, beta: NDArr
     return np.asarray(values, dtype=np.float64), np.asarray(confidence, dtype=np.float64)
 
 
+def _check_final_oral_geometry(asset: ModelAsset, beta: NDArray, theta: NDArray, psi: NDArray,
+                               config: PoseSolverConfig, contact: LipContactFrame | None
+                               ) -> tuple[dict[str, float], str, str | None]:
+    if contact is None:
+        return {}, "unchecked", None
+    lip, teeth = contact.lip_triangles, contact.teeth_triangles
+    if lip is None and teeth is None:
+        return {"lip_collision_checked": 0.0, "lip_collision_valid": 0.0,
+                "lip_collision_intersections": 0.0, "lip_triangle_inversions": 0.0}, \
+               "unchecked", "oral collision unchecked: no explicit lip/teeth triangle geometry supplied"
+
+    _, mesh = _articulated_points(asset, beta, psi, theta, config, ())
+    triangle_sets = [tri for tri in (lip, teeth) if tri is not None]
+    reports = []
+    if lip is not None:
+        reports.append(check_oral_mesh_collision(mesh.vertices, lip))
+    if teeth is not None:
+        reports.append(check_oral_mesh_collision(mesh.vertices, teeth))
+    if lip is not None and teeth is not None:
+        reports.append(check_oral_mesh_collision(mesh.vertices, lip, teeth))
+
+    in_range = all(np.all(tri < len(mesh.vertices)) for tri in triangle_sets)
+    inversions = 0
+    if in_range:
+        neutral = _model_neutral(asset, beta)
+        for triangles in triangle_sets:
+            reference = neutral[triangles]
+            final = np.asarray(mesh.vertices, dtype=np.float64)[triangles]
+            rest_normal = np.cross(reference[:, 1] - reference[:, 0],
+                                   reference[:, 2] - reference[:, 0])
+            posed_normal = np.cross(final[:, 1] - final[:, 0], final[:, 2] - final[:, 0])
+            rest_area = np.linalg.norm(rest_normal, axis=1)
+            posed_area = np.linalg.norm(posed_normal, axis=1)
+            inversions += int(np.count_nonzero(
+                (rest_area <= 1e-14) | (posed_area <= 1e-14)
+                | (np.einsum("ij,ij->i", rest_normal, posed_normal) <= 0.0)))
+    valid_inputs = all(report.valid for report in reports)
+    intersection_count = sum(len(report.intersections) for report in reports)
+    rejected = not valid_inputs or intersection_count > 0 or inversions > 0
+    status = ("invalid" if not valid_inputs else "collision" if rejected else "clear")
+    reason = None
+    if not valid_inputs:
+        reason = next((report.reason for report in reports if not report.valid), "invalid oral mesh")
+    elif rejected:
+        reason = "final oral mesh intersects or contains an inverted triangle"
+    diagnostics = {
+        "lip_collision_checked": 1.0,
+        "lip_collision_valid": 0.0 if rejected else 1.0,
+        "lip_collision_intersections": float(intersection_count),
+        "lip_triangle_inversions": float(inversions),
+    }
+    return diagnostics, status, reason
+
+
+def _prepare_lip_contact(asset: ModelAsset, beta: NDArray,
+                         observation: LipContactFrame | None,
+                         config: PoseSolverConfig) -> tuple[LipContactFrame | None, NDArray | None]:
+    if observation is None:
+        return None, None
+    upper = np.asarray(observation.upper_vertex_indices, dtype=np.int64)
+    lower = np.asarray(observation.lower_vertex_indices, dtype=np.int64)
+    if np.any(upper >= len(asset.T_bar)) or np.any(lower >= len(asset.T_bar)):
+        raise ValueError("lip contact pair references an invalid asset vertex")
+    neutral = _model_neutral(asset, beta)
+    direction = neutral[upper] - neutral[lower]
+    norm = np.linalg.norm(direction, axis=1)
+    valid = norm > 1e-12
+    confidence = np.asarray(observation.confidence, dtype=np.float64) * valid
+    if not np.any(confidence > 0.0):
+        return None, None
+    direction[valid] /= norm[valid, None]
+    direction[~valid] = 0.0
+    active = LipContactFrame(upper, lower, observation.upper_pixels, observation.lower_pixels,
+                             confidence, observation.d_face_px)
+    return active, direction
+
+
+def _lip_contact_terms(asset: ModelAsset, beta: NDArray, theta: NDArray, psi: NDArray,
+                       frame: PoseFrame, config: PoseSolverConfig,
+                       gap_directions_H: NDArray | None) -> tuple[float, NDArray]:
+    contact = frame.lip_contact
+    if contact is None or gap_directions_H is None:
+        return 0.0, np.empty(0, dtype=np.float64)
+    _, mesh = _articulated_points(asset, beta, psi, theta, config, ())
+    upper = np.asarray(contact.upper_vertex_indices, dtype=np.int64)
+    lower = np.asarray(contact.lower_vertex_indices, dtype=np.int64)
+    result = evaluate_lip_contact(
+        mesh.vertices[upper], mesh.vertices[lower], contact.upper_pixels, contact.lower_pixels,
+        gap_directions_H, contact.confidence, contact.d_face_px,
+        tau0=config.lip_tau0, tau1=config.lip_tau1,
+        contact_gap_m=config.lip_contact_gap_m,
+        residual_scale_m=config.lip_residual_scale_m,
+        lambda_seal=config.lambda_lip_seal,
+        lambda_penetration=config.lambda_lip_penetration)
+    active = result.valid
+    total = float(np.sum(contact.confidence[active]))
+    if total <= 0.0:
+        return 0.0, np.empty(0, dtype=np.float64)
+    weights = contact.confidence[active] / total
+    seal_residual = (np.sqrt(config.lambda_lip_seal * weights * result.seal[active])
+                     * (result.signed_gap_m[active] - config.lip_contact_gap_m)
+                     / config.lip_residual_scale_m)
+    penetration_residual = (np.sqrt(config.lambda_lip_penetration * weights)
+                            * np.maximum(0.0, -result.signed_gap_m[active])
+                            / config.lip_residual_scale_m)
+    return result.loss, np.concatenate((seal_residual, penetration_residual))
+
+
 def _articulation_objective(asset: ModelAsset, beta: NDArray, theta: NDArray, psi: NDArray,
                             Q: NDArray, t: NDArray, calibration: Calibration, d_face: float,
                             A: _Samples, matches: Sequence[_ContourMatch], config: PoseSolverConfig,
-                            sigma: float) -> float:
+                            sigma: float, frame: PoseFrame,
+                            lip_gap_directions_H: NDArray | None = None) -> float:
     points, _ = _articulated_points(asset, beta, psi, theta, config, A.names)
     pixels, valid, _ = _camera_projection(points, Q, t, calibration, config.z_near)
     valid &= A.confidence > 0.0
@@ -1077,15 +1201,17 @@ def _articulation_objective(asset: ModelAsset, beta: NDArray, theta: NDArray, ps
                                   + (theta[2] / config.jaw_prior_std[2]) ** 2)
     standardized = np.asarray(psi, dtype=np.float64) / np.asarray(asset.expression_stddev, dtype=np.float64)
     prior += config.lambda_psi * float(standardized @ standardized)
-    return loss + config.lambda_contour * contour_loss + prior
+    lip_loss, _ = _lip_contact_terms(asset, beta, theta, psi, frame, config, lip_gap_directions_H)
+    return loss + config.lambda_contour * contour_loss + lip_loss + prior
 
 
 def _fit_articulation(asset: ModelAsset, beta: NDArray, Q_lock: NDArray, t_lock: NDArray,
                       calibration: Calibration, frame: PoseFrame, A: _Samples,
                       theta0: NDArray, psi0: NDArray, d_face: float,
                       config: PoseSolverConfig, chains: Mapping[str, NDArray],
-                      previous_edges: Mapping[tuple[str, int], tuple[int, int]]) -> tuple[NDArray, NDArray, dict[str, Any]]:
-    if not A.names and not (frame.contours and chains):
+                      previous_edges: Mapping[tuple[str, int], tuple[int, int]],
+                      lip_gap_directions_H: NDArray | None = None) -> tuple[NDArray, NDArray, dict[str, Any]]:
+    if not A.names and not (frame.contours and chains) and frame.lip_contact is None:
         return theta0.copy(), psi0.copy(), {"articulation_fitted": False, "articulation_observable": False,
                                             "contour_matches": 0, "contour_switches": 0,
                                             "articulation_rank": 0, "contour_edges": {}}
@@ -1130,7 +1256,7 @@ def _fit_articulation(asset: ModelAsset, beta: NDArray, Q_lock: NDArray, t_lock:
             contour, contour_conf = _contour_errors(asset, theta, psi, beta, Q_lock, t_lock,
                                                      matches, config, calibration)
             _, contour_weights = _robust_terms(contour / d_face, contour_conf, sigma)
-            if (not A.names or not np.any(landmark_weights)) and not matches:
+            if (not A.names or not np.any(landmark_weights)) and not matches and frame.lip_contact is None:
                 break
             x0 = np.concatenate((theta / np.asarray(config.jaw_prior_std) if jaw_active else np.empty(0),
                                  psi / np.maximum(std_psi, 1e-12)))
@@ -1166,7 +1292,9 @@ def _fit_articulation(asset: ModelAsset, beta: NDArray, Q_lock: NDArray, t_lock:
                 contour_value, _ = _contour_errors(asset, theta_candidate, psi_candidate, beta,
                                                     Q_lock, t_lock, matches, config, calibration)
                 contour_res = np.sqrt(contour_weights) * (contour_value / d_face)
-                return np.concatenate((landmark_res, math.sqrt(config.lambda_contour) * contour_res))
+                _, lip_res = _lip_contact_terms(
+                    asset, beta, theta_candidate, psi_candidate, frame, config, lip_gap_directions_H)
+                return np.concatenate((landmark_res, math.sqrt(config.lambda_contour) * contour_res, lip_res))
 
             def residual(x: NDArray) -> NDArray:
                 theta_candidate, psi_candidate = unpack(x)
@@ -1180,7 +1308,8 @@ def _fit_articulation(asset: ModelAsset, beta: NDArray, Q_lock: NDArray, t_lock:
                 return np.concatenate(values)
 
             initial_cost = _articulation_objective(asset, beta, theta, psi, Q_lock, t_lock,
-                                                    calibration, d_face, A, matches, config, sigma)
+                                                    calibration, d_face, A, matches, config, sigma, frame,
+                                                    lip_gap_directions_H)
             result = least_squares(residual, x0, bounds=(lower, upper), method="trf",
                                    max_nfev=32, ftol=1e-9, xtol=1e-9, gtol=1e-9)
             iterations += int(result.nfev)
@@ -1203,7 +1332,7 @@ def _fit_articulation(asset: ModelAsset, beta: NDArray, Q_lock: NDArray, t_lock:
                 candidate_theta = np.clip(candidate_theta, jaw_lower, jaw_upper)
             candidate_cost = _articulation_objective(asset, beta, candidate_theta, candidate_psi,
                                                        Q_lock, t_lock, calibration, d_face,
-                                                       A, matches, config, sigma)
+                                                       A, matches, config, sigma, frame, lip_gap_directions_H)
             if candidate_cost < initial_cost - 1e-12:
                 theta, psi = candidate_theta, candidate_psi
                 accepted_any = True
@@ -1462,10 +1591,16 @@ class PoseSolver:
         with self._lock:
             previous_edges = {(chain, point): edge for (track, chain, point), edge in self._contour_edges.items()
                               if track == frame.track_id}
+            stage_b_frame = frame
+            lip_gap_directions_H = None
+            if frame.lip_contact is not None:
+                stage_b_contact, lip_gap_directions_H = _prepare_lip_contact(
+                    asset, beta, frame.lip_contact, self.config)
+                stage_b_frame = replace(frame, lip_contact=stage_b_contact)
             theta, psi, articulation_info = _fit_articulation(
-                asset, beta, Q_lock, t_lock, calibration, frame, articulated_samples,
+                asset, beta, Q_lock, t_lock, calibration, stage_b_frame, articulated_samples,
                 theta0, psi0, d_face, self.config, self.config.contour_edge_chains,
-                previous_edges)
+                previous_edges, lip_gap_directions_H)
             for chain, observations in frame.contours.items():
                 for point_index in range(len(observations)):
                     self._contour_edges.pop((frame.track_id, chain, point_index), None)
@@ -1474,6 +1609,13 @@ class PoseSolver:
         theta = np.clip(theta, lower, upper)
         psi = np.clip(psi, -self.config.max_expression_sigma * np.asarray(asset.expression_stddev),
                       self.config.max_expression_sigma * np.asarray(asset.expression_stddev))
+        collision_diagnostics, collision_status, collision_reason = (
+            _check_final_oral_geometry(asset, beta, theta, psi, self.config, frame.lip_contact)
+            if frame.lip_contact is not None else ({}, "unchecked", None))
+        if collision_status in ("invalid", "collision"):
+            # Stage B candidates are discarded atomically; theta0/psi0 are the previous valid state or neutral.
+            theta = theta0.copy()
+            psi = psi0.copy()
         # Stage B is forbidden to alter the rigid pose or target shape.
         if not np.array_equal(Q_lock, fit.Q) or not np.array_equal(t_lock, fit.t):
             raise RuntimeError("pose lock invariant was violated")
@@ -1487,6 +1629,10 @@ class PoseSolver:
         target_shape_qualified = target_identity.fit_metadata.get("target_shape_status") != "uncertain_model_prior"
         status = ("valid" if calibration.metric_quality == "calibrated" and target_shape_qualified
                   else "degraded")
+        if collision_status != "unchecked":
+            status = "degraded" if collision_status in ("invalid", "collision") else status
+        elif frame.lip_contact is not None and frame.lip_contact.confidence.sum() > 0.0:
+            status = "degraded"
         confidence = fit.confidence
         if temporal is not None and temporal.confidence > 0.0:
             confidence = min(1.0, 0.5 * confidence + 0.5 * temporal.confidence)
@@ -1495,7 +1641,8 @@ class PoseSolver:
         state = _make_track_state(asset, target_identity, frame, prior, Q_lock, t_lock,
                                   theta, psi, fit.covariance, visibility, confidence, status)
         elapsed = time.perf_counter() - started
-        reason = (None if status == "valid" else
+        reason = (collision_reason if collision_reason is not None else
+                  None if status == "valid" else
                   "target beta or camera scale/intrinsics are uncertain")
         diagnostics = Diagnostics(
             status=status, reason=reason,
@@ -1528,6 +1675,7 @@ class PoseSolver:
                 "articulation_observable": float(bool(articulation_info.get("articulation_observable", False))),
                 "articulation_condition": float(min(articulation_info.get("articulation_condition", 1e12), 1e12)),
                 "rigid_articulated_skin_weight": rigid_certificate["max_articulated_skin_weight"],
+                **collision_diagnostics,
             },
             rank=fit.rank, coverage=float(np.mean(visibility)),
             timings_s={"pose_solve": float(elapsed)}, provider="numpy-cpu",
@@ -1608,6 +1756,7 @@ def _validate_rigid_contour_mobility(asset: ModelAsset, config: PoseSolverConfig
 __all__ = [
     "ContourObservation",
     "LandmarkObservation",
+    "LipContactFrame",
     "PoseFrame",
     "PoseSolver",
     "PoseSolverConfig",

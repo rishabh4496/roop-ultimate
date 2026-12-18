@@ -1,11 +1,11 @@
 # 3DMM Coordinate, Data, and Precision Contract
 
-**Stage:** Stage 1 contract frozen; Stage 2 topology and kinematics are implemented in the isolated package. This document is normative for `app/roop/engine3d/` and does not change the active face-swap route. Production use remains blocked on qualified local assets and calibration; no production model is inferred from the synthetic tests.
+**Stage:** Stages 1–7 have isolated CPU reference implementations. This document is normative for `app/roop/engine3d/` and does not change the active face-swap route. Production use remains blocked on qualified local assets and calibration; no production model is inferred from the synthetic tests.
 
 ## 1. Scope and compatibility
 
 - The current application remains on its existing InsightFace 2D crop, swapper, mask, enhancer, and compositor path. There is no runtime engine selector or production `Pipeline3DMM` implementation.
-- `engine3d/` contains validated data types, coordinate/projection utilities, a capability registry, cache metadata helpers, deterministic synthetic geometry, and CPU reference implementations for Stage 2 topology and kinematics. Other stage modules remain typed `Protocol` interfaces, not fake implementations.
+- `engine3d/` contains validated data types, coordinate/projection utilities, a capability registry, cache metadata helpers, deterministic synthetic geometry, and isolated CPU references for Stages 2–7. `Pipeline3DMM` is injected, default-off, and fail-closed; none of these modules is wired into the active face-swap route.
 - The archive `angle_maths.md` is explicitly an archive of deleted code. Its Euler signs, pose assumptions, or equations do not override this document.
 - Existing `.fsz` files remain readable without a schema rewrite. Current V1 archives use root-level PNG references; V2 keeps those PNGs and adds deterministic `metadata.json` (`app/roop/faceset_v2.py`, `docs/FACESET_V2.md`). Calibration and 3D cache metadata must be additive/versioned and must not make old archives fail validation.
 - No production mesh/model is downloaded, generated, renamed, or claimed by Stage 1. The fixture is synthetic test geometry only.
@@ -134,7 +134,7 @@ All geometry, rotations, skinning, and fitting use FP32 minimum. Use FP64 where 
 
 ## 7. Typed API, caches, and privacy
 
-The shared types in `engine3d/contracts.py` are `Calibration`, `ModelAsset`, `BarycentricMap`, `IdentityState`, `TrackState`, `RenderBuffers`, and `Diagnostics`. `topology.py` / `kinematics.py` (Stage 2) implement CPU topology validation, sparse harmonic masks, SO(3) numerics, and asset-order LBS. `uv_baker.py` (2B) and `pose_solver.py` (3) implement isolated NumPy CPU references; `oral_sync.py` (3B), `eye_kinematics.py` (4), `surface_relight.py` (5), `flow_wrinkle.py` (5B), `blender_temporal.py` (6), `optics_occlusion.py` (6B), and `pipeline_3dmm.py` (7) remain typed future interfaces. Neither reference is wired into the active swap path.
+The shared types in `engine3d/contracts.py` are `Calibration`, `ModelAsset`, `BarycentricMap`, `IdentityState`, `TrackState`, `RenderBuffers`, and `Diagnostics`. Stages 2B–7 have isolated NumPy/SciPy CPU references: `uv_baker.py`, `pose_solver.py`, `oral_sync.py`, `oral_warp.py`, `oral_layer.py`, `mesh_collision.py`, `eye_kinematics.py`, `eye_clearance.py`, `rasterizer.py`, `surface_relight.py`, `flow_confidence.py`, `flow_wrinkle.py`, `blender_temporal.py`, `poisson_solver.py`, `optics_occlusion.py`, `guided_compositor.py`, `pipeline_3dmm.py`, and `checkpoint.py`. `Pipeline3DMM` is strictly ordered, injected, default-off, and fail-closed. The active swap path does not import these modules.
 
 Cache keys hash asset and input hashes, calibration and crop transform, schema version, config, and code version. `cache.calibration_record()` serializes each shot's image size, `K`, distortion model/coefficients, crop transform, rectification flag, `shot_id`, and calibration/scale quality into a versioned cache payload. Metadata writes use a same-directory temporary file, flush/fsync, then atomic replace. Existing `.fsz` V1/V2 archives are not rewritten or populated with invented calibration; a future additive archive field must remain optional and versioned. Diagnostics may contain status, reason, residuals, rank, coverage, timings, provider, and memory; never include raw identity imagery. Keep source and target instances independent. The current `.fsz` schema is not mutated to hold unversioned calibration data.
 
@@ -188,3 +188,45 @@ For triangle edge `(i,j)` opposite angle `alpha`, add `0.5*cot(alpha)` with `cot
 ### 9.4 Qualification boundary
 
 The tests use deterministic synthetic geometry only (`fixtures.py`); it is not a production asset and has no production rights claim. No installed head mesh, qualified GPU execution provider, actual-model rigid landmark set, or production deformation sweep was available. Stage 2 math is isolated and does not connect to the active swap path. Asset-specific support, metric scale, calibration, and any GPU claims remain unqualified until independently verified.
+
+## 10. Isolated Stage 3B–7 reference contracts
+
+These modules extend the contracts above but remain independent CPU references. They do not change the active 2D swap route, and their synthetic tests do not qualify a production asset, calibration, GPU backend, or rendered 3DMM output.
+
+### 10.1 Stage 3B: oral synchronization and collision gate
+
+- Lip contact is confidence-weighted and transfers only qualified oral motion. Backward TPS uses the radial kernel \(\phi(r^2)=\frac{1}{2}r^2\log(r^2)\); control degeneracy, singular solves, invalid loop domains, and folded Jacobians fail closed.
+- Oral-layer sampling requires valid source support for every nonzero bilinear neighbor and composites in premultiplied form.
+- A deterministic AABB hierarchy prunes triangle-pair checks. Stage B commits jaw/expression only when explicit lip/teeth collision and orientation checks pass; otherwise it rolls back to the rigid pose. Missing oral geometry is reported as unchecked, not as a pass.
+
+### 10.2 Stage 4: binocular gaze and eye clearance
+
+- Eye rotations are fitted from calibrated pupil reprojection with robust residual weighting and directional priors. Fixation is reported only for two observed rays with positive closest-approach parameters, valid camera-space depth, sufficient confidence, and gap within tolerance. Near-parallel, divergent/backward, skew, hidden, and low-confidence observations retain distinct statuses.
+- Eye/lid clearance uses the explicit ellipsoid rig. If either eye violates lid clearance or self/cross-eye collision constraints, both geometry updates roll back together.
+
+### 10.3 Stage 5: rasterization and surface relighting
+
+- Rasterization clips triangles at the camera near plane, orders by camera-space \(Z\), and perspective-corrects positions, normals, and attributes; it uses the same calibration/crop contract as projection.
+- Surface relighting operates in linear light with a fixed-reference SH gauge, preserves the high-frequency residual, and rejects unanchored free components rather than inventing an illumination solution.
+
+### 10.4 Stage 5B: flow confidence and wrinkle transfer
+
+- Forward/backward flow confidence is crop-aware and kept separate from geometric support. Wrinkle transfer uses \(R_t=\log(S_t)-\log(S_{\mathrm{low}})-H_0\) and applies that residual to the shadow-blended base, preventing the transferred wrinkle field from duplicating low-frequency illumination or shadow changes.
+
+### 10.5 Stage 6: temporal blending and screened Poisson solve
+
+- Temporal pose filtering operates on raw-observation SO(3) increments and pivot translation, per track. Multiband blending uses protected compositing for the target region.
+- For each active pixel edge \((u,v)\), the Poisson objective is
+  \[
+  E(I)=\sum_{(u,v)}\|(I_v-I_u)-g_{uv}\|^2+
+  \sum_p \mu_p\|I_p-I_{s,p}\|^2,
+  \]
+  where \(g_{uv}=g^t_{uv}+c_{uv}(g^s_{uv}-g^t_{uv})\) and \(c_{uv}\) is the average geometry confidence when both endpoints are supported, otherwise zero. Fixed target pixels provide Dirichlet boundaries. Unscreened components without a fixed boundary are rejected.
+
+### 10.6 Stage 6B: optics and protected compositor
+
+Exposure, blur, defocus, and intensity-noise deltas are evaluated in float-linear color. Noise seeds include project, shot, track, frame index, PTS, and config identity, so rerenders are deterministic while distinct sequence identities do not reuse a PTS-only sample. Target-protection and guided filtering remain part of the composite contract.
+
+### 10.7 Stage 7: fail-closed orchestration
+
+`Pipeline3DMM` validates the injected asset/capabilities, float-linear `[0,1]` render buffers, and strict per-track history order before advancing stages. Checkpoints are atomic and keyed to project/shot/track/frame/PTS/cache/model identity. The pipeline is default-off and fails closed; no production loader, app runtime selector, or UI control was added.

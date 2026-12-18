@@ -1,8 +1,8 @@
-# 3DMM Stages 1–3 — Repository Audit and Handoff
+# 3DMM Stages 1–7 — Repository Audit and Handoff
 
 ## Decision
 
-**Stages 1–3 have isolated CPU reference modules; production asset/calibration qualification and application integration remain blocked.** `docs/3dmm_math_spec.md` is the normative coordinate/data/precision contract. `app/roop/engine3d/` is not imported by active swap paths, workers, routes, UI, or model loaders. The references do not switch the application engine; later stage modules remain future interfaces.
+**Stages 1–7 have isolated CPU reference modules; production asset/calibration qualification and application integration remain blocked.** `docs/3dmm_math_spec.md` is the normative coordinate/data/precision contract. `app/roop/engine3d/` is not imported by active swap paths, workers, routes, UI, or model loaders. `Pipeline3DMM` is an injected, default-off, fail-closed reference; it does not switch the application engine.
 
 ## Repository and workflows inspected
 
@@ -29,13 +29,14 @@
 
 The active 3D integration seam is after target-face observations and before crop-space face swap/compositing, with calibration, landmarks, source identity, and target track passed as independent inputs. That seam is only documented; Stage 1 does not insert a branch into it. `docs/REPO_AUDIT_MANIFEST.md` also records known HEAD issues, including stale imports in video batch code and deleted-module test collection errors; Stage 1 leaves those unrelated runtime defects untouched.
 
-## Isolated Stage 1–3 artifacts
+## Isolated Stage 1–7 artifacts
 
 - `app/roop/engine3d/contracts.py`: validated calibration, barycentric mapping, model tensors/rig, and typed identity/track/render/diagnostic records.
 - `app/roop/engine3d/projection.py`: frozen `C`, head-camera/pivot transforms, finite-safe projection, Brown–Conrady chain, crop homographies, near clipping, camera-Z ordering, perspective interpolation, Jacobian, and smoothstep.
 - `app/roop/engine3d/capabilities.py` and `cache.py`: explicit provider/asset records, canonical cache key, per-shot calibration serialization, and atomic versioned JSON metadata.
 - `app/roop/engine3d/fixtures.py`: deterministic synthetic ellipsoid head mesh and six-vertex, three-joint metric articulation fixture with independent UV seam indices; test-only, not production assets.
-- `topology.py` and `kinematics.py`: implemented topology validation, sparse cotangent/harmonic masks, SO(3) numerics, asset-order hierarchy/LBS, and posed normals. `uv_baker.py` implements the isolated Stage 2B CPU reference; `pose_solver.py` implements the isolated Stage 3 CPU reference. `oral_sync.py`, `eye_kinematics.py`, `surface_relight.py`, `flow_wrinkle.py`, `blender_temporal.py`, `optics_occlusion.py`, and `pipeline_3dmm.py` remain future interfaces.
+- `topology.py` and `kinematics.py` implement topology validation, sparse cotangent/harmonic masks, SO(3) numerics, asset-order hierarchy/LBS, and posed normals. `uv_baker.py` and `pose_solver.py` are the isolated Stage 2B and Stage 3 CPU references.
+- Stages 3B–7 are also implemented as isolated CPU references: `oral_sync.py`, `oral_warp.py`, `oral_layer.py`, `mesh_collision.py`, `eye_kinematics.py`, `eye_clearance.py`, `rasterizer.py`, `surface_relight.py`, `flow_confidence.py`, `flow_wrinkle.py`, `blender_temporal.py`, `poisson_solver.py`, `optics_occlusion.py`, `guided_compositor.py`, `pipeline_3dmm.py`, and `checkpoint.py`. `Pipeline3DMM` is injected, default-off, and fail-closed; no active app route imports it.
 - `app/tests/test_engine3d_projection.py` and `test_engine3d_contracts.py`: math, asset validation, registry semantics, and cache tests.
 - `app/tests/test_3dmm_pose_solver.py`: Stage 3 synthetic pose, articulation, observability, crop/distortion, contour, and temporal gates.
 
@@ -90,6 +91,17 @@ After implementation, focused Stage 1 tests passed: `test_engine3d_projection.py
 
 - Calibration caveat measured in the synthetic fixture: multiplying both focal entries by **1.3** while falsely retaining `metric_quality="calibrated"` still passed the reprojection gate but shifted estimated depth from **0.720 m to 0.934 m** (rotation error **0.465°**, normalized median reprojection **0.00291**). Marking the same calibration `assumed` degrades the result. The solver cannot certify wrong intrinsics from the same view; calibration provenance remains a production requirement.
 
+## Stages 3B–7 implementation status
+
+- **Stage 3B:** confidence-weighted lip contact and oral transfer; FP64 backward thin-plate-spline warp with analytic Jacobian/domain/fold checks; validity-aware premultiplied oral-layer sampling; deterministic AABB-BVH collision checks. Stage B pose updates roll back on invalid lip/teeth intersections or orientation; missing geometry remains explicitly unchecked.
+- **Stage 4:** binocular gaze fitted from pupil reprojection with robust loss and directional priors; hidden-eye state decays with unknown status; ellipsoid/lid clearance violations roll back the full eye-geometry update.
+- **Stage 5:** calibrated camera-space z-buffer rasterization with near clipping and perspective-correct attributes; surface relighting uses linear-light SH and rejects unanchored free components.
+- **Stage 5B:** crop-aware forward/backward flow confidence; wrinkle transfer subtracts low-frequency illumination and the reference wrinkle field before applying the residual to the shadow-blended base.
+- **Stage 6:** per-track One-Euro filtering on SO(3) and pivot translation; multiband blending and screened-Poisson edge energy with fixed-target boundaries. Unscreened components without a fixed boundary are rejected.
+- **Stage 6B:** float-linear protected compositing, guided filtering, exposure/blur/defocus handling, and deterministic intensity-noise seeds bound to project, shot, track, frame, PTS, and config.
+- **Stage 7:** strict ordered injected stages, per-track history, `RenderBuffers`/asset validation, identity-bound atomic checkpoints, and default-off fail-closed behavior. No UI selector or production route was added.
+- Focused CPU gate after Stages 3B–7: `app/tests/test_3dmm_*.py`, `app/tests/test_engine3d_projection.py`, and `app/tests/test_engine3d_contracts.py` — **229 passed, 4 subtests passed**. This does not test a production asset, GPU execution, or active-app 3DMM rendering.
+
 ## Stage 3+ qualification blockers
 
 1. Obtain a production head asset with explicit provenance/rights and a verified local path; validate topology, independent UV faces, PCA bases/stddevs, joint hierarchy, skin weights, landmarks, units, and rig origin from the actual file.
@@ -98,4 +110,4 @@ After implementation, focused Stage 1 tests passed: `test_engine3d_projection.py
 4. Repair or quarantine the pre-existing deleted-module test collection failures before relying on the full repository suite.
 5. Qualify target detector-to-asset maps, camera metadata, jaw basis/TMJ slide and collision/closure limits, and actual visible contour chains before production use; retain explicit visibility, confidence, timestamp/reset, and `Q @ C` rules.
 
-**Stages 1–3 CPU references are implemented in isolation.** Stage 2B's synthetic oracle passes its stated shape, held-out reprojection, and observed-texel albedo gates. Stage 3 results and limitations are recorded above. Production asset/calibration qualification, GPU qualification, complete rear appearance, photorealism, and active-engine integration are not claimed; the legacy engine remains off.
+**Stages 1–7 CPU references are implemented in isolation.** Stage 2B and Stage 3 synthetic oracle results and limitations are recorded above; the focused Stages 3B–7 gate also passes as recorded above. Production asset/calibration qualification, GPU qualification, complete rear appearance, photorealism, and active-engine integration are not claimed; the legacy engine remains off.
