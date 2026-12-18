@@ -1,8 +1,8 @@
-# 3DMM Stages 1–2 — Repository Audit and Handoff
+# 3DMM Stages 1–3 — Repository Audit and Handoff
 
 ## Decision
 
-**Stage 1 contract is frozen; Stage 2 topology and kinematics are implemented in isolated CPU reference modules.** `docs/3dmm_math_spec.md` is the normative coordinate/data/precision contract. `app/roop/engine3d/` is not imported by active swap paths, workers, routes, UI, or model loaders. The Stage 2 modules do not render faces or switch the application engine; other stage modules remain future interfaces.
+**Stages 1–3 have isolated CPU reference modules; production asset/calibration qualification and application integration remain blocked.** `docs/3dmm_math_spec.md` is the normative coordinate/data/precision contract. `app/roop/engine3d/` is not imported by active swap paths, workers, routes, UI, or model loaders. The references do not switch the application engine; later stage modules remain future interfaces.
 
 ## Repository and workflows inspected
 
@@ -29,16 +29,23 @@
 
 The active 3D integration seam is after target-face observations and before crop-space face swap/compositing, with calibration, landmarks, source identity, and target track passed as independent inputs. That seam is only documented; Stage 1 does not insert a branch into it. `docs/REPO_AUDIT_MANIFEST.md` also records known HEAD issues, including stale imports in video batch code and deleted-module test collection errors; Stage 1 leaves those unrelated runtime defects untouched.
 
-## Isolated Stage 1–2 artifacts
+## Isolated Stage 1–3 artifacts
 
 - `app/roop/engine3d/contracts.py`: validated calibration, barycentric mapping, model tensors/rig, and typed identity/track/render/diagnostic records.
 - `app/roop/engine3d/projection.py`: frozen `C`, head-camera/pivot transforms, finite-safe projection, Brown–Conrady chain, crop homographies, near clipping, camera-Z ordering, perspective interpolation, Jacobian, and smoothstep.
 - `app/roop/engine3d/capabilities.py` and `cache.py`: explicit provider/asset records, canonical cache key, per-shot calibration serialization, and atomic versioned JSON metadata.
 - `app/roop/engine3d/fixtures.py`: deterministic synthetic ellipsoid head mesh and six-vertex, three-joint metric articulation fixture with independent UV seam indices; test-only, not production assets.
-- `topology.py` and `kinematics.py`: implemented topology validation, sparse cotangent/harmonic masks, SO(3) numerics, asset-order hierarchy/LBS, and posed normals. `uv_baker.py`, `pose_solver.py`, `oral_sync.py`, `eye_kinematics.py`, `surface_relight.py`, `flow_wrinkle.py`, `blender_temporal.py`, `optics_occlusion.py`, and `pipeline_3dmm.py` remain typed future protocols.
+- `topology.py` and `kinematics.py`: implemented topology validation, sparse cotangent/harmonic masks, SO(3) numerics, asset-order hierarchy/LBS, and posed normals. `uv_baker.py` implements the isolated Stage 2B CPU reference; `pose_solver.py` implements the isolated Stage 3 CPU reference. `oral_sync.py`, `eye_kinematics.py`, `surface_relight.py`, `flow_wrinkle.py`, `blender_temporal.py`, `optics_occlusion.py`, and `pipeline_3dmm.py` remain future interfaces.
 - `app/tests/test_engine3d_projection.py` and `test_engine3d_contracts.py`: math, asset validation, registry semantics, and cache tests.
+- `app/tests/test_3dmm_pose_solver.py`: Stage 3 synthetic pose, articulation, observability, crop/distortion, contour, and temporal gates.
 
-No engine switch, UI control, installer download, external font, runtime model load, or active swap-path edit was added.
+## Stage 3 implementation status
+
+- `pose_solver.py` accepts only a role-qualified target `IdentityState` whose beta, neutral mesh, asset provenance, and model hash agree. It partitions configured rigid, articulated, dynamic-contour, and separately mapped rigid-head-contour observations. Rigid landmarks and every vertex of each rigid-contour edge's adjacent faces are rejected if any non-root skinning, expression, or bounded pose-corrective influence can move them.
+- Stage A initializes from robust PnP and fits only `Q,t` with full calibrated projection, crop/distortion Jacobians, normalized Cauchy IRLS, local SO(3) updates, damping, true-loss acceptance, rank/condition/inlier gates, and a target-shape lock. Optional Stage A rigid-head contours use a separate edge map, invariance certificate, visible Z-buffer, frozen per-iteration correspondence, and point-to-line robust loss; they cannot reuse articulated contour chains. Stage B freezes `Q,t,beta_tgt` and fits only qualified jaw/expression variables from articulated landmarks and dynamic visible semantic contour edges.
+- TMJ slide is an asset-local engineering approximation behind an explicit qualification flag; default solver does not claim anatomical accuracy. Missing rear evidence yields degraded/lost or bounded short-gap pass-through. No hidden landmarks or yaw threshold synthesize a pose.
+- `TrackState` retains all jaw components; temporal angular/translation priors decay with confidence and reset on cuts, invalid time, long gaps, near-pi ambiguity, or predicted confidence below the configured gate. Calibration not marked `calibrated` produces degraded status.
+- This is a NumPy CPU reference using OpenCV PnP and SciPy articulation optimization. No production face model, detector mapping, eye/neck/ear rigid-anchor validation, collision/closure sweep, GPU path, renderer, or active-engine integration has been qualified.
 
 ## Test baseline and Stage 1 checks
 
@@ -54,7 +61,12 @@ After implementation, focused Stage 1 tests passed: `test_engine3d_projection.py
 - `kinematics.py` implements scaled FP32-or-better 6D rotation conversion, explicit invalid/fallback status, Rodrigues exponential, principal logarithm with near-pi eigenaxis fallback and reconstruction checks, geodesic error, left/right Jacobians and updates, near-SO(3) SVD projection, PCA prior scaling, asset-order pose correctives, hierarchy transforms, parent-frame offsets, LBS, and posed normals. Exact rest poses bypass redundant skinning accumulation to preserve rest identity.
 - `topology.py` validates independent UV indexing, manifold edge incidence, winding, degenerate faces, components, and normals; it builds sparse cotangent stiffness and FP64 harmonic masks with exact pins, protected unanchored components, and normalized positive fallback when clamping disconnects the graph.
 - A deterministic six-vertex, three-joint metric fixture uses a nonzero root index and unordered parent references. It is synthetic test geometry, not a production head model or license/provenance substitute. `articulate()` requires `model_units='m'`; no local production asset was qualified.
+- `uv_baker.py` fits source shape across accepted fixed-intrinsics views with per-view pose, jaw, and expression; it uses PnP when pose is absent, robust face-normalized landmark fitting, view holdout gates, and visible semantic contour correspondences. Target beta/albedo changes only on an explicitly qualified target keyframe; unqualified target frames reuse one frozen state or a separately cached uncertain model prior. Uncertainty/provenance survives an unqualified frozen target state. The baker consumes authorized RGB stills or view sets, including images read through the existing V1/V2 `.fsz` reader, and never writes the source archive; its cache code version is `stage2b-uv-baker-v4.3`.
+- Atlas baking decodes declared transfer/range/color metadata into effective linear RGB, fits effective l=0..2 SH with a fixed-reference gauge and positive shading gate, and fuses per-channel robust visible texel observations through a view-local z-buffer. `uv_albedo` and observed confidence remain separate from the optional inferred layer; completion stays within chart adjacency. Missing rear texels remain unknown by default. Cache keys include model, authorized image/metadata, calibration/crop, identity/keyframe, config, and code version; writes are atomic.
 - Final focused command (`test_3dmm_kinematics.py`, `test_engine3d_projection.py`, `test_engine3d_contracts.py`): **46 passed, 0 failed, 0 skipped**. No warnings in the final run. `compileall -q app/roop/engine3d app/tests/test_3dmm_kinematics.py`: **exit 0**. `app/env/Scripts/python.exe app/tests/test_standalone_install.py`: **5 passed**.
+- Stage 2B gate: `app/tests/test_3dmm_uv_baker.py` reports **12 passed**. The five-view synthetic fixture (0, ±45°, ±90°; independently varied SH/exposure) printed shape error **0.00002**, held-out median reprojection **0.0000 px**, measured-texel median albedo error **0.00050**, observed atlas coverage **25.12%**, and shape condition **1.0**. This is an oracle fixture result, not a production identity or rear-coverage claim.
+- Affected regression command covering the UV baker, 3DMM contracts/projection/kinematics, and V1/V2 FaceSet callers: **105 passed, 3 subtests passed, 1 pre-existing FastAPI/OpenTelemetry deprecation warning**. `compileall -q app/roop/engine3d/uv_baker.py app/roop/engine3d/contracts.py app/roop/faceset_v2.py`: **exit 0**.
+- Runtime listing from the gate: ORT reported TensorRT, CUDA, and CPU providers on this workstation; the baker used its NumPy CPU path only (`gpu_execution=False`). No GPU execution was tested.
 - An initial Stage 2 run caught the nominal FP32-π logarithm sign ambiguity; the near-pi informative threshold was tightened and the final focused run passed. The full light repository suite was not rerun; its recorded pre-existing baseline remains 25 collection errors, 296 skipped, 232 deselected. The separate stale `test_faceset_v2.py` import mismatch is unchanged.
 - CPU-only geometry microbenchmarks on the host Python 3.10 environment (five repeats; median per call; no rendering or GPU claim):
 
@@ -69,12 +81,21 @@ After implementation, focused Stage 1 tests passed: `test_engine3d_projection.py
 
 - Torch CPU autograd was exercised at zero for exponential/logarithm and on regular 6D input. No CUDA/GPU provider path, production asset, actual-model rigid landmark sweep, or end-to-end swapping performance was tested. The active engine default and all existing application routes remain unchanged.
 
+## Stage 3 verification
+
+- `app/tests/test_3dmm_pose_solver.py`: **27 passed** in the final focused pose run. Synthetic gates cover 0/35/70° yaw and 0/0.2/0.4 rad jaw, 60/80/100° profiles with visible rigid anchors plus separately certified Z-buffered silhouette edges, crop/distortion finite differences and noisy observations, planar/collinear PnP, bad-view/near-plane rejection, contour hysteresis and switching, LM rejected trials, target beta isolation, 0→180→360° observed-oracle rotation, and short-gap pass-through versus lost state.
+- Across the nine yaw/jaw oracle cases: maximum geodesic pose error **1.68e-8°**, maximum normalized reprojection median **4.60e-10**, maximum jaw-angle error **1.40e-8 rad**, and maximum scaled-Jacobian condition **17.68**. Median reported solve time was **0.145 s** per 146-vertex synthetic fixture; nine calls took **1.22 s** wall time on this host Python 3.10 CPU run. The 0/35/70° fixtures at 0.2 rad jaw had rank 6, confidence **1.0**, and diagnostic coverage **0.667**; that coverage is the mean of the configured rigid/articulated/contour evidence slots (no contour slot was populated), not UV or surface-area coverage. This is not a production latency estimate.
+- Combined focused command (`test_3dmm_pose_solver.py`, `test_3dmm_uv_baker.py`, `test_3dmm_kinematics.py`, `test_engine3d_projection.py`, `test_engine3d_contracts.py`): **85 passed**. `compileall -q app/roop/engine3d app/tests/test_3dmm_pose_solver.py`: **exit 0**.
+- ORT listed TensorRT, CUDA, and CPU providers; this solver executed only its NumPy CPU path with OpenCV PnP and SciPy least-squares. No GPU execution or real detector/asset calibration was tested. Full-turn rotation results use fully observed synthetic rigid landmarks; the separate no-evidence test returns pass-through at 0.1 s and lost at 0.4 s. Neither result establishes rear tracking or production accuracy.
+
+- Calibration caveat measured in the synthetic fixture: multiplying both focal entries by **1.3** while falsely retaining `metric_quality="calibrated"` still passed the reprojection gate but shifted estimated depth from **0.720 m to 0.934 m** (rotation error **0.465°**, normalized median reprojection **0.00291**). Marking the same calibration `assumed` degrades the result. The solver cannot certify wrong intrinsics from the same view; calibration provenance remains a production requirement.
+
 ## Stage 3+ qualification blockers
 
 1. Obtain a production head asset with explicit provenance/rights and a verified local path; validate topology, independent UV faces, PCA bases/stddevs, joint hierarchy, skin weights, landmarks, units, and rig origin from the actual file.
 2. Decide calibrated scale/intrinsics, distortion/rectification policy, shot-ID/crop metadata location, and unknown-focal uncertainty/refinement criteria. Do not label assumed scale metric.
 3. Resolve the existing detector model's offline provisioning separately; no Stage 1 change was allowed to alter that active load path.
 4. Repair or quarantine the pre-existing deleted-module test collection failures before relying on the full repository suite.
-5. Keep the frozen pivot, `Q @ C`, visibility, confidence, mask, and timestamp/reset rules authoritative when implementing later pose fitting, rendering, and temporal stages.
+5. Qualify target detector-to-asset maps, camera metadata, jaw basis/TMJ slide and collision/closure limits, and actual visible contour chains before production use; retain explicit visibility, confidence, timestamp/reset, and `Q @ C` rules.
 
-**Stage 2 CPU math is implemented. Production asset qualification, GPU qualification, and active-engine integration are not claimed.**
+**Stages 1–3 CPU references are implemented in isolation.** Stage 2B's synthetic oracle passes its stated shape, held-out reprojection, and observed-texel albedo gates. Stage 3 results and limitations are recorded above. Production asset/calibration qualification, GPU qualification, complete rear appearance, photorealism, and active-engine integration are not claimed; the legacy engine remains off.

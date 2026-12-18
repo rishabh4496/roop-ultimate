@@ -206,6 +206,16 @@ class IdentityState:
     reliability: NDArray
     asset_hash: str
     cache_key: str
+    inferred_albedo: NDArray | None = None
+    inferred_mask: NDArray | None = None
+    observation_count: NDArray | None = None
+    weighted_dispersion: NDArray | None = None
+    channel_confidence: NDArray | None = None
+    beta_uncertainty: NDArray | None = None
+    identity_id: str = ""
+    identity_role: Literal["source", "target", "unknown"] = "unknown"
+    fit_metadata: Mapping[str, object] = field(default_factory=dict)
+    chart_ids: NDArray | None = None
 
     def __post_init__(self) -> None:
         beta = _float_array("beta", self.beta)
@@ -220,6 +230,34 @@ class IdentityState:
             field_value = _float_array(name, value, albedo.shape[:2])
             if np.any(field_value < 0.0) or np.any(field_value > 1.0):
                 raise ValueError(f"{name} must be in [0,1]")
+        if self.inferred_albedo is not None:
+            inferred = _float_array("inferred_albedo", self.inferred_albedo, albedo.shape)
+            if np.any(inferred < 0.0):
+                raise ValueError("inferred_albedo cannot be negative")
+        if self.inferred_mask is not None:
+            inferred_mask = _float_array("inferred_mask", self.inferred_mask, albedo.shape[:2])
+            if np.any(inferred_mask < 0.0) or np.any(inferred_mask > 1.0):
+                raise ValueError("inferred_mask must be in [0,1]")
+        if self.observation_count is not None:
+            count = _float_array("observation_count", self.observation_count, albedo.shape[:2])
+            if np.any(count < 0.0):
+                raise ValueError("observation_count cannot be negative")
+        if self.weighted_dispersion is not None:
+            dispersion = _float_array("weighted_dispersion", self.weighted_dispersion, albedo.shape)
+            if np.any(dispersion < 0.0):
+                raise ValueError("weighted_dispersion cannot be negative")
+        if self.channel_confidence is not None:
+            confidence = _float_array("channel_confidence", self.channel_confidence, albedo.shape)
+            if np.any(confidence < 0.0) or np.any(confidence > 1.0):
+                raise ValueError("channel_confidence must be in [0,1]")
+        if self.beta_uncertainty is not None:
+            uncertainty = _float_array("beta_uncertainty", self.beta_uncertainty, beta.shape)
+            if np.any(uncertainty < 0.0):
+                raise ValueError("beta_uncertainty cannot be negative")
+        if self.identity_role not in ("source", "target", "unknown"):
+            raise ValueError("identity_role must be source, target, or unknown")
+        if self.chart_ids is not None:
+            chart_ids = _indices("chart_ids", self.chart_ids, albedo.shape[:2])
         if not self.asset_hash or not self.cache_key:
             raise ValueError("asset_hash and cache_key must be non-empty")
 
@@ -241,6 +279,7 @@ class TrackState:
     visibility: NDArray
     confidence: float
     status: str
+    jaw_components: NDArray | None = None
 
     def __post_init__(self) -> None:
         if not self.track_id or not self.status or self.frame_id < 0:
@@ -255,6 +294,10 @@ class TrackState:
         for name in ("beta_tgt", "psi", "gaze", "light"):
             if _float_array(name, getattr(self, name)).ndim != 1:
                 raise ValueError(f"{name} must be a vector")
+        if self.jaw_components is not None:
+            components = _float_array("jaw_components", self.jaw_components, (3,))
+            if not np.isclose(components[0], self.jaw, rtol=0.0, atol=1e-7):
+                raise ValueError("jaw must equal jaw_components[0]")
         covariance = _float_array("covariance", self.covariance)
         if covariance.ndim != 2 or covariance.shape[0] != covariance.shape[1]:
             raise ValueError("covariance must be a square matrix")
