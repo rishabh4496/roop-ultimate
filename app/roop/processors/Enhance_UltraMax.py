@@ -210,6 +210,7 @@ Knobs, for re-measuring rather than for shipping a different default:
 from roop.degrade import swallowed as _swallowed
 
 import os
+import sys
 import threading
 
 import cv2
@@ -693,6 +694,9 @@ class Enhance_UltraMax:
             self._release()
 
     def _release(self):
+        _td = sys.modules.get('roop.tile_diffusion')     # never imported while the Ultra refiner stays off
+        if _td is not None:
+            _td.release_ultra_refiner()
         line = self.cost_summary()
         if line:
             print(line, flush=True)
@@ -1602,6 +1606,19 @@ class Enhance_UltraMax:
             )
         except Exception as _st7_err:
             _swallowed(f"roop/processors/Enhance_UltraMax.py:stage7_{tag}", _st7_err, "stage7 fallback")
+        # Ultra Photoreal (Offline), opt-in (off by default); a no-op without a model. Off: nothing imported, no VRAM.
+        if getattr(roop.globals, 'ultra_diffusion_refiner', False) and hasattr(target_face, 'get'):
+            try:
+                from roop import tile_diffusion
+                refiner = tile_diffusion.get_ultra_refiner()
+                if not refiner.failed:          # no model / no VRAM: build no conditioning either
+                    base = src512 if src512.shape == restored.shape else cv2.resize(src512, restored.shape[1::-1])
+                    cond = tile_diffusion.ultra_conditioning(base, getattr(target_face, 'aligned_img', None),
+                                                             target_face)
+                    restored = refiner.refine(
+                        restored, cond, float(getattr(roop.globals, 'tile_diffusion_strength', 0.65)))
+            except Exception as _ultra_err:
+                _swallowed(f"roop/processors/Enhance_UltraMax.py:ultra_{tag}", _ultra_err, "face not refined")
         return restored
 
     _STREAM_TLS = threading.local()

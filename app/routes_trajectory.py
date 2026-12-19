@@ -7,7 +7,7 @@
 Everything is read from `roop.trajectory_cache`'s active cache, the Stage 2 pre-pass's own SMOOTHED keypoints and
 the head pose solved from them - the numbers the swap aligns with, not a second estimate. `frame` counts from the
 job's first frame (what `/api/progress` and `/ws/telemetry` call `current_frame`); `absolute=1` takes a decoder
-frame number. Angles are in `head_pose.py`'s convention: +yaw = nose toward the viewer's right, +pitch = tilted
+frame number. Legacy angles use: +yaw = nose toward the viewer's right, +pitch = tilted
 down, +roll = clockwise.
 
 Read-only and cheap (a binary search in a memory map); it loads no model, so it is safe during a render.

@@ -47,14 +47,6 @@ class FaceReferenceTest(unittest.TestCase):
         self.assertEqual(cluster.rejected[0]["path"], "other.jpg")
         self.assertAlmostEqual(float(np.linalg.norm(cluster.embedding)), 1.0, places=6)
 
-    def test_nearest_pose_is_selected_and_boundary_is_blended(self):
-        left = ReferenceSample(None, None, "left", vector(0), -40.0, 0.0, 1.0)
-        right = ReferenceSample(None, None, "right", vector(1), 40.0, 0.0, 1.0)
-        cluster = cluster_references([left, right])
-        self.assertGreater(float(cluster.embedding_for_pose(-40, 0)[0]), 0.99)
-        blend = cluster.embedding_for_pose(0, 0)
-        self.assertGreater(float(blend[0]), 0.6)
-        self.assertGreater(float(blend[1]), 0.6)
 
     def test_persistent_cuda_bank_uses_one_matrix_multiply(self):
         """The matching hot path must not renormalize reference vectors."""

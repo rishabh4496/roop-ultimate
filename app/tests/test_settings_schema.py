@@ -84,8 +84,7 @@ def legacy_apply(cfg, environ):
                      # default, so exposing them changed no shipped behaviour.
                      ('ROOP_FACE_DEMARCATE', 'face_demarcate'),
                      ('ROOP_TRACK_STITCH', 'track_stitch'),
-                     ('ROOP_VERIFY_SWAP', 'verify_swap'),
-                     ('ROOP_UPRIGHT_REMEASURE', 'upright_remeasure')):
+                     ('ROOP_VERIFY_SWAP', 'verify_swap')):
         if var in environ:
             continue
         v = str(cfg.get(key, 'auto')).strip().lower()
@@ -166,16 +165,16 @@ class GeneratedFilesAreCurrent(unittest.TestCase):
 ADDED_AFTER_REGISTRY = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine',
                         'perf_pinned_buffers', 'temporal_step', 'enhance_min_face_px',
                         'identity_confidence_threshold',
-                        'swap_identity_strength', 'dense_piecewise_warp', 'swap_contour_morph',
+                        'swap_identity_strength',
                         'restore_eye_weight', 'restore_mouth_weight', 'restore_skin_weight',
                         'hf_flow_backend', 'hf_flow_vram', 'hf_flow_weights',
                         'hf_flow_cycle_sigma', 'hf_flow_bilateral_sigma',
                         'hdr_pipeline', 'hdr_source_transfer', 'hdr_source_primaries',
                         'hdr_output_codec',
-                        'prepass_detect_interval', 'prepass_landmark_filter', 'auto_bypass_restorer_native_swap',
+                        'prepass_detect_interval', 'auto_bypass_restorer_native_swap',
                         'temporal_smart_skip', 'specular_highlight_recovery', 'ambient_shadow_match', 'subdermal_warmth_match',
                         # Stage 6: the Stage 1 hold / occlusion grace and the far-cheek feather, as settings.
-                        'track_hold_distance', 'occlusion_grace_frames', 'far_cheek_feather')
+                        'track_hold_distance', 'occlusion_grace_frames')
 
 
 class EnvMappingMatchesTheOldRunPy(unittest.TestCase):

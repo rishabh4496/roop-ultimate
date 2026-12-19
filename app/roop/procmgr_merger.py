@@ -62,6 +62,8 @@ import os
 import cv2
 import numpy as np
 
+from roop.appearance_conditioning import skin_stats_mask
+
 import roop.globals
 from roop.appearance_conditioning import sharpen_factor, _soft_mask
 
@@ -117,6 +119,18 @@ def _sharp_weights(shape):
 _LEVELS = np.arange(256, dtype=np.float64)
 
 
+def _match_table(src_hist, ref_hist):
+    """256-entry CDF match built from the inner-skin histograms. Levels the source sample never
+    reached (hair, background, speculars) are shifted with their nearest neighbour, not flattened."""
+    seen = np.flatnonzero(src_hist)
+    ref_seen = np.flatnonzero(ref_hist)
+    src_cdf = np.cumsum(src_hist) / src_hist.sum()
+    ref_cdf = np.cumsum(ref_hist) / ref_hist.sum()
+    lut = np.interp(src_cdf, ref_cdf[ref_seen], _LEVELS[ref_seen])
+    clipped = np.clip(_LEVELS, seen[0], seen[-1])
+    return np.clip(lut[clipped.astype(np.intp)] + (_LEVELS - clipped), 0, 255).astype(np.uint8)
+
+
 def _hist_match_lut(face_img, orig_crop):
     """MergerMixin.apply_hist_match's full-strength match, exactly, through OpenCV; None when it does not apply.
 
@@ -132,13 +146,12 @@ def _hist_match_lut(face_img, orig_crop):
             or face_img[:, :, 0].size >= (1 << 24)
             or not face_img.flags.c_contiguous or not orig_crop.flags.c_contiguous):
         return None
+    src_mask, ref_mask = skin_stats_mask(face_img.shape), skin_stats_mask(orig_crop.shape)
     luts = np.empty((1, 256, 3), np.uint8)
     for c in range(3):
-        src_hist = cv2.calcHist([face_img], [c], None, [256], [0, 256]).ravel().astype(np.float64)
-        ref_hist = cv2.calcHist([orig_crop], [c], None, [256], [0, 256]).ravel().astype(np.float64)
-        src_cdf = np.cumsum(src_hist) / src_hist.sum()
-        ref_cdf = np.cumsum(ref_hist) / ref_hist.sum()
-        luts[0, :, c] = np.clip(np.interp(src_cdf, ref_cdf, _LEVELS), 0, 255).astype(np.uint8)
+        src_hist = cv2.calcHist([face_img], [c], src_mask, [256], [0, 256]).ravel().astype(np.float64)
+        ref_hist = cv2.calcHist([orig_crop], [c], ref_mask, [256], [0, 256]).ravel().astype(np.float64)
+        luts[0, :, c] = _match_table(src_hist, ref_hist)
     return cv2.LUT(face_img, luts)
 
 
@@ -309,7 +322,8 @@ class MergerMixin:
             # Using 256-entry LUTs for A and B channels removes 524,000 transcendentals per face.
             A = A_u8.astype(np.float32)
             B = B_u8.astype(np.float32)
-            a_mean, b_mean = float(A.mean()), float(B.mean())
+            inner = skin_stats_mask(A_u8.shape)
+            a_mean, b_mean = cv2.mean(A_u8, mask=inner)[0], cv2.mean(B_u8, mask=inner)[0]
             lut_256 = np.arange(256, dtype=np.float32)
             lut_a = np.clip(lut_256 + s * (a_mean + np.tanh((lut_256 - a_mean) / 16.0) * 14.5 - lut_256), 0, 255).astype(np.uint8)
             lut_b = np.clip(lut_256 + s * (b_mean + np.tanh((lut_256 - b_mean) / 18.0) * 16.0 - lut_256), 0, 255).astype(np.uint8)
@@ -338,21 +352,14 @@ class MergerMixin:
                 return matched
             return cv2.addWeighted(matched, s, face_img, 1.0 - s, 0)
 
+        src_in = skin_stats_mask(face_img.shape) > 0
+        ref_in = skin_stats_mask(orig_crop.shape) > 0
         matched = np.empty_like(face_img)
         for c in range(3):
             src_c = face_img[:, :, c]
-            src_hist = np.bincount(src_c.ravel(), minlength=256).astype(np.float64)
-            ref_hist = np.bincount(orig_crop[:, :, c].ravel(), minlength=256).astype(np.float64)
-            src_total, ref_total = src_hist.sum(), ref_hist.sum()
-            if src_total <= 0 or ref_total <= 0:
-                matched[:, :, c] = src_c
-                continue
-            src_cdf = np.cumsum(src_hist) / src_total
-            ref_cdf = np.cumsum(ref_hist) / ref_total
-            # For each source level, the reference level with the same CDF.
-            # ref_cdf is non-decreasing, which is all np.interp requires.
-            lut = np.interp(src_cdf, ref_cdf, np.arange(256, dtype=np.float64))
-            matched[:, :, c] = np.clip(lut, 0, 255).astype(np.uint8)[src_c]
+            src_hist = np.bincount(src_c[src_in], minlength=256).astype(np.float64)
+            ref_hist = np.bincount(orig_crop[:, :, c][ref_in], minlength=256).astype(np.float64)
+            matched[:, :, c] = _match_table(src_hist, ref_hist)[src_c]
 
         if s >= 1.0 - _EPS:
             return matched

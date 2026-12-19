@@ -145,39 +145,6 @@ class DegradeFellBack(unittest.TestCase):
             degrade.fell_back("t:strict", "x", strict=True)
 
 
-class ImportReasonsSurvive(unittest.TestCase):
-    def setUp(self):
-        degrade.reset()
-
-    def test_triton_import_failure_reason_is_kept_and_a_cuda_tensor_downgrade_is_recorded(self):
-        fp = __import__("core.fused_postprocess", fromlist=["x"])
-        cuda_tensor = types.SimpleNamespace(is_cuda=True)
-        with mock.patch.object(fp, "HAVE_TRITON", False), \
-                mock.patch.object(fp, "TRITON_IMPORT_ERROR", "ImportError: libtriton.dll: invalid ELF header"):
-            out, backend = _captured(lambda: fp.select_backend(cuda_tensor, "auto"))
-            self.assertEqual(backend, "torch")
-            self.assertIn("invalid ELF header", out)
-            self.assertIn("core/fused_postprocess.py:triton_unavailable", [e["site"] for e in degrade.report()])
-            with self.assertRaisesRegex(RuntimeError, "invalid ELF header"):
-                fp.select_backend(cuda_tensor, "triton")
-            with self.assertRaisesRegex(RuntimeError, "invalid ELF header"):
-                fp.fused_postprocess(None, None, None, None)
-
-    def test_a_cpu_tensor_taking_the_reference_is_a_choice_not_a_fallback(self):
-        fp = __import__("core.fused_postprocess", fromlist=["x"])
-        with mock.patch.object(fp, "HAVE_TRITON", False):
-            _captured(lambda: fp.select_backend(types.SimpleNamespace(is_cuda=False), "auto"))
-        self.assertEqual(degrade.report(), [])
-
-    def test_cuda_python_import_failure_reason_is_in_available(self):
-        l2 = __import__("core.l2_persistence", fromlist=["x"])
-        with mock.patch.object(l2, "HAVE_CUDA_PYTHON", False), \
-                mock.patch.object(l2, "CUDA_PYTHON_IMPORT_ERROR", "ImportError: cudart64_12.dll not found"):
-            ok, why = l2.available()
-        self.assertFalse(ok)
-        self.assertIn("cudart64_12.dll not found", why)
-
-
 class CudartNoneIsNotSilent(unittest.TestCase):
     def setUp(self):
         degrade.reset()
@@ -212,20 +179,6 @@ class NvofCreateFailureIsRecorded(unittest.TestCase):
         self.assertIsNone(engine)
         self.assertIn("roop/temporal_smart_skip.py:nvof_create", [e["site"] for e in degrade.report()])
         self.assertIn("160x90", out)
-
-    def test_the_swapper_records_it_too(self):
-        import cv2
-        try:
-            from roop.processors.frame import face_swapper as fs
-        except Exception as exc:                                    # pragma: no cover - heavy import, light profile
-            self.skipTest(f"face_swapper does not import here: {type(exc).__name__}: {exc}")
-        smoother = fs.TemporalMaskSmoother()
-        bad = types.SimpleNamespace(create=mock.Mock(side_effect=cv2.error("NVOF: no OFA engine on this device")))
-        with mock.patch.object(fs.TemporalMaskSmoother, "_cuda_available", staticmethod(lambda: True)), \
-                mock.patch.object(fs.TemporalMaskSmoother, "_nvof_class", staticmethod(lambda: bad)):
-            out, engine = _captured(lambda: smoother._nvof_engine((90, 160)))
-        self.assertIsNone(engine)
-        self.assertIn("face_swapper.py:nvof_create", [e["site"] for e in degrade.report()])
 
 
 class Fp8CalibrationIsNotASilentPass(unittest.TestCase):

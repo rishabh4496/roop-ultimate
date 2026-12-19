@@ -12,7 +12,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from roop.identity_detail import (aggregate_detail_representations,
                                   build_detail_representation, decode_detail,
                                   restore_identity_detail)
-from roop.temporal_identity import TemporalIdentityStabilizer
 
 
 def _identity_plate(size=160, noise=0.0, dark=False):
@@ -110,27 +109,7 @@ class IdentityDetailTest(unittest.TestCase):
         self.assertEqual(output.shape, target.shape)
         self.assertTrue(np.isfinite(output).all())
 
-    def test_temporal_detail_blend_reduces_alternating_flicker(self):
-        stabilizer = TemporalIdentityStabilizer(
-            enabled=True, output_strength=0.7, cache_size=64)
-        values = []
-        for i in range(12):
-            current = np.full((64, 64), 8.0 if i % 2 else -8.0, np.float32)
-            values.append(float(stabilizer.blend_detail(
-                3, current, confidence=0.7, motion=0.0,
-                source_index=0).mean()))
-        raw_delta = 16.0
-        filtered_delta = float(np.mean(np.abs(np.diff(values[2:]))))
-        self.assertLess(filtered_delta, raw_delta)
 
-    def test_source_switch_does_not_ghost_previous_identity_mark(self):
-        stabilizer = TemporalIdentityStabilizer(enabled=True, output_strength=0.9)
-        first = np.full((64, 64), 12.0, np.float32)
-        second = np.full((64, 64), -12.0, np.float32)
-        stabilizer.blend_detail(4, first, confidence=1.0, source_index=0)
-        result = stabilizer.blend_detail(4, second, confidence=1.0,
-                                         source_index=1, transition_alpha=0.0)
-        self.assertAlmostEqual(float(result.mean()), -12.0, places=4)
 
 
 if __name__ == "__main__":

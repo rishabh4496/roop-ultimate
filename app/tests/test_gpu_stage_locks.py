@@ -111,21 +111,6 @@ class EveryAnalyserCallSharesOneLock(unittest.TestCase):
                 self.assertIn("owner='analysis'", m.group(1),
                               f"{name}: an analyser guard without owner='analysis'")
 
-    def test_the_autorotate_redetect_is_guarded_at_all(self):
-        """REGRESSION. `rotface = get_first_face(rotcutplate)` ran with no guard
-        whatsoever. `lease_face_analyser` documents that the caller serialises
-        when there is no pool, so with pooling off -- which is the default below
-        7GB -- two workers could enter one TensorRT context at once. Invisible on
-        a big card, because the lease hands each thread its own instance there."""
-        i = self.pm.index('rotfaces = face_util.get_faces_detector_only(rotcutplate)')
-        window = self.pm[max(0, i - 400):i]
-        self.assertIn("_gpu_guard(pooled=analysis_pooled(), owner='analysis')",
-                      window)
-
-    def test_verify_shares_the_analysis_lock(self):
-        self.assertIn("_prof('verify'), _gpu_guard(pooled=analysis_pooled(), "
-                      "owner='analysis')", self.pm)
-
 
 class TheStagesThatMustNotShare(unittest.TestCase):
     """swap, mask and enhance own disjoint sessions -- verified by the fact that

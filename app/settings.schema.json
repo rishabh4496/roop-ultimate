@@ -57,6 +57,9 @@
     "upright_remeasure",
     "prepass_landmark_filter",
     "process_priority",
+    "use_3dmm_geometry",
+    "auto_roll_recovery",
+    "profile_silhouette_clamp",
     "output_image_format",
     "output_video_format",
     "output_video_codec",
@@ -647,22 +650,6 @@
       "default": 1.0,
       "type": "float"
     },
-    "use_3d_recon": {
-      "default": false,
-      "type": "bool"
-    },
-    "use_source_bank": {
-      "default": false,
-      "type": "bool"
-    },
-    "use_frontalization": {
-      "default": false,
-      "type": "bool"
-    },
-    "frontalization_threshold": {
-      "default": 15.0,
-      "type": "float"
-    },
     "swap_model": {
       "default": "realswap",
       "type": "str",
@@ -671,6 +658,14 @@
         "section": "3-stage pipeline"
       }
     },
+    "active_preset": {
+      "default": "cinematic_video",
+      "type": "str"
+    },
+    "debug_overlay_mode": {
+      "default": "off",
+      "type": "str"
+    },
     "recognition_model": {
       "default": "default",
       "type": "str"
@@ -678,38 +673,6 @@
     "recognition_provider": {
       "default": "app",
       "type": "str"
-    },
-    "stabilize_face": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_method": {
-      "default": "one_euro",
-      "type": "str"
-    },
-    "stabilize_min_cutoff": {
-      "default": 0.1,
-      "type": "float"
-    },
-    "stabilize_beta": {
-      "default": 0.1,
-      "type": "float"
-    },
-    "stabilize_enhancer": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_enhancer_strength": {
-      "default": 0.25,
-      "type": "float"
-    },
-    "stabilize_mask": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_mask_strength": {
-      "default": 0.5,
-      "type": "float"
     },
     "mask_flow_warp": {
       "default": true,
@@ -765,18 +728,6 @@
     },
     "ultramax_eye_protect": {
       "default": 0.65,
-      "type": "float"
-    },
-    "stabilize_landmarks": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_hf_texture": {
-      "default": true,
-      "type": "bool"
-    },
-    "stabilize_hf_texture_weight": {
-      "default": 0.15,
       "type": "float"
     },
     "hf_flow_backend": {
@@ -1199,6 +1150,98 @@
       "default": true,
       "type": "bool"
     },
+    "use_3dmm_geometry": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "3-D face geometry (3DMM alignment on turned heads)",
+        "section": "Identity & tracking"
+      }
+    },
+    "auto_roll_recovery": {
+      "default": "auto",
+      "type": "str",
+      "ui": {
+        "label": "Rolled / upside-down face recovery",
+        "section": "Identity & tracking"
+      }
+    },
+    "profile_silhouette_clamp": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Clamp profile swaps to the 3-D face silhouette",
+        "section": "Identity & tracking"
+      }
+    },
+    "occlusion_weighted_alignment": {
+      "default": true,
+      "type": "bool"
+    },
+    "temporal_trajectory_smooth": {
+      "default": true,
+      "type": "bool"
+    },
+    "temporal_flow_mask_lock": {
+      "default": true,
+      "type": "bool"
+    },
+    "temporal_hf_detail_carry": {
+      "default": true,
+      "type": "bool"
+    },
+    "hdr_cast_shadow_transfer": {
+      "default": true,
+      "type": "bool"
+    },
+    "skin_undertone_continuity": {
+      "default": true,
+      "type": "bool"
+    },
+    "corneal_catchlight_transfer": {
+      "default": true,
+      "type": "bool"
+    },
+    "inner_mouth_dental_preserve": {
+      "default": true,
+      "type": "bool"
+    },
+    "expression_micro_wrinkles": {
+      "default": true,
+      "type": "bool"
+    },
+    "camera_lens_grain_match": {
+      "default": true,
+      "type": "bool"
+    },
+    "hair_strand_matting": {
+      "default": "auto",
+      "type": "str"
+    },
+    "eyeglass_preservation": {
+      "default": "auto",
+      "type": "str"
+    },
+    "pre_recognition_overlap_isolation": {
+      "default": "auto",
+      "type": "str"
+    },
+    "pose_gated_far_eye_damping": {
+      "default": true,
+      "type": "bool"
+    },
+    "multiview_identity_blending": {
+      "default": "auto",
+      "type": "str"
+    },
+    "ultra_diffusion_refiner": {
+      "default": false,
+      "type": "bool"
+    },
+    "pose_gated_anatomical_restores": {
+      "default": true,
+      "type": "bool"
+    },
     "swap_model_mask_strength": {
       "default": 0.0,
       "type": "float"
@@ -1265,27 +1308,15 @@
     },
     "far_cheek_feather": {
       "default": 1.0,
-      "type": "float",
-      "env": {
-        "var": "ROOP_FAR_CHEEK_FEATHER",
-        "kind": "value"
-      }
+      "type": "float"
     },
     "dense_piecewise_warp": {
       "default": false,
-      "type": "bool",
-      "env": {
-        "var": "ROOP_DENSE_PIECEWISE_WARP",
-        "kind": "bool"
-      }
+      "type": "bool"
     },
     "swap_contour_morph": {
       "default": 1.0,
-      "type": "float",
-      "env": {
-        "var": "ROOP_SWAP_CONTOUR_MORPH",
-        "kind": "value"
-      }
+      "type": "float"
     },
     "restore_eye_weight": {
       "default": 1.0,
@@ -1795,10 +1826,6 @@
       "ui": {
         "label": "Pre-pass landmark filter",
         "section": "Identity & tracking"
-      },
-      "env": {
-        "var": "ROOP_PREPASS_FILTER",
-        "kind": "value"
       }
     },
     "enhance_min_face_px": {
@@ -1899,10 +1926,6 @@
       "ui": {
         "label": "Upright re-measure (rolled faces)",
         "section": "Identity & tracking"
-      },
-      "env": {
-        "var": "ROOP_UPRIGHT_REMEASURE",
-        "kind": "tristate"
       }
     },
     "process_priority": {

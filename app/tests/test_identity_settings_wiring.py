@@ -37,7 +37,6 @@ class TestIdentitySettingsReachTheirFlags(unittest.TestCase):
         'face_demarcate': 'ROOP_FACE_DEMARCATE',
         'track_stitch': 'ROOP_TRACK_STITCH',
         'verify_swap': 'ROOP_VERIFY_SWAP',
-        'upright_remeasure': 'ROOP_UPRIGHT_REMEASURE',
     }
 
     def test_settings_exist_with_auto_default(self):

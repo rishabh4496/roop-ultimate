@@ -39,8 +39,7 @@
   passes unchanged, so blinks still close. Normalisation needs the MLP, so it turns retargeting on.
 
 * **Temporal smoothing** (`smooth`). The delta that moves pixels (`x_d - x_s`) is filtered per track with the
-  same `one_euro.OneEuroFilter` Stage 2 uses for landmarks, in the delta's own units. A frame gap or a scene cut
-  resets the track, so the filter never blends two shots and preview (single frames) is unfiltered.
+  expression filter in the delta's units. A frame gap or a scene cut resets the track.
 
 * **Chain position** (`expression_pipeline_position`): `beginning` (swap -> expression -> R1 -> R2; the
   default, measured), `after_first_restorer` (swap -> R1 -> expression -> R2) or `after_second_restorer`

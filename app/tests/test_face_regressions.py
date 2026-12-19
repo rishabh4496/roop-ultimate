@@ -13,7 +13,6 @@ if APP not in sys.path:
     sys.path.insert(0, APP)
 
 from roop.face_reference import EmbeddingSlidingWindow, MultiIdentityReferenceRouter, dual_threshold_match
-from roop.processors.frame import face_swapper
 from roop.tracker import FaceTracker
 from roop.procmgr_tracking import is_synthetic_face
 
@@ -28,19 +27,6 @@ class TemporalContinuityRegression(unittest.TestCase):
         self.assertTrue(is_synthetic_face({'_coasted': True}))
         self.assertFalse(is_synthetic_face({'_track_id': 7}))
 
-    def test_large_mask_residual_is_not_a_raw_one_frame_pop(self):
-        smoother = face_swapper.TemporalMaskSmoother(alpha=0.8)
-        smoother._dense_flow = lambda current, previous: np.zeros(
-            current.shape + (2,), dtype=np.float32)
-        crop = np.zeros((64, 64, 3), dtype=np.uint8)
-        first = np.zeros((64, 64), dtype=np.float32)
-        second = np.ones((64, 64), dtype=np.float32)
-
-        smoother.smooth(first, crop, track_id=7)
-        out = smoother.smooth(second, crop, track_id=7)
-
-        self.assertLess(float(out.mean()), 1.0)
-        self.assertGreater(float(out.mean()), 0.75)
 
     def test_fast_track_coasts_beyond_normal_short_gap(self):
         tracker = FaceTracker(max_age=10, max_coast=2, min_hits_to_coast=1)
@@ -59,41 +45,6 @@ class TemporalContinuityRegression(unittest.TestCase):
 
         self.assertTrue(all(coast_runs))
         self.assertEqual(tracker.tracks[0].coasted_run, 3)
-
-
-class ForeignObjectRegression(unittest.TestCase):
-    def test_thin_non_skin_colored_object_gets_geometry_occlusion_signal(self):
-        crop = np.full((256, 256, 3), 140, dtype=np.uint8)
-        face_mask = np.zeros((256, 256), dtype=np.float32)
-        cv2.ellipse(face_mask, (128, 128), (100, 110), 0, 0, 360, 1.0, -1)
-        # Same approximate luminance as the background, but a narrow high-edge
-        # object. The fallback must not depend on a fixed skin color.
-        crop[124:132, 70:190] = (100, 150, 170)
-
-        occ = face_swapper._heuristic_occlusion_mask(crop, face_mask=face_mask)
-        object_region = occ[124:132, 80:180]
-        forehead = occ[80:100, 110:145]
-
-        self.assertGreater(float(object_region.mean()), 0.10)
-        self.assertLess(float(forehead.mean()), 0.10)
-
-    def test_missing_or_broad_face_mask_does_not_erase_face_detail(self):
-        crop = np.full((256, 256, 3), 140, dtype=np.uint8)
-        cv2.ellipse(crop, (128, 128), (90, 105), 0, 0, 360,
-                    (130, 150, 175), -1)
-        cv2.ellipse(crop, (98, 118), (12, 5), 0, 0, 360,
-                    (25, 25, 25), -1)
-        cv2.ellipse(crop, (158, 118), (12, 5), 0, 0, 360,
-                    (25, 25, 25), -1)
-        cv2.ellipse(crop, (128, 165), (28, 8), 0, 0, 360,
-                    (25, 25, 25), 2)
-
-        no_mask = face_swapper._heuristic_occlusion_mask(crop)
-        broad_mask = face_swapper._heuristic_occlusion_mask(
-            crop, face_mask=np.ones((256, 256), dtype=np.float32))
-
-        self.assertLess(float(np.mean(no_mask > 0.2)), 0.05)
-        self.assertLess(float(np.mean(broad_mask > 0.2)), 0.05)
 
 
 class IdentityContinuityRegression(unittest.TestCase):

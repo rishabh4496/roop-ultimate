@@ -510,35 +510,6 @@ class TestStage3ProcessMgrFatalAbort(unittest.TestCase):
             mgr._run_unified_scheduler(None, frames, 0, 2, 2, lambda: None, 1)
         self.assertIn("CUDA failure 700", str(ctx.exception))
 
-    def test_run_stab_parallel_reraises_fatal_worker_error(self):
-        from roop.ProcessMgr import ProcessMgr
-
-        mgr = ProcessMgr(None)
-        mgr._stab_warmup = 0
-        mgr._stab_chunk_queue_capacity = 1
-        mgr._runtime_stab_small = False
-        mgr._stab_frame_bytes = 16 * 16 * 3
-        mgr._kps_stab_factory = None
-        mgr._enh_stab_factory = None
-        mgr._mask_stab_factory = None
-        mgr.output_to_file = False
-        mgr.output_to_cam = False
-        mgr.videowriter = None
-        mgr.streamwriter = None
-
-        def _fatal_frame(frame, frame_idx=None, output_pending=False):
-            raise ProviderAssertionError("swapper:hyperswap:no-trt: active CPUExecutionProvider")
-
-        mgr.process_frame = _fatal_frame
-        frames = [np.zeros((16, 16, 3), dtype=np.uint8), np.ones((16, 16, 3), dtype=np.uint8)]
-        with patch.object(ProcessMgr, "_stab_parallel_geometry", return_value=(0, 1, 1, 1)):
-            with self.assertRaises(RuntimeError) as ctx:
-                mgr._run_stab_parallel("unused", frames, 0, 2, 2, 1, lambda: None)
-
-        self.assertIn("stabilization worker failed", str(ctx.exception))
-        self.assertIsInstance(ctx.exception.__cause__, ProviderAssertionError)
-        self.assertFalse(roop.globals.processing)
-
 
 class TestCrashAutopsyDiagnosis(unittest.TestCase):
     def test_diagnoses_provider_assertion_and_cuda_700(self):

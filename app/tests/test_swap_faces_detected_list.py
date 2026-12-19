@@ -30,6 +30,7 @@ ALLOWED = {
     "recovered",
     "_tracker.update(faces, frame_idx)",
     "list(faces) + list(_coasted)",
+    "[_copy_face_fields(face) for face in faces]",      # field copies for the causal live filter
 }
 
 

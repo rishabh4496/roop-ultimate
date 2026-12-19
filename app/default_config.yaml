@@ -1,6 +1,8 @@
 _threads_auto: true
 _threads_basis: v3|24|10
+active_preset: cinematic_video
 adaptive_enhancer_profile: BALANCED
+auto_roll_recovery: auto
 auto_thread_selection: false
 autorotate_faces: true
 benchmark_results: {}
@@ -16,7 +18,7 @@ cpu_ort_inter_threads: auto
 cpu_ort_intra_threads: auto
 custom_themes: []
 default_det_size: true
-detail_transfer_strength: 0
+detail_transfer_strength: 0.4
 detector_engine: retinaface_r50
 detector_scale_pyramid: auto
 enhancer_align: false
@@ -30,13 +32,12 @@ eyes_size_factor: 1
 face_demarcate: auto
 face_detection_mode: Selected face
 face_detector_nms: 0.3
-face_detector_size: '512'
+face_detector_size: '640'
 face_detector_threshold: 0.5
-face_mask_blend: 25
+face_mask_blend: 12
 mask_erode_dilate_radius: 0
 faceset_library_path: ''
 force_cpu: false
-frontalization_threshold: 15
 glasses_frame_protect: true
 hardware_signature: v2|685ec07a5d37e3619d9f103f
 identity_detail_strength: 0
@@ -49,7 +50,7 @@ lipsync_enabled: false
 mask_bottom: 0
 mask_clip_text: cup,hands,hair,banana
 mask_edge_mode: gaussian
-mask_engine: DFL XSeg
+mask_engine: RealityUX
 mask_engine_2: None
 mask_left: 0
 mask_right: 0
@@ -59,10 +60,10 @@ max_threads: 10
 memory_limit: 0
 merger_clarity: 1
 merger_degrade: 0
-merger_grain_match: 0.75
-merger_hist_match: 0.45
+merger_grain_match: 0.45
+merger_hist_match: 0.4
 merger_motion_blur: 0
-merger_sharpen: 0.45
+merger_sharpen: 0.35
 mouth_bottom_scale: 1
 mouth_left_scale: 1
 mouth_mask_blend: 10
@@ -70,6 +71,18 @@ mouth_right_scale: 1
 mouth_top_scale: 1
 no_face_action: Use untouched original frame
 num_swap_steps: 1
+occlusion_weighted_alignment: true
+temporal_trajectory_smooth: true
+temporal_flow_mask_lock: true
+temporal_hf_detail_carry: true
+hdr_cast_shadow_transfer: true
+skin_undertone_continuity: true
+corneal_catchlight_transfer: true
+inner_mouth_dental_preserve: true
+expression_micro_wrinkles: true
+camera_lens_grain_match: true
+hair_strand_matting: auto
+eyeglass_preservation: auto
 output_face_scale: 0
 output_image_format: png
 output_method: File
@@ -95,7 +108,14 @@ perf_nvdec: 'on'
 perf_ort_arena_strategy: auto
 perf_profile: auto
 perf_trt_pool: '2'
+pose_gated_anatomical_restores: true
+pose_gated_far_eye_damping: true
+multiview_identity_blending: auto
+ultra_diffusion_refiner: false
+debug_overlay_mode: 'off'
+pre_recognition_overlap_isolation: auto
 process_priority: high
+profile_silhouette_clamp: true
 provider: tensorrt
 recognizer: default
 refine_landmarks: true
@@ -103,7 +123,7 @@ rescue_small_faces: true
 restore_original_eyes: false
 restore_original_mouth: false
 sam2_model_size: tiny
-selected_enhancer: Restore Ultra
+selected_enhancer: UltraMax
 selected_theme: AMOLED Gold
 server_name: ''
 server_port: 0
@@ -111,24 +131,13 @@ server_share: false
 show_mask_offsets: false
 skin_tone_warmth: 0
 saturation_match: 0
-stabilize_beta: 0.1
-stabilize_enhancer: true
-stabilize_enhancer_strength: 0.6
-stabilize_face: true
-stabilize_hf_texture: true
-stabilize_hf_texture_weight: 0.15
 hf_flow_backend: auto
 hf_flow_vram: auto
 hf_flow_weights: ''
 hf_flow_cycle_sigma: 1.5
 hf_flow_bilateral_sigma: 10.0
-stabilize_landmarks: true
-stabilize_mask: true
-stabilize_mask_strength: 0.6
-stabilize_method: one_euro
-stabilize_min_cutoff: 0.1
 subsample_upscale: 256px
-swap_model: hyperswap
+swap_model: realswap
 swap_model_mask_strength: 0
 target_conditioned_appearance: false
 target_conditioned_appearance_cache_size: 256
@@ -162,10 +171,8 @@ ultramax_texture_detail: 0.42
 upright_remeasure: auto
 upscale_after_swap: false
 upscale_model_after: fsr_x2
-use_3d_recon: true
-use_frontalization: false
+use_3dmm_geometry: true
 use_os_temp_folder: false
-use_source_bank: true
 verify_swap: auto
 video_quality: 14
 vr_mode: false

@@ -86,3 +86,144 @@ def streaming_render_flags(payload: Optional[Mapping[str, Any]]) -> Dict[str, An
         'skip_audio': bool(payload.get('skip_audio', False)),
         'sparse_auto_range': bool(payload.get('sparse_auto_range', True)),
     }
+
+
+def flag_on(value: Any, default: bool = True) -> bool:
+    """Interpret bool and tristate ('auto' | 'on' | 'off') flags consistently."""
+    if value is None:
+        return bool(default)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    norm = str(value).strip().lower()
+    if norm in ('0', 'false', 'off', 'no', 'none', ''):
+        return False
+    return True
+
+
+# Canonical Stage 8A Default-ON matrix + opt-ins + default preset.
+# Single source shared by default_config.yaml, settings.py, ProcessOptions, project_io and React UI.
+DEFAULT_ACTIVE_PRESET = 'cinematic_video'
+
+STAGE8A_DEFAULT_MATRIX: Dict[str, Any] = {
+    'active_preset': DEFAULT_ACTIVE_PRESET,
+    # Geometry & occlusion
+    'use_3dmm_geometry': True,
+    'auto_roll_recovery': 'auto',
+    'profile_silhouette_clamp': True,
+    'occlusion_weighted_alignment': True,
+    'pre_recognition_overlap_isolation': 'auto',
+    'pose_gated_far_eye_damping': True,
+    'pose_gated_anatomical_restores': True,
+    # 3-Layer Temporal Lock
+    'temporal_trajectory_smooth': True,
+    'temporal_flow_mask_lock': True,
+    'temporal_hf_detail_carry': True,
+    # Photometric & optical realism
+    'hdr_cast_shadow_transfer': True,
+    'skin_undertone_continuity': True,
+    'corneal_catchlight_transfer': True,
+    'inner_mouth_dental_preserve': True,
+    'expression_micro_wrinkles': True,
+    'camera_lens_grain_match': True,
+    # Matting, occluders & multi-view
+    'hair_strand_matting': 'auto',
+    'eyeglass_preservation': 'auto',
+    'multiview_identity_blending': 'auto',
+    # Opt-in offline / debug switches (OFF by default)
+    'ultra_diffusion_refiner': False,
+    'debug_overlay_mode': 'off',
+}
+
+_CORE_ON_MATRIX = {
+    k: v for k, v in STAGE8A_DEFAULT_MATRIX.items()
+    if k not in ('active_preset', 'ultra_diffusion_refiner', 'debug_overlay_mode')
+}
+
+TOP_LEVEL_PRESETS: Dict[str, Dict[str, Any]] = {
+    'realtime_trt': {
+        'id': 'realtime_trt',
+        'label': 'Real-Time / High-FPS TRT',
+        'badge': 'MAX THROUGHPUT',
+        'hint': '3DMM + Roll + Silhouette + Linear HDR + Zero-Phase/Causal + Guided Trimap for max throughput.',
+        'patch': {
+            **_CORE_ON_MATRIX,
+            'active_preset': 'realtime_trt',
+            'swap_model': 'hyperswap',
+            'default_det_size': False,
+            'face_detector_size': '512',
+            'face_detector_threshold': 0.5,
+            'subsample_upscale': '128px',
+            'selected_enhancer': 'None',
+            'mask_engine': 'DFL XSeg',
+            'num_swap_steps': 1,
+            'temporal_detection': True,
+            'temporal_trajectory_smooth': True,
+            'temporal_flow_mask_lock': True,
+            'temporal_hf_detail_carry': False,
+            'skin_undertone_continuity': False,
+            'corneal_catchlight_transfer': False,
+            'expression_micro_wrinkles': False,
+            'camera_lens_grain_match': False,
+            'hair_strand_matting': 'guided_trimap',
+            'eyeglass_preservation': 'auto',
+            'ultra_diffusion_refiner': False,
+        },
+    },
+    'cinematic_video': {
+        'id': 'cinematic_video',
+        'label': 'Cinematic Video (Recommended)',
+        'badge': 'DEFAULT',
+        'hint': 'Full Default-ON matrix: MatAnyone-E ROI + full HDR/Optical Realism + 3-Layer Temporal Lock.',
+        'patch': {
+            **_CORE_ON_MATRIX,
+            'active_preset': 'cinematic_video',
+            'swap_model': 'realswap',
+            'default_det_size': True,
+            'face_detector_size': '640',
+            'refine_landmarks': True,
+            'subsample_upscale': '256px',
+            'selected_enhancer': 'UltraMax',
+            'ultramax_swap_lowband': True,
+            'ultramax_detail_weight': 0.75,
+            'color_transfer_mode': 'lct',
+            'merger_grain_match': 0.45,
+            'merger_hist_match': 0.4,
+            'merger_sharpen': 0.35,
+            'detail_transfer_strength': 0.4,
+            'face_mask_blend': 12,
+            'mask_edge_mode': 'gaussian',
+            'mask_engine': 'RealityUX',
+            'temporal_detection': True,
+            'track_identities': True,
+            'ultra_diffusion_refiner': False,
+        },
+    },
+    'ultra_photoreal': {
+        'id': 'ultra_photoreal',
+        'label': 'Ultra Photoreal (Offline)',
+        'badge': 'OFFLINE',
+        'hint': 'Cinematic Video plus opt-in Diffusion / Flow-Matching detail refinement pass.',
+        'patch': {
+            **_CORE_ON_MATRIX,
+            'active_preset': 'ultra_photoreal',
+            'swap_model': 'realswap',
+            'default_det_size': True,
+            'face_detector_size': '640',
+            'refine_landmarks': True,
+            'subsample_upscale': '512px',
+            'selected_enhancer': 'UltraMax',
+            'restoration_mode': 'vfx',
+            'ultramax_swap_lowband': True,
+            'ultramax_detail_weight': 0.75,
+            'color_transfer_mode': 'lct',
+            'merger_grain_match': 0.45,
+            'merger_hist_match': 0.4,
+            'mask_engine': 'RealityUX',
+            'temporal_detection': True,
+            'track_identities': True,
+            'ultra_diffusion_refiner': True,
+        },
+    },
+}

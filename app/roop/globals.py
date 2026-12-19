@@ -100,6 +100,35 @@ light_harmonizer_shadow_occlusion = 0.6
 # Alignment refinement: derive the 5 arcface keypoints from the 68-point
 # landmarks (more stable at angles than the detector's raw 5 kps).
 refine_landmarks = False
+# 3-D face geometry (roop/geometry): the 3DMM fit and its crop matrix on turned heads, the upright re-detection of
+# rolled faces before landmarking (face_util._preorient_faces), and the mesh-silhouette bound on the paste matte.
+active_preset = 'cinematic_video'
+use_3dmm_geometry = True
+auto_roll_recovery = 'auto'
+profile_silhouette_clamp = True
+# Stage 3 (2026-12-16): occlusion-weighted alignment, pre-ArcFace overlap isolation ('auto' | 'off'),
+# pose-gated far-eye enhancer damping and eye / mouth restores.
+occlusion_weighted_alignment = True
+pre_recognition_overlap_isolation = 'auto'
+pose_gated_far_eye_damping = True
+pose_gated_anatomical_restores = True
+# Stage 4: 3-Layer Temporal Lock.
+temporal_trajectory_smooth = True
+temporal_flow_mask_lock = True
+temporal_hf_detail_carry = True
+# Stage 5: Photometric & optical realism (compositor / mouth_custody).
+hdr_cast_shadow_transfer = True
+skin_undertone_continuity = True
+corneal_catchlight_transfer = True
+inner_mouth_dental_preserve = True
+expression_micro_wrinkles = True
+camera_lens_grain_match = True
+# Stage 6 & 7: Matting, eyeglass preservation, multiview blending, and opt-in offline refiner.
+hair_strand_matting = 'auto'
+eyeglass_preservation = 'auto'
+multiview_identity_blending = 'auto'
+ultra_diffusion_refiner = False
+debug_overlay_mode = 'off'
 # Swap-model face mask (hififace / hyperswap emit one as a second graph output).
 # Percent: how strongly to trim the paste matte to where the NET says it drew a
 # face. Unlike the two above this is not pose-gated — the model's verdict is
@@ -127,10 +156,9 @@ jaw_reshape_strength = 0.5
 # (pores, grain) onto the swapped/enhanced face. 0 = off (no-op), 0..1 = amount.
 detail_transfer_strength = 0.0
 # Paste-matte edge ramp shape: 'gaussian' (shipped) | 'distance'. See
-# procmgr_masking.blur_area and roop/temporal_smoother.soft_distance_matte.
+# procmgr_masking.blur_area.
 mask_edge_mode = 'gaussian'
-# DFL XSeg edge refinement + motion-compensated mask stabilizer; see
-# procmgr_masking.refine_mask_edges and one_euro.MaskStabilizer.
+# DFL XSeg edge refinement. See procmgr_masking.refine_mask_edges.
 mask_guided_filter = False
 mask_flow_warp = False
 # Restore Ultra recombination; see roop/enhance_blend.py and roop/restore_ultra_optimizer.py.

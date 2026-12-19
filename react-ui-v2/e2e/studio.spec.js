@@ -286,20 +286,18 @@ test('fine-tune: 1.0\'s Inspector settings are in the Studio, write the engine\'
 
   // A temporal mode is 1.0's patch (faceswap/temporalModes.js), and the control reads it back.
   await temporal.getByTestId('ft-temporal-balanced').click();
-  await posted((b) => b.stabilize_method === 'ema' && b.stabilize_hf_texture === false && b.stabilize_mask === true);
+  await posted((b) => b.temporal_detection === true && b.temporal_flow_mask_lock === true && b.temporal_hf_detail_carry === false);
   await expect(temporal.getByTestId('ft-temporal-balanced')).toHaveAttribute('aria-checked', 'true');
 
-  // A child control shows only while its parent switch is on; turning one off makes the mode "custom".
-  await expect(temporal.getByText('Mask flicker reduction strength')).toBeVisible();
-  await temporal.getByTestId('switch-stabilize_mask').click();
-  await posted((b) => b.stabilize_mask === false);
-  await expect(temporal.getByText('Mask flicker reduction strength')).toHaveCount(0);
+  // Changing one of the mode's own switches makes the mode "custom".
+  await temporal.getByTestId('switch-temporal_smart_skip').click();
+  await posted((b) => b.temporal_smart_skip === true);
   await expect(temporal.getByTestId('ft-temporal-note')).toContainText('Custom:');
 
   // Ctrl+Z walks it back (the Fine-tune keys are in the settings history).
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await page.keyboard.press('Control+z');
-  await posted((b) => b.stabilize_mask === true);
+  await expect(temporal.getByTestId('ft-temporal-balanced')).toHaveAttribute('aria-checked', 'true');
 
   // Detection: the resolution also sets default_det_size, as 1.0 did; 1.0's measured note is behind (i).
   await page.getByTestId('section-toggle-detection').click();

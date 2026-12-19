@@ -548,6 +548,17 @@ _active: Optional[Tuple[VramPlan, _PeakSampler, float]] = None
 # Used fraction of the card at or above which the runtime governor acts, whatever the margin ratio says.
 RUNTIME_FRACTION = 0.90
 
+def evict_idle_sessions():
+    """Free the idle analyser / detector TensorRT contexts ahead of a large offline allocation, through the same
+    lease protocol the post-pre-pass shrink uses (nothing in use is torn down). Returns the call that restores the
+    analyser pool width; detector instances come back when the job releases the analyser."""
+    from roop import face_util
+    previous = face_util.analysis_pool_ceiling()
+    dropped = face_util.shrink_analysis_pools(1)
+    print(f"[VRAM-GOVERNOR] evicted idle sessions: {dropped}", flush=True)
+    return lambda: face_util.set_analysis_pool_ceiling(previous)
+
+
 _batcher_lock = threading.Lock()
 _batchers: "weakref.WeakSet[Any]" = weakref.WeakSet()
 

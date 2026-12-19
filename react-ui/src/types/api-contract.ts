@@ -155,13 +155,10 @@ export interface TemporalSlice {
   temporalPreset: 'off' | 'smooth' | 'cinematic' | 'action';
   smartSkipRoiReuse: boolean;
   prepassDetectInterval: number;
-  emaLandmarkSmoothing: {
-    enabled: boolean;
-    stabilizeFace: boolean;
-    stabilizeLandmarks: boolean;
-    stabilizeMethod: 'one_euro' | 'ema';
-    minCutoff: number;
-    beta: number;
+  temporalLock: {
+    trajectorySmooth: boolean;
+    flowMaskLock: boolean;
+    hfDetailCarry: boolean;
   };
   sceneCutSensitivity: number;
   keyframeOverrides: SegmentKeyframeOverride[];
@@ -249,6 +246,8 @@ export interface StageTelemetry {
 
 export interface PipelineTelemetry {
   stage: StageName | null;
+  pipeline_flow?: string;
+  vram?: { allocated_gb?: number | null; peak_gb?: number | null; total_gb?: number | null };
   stages: Partial<Record<StageName, StageTelemetry>>;
   summary: Record<string, never>;
 }
@@ -276,6 +275,8 @@ export interface DashboardSnapshot {
   stages: Record<string, any>;
   telemetry: {
     frames: number;
+    pipeline_flow?: string;
+    stage_fps?: Record<string, number | null>;
     bottleneck: Record<string, any> | null;
     latency_ms: Record<string, number>;
     hit_rates: Record<string, any>;

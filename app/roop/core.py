@@ -653,6 +653,11 @@ def release_resources() -> None:
             _preview_process_mgr.release_resources()
             _preview_process_mgr = None
 
+    # The shared 3DMM session retains the provider and device it was built for.
+    geometry = sys.modules.get("roop.geometry.tddfa3d_trt")
+    if geometry is not None:
+        geometry.release()
+
     clear_frame_cache()
     release_video()
     # The enhancers' zero-copy ring (input/output tensors per resolution). Waits for any
@@ -1048,8 +1053,8 @@ def get_processing_plugins(masking_engine, swap_model='inswapper', target_face=N
         return dispatch_adaptive_lod(target_face, masking_engine=str(effective_mask or 'RealityUX')).plugins
 
     # File-style names (hyperswap_1a_256, hififace_256) -> SWAP_MODELS keys;
-    # every existing key passes through unchanged. See model_registry.
-    from roop.processors.frame.model_registry import canonical_swap_model
+    # every existing key passes through unchanged. See swapper_contract.
+    from roop.swapper_contract import canonical_swap_model
     processors = {"faceswap": {"swap_model": canonical_swap_model(swap_model)}}
 
     # Normalize alternate casing from UI/profiles (e.g. CodeFormer -> Codeformer)
@@ -1294,7 +1299,7 @@ def fast_path_bypass(frame, target_faces=None, threshold=None):
     return should_bypass
 
 
-def live_swap(frame, options, input_facesets=None):
+def live_swap(frame, options, input_facesets=None, *, frame_index=None, preview_media=None, causal=None):
     """Swap a single frame. `input_facesets` overrides the loaded source
     facesets (the API passes a person-ordered remap); None = use them as-is."""
     global _preview_process_mgr
@@ -1302,26 +1307,44 @@ def live_swap(frame, options, input_facesets=None):
     if frame is None:
         return frame
 
+    prev_is_preview = getattr(roop.globals, 'is_preview', False)
     roop.globals.is_preview = True
-    # Preview must use the same detector/matcher that performs the swap. The
-    # old early fast-path ran a second FaceAnalysis pass and could return the
-    # untouched frame before ProcessMgr had a chance to apply its selected-face
-    # fallback, tracking, or low-VRAM guard. It also doubled exposure to the
-    # analyser-pool rebuild race. Batch rendering keeps the cheap bypass;
-    # the preview path does not — it always goes through ProcessMgr.
+    try:
+        # Preview must use the same detector/matcher that performs the swap. The
+        # old early fast-path ran a second FaceAnalysis pass and could return the
+        # untouched frame before ProcessMgr had a chance to apply its selected-face
+        # fallback, tracking, or low-VRAM guard. It also doubled exposure to the
+        # analyser-pool rebuild race. Batch rendering keeps the cheap bypass;
+        # the preview path does not — it always goes through ProcessMgr.
 
-    facesets = roop.globals.INPUT_FACESETS if input_facesets is None else input_facesets
+        facesets = roop.globals.INPUT_FACESETS if input_facesets is None else input_facesets
 
-    with _preview_lock:
-        if _preview_process_mgr is None:
-            _preview_process_mgr = ProcessMgr(None)
-            _preview_process_mgr.is_preview = True
+        with _preview_lock:
+            if _preview_process_mgr is None:
+                _preview_process_mgr = ProcessMgr(None)
+                _preview_process_mgr.is_preview = True
 
-        _preview_process_mgr.initialize(facesets, roop.globals.TARGET_FACES, options)
-        newframe = _preview_process_mgr.process_frame(frame)
-    if newframe is None:
-        return frame
-    return newframe
+            _preview_process_mgr.initialize(facesets, roop.globals.TARGET_FACES, options)
+            if preview_media is not None and getattr(options, 'temporal_trajectory_smooth', False):
+                from roop.live_preview import PreviewTrajectory
+
+                stream = getattr(_preview_process_mgr, '_preview_trajectory', None)
+                if stream is None:
+                    stream = _preview_process_mgr._preview_trajectory = PreviewTrajectory()
+                causal = stream.observe(preview_media, frame_index, frame)
+            elif getattr(_preview_process_mgr, '_preview_trajectory', None) is not None:
+                _preview_process_mgr._preview_trajectory = None
+            _preview_process_mgr._causal_trajectory = causal
+            _preview_process_mgr._causal_frame_index = frame_index
+            try:
+                newframe = _preview_process_mgr.process_frame(frame)
+            finally:
+                _preview_process_mgr._causal_trajectory = None
+        if newframe is None:
+            return frame
+        return newframe
+    finally:
+        roop.globals.is_preview = prev_is_preview
 
 
 def _parse_per_frame_masks(json_str: str) -> dict:
@@ -1447,7 +1470,7 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
     global clip_text, process_mgr
 
     # One name for the governor, ProcessOptions and the plugins below.
-    from roop.processors.frame.model_registry import canonical_swap_model
+    from roop.swapper_contract import canonical_swap_model
     swap_model = canonical_swap_model(swap_model)
     roop.globals.is_preview = False
     release_resources()

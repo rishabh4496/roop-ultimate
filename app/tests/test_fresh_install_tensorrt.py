@@ -48,7 +48,7 @@ class TestFreshInstallTensorRT(unittest.TestCase):
         self.assertIn("provider: tensorrt", text)
         self.assertIn("trt_precision: mixed", text)
         self.assertIn("perf_trt_pool: '2'", text)
-        self.assertIn("selected_enhancer: Restore Ultra", text)
+        self.assertIn("selected_enhancer: UltraMax", text)
 
     def test_settings_seeds_from_default_config_when_config_yaml_missing(self):
         """A new user's PC starts with no config.yaml; Settings must seed from default_config.yaml."""
@@ -63,7 +63,7 @@ class TestFreshInstallTensorRT(unittest.TestCase):
             cfg = Settings(str(cfg_path))
             self.assertEqual(cfg.provider, "tensorrt")
             self.assertEqual(cfg.trt_precision, "mixed")
-            self.assertEqual(cfg.selected_enhancer, "Restore Ultra")
+            self.assertEqual(cfg.selected_enhancer, "UltraMax")
 
     def test_settings_resolves_tensorrt_even_without_any_yaml_file(self):
         """When no config file exists at all, an NVIDIA environment must still default to tensorrt."""

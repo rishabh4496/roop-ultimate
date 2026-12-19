@@ -220,7 +220,7 @@ class Enhance_RestoreFormerPPlus():
                 with exclusive(self.pool, self._session_lock,
                                (self.model_restoreformerpplus, self.io_binding)) as (sess, iob):
                     if isinstance(iob, graph_tune.FixedIOSlot):
-                        out = iob.run_device(slot.input, torch.float32)
+                        out = iob.run_device_streamed(slot.input, torch.float32)
                         if out is None:
                             raise RuntimeError('graph slot: device-to-device copy unavailable')
                     else:

@@ -790,7 +790,7 @@ class FaceSwapInsightFace():
             self._initialize_dfm(requested, plugin_options)
             return
 
-        from roop.processors.frame.model_registry import resolve_swap_model_key
+        from roop.swapper_contract import resolve_swap_model_key
         swap_model = resolve_swap_model_key(requested, SWAP_MODELS)
         spec = SWAP_MODELS[swap_model]
 

@@ -133,7 +133,7 @@ ROI_DEROTATE = os.environ.get("ROOP_ROI_DEROTATE", "1") != "0"
 class DetectionPlan:
     """The next safe detector operation.
 
-    `rotation_action` is the quarter turn (`orientation.action_for_roll`) that
+    `rotation_action` is the quarter turn that
     stands the tracked face(s) of an ROI plan up, or None. Set only when EVERY
     live track agrees on one. A track that never rolls past ~45 degrees never
     has it, so a plan for such footage is exactly what it was (replayed on four

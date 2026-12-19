@@ -1,5 +1,9 @@
 # Stage 22 Session Handoff - React UI 2.0 removed, its real capabilities migrated
 
+> **All-stage throughput pass (2026-12-18, RTX 4070).** Added `CropFlowGate` parallel worker ordering for `temporal_flow_mask_lock` / `temporal_hf_detail_carry`, fused GPU `crop_grade_gpu` (`8.54 ms` vs `20.18 ms` isolated, `0.0000` mean diff vs CPU), batched `_shading_ratio_t` / `_chromatic_t` / `_grain_curve_t` syncs, hybrid `FaceAnalysis` subset reuse, batched `gpu_luma_thumbs`, and removed Stage 2 hard-cut `gc.collect()`. On 600 frames of `extreme/k1.mp4` (`installed`, `harjot`, `tensorrt`, 20 threads), Stage 3 improved `7.89 -> 12.91` FPS (`+63.6%`), telemetry wall dropped `97.043 -> 67.044 s` (`6.39 -> 9.42` effective FPS, `+47.4%`), `600/600` swaps (`1.1640/255` mean diff). Multi-face `double/d4.mp4` (`installed`, 600f) passed at `8.53` Stage 3 FPS (`696/696` swaps). Regression benchmark passed (`8.13` fps, `300/300` changed). Physical RTX 3060 validation remains open. See [Optimization Progress](../OPTIMIZATION_PROGRESS.md).
+
+> **Stage 3 validation (2026-12-18).** The counterbalanced k1/Harjot comparison on the RTX 4070 found 8.41 → 13.82 Stage 3 FPS for the opt-in **K1 Harjot Faster** profile. The tested compositor experiments had small whole-render gains and changed the decoded output. The application uses the reference compositor. See [Optimization Progress](../OPTIMIZATION_PROGRESS.md) for the measured settings and remaining validation.
+
 > **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
 
 ## What changed

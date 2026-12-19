@@ -23,7 +23,7 @@ from roop.FaceSet import FaceSet
 from roop.face_util import extract_face_images
 from roop.capturer import get_image_frame
 from api_media import _rgb_to_dataurl
-from roop.faceset_v2 import read_faceset_archive
+from roop.faceset_v2 import multiview_bank, read_faceset_archive
 from roop.face_reference import clustered_faceset
 
 
@@ -46,6 +46,45 @@ def _mask_offsets_from_cfg():
             c.face_mask_blend, c.mouth_mask_blend,
             c.mouth_top_scale, c.mouth_bottom_scale,
             c.mouth_left_scale, c.mouth_right_scale]
+
+def estimate_face_pose_from_kps(kps):
+    try:
+        left_eye_x, left_eye_y = kps[0]
+        right_eye_x, right_eye_y = kps[1]
+        nose_x, nose_y = kps[2]
+        left_mouth_x, left_mouth_y = kps[3]
+        right_mouth_x, right_mouth_y = kps[4]
+        
+        dx_left = abs(nose_x - left_eye_x)
+        dx_right = abs(right_eye_x - nose_x)
+        ratio = dx_left / (dx_right + 1e-6)
+        
+        yaw_label = "Front"
+        if ratio < 0.65:
+            yaw_label = "Left Profile"
+        elif ratio > 1.55:
+            yaw_label = "Right Profile"
+            
+        eye_y = (left_eye_y + right_eye_y) * 0.5
+        mouth_y = (left_mouth_y + right_mouth_y) * 0.5
+        dy_eyes = abs(nose_y - eye_y)
+        dy_mouth = abs(mouth_y - nose_y)
+        v_ratio = dy_eyes / (dy_mouth + 1e-6)
+        
+        pitch_label = ""
+        if v_ratio < 0.65:
+            pitch_label = "Up Tilt"
+        elif v_ratio > 1.45:
+            pitch_label = "Down Tilt"
+            
+        if pitch_label:
+            if yaw_label == "Front":
+                return pitch_label
+            return f"{yaw_label} + {pitch_label}"
+        return yaw_label
+    except Exception as _degrade_error:
+        _swallowed("source_gallery.py:76", _degrade_error, "fallback continued")
+        return "Front"
 
 def _get_source_faces_info():
     source_faces_info = []
@@ -179,6 +218,7 @@ def add_reference_folder(paths, min_cosine=0.65):
     face_set._source_id = os.path.abspath(accepted[0][2])
     thumb_index = min(range(len(accepted)), key=lambda i: sum(
         value * value for value in cluster.poses[i]))
+    multiview_bank(face_set)
     _sources_append(face_set, util.convert_to_gradio(accepted[thumb_index][3]))
     return face_set
 
@@ -281,6 +321,7 @@ def _ingest_faceset(path):
             face_set.attach_v2_metadata(faceset_metadata)
         elif len(face_set.faces) > 1:
             face_set.AverageEmbeddings()
+        multiview_bank(face_set)          # view vectors + quality weights, once at load (cached on the set)
         # A faceset with no usable crop still gets a (blank) gallery slot: the
         # two lists are positional, so skipping the thumbnail would shift every
         # later face's picture onto the wrong faceset.

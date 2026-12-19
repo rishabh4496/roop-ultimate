@@ -8,6 +8,7 @@ and never copies target high-frequency texture.
 
 import copy
 import math
+from functools import lru_cache
 from threading import RLock
 
 import cv2
@@ -36,6 +37,28 @@ def _face_ellipse(shape):
                 (max(1, int(w * 0.36)), max(1, int(h * 0.43))),
                 0, 0, 360, 255, -1)
     return mask
+
+
+@lru_cache(maxsize=8)
+def _skin_stats(h, w):
+    k = max(3, min(h, w) // 16) | 1
+    mask = cv2.erode(_face_ellipse((h, w)), np.ones((k, k), np.uint8))
+    if cv2.countNonZero(mask) < 64:          # a crop too small to erode
+        mask = np.full((h, w), 255, np.uint8)
+    index = np.flatnonzero(mask)
+    mask.setflags(write=False)
+    index.setflags(write=False)
+    return mask, index
+
+
+def skin_stats_mask(shape):
+    """uint8 0/255 inner-skin region every colour statistic is read from: never hair or background."""
+    return _skin_stats(int(shape[0]), int(shape[1]))[0]
+
+
+def skin_stats_index(shape):
+    """Flat indices of `skin_stats_mask(shape)`."""
+    return _skin_stats(int(shape[0]), int(shape[1]))[1]
 
 
 def _soft_mask(shape):
@@ -103,10 +126,7 @@ def analyze_target_appearance(image):
         bgr = small.astype(np.float32) / 255.0
         y = (0.114 * bgr[:, :, 0] + 0.587 * bgr[:, :, 1]
              + 0.299 * bgr[:, :, 2])
-        region = _face_ellipse(y.shape)
-        pixels = region > 0
-        if int(pixels.sum()) < 64:
-            pixels = np.ones_like(pixels, dtype=bool)
+        pixels = skin_stats_mask(y.shape) > 0
         lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
         chroma = lab[pixels, 1:3]
         lum = _percentiles(y[pixels])

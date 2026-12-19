@@ -400,6 +400,9 @@ def _stamp_occlusion_state(target_face, occluder_mask, M):
     if target_face is None or M is None or occluder_mask is None:
         return
     try:
+        # The raw occluder map (no mouth restore / ownership folded in), popped by ProcessMgr for the track's
+        # next-frame alignment (visibility_alignment.TrackAligner.note).
+        target_face['_occ_evidence'] = (occluder_mask, M)
         from roop import tracker as _tracker
 
         landmarks = getattr(target_face, 'landmark_2d_106', None)
@@ -639,6 +642,21 @@ class MaskingMixin:
             return None
         return canvas.astype(np.float32) / 255, cx0, cy0
 
+    @staticmethod
+    def _silhouette_clamp(img_matte, geometry, mox, moy):
+        """Multiply the matte canvas (frame position mox, moy) in place by 1 - w * (1 - keep): keep = the face's
+        silhouette, feathered strictly inside it, w the smooth |yaw| ramp (0 on frontal faces: untouched). Warped
+        with the GEOMETRY's crop -> frame, i.e. where the real head is, not where output_face_scale moved the swap."""
+        keep = geometry.silhouette_keep_at()
+        if keep is None:
+            return
+        im = np.array(geometry.M_crop_to_frame, np.float64)
+        im[0, 2] -= mox
+        im[1, 2] -= moy
+        kf = cv2.warpAffine(keep, im, (img_matte.shape[1], img_matte.shape[0]), flags=cv2.INTER_LINEAR,
+                            borderValue=0.0)
+        img_matte *= 1.0 - geometry.silhouette_weight() * (1.0 - kf)
+
     def _warpback_prefilter_scale(self, IM, crop):
         """crop -> frame scale of the warp-back when it is to be Nyquist-prefiltered, else None.
 
@@ -667,7 +685,7 @@ class MaskingMixin:
             return None
         return scale if scale < 0.92 else None
 
-    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None):
+    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None, geometry=None):
         M_scale = M * scale_factor
         IM = cv2.invertAffineTransform(M_scale)
 
@@ -707,7 +725,33 @@ class MaskingMixin:
                         if face_kps is not None else None)
             with _prof('stage4_color'):
                 upsk_face = crop_grade(upsk_face, stage4.aligned_plate, stage4.masks,
-                                       alpha, crop_kps, stage4.settings)
+                                       alpha, crop_kps, stage4.settings,
+                                       options=stage4.options, eye_gates=stage4.eye_gates)
+            # Stage 6: linear premultiplied hair-strand composite + eyeglass preservation
+            if stage4.hair_alpha is not None:
+                from roop.processors.Mask_HairMatte import composite_hair_over_skin
+                from roop import hdr_pipeline
+                _ha, _hroi = stage4.hair_alpha
+                if _ha is not None and _hroi is not None:
+                    _ax, _ay, _ax1, _ay1 = _hroi
+                    _ph, _pw = stage4.aligned_plate.shape[:2]
+                    _uh, _uw = upsk_face.shape[:2]
+                    _sroi = (
+                        int(round(_ax * _uw / float(_pw))),
+                        int(round(_ay * _uh / float(_ph))),
+                        int(round(_ax1 * _uw / float(_pw))),
+                        int(round(_ay1 * _uh / float(_ph))),
+                    )
+                    upsk_face = composite_hair_over_skin(
+                        upsk_face, stage4.aligned_plate, _ha,
+                        roi_box=_sroi, headroom=hdr_pipeline.view_headroom())
+            if stage4.glasses_labels is not None:
+                from roop.eyeglass_preserver import preserve_eyeglasses
+                from roop import hdr_pipeline
+                _eye_mode = getattr(stage4.options, 'eyeglass_preservation', 'auto')
+                upsk_face = preserve_eyeglasses(
+                    upsk_face, stage4.aligned_plate, stage4.glasses_labels,
+                    mode=_eye_mode, headroom=hdr_pipeline.view_headroom())
             fake_face = upsk_face
         else:
             img_matte = np.zeros((upsk_face.shape[0], upsk_face.shape[1]), dtype=np.uint8)
@@ -803,6 +847,11 @@ class MaskingMixin:
         if mm_matte is not None:
             img_matte *= mm_matte
 
+        # Last cut, same reasons: the projected 3-D mesh is the outer bound of a turned face, so no swap pixel (the
+        # swapper's grey/black border included) lands past the real nose bridge or far cheek.
+        if geometry is not None and getattr(self.options, 'profile_silhouette_clamp', True):
+            self._silhouette_clamp(img_matte, geometry, mox, moy)
+
         _composite_plan = None
 
         # Save 2D mask before reshape — used by show_face_area_overlay
@@ -857,7 +906,34 @@ class MaskingMixin:
             else:
                 _count_warpback_prefilter()
 
-        if roi_warp:
+        roi_target_u8 = target_img[y0:y1, x0:x1]
+        blended_roi = None
+        if stage4 is not None and roi_warp:
+            from roop import gpu_compositor
+            if gpu_compositor.is_enabled():
+                roi_IM = IM.copy()
+                roi_IM[0, 2] -= x0
+                roi_IM[1, 2] -= y0
+                crop_roi = crop_to_frame.copy()
+                crop_roi[:, 2] -= (x0, y0)
+                _lens = bool(getattr(stage4.options, 'camera_lens_grain_match', False))
+                _seed = grain_match._seed(frame_index, track_id, (x0, y0))
+                try:
+                    with _prof('stage4_camera'):
+                        blended_roi = gpu_compositor.warp_camera_and_blend_gpu(
+                            _wb_src, roi_IM, (_paste_interp() == cv2.INTER_CUBIC),
+                            (_wb_scale is not None),
+                            stage4.masks.skin, stage4.masks.neck, crop_roi,
+                            stage4.plate[y0:y1, x0:x1], roi_target_u8, roi_matte,
+                            acuity=stage4.settings.acuity, grain=stage4.settings.grain,
+                            seed=_seed, lens=_lens,
+                            mode=stage4.settings.mode, levels=stage4.settings.levels,
+                        )
+                except Exception as _gc_exc:
+                    _swallowed('roop/procmgr_masking.py:gpu_warp_compositor', _gc_exc, 'CPU compositor fallback')
+                    blended_roi = None
+
+        if blended_roi is None and roi_warp:
             roi_IM = IM.copy()
             roi_IM[0, 2] -= x0
             roi_IM[1, 2] -= y0
@@ -888,7 +964,7 @@ class MaskingMixin:
                 roi_paste = cv2.addWeighted(
                     roi_paste.astype(np.uint8), self.options.blend_ratio,
                     roi_fake, 1.0 - self.options.blend_ratio, 0).astype(np.float32)
-        else:
+        if blended_roi is None and not roi_warp:
             paste_face = cv2.warpAffine(
                 _wb_src, IM, (target_img.shape[1], target_img.shape[0]),
                 flags=_paste_interp(),
@@ -911,71 +987,64 @@ class MaskingMixin:
                     paste_face, self.options.blend_ratio,
                     fake_face, 1.0 - self.options.blend_ratio, 0)
             roi_paste = paste_face[y0:y1, x0:x1].astype(np.float32)
-        roi_target = target_img[y0:y1, x0:x1].astype(np.float32)
-
-        # ── Rim-only illumination match ──────────────────────────────────────
-        # A seam that survives a perfect alpha ramp is an ILLUMINATION step, not
-        # a geometry one: the restorer regrades the face, so swapped skin meets
-        # untouched skin at a slightly different brightness and the eye reads
-        # the ramp as an edge however soft it is. Correct the paste's LOW
-        # frequencies toward the plate, weighted by the ramp itself, so the
-        # correction is full strength at the rim and exactly zero where alpha
-        # saturates -- the identity region is bit-unchanged. Only the low band
-        # moves, so no target texture is copied onto the face.
-        _grain = 0.0 if stage4 is not None else grain_match.strength()
-        if _grain > 0.0:
-            try:
-                roi_paste, _ = grain_match.match(
-                    roi_paste, roi_target, roi_matte[:, :, 0], strength=_grain,
-                    frame_index=frame_index, track_id=track_id, origin=(x0, y0))
-            except Exception as exc:
-                _swallowed("roop/procmgr_masking.py:grain_match", exc, "fallback continued")
-                _warn_once('grain_match',
-                           '[Grain] sensor-noise match failed; this face was composited without it: %s: %s'
-                           % (type(exc).__name__, str(exc)[:160]))
-
-        _compositing_engine = str(os.environ.get('ROOP_COMPOSITING_ENGINE', '0')).strip().lower() not in (
-            '0', 'false', 'no', 'off')
-        if stage4 is not None:
-            from roop.compositor import camera_match, laplacian_blend
-
-            crop_roi = crop_to_frame.copy()
-            crop_roi[:, 2] -= (x0, y0)
-            samples = np.stack((stage4.masks.skin, stage4.masks.neck), axis=-1).astype(np.float32)
-            roi_samples = cv2.warpAffine(samples, crop_roi, (x1 - x0, y1 - y0),
-                                         flags=cv2.INTER_LINEAR)
-            skin = (roi_samples[..., 0] >= .999) & (roi_matte[..., 0] > .8)
-            plate_roi = stage4.plate[y0:y1, x0:x1].astype(np.float32)
-            with _prof('stage4_camera'):
-                roi_paste = camera_match(
-                    roi_paste, plate_roi, skin, roi_samples[..., 1] >= .999,
-                    acuity=stage4.settings.acuity, grain=stage4.settings.grain,
-                    seed=grain_match._seed(frame_index, track_id, (x0, y0)))
-            with _prof('stage4_composite'):
-                blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
-                               if stage4.settings.mode == 'multiband' else
-                               linear_blend.blend(roi_paste, roi_target, roi_matte))
-        elif _compositing_engine:
-            try:
-                from roop.compositing_engine import COMPOSITING_ENGINE
-                blended_roi = COMPOSITING_ENGINE.composite_roi(
-                    roi_paste, roi_target, roi_matte,
-                    enable_photometric=True,
-                    enable_linear_blend=True,
-                    enable_multiband=True,
-                    enable_sharpening=True
-                )
-            except Exception as exc:
-                _swallowed("roop/procmgr_masking.py:compositing_engine", exc, "compositing engine fallback")
-                blended_roi = None
-        else:
-            blended_roi = None
         if blended_roi is None:
-            # The default composite, mixed in LINEAR LIGHT and rounded (roop.linear_blend):
-            # an sRGB code-value mix darkened every soft matte edge that meets a contrasting
-            # occluder, and the truncating cast below took another 0.5 level off the same
-            # band. Exact wherever the matte is 0 or 1.
-            blended_roi = linear_blend.blend(roi_paste, roi_target, roi_matte)
+            # ── Rim-only illumination match ──────────────────────────────────────
+            # A seam that survives a perfect alpha ramp is an ILLUMINATION step, not
+            # a geometry one: the restorer regrades the face, so swapped skin meets
+            # untouched skin at a slightly different brightness and the eye reads
+            # the ramp as an edge however soft it is. Correct the paste's LOW
+            # frequencies toward the plate, weighted by the ramp itself, so the
+            # correction is full strength at the rim and exactly zero where alpha
+            # saturates -- the identity region is bit-unchanged. Only the low band
+            # moves, so no target texture is copied onto the face.
+            _grain = 0.0 if stage4 is not None else grain_match.strength()
+            if _grain > 0.0:
+                try:
+                    roi_target = roi_target_u8.astype(np.float32)
+                    roi_paste, _ = grain_match.match(
+                        roi_paste, roi_target, roi_matte[:, :, 0], strength=_grain,
+                        frame_index=frame_index, track_id=track_id, origin=(x0, y0))
+                except Exception as exc:
+                    _swallowed("roop/procmgr_masking.py:grain_match", exc, "fallback continued")
+                    _warn_once('grain_match',
+                               '[Grain] sensor-noise match failed; this face was composited without it: %s: %s'
+                               % (type(exc).__name__, str(exc)[:160]))
+            else:
+                roi_target = None
+
+            if stage4 is not None:
+                from roop.compositor import camera_match, laplacian_blend
+
+                crop_roi = crop_to_frame.copy()
+                crop_roi[:, 2] -= (x0, y0)
+                samples = np.stack((stage4.masks.skin, stage4.masks.neck), axis=-1).astype(np.float32)
+                roi_samples = cv2.warpAffine(samples, crop_roi, (x1 - x0, y1 - y0),
+                                             flags=cv2.INTER_LINEAR)
+                skin = (roi_samples[..., 0] >= .999) & (roi_matte[..., 0] > .8)
+                neck = roi_samples[..., 1] >= .999
+                plate_roi_u8 = stage4.plate[y0:y1, x0:x1]
+                _lens = bool(getattr(stage4.options, 'camera_lens_grain_match', False))
+                _seed = grain_match._seed(frame_index, track_id, (x0, y0))
+                if roi_target is None:
+                    roi_target = roi_target_u8.astype(np.float32)
+                plate_roi = plate_roi_u8.astype(np.float32)
+                with _prof('stage4_camera'):
+                    roi_paste = camera_match(
+                        roi_paste, plate_roi, skin, neck,
+                        acuity=stage4.settings.acuity, grain=stage4.settings.grain,
+                        seed=_seed, lens=_lens)
+                with _prof('stage4_composite'):
+                    blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
+                                   if stage4.settings.mode == 'multiband' else
+                                   linear_blend.blend(roi_paste, roi_target, roi_matte))
+            else:
+                if roi_target is None:
+                    roi_target = roi_target_u8.astype(np.float32)
+                # The default composite, mixed in LINEAR LIGHT and rounded (roop.linear_blend):
+                # an sRGB code-value mix darkened every soft matte edge that meets a contrasting
+                # occluder, and the truncating cast below took another 0.5 level off the same
+                # band. Exact wherever the matte is 0 or 1.
+                blended_roi = linear_blend.blend(roi_paste, roi_target, roi_matte)
 
         # ProcessMgr supplies an accumulating destination that is already
         # private from the original plate.  Re-copying that entire frame here
@@ -1141,8 +1210,7 @@ class MaskingMixin:
         Two ramp shapes, selected by `mask_edge_mode`:
 
           'gaussian'  (default, unchanged) erode + Gaussian, below.
-          'distance'  a normalised distance transform with a sigmoid falloff,
-                      `roop.temporal_smoother.soft_distance_matte`.
+          'distance'  a normalised distance transform with a sigmoid falloff.
 
         WHY THE SECOND ONE EXISTS. A Gaussian applied to a BINARY region does
         not produce a ramp of constant width: at a convex corner (temple, chin
@@ -1343,7 +1411,7 @@ class MaskingMixin:
             return None
         return x0, y0, x1, y1, crop_x0, crop_y0, crop_x1, crop_y1
 
-    def process_mask(self, processor, frame:Frame, target:Frame, orig_frame:Frame=None, target_face:Face=None, M=None, tgt_pitch_deg:float=0.0, reuse_mask=None, rotation_action=None, region=None, defer_composite=False):
+    def process_mask(self, processor, frame:Frame, target:Frame, orig_frame:Frame=None, target_face:Face=None, M=None, tgt_pitch_deg:float=0.0, reuse_mask=None, rotation_action=None, region=None, defer_composite=False, mask_input=None):
         """Mask `target` back toward `frame`. Returns (result, img_mask).
 
         `reuse_mask` skips straight to compositing with an already-computed mask.
@@ -1489,6 +1557,9 @@ class MaskingMixin:
                                       flags=cv2.INTER_LINEAR,
                                       borderMode=cv2.BORDER_CONSTANT, borderValue=1.0)
         else:
+            # `mask_input`: the crop with other faces' pixels neutralised (face_overlap.isolate_crop) — the model's
+            # input only; `frame` stays the composite / edge-guide base.
+            _infer_src = frame if mask_input is None else mask_input
             if p_name == 'mask_sam2':
                 img_mask = processor.get_crop_mask(
                     getattr(self._tls, 'frame_idx', None),
@@ -1496,7 +1567,7 @@ class MaskingMixin:
                     frame.shape)
             elif p_name == 'mask_xseg3':
                 img_mask = processor.Run(
-                    frame,
+                    _infer_src,
                     self.options.masking_text,
                     target_face=target_face,
                     frame_idx=getattr(self._tls, 'frame_idx', None),
@@ -1505,7 +1576,7 @@ class MaskingMixin:
                 )
             elif p_name == 'mask_realityux':
                 img_mask = processor.Run(
-                    frame,
+                    _infer_src,
                     self.options.masking_text,
                     target_face=target_face,
                     frame_faces=getattr(self._tls, 'frame_faces', None),
@@ -1527,7 +1598,7 @@ class MaskingMixin:
             else:
                 if p_name not in ('mask_occluder', 'mask_xseg3'):
                     self._tls._last_rux_occ = None
-                img_mask = processor.Run(frame, self.options.masking_text)
+                img_mask = processor.Run(_infer_src, self.options.masking_text)
                 if p_name == 'mask_xseg' and mask_guided_filter_enabled():
                     with _prof('mask_refine'):
                         img_mask = refine_mask_edges(img_mask, frame)
@@ -1888,7 +1959,7 @@ class MaskingMixin:
             plate = self.apply_color_transfer(plate, roi)
 
             m = mask[:, :, np.newaxis]
-            frame[min_y:max_y, min_x:max_x] = (plate * m + roi * (1 - m)).astype(np.uint8)
+            frame[min_y:max_y, min_x:max_x] = linear_blend.blend(plate, roi, m)
 
             if self.options.show_face_area_overlay:
                 blue = np.zeros_like(frame[min_y:max_y, min_x:max_x])
@@ -1965,7 +2036,7 @@ class MaskingMixin:
             mask *= max(0.0, min(1.0, float(strength)))
 
             mask = mask[:, :, np.newaxis]
-            blended = (color_corrected_mouth * mask + roi * (1 - mask)).astype(np.uint8)
+            blended = linear_blend.blend(color_corrected_mouth, roi, mask)
             frame[min_y:max_y, min_x:max_x] = blended
 
             if self.options.show_face_area_overlay:

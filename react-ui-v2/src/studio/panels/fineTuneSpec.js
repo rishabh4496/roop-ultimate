@@ -26,14 +26,16 @@ import { UPSCALERS } from '../preview/upscalers';
 const isOn = (x) => x === true;
 const startsWith = (prefix) => (x) => String(x || '').startsWith(prefix);
 
-/** 1.0's three restoration tiers (FaceSwap.jsx RESTORATION_TIERS): one click sets the restorer and its mode. */
+/** 1.0's restoration tiers (FaceSwap.jsx RESTORATION_TIERS): one click sets the restorer and its mode. */
 export const RESTORATION_TIERS = [
-  { id: 'fast', label: 'Fast', note: '25–60 FPS', hint: 'GPEN-512 / GFPGAN: realtime scrubbing.', patch: { restoration_mode: 'fast', selected_enhancer: 'GPEN' } },
-  { id: 'balanced', label: 'Balanced', note: 'CodeFormer w 0.6', hint: 'CodeFormer at the optimal fidelity weight.', patch: { restoration_mode: 'balanced', selected_enhancer: 'Codeformer', codeformer_fidelity: 0.6 } },
-  { id: 'vfx', label: 'VFX Master', note: '2–6 FPS', hint: 'Tile Diffusion: offline rendering only.', patch: { restoration_mode: 'vfx', selected_enhancer: 'Tile Diffusion Synthesizer' } },
+  { id: 'fast', label: 'Fast', note: '25–60 FPS', hint: 'GPEN-512 / GFPGAN: realtime scrubbing.', patch: { restoration_mode: 'fast', selected_enhancer: 'GPEN', ultra_diffusion_refiner: false } },
+  { id: 'balanced', label: 'Balanced', note: 'CodeFormer w 0.6', hint: 'CodeFormer at the optimal fidelity weight.', patch: { restoration_mode: 'balanced', selected_enhancer: 'Codeformer', codeformer_fidelity: 0.6, ultra_diffusion_refiner: false } },
+  { id: 'vfx', label: 'VFX Master', note: '2–6 FPS', hint: 'Tile Diffusion: offline rendering only.', patch: { restoration_mode: 'vfx', selected_enhancer: 'Tile Diffusion Synthesizer', ultra_diffusion_refiner: false } },
+  { id: 'ultra', label: 'Ultra Photoreal (Offline)', note: 'needs local model', hint: 'UltraMax plus a diffusion detail pass from app/models/diffusion/ultra. Offline only; without that model faces are not refined.', patch: { restoration_mode: 'vfx', selected_enhancer: 'UltraMax', ultra_diffusion_refiner: true } },
 ];
-export function restorationTierOf(enhancer) {
+export function restorationTierOf(enhancer, ultra = false) {
   const e = String(enhancer || '');
+  if (e === 'UltraMax' && ultra === true) return 'ultra';
   if (e === 'GPEN' || e === 'GFPGAN') return 'fast';
   if (e.toLowerCase().startsWith('codeformer')) return 'balanced';
   if (e === 'Tile Diffusion Synthesizer' || e === 'Tile Diffusion') return 'vfx';
@@ -187,18 +189,6 @@ export const FINE_TUNE = [
       { custom: 'temporal', keys: Array.from(new Set(TEMPORAL_MODES.flatMap((m) => Object.keys(m.patch)))) },
       { key: 'temporal_detection' },
       { key: 'temporal_smart_skip' },
-      { key: 'stabilize_face' },
-      { key: 'stabilize_method', options: [{ value: 'one_euro', label: 'One Euro' }, { value: 'kalman', label: 'Kalman' }, { value: 'ema', label: 'EMA' }], when: (v) => isOn(v('stabilize_face')) },
-      { key: 'stabilize_min_cutoff', when: (v) => isOn(v('stabilize_face')) && (v('stabilize_method') || 'one_euro') === 'one_euro' },
-      { key: 'stabilize_beta', when: (v) => isOn(v('stabilize_face')) && (v('stabilize_method') || 'one_euro') === 'one_euro' },
-      { key: 'stabilize_landmarks' },
-      { key: 'stabilize_enhancer' },
-      { key: 'stabilize_enhancer_strength', when: (v) => isOn(v('stabilize_enhancer')) },
-      { key: 'stabilize_mask' },
-      { key: 'stabilize_mask_strength', when: (v) => isOn(v('stabilize_mask')) },
-      { key: 'mask_flow_warp', when: (v) => isOn(v('stabilize_mask')) },
-      { key: 'stabilize_hf_texture' },
-      { key: 'stabilize_hf_texture_weight', when: (v) => isOn(v('stabilize_hf_texture')) },
     ],
   },
   {
@@ -253,15 +243,9 @@ export const FINE_TUNE = [
     id: 'pose',
     title: 'Pose, angle & system',
     items: [
-      { key: 'use_3d_recon' },
-      { key: 'use_source_bank' },
-      { key: 'use_frontalization', label: 'Frontalize angled faces' },
-      { key: 'frontalization_threshold', when: (v) => isOn(v('use_frontalization')) },
       { key: 'jaw_reshape' },
       { key: 'jaw_reshape_strength', when: (v) => isOn(v('jaw_reshape')) },
       { key: 'swap_identity_strength' },
-      { key: 'dense_piecewise_warp' },
-      { key: 'swap_contour_morph', when: (v) => isOn(v('dense_piecewise_warp')) },
       { key: 'vr_mode' },
       { key: 'autorotate_faces' },
     ],

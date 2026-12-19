@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 import roop.globals
-from roop.appearance_conditioning import VERY_DARK, _soft_mask
+from roop.appearance_conditioning import VERY_DARK, _soft_mask, skin_stats_index, skin_stats_mask
 
 # Per-thread work buffers for `_color_transfer_lct`: (float32 in, float32 out, uint8 out) per crop
 # shape. The two lighting calls per swapped face alternate between a 256 px and a 512 px crop on the
@@ -100,7 +100,7 @@ class ColorTransferMixin:
         if sat_strength > 1e-6:
             out_hsv = cv2.cvtColor(out[:, :, :3], cv2.COLOR_BGR2HSV).astype(np.float32)
             ref_hsv = cv2.cvtColor(ref[:, :, :3], cv2.COLOR_BGR2HSV).astype(np.float32)
-            sample = mask > 0.35
+            sample = (mask > 0.35) & (skin_stats_mask(out.shape) > 0)
             if int(sample.sum()) >= 64:
                 src_s = float(np.median(out_hsv[:, :, 1][sample]))
                 ref_s = float(np.median(ref_hsv[:, :, 1][sample]))
@@ -195,7 +195,7 @@ class ColorTransferMixin:
             t_low = cv2.GaussianBlur(t_l, (0, 0), sigmaX=sigma_amb, sigmaY=sigma_amb)
             s_low = cv2.GaussianBlur(s_l, (0, 0), sigmaX=sigma_amb, sigmaY=sigma_amb)
 
-            skin_sample = mask > 0.20
+            skin_sample = (mask > 0.20) & (skin_stats_mask(out.shape) > 0)
             if int(skin_sample.sum()) >= 64:
                 cx, cy = (w - 1) * 0.5, (h - 1) * 0.5
                 yy, xx = np.ogrid[:h, :w]
@@ -258,7 +258,7 @@ class ColorTransferMixin:
             w_m = w_mid / w_sum
             w_h = w_high / w_sum
 
-            sample = mask > 0.35
+            sample = (mask > 0.35) & (skin_stats_mask(out.shape) > 0)
             if int(sample.sum()) >= 64:
                 def get_zone_delta(chan_idx, zone_weights):
                     s_chan = s_lab[:, :, chan_idx]
@@ -364,8 +364,9 @@ class ColorTransferMixin:
         if source.ndim == 3 and source.shape[2] >= 3:
             bg = cv2.absdiff(source[:, :, 0], source[:, :, 1])
             gr = cv2.absdiff(source[:, :, 1], source[:, :, 2])
-            if (float(cv2.mean(bg)[0]) < 5.0 and
-                    float(cv2.mean(gr)[0]) < 5.0 and
+            inner = skin_stats_mask(source.shape)
+            if (float(cv2.mean(bg, mask=inner)[0]) < 5.0 and
+                    float(cv2.mean(gr, mask=inner)[0]) < 5.0 and
                     not controls_active and
                     not (getattr(roop.globals, 'target_conditioned_appearance', False)
                          and appearance is not None)):
@@ -400,8 +401,8 @@ class ColorTransferMixin:
 
         source = cv2.cvtColor(source, cv2.COLOR_BGR2LAB).astype("float32")
         target = cv2.cvtColor(target, cv2.COLOR_BGR2LAB).astype("float32")
-        source_mean, source_std = cv2.meanStdDev(source)
-        target_mean, target_std = cv2.meanStdDev(target)
+        source_mean, source_std = cv2.meanStdDev(source, mask=skin_stats_mask(source.shape))
+        target_mean, target_std = cv2.meanStdDev(target, mask=skin_stats_mask(target.shape))
         source_mean = source_mean.reshape(1, 1, 3)
         source_std  = np.maximum(source_std.reshape(1, 1, 3), 1.0)  # guard near-zero
         target_mean = target_mean.reshape(1, 1, 3)
@@ -434,9 +435,7 @@ class ColorTransferMixin:
             if t_lab.shape[:2] != (h, w):
                 t_lab = cv2.resize(t_lab, (w, h), interpolation=cv2.INTER_AREA)
             mask = _soft_mask((h, w))
-            sample = mask > 0.35
-            if int(sample.sum()) < 64:
-                sample = np.ones((h, w), dtype=bool)
+            sample = skin_stats_mask((h, w)) > 0
             s_l = s_lab[:, :, 0]
             t_l = t_lab[:, :, 0]
             s_vals = s_l[sample]
@@ -514,15 +513,10 @@ class ColorTransferMixin:
             a bare float would clamp only channel 0.)
         """
         s_lab = cv2.cvtColor(source, cv2.COLOR_BGR2LAB)
-        # A 512x512 crop has 262k pixels. The transform is only 3x3, so using
-        # every 16th pixel gives 16,384 spatially distributed samples, which is
-        # more than enough for stable first/second-order colour statistics. The
-        # previous stride of 4 accidentally used 65,536 samples despite the
-        # original 16k design note, making this twice-per-face stage needlessly
-        # expensive. The source keeps its whole LAB image for the final transform;
-        # the target is only ever read at the sampled pixels.
-        s_sub = s_lab.reshape(-1, 3)[::16].astype(np.float32)
-        t_sub_bgr = np.ascontiguousarray(target.reshape(-1, 3)[::16]).reshape(-1, 1, 3)
+        # A 3x3 transform needs only a few thousand samples: every 8th inner-skin
+        # pixel. The target is only ever converted at the sampled pixels.
+        s_sub = s_lab.reshape(-1, 3)[skin_stats_index(source.shape)[::8]].astype(np.float32)
+        t_sub_bgr = target.reshape(-1, 3)[skin_stats_index(target.shape)[::8]].reshape(-1, 1, 3)
         t_sub = cv2.cvtColor(t_sub_bgr, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
         s_mean, t_mean = s_sub.mean(0), t_sub.mean(0)
         eps = np.eye(3, dtype=np.float32) * 1e-4
@@ -558,10 +552,12 @@ class ColorTransferMixin:
         symmetric, artifact-resistant full second-order match."""
         s = source.astype(np.float32).reshape(-1, 3)
         t = target.astype(np.float32).reshape(-1, 3)
-        s_mean, t_mean = s.mean(0), t.mean(0)
+        s_in = s[skin_stats_index(source.shape)]
+        t_in = t[skin_stats_index(target.shape)]
+        s_mean, t_mean = s_in.mean(0), t_in.mean(0)
         eps = np.eye(3, dtype=np.float32) * 1e-4
-        Cs = np.cov(s, rowvar=False).astype(np.float32) + eps
-        Ct = np.cov(t, rowvar=False).astype(np.float32) + eps
+        Cs = np.cov(s_in, rowvar=False).astype(np.float32) + eps
+        Ct = np.cov(t_in, rowvar=False).astype(np.float32) + eps
 
         ws, Vs = np.linalg.eigh(Cs)
         ws = np.clip(ws, 1e-6, None)
@@ -598,7 +594,8 @@ class ColorTransferMixin:
         """
         shape = source.shape
         s = source.astype(np.float32).reshape(-1, 3)
-        t = target.astype(np.float32).reshape(-1, 3)
+        t = target.astype(np.float32).reshape(-1, 3)[skin_stats_index(target.shape)]
+        inner = skin_stats_index(shape)
         rng = np.random.default_rng(0)
 
         for _ in range(iterations):
@@ -608,11 +605,13 @@ class ColorTransferMixin:
             t_proj = t @ rot
             for c in range(3):
                 sc, tc = s_proj[:, c], t_proj[:, c]
-                lo = float(min(sc.min(), tc.min()))
-                hi = float(max(sc.max(), tc.max()))
+                s_in = sc[inner]
+                s_lo, s_hi = float(s_in.min()), float(s_in.max())
+                lo = min(s_lo, float(tc.min()))
+                hi = max(s_hi, float(tc.max()))
                 if hi - lo < 1e-6:
                     continue
-                s_hist, _ = np.histogram(sc, bins, (lo, hi))
+                s_hist, _ = np.histogram(s_in, bins, (lo, hi))
                 t_hist, _ = np.histogram(tc, bins, (lo, hi))
                 s_cdf = np.cumsum(s_hist).astype(np.float32)
                 t_cdf = np.cumsum(t_hist).astype(np.float32)
@@ -633,23 +632,13 @@ class ColorTransferMixin:
                                                                  dtype=np.float32))
                               .clip(0, bins - 1)]
                 lut = inv[(s_cdf * (bins - 1)).astype(np.int32).clip(0, bins - 1)]
-                idx = ((sc - lo) * ((bins - 1) / (hi - lo))).astype(np.int32)
+                # pixels outside the sampled range (hair, background) are shifted, not flattened
+                clipped = np.clip(sc, s_lo, s_hi)
+                idx = ((clipped - lo) * ((bins - 1) / (hi - lo))).astype(np.int32)
                 np.clip(idx, 0, bins - 1, out=idx)
-                s_proj[:, c] = lut[idx]
+                s_proj[:, c] = lut[idx] + (sc - clipped)
             s = s_proj @ rot.T
 
         return np.clip(s, 0, 255).astype(np.uint8).reshape(shape)
 
 
-    def synchronize_stereo_specular_masks(
-        self,
-        mask_l: np.ndarray,
-        mask_r: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Stage 21: Synchronize Stage 12 specular highlight masks across Left and Right face crops."""
-        if mask_l is None or mask_r is None:
-            return mask_l, mask_r
-        ml = mask_l.astype(np.float32)
-        mr = mask_r.astype(np.float32)
-        synced = np.clip(0.5 * (ml + mr), 0.0, 1.0)
-        return synced.astype(mask_l.dtype), synced.astype(mask_r.dtype)

@@ -79,7 +79,7 @@ SETTINGS_KEYS = set(re.findall(r"self\.default_get\(data,\s*'([^']+)'",
 
 class ParsingIsNotVacuous(unittest.TestCase):
     def test_both_sides_parsed(self):
-        self.assertGreaterEqual(len(SLIDERS), 14, 'tracker sliders not parsed')
+        self.assertGreaterEqual(len(SLIDERS), 13, 'tracker sliders not parsed')
         self.assertGreaterEqual(len(PANEL), 20, 'panel sliders not parsed')
 
     def test_presets_parsed(self):

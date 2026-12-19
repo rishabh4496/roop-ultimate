@@ -38,9 +38,30 @@ COLORS = {
     'carve': (0, 0, 230),
     'preserve': (230, 60, 0),
     'brush': (0, 220, 255),
+    'silhouette': (220, 255, 0),          # cyan/emerald 3D silhouette contour
+    'self_occlusion': (180, 40, 255),     # magenta/crimson self-occlusion heatmap
+    'hair_matte': (245, 110, 210),        # violet soft hair alpha matte
+    'flow_disocclusion': (0, 150, 255),   # amber flow disocclusion map
+    'overlap_ownership': (60, 220, 110),  # emerald default face territory
 }
+#: Distinct per-face palette for overlap_ownership when multiple faces interact.
+OVERLAP_PALETTE = (
+    (60, 220, 110),
+    (255, 150, 50),
+    (80, 170, 255),
+    (220, 90, 240),
+    (0, 220, 240),
+)
 #: Opacity a fully weighted pixel gets in the overlay PNG.
-LAYER_OPACITY = {'alpha': 0.45, 'carve': 0.85, 'preserve': 0.85, 'brush': 0.85}
+LAYER_OPACITY = {
+    'alpha': 0.45, 'carve': 0.85, 'preserve': 0.85, 'brush': 0.85,
+    'silhouette': 0.85, 'self_occlusion': 0.75, 'hair_matte': 0.80,
+    'flow_disocclusion': 0.80, 'overlap_ownership': 0.55,
+}
+DIAGNOSTIC_MODES = (
+    'off', 'matte', 'silhouette', 'self_occlusion',
+    'hair_matte', 'flow_disocclusion', 'overlap_ownership',
+)
 
 LOCK_ACQUIRED = 'ACQUIRED'
 LOCK_HELD = 'HELD'
@@ -66,17 +87,20 @@ class FaceRecord:
 
 
 class DiagnosticSink:
-    def __init__(self):
+    def __init__(self, mode: str = 'off'):
         self.faces: List[FaceRecord] = []
+        self.mode: str = str(mode or 'off').strip().lower()
 
     def record(self, *, source_index, target_face, source_embedding, matrix=None,
                bundle=None, alpha=None, brush=None, rotation_action=None,
-               gate_distance=None, gated=False):
+               gate_distance=None, gated=False,
+               geometry=None, hair_alpha=None, crop_shape=None,
+               flow_disocclusion=None, overlap_mask=None):
         """Called by ProcessMgr.process_face once per painted face. Never raises."""
         try:
-            from roop.utilities import compute_cosine_distance
+            from roop.identity_manager import cosine_distance
             emb = getattr(target_face, 'embedding', None)
-            src_dist = (float(compute_cosine_distance(emb, source_embedding))
+            src_dist = (cosine_distance(emb, source_embedding)
                         if emb is not None and source_embedding is not None else None)
             kps = getattr(target_face, 'kps', None)
             get = target_face.get if isinstance(target_face, dict) else (lambda k, d=None: d)
@@ -95,17 +119,56 @@ class DiagnosticSink:
                 synthetic=synthetic,
                 rotated=rotation_action is not None,
             )
-            if bundle is not None and matrix is not None and rotation_action is None:
-                from roop.mask_engine import fit_mask
-                boundary = bundle.boundary
+            if matrix is not None and rotation_action is None:
+                from roop.mask_engine import SIZE as _S4, fit_mask
                 rec.matrix = np.asarray(matrix, dtype=np.float64)
-                rec.layers = {
-                    'alpha': fit_mask(alpha if alpha is not None else bundle.final_alpha),
-                    'carve': np.clip(boundary * (1.0 - bundle.xseg), 0.0, 1.0),
-                    'preserve': np.clip(boundary * (1.0 - bundle.semantic), 0.0, 1.0),
-                }
-                if brush is not None:
-                    rec.layers['brush'] = fit_mask(brush)
+                if bundle is not None:
+                    boundary = bundle.boundary
+                    rec.layers = {
+                        'alpha': fit_mask(alpha if alpha is not None else bundle.final_alpha),
+                        'carve': np.clip(boundary * (1.0 - bundle.xseg), 0.0, 1.0),
+                        'preserve': np.clip(boundary * (1.0 - bundle.semantic), 0.0, 1.0),
+                    }
+                    if brush is not None:
+                        rec.layers['brush'] = fit_mask(brush)
+                if geometry is not None:
+                    sil = getattr(geometry, 'silhouette_mask', None)
+                    if sil is not None:
+                        sil_f = fit_mask((np.asarray(sil, np.float32) > 0).astype(np.float32))
+                        # Extract crisp contour ring + gentle interior fill for silhouette visibility
+                        padded = np.pad(sil_f > 0.5, 2, mode='constant')
+                        edge = (
+                            padded[2:-2, 2:-2]
+                            & ~(padded[:-4, 2:-2] & padded[4:, 2:-2] & padded[2:-2, :-4] & padded[2:-2, 4:])
+                        )
+                        rec.layers['silhouette'] = np.where(edge, 1.0, sil_f * 0.18).astype(np.float32)
+                    occ = getattr(geometry, 'self_occlusion_mask', None)
+                    if occ is not None:
+                        rec.layers['self_occlusion'] = np.clip(fit_mask(occ), 0.0, 1.0)
+                if hair_alpha is not None and isinstance(hair_alpha, (tuple, list)) and len(hair_alpha) == 2:
+                    ha_roi, ha_box = hair_alpha
+                    if ha_roi is not None and ha_box is not None:
+                        import cv2
+                        ch, cw = (crop_shape[:2] if crop_shape else (_S4, _S4))
+                        x0 = max(0, int(round(ha_box[0] * _S4 / float(max(1, cw)))))
+                        y0 = max(0, int(round(ha_box[1] * _S4 / float(max(1, ch)))))
+                        x1 = min(_S4, int(round(ha_box[2] * _S4 / float(max(1, cw)))))
+                        y1 = min(_S4, int(round(ha_box[3] * _S4 / float(max(1, ch)))))
+                        if x1 > x0 and y1 > y0:
+                            hm = np.zeros((_S4, _S4), np.float32)
+                            resized = cv2.resize(np.asarray(ha_roi, np.float32), (x1 - x0, y1 - y0),
+                                                 interpolation=cv2.INTER_LINEAR)
+                            hm[y0:y1, x0:x1] = np.clip(1.0 - resized, 0.0, 1.0)
+                            rec.layers['hair_matte'] = hm
+                if flow_disocclusion is not None:
+                    rec.layers['flow_disocclusion'] = np.clip(fit_mask(flow_disocclusion), 0.0, 1.0)
+                elif bundle is not None:
+                    rec.layers['flow_disocclusion'] = np.clip(
+                        bundle.boundary * (1.0 - np.minimum(bundle.xseg, bundle.semantic)), 0.0, 1.0)
+                if overlap_mask is not None:
+                    rec.layers['overlap_ownership'] = np.clip(fit_mask(overlap_mask), 0.0, 1.0)
+                elif bundle is not None:
+                    rec.layers['overlap_ownership'] = np.clip(fit_mask(bundle.boundary), 0.0, 1.0)
             self.faces.append(rec)
         except Exception as exc:  # a diagnostic must never break the swap it watches
             print(f"[Diagnostics] face record skipped: {type(exc).__name__}: {exc}", flush=True)
@@ -122,17 +185,30 @@ def source_embedding(faceset) -> Optional[np.ndarray]:
     return getattr(faces[0], 'embedding', None) if faces else None
 
 
-def overlay_rgba(sink: DiagnosticSink, frame_shape) -> Optional[np.ndarray]:
+def _layers_for_mode(mode: Optional[str]) -> tuple:
+    m = str(mode or 'matte').strip().lower()
+    if m in ('silhouette', 'self_occlusion', 'hair_matte', 'flow_disocclusion', 'overlap_ownership'):
+        return (m,)
+    if m == 'all':
+        return ('alpha', 'preserve', 'carve', 'brush', 'silhouette', 'hair_matte')
+    return ('alpha', 'preserve', 'carve', 'brush')
+
+
+def overlay_rgba(sink: DiagnosticSink, frame_shape, mode: Optional[str] = None) -> Optional[np.ndarray]:
     """BGRA uint8 frame-size overlay of every recorded face's layers; None when no face has layers."""
     import cv2
 
+    active_mode = (mode if mode is not None else getattr(sink, 'mode', 'matte')) or 'matte'
+    if str(active_mode).strip().lower() == 'off' and mode is not None:
+        return None
+    layer_names = _layers_for_mode('matte' if str(active_mode).strip().lower() == 'off' else active_mode)
     h, w = int(frame_shape[0]), int(frame_shape[1])
     acc = np.zeros((h, w, 3), np.float32)
     opacity = np.zeros((h, w), np.float32)
     drew = False
     # Green under the rest, so a carve or a preserved region reads on top of the swap area.
-    for name in ('alpha', 'preserve', 'carve', 'brush'):
-        for rec in sink.faces:
+    for name in layer_names:
+        for face_idx, rec in enumerate(sink.faces):
             layer = rec.layers.get(name)
             if layer is None or rec.matrix is None:
                 continue
@@ -143,7 +219,11 @@ def overlay_rgba(sink: DiagnosticSink, frame_shape) -> Optional[np.ndarray]:
             if not np.any(a > 0.004):
                 continue
             drew = True
-            color = np.asarray(COLORS[name], np.float32)
+            bgr_color = (
+                OVERLAP_PALETTE[face_idx % len(OVERLAP_PALETTE)]
+                if name == 'overlap_ownership' else COLORS[name]
+            )
+            color = np.asarray(bgr_color, np.float32)
             acc = acc * (1.0 - a[..., None]) + color * a[..., None]
             opacity = opacity + a * (1.0 - opacity)
     if not drew:
@@ -154,10 +234,10 @@ def overlay_rgba(sink: DiagnosticSink, frame_shape) -> Optional[np.ndarray]:
     return out
 
 
-def overlay_dataurl(sink: DiagnosticSink, frame_shape) -> Optional[str]:
+def overlay_dataurl(sink: DiagnosticSink, frame_shape, mode: Optional[str] = None) -> Optional[str]:
     import cv2
 
-    img = overlay_rgba(sink, frame_shape)
+    img = overlay_rgba(sink, frame_shape, mode=mode)
     if img is None:
         return None
     ok, buf = cv2.imencode('.png', img)
@@ -245,12 +325,18 @@ def _pose(p) -> Optional[List[float]]:
 
 
 def collect(sink: DiagnosticSink, frame_shape, detected_boxes, detected_kps, person_ids,
-            *, acquire, hold) -> dict:
+            *, acquire, hold, mode: Optional[str] = None) -> dict:
+    active_mode = (mode if mode is not None else getattr(sink, 'mode', 'matte')) or 'matte'
     return {
-        'mask_overlay': overlay_dataurl(sink, frame_shape),
+        'overlay_mode': str(active_mode).strip().lower(),
+        'mask_overlay': overlay_dataurl(sink, frame_shape, mode=mode),
         'faces': hud(sink, detected_boxes, detected_kps, person_ids, acquire=acquire, hold=hold),
         'thresholds': {'acquire': float(acquire), 'hold': float(hold)},
-        'colors': {'swap': 'green', 'xseg_carve': 'red', 'parser_preserve': 'blue', 'brush': 'yellow'},
+        'colors': {
+            'swap': 'green', 'xseg_carve': 'red', 'parser_preserve': 'blue', 'brush': 'yellow',
+            'silhouette': 'cyan', 'self_occlusion': 'magenta', 'hair_matte': 'violet',
+            'flow_disocclusion': 'amber', 'overlap_ownership': 'emerald',
+        },
         'execution': execution(),
     }
 
@@ -270,9 +356,9 @@ def execution() -> dict:
     }
 
 
-def begin() -> DiagnosticSink:
+def begin(mode: str = 'off') -> DiagnosticSink:
     import roop.globals as g
-    sink = DiagnosticSink()
+    sink = DiagnosticSink(mode=mode)
     g.preview_diagnostics = sink
     return sink
 

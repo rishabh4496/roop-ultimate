@@ -79,12 +79,6 @@ class AuditRegressionTests(unittest.TestCase):
         self.assertIn('erosion_px = max(1, blend_px // 4)', source)
         self.assertNotIn('erosion_px = max(1, blend_px // 2)', source)
 
-    def test_realswap_suppresses_secondary_band_at_extreme_yaw(self):
-        source = _read('roop', 'processors', 'FaceSwapInsightFace.py')
-        self.assertIn('solve_pose_jaw_5pt', source)
-        self.assertIn("ROOP_REALSWAP_LATERAL_SKIP_DEG', '65'", source)
-        self.assertIn('self._lateral_skips += 1', source)
-        self.assertIn('if yaw is not None and abs(yaw) >= self._LATERAL_SKIP_DEG:', source)
 
     def test_batch_process_regular_accepts_stabilization_parameters(self):
         tree = ast.parse(_read('roop', 'core.py'))

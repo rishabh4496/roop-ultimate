@@ -79,53 +79,21 @@ class ParserClassLookupIsBitIdentical(unittest.TestCase):
         self.assertEqual(_MATTE_PROTECT_LUT[255], 0.0)
 
 
-class WarpGridIsTheSameGrid(unittest.TestCase):
-    def test_grid_equals_meshgrid_and_is_read_only(self):
-        from roop.temporal_smoother import _sampling_grid
-        for h, w in ((512, 512), (96, 128), (1, 7)):
-            gx, gy = _sampling_grid(h, w)
-            rx, ry = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-            self.assertTrue(np.array_equal(gx, rx) and gx.dtype == rx.dtype)
-            self.assertTrue(np.array_equal(gy, ry) and gy.dtype == ry.dtype)
-            with self.assertRaises(ValueError):
-                gx[0, 0] = 1.0
-            self.assertIs(_sampling_grid(h, w)[0], gx)
-
-    def test_warp_output_unchanged(self):
-        import cv2
-        from roop.temporal_smoother import HighFrequencyFlowStabilizer as _S
-        rng = np.random.default_rng(5)
-        img = rng.uniform(0, 255, (64, 80, 3)).astype(np.float32)
-        flow = rng.uniform(-3, 3, (16, 20, 2)).astype(np.float32)
-        got = _S._warp(img, flow, img.shape[:2])
-        f = cv2.resize(flow, (80, 64), interpolation=cv2.INTER_LINEAR).copy()
-        f[..., 0] *= 80.0 / 20.0
-        f[..., 1] *= 64.0 / 16.0
-        gx, gy = np.meshgrid(np.arange(80, dtype=np.float32), np.arange(64, dtype=np.float32))
-        want = cv2.remap(img, gx + f[..., 0], gy + f[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-        self.assertTrue(np.array_equal(got, want))
-
-
 def _reference_hist_match(face_img, orig_crop, strength):
-    """The pre-Phase-3 MergerMixin.apply_hist_match, verbatim."""
+    """MergerMixin.apply_hist_match without OpenCV: the NumPy statement of the same match."""
     import cv2
+    from roop.appearance_conditioning import skin_stats_mask
+    from roop.procmgr_merger import _match_table
     s = float(strength)
     if abs(s) < 1e-6:
         return face_img
     s = min(1.0, max(0.0, s))
+    src_in, ref_in = skin_stats_mask(face_img.shape) > 0, skin_stats_mask(orig_crop.shape) > 0
     matched = np.empty_like(face_img)
     for c in range(3):
-        src_c = face_img[:, :, c]
-        src_hist = np.bincount(src_c.ravel(), minlength=256).astype(np.float64)
-        ref_hist = np.bincount(orig_crop[:, :, c].ravel(), minlength=256).astype(np.float64)
-        src_total, ref_total = src_hist.sum(), ref_hist.sum()
-        if src_total <= 0 or ref_total <= 0:
-            matched[:, :, c] = src_c
-            continue
-        src_cdf = np.cumsum(src_hist) / src_total
-        ref_cdf = np.cumsum(ref_hist) / ref_total
-        lut = np.interp(src_cdf, ref_cdf, np.arange(256, dtype=np.float64))
-        matched[:, :, c] = np.clip(lut, 0, 255).astype(np.uint8)[src_c]
+        src_hist = np.bincount(face_img[:, :, c][src_in], minlength=256).astype(np.float64)
+        ref_hist = np.bincount(orig_crop[:, :, c][ref_in], minlength=256).astype(np.float64)
+        matched[:, :, c] = _match_table(src_hist, ref_hist)[face_img[:, :, c]]
     if s >= 1.0 - 1e-6:
         return matched
     return cv2.addWeighted(matched, s, face_img, 1.0 - s, 0)
@@ -169,31 +137,6 @@ class HistMatchIsBitIdentical(unittest.TestCase):
         self.assertIsNone(_hist_match_lut(big[:, :, :2], big[:, :, :2]))
         m = self._m()
         self.assertTrue(np.array_equal(m.apply_hist_match(view, big, 1.0), _reference_hist_match(view, big, 1.0)))
-
-
-class BilateralChannelMeanIsBitIdentical(unittest.TestCase):
-    def test_matches_np_mean_over_channels(self):
-        from roop.temporal_smoother import _mean_abs_diff_channels
-        rng = np.random.default_rng(21)
-        for shape in ((512, 512, 3), (256, 256, 3), (96, 128, 3), (7, 5, 3), (1, 1, 3), (513, 257, 3)):
-            for scale in (1.0, 255.0, 1e-3, 3e4):
-                a = (rng.random(shape, dtype=np.float32) * scale).astype(np.float32)
-                b = (rng.random(shape, dtype=np.float32) * scale).astype(np.float32)
-                b[::3] = a[::3]                                        # exact zeros
-                want = np.mean(np.abs(a - b), axis=2)
-                got = _mean_abs_diff_channels(a, b)
-                self.assertEqual(got.dtype, want.dtype)
-                self.assertEqual(got.shape, want.shape)
-                self.assertTrue(np.array_equal(got.view(np.uint32), want.view(np.uint32)), (shape, scale))
-
-    def test_other_layouts_fall_back(self):
-        from roop.temporal_smoother import _mean_abs_diff_channels
-        rng = np.random.default_rng(22)
-        a64 = rng.random((32, 32, 3))
-        b64 = rng.random((32, 32, 3))
-        for a, b in ((a64, b64), (a64[:, :, :2].astype(np.float32), b64[:, :, :2].astype(np.float32)),
-                     (a64.astype(np.float32)[:, ::2], b64.astype(np.float32)[:, ::2])):
-            self.assertTrue(np.array_equal(_mean_abs_diff_channels(a, b), np.mean(np.abs(a - b), axis=2)))
 
 
 if __name__ == '__main__':

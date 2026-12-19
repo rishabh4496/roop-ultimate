@@ -35,13 +35,11 @@ def _assert_ordered(source, markers):
         assert a < b, f'{name_a} must run before {name_b}'
 
 
-def test_process_face_restores_then_stabilises_then_grades_then_adds_grain():
+def test_process_face_restores_then_grades_then_adds_grain():
     src = inspect.getsource(ProcessMgr.process_face)
     _assert_ordered(src, [
         ('restore', 'p.Run(_fs, _enh_face, enh_input)'),
         ('region weights', 'restore_regions.apply('),
-        ('enhancer stabiliser', 'enhanced_frame, _enh_stab_done = self._stabilize_enhanced(\n                enhanced_frame'),
-        ('flow HF stabiliser', '_hf.stabilize('),
         ('colour after restore (legacy)', "color_match_after_enhance', False)"),
         ('grain (legacy merger)', 'enhanced_frame = self.apply_merger_post('),
         ('composite', 'self.paste_upscale(fake_frame, enhanced_frame'),

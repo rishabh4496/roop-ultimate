@@ -259,12 +259,6 @@ def _release_model_caches():
         face_util = sys.modules.get("roop.face_util")
         if face_util is not None:
             face_util.release_face_analyser()
-    swapper = sys.modules.get("roop.processors.frame.face_swapper")
-    if swapper is not None:
-        with swapper.THREAD_LOCK_SWAPPER:
-            swapper.FACE_SWAPPER = swapper.FACE_SWAPPER_IO = None
-        with swapper.THREAD_LOCK_OCCLUDER:
-            swapper.FACE_OCCLUDER = None
     ada = sys.modules.get("roop.recognizer_adaface")
     if ada is not None:
         with ada._lock:

@@ -238,12 +238,6 @@ class CallSitesGoThroughTheAccessor(unittest.TestCase):
         self.assertIn('self._dispatch_tracker()', source)
         self.assertNotIn('self._dispatch_face_tracker', source)
 
-    def test_a_parallel_block_clones_the_tracker(self):
-        # A block must start from ITS warm-up: the accessor is asked for a
-        # fresh clone, not whatever this thread's previous block left behind.
-        source = self._source_of('_run_stab_parallel')
-        self.assertIn('get_thread_tracker(', source)
-        self.assertIn('fresh=True', source)
 
     def test_swap_faces_reads_the_roi_cache_per_worker(self):
         source = self._source_of('swap_faces')

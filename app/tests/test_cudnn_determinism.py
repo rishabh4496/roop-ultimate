@@ -35,17 +35,3 @@ def test_importing_core_leaves_cudnn_benchmark_off():
     assert torch.backends.cudnn.benchmark is False
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
-def test_concurrent_cuda_compositing_matches_the_single_thread_result():
-    import roop.core  # noqa: F401  (sets the global torch flags, as a render does)
-    from roop.compositing_engine import CompositingQualityEngine
-    engine = CompositingQualityEngine()
-    rng = np.random.default_rng(100)
-    p = rng.integers(0, 256, (64, 64, 3), dtype=np.uint8)
-    t = rng.integers(0, 256, (64, 64, 3), dtype=np.uint8)
-    m = rng.uniform(0.0, 1.0, (64, 64)).astype(np.float32)
-    expected = engine.composite_roi(p, t, m)
-    for _ in range(8):                                  # one pass flaked; eight rarely agree by luck
-        with futures.ThreadPoolExecutor(max_workers=8) as pool:
-            results = [f.result() for f in [pool.submit(engine.composite_roi, p, t, m) for _ in range(16)]]
-        assert all(np.array_equal(r, expected) for r in results)

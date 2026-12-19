@@ -140,18 +140,19 @@ def match_lighting(source, target, skin, strength=.6):
     return limit_delta(source, ((shadow + spec * .25) * edge * strength)[..., None])
 
 
-def expression_detail(source, target, skin, kps, strength=.35):
-    """Add bounded wrinkle-band luminance around landmarks."""
-    if strength <= 0 or kps is None or not skin.any():
-        return source
+def wrinkle_regions(shape, kps):
+    """Soft landmark bands where expression creases form (crow's feet, under-eye, glabella, nasolabial folds).
+    Returns (regions 0..1, inter-eye width), or None without a usable eye line."""
+    if kps is None:
+        return None
     eye_l, eye_r, nose, lip_l, lip_r = np.asarray(kps, dtype=np.float32)
     axis = eye_r - eye_l
     width = float(np.linalg.norm(axis))
     if width < 4:
-        return source
+        return None
     up = ((eye_l + eye_r) - (lip_l + lip_r)) * .5
     angle = np.degrees(np.arctan2(axis[1], axis[0]))
-    regions = np.zeros(skin.shape, np.float32)
+    regions = np.zeros(shape, np.float32)
     centres = (eye_l - axis * .19, eye_r + axis * .19,
                eye_l - up * .19, eye_r - up * .19,
                (eye_l + eye_r) * .5 + up * .23,
@@ -160,7 +161,17 @@ def expression_detail(source, target, skin, kps, strength=.35):
         cv2.ellipse(regions, tuple(np.rint(centre).astype(int)),
                     (max(1, round(width * .21)), max(1, round(width * .13))),
                     angle, 0, 360, 1.0, -1)
-    regions = cv2.GaussianBlur(regions, (0, 0), max(1.0, width * .055))
+    return cv2.GaussianBlur(regions, (0, 0), max(1.0, width * .055)), width
+
+
+def expression_detail(source, target, skin, kps, strength=.35):
+    """Add bounded wrinkle-band luminance around landmarks."""
+    if strength <= 0 or not skin.any():
+        return source
+    found = wrinkle_regions(skin.shape, kps)
+    if found is None:
+        return source
+    regions, width = found
     safe_skin = cv2.erode(skin.astype(np.uint8), np.ones((5, 5), np.uint8))
     gray = _luma(target)
     guide = _masked_low(gray, skin.astype(np.float32), max(1.5, width * .055))

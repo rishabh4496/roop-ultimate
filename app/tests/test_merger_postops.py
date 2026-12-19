@@ -15,6 +15,8 @@ import unittest
 import cv2
 import numpy as np
 
+from roop.appearance_conditioning import skin_stats_mask
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import roop.globals                                    # noqa: E402
@@ -218,7 +220,8 @@ class ClarityIsTheMovedUltraMaxFilter(unittest.TestCase):
         lum_midtone = np.clip(np.sin(np.pi * np.clip(L_chan / 255.0, 0.0, 1.0)), 0.0, 1.0)
         lab[:, :, 0] = np.clip(
             L_chan + 0.32 * clarity_fine_clamped * (0.65 + 0.35 * lum_midtone), 0.0, 255.0)
-        a_mean, b_mean = float(A_chan.mean()), float(B_chan.mean())
+        inner = skin_stats_mask(face_img.shape) > 0     # the moved filter now centres on skin, not the crop
+        a_mean, b_mean = float(A_chan[inner].mean()), float(B_chan[inner].mean())
         lab[:, :, 1] = a_mean + np.tanh((A_chan - a_mean) / 16.0) * 14.5
         lab[:, :, 2] = b_mean + np.tanh((B_chan - b_mean) / 18.0) * 16.0
         return cv2.cvtColor(np.clip(lab, 0.0, 255.0).astype(np.uint8), cv2.COLOR_LAB2BGR)

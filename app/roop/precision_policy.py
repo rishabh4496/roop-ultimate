@@ -141,6 +141,9 @@ POLICIES = {
     "liveportrait": _policy("LivePortrait", fp16=_UNKNOWN, mixed=_CANDIDATE,
                              bf16=_CANDIDATE,
                              reason="Patched warping graph supports TRT; stock 5-D GridSample needs CPU fallback."),
+    "face_geometry": _policy("3DMM regressor (3DDFA_V2 mb1)", fp16=_CANDIDATE, mixed=_SAFE,
+                              reason="MobileNet conv backbone, FP16 by the Stage 2 geometry brief; the frame-space pose math "
+                                     "after it is float64 numpy. Guarded per GPU by aux_canary (mb1_120x120.batch)."),
     "face_detection": _policy("Face detection", fp16=_CANDIDATE, mixed=_SAFE,
                                reason="Detection models are covered by the existing TensorRT context benchmark."),
     "recognition": _policy("Face recognition / landmarks", fp16=_CANDIDATE, mixed=_SAFE,
@@ -197,6 +200,8 @@ def canonical_model_key(model_key: str | None, model_path: str | None = None) ->
         return "liveportrait"
     if any(token in value for token in ("upscale", "esrgan", "lsdir", "nomos8k", "span_", "ultra_sharp", "clear_reality")):
         return "frame_upscaler"
+    if "3ddfa" in value or "mb1_120x120" in value:
+        return "face_geometry"
     if any(token in value for token in ("recogn", "adaface", "w600k", "1k3d68", "2d106")):
         return "recognition"
     if any(token in value for token in ("detector", "retinaface", "yoloface", "scrfd", "yunet", "det_10g")):

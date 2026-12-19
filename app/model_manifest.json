@@ -78,6 +78,64 @@
       "urls": [
         "https://huggingface.co/countfloyd/deepfake/resolve/main/xseg.onnx"
       ]
+    },
+    {
+      "file": "3ddfa_v2/mb1_120x120.onnx",
+      "family": "geometry",
+      "description": "3DDFA_V2 MobileNet 3DMM regressor (MIT, cleardusk/3DDFA_V2; weights identical to the upstream mb1_120x120.pth) - 3-D face geometry",
+      "size": 13184521,
+      "sha256": "1c0a8acd50db28987773324a9b2b816361468e3aa13cb6b212c911b889e08c3e",
+      "required": false,
+      "urls": [
+        "https://huggingface.co/Stable-Human/3ddfa_v2/resolve/main/mb1_120x120.onnx"
+      ]
+    },
+    {
+      "file": "3ddfa_v2/bfm_noneck_v3.pkl",
+      "family": "geometry",
+      "description": "3DDFA_V2 BFM noneck v3 shape / expression basis - 3-D face geometry",
+      "size": 24393598,
+      "sha256": "89ac96480eddc331120f2c8401737c55a5fcc97b10f8a64574e63976c3d246ca",
+      "required": false,
+      "urls": [
+        "https://huggingface.co/Stable-Human/3ddfa_v2/resolve/main/bfm_noneck_v3.pkl",
+        "https://github.com/cleardusk/3DDFA_V2/raw/master/configs/bfm_noneck_v3.pkl"
+      ]
+    },
+    {
+      "file": "3ddfa_v2/param_mean_std_62d_120x120.pkl",
+      "family": "geometry",
+      "description": "3DDFA_V2 parameter normalisation - 3-D face geometry",
+      "size": 713,
+      "sha256": "090d7150f77cb66c29ddae21e4508fbde59123dcd1dea7facc24a7ed06d1c795",
+      "required": false,
+      "urls": [
+        "https://huggingface.co/Stable-Human/3ddfa_v2/resolve/main/param_mean_std_62d_120x120.pkl",
+        "https://github.com/cleardusk/3DDFA_V2/raw/master/configs/param_mean_std_62d_120x120.pkl"
+      ]
+    },
+    {
+      "file": "3ddfa_v2/tri.pkl",
+      "family": "geometry",
+      "description": "3DDFA_V2 noneck mesh triangles - 3-D face geometry",
+      "size": 913040,
+      "sha256": "0562a594d8369f7d1c86306522ff76fd3a2c81cf90ba9443893c1191ad0abbb8",
+      "required": false,
+      "urls": [
+        "https://huggingface.co/Stable-Human/3ddfa_v2/resolve/main/tri.pkl",
+        "https://github.com/cleardusk/3DDFA_V2/raw/master/configs/tri.pkl"
+      ]
+    },
+    {
+      "file": "matanyone_e.pth",
+      "family": "matanyone",
+      "description": "MatAnyone-E sparse memory video matting weights (ROI hair-strand alpha matting)",
+      "size": 125662094,
+      "sha256": "196faa531f16065e1033e2a1b68996cbda10e9543f891e870d77b0d3a7055c8f",
+      "required": false,
+      "urls": [
+        "https://github.com/Shuyun-Wang/MatAnyone-E/releases/download/v1.0.0/matanyone_e.pth"
+      ]
     }
   ]
 }

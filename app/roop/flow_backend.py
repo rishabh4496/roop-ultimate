@@ -13,7 +13,7 @@ THE LADDER (`select`, ``ROOP_FLOW_BACKEND`` = auto | cv | torch | nvof; auto = n
             sampled at the points. Needs a CUDA-enabled OpenCV build AND an NVIDIA GPU with the engine. The
             opencv-python wheels do not ship CUDA, so it is `None` on a stock install (this repo's venv:
             `cv2.cuda.getCudaEnabledDeviceCount() == 0`). UNVERIFIED ON HARDWARE: the wrapper follows the call
-            sequence `HighFrequencyFlowStabilizer._flow_nvof` already uses and is unit-tested against a fake engine
+            sequence the dense Smart-Skip backend uses and is unit-tested against a fake engine
             (the dispatch, the sampling and the refusal rules), not against a real OFA.
     torch   `TorchLK`: pyramidal Lucas-Kanade on a torch device, batched over every point of a step. Runs wherever
             torch does (CUDA, and ROCm / MPS builds), so it is the GPU option on non-NVIDIA hardware. MEASURED, not
@@ -260,6 +260,114 @@ class NvofPointTracker(PointTracker):
 
 # ── selection ────────────────────────────────────────────────────────────────────────────────────────
 _CHOICES = ("auto", "cv", "torch", "nvof")
+
+
+class CropFlow:
+    """A bidirectionally checked backward map, shared by the two crop layers."""
+
+    def __init__(self, current, previous, warper):
+        backward = warper.compute_dense_flow(current, previous)
+        backward_ok = warper.last_flow_tier != "fallback_zero"
+        forward = warper.compute_dense_flow(previous, current)
+        self.warper = warper
+        if not backward_ok or warper.last_flow_tier == "fallback_zero":
+            self.confidence = np.zeros(current.shape[:2], np.float32)
+            self.flow = np.zeros_like(backward)
+            return
+        self.flow = backward
+        h, w = current.shape[:2]
+        y, x = np.ogrid[:h, :w]
+        sx, sy = x + backward[..., 0], y + backward[..., 1]
+        inside = (sx >= 0) & (sx <= w - 1) & (sy >= 0) & (sy <= h - 1)
+        reverse = warper.warp(forward, backward)
+        cycle = np.linalg.norm(backward + reverse, axis=-1)
+        photometric = np.max(np.abs(current.astype(np.float32)
+                                    - warper.warp(previous, backward)), axis=-1)
+        # Grow rejected areas to cover the interpolated edge of an occluder.
+        reliable = np.clip((1.0 - cycle) / .75, 0, 1) * np.clip((18.0 - photometric) / 12.0, 0, 1)
+        self.confidence = cv2.erode((reliable * inside).astype(np.float32), np.ones((3, 3), np.uint8))
+
+    def warp(self, value, shape):
+        return self.warper.warp(value, self.flow, shape)
+
+    def weight(self, shape):
+        weight = cv2.resize(self.confidence, shape[::-1], interpolation=cv2.INTER_LINEAR)
+        return np.where(weight >= .8, weight, 0.0)
+
+
+class CropFlowGate:
+    """Orders CropFlowHistory frame transitions across parallel Stage 3 workers."""
+
+    def __init__(self, start_frame: int = 0):
+        import threading
+        self._cond = threading.Condition()
+        self._next = int(start_frame)
+        self._owner = None
+        self._held_frame = None
+
+    def acquire(self, frame_idx: int, abort=None) -> bool:
+        import threading
+        me = threading.get_ident()
+        with self._cond:
+            if self._held_frame == frame_idx and self._owner == me:
+                return True
+            while self._next != frame_idx:
+                if abort is not None and abort():
+                    return False
+                self._cond.wait(timeout=0.05)
+            self._owner = me
+            self._held_frame = frame_idx
+            return True
+
+    def is_past(self, frame_idx: int) -> bool:
+        with self._cond:
+            return self._next > frame_idx
+
+    def release(self, frame_idx: int) -> None:
+        with self._cond:
+            if self._next == frame_idx:
+                self._next = frame_idx + 1
+                if self._held_frame == frame_idx:
+                    self._owner = None
+                    self._held_frame = None
+                self._cond.notify_all()
+
+    def wake(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+
+class CropFlowHistory:
+    """Two frame slots per recently active track, independent of clip length."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.frame = None
+        self.previous = {}
+        self.current = {}
+
+    def begin(self, frame):
+        if self.frame == frame:
+            self.current.clear()          # a device retry replaces the unfinished frame
+            return
+        self.previous = self.current if self.frame is not None and frame == self.frame + 1 else {}
+        self.current = {}
+        self.frame = frame
+
+    def observe(self, track, source):
+        from roop.temporal_smart_skip import get_dense_flow_warper
+
+        # A fixed face ROI bounds the flow engine's cached dimensions and cost.
+        guide = cv2.resize(source, (128, 128), interpolation=cv2.INTER_AREA)
+        old_guide, old_values = self.previous.get(track, (None, {}))
+        values = {}
+        self.current[track] = guide, values
+        flow = None if old_guide is None else CropFlow(guide, old_guide, get_dense_flow_warper())
+        if flow is not None and not np.any(flow.confidence >= .8):
+            flow = None
+        return flow, old_values, values
 
 
 def requested() -> str:

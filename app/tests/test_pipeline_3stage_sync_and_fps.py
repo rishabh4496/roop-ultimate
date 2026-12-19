@@ -486,12 +486,6 @@ class ThreeStageSyncAndFps(unittest.TestCase):
         backend = str(self.main_run()['report']['stages']['STAGE_3_MAIN_SWAP']['ops']['warp']['backend']).lower()
         self.assertTrue(any(t in backend for t in ('cv-cuda', 'cvcuda', 'kornia', 'cuda')), backend)
 
-    @pytest.mark.xfail(strict=True, reason='the Triton fused post-process kernel (app/core/fused_postprocess.py) is built '
-                       'and tested but has no render-path caller; ops.blend.backend is cv2 (CPU).')
-    def test_3_triton_fused_epilogue_is_active(self):
-        backend = str(self.main_run()['report']['stages']['STAGE_3_MAIN_SWAP']['ops']['blend']['backend']).lower()
-        self.assertIn('triton', backend)
-
     @pytest.mark.xfail(strict=True, reason="ORT's trt_cuda_graph_enable is OFF by default (ROOP_TRT_CUDA_GRAPH=0): the "
                        'swap model runs as plain TensorRT, label "TRT", not "TRT Graph".')
     def test_3_trt_cuda_graph_is_active(self):

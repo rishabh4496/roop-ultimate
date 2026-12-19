@@ -1,12 +1,6 @@
 """A pipe released from another thread is END OF STREAM, not a decode failure.
 
-`ProcessMgr._run_stab_parallel`'s cleanup calls `cap.release()` on purpose, to
-interrupt a blocking pipe read before joining the reader thread. `release()`
-nulls `self.proc`, and `read_frames` used to re-read `self.proc.stdout` on every
-iteration, so the reader thread died with
-``AttributeError: 'NoneType' object has no attribute 'stdout'`` -- which
-`_reader` recorded as a failure and re-raised after cleanup. A user's Stop at
-13.9% ended in a traceback (start_react.js log, 2026-09-21).
+Releasing the capture interrupts a blocking pipe read before its reader joins.
 """
 
 import io

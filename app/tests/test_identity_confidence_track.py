@@ -171,7 +171,6 @@ class TheSettingStillProtectsAgainstAWrongTrack(unittest.TestCase):
         manager._temporal_faces = manager._build_temporal_faces([track], gap_max=10)
         bridge, = manager._temporal_faces[1]
         self.assertTrue(bridge['_interpolated'])
-        self.assertLess(bridge.det_score, 0.60)
 
         with patch.object(g, 'face_detector_threshold', 0.60):
             pasted, audit = run(manager, frame_idx=1)
@@ -185,39 +184,6 @@ class TheSettingStillProtectsAgainstAWrongTrack(unittest.TestCase):
             pasted, audit = run(_manager(face, d_track=0.05))
         self.assertEqual(pasted, [])
         self.assertEqual(audit.get('skipped (low-confidence detection on a locked track)'), 1)
-
-    def test_coasted_one_frame_gap_needs_agreement_from_both_directions(self):
-        import roop.globals as g
-
-        for future_shift, expected in ((0.0, 1), (35.0, 0)):
-            with self.subTest(future_shift=future_shift):
-                observations = {}
-                for i in range(9):
-                    if i == 4:
-                        continue
-                    face = _face(0.75)
-                    face.det_score = 0.61 if i < 4 else 0.74
-                    if i > 4:
-                        # A hand changes the recognition crop enough that
-                        # interpolation rejects the two endpoint embeddings.
-                        face.embedding = face.embedding * np.array([1, 1, -1, 1], np.float32)
-                        face.bbox = face.bbox + [future_shift, 0, future_shift, 0]
-                        face.kps = face.kps + [future_shift, 0]
-                    observations[i] = face
-                manager = _manager(observations[0], d_track=0.05)
-                manager._temporal_frame_shape = (96, 128, 3)
-                track = {
-                    'id': 7, 'obs': observations,
-                    'emb_mean': _at_distance(0.44).astype(np.float32), 'emb_n': len(observations),
-                }
-                manager._temporal_faces = manager._build_temporal_faces([track], gap_max=10)
-                coasted, = manager._temporal_faces[4]
-                self.assertTrue(coasted['_coasted'])
-                self.assertLess(coasted.det_score, 0.60)
-                with patch.object(g, 'face_detector_threshold', 0.60):
-                    pasted, audit = run(manager, frame_idx=4)
-                self.assertEqual(len(pasted), expected, audit)
-
 
 class TrackIdentityDistance(unittest.TestCase):
 

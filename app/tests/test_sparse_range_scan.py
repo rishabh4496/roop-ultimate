@@ -532,32 +532,6 @@ class FaceAnalyserProbeTest(unittest.TestCase):
         self.assertEqual(calls, [(None, 0.45, False)])
         self.assertEqual(calls_t, [(None, 0.45, True)])
 
-    def test_turns_are_tried_in_order_only_when_the_upright_pass_is_not_positive(self):
-        probe, calls = self._probe_with({"anticlockwise": [PositiveGateTest.F(det_score=0.9)]},
-                                        det_floor=0.35)
-        self.assertTrue(probe.positive(self.FRAME))
-        self.assertEqual([t for t, _, _ in calls], [None, "clockwise", "anticlockwise"])   # stops at the hit
-        probe, calls = self._probe_with({None: [PositiveGateTest.F(det_score=0.9)]}, det_floor=0.35)
-        probe.positive(self.FRAME)
-        self.assertEqual([t for t, _, _ in calls], [None])
-
-    def test_junk_detection_does_not_switch_the_rescue_off(self):
-        # angle_inverted.mp4 frames 299-300: a 0.42 upright detection below the 0.45 floor made the
-        # frame non-empty; the real inverted face was one turn away. Rescue keys on "not positive".
-        junk = [PositiveGateTest.F(det_score=0.42)]
-        real = [PositiveGateTest.F(det_score=0.93)]
-        probe, calls = self._probe_with({None: junk, "180": real}, det_floor=0.45)
-        self.assertTrue(probe.positive(self.FRAME))
-        self.assertEqual([t for t, _, _ in calls], [None, "clockwise", "anticlockwise", "180"])
-
-    def test_targeted_wrong_identity_still_tries_every_turn(self):
-        other = np.eye(2, 512, dtype=np.float32)[1]
-        stranger = [PositiveGateTest.F(det_score=0.99, embedding=other)]
-        probe, calls = self._probe_with({None: stranger}, det_floor=0.45,
-                                        target_matrix=self.E[None, :], sim_floor=0.23)
-        self.assertFalse(probe.positive(self.FRAME))
-        self.assertEqual([t for t, _, _ in calls], [None, "clockwise", "anticlockwise", "180"])
-
     def test_rescue_off_runs_one_pass(self):
         probe, calls = self._probe_with({}, det_floor=0.45, rescue=False)
         self.assertFalse(probe.positive(self.FRAME))

@@ -201,12 +201,14 @@ class LiveFrameProcessor:
         detector_interval: int = 6,
         scene_detector=None,
         flush_callback: Optional[Callable[[], object]] = None,
+        swap_indexed: Optional[Callable[[np.ndarray, int], np.ndarray]] = None,
     ):
         self.swap_frame = swap_frame
         self.detect_faces = detect_faces
         self.detector_interval = max(1, int(detector_interval))
         self.scene_detector = scene_detector
         self.flush_callback = flush_callback
+        self.swap_indexed = swap_indexed
         self.frame_index = 0
         self.force_keyframe = True
         self.previous_gray = None
@@ -321,7 +323,8 @@ class LiveFrameProcessor:
         return output
 
     def _keyframe(self, frame: np.ndarray):
-        output = self.swap_frame(frame)
+        output = (self.swap_frame(frame) if self.swap_indexed is None
+                  else self.swap_indexed(frame, self.frame_index))
         if output is None:
             output = frame
         faces = list(self.detect_faces(frame) or [])

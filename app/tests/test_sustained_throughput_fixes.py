@@ -15,7 +15,6 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import project_checkpoint as checkpoint  # noqa: E402
-from roop.temporal_identity import TemporalIdentityStabilizer  # noqa: E402
 import roop.session_pool as session_pool  # noqa: E402
 
 
@@ -56,21 +55,6 @@ class SustainedThroughputFixTest(unittest.TestCase):
         finally:
             session_pool._live_vram_cache = old_cache
             session_pool._live_vram_cached_t = old_cached_t
-
-    def test_temporal_clone_drops_only_long_retired_tracks(self):
-        engine = TemporalIdentityStabilizer(enabled=True)
-        for track_id in range(65):
-            state = engine._state(track_id)
-            state.last_frame_index = 1000 if track_id == 64 else 0
-        recent = engine._state(100)
-        recent.last_frame_index = 900
-
-        clone = engine.clone_for_block()
-
-        self.assertIn(64, clone.states)
-        self.assertIn(100, clone.states)
-        self.assertNotIn(0, clone.states)
-        self.assertEqual(len(clone.states), 2)
 
     def test_job_boundary_cleanup_is_wired(self):
         api_source = open(os.path.join(ROOT, "app", "api.py"), encoding="utf-8").read()

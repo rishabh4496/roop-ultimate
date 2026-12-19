@@ -351,8 +351,14 @@ class ShotLedger:
 
 
 def gpu_luma_thumbs(tensors: Sequence[Any], torch: Any) -> Any:
-    """(n, 36, 64) float32 luma of n CUDA ``(3, H, W)`` RGB frames: one pooling kernel per frame, no host sync.
-    The same 64x36 area-averaged luma the cv2 path compares (``luma_thumb``), so ``CUT_DELTA_Y`` means the same."""
+    """(n, 36, 64) float32 luma of n CUDA ``(3, H, W)`` RGB frames: one batched kernel when uniform."""
+    if not tensors:
+        return torch.empty((0, CUT_THUMB_SIZE[1], CUT_THUMB_SIZE[0]), dtype=torch.float32)
+    shape0 = tensors[0].shape
+    if all(t.shape == shape0 for t in tensors):
+        batch = torch.stack(list(tensors), dim=0).float()
+        small = torch.nn.functional.adaptive_avg_pool2d(batch, (CUT_THUMB_SIZE[1], CUT_THUMB_SIZE[0]))
+        return 0.299 * small[:, 0] + 0.587 * small[:, 1] + 0.114 * small[:, 2]
     out = []
     for t in tensors:
         small = torch.nn.functional.adaptive_avg_pool2d(t.unsqueeze(0).float(), (CUT_THUMB_SIZE[1], CUT_THUMB_SIZE[0]))[0]

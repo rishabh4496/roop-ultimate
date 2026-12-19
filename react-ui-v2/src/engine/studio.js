@@ -522,7 +522,8 @@ export const useStudio = create((set, get) => ({
         ...(p.legacy ? { person: p.rank } : { target_person_id: p.id }),
       }, { timeout: 0 });
       set(contextPatch(res));
-      if (res?.message && !res.count && !(res.target_faces || []).length) notify(res.message, 'warn');
+      // The answer carries every captured face even on a refusal, so only `count` says whether one was added.
+      if (!res.count) notify(res.message || `No angle of ${p.name} added from frame ${s.frame}`, 'warn');
       else notify(`Added an angle of ${p.name} from frame ${s.frame}`);
       return res;
     } catch (e) { notify(e.message, 'error'); return null; }

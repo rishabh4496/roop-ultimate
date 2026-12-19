@@ -34,16 +34,11 @@ algorithm.
 import cv2
 import numpy as np
 
-# Reinhard std ratios are clamped to this band. `procmgr_color` bounds its own
-# LAB transfer to exactly the same [0.80, 1.20] and for the same reason: an
-# unbounded ratio multiplies a colour cast instead of removing one, and on a
-# low-variance crop (an evenly lit cheek filling the frame) the ratio runs away
-# entirely.
-_STD_LO, _STD_HI = 0.80, 1.20
-
 # Guard for the variance divisions below. Small enough not to bias `a` on real
 # image variance, large enough that a perfectly flat patch cannot divide by 0.
 _EPS = 1e-6
+_SRGB = np.arange(256, dtype=np.float32) / 255.0
+_LINEAR = np.where(_SRGB <= .04045, _SRGB / 12.92, ((_SRGB + .055) / 1.055) ** 2.4)
 
 
 def guided_filter(image, radius=8, eps=0.04, guide=None):
@@ -89,6 +84,27 @@ def guided_filter(image, radius=8, eps=0.04, guide=None):
     a = cov / (var_G + float(eps) + _EPS)
     b = mean_I - a * mean_G
     return _box(a) * G + _box(b)
+
+
+def carry_detail(image, temporal):
+    """Keep the current linear-light structure and carry only flow-aligned detail."""
+    flow, previous, current = temporal
+    linear = _LINEAR[image]
+    low = guided_filter(linear, radius=2, eps=.0008)
+    high = linear - low
+    luma = cv2.cvtColor(low, cv2.COLOR_BGR2GRAY)
+    old = previous.get("detail")
+    if flow is None or old is None or old[0].shape != high.shape:
+        current["detail"] = high, luma
+        return image
+    delta = np.abs(flow.warp(old[1], luma.shape) - luma)
+    weight = (.8 * flow.weight(luma.shape) * np.clip((.025 - delta) / .018, 0, 1))[..., None]
+    warped_high = flow.warp(old[0], luma.shape)
+    high += weight * np.clip(warped_high - high, -.025, .025)
+    current["detail"] = high, luma
+    rgb = np.clip(low + high, 0.0, 1.0)
+    srgb = np.where(rgb <= .0031308, 12.92 * rgb, 1.055 * rgb ** (1.0 / 2.4) - .055)
+    return np.rint(srgb * 255.0).astype(np.uint8)
 
 
 def frequency_split(structural, detail, radius=8, eps=0.04, gain=1.25,
@@ -178,41 +194,45 @@ def frequency_split_luma(structural, detail, radius=8, eps=0.04, gain=1.25,
     return cv2.convertScaleAbs(out)
 
 
-def reinhard_lab(image, reference, strength=1.0, l_weight=1.0):
-    """Match `image`'s LAB mean/std to `reference`'s (Reinhard et al. 2001).
 
-    `image` and `reference` are uint8 BGR; they need not share a shape, since
-    only their global statistics are used.
 
-    The per-channel std ratio is clamped to [0.80, 1.20]. An affine rescale
-    about the mean cannot blur -- it scales every deviation, high-frequency
-    ones included, by one constant -- but an UNCLAMPED ratio can amplify a
-    low-variance crop's noise without bound, and can multiply a cast rather
-    than remove it. `procmgr_color`'s RCT already carries this clamp.
+# Local energy of the log-quotient band (squared log units): below E0 the plate is at rest (pores, skin texture),
+# above E1 it is creasing (laughter, squint). shortcut: set from synthetic creases, not a measured distribution of
+# real plates; measure the distribution on real footage before tuning.
+_CREASE_E0, _CREASE_E1 = 0.0008, 0.004
 
-    `l_weight` scales the luminance transfer separately from chrominance. Full
-    L matching drags the restored face's contrast back toward the degraded
-    crop's, giving back part of what the restorer just recovered; the A/B
-    channels carry the colour cast this transfer exists to remove and have no
-    such downside.
-    """
-    src = cv2.cvtColor(np.ascontiguousarray(image, dtype=np.uint8),
-                       cv2.COLOR_BGR2LAB).astype(np.float32)
-    ref = cv2.cvtColor(np.ascontiguousarray(reference, dtype=np.uint8),
-                       cv2.COLOR_BGR2LAB).astype(np.float32)
 
-    s_mean, s_std = cv2.meanStdDev(src)
-    r_mean, r_std = cv2.meanStdDev(ref)
-    s_mean = s_mean.reshape(3).astype(np.float32)
-    s_std = s_std.reshape(3).astype(np.float32)
-    r_mean = r_mean.reshape(3).astype(np.float32)
-    r_std = r_std.reshape(3).astype(np.float32)
+def quotient_detail(face_lin, plate_lin, regions, strength):
+    """Expression micro-wrinkles from the plate, as a luminance QUOTIENT in linear light.
 
-    ratio = np.clip(r_std / np.maximum(s_std, 1e-3), _STD_LO, _STD_HI)
-    matched = (src - s_mean) * ratio + r_mean
+    The plate's log luminance minus its own guided-filter base is its crease band (crow's feet, nasolabial folds,
+    forehead lines), with pores removed by a small blur. Where the band's local energy says the target is expressing
+    (smoothstep between `_CREASE_E0` and `_CREASE_E1`) the face takes the plate's band in place of its own, inside the
+    landmark `regions` (0..1), scaled by `strength`. A multiplicative change of all three channels: no hue shift, and
+    a neutral plate adds nothing, so a resting face is not textured with the target's skin."""
+    w = face_lin.shape[1]
+    ys, xs = np.nonzero(regions > 1e-3)
+    if ys.size == 0 or strength <= 0:
+        return face_lin
+    radius = max(2, int(round(0.025 * w)))
+    pore = max(0.7, 0.004 * w)
+    pad = 2 * radius
+    sl = (slice(max(0, ys.min() - pad), ys.max() + 1 + pad), slice(max(0, xs.min() - pad), xs.max() + 1 + pad))
 
-    w = np.array([float(strength) * float(l_weight),
-                  float(strength), float(strength)], dtype=np.float32)
-    out = src + w * (matched - src)
-    return cv2.cvtColor(np.clip(out, 0.0, 255.0).astype(np.uint8),
-                        cv2.COLOR_LAB2BGR)
+    def band(lin):
+        y = np.log(np.maximum(lin[..., 0] * 0.0722 + lin[..., 1] * 0.7152 + lin[..., 2] * 0.2126, 1e-3))
+        y = y.astype(np.float32)
+        return cv2.GaussianBlur(y - guided_filter(y, radius, eps=0.002), (0, 0), pore)
+
+    plate_band = band(plate_lin[sl])
+    # The energy is a broad local mean: taken on a quarter grid, which is all its blur leaves anyway.
+    hh, ww = plate_band.shape
+    quarter = (max(1, ww // 4), max(1, hh // 4))
+    energy = cv2.resize(cv2.GaussianBlur(cv2.resize(plate_band * plate_band, quarter, interpolation=cv2.INTER_AREA),
+                                         (0, 0), 0.0075 * w), (ww, hh), interpolation=cv2.INTER_LINEAR)
+    t = np.clip((energy - _CREASE_E0) / (_CREASE_E1 - _CREASE_E0), 0.0, 1.0)
+    gate = t * t * (3.0 - 2.0 * t)
+    delta = np.clip((plate_band - band(face_lin[sl])) * gate * regions[sl] * float(strength), -0.4, 0.4)
+    out = face_lin.copy()
+    out[sl] = face_lin[sl] * np.exp(delta)[..., None]
+    return out

@@ -291,7 +291,7 @@ class TestImportRatchet(unittest.TestCase):
 
     def test_the_swapper_modules_in_particular_never_import_it(self):
         for rel in ("roop/processors/FaceSwapInsightFace.py", "roop/hyperswap_optimizer.py",
-                    "roop/processors/face_swapper.py", "roop/swap_identity.py"):
+                    "roop/swap_identity.py"):
             path = os.path.join(APP, rel)
             if os.path.isfile(path):
                 with open(path, encoding="utf-8") as fh:

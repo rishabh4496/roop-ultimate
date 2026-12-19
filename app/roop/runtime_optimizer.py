@@ -230,7 +230,6 @@ class WorkloadProfile:
     face_count: int = 0
     enhancement_enabled: bool = False
     enhancement_model: str = ""
-    stabilization_enabled: bool = False
     upscaling_enabled: bool = False
     temporal_detection_enabled: bool = False
     tracking_enabled: bool = False
@@ -285,8 +284,6 @@ class RuntimeTuning:
     in_flight_frames: int = 1
     detector_resolution: int = 640
     queue_depth: int = 1
-    stabilization_workers: int = 1
-    stabilization_chunk_size: int = 64
     ort_intra_threads: int = 1
     ort_inter_threads: int = 1
     opencv_threads: int = 1
@@ -404,8 +401,6 @@ class ResourceManager:
         # actual stabilized width is still reduced by ProcessMgr's RAM/frame
         # geometry, while the sub-7GB profile keeps its single-context GPU
         # guard and bounded host budget.
-        "stabilization_workers": (1, 12),
-        "stabilization_chunk_size": (16, 288),
         "ort_intra_threads": (1, 4),
         "ort_inter_threads": (1, 2),
         "opencv_threads": (1, 4),
@@ -1241,8 +1236,6 @@ class WorkloadProfiler:
         # Mask and enhancer filters also select ProcessMgr's ordered block
         # path. Looking only at face-position smoothing silently capped that
         # path at one worker when either of the other filters was enabled.
-        stabilization = any(_bool(_value(settings, name, False)) for name in
-                            ("stabilize_face", "stabilize_mask", "stabilize_enhancer"))
         upscale = _bool(_value(settings, "upscale_after_swap", False))
         temporal = _bool(_value(settings, "temporal_detection", False))
         tracking = _bool(_value(settings, "track_identities", False))
@@ -1263,7 +1256,6 @@ class WorkloadProfiler:
         complexity += min(3.0, max(0.0, fpf - 1.0) * 0.65)
         complexity += min(1.5, resolution_factor * 0.25)
         complexity += 0.8 if enhancement else 0.0
-        complexity += 0.35 if stabilization else 0.0
         complexity += 0.35 if upscale else 0.0
         complexity += 0.35 if temporal else 0.0
         complexity += 0.25 if tracking else 0.0
@@ -1278,7 +1270,6 @@ class WorkloadProfiler:
             face_count=max(0, _integer(face_count)),
             enhancement_enabled=enhancement,
             enhancement_model=enhancer,
-            stabilization_enabled=stabilization,
             upscaling_enabled=upscale,
             temporal_detection_enabled=temporal,
             tracking_enabled=tracking,
@@ -1347,7 +1338,7 @@ class TensorRTEngineManager:
             # Invalidate older automatic profiles with a three-context 12GB
             # default or the face-only stabilization worker decision. This
             # changes tuning identity, not the ORT/TensorRT engine cache.
-            "tuning_policy": "bounded-pools-all-stabilizers-v2",
+            "tuning_policy": "bounded-pools-v3",
             # Keep the complete runtime identity in the key.  In particular,
             # total VRAM and architecture are required: the same model graph
             # must not inherit a tuning profile from a different card merely
@@ -1411,8 +1402,7 @@ class TensorRTEngineManager:
                     "cpu_opencv_threads", "cpu_ffmpeg_threads",
                     "cpu_distribution", "cpu_e_limit",
                     "perf_encoder_preset", "output_video_codec",
-                    "track_identities", "temporal_detection", "stabilize_face",
-                    "stabilize_mask", "stabilize_enhancer", "upscale_after_swap",
+                    "track_identities", "temporal_detection", "upscale_after_swap",
                     "enhancement_resolution", "enhancer_resolution" )
             },
             # Workload shape and characteristics are part of profile identity;
@@ -1719,12 +1709,6 @@ class AutoTuner:
         # Do not collapse the whole pipeline to one worker on the small-VRAM
         # tier: swap/mask/enhance calls already serialize through their own
         # single-context guards, while CPU compositing can overlap that work.
-        # ProcessMgr limits the actual stabilization width again from the
-        # measured RAM/frame budget, so this is only the available worker cap.
-        stabilization_workers = worker if workload.stabilization_enabled else 1
-        if not workload.stabilization_enabled:
-            stabilization_workers = 1
-
         pixels = workload.pixels_per_frame or 1280 * 720
         if pixels > 1920 * 1080 or small:
             queue_depth = 1
@@ -1817,8 +1801,6 @@ class AutoTuner:
             "in_flight_frames": in_flight_frames,
             "detector_resolution": detector_resolution,
             "queue_depth": queue_depth,
-            "stabilization_workers": stabilization_workers,
-            "stabilization_chunk_size": chunk,
             "ort_intra_threads": 1,
             "ort_inter_threads": 1,
             "opencv_threads": opencv,
@@ -1881,12 +1863,6 @@ class AutoTuner:
                 raw, hardware)
 
         values["worker_count"] = _explicit_int("max_threads", values["worker_count"])
-        # Stabilization uses the same host worker budget. Recompute it after
-        # resolving an explicit max_threads value; deriving it before this
-        # override left a 4070 configured for 12 workers stabilized at the
-        # automatic 8/10-worker value instead.
-        values["stabilization_workers"] = (
-            values["worker_count"] if workload.stabilization_enabled else 1)
         values["detector_pool_size"] = _explicit_int("perf_detector_pool", values["detector_pool_size"])
         values["detmask_pool_size"] = _explicit_int("perf_detmask_pool", values["detmask_pool_size"])
         values["swapper_pool_size"] = _explicit_int("perf_trt_pool", values["swapper_pool_size"])
@@ -2134,11 +2110,6 @@ class RuntimeAutotuner:
                 add("queue_buffer", queue_depth=value,
                     in_flight_frames=min(ResourceManager.BOUNDS["in_flight_frames"][1], value + 1),
                     ram_buffer_mb=max(base.ram_buffer_mb, 512 * value))
-            if workload.stabilization_enabled:
-                for value in sorted(set((max(16, base.stabilization_chunk_size // 2),
-                                         base.stabilization_chunk_size,
-                                         min(288, base.stabilization_chunk_size * 2)))):
-                    add("queue_buffer", stabilization_chunk_size=value)
         if not self._explicit(settings, "encoder"):
             codecs = []
             if hardware.nvenc_available:
@@ -3210,8 +3181,6 @@ class RuntimeOptimizer:
             "ROOP_RUNTIME_DETECTOR_POOL": tuning.detector_pool_size,
             "ROOP_RUNTIME_DETMASK_POOL": tuning.detmask_pool_size,
             "ROOP_RUNTIME_QUEUE_DEPTH": tuning.queue_depth,
-            "ROOP_RUNTIME_STABILIZATION_WORKERS": tuning.stabilization_workers,
-            "ROOP_RUNTIME_STAB_CHUNK": tuning.stabilization_chunk_size,
             "ROOP_RUNTIME_ORT_INTRA_THREADS": tuning.ort_intra_threads,
             "ROOP_RUNTIME_ORT_INTER_THREADS": tuning.ort_inter_threads,
             "ROOP_RUNTIME_CV_THREADS": tuning.opencv_threads,

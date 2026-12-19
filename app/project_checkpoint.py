@@ -323,9 +323,14 @@ def load_blockers(record: Mapping[str, Any]) -> list[str]:
 
 def _normalize_settings_payload(payload: Mapping[str, Any] | None) -> dict:
     from roop import render_policy
-    data = json.loads(json.dumps(dict(payload or {}), default=_json_default))
+    from roop.project_io import _DEPRECATED_SETTINGS
+    raw = json.loads(json.dumps(dict(payload or {}), default=_json_default))
+    data = {k: v for k, v in raw.items() if k not in _DEPRECATED_SETTINGS}
     defaults = render_policy.ultramax_realism_settings(data)
     for k, v in defaults.items():
+        if k not in data or data[k] is None:
+            data[k] = v
+    for k, v in render_policy.STAGE8A_DEFAULT_MATRIX.items():
         if k not in data or data[k] is None:
             data[k] = v
     return data

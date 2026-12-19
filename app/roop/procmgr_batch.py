@@ -68,9 +68,24 @@ class BatchProcessingMixin:
         # The run's AdaFace decision (ProcessMgr.initialize -> begin_run) sets what detection does with recognition
         # crops for exactly the length of this render; see recognizer_adaface.crop_policy.
         from roop import recognizer_adaface as _ada
-        with _ada.render_scope():
-            return self._run_batch_inmem(output_method, source_video, target_video, frame_start, frame_end, fps,
-                                         threads=threads, skip_audio=skip_audio)
+        try:
+            with _ada.render_scope():
+                return self._run_batch_inmem(output_method, source_video, target_video, frame_start, frame_end, fps,
+                                             threads=threads, skip_audio=skip_audio)
+        finally:
+            profiler = getattr(self, "_stage_profiler", None)
+            if profiler is not None:
+                from roop import gpu_event_timer, procmgr_runtime, stage_telemetry
+
+                try:
+                    self._stage_profile_report = profiler.report()
+                    stage_telemetry.put(stage_telemetry.STAGE_3_MAIN_SWAP,
+                                        gpu_event_timing=gpu_event_timer.resolve_registered(force=True))
+                    profiler.print_report()
+                finally:
+                    self._stage_profiler = None
+                    procmgr_runtime.set_detailed_profiler(None)
+                    gpu_event_timer.register(None)
 
     def _run_batch_inmem(self, output_method, source_video, target_video, frame_start, frame_end, fps, threads: int = 1, skip_audio=False):
         try:
@@ -115,27 +130,10 @@ class BatchProcessingMixin:
         from roop import gpu_event_timer as _gpu_event_timer
         import roop.util_ffmpeg as util_ffmpeg
         from roop.degrade import swallowed as _swallowed
-        # Stabilization scheduling (temporal smoothing needs frames in order; the
-        # multithreaded reader strides them out-of-order):
-        #  - kps-only stabilization → 2-pass: precompute smoothed kps sequentially
-        #    (pass 1, below once the source is set up) then swap in parallel
-        #    (pass 2), keeping multi-thread speed.
-        #  - enhancer stabilization smooths the enhanced OUTPUT, which only exists
-        #    during the swap, so it can't be precomputed → fall back to the
-        #    original single-thread sequential path.
-        #  - parallel stabilization (opt-in ROOP_STAB_PARALLEL): process contiguous
-        #    frame blocks per thread, each with its own stabilizer + warm-up, so
-        #    BOTH kps and enhancer stabilization run multi-threaded.
-        self._precomputed_mode = False
-        self._precomputed_kps = None
-        self._stab_active = False
-        self._parallel_stab = False
-        self._stab_chunk_queue_capacity = None
         # fps is otherwise a local parameter never retained on self — lip-sync
         # needs it alongside self._tls.frame_idx to map a frame to a timestamp
         # in the driving audio (see roop.lipsync_audio.frame_time).
         self._lipsync_fps = fps
-        # The pre-pass's 1-euro filter states its cutoffs in Hz, so it needs the clip's frame rate too.
         self._video_fps = fps
         # Stage 17: a distributed GOP chunk renders as its own local clip (frames 0..n) but its driving audio is the WHOLE
         # source track, so the chunk's absolute start frame is added here. 0 everywhere else.
@@ -144,6 +142,9 @@ class BatchProcessingMixin:
         roop.globals.roto_frame_base = int(frame_start or 0) + 1
         roop.globals.roto_preview_frame = None
         self._lipsync_audio = None
+        # Track ids restart per render: no anchor / occluder evidence may carry over from the last clip.
+        from roop import visibility_alignment
+        visibility_alignment.TRACKS.reset()
         self._memory_stage_log = []
         self._stage_profiler = None
         self._stage_profile_report = None
@@ -196,17 +197,14 @@ class BatchProcessingMixin:
                 _device_id = int(getattr(roop.globals, 'cuda_device_id', 0) or 0)
                 self._stage_profiler = StageProfiler(gpu_sync=_detail_sync,
                                                      device_id=_device_id)
-                set_detailed_profiler(self._stage_profiler)
-                _gpu_event_timer.register(self._stage_profiler.gpu_timer)
                 print('[Phase14] detailed stage profiler enabled; '
                       f"mode={'synchronized' if _detail_sync else 'event-only'}; "
                       'external telemetry is required for full-card VRAM.', flush=True)
             except Exception as _exc:
                 self._stage_profiler = None
                 print(f'[Phase14] detailed stage profiler unavailable: {_exc}', flush=True)
-        else:
-            set_detailed_profiler(None)
-        _gpu_event_timer.register(None)
+        set_detailed_profiler(self._stage_profiler)
+        _gpu_event_timer.register(self._stage_profiler.gpu_timer if self._stage_profiler else None)
         if getattr(self, '_temporal_expression', None) is not None:
             self._temporal_expression.reset()
         if getattr(self, '_target_appearance', None) is not None:
@@ -225,17 +223,21 @@ class BatchProcessingMixin:
         _prof_reset()
         _temporal_expression_enabled = bool(
             getattr(getattr(self, '_temporal_expression', None), 'enabled', False))
+        flow_mask = getattr(self.options, 'temporal_flow_mask_lock', False)
+        carry_detail = getattr(self.options, 'temporal_hf_detail_carry', False)
+        face_video = not getattr(self.options, 'frame_processing', False)
+        ordered_crops = face_video and any(
+            (flow_mask and p.type == 'mask' and p.processorname != 'mask_occluder')
+            or (carry_detail and p.type == 'enhance') for p in self.processors)
         self._temporal_mode = bool(
             getattr(roop.globals, 'temporal_detection', False)
-            or _temporal_expression_enabled)
+            or _temporal_expression_enabled
+            or ordered_crops
+            or (face_video and getattr(self.options, 'temporal_trajectory_smooth', False)))
         self._temporal_faces = None
         self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
         self.stage2_frame_plan = {}
         self._temporal_covered = 0
-        self._stab_history = None
-        self._stab_active = False
-        self._precomputed_mode = False
-        self._precomputed_kps = None
 
         # Animated WebP: OpenCV cannot decode it — use PIL-based reader instead
         is_awebp = source_video.lower().endswith('.webp')
@@ -316,8 +318,6 @@ class BatchProcessingMixin:
         # laptop tier it may clamp the caller's worker count to one because
         # the measured multi-worker path violates the 2.5GB RSS ceiling.
         self.runtime_profile = None
-        self._runtime_stab_chunk = None
-        self._runtime_stab_workers = None
         self._runtime_stab_small = False
         self._runtime_queue_depth = None
         self._runtime_swap_batch_size = 1
@@ -368,8 +368,6 @@ class BatchProcessingMixin:
                 # saved/user-facing setting is never rewritten. An explicit
                 # codec remains authoritative.
                 roop.globals.video_encoder = self.runtime_profile.tuning.encoder
-            self._runtime_stab_chunk = self.runtime_profile.tuning.stabilization_chunk_size
-            self._runtime_stab_workers = self.runtime_profile.tuning.stabilization_workers
             self._runtime_stab_small = self.runtime_profile.hardware.vram_total_gb < 7.0
             self._runtime_queue_depth = self.runtime_profile.tuning.queue_depth
             self._runtime_swap_batch_size = self.runtime_profile.tuning.batch_size
@@ -428,7 +426,6 @@ class BatchProcessingMixin:
                   f"swap_tile_batch={self._runtime_swap_tile_batch_size}, "
                   f"face_concurrency={self._runtime_face_concurrency}, "
                   f"in_flight={self._runtime_in_flight_frames}, "
-                  f"stab_chunk={self._runtime_stab_chunk}, "
                   f"profile={self.runtime_profile.cache_key}", flush=True)
             autotune = getattr(self.runtime_profile, 'autotune', {}) or {}
             if autotune:
@@ -892,9 +889,19 @@ class BatchProcessingMixin:
                 'ROOP_UNIFIED_SCHEDULER', '1')).strip().lower() not in (
                     '0', 'false', 'no', 'off')
             use_unified_scheduler = bool(
-                scheduler_enabled and self._runtime_scheduler is not None and
-                self._runtime_scheduler.frame_pipeline_allowed(
-                    stateful_stabilization=False))
+                scheduler_enabled and self._runtime_scheduler is not None
+                and self._runtime_scheduler.frame_pipeline_allowed(stateful_stabilization=False))
+            if ordered_crops:
+                from roop.flow_backend import CropFlowGate, CropFlowHistory
+
+                self._crop_flow = CropFlowHistory()
+                self._crop_flow_gate = CropFlowGate() if (threads > 1 and not use_unified_scheduler) else None
+                if (getattr(self, '_hair_matte', None) is None
+                        and str(getattr(self.options, 'hair_strand_matting', 'auto') or 'auto').lower()
+                        not in ('0', 'off', 'false', 'no', 'none')):
+                    from roop.processors.Mask_HairMatte import Mask_HairMatte
+                    self._hair_matte = Mask_HairMatte()
+                    self._hair_matte.Initialize({})
             if scheduler_enabled and self._runtime_scheduler is not None:
                 print('[RuntimeScheduler] unified coordinator ON: '
                       f"mode={'frame' if use_unified_scheduler else 'ordered-chunk'}, "
@@ -1017,9 +1024,11 @@ class BatchProcessingMixin:
             _hdr_pipeline.end_session()
             self.frames_queue.clear()
             self.processed_queue.clear()
-            self._precomputed_mode = False
-            self._stage0 = None
-            self._precomputed_kps = None
+            self._crop_flow = None
+            _cfg_gate = getattr(self, '_crop_flow_gate', None)
+            if _cfg_gate is not None:
+                _cfg_gate.wake()
+                self._crop_flow_gate = None
             self._temporal_mode = False
             self._temporal_faces = None
             self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
@@ -1089,12 +1098,6 @@ class BatchProcessingMixin:
                             'actions', 'errors')
                     }), flush=True)
                 self._runtime_scheduler = None
-            if self._stage_profiler is not None:
-                self._stage_profile_report = self._stage_profiler.report()
-                # Normal completion reaches _prof_report below; this fallback
-                # makes exception cleanup safe without leaving a global hook.
-                self._stage_profiler.print_report()
-                set_detailed_profiler(None)
         _prof_report()
         _audit_report()
         self._report_smoother_summaries()

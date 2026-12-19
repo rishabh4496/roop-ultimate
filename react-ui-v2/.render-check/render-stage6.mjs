@@ -45,8 +45,7 @@ console.log('── A-tier registry ──────────────�
   ok('restorer gate closes on None', !A.gateOpen('restorer', v({ selected_enhancer: 'None' })) && A.gateOpen('restorer', v({ selected_enhancer: 'GPEN 256' })));
   const pyr = A.fieldOf('detector_scale_pyramid');
   ok('detector fallback maps auto/none', A.switchState(pyr, 'auto') && !A.switchState(pyr, 'none') && A.switchValue(pyr, false) === 'none');
-  const fc = A.fieldOf('far_cheek_feather');
-  ok('extreme-yaw safeguard maps 1/0', A.switchValue(fc, true) === 1 && A.switchValue(fc, false) === 0 && A.switchState(fc, 0.5));
+  ok('retired extremes control is absent', A.fieldOf('far_cheek_feather') === undefined);
   ok('raising acquire past the hold drags the hold up', A.patchFor('max_face_distance', 1.0, { track_hold_distance: 0.95 }).track_hold_distance === 1.0);
   ok('lowering the hold under acquire is repaired', A.patchFor('track_hold_distance', 0.5, { max_face_distance: 0.75 }).track_hold_distance === 0.75);
   ok('hold 0 (off) is left alone', A.patchFor('track_hold_distance', 0, { max_face_distance: 0.75 }).track_hold_distance === 0);

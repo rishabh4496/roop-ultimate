@@ -94,6 +94,27 @@ _lock = threading.Lock()
 _state = {'jpeg': None, 'seq': 0, 't': 0.0, 'size': (0, 0), 'fetched': 0.0}
 
 
+class PreviewTrajectory:
+    """One causal preview stream. Media changes, repeated requests and seeks reset it."""
+
+    def __init__(self):
+        from roop.scene_detector import ContentAwareSceneDetector
+        from roop.trajectory_cache import CausalTrajectory
+
+        self.filter = CausalTrajectory()
+        self.scene = ContentAwareSceneDetector(use_gpu=False)
+        self.media = self.index = None
+
+    def observe(self, media, index, frame):
+        if media != self.media or self.index is None or index != self.index + 1:
+            self.filter.reset()
+            self.scene.reset()
+        if self.scene.observe_frame(frame, index):
+            self.filter.reset()
+        self.media, self.index = media, index
+        return self.filter
+
+
 def reset():
     """Drop the previous run's frame so a new run never shows a stale one."""
     with _lock:

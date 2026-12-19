@@ -154,7 +154,7 @@ def retain_iris_pupil(result: np.ndarray, plate: np.ndarray, kps, strength: floa
         ramp = float(np.clip((disp - 0.2 * ri) / (0.6 * ri), 0.0, 1.0))  # 0 when already together
 
         own = _own(region, x0, y0, x1, y1, shape)
-        gate = strength * fade * (own if own is not None else 1.0)
+        gate = strength * (own if own is not None else 1.0)
 
         out = res.copy()
         if ramp > 0.0 and c_r is not None:
@@ -292,7 +292,7 @@ def restore_micro_expression(result: np.ndarray, plate: np.ndarray, kps, strengt
 
     # Capped: a plate crease is a few levels deep, a plate specular or hair strand is not a fold.
     delta = np.clip(band(yp) - band(yr), -40.0 / MICRO_GAIN, 40.0 / MICRO_GAIN)
-    dy = strength * fade * mask * (MICRO_GAIN * delta)
+    dy = strength * mask * (MICRO_GAIN * delta)
     # Same delta on B, G, R: luma moves by dy, chroma not at all, untouched pixels stay bit-exact.
     result[y0:y1, x0:x1] = np.clip(res.astype(np.float32) + dy[:, :, None] + 0.5, 0, 255).astype(np.uint8)
     return result

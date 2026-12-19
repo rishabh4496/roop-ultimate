@@ -10,6 +10,8 @@ import os
 import sys
 import cv2
 import numpy as np
+
+from roop import linear_blend
 import roop.globals
 from roop.typing import Frame
 from roop.utilities import resolve_relative_path, conditional_download
@@ -272,7 +274,7 @@ class Lipsync_Wav2Lip:
         alpha = cv2.GaussianBlur(cavity, (5, 5), 1.2).astype(np.float32) / 255.0
         alpha = alpha[:, :, None] * min(1.0, open_factor * 1.2)
 
-        blended = (out.astype(np.float32) * (1.0 - alpha) + cavity_content * alpha).clip(0, 255).astype(np.uint8)
+        blended = linear_blend.blend(cavity_content, out, alpha)
         return blended
 
     def finish(self, raw, crop_box, mouth_bb) -> Frame:

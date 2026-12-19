@@ -58,7 +58,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from roop.processors.frequency_split import (  # noqa: E402
-    guided_filter, frequency_split, reinhard_lab, _STD_LO, _STD_HI)
+    guided_filter, frequency_split)
 
 
 # ── metrics ──────────────────────────────────────────────────────────────────
@@ -306,66 +306,6 @@ class TestFrequencySplit(unittest.TestCase):
         img[:, 32:] = 255.0
         g = guided_filter(img, radius=8, eps=0.04)
         self.assertLess(float(np.abs(g - img).max()), 1.0)
-
-
-class TestReinhard(unittest.TestCase):
-    def test_self_transfer_is_a_no_op_within_lab_quantization(self):
-        y, x = np.mgrid[0:128, 0:128].astype(np.float32)
-        img = np.dstack([140 + 40 * np.sin(x / 20),
-                         150 + 30 * np.cos(y / 17),
-                         175 + 25 * np.sin((x + y) / 25)]).astype(np.uint8)
-        out = reinhard_lab(img, img)
-        self.assertLessEqual(
-            int(np.abs(out.astype(int) - img.astype(int)).max()), 3)
-
-    def test_it_removes_a_chroma_cast(self):
-        """The job: a pink/pale drift is pulled back toward the plate."""
-        rng = np.random.default_rng(5)
-        ref = rng.integers(80, 170, (128, 128, 3), dtype=np.uint8)
-        cast = cv2.cvtColor(ref, cv2.COLOR_BGR2LAB).astype(np.int16)
-        cast[:, :, 1] += 12                       # push A: a pink cast
-        cast = cv2.cvtColor(np.clip(cast, 0, 255).astype(np.uint8),
-                            cv2.COLOR_LAB2BGR)
-        before = chroma_drift(cast, ref)
-        after = chroma_drift(reinhard_lab(cast, ref), ref)
-        self.assertLess(after, before * 0.4)
-
-    def test_std_ratio_is_clamped(self):
-        """An unbounded ratio amplifies noise on a low-variance crop.
-
-        Measured PER LAB CHANNEL, because that is the quantity the clamp
-        bounds. A global BGR std ratio is the wrong instrument here: this
-        transform is meant to move the MEAN, and a mean shift alone lands the
-        flat patch on a colour whose channels are further apart, which shows
-        up as BGR "spread" while the image is still flat (2 unique colours).
-        That reads as a 257x amplification and is entirely an artefact of the
-        metric.
-        """
-        flat = np.full((64, 64, 3), 128, np.uint8)
-        flat[0, 0] = 130                           # almost no variance
-        rng = np.random.default_rng(6)
-        wild = rng.integers(0, 255, (64, 64, 3), dtype=np.uint8)
-        out = reinhard_lab(flat, wild)
-
-        s = cv2.cvtColor(flat, cv2.COLOR_BGR2LAB).astype(np.float32)
-        o = cv2.cvtColor(out, cv2.COLOR_BGR2LAB).astype(np.float32)
-        s_std = s.reshape(-1, 3).std(0)
-        o_std = o.reshape(-1, 3).std(0)
-        for ch in range(3):
-            self.assertLessEqual(o_std[ch], s_std[ch] * _STD_HI + 1.0,
-                                 f"LAB channel {ch} amplified past the clamp")
-        # And the image really is still flat, mean shift notwithstanding.
-        self.assertLessEqual(len(np.unique(out.reshape(-1, 3), axis=0)), 4)
-        self.assertGreater(_STD_HI, _STD_LO)
-
-    def test_l_weight_separates_luminance_from_chrominance(self):
-        rng = np.random.default_rng(7)
-        img = rng.integers(60, 200, (64, 64, 3), dtype=np.uint8)
-        ref = np.clip(img.astype(np.int16) - 40, 0, 255).astype(np.uint8)
-        full = reinhard_lab(img, ref, l_weight=1.0)
-        half = reinhard_lab(img, ref, l_weight=0.5)
-        lum = lambda z: cv2.cvtColor(z, cv2.COLOR_BGR2LAB)[:, :, 0].mean()
-        self.assertLess(abs(lum(full) - lum(ref)), abs(lum(half) - lum(ref)))
 
 
 # ── audit: the merger halo clamp ─────────────────────────────────────────────

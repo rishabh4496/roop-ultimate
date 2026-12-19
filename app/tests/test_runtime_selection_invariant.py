@@ -37,7 +37,7 @@ APP = Path(__file__).resolve().parents[1]
 RUNTIME_MODULES = [
     "roop/predictor.py", "roop/backend_manager.py", "roop/swap_batcher.py",
     "roop/session_pool.py", "roop/render_guard.py", "roop/precision_policy.py",
-    "roop/trt_session_builder.py", "roop/gpu_preflight.py", "roop/trt_engine.py",
+    "roop/trt_session_builder.py", "roop/gpu_preflight.py",
     "roop/trt_probe.py", "roop/ort_support.py", "roop/cudnn_algo.py",
     "roop/processors/FaceSwapInsightFace.py",
 ]

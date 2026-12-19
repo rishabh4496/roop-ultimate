@@ -137,25 +137,12 @@ class TestSharedDefaultsAreDeclaredNotInlined(unittest.TestCase):
     def test_nvenc_preset_default_is_declared_once(self):
         """This one WAS a bug: p5 in two writers, p4 in a third."""
         from roop import ffmpeg_path, ffmpeg_writer, util_ffmpeg
-        from roop import vectorized_pipeline
         canonical = ffmpeg_path.NVENC_PRESET_DEFAULT
         self.assertEqual(canonical, "p5")
-        for module in (ffmpeg_writer, util_ffmpeg, vectorized_pipeline):
+        for module in (ffmpeg_writer, util_ffmpeg):
             self.assertIs(module.NVENC_PRESET_DEFAULT, canonical,
                           f"{module.__name__} must reuse the shared default, "
                           f"not redeclare it")
-
-    def test_strict_trt_defaults_differ_on_purpose_and_are_named(self):
-        """This one is NOT a bug, and must not be "fixed" into agreement.
-
-        vectorized_pipeline is the strict-only route: strict mode raises
-        rather than falling back, which is the guarantee it exists to provide.
-        optimized_prepass is the general path and must still run on a
-        batch-one detector. Naming both keeps the divergence reviewable.
-        """
-        from roop import optimized_prepass, vectorized_pipeline
-        self.assertTrue(vectorized_pipeline.STRICT_TRT_DEFAULT)
-        self.assertFalse(optimized_prepass.STRICT_TRT_DEFAULT)
 
     def test_no_module_reinlines_the_nvenc_preset_literal(self):
         """Guard the fix itself: the literals must not creep back."""

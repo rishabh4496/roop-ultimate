@@ -191,18 +191,8 @@ def separated_frame(video, stride=1, limit=400):
     Also requires both faces to pass `_landmarks_plausible` (det_score +
     anatomically-sane keypoints) and a minimum bbox width — this frame seeds
     `capture_targets`' left-to-right person-index assignment, which every
-    downstream capture and the whole clip's source binding inherits, but
-    unlike `capture_targets_best_frontal`'s own refinement scan (which DOES
-    gate on `_landmarks_plausible`), nothing here previously stopped it from
-    accepting the FIRST frame with any two separated boxes at all — including
-    a tiny, low-confidence, partially-cropped detection. Found on d11.mp4
-    (roop-recode phase 2, d11 dropout investigation): its first separated
-    frame (idx 110) is a wide establishing shot where the two leads are
-    background-scale, 46-47px, det_score 0.69-0.76 — a marginal enough
-    embedding that two independent runs bound person_a and person_f to
-    OPPOSITE physical people (confirmed via embedding-distance grading, not
-    assumed). A confident, reasonably-sized seed removes that ambiguity at
-    the source rather than hoping the refinement scan corrects for it later.
+    downstream capture and source binding inherit. Small or low-confidence
+    detections can give unstable identity embeddings.
     """
     from roop.face_util import get_all_faces
     cap = cv2.VideoCapture(video)
@@ -327,135 +317,15 @@ def _landmarks_plausible(bbox, kps, det_score=None, min_det_score=_CAPTURE_MIN_D
     kps = np.asarray(kps, dtype=np.float64)
     if kps.shape[0] < 5:
         return False
-    # Upright the keypoints to canonical orientation before anatomical checks
-    from roop.face_analyser import compute_canonical_roll_angle, build_canonical_rotation_matrix
-    from roop.utilities import transform_points
-    center = ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
-    _, theta_deg = compute_canonical_roll_angle(kps)
-    R, _, applied = build_canonical_rotation_matrix(center, theta_deg, threshold_deg=10.0)
-    kps_up = transform_points(kps, R) if applied else kps
-
-    eye_y = (kps_up[0, 1] + kps_up[1, 1]) / 2.0
-    nose_y = kps_up[2, 1]
-    mouth_y = (kps_up[3, 1] + kps_up[4, 1]) / 2.0
+    eye_y = (kps[0, 1] + kps[1, 1]) / 2.0
+    nose_y = kps[2, 1]
+    mouth_y = (kps[3, 1] + kps[4, 1]) / 2.0
     margin = 0.05 * max(w, h)
     if mouth_y < eye_y + margin:
         return False
     if not (eye_y - margin <= nose_y <= mouth_y + margin):
         return False
     return True
-
-
-def capture_targets_best_frontal(video, samples=None, max_offaxis_gate=0.85, seed_frame=None):
-    """TARGET_FACES / TARGET_FACE_GROUP for the two people, each captured from
-    THEIR OWN most-frontal frame rather than one shared frame.
-
-    `capture_targets` on a single separated frame breaks down on content where
-    the two people are never both simultaneously frontal — measured on a
-    "neck rotation" exercise clip (d1.mp4, roop-recode session 3) that cycles
-    both people through extreme up/down/profile poses for its entire runtime,
-    with each person's own frontal-ish close-up occurring at a DIFFERENT time
-    than the other's. A single shared capture frame there is a coin flip
-    between "both mid-rotation" (which is what the naive picker landed on:
-    heads tilted ~90 degrees back) and simply doesn't exist as a good frame at
-    all. Independently finding each person's best moment fixed the resulting
-    68-70% "not swapped" swap-audit rate to under 20% on that clip.
-
-    Seeds identity from `capture_targets` on `separated_frame`'s pick (so left/
-    right person assignment stays anchored the same way), then scans the whole
-    video, matches each detected face to whichever seed it's closer to
-    (declining anything not clearly one of the two — `max_offaxis_gate` is
-    actually a cosine-distance gate despite the name, kept loose since this
-    is a coarse "which person" match, not a final identity decision), and
-    keeps the lowest off-axis (`solve_pose_5pt` + `offaxis_deg`) frame seen
-    for each. A person whose own best frame is no better than the seed simply
-    keeps the seed (this never makes the capture worse).
-
-    `seed_frame`: pass an already-located separated frame instead of
-    re-deriving one internally. Internally defaults to
-    `separated_frame_with_fallback`, not the plain 400-frame `separated_frame`
-    — a clip whose two people are never both on screen early (measured on
-    d2.mp4, roop-recode session 3, over 3700 frames long) must not hard-fail
-    the whole capture over that alone.
-
-    Tried gating candidates on `face_contact.crop_contamination` too (reject
-    any touching/contaminated frame outright, no matter its angle) after d9.mp4
-    (roop-recode session, baseline_double review) showed its lowest-off-axis
-    frame per person was still a contact frame. Measured NET NEGATIVE and
-    reverted: on that clip the only "clean" frames the gate accepted were far
-    worse references overall (65/59 degrees off-axis, one majority
-    hair-occluded) than the contaminated-but-well-posed ones it rejected —
-    the actual swap's not-swapped rate got WORSE (35.8% -> 45.4%), not better.
-    Off-axis alone, uncorrected, is what's shipped; do not re-add a hard
-    contamination gate here without measuring the real swap outcome, not just
-    the captured frame's pixels, since a "clean" frame can still be a worse
-    reference than a "contaminated" one if its pose/occlusion is bad enough.
-    """
-    from roop.face_util import get_all_faces, solve_pose_5pt, offaxis_deg
-    from roop.utilities import compute_cosine_distance
-
-    cap_frame = seed_frame if seed_frame is not None else separated_frame_with_fallback(video)[1]
-    seed_targets, seed_groups = capture_targets(cap_frame)
-    seed_embs = {g: np.asarray(seed_targets[i].embedding, np.float64)
-                 for i, g in enumerate(seed_groups)}
-
-    cap = cv2.VideoCapture(video)
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    if samples is None:
-        # ~3 samples/second of content rather than a fixed count — a flat 200
-        # samples is dense enough on a 30s clip but sparse (every ~0.75s) on a
-        # multi-minute one, and a brief frontal moment between two people in
-        # near-constant contact (measured on d2.mp4, roop-recode session 3)
-        # can fall entirely between samples at that stride. Capped so an hour-
-        # long clip doesn't turn the capture into its own multi-minute scan.
-        samples = int(min(2000, max(200, (total / fps) * 3)))
-    stride = max(1, total // samples)
-
-    best = {}  # group -> (offaxis_deg, face)
-    for fpos in range(0, total, stride):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, fpos)
-        ok, fr = cap.read()
-        if not ok:
-            continue
-        for f in (get_all_faces(fr) or []):
-            e = getattr(f, 'embedding', None)
-            if e is None:
-                continue
-            e = np.asarray(e, np.float64)
-            g_best, d_best = None, 1e9
-            for grp, se in seed_embs.items():
-                d = compute_cosine_distance(e, se)
-                if d < d_best:
-                    d_best, g_best = d, grp
-            if d_best > max_offaxis_gate:
-                continue
-            if float(f.bbox[2]) - float(f.bbox[0]) < 60:
-                continue  # too small for a reliable pose read
-            if not _landmarks_plausible(f.bbox, f.kps, det_score=float(getattr(f, 'det_score', 1.0))):
-                continue
-            pose = solve_pose_5pt(f.kps)
-            if pose is None:
-                continue
-            off = offaxis_deg(pose[0], pose[1])
-            cur = best.get(g_best)
-            if cur is None or off < cur[0]:
-                best[g_best] = (off, f)
-    cap.release()
-
-    targets, groups = [], []
-    for i, grp in enumerate(seed_groups):
-        if grp in best:
-            off, face = best[grp]
-            print(f"[capture] person {grp}: best frame off-axis {off:.1f} deg "
-                  f"(replacing the shared-seed capture)", flush=True)
-            targets.append(face)
-        else:
-            print(f"[capture] person {grp}: no better frame found than the shared "
-                  f"seed capture", flush=True)
-            targets.append(seed_targets[i])
-        groups.append(grp)
-    return targets, groups
 
 
 def enrich_targets_auto_angles(video, targets, groups, log_prefix="[capture]"):
@@ -471,11 +341,9 @@ def enrich_targets_auto_angles(video, targets, groups, log_prefix="[capture]"):
     (partially-occluded), seed and got 54.7% -> 9.3% not-swapped — auto_angles
     doing exactly what it is for: compensating for one imperfect single-frame
     reference by chaining pose-adjacent angles onto it. The lesson is that
-    this step is only as good as `capture_targets_best_frontal`'s seed; it is
-    not a substitute for a plausible seed, only a multiplier on top of one.
+    this step depends on a plausible per-person seed capture.
 
-    `targets`/`groups` should already be a plausible per-person seed capture
-    (e.g. from `capture_targets_best_frontal`). Runs IN-PROCESS against the
+    `targets`/`groups` carry the seed references. This runs in process against the
     real `api.target_auto_angles` handler (same one the React UI's "harvest
     angles" button calls) via `roop.globals.TARGET_FACES`/`TARGET_FACE_GROUP`,
     so the result is bit-identical to what a user clicking that button would
@@ -543,12 +411,6 @@ def auto_capture_targets(video, expect=None, time_budget=90.0, log_prefix="[capt
     benches back at the promoted module closes the loop — the numbers a bench
     prints now describe the path a user takes, and there is one implementation
     to keep correct instead of two that drift.
-
-    It is also far cheaper. `capture_targets_best_frontal` (still here, still
-    used by the diag_* scripts) walks up to 3000 frames at stride 1 with
-    detection on every one: ~9-10 minutes per run before rendering even starts.
-    `capture_seed.scan_video` does the equivalent in one strided cached pass —
-    487 frames, 40s, on d6.
 
     Both product-side steps are called, not reimplemented: the scan, and then
     the same `target_auto_angles` handler the endpoint loops over. Enrichment is
@@ -998,12 +860,6 @@ def main():
                          "leftmost) as the single target person, then enrich it "
                          "with auto angles -- for one-faceset runs where "
                          "auto-capture would pick the wrong person")
-    ap.add_argument("--legacy-capture", action="store_true",
-                    help="capture with this file's own capture_targets_best_frontal "
-                         "fork instead of roop.capture_seed — the pre-2026-08-18 "
-                         "default. Only for reproducing an older baseline; it is "
-                         "both slower (a stride-1 walk of up to 3000 frames) and "
-                         "no longer the path the app takes.")
     ap.add_argument("--capture-budget", type=float, default=90.0,
                     help="seconds the auto-capture scan may spend; raise it on a "
                          "long clip, where the default can stop the scan early "
@@ -1307,12 +1163,6 @@ def main():
         if extra:
             print(f"[bench] plus {len(extra)} extra angle frame(s): {args.capture_extra}",
                   flush=True)
-    elif args.legacy_capture:
-        # The pre-2026-08-18 default, kept only for reproducing older baselines.
-        targets, groups = capture_targets_best_frontal(args.video)
-        print(f"[bench] target faces captured from each person's own best-frontal frame",
-              flush=True)
-        targets, groups = enrich_targets_auto_angles(args.video, targets, groups, log_prefix="[bench]")
     else:
         # Default path: the app's own "Auto-capture people" button, end to end.
         targets, groups = auto_capture_targets(

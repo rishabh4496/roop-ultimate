@@ -36,8 +36,7 @@ def _hardware(vram, ram_available=16.0):
 def _workload(width=1280, height=720, stabilization=False):
     return WorkloadProfile(input_width=width, input_height=height,
                            output_width=width, output_height=height,
-                           faces_per_frame=2, enhancement_enabled=True,
-                           stabilization_enabled=stabilization)
+                           faces_per_frame=2, enhancement_enabled=True)
 
 
 class RuntimeSchedulerTests(unittest.TestCase):
@@ -53,7 +52,6 @@ class RuntimeSchedulerTests(unittest.TestCase):
         self.assertLessEqual(small.queue_capacity, 4)
         self.assertLessEqual(small.in_flight_limit, 4)
         self.assertNotEqual(small.frame_bytes, desktop.frame_bytes)
-        self.assertGreater(small.stabilization_chunk_frames, 0)
         self.assertGreaterEqual(small.estimated_host_bytes, small.frame_bytes * 2)
         self.assertFalse(small.pinned_host_memory)
 

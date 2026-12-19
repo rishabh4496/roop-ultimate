@@ -62,21 +62,11 @@ class TestSceneCutDetectionAndBufferFlushing(unittest.TestCase):
     def test_flush_pipeline_temporal_buffers(self):
         # Create a mock ProcessMgr with smoothers
         mgr = MagicMock()
-        mgr._landmark_smoother = MagicMock()
-        mgr._hf_stabilizer = MagicMock()
         mgr._target_appearance = MagicMock()
 
         flushed = flush_pipeline_temporal_buffers(mgr)
-        self.assertTrue(flushed.get('face_swapper_temporal'))
-        self.assertTrue(flushed.get('landmark_smoother'))
-        self.assertTrue(flushed.get('hf_stabilizer'))
         self.assertTrue(flushed.get('target_appearance'))
 
-        # A cut flushes the tracks only; reset() would also zero the run's tallies (Stage 5).
-        mgr._landmark_smoother.flush_state.assert_called_once()
-        mgr._hf_stabilizer.flush_state.assert_called_once()
-        mgr._landmark_smoother.reset.assert_not_called()
-        mgr._hf_stabilizer.reset.assert_not_called()
         mgr._target_appearance.reset.assert_called_once()
 
 

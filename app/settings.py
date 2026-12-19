@@ -94,6 +94,9 @@ UI_SETTINGS = (
     ('upright_remeasure', 'Upright re-measure (rolled faces)', 'Identity & tracking'),
     ('prepass_landmark_filter', 'Pre-pass landmark filter', 'Identity & tracking'),
     ('process_priority', 'Process priority', 'Identity & tracking'),
+    ('use_3dmm_geometry', '3-D face geometry (3DMM alignment on turned heads)', 'Identity & tracking'),
+    ('auto_roll_recovery', 'Rolled / upside-down face recovery', 'Identity & tracking'),
+    ('profile_silhouette_clamp', 'Clamp profile swaps to the 3-D face silhouette', 'Identity & tracking'),
     # Output
     ('output_image_format', 'Image format', 'Output'),
     ('output_video_format', 'Video format', 'Output'),
@@ -167,9 +170,8 @@ ENV_SETTINGS = (
     ('perf_gpu_affine', 'ROOP_GPU_AFFINE', 'tristate'),
     ('perf_pinned_buffers', 'ROOP_PINNED_BUFFERS', 'tristate'),
     ('temporal_step', 'ROOP_TEMPORAL_STEP', 'value'),
-    # Both read at USE time, once per pre-pass (TemporalFaceTracker.from_env, _build_temporal_faces).
+    # Read by TemporalFaceTracker.from_env once per pre-pass.
     ('prepass_detect_interval', 'ROOP_PREPASS_DETECT_INTERVAL', 'value'),
-    ('prepass_landmark_filter', 'ROOP_PREPASS_FILTER', 'value'),
     # Read at USE time (ProcessMgr.initialize, once per render) -- see LIVE_ENV_SETTINGS.
     ('enhance_min_face_px', 'ROOP_ENHANCE_MIN_FACE_PX', 'value'),
     ('auto_bypass_restorer_native_swap', 'ROOP_AUTO_BYPASS_RESTORER_NATIVE_SWAP', 'bool'),
@@ -191,7 +193,6 @@ ENV_SETTINGS = (
     ('face_demarcate', 'ROOP_FACE_DEMARCATE', 'tristate'),
     ('track_stitch', 'ROOP_TRACK_STITCH', 'tristate'),
     ('verify_swap', 'ROOP_VERIFY_SWAP', 'tristate'),
-    ('upright_remeasure', 'ROOP_UPRIGHT_REMEASURE', 'tristate'),
     # Not tri-state: a model choice and a priority class.
     ('recognizer', 'ROOP_ADAFACE', 'recognizer'),
     # The managed HDR / high-bit-depth path (roop/hdr_pipeline.py) reads all
@@ -208,11 +209,6 @@ ENV_SETTINGS = (
     # changed no output.
     ('track_hold_distance', 'ROOP_SELECTED_HOLD', 'value'),
     ('occlusion_grace_frames', 'ROOP_TRACK_OCC_ABSORB_MAX', 'value'),
-    # Stage 3's far-cheek feather past 55 deg of yaw (roop/profile_feather.py),
-    # read per face by both the legacy paste and the Stage 4 matte.
-    ('far_cheek_feather', 'ROOP_FAR_CHEEK_FEATHER', 'value'),
-    ('dense_piecewise_warp', 'ROOP_DENSE_PIECEWISE_WARP', 'bool'),
-    ('swap_contour_morph', 'ROOP_SWAP_CONTOUR_MORPH', 'value'),
     ('restore_eye_weight', 'ROOP_RESTORE_EYE_WEIGHT', 'value'),
     ('restore_mouth_weight', 'ROOP_RESTORE_MOUTH_WEIGHT', 'value'),
     ('restore_skin_weight', 'ROOP_RESTORE_SKIN_WEIGHT', 'value'),
@@ -226,10 +222,9 @@ ENV_SETTINGS = (
 # re-export a value nothing reads again.
 LIVE_ENV_SETTINGS = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine',
                      'perf_pinned_buffers', 'temporal_step', 'enhance_min_face_px', 'auto_bypass_restorer_native_swap', 'temporal_smart_skip',
-                     'prepass_detect_interval', 'prepass_landmark_filter',
+                     'prepass_detect_interval',
                      'identity_confidence_threshold', 'swap_identity_strength',
-                     'track_hold_distance', 'occlusion_grace_frames', 'far_cheek_feather',
-                     'dense_piecewise_warp', 'swap_contour_morph',
+                     'track_hold_distance', 'occlusion_grace_frames',
                      'restore_eye_weight', 'restore_mouth_weight', 'restore_skin_weight',
                      'hdr_pipeline', 'hdr_source_transfer', 'hdr_source_primaries',
                      'hdr_output_codec')
@@ -758,6 +753,10 @@ class Settings:
     keep_frames = False
     wait_after_extraction = False
     sparse_auto_range = True
+    use_3d_recon = False
+    use_source_bank = False
+    use_frontalization = False
+    frontalization_threshold = 15.0
 
     def __init__(self, config_file):
         self.config_file = config_file
@@ -1179,28 +1178,14 @@ class Settings:
         self.mouth_bottom_scale = self.default_get(data, 'mouth_bottom_scale', 1.0)
         self.mouth_left_scale = self.default_get(data, 'mouth_left_scale', 1.0)
         self.mouth_right_scale = self.default_get(data, 'mouth_right_scale', 1.0)
-        # 3D source pose matching
-        self.use_3d_recon = self.default_get(data, 'use_3d_recon', False)
-        # Multi-angle source bank (Option 1)
-        self.use_source_bank = self.default_get(data, 'use_source_bank', False)
-        # Target frontalization (Option 2)
-        self.use_frontalization = self.default_get(data, 'use_frontalization', False)
-        self.frontalization_threshold = self.default_get(data, 'frontalization_threshold', 15.0)
         self.swap_model = self.default_get(data, 'swap_model', 'realswap')
+        self.active_preset = self.default_get(data, 'active_preset', 'cinematic_video')
+        self.debug_overlay_mode = self.default_get(data, 'debug_overlay_mode', 'off')
         # Face recognition backend for the embedding API (face_analyser.set_recognition_model).
         # Does NOT switch live swap matching -- see roop/ui_recognition.SCOPE_NOTE. 'app' =
         # follow the provider the rest of the app runs on.
         self.recognition_model = self.default_get(data, 'recognition_model', 'default')
         self.recognition_provider = self.default_get(data, 'recognition_provider', 'app')
-        # One Euro temporal face stabilization (video)
-        self.stabilize_face = self.default_get(data, 'stabilize_face', True)
-        self.stabilize_method = self.default_get(data, 'stabilize_method', 'one_euro')
-        self.stabilize_min_cutoff = self.default_get(data, 'stabilize_min_cutoff', 0.1)
-        self.stabilize_beta = self.default_get(data, 'stabilize_beta', 0.1)
-        self.stabilize_enhancer = self.default_get(data, 'stabilize_enhancer', True)
-        self.stabilize_enhancer_strength = self.default_get(data, 'stabilize_enhancer_strength', 0.25)
-        self.stabilize_mask = self.default_get(data, 'stabilize_mask', True)
-        self.stabilize_mask_strength = self.default_get(data, 'stabilize_mask_strength', 0.5)
         self.mask_flow_warp = self.default_get(data, 'mask_flow_warp', True)
         self.mask_guided_filter = self.default_get(data, 'mask_guided_filter', False)
         self.restore_ultra_frequency_blend = self.default_get(data, 'restore_ultra_frequency_blend', True)
@@ -1217,17 +1202,6 @@ class Settings:
         self.ultramax_grain_match = float(self.default_get(data, 'ultramax_grain_match', 0.30))
         self.ultramax_local_color = bool(self.default_get(data, 'ultramax_local_color', True))
         self.ultramax_eye_protect = float(self.default_get(data, 'ultramax_eye_protect', 0.65))
-        # Dense-landmark smoothing. Rides on stabilize_face: the kps filter above
-        # left `landmark_2d_106` raw, and that array is what the paste matte's
-        # outline is drawn from, so the crop was stabilised while its own edge
-        # jittered. Defaults on because that IS the boundary-crawl fix, not an
-        # experiment -- it declines safely wherever frames are non-contiguous.
-        self.stabilize_landmarks = self.default_get(data, 'stabilize_landmarks', True)
-        # Flow-warped high-frequency carry over the restorer's output. It is
-        # safe to decline on non-contiguous worker frames, so ship the temporal
-        # lock on by default while retaining an explicit persisted opt-out.
-        self.stabilize_hf_texture = self.default_get(data, 'stabilize_hf_texture', True)
-        self.stabilize_hf_texture_weight = self.default_get(data, 'stabilize_hf_texture_weight', 0.15)
         self.hf_flow_backend = self.default_get(data, 'hf_flow_backend', 'auto')
         self.hf_flow_vram = self.default_get(data, 'hf_flow_vram', 'auto')
         self.hf_flow_weights = self.default_get(data, 'hf_flow_weights', '')
@@ -1283,6 +1257,30 @@ class Settings:
         self.audio_offset_ms = int(self.default_get(data, 'audio_offset_ms', 0))
         # Detection refinements
         self.refine_landmarks = self.default_get(data, 'refine_landmarks', True)
+        # 3-D face geometry (roop/geometry): 3DMM alignment, roll pre-orientation, silhouette clamp
+        self.use_3dmm_geometry = self.default_get(data, 'use_3dmm_geometry', True)
+        self.auto_roll_recovery = self.default_get(data, 'auto_roll_recovery', 'auto')
+        self.profile_silhouette_clamp = self.default_get(data, 'profile_silhouette_clamp', True)
+        # Stage 3: occlusion-weighted alignment, pre-ArcFace overlap isolation ('auto' | 'off'), pose-gated restores
+        self.occlusion_weighted_alignment = self.default_get(data, 'occlusion_weighted_alignment', True)
+        self.temporal_trajectory_smooth = self.default_get(data, 'temporal_trajectory_smooth', True)
+        self.temporal_flow_mask_lock = self.default_get(data, 'temporal_flow_mask_lock', True)
+        self.temporal_hf_detail_carry = self.default_get(data, 'temporal_hf_detail_carry', True)
+        # Stage 5 photometric / lens realism (roop/compositor.py crop_grade, camera_match)
+        self.hdr_cast_shadow_transfer = self.default_get(data, 'hdr_cast_shadow_transfer', True)
+        self.skin_undertone_continuity = self.default_get(data, 'skin_undertone_continuity', True)
+        self.corneal_catchlight_transfer = self.default_get(data, 'corneal_catchlight_transfer', True)
+        self.inner_mouth_dental_preserve = self.default_get(data, 'inner_mouth_dental_preserve', True)
+        self.expression_micro_wrinkles = self.default_get(data, 'expression_micro_wrinkles', True)
+        self.camera_lens_grain_match = self.default_get(data, 'camera_lens_grain_match', True)
+        # Stage 6 hair-strand matting & eyeglass preservation ('auto' | 'on' | 'off')
+        self.hair_strand_matting = self.default_get(data, 'hair_strand_matting', 'auto')
+        self.eyeglass_preservation = self.default_get(data, 'eyeglass_preservation', 'auto')
+        self.pre_recognition_overlap_isolation = self.default_get(data, 'pre_recognition_overlap_isolation', 'auto')
+        self.pose_gated_far_eye_damping = self.default_get(data, 'pose_gated_far_eye_damping', True)
+        self.multiview_identity_blending = self.default_get(data, 'multiview_identity_blending', 'auto')
+        self.ultra_diffusion_refiner = self.default_get(data, 'ultra_diffusion_refiner', False)
+        self.pose_gated_anatomical_restores = self.default_get(data, 'pose_gated_anatomical_restores', True)
         # Swap-model face mask — only hififace/hyperswap emit one; the models that
         # do not are unaffected at any value.
         self.swap_model_mask_strength = self.default_get(data, 'swap_model_mask_strength', 0.0)
@@ -1651,27 +1649,12 @@ class Settings:
             'mouth_bottom_scale': self.mouth_bottom_scale,
             'mouth_left_scale': self.mouth_left_scale,
             'mouth_right_scale': self.mouth_right_scale,
-            # 3D source pose matching
-            'use_3d_recon': self.use_3d_recon,
-            # Multi-angle source bank
-            'use_source_bank': self.use_source_bank,
-            # Target frontalization
-            'use_frontalization': self.use_frontalization,
-            'frontalization_threshold': self.frontalization_threshold,
-            # Swap model
             'swap_model': self.swap_model,
+            'active_preset': self.active_preset,
+            'debug_overlay_mode': self.debug_overlay_mode,
             # Face recognition backend (embedding API only)
             'recognition_model': self.recognition_model,
             'recognition_provider': self.recognition_provider,
-            # One Euro temporal face stabilization
-            'stabilize_face': self.stabilize_face,
-            'stabilize_method': self.stabilize_method,
-            'stabilize_min_cutoff': self.stabilize_min_cutoff,
-            'stabilize_beta': self.stabilize_beta,
-            'stabilize_enhancer': self.stabilize_enhancer,
-            'stabilize_enhancer_strength': self.stabilize_enhancer_strength,
-            'stabilize_mask': self.stabilize_mask,
-            'stabilize_mask_strength': self.stabilize_mask_strength,
             'mask_flow_warp': self.mask_flow_warp,
             'mask_guided_filter': self.mask_guided_filter,
             'restore_ultra_frequency_blend': self.restore_ultra_frequency_blend,
@@ -1686,9 +1669,6 @@ class Settings:
             'ultramax_grain_match': self.ultramax_grain_match,
             'ultramax_local_color': self.ultramax_local_color,
             'ultramax_eye_protect': self.ultramax_eye_protect,
-            'stabilize_landmarks': self.stabilize_landmarks,
-            'stabilize_hf_texture': self.stabilize_hf_texture,
-            'stabilize_hf_texture_weight': self.stabilize_hf_texture_weight,
             'hf_flow_backend': self.hf_flow_backend,
             'hf_flow_vram': self.hf_flow_vram,
             'hf_flow_weights': self.hf_flow_weights,
@@ -1732,6 +1712,26 @@ class Settings:
             'gain_m': self.gain_m,
             'audio_offset_ms': self.audio_offset_ms,
             'refine_landmarks': self.refine_landmarks,
+            'use_3dmm_geometry': self.use_3dmm_geometry,
+            'auto_roll_recovery': self.auto_roll_recovery,
+            'profile_silhouette_clamp': self.profile_silhouette_clamp,
+            'occlusion_weighted_alignment': self.occlusion_weighted_alignment,
+            'temporal_trajectory_smooth': self.temporal_trajectory_smooth,
+            'temporal_flow_mask_lock': self.temporal_flow_mask_lock,
+            'temporal_hf_detail_carry': self.temporal_hf_detail_carry,
+            'hdr_cast_shadow_transfer': self.hdr_cast_shadow_transfer,
+            'skin_undertone_continuity': self.skin_undertone_continuity,
+            'corneal_catchlight_transfer': self.corneal_catchlight_transfer,
+            'inner_mouth_dental_preserve': self.inner_mouth_dental_preserve,
+            'expression_micro_wrinkles': self.expression_micro_wrinkles,
+            'camera_lens_grain_match': self.camera_lens_grain_match,
+            'hair_strand_matting': self.hair_strand_matting,
+            'eyeglass_preservation': self.eyeglass_preservation,
+            'pre_recognition_overlap_isolation': self.pre_recognition_overlap_isolation,
+            'pose_gated_far_eye_damping': self.pose_gated_far_eye_damping,
+            'multiview_identity_blending': self.multiview_identity_blending,
+            'ultra_diffusion_refiner': self.ultra_diffusion_refiner,
+            'pose_gated_anatomical_restores': self.pose_gated_anatomical_restores,
             'swap_model_mask_strength': self.swap_model_mask_strength,
             'jaw_reshape': self.jaw_reshape,
             'jaw_reshape_strength': self.jaw_reshape_strength,

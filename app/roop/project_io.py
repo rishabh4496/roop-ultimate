@@ -20,6 +20,50 @@ from typing import Any, Callable, Mapping
 
 from roop.degrade import swallowed
 
+
+# Older projects stored these controls in the render payload. Their stages were removed.
+_DEPRECATED_SETTINGS = dict.fromkeys((
+    "use_3d_recon",
+    "use_source_bank",
+    "use_frontalization",
+    "frontalization_threshold",
+    "upright_remeasure",
+    "far_cheek_feather",
+    "dense_piecewise_warp",
+    "swap_contour_morph",
+    "stabilize_face",
+    "stabilize_method",
+    "stabilize_min_cutoff",
+    "stabilize_beta",
+    "stabilize_enhancer",
+    "stabilize_enhancer_strength",
+    "stabilize_mask",
+    "stabilize_mask_strength",
+    "mask_flow_warp",
+    "stabilize_landmarks",
+    "stabilize_hf_texture",
+    "stabilize_hf_texture_weight",
+    "hf_flow_backend",
+    "hf_flow_vram",
+    "hf_flow_weights",
+    "hf_flow_cycle_sigma",
+    "hf_flow_bilateral_sigma",
+    "temporal_compositing",
+    "temporal_compositing_strength",
+    "temporal_compositing_mask_alpha",
+    "temporal_compositing_cache_size",
+    "temporal_compositing_detail_weight",
+    "temporal_compositing_color_strength",
+    "temporal_compositing_max_feather",
+    "temporal_quality_control",
+    "temporal_quality_logging",
+    "temporal_quality_history",
+    "temporal_quality_cache_size",
+    "prepass_landmark_filter",
+    "perf_stab_chunk_mb",
+    "perf_stab_streaming",
+))
+
 PROJECT_FORMAT = "roop-session"
 PROJECT_VERSION = 1
 AUTOSAVE_SECONDS = 120.0
@@ -88,9 +132,13 @@ def _asset_from_checkpoint(item: Mapping[str, Any], project_path: str, kind: str
 
 def _with_ultramax_defaults(settings: Mapping[str, Any] | None) -> dict:
     from roop import render_policy
-    data = copy.deepcopy(dict(settings or {}))
+    data = copy.deepcopy({key: value for key, value in (settings or {}).items()
+                          if key not in _DEPRECATED_SETTINGS})
     defaults = render_policy.ultramax_realism_settings(data)
     for k, v in defaults.items():
+        if k not in data or data[k] is None:
+            data[k] = v
+    for k, v in render_policy.STAGE8A_DEFAULT_MATRIX.items():
         if k not in data or data[k] is None:
             data[k] = v
     return data
@@ -290,6 +338,7 @@ def recover_project(path: str, document: Mapping[str, Any] | None = None) -> dic
                     latest_stamp = stamp
     if latest:
         current = latest
+        current["settings"] = _with_ultramax_defaults(current.get("settings"))
         _atomic_write(path, current)
     return current
 

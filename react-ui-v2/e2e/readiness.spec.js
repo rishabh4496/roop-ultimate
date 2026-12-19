@@ -13,13 +13,13 @@ test('a preset reports what changed since it was applied, and Reset puts it back
 
   const acc = page.getByTestId('atier-acc-detection');
   await acc.getByRole('button').first().click();
-  await acc.getByRole('switch', { name: 'Pose-matched source angle' }).click();
-  await expect(page.getByTestId('atier-preset-dirty')).toContainText('Pose-matched source angle');
+  await acc.getByRole('switch', { name: 'Detector fallback (rescue pyramid)' }).click();
+  await expect(page.getByTestId('atier-preset-dirty')).toContainText('Detector fallback (rescue pyramid)');
   await expect(page.getByTestId('atier-preset-extreme')).toHaveAttribute('data-dirty', 'true');
 
   await page.getByTestId('atier-preset-reset').click();
   await expect(page.getByTestId('atier-preset-dirty')).toHaveCount(0);
-  await expect(acc.getByRole('switch', { name: 'Pose-matched source angle' })).toHaveAttribute('aria-checked', 'true');
+  await expect(acc.getByRole('switch', { name: 'Detector fallback (rescue pyramid)' })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('compare offers blend and difference, the loupe 3.5x, and B toggles the mask brush', async ({ page, v2 }) => {

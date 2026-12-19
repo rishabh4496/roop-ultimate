@@ -200,8 +200,10 @@ class ManifestTests(unittest.TestCase):
         sources = "".join(p.read_text(encoding="utf-8") for p in [
             APP / "roop" / "retinaface.py",
             APP / "roop" / "processors" / "Mask_FaceParser.py",
+            APP / "roop" / "processors" / "Mask_HairMatte.py",
             APP / "roop" / "processors" / "Enhance_GPEN.py",
             APP / "roop" / "core.py",
+            APP / "roop" / "geometry" / "tddfa3d_trt.py",
         ])
         for e in mi.load_manifest():
             self.assertIn(os.path.basename(e.file), sources)

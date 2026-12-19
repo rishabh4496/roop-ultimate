@@ -61,7 +61,6 @@ from roop.identity_manager import (
     extract_face_bbox,
     extract_face_embedding,
 )
-from roop.processors.frame import face_swapper
 
 
 def create_synthetic_embedding(seed: int, dim: int = 512) -> np.ndarray:
@@ -371,54 +370,6 @@ class TestTrajectoryCrossingSimulation(unittest.TestCase):
         # Confirm that a crossing was encountered and resolved
         self.assertGreaterEqual(mgr.stats['crossings_entered'], 1)
         self.assertGreaterEqual(mgr.stats['crossings_cleared'], 1)
-
-
-class TestFaceSwapperIntegration(unittest.TestCase):
-    """Test integration into roop.processors.frame.face_swapper."""
-
-    def setUp(self):
-        face_swapper.clear_temporal_state()
-        self.emb_person_k = create_synthetic_embedding(111)
-        self.emb_person_e = create_synthetic_embedding(222)
-        self.emb_bystander = create_synthetic_embedding(333)
-
-        self.source_person_k = {'name': 'person_k', 'embedding': self.emb_person_k}
-        self.source_person_e = {'name': 'person_e', 'embedding': self.emb_person_e}
-
-    def tearDown(self):
-        face_swapper.clear_temporal_state()
-
-    def test_single_faceset_mode(self):
-        """Single faceset 'person_k' must bind to person_k and reject bystander."""
-        frame = np.zeros((480, 640, 3), dtype=np.uint8)
-        target_person_k = create_face_dict([50, 50, 150, 150], self.emb_person_k)
-        target_bystander = create_face_dict([300, 300, 400, 400], self.emb_bystander)
-
-        # Run process_frame_tracked with single faceset
-        result = face_swapper.process_frame_tracked(
-            self.source_person_k, [target_person_k, target_bystander], frame, frame_index=0)
-        self.assertIsNotNone(result)
-
-        # Verify identity metadata stamped
-        self.assertEqual(target_person_k.get('_assigned_identity'), 'person_k')
-        self.assertIsNone(target_bystander.get('_assigned_identity'))
-
-    def test_double_faceset_mode(self):
-        """Double faceset ['person_k', 'person_e'] binds both targets correctly."""
-        frame = np.zeros((480, 640, 3), dtype=np.uint8)
-        target_person_k = create_face_dict([50, 50, 150, 150], self.emb_person_k)
-        target_person_e = create_face_dict([300, 100, 400, 200], self.emb_person_e)
-
-        result = face_swapper.process_frame_tracked(
-            [self.source_person_k, self.source_person_e],
-            [target_person_k, target_person_e],
-            frame,
-            frame_index=0
-        )
-        self.assertIsNotNone(result)
-
-        self.assertEqual(target_person_k.get('_assigned_identity'), 'person_k')
-        self.assertEqual(target_person_e.get('_assigned_identity'), 'person_e')
 
 
 if __name__ == '__main__':

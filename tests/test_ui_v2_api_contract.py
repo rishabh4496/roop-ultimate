@@ -175,7 +175,8 @@ def test_history_and_project_reload_markers_facesets_and_restorers(
     assert loaded["clip_fx"]["audio"]["audio_offset_ms"] == 0
     assert loaded["state"]["target_person_source_mapping"] == pairs
     assert [fs._source_id for fs in api.roop_globals.INPUT_FACESETS] == ["bank-a", "bank-b"]
-    assert all(len(fs.face_poses) == 3 for fs in api.roop_globals.INPUT_FACESETS)
+    assert all(fs.format_version >= 2 and len(fs.face_metadata) >= 1 and len(fs.faces) >= 1
+               for fs in api.roop_globals.INPUT_FACESETS)
     restored = body(client.get("/api/settings"))
     assert restored["selected_enhancer"] == expression.pop("enhancer")
     assert {key: restored[key] for key in expression} == expression
@@ -252,7 +253,7 @@ def test_preview_serves_mask_overlay_and_tracker_pose(client, tmp_path, monkeypa
     diag = body(client.post("/api/preview", json={**request, "diagnostics": True}))["preview_diagnostics"]
     row, = diag["faces"]
     assert row["track_id"] == 7 and row["lock"] == "UNGATED"
-    assert len(row["pose"]) == 3 and all(math.isfinite(value) for value in row["pose"])
+    assert row["pose"] is None   # head pose removed in 019c14d; the UI shows "pose n/a"
     assert len(row["kps_used"]) == len(row["kps_raw"]) == 5
     assert row["layers"] is hybrid
     if hybrid:

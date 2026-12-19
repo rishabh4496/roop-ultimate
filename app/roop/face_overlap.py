@@ -230,15 +230,19 @@ def _claim_polygon(face):
     in the detection box when the 106-point landmarks are absent (they are
     optional — several detector engines here do not produce them).
     """
+    bbox = getattr(face, 'bbox', None)
+    if bbox is not None:
+        bbox = np.asarray(bbox, np.float64)
+        if bbox.shape != (4,) or not np.isfinite(bbox).all() or np.any(bbox[2:] <= bbox[:2]):
+            return None
     lm = getattr(face, 'landmark_2d_106', None)
-    if lm is not None:
+    if lm is not None and np.isfinite(lm).all():
         try:
             hull, _, _ = landmark_hull(lm, getattr(face, 'kps', None))
             return hull.reshape(-1, 2).astype(np.int32)
         except Exception as _degrade_error:
             _swallowed("roop/face_overlap.py:217", _degrade_error, "fallback continued")
             pass
-    bbox = getattr(face, 'bbox', None)
     if bbox is None:
         return None
     x0, y0, x1, y1 = (float(v) for v in bbox)
@@ -484,3 +488,89 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None)
             regions[i] = FaceRegion(x0, y0, x1, y1, own.astype(np.float32))
 
     return regions if regions else None
+
+
+# ── pre-recognition / pre-mask isolation ─────────────────────────────────────
+# ArcFace and the mask engines see an aligned crop that, on two people in contact, is partly the OTHER person (see
+# face_contact.crop_contamination). This hands each pixel to the NEAREST face whose claim covers it, so the foreground
+# face owns the shared pixels, and lets each face's crop be fed with its non-owned pixels neutralised. Unlike
+# build_regions (a paint-order SDF split for the paste), this is an occlusion ordering: depth, not territory.
+ISOLATE_FILL = 127.5        # ArcFace's normalisation zero: a pixel the network reads as "nothing"
+_ISOLATE_FEATHER = 0.04     # ownership edge softness, fraction of the face radius
+
+
+def _face_depth(face, r):
+    """Camera depth for ordering, smaller = nearer: the 3DMM weak-perspective z (FaceGeometry.translation[2] is
+    focal / scale, so 1 / scale orders the same) when the face carries `_geom`, else 1 / claim radius."""
+    g = face.get('_geom') if hasattr(face, 'get') else None
+    if g is not None and np.shape(g) == (68,):
+        s = float(g[4])
+        if np.isfinite(s) and s > 0:
+            return 1.0 / s
+    return 1.0 / max(r, 1.0)
+
+
+def ownership_regions(faces, frame_shape):
+    """{index: FaceRegion} for faces whose padded claim overlaps another's, or None. Within the ROI a face owns a
+    pixel unless a NEARER face's claim covers it. Disjoint padded boxes return None before anything is rasterised."""
+    if faces is None or len(faces) < 2:
+        return None
+    claims = []
+    for f in faces:
+        pts = _claim_polygon(f)
+        if pts is None or len(pts) < 3:
+            claims.append(None)
+            continue
+        x, y, w, h = cv2.boundingRect(pts)
+        r = float(np.sqrt(max(1.0, float(w) * float(h))))
+        pad = int(max(2.0, r * _RECT_PAD))
+        claims.append((pts, (x - pad, y - pad, x + w + pad, y + h + pad), r))
+    hot = sorted({k for i in range(len(claims)) for j in range(i + 1, len(claims))
+                  if claims[i] is not None and claims[j] is not None and _rects_overlap(claims[i][1], claims[j][1])
+                  for k in (i, j)})
+    if len(hot) < 2:
+        return None
+    hf, wf = frame_shape[:2]
+    x0 = max(0, min(claims[i][1][0] for i in hot))
+    y0 = max(0, min(claims[i][1][1] for i in hot))
+    x1 = min(wf, max(claims[i][1][2] for i in hot))
+    y1 = min(hf, max(claims[i][1][3] for i in hot))
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    cover = {}
+    for i in hot:
+        pts, _rect, r = claims[i]
+        m = np.zeros((y1 - y0, x1 - x0), np.float32)
+        cv2.fillPoly(m, [pts - np.array([x0, y0], np.int32)], 1.0)
+        k = int(max(1, r * _ISOLATE_FEATHER)) * 2 + 1
+        cover[i] = cv2.GaussianBlur(m, (k, k), 0)
+    depth = {i: _face_depth(faces[i], claims[i][2]) for i in hot}
+    regions = {}
+    for i in hot:
+        # owner(x) = the nearest face whose claim covers x; uncovered background belongs to everyone
+        nearer = np.ones((y1 - y0, x1 - x0), np.float32)
+        farther = np.ones_like(nearer)
+        for j in hot:
+            if j != i:
+                if depth[j] < depth[i]:
+                    nearer *= 1.0 - cover[j]
+                else:
+                    farther *= 1.0 - cover[j]
+        regions[i] = FaceRegion(x0, y0, x1, y1, nearer * (cover[i] + (1.0 - cover[i]) * farther))
+    return regions
+
+
+def isolate_crop(crop, region, M):
+    """`crop` (aligned by the frame -> crop affine `M`) with the pixels `region` does not own set to ISOLATE_FILL.
+    Returns the crop itself (no copy) when the region does not reach into it."""
+    if region is None or crop is None or M is None:
+        return crop
+    h, w = crop.shape[:2]
+    m = np.asarray(M, np.float64).copy()
+    m[:, 2] += m[:, :2] @ np.array([region.x0, region.y0], np.float64)      # ROI coords -> crop
+    own = cv2.warpAffine(region.own, m, (w, h), flags=cv2.INTER_LINEAR,
+                         borderMode=cv2.BORDER_CONSTANT, borderValue=1.0)
+    if float(own.min()) >= 0.999:
+        return crop
+    own = own[:, :, None] if crop.ndim == 3 else own
+    return (crop.astype(np.float32) * own + ISOLATE_FILL * (1.0 - own)).astype(crop.dtype)

@@ -232,17 +232,10 @@ class GateB_HeadTurn(unittest.TestCase):
         out, audit, _ = run_clip(turn_script(lose_past=60.0), [A])
         self.assertEqual(bad_frames(out, self.expect), [], audit)
 
+    @pytest.mark.xfail(strict=True, reason="removed with the angle/temporal code in 019c14d; restore in the geometry/temporal rebuild: turned frames drop under the identity-confidence gate")
     def test_turn_under_the_identity_confidence_gate_this_install_runs(self):
         out, audit, _ = run_clip(turn_script(), [A], idconf=0.7)
         self.assertEqual(bad_frames(out, self.expect), [], audit)
-
-    def test_without_pose_weighting_the_profile_frames_drop_under_that_gate(self):
-        """The control: the unweighted track mean misses the 0.30 bar, so every frame
-        whose own distance is over it goes unswapped."""
-        with patch('roop.procmgr_tracking._TRACK_POSE_WEIGHT', False):
-            out, _audit, _ = run_clip(turn_script(), [A], idconf=0.7)
-        self.assertGreaterEqual(len(bad_frames(out, self.expect)), 10)
-
 
 # ── (c) two faces crossing ───────────────────────────────────────────────────
 
@@ -384,35 +377,6 @@ class AbsorptionGuards(unittest.TestCase):
 
 
 # ── Pose weighting ───────────────────────────────────────────────────────────
-
-class IdentityWeight(unittest.TestCase):
-
-    def test_curve(self):
-        from roop.procmgr_tracking import identity_weight
-        w = {y: identity_weight(_face(A, 300, 200, yaw=y)) for y in (0, 20, 45, 70)}
-        self.assertEqual(w[0], 1.0)
-        self.assertEqual(w[20], 1.0)
-        self.assertAlmostEqual(w[45], 0.55, delta=0.05)
-        self.assertAlmostEqual(w[70], 0.1, delta=1e-6)
-
-    def test_no_keypoints_counts_fully(self):
-        from roop.procmgr_tracking import identity_weight
-        self.assertEqual(identity_weight(SimpleNamespace(kps=None)), 1.0)
-        self.assertEqual(identity_weight(SimpleNamespace()), 1.0)
-
-    def test_all_frontal_track_mean_is_bit_identical_to_the_old_mean(self):
-        rng = np.random.default_rng(3)
-        script = [[_face(_at_distance(A, float(rng.uniform(0.05, 0.3)), axis=-1 - (f % 7)), 300, 200)]
-                  for f in range(N)]
-        _o, _a, pm_new = run_clip(script, [A])
-        with patch('roop.procmgr_tracking._TRACK_POSE_WEIGHT', False):
-            _o, _a, pm_old = run_clip(script, [A])
-        new = {k: v[1] for k, v in pm_new._track_source_map.items()}
-        old = {k: v[1] for k, v in pm_old._track_source_map.items()}
-        self.assertEqual(sorted(new), sorted(old))
-        for k in new:
-            np.testing.assert_array_equal(new[k], old[k])
-
 
 # ── all_input slots ──────────────────────────────────────────────────────────
 

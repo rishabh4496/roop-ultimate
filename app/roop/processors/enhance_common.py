@@ -63,6 +63,19 @@ def sized(result, input_size):
     return result, max(1, int(result.shape[1] / input_size))
 
 
+def damp_toward(enhanced, reference, weight):
+    """`enhanced + weight * (reference - enhanced)` per pixel: take a restorer's output back toward the swap where
+    `weight` (HxW, [0, 1]) says so. `reference` is resized to `enhanced` when the restorer upscaled. Every restorer's
+    output passes the swap loop's one call site (GPEN / CodeFormer / GFPGAN / UltraMax alike), e.g. with
+    FaceGeometry.far_eye_damping so a foreshortened eye keeps the swap's iris rather than a camera-facing one."""
+    h, w = enhanced.shape[:2]
+    if reference.shape[:2] != (h, w):
+        reference = cv2.resize(reference, (w, h), interpolation=cv2.INTER_CUBIC)
+    a = weight[:, :, None] if enhanced.ndim == 3 else weight
+    out = enhanced.astype(np.float32) + a * (reference.astype(np.float32) - enhanced.astype(np.float32))
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
+
 def fp32_trt_providers(providers, tag):
     """`providers` with TensorRT forced to FP32, on its own engine cache.
 

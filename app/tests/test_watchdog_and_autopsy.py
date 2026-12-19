@@ -15,7 +15,6 @@ if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
 from roop import crash_autopsy, segment_output, watchdog
-from roop.processors.frame.face_enhancer import sanitize_frame_output
 
 
 class TestWatchdogTensorCatcher(unittest.TestCase):
@@ -58,15 +57,6 @@ class TestWatchdogTensorCatcher(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIsNone(issue)
         self.assertEqual(len(self.alerts), 0)
-
-    def test_sanitize_frame_output_catches_black_frame(self):
-        orig = np.full((256, 256, 3), 100, dtype=np.uint8)
-        corrupted = np.zeros((256, 256, 3), dtype=np.uint8)
-        res = sanitize_frame_output(corrupted, orig, stage="face_enhancer")
-        # Should return original frame when corrupted
-        np.testing.assert_array_equal(res, orig)
-        self.assertTrue(any("[BUG-DETECTED]" in a and "face_enhancer" in a for a in self.alerts))
-
 
 class TestWatchdogZeroSwapAlert(unittest.TestCase):
     """2. Zero-Swap / Identity Drop Alert."""

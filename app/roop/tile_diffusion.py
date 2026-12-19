@@ -479,7 +479,7 @@ class TileDiffusionEngine:
         out_rgb = np.clip(base + enhanced_hf * 1.35, 0.0, 255.0).astype(np.uint8)
         return out_rgb[:, :, ::-1]
 
-    def infer_tile(self, tile_bgr: np.ndarray) -> np.ndarray:
+    def infer_tile(self, tile_bgr: np.ndarray, builtin_fallback: bool = True) -> np.ndarray:
         """Infers a single 512x512 tile, managing VRAM and executing in FP16."""
         if not self.is_initialized:
             self.initialize()
@@ -500,6 +500,8 @@ class TileDiffusionEngine:
                 res_bgr = cv2.cvtColor(np.array(pil_out), cv2.COLOR_RGB2BGR)
                 return res_bgr
             except Exception as e:
+                if not builtin_fallback:
+                    raise
                 print(f"[TileDiffusion] Diffusers pipeline call failed, using built-in: {e}")
 
         return self._infer_tile_builtin_diffusion(tile_bgr, steps=self.steps)
@@ -574,3 +576,178 @@ class RestorationSwitcher:
         globals_module.selected_enhancer = preset['enhancer']
         if preset['id'] == 'balanced':
             globals_module.codeformer_fidelity = preset['codeformer_fidelity']
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. Ultra Photoreal (Offline): detail refiner behind `ultra_diffusion_refiner` (opt-in, off by default)
+# ─────────────────────────────────────────────────────────────────────────────
+# The model is whatever image-to-image / Rectified Flow pipeline is installed in app/models/diffusion/ultra. None
+# ships. Without one the refiner passes faces through and says so once: the built-in Laplacian synthesizer above is
+# NOT diffusion and is never used here.
+
+ULTRA_MODEL = "ultra"
+ULTRA_NEED_MB = 4500.0          # free VRAM asked of the governor before an fp16 img2img pipeline is loaded
+_PREV_MAX_GAP = 3               # frames a previous residual stays usable for the temporal blend
+_PREV_BLEND = 0.5
+
+
+def ultra_model_installed() -> bool:
+    return os.path.isdir(os.path.join(os.path.dirname(__file__), "..", "models", "diffusion", ULTRA_MODEL))
+
+
+def ultra_conditioning(base_bgr: np.ndarray, target_crop_bgr, face: Any) -> Dict[str, Any]:
+    """The conditioning of one face, all in the square crop of `base_bgr`: the swapped base, the blended source
+    identity, the 3-D normal map, the target's linear shading, and the keys of the temporal residual."""
+    size = base_bgr.shape[0]
+    cond: Dict[str, Any] = {"base": base_bgr, "id_embedding": face.get("_source_id_embedding"), "normal_map": None,
+                            "shading_linear": None, "track_id": face.get("_track_id"),
+                            "frame_idx": face.get("_frame_idx")}
+    if target_crop_bgr is not None:
+        from roop.light_harmonizer import _retinex_shading
+        shading = _retinex_shading(cv2.resize(target_crop_bgr, (size, size)))[2][:, :, 0]
+        cond["shading_linear"] = np.where(shading <= 0.04045, shading / 12.92,
+                                          ((shading + 0.055) / 1.055) ** 2.4).astype(np.float32)
+    packed, m = face.get("_geom"), face.get("_aligned_M")
+    if packed is not None and m is not None and target_crop_bgr is not None:
+        from roop.geometry import face_geometry as fg
+        from roop.geometry.tddfa3d_trt import get_regressor
+        model = get_regressor() if np.size(packed) == fg.PACKED_LEN else None
+        if model is not None:
+            # `_aligned_M` maps into the crop ProcessMgr handed the enhancer, not into the `size` base
+            m = np.asarray(m, np.float64) * (size / float(target_crop_bgr.shape[0]))
+            cond["normal_map"] = fg.normal_map(packed, face.get("kps"), model.mesh, m, size)
+    return cond
+
+
+def _warp_previous(residual: np.ndarray, prev_gray: np.ndarray, gray: np.ndarray) -> np.ndarray:
+    """The previous frame's residual moved onto the current crop by dense optical flow."""
+    flow = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST).calc(gray, prev_gray, None)
+    ys, xs = np.mgrid[0:gray.shape[0], 0:gray.shape[1]].astype(np.float32)
+    return cv2.remap(residual, xs + flow[..., 0], ys + flow[..., 1], cv2.INTER_LINEAR,
+                     borderMode=cv2.BORDER_REPLICATE)
+
+
+class UltraRefiner:
+    """Loads the pipeline on the first face (evicting idle sessions through the VRAM governor), adds its
+    high-frequency LUMA residual to the restored face, and gives the memory back on release().
+
+    `backend_factory()` -> callable(image_bgr, conditioning) -> image_bgr, or None when there is no model. A stock
+    img2img pipeline reads only the image; identity, normals and shading are in `conditioning` for a model that
+    takes them, and normals / shading gate the residual either way."""
+
+    def __init__(self, backend_factory: Optional[Callable] = None):
+        self._factory = backend_factory or self._diffusers_backend
+        self._default = backend_factory is None
+        self._backend = None
+        self._engine = None
+        self._restore = None
+        self.failed = False
+        self._previous: Dict[Any, Tuple[int, np.ndarray, np.ndarray]] = {}
+        self._lock = threading.Lock()          # one pipeline, not thread-safe
+
+    def _diffusers_backend(self):
+        import roop.globals
+        engine =TileDiffusionEngine(steps=int(getattr(roop.globals, "tile_diffusion_steps", 2) or 2),
+                                     model_name=ULTRA_MODEL)
+        engine.initialize()
+        if engine.pipeline is None:
+            print("[UltraRefiner] the pipeline did not load: faces are NOT refined", flush=True)
+            return None
+        self._engine = engine
+        tiler = TileInferenceManager(512, 64)
+        return lambda image, _cond: tiler.process_tiled(
+            image, lambda tile: engine.infer_tile(tile, builtin_fallback=False))
+
+    def _load(self):
+        from roop import vram_governor
+        if self._default and not ultra_model_installed():
+            print(f"[UltraRefiner] no model in app/models/diffusion/{ULTRA_MODEL}: faces are NOT refined", flush=True)
+            self.failed = True             # nothing to load, so nothing is evicted
+            return
+        self._restore = vram_governor.evict_idle_sessions()
+        reading = vram_governor.query_vram_mb()      # (free, used, total) MiB
+        if reading is not None and self._default and reading[0] < ULTRA_NEED_MB:
+            print(f"[UltraRefiner] {reading[0]:.0f} MiB VRAM free, {ULTRA_NEED_MB:.0f} needed: "
+                  f"faces are NOT refined", flush=True)
+        else:
+            self._backend = self._factory()
+        if self._backend is None:
+            self.failed = True
+            self._give_back()
+
+    def refine(self, restored_bgr: np.ndarray, conditioning: Dict[str, Any], strength: float = 0.65) -> np.ndarray:
+        with self._lock:
+            if self._backend is None and not self.failed:
+                self._load()
+            if self._backend is None:
+                return restored_bgr
+            refined = self._backend(restored_bgr, conditioning)
+            if refined is None or refined.shape != restored_bgr.shape or not np.isfinite(refined).all():
+                return restored_bgr
+
+            def _highpass(image):
+                luma = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                return luma - cv2.GaussianBlur(luma, (0, 0), 2.5)
+
+            residual = (_highpass(refined) - _highpass(restored_bgr)) * float(np.clip(strength, 0.0, 1.0))
+            size = restored_bgr.shape[:2]
+            normals, shading = conditioning.get("normal_map"), conditioning.get("shading_linear")
+            if normals is not None and normals.shape[:2] == size:
+                residual *= np.clip(-normals[..., 2], 0.0, 1.0)          # none off the face or at grazing angles
+            if shading is not None and shading.shape == size:
+                residual *= np.clip(shading / 0.05, 0.0, 1.0)            # none in crushed shadow
+
+            track, frame = conditioning.get("track_id"), conditioning.get("frame_idx")
+            base = conditioning.get("base")
+            if track is not None and frame is not None and base is not None:
+                gray = cv2.cvtColor(base, cv2.COLOR_BGR2GRAY)
+                previous = self._previous.get(track)
+                # shortcut: render workers finish out of order, so "previous" is any nearby frame already done;
+                # run one processing thread if Ultra renders must be reproducible.
+                if previous is not None and previous[1].shape == gray.shape and abs(frame - previous[0]) <= _PREV_MAX_GAP:
+                    warped = _warp_previous(previous[2], previous[1], gray)
+                    residual = _PREV_BLEND * warped + (1.0 - _PREV_BLEND) * residual
+                self._previous[track] = (frame, gray, residual)
+                while len(self._previous) > 16:
+                    self._previous.pop(next(iter(self._previous)))
+            return np.clip(restored_bgr.astype(np.float32) + residual[..., None], 0.0, 255.0).astype(np.uint8)
+
+    def _give_back(self):
+        if self._restore is not None:
+            self._restore()
+            self._restore = None
+
+    def release(self):
+        with self._lock:
+            self._backend = None
+            self._previous.clear()
+            if self._engine is not None:
+                self._engine.release()
+                self._engine = None
+            torch = _get_torch()
+            if torch is not None and torch.cuda.is_available():
+                import gc
+                gc.collect()
+                torch.cuda.empty_cache()
+            self.failed = False
+            self._give_back()
+
+
+_ULTRA: Optional[UltraRefiner] = None
+_ULTRA_LOCK = threading.Lock()
+
+
+def get_ultra_refiner() -> UltraRefiner:
+    global _ULTRA
+    with _ULTRA_LOCK:
+        if _ULTRA is None:
+            _ULTRA = UltraRefiner()
+        return _ULTRA
+
+
+def release_ultra_refiner() -> None:
+    global _ULTRA
+    with _ULTRA_LOCK:
+        refiner, _ULTRA = _ULTRA, None
+    if refiner is not None:
+        refiner.release()

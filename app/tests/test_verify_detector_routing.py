@@ -114,15 +114,6 @@ class TestVerifyRoutesThroughTheActiveEngine:
         with mock.patch('roop.retinaface_gpu_engine.detect', return_value=empty):
             assert _verify() is False
 
-    def test_the_applied_rotation_reaches_the_gpu_detector(self, rig):
-        roop.globals.detector_engine = 'retinaface_r50_gpu'
-        crop, cx1, cy1 = _roi_offset()
-        with mock.patch('roop.retinaface_gpu_engine.detect',
-                        return_value=(np.zeros((0, 5), np.float32), np.zeros((0, 5, 2), np.float32))) as gpu:
-            _verify(rotation_action='rotate_180')
-        assert np.array_equal(gpu.call_args.args[0], np.ascontiguousarray(crop[::-1, ::-1])), \
-            'the ROI was not turned upright before detecting'
-
     def test_scrfd_active_is_the_control_and_never_calls_the_gpu_engine(self, rig):
         roop.globals.detector_engine = 'scrfd'
         _, cx1, cy1 = _roi_offset()

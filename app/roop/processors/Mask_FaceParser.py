@@ -302,6 +302,7 @@ class Mask_FaceParser():
         # so the mask runs concurrently across worker threads. None → single shared
         # session serialised by the global lock (original safe default).
         self.pool = None
+        self._telemetry_tls = threading.local()
 
     def Initialize(self, plugin_options: dict):
         if self.plugin_options is not None:
@@ -394,6 +395,7 @@ class Mask_FaceParser():
         # other engines' convention: 1.0 = keep ORIGINAL (exclude from swap),
         # 0.0 = use the swapped pixels. process_mask resizes it to the crop.
         labels = self.RunLabels(img1)
+        self._telemetry_tls.last_labels = (img1, labels)
         face = _region_mask(labels)                                # 1 inside swap region
         # Soften edges so the blend matches the smooth XSeg output.
         face = cv2.GaussianBlur(face, (0, 0), sigmaX=3)
@@ -419,6 +421,13 @@ class Mask_FaceParser():
 
         # invert: keep original everywhere outside the face region
         return (1.0 - face).astype(np.float32)
+
+    def last_labels(self, img):
+        """BiSeNet's (512,512) class-id map from this thread's last Run() on `img`, or None."""
+        rec = getattr(self._telemetry_tls, 'last_labels', None)
+        if rec is None or rec[0] is not img:
+            return None
+        return rec[1]
 
     def Release(self):
         if self.pool is not None:

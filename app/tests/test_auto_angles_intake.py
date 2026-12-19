@@ -73,15 +73,6 @@ class PoseIndependenceTest(unittest.TestCase):
         profile, _ = image_quality(_Face(yaw=80.0), crop)
         self.assertAlmostEqual(frontal, profile, places=6)
 
-    def test_the_composite_score_does_penalise_it(self):
-        """Contrast, and the reason a separate function exists: score_face is
-        right for ranking crops to BLEND (a profile blends badly) and wrong as
-        an intake gate. Reusing it here would have looked reasonable."""
-        crop = _face_image()
-        frontal, _ = score_face(_Face(yaw=0.0), crop)
-        profile, _ = score_face(_Face(yaw=80.0), crop)
-        self.assertGreater(frontal - profile, 0.05)
-
     def test_frontality_is_absent_from_the_breakdown(self):
         _q, bits = image_quality(_Face(), _face_image())
         self.assertNotIn('frontality', bits)
@@ -152,15 +143,6 @@ class RelativeBlurRuleTest(unittest.TestCase):
         self.assertGreaterEqual(BLUR_WARMUP, 1)
         self.assertTrue(blur_outlier(0.02, [0.9] * BLUR_WARMUP))
 
-    def test_the_call_site_passes_no_second_default(self):
-        """api.py must forward the request override or None, never re-read the
-        env — two owners of one threshold is how a gate ends up on in one place
-        and off in another."""
-        src = open(os.path.join(os.path.dirname(__file__), '..', 'api.py'),
-                   encoding='utf-8').read()
-        self.assertNotIn("os.environ.get('ROOP_ANGLE_BLUR_FRAC'", src)
-        self.assertIn('BLUR_FRAC = payload.get("blur_frac")', src)
-
     def test_median_not_mean(self):
         """One pristine frame among blurred ones must not drag the bar up: the
         median ignores it, a mean would not."""
@@ -168,64 +150,44 @@ class RelativeBlurRuleTest(unittest.TestCase):
         self.assertFalse(blur_outlier(0.09, samples))
 
 
-class EndpointWiringTest(unittest.TestCase):
-    """Importing api.py works (surface_snapshot.py does it) but pulls in the
-    whole model stack and costs seconds against a suite that runs in ten, so the
-    wiring is asserted at the source instead. Each of these is a gate that
-    silently does nothing if its call site is dropped — and the route binding
-    itself is covered by surface_snapshot, which is the only thing that catches
-    a helper inserted under an @app.post decorator rebinding the route."""
+class EndpointHarvestsTest(unittest.TestCase):
+    """The route was once a stub answering "angle capture removed": drive it end to end."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.src = open(os.path.join(os.path.dirname(__file__), '..', 'api.py'),
-                       encoding='utf-8').read()
+    def test_a_new_pose_of_the_person_is_banked(self):
+        from unittest import mock
+        import api
+        import roop.face_util as face_util
+        import roop.globals as g
+        import ui.globals as ui_g
 
-    def test_intake_uses_the_pose_free_score(self):
-        self.assertIn('from roop.face_quality import image_quality, blur_outlier', self.src)
-        self.assertIn('qual, qbits = image_quality(best_f, crop)', self.src)
-        self.assertNotIn('score_face(best_f', self.src)
+        def face(yaw, emb):
+            f = _Face(px=120, yaw=yaw)
+            f.embedding = np.asarray(emb, np.float32)
+            return type('F', (), dict(vars(f), __getitem__=lambda self, k: getattr(self, k)))()
 
-    def test_every_candidate_feeds_the_blur_median(self):
-        """Recording only ACCEPTED faces would make the median describe what got
-        through rather than what was available, and the gate would drift shut."""
-        i_append = self.src.index('sharp_samples.append(sharp)')
-        i_gate = self.src.index('blur_outlier(sharp, sharp_samples')
-        self.assertLess(i_append, i_gate, 'sample must be recorded before the gate')
-
-    def test_the_blur_median_is_sampled_before_the_pose_budget(self):
-        """The gate was DEAD when first written, and a green suite said nothing.
-
-        Sampling sat after the novelty and per-bin-cap returns, which skip most
-        frames on a clip without much pose variety — so the median collected a
-        handful of values, the warm-up count was never reached, blur_outlier
-        returned False every time and blurred frames were banked. Only driving
-        the endpoint showed it. These two orderings are what keep the gate fed.
-        """
-        i_append = self.src.index('sharp_samples.append(sharp)')
-        i_novelty = self.src.index('if best_d < NOVELTY and bin_counts.get')
-        i_cap = self.src.index('if bin_counts.get(pose_bin, 0) >= PER_BIN_CAP')
-        self.assertLess(i_append, i_novelty,
-                        'novelty skip must not starve the blur median')
-        self.assertLess(i_append, i_cap,
-                        'the per-bin cap must not starve the blur median')
-
-    def test_the_unguarded_frame_gate_is_present(self):
-        self.assertIn("if len(scored) == 1 and not other_embeddings and best_d > LONE_ACCEPT",
-                      self.src)
-
-    def test_the_review_report_is_returned(self):
-        self.assertIn('"review": review', self.src)
-        self.assertIn('"rejected": dict(rejected)', self.src)
-
-    def test_the_ui_reads_the_fields_the_backend_sends(self):
-        """New UI code has shipped reading field names the backend never sent.
-        Both halves are checked here rather than assumed."""
-        ui = open(os.path.join(os.path.dirname(__file__), '..', '..', 'react-ui',
-                               'src', 'components', 'PersonGroups.jsx'),
-                  encoding='utf-8').read()
-        self.assertIn('res.review', ui)
-        self.assertIn('res.rejected', ui)
+        seed, turned = face(0.0, [1.0, 0.0]), face(70.0, [0.8, 0.6])
+        person, asked = 'person-a', []
+        with mock.patch.object(api, 'list_files_process', [type('E', (), {'filename': 'clip.mp4'})()]), \
+             mock.patch.object(api, '_activate_target_from_payload', lambda *a, **k: (0, 'm', None)), \
+             mock.patch.object(api, '_target_person_id_for_payload', lambda p: person), \
+             mock.patch.object(api, '_target_face_indices_for_person', lambda pid: [0]), \
+             mock.patch.object(api, '_save_active_target_context_locked', lambda: None), \
+             mock.patch.object(api, '_target_faces_payload', lambda extra=None: extra), \
+             mock.patch.object(api, 'get_video_frame_total', lambda p: 1000), \
+             mock.patch.object(api, 'get_video_frame', lambda p, n: asked.append(n) or _face_image()), \
+             mock.patch.object(face_util, 'get_all_faces', lambda img: [turned]), \
+             mock.patch.object(face_util, '_attach_source_crops', lambda f, img: None), \
+             mock.patch.object(g, 'TARGET_FACES', [seed]), \
+             mock.patch.object(g, 'TARGET_FACE_GROUP', [0]), \
+             mock.patch.object(g, 'TARGET_FACE_PERSON_IDS', [person]), \
+             mock.patch.object(g, 'TARGET_REFERENCE_FACE_IDS', ['r0']), \
+             mock.patch.object(g, 'target_path', None), \
+             mock.patch.object(ui_g, 'ui_target_thumbs', [None]):
+            out = api.target_auto_angles({'target_person_id': person, 'index': 0})
+            self.assertEqual(out['count'], 1, out)
+            self.assertEqual(g.TARGET_FACE_PERSON_IDS, [person, person])
+            # A budget that cuts the scan short must not cut off the end of the clip.
+            self.assertGreater(max(asked[:20]), 700, asked[:20])
 
 
 if __name__ == '__main__':

@@ -79,12 +79,12 @@ export default function Processing({ progress, settings, notify, setTab,
     ['swap steps', String(p.num_swap_steps ?? 1)],
     ['tracking', p.track_identities ? 'on' : 'off'],
     ['temporal', p.temporal_detection ? 'on' : 'off'],
-    ['stabilize', p.stabilize_face || p.stabilize_enhancer || p.stabilize_mask ? 'on' : 'off'],
+    ['temporal lock', p.temporal_trajectory_smooth || p.temporal_flow_mask_lock || p.temporal_hf_detail_carry ? 'on' : 'off'],
     ['threads', String(p.max_threads ?? '—')],
     ['codec', p.output_video_codec || '—'],
   ]), [p.face_detection_mode, p.default_det_size, p.face_detector_size,
        p.num_swap_steps, p.track_identities, p.temporal_detection,
-       p.stabilize_face, p.stabilize_enhancer, p.stabilize_mask,
+       p.temporal_trajectory_smooth, p.temporal_flow_mask_lock, p.temporal_hf_detail_carry,
        p.max_threads, p.output_video_codec]);
 
   // The live pieces record the run's age here as it ticks, so "Took 41m" is

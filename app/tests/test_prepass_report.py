@@ -62,7 +62,7 @@ class Stage2Report(unittest.TestCase):
 
     def test_the_prepass_writes_what_the_batch_runner_reads(self):
         tracking = _src("roop/procmgr_tracking.py")
-        for written in ("self._prepass_schedule = dict(", "self._prepass_filter = _kind", "self._flow_backend_name = "):
+        for written in ("self._prepass_schedule = dict(", "self._flow_backend_name = "):
             self.assertIn(written, tracking)
 
     def test_the_ui_row_reads_the_same_field_names(self):

@@ -30,15 +30,16 @@ if APP not in sys.path:
     sys.path.insert(0, APP)
 
 from roop.procmgr_color import ColorTransferMixin                       # noqa: E402
+from roop.appearance_conditioning import skin_stats_index, skin_stats_mask  # noqa: E402
 
 
 def reference_lct(source, target):
-    """The implementation before this change, verbatim."""
+    """The implementation before this change, sampling the inner-skin mask as the live code does."""
     s_lab = cv2.cvtColor(source, cv2.COLOR_BGR2LAB)
     t_lab = cv2.cvtColor(target, cv2.COLOR_BGR2LAB)
     s_f = s_lab.astype(np.float32)
-    s_sub = s_lab.reshape(-1, 3)[::16].astype(np.float32)
-    t_sub = t_lab.reshape(-1, 3)[::16].astype(np.float32)
+    s_sub = s_lab.reshape(-1, 3)[skin_stats_index(source.shape)[::8]].astype(np.float32)
+    t_sub = t_lab.reshape(-1, 3)[skin_stats_index(target.shape)[::8]].astype(np.float32)
     s_mean, t_mean = s_sub.mean(0), t_sub.mean(0)
     eps = np.eye(3, dtype=np.float32) * 1e-4
     s_centered = s_sub - s_mean
@@ -62,7 +63,8 @@ def reference_lct(source, target):
 def reference_guard_is_gray(source):
     bg = cv2.absdiff(source[:, :, 0], source[:, :, 1])
     gr = cv2.absdiff(source[:, :, 1], source[:, :, 2])
-    return float(cv2.mean(bg)[0]) < 5.0 and float(cv2.mean(gr)[0]) < 5.0
+    inner = skin_stats_mask(source.shape)
+    return float(cv2.mean(bg, mask=inner)[0]) < 5.0 and float(cv2.mean(gr, mask=inner)[0]) < 5.0
 
 
 def _scene(seed, size):

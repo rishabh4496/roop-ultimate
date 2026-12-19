@@ -223,7 +223,7 @@ class UnswappedBystanders(unittest.TestCase):
         unmatched faces, or none of the above is reachable from a real render."""
         mgr = ProcessMgr.__new__(ProcessMgr)
         painted = []
-        mgr.process_face = lambda i, f, frame, plate=None, region=None: (
+        mgr.process_face = lambda i, f, frame, plate=None, region=None, owner=None: (
             painted.append(region) or frame)
         plate = np.zeros(SHAPE, dtype=np.uint8)
         mgr._composite_faces([(0, _Face(340, 200, 140))], plate, plate.copy(),
@@ -503,7 +503,7 @@ class CompositeOrder(unittest.TestCase):
         mgr = ProcessMgr.__new__(ProcessMgr)
         mgr.painted = []
 
-        def _stub(face_index, target_face, frame, plate=None, region=None):
+        def _stub(face_index, target_face, frame, plate=None, region=None, owner=None):
             mgr.painted.append((face_index, target_face, plate is frame, region))
             return frame
 

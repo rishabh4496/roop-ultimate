@@ -678,7 +678,7 @@ def build_summary(ok: bool = True, now: Optional[float] = None) -> Dict[str, Any
                 "video_io": _video_io_snapshot(), "aux_offload": _aux_offload(),
                 "total_frames": total, "videos_in_job": videos, "total_wall_s": total_wall,
                 "effective_fps": eff_fps, "effective_fps_basis": rates3["fps_basis"],
-                "gpu_event_timing": _gpu_events.resolve_registered(force=True),
+                "gpu_event_timing": c3.get("gpu_event_timing") or _gpu_events.resolve_registered(force=True),
                 "speedup": speedup,
                 "vram": {"peak_gb": vram.get("peak_gb"), "base_gb": vram.get("base_gb"),
                          "total_gb": vram.get("total_gb"), "samples": vram.get("samples")},
@@ -760,7 +760,16 @@ def snapshot() -> Dict[str, Any]:
             # Which optical-flow engine carried the frames between detections ('nvof' | 'cv' | 'torch'); the UI names
             # the engine from this and says plain "flow" when it is absent, so it never claims NVOFA unreported.
             flow_backend=c2.get("flow_backend"))
-        return {"stage": current, "stages": out, "summary": dict(_summary)}
+        for _sn in STAGES:
+            _fps_s = out[_sn].get("fps")
+            out[_sn]["ms_per_frame"] = round(1000.0 / _fps_s, 1) if (_fps_s and _fps_s > 0) else None
+        return {
+            "stage": current,
+            "pipeline_flow": "Stage 1 -> Stage 2 (3DMM + Zero-Phase Prepass) -> Stage 3 (TRT Render + Matting + HDR)",
+            "vram": vram_view(),
+            "stages": out,
+            "summary": dict(_summary),
+        }
 
 
 def busy_stage() -> Optional[str]:

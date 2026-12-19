@@ -24,9 +24,9 @@ const sigPayload = (p) => ({
   track_identities: p.track_identities,
   temporal_detection: p.temporal_detection,
   mask_engine: p.mask_engine,
-  stabilize_face: p.stabilize_face,
-  stabilize_enhancer: p.stabilize_enhancer,
-  stabilize_mask: p.stabilize_mask,
+  temporal_trajectory_smooth: p.temporal_trajectory_smooth,
+  temporal_flow_mask_lock: p.temporal_flow_mask_lock,
+  temporal_hf_detail_carry: p.temporal_hf_detail_carry,
   // Both are whole GPU stages and part of the calibration signature.
   expression_restore_strength: num(p.expression_restore_strength, 0),
   // Either alone runs the restorer; blink adds two model calls per face.

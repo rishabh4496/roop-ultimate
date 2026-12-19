@@ -126,15 +126,5 @@ class BatcherYieldsToTheMask(unittest.TestCase):
         os.environ['ROOP_BATCH_SWAP_XFRAME'] = '0'
         self.assertIsNone(self._make(has_mask=False, strength=0.0))
 
-    def test_batcher_is_reachable_on_stabilized_production_path(self):
-        """The stabilized branch must not bypass the configured batcher."""
-        source = inspect.getsource(ProcessMgr._run_batch_inmem)
-        build = 'self._swap_batcher = self._make_swap_batcher(threads)'
-        self.assertEqual(source.count(build), 1)
-        self.assertLess(source.index(build), source.index('elif use_parallel_stab:'))
-        cleanup = source.rfind('if self._swap_batcher is not None:')
-        self.assertGreater(cleanup, source.index('elif use_parallel_stab:'))
-
-
 if __name__ == '__main__':
     unittest.main()

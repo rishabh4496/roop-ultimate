@@ -83,7 +83,7 @@ def _small_card_parser_enabled():
 # disagreed on the exact class the comment above is about.
 _NONFACE_OPAQUE = [7, 8, 9, 16, 17, 18]
 
-#: BiSeNet classes roop.face_matte never hands to the swap: glasses (6), hair
+#: BiSeNet classes protected from the swap: glasses (6), hair
 #: (17), hat (18).
 _MATTE_PROTECT = [6, 17, 18]
 
@@ -418,6 +418,8 @@ class Mask_RealityUX():
 
         if restore_original_mouth is None:
             restore_original_mouth = bool(getattr(roop.globals, 'restore_original_mouth', False))
+        from roop.mouth_custody import lipsync_owns_mouth
+        restore_original_mouth = restore_original_mouth and not lipsync_owns_mouth(roop.globals)
         if mouth_open_threshold is None:
             mouth_open_threshold = float(getattr(roop.globals, 'mouth_open_threshold', 0.18))
         if enable_xseg_occlusion is None:
@@ -426,6 +428,7 @@ class Mask_RealityUX():
             occlusion_erosion = int(getattr(roop.globals, 'occlusion_erosion', 3))
 
         xseg_mask, labels = self.RunLayers(img1, keywords)
+        self._telemetry_tls.last_labels = (img1, labels)
         if not self._parser_enabled:
             xseg_mask = xseg_mask.astype(np.float32)
             self._telemetry_tls.face_keep = (img1, xseg_mask)
@@ -438,7 +441,7 @@ class Mask_RealityUX():
             # BiSeNet's frontal priors falsely mark angled/lying-down faces as background,
             # which causes partial/half-unswapped faces.
             is_accessory = _in_classes(labels, _NONFACE_OPAQUE, _NONFACE_OPAQUE_LUT)
-            # For roop.face_matte: what must never be handed to the swap even
+            # Mark what must never be handed to the swap even
             # outside the target's silhouette - glasses (lens included: past the
             # profile it is the lens rim against the background), hair, hat.
             self._telemetry_tls.face_protect = (
@@ -586,6 +589,11 @@ class Mask_RealityUX():
                     # Gaussian feathering (radius 3 to 5 pixels)
                     mouth_feathered = _scaled_blur(mouth_combined, 9, 2.0, h / _REF_MASK_PX)
                     mouth_feathered = np.clip(mouth_feathered, 0.0, 1.0)
+                    # Off-axis the plate's mouth is not where the swap's is (C1 pose gate, 1 when frontal).
+                    from roop.geometry.tddfa3d_trt import restore_gates
+                    _gates = restore_gates(target_face)
+                    if _gates is not None and _gates[1] < 1.0:
+                        mouth_feathered = mouth_feathered * np.float32(_gates[1])
 
                     # Preserve teeth, tongue, and oral cavity from original frame
                     combined = np.maximum(combined, mouth_feathered)
@@ -642,8 +650,7 @@ class Mask_RealityUX():
 
     def last_face_keep(self, img):
         """XSeg's own verdict on `img` (1 = not face), if this thread's last Run()
-        segmented that very array; else None. Lets roop.face_matte compare the
-        target's silhouette with the swap's without segmenting the plate twice."""
+        segmented that very array; else None."""
         rec = getattr(self._telemetry_tls, 'face_keep', None)
         if rec is None or rec[0] is not img:
             return None
@@ -657,9 +664,15 @@ class Mask_RealityUX():
             return None
         return rec[1]
 
+    def last_labels(self, img):
+        """BiSeNet's (512,512) class-id map from this thread's last Run() on `img`, or None."""
+        rec = getattr(self._telemetry_tls, 'last_labels', None)
+        if rec is None or rec[0] is not img:
+            return None
+        return rec[1]
+
     def segment_face(self, img):
-        """XSeg on any crop (1 = not face): the segmenter roop.face_matte runs on
-        the SWAP crop."""
+        """XSeg on any crop (1 = not face)."""
         return _to_2d(self._xseg.Run(img, '')).astype(np.float32)
 
     def Release(self):

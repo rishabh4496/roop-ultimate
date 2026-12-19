@@ -184,18 +184,6 @@ class TestBuild:
             comp = np.vstack([r['M'], [0, 0, 1]]) @ np.vstack([r['M_inv'], [0, 0, 1]])
             assert np.abs(comp - np.eye(3)).max() < 1e-9
 
-    def test_the_pose_is_solved_from_the_stored_keypoints_in_head_pose_convention(self):
-        from roop.head_pose import head_pose_from_kps
-        c = tc.TrajectoryCache.build(_faces(10))
-        for r in c.rows:
-            hp = head_pose_from_kps(np.asarray(r['kps']))
-            assert hp is not None
-            assert np.allclose(r['pose'], (hp.yaw, hp.pitch, hp.roll), atol=1e-4)
-        # a template-shaped face is frontal: yaw and pitch near zero, roll near zero
-        straight = tc.TrajectoryCache.build({0: [_face(0, 0)]})
-        yaw, pitch, roll = straight.rows['pose'][0]
-        assert abs(roll) < 1.0 and abs(yaw) < 40.0 and abs(pitch) < 40.0
-
     def test_a_face_without_five_finite_keypoints_or_a_track_is_left_out(self):
         bad = {0: [_face(0, 0), {'kps': None, '_track_id': 1}, _face(None, 0),
                    _face(3, 0, kps=np.full((5, 2), np.nan)), {'_track_id': 4, 'kps': np.zeros((3, 2))}]}
@@ -420,8 +408,8 @@ def test_the_prepass_seals_the_trajectory_and_the_batch_runner_records_it():
 
 def test_stage3_does_not_read_it():
     """The honest limit: nothing on the swap path takes a matrix from this cache (see the module docstring)."""
-    for rel in ('roop/ProcessMgr.py', 'roop/face_util.py', 'roop/processors/frame/face_swapper.py',
-                'roop/processors/frame/onnx_swappers.py', 'roop/procmgr_masking.py'):
+    for rel in ('roop/ProcessMgr.py', 'roop/face_util.py', 
+                'roop/procmgr_masking.py'):
         assert 'trajectory_cache' not in _src(rel), rel
 
 

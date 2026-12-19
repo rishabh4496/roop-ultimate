@@ -1,15 +1,10 @@
 """Every fps in the report divides frames the OUTPUT WRITER accepted, never planned or merely-processed frames.
 
-Before: `processing_fps` and `effective_fps` divided the trim's planned `total_frames` by wall time (a stage that died at
-frame 40 of 600 reported 600 / wall), and the live counter ticked when a stabilization worker put a frame in its result
-dict, up to a chunk before the ordered writer wrote it. These tests drive the registry's real writer (`retire`), the real
-`_run_stab_parallel` writer thread, and scan every `write_frame` site (AGENTS.md: a counter nothing increments looks
-completely wired).
+The registry counts writer-accepted frames and measures the elapsed write window.
 """
 import ast
 import os
 import sys
-import threading
 import unittest
 from unittest import mock
 
@@ -156,19 +151,6 @@ class SmartSkip(_Base):
         st.leave(S3)
         self.assertEqual(st.end_run(ok=True)["stages"][S3]["smart_skip_ratio_pct"], 100.0)
 
-    def test_counters_ignore_warm_up_frames_via_the_processmgr_guard(self):
-        from roop.ProcessMgr import ProcessMgr
-        mgr = ProcessMgr.__new__(ProcessMgr)
-        mgr._tls = threading.local()
-        self.stage3()
-        mgr._count_stage3("neural_inferences")
-        mgr._tls.stage_count_off = True                  # a stabilization warm-up / OOM rerun
-        mgr._count_stage3("neural_inferences")
-        mgr._count_stage3("smart_skip_faces")
-        st.leave(S3)
-        s3 = st.end_run(ok=True)["stages"][S3]
-        self.assertEqual(s3["neural_inferences"], 1)
-        self.assertIsNone(s3["smart_skip_faces"])
 
     def test_patch_is_reusable_only_for_a_real_warpable_patch(self):
         import numpy as np
@@ -210,57 +192,6 @@ class ClosingLine(_Base):
 class WriteSitesRetire(_Base):
     """The claim "frames are counted when written" needs the real writer, not a stand-in for the counter."""
 
-    def _manager(self, writer):
-        from roop.ProcessMgr import ProcessMgr
-        m = ProcessMgr.__new__(ProcessMgr)
-        m._runtime_scheduler = None
-        m._stab_chunk_queue_capacity = 1
-        m._stab_warmup = 0
-        m._runtime_stab_small = False
-        m._stab_frame_bytes = 3
-        m._kps_stab_factory = m._enh_stab_factory = m._mask_stab_factory = None
-        m._tls = threading.local()
-        m.output_to_file = writer is not None
-        m.output_to_cam = False
-        m.videowriter = writer
-        m.streamwriter = None
-        m._temporal_faces = m._track_assignments = m._precomputed_kps = None
-        m._runtime_monitor = None
-        m._runtime_adaptive = None
-        m.process_frame = lambda frame, frame_idx=None, output_pending=False: frame
-        return m
-
-    def _run(self, manager, frames):
-        import roop.globals as g
-        previous = g.processing
-        g.processing = True
-        ticks = []
-        try:
-            with mock.patch.object(type(manager), "_stab_parallel_geometry", return_value=(0, 1, 1, 1)):
-                manager._run_stab_parallel("unused", frames, 0, len(frames), len(frames), 1,
-                                           lambda: ticks.append(1))
-        finally:
-            g.processing = previous
-        return ticks
-
-    def test_stabilized_writer_retires_each_frame_after_its_write_returns(self):
-        seen = []
-
-        class Writer:
-            def write_frame(self, frame):
-                seen.append(("before", st.stage3_rates()["frames_retired"], len(seen)))
-
-        self.stage3(total=5, wall=1.0)
-        manager = self._manager(Writer())
-        self._run(manager, [f"f{i}" for i in range(5)])
-        # While write N is in progress the counter has only seen the N frames whose writes already returned.
-        self.assertEqual([(r, w) for _, r, w in seen], [(i, i) for i in range(5)])
-        self.assertEqual(st.stage3_rates()["frames_retired"], 5)
-
-    def test_no_output_means_nothing_is_retired(self):
-        self.stage3(total=3, wall=1.0)
-        self._run(self._manager(None), ["a", "b", "c"])
-        self.assertEqual(st.stage3_rates()["frames_retired"], 0)
 
     def test_every_write_frame_site_in_processmgr_retires(self):
         """Ratchet: a new `.write_frame(` that does not retire would silently under-report fps."""
@@ -286,7 +217,7 @@ class WriteSitesRetire(_Base):
 
         sites = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                  and n.func.attr == "write_frame"]
-        self.assertGreaterEqual(len(sites), 3)           # sequential writer thread, unified scheduler, stabilized
+        self.assertGreaterEqual(len(sites), 2)           # writer thread and unified scheduler
         for call in sites:
             func = enclosing_function(call)
             self.assertTrue(func is not None and retires(func),

@@ -482,10 +482,10 @@ def prepare_pipeline(threads: Optional[int], source_image: str, log) -> Setup:
         g.CFG.mask_engine, getattr(g.CFG, "mask_engine_2", "None"), ""))
     options = ab.build_options(
         g, cfg.swap_model, engines[0] if engines else None,
-        stabilize_mask=bool(g.CFG.stabilize_mask),
-        stabilize_mask_strength=float(g.CFG.stabilize_mask_strength),
-        stabilize_face=bool(g.CFG.stabilize_face),
-        stabilize_enhancer=bool(g.CFG.stabilize_enhancer))
+        stabilize_mask=bool(getattr(g.CFG, "stabilize_mask", False)),
+        stabilize_mask_strength=float(getattr(g.CFG, "stabilize_mask_strength", 0.5)),
+        stabilize_face=bool(getattr(g.CFG, "stabilize_face", False)),
+        stabilize_enhancer=bool(getattr(g.CFG, "stabilize_enhancer", False)))
     if len(engines) > 1:
         options.processors = get_processing_plugins(engines, swap_model=cfg.swap_model)
 

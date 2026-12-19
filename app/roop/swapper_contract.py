@@ -177,3 +177,32 @@ def check_graph(c: SwapperContract, inputs: Sequence[Tuple[str, Sequence[Any]]],
     if not outputs:
         p.append(f"{c.key}: graph has no outputs")
     return p
+
+
+# ── swap_model flag -> SWAP_MODELS key ───────────────────────────────────────
+# File-style names (config.yaml, UI payloads, CLI and bench harnesses) that are not table keys themselves.
+SWAP_MODEL_ALIASES = {
+    "hififace_256": "hififace", "hififace_unofficial_256": "hififace",
+    "hyperswap_1a_256": "hyperswap", "hyperswap_1a": "hyperswap",
+    "hyperswap_1b_256": "hyperswap_1b", "hyperswap_1c_256": "hyperswap_1c",
+    "hyperswap_512": "hyperswap_1a_512", "hyperswap_512_1a": "hyperswap_1a_512",
+    "hyperswap_512_1b": "hyperswap_1b_512", "hyperswap_512_1c": "hyperswap_1c_512",
+    "alphaface_256": "alpha_256", "alpha": "alpha_256",
+}
+_KEYS = frozenset(SWAP_MODEL_ALIASES.values()) | {"reswapper", "reswapper_128", "reswapper_256"}
+
+
+def canonical_swap_model(name):
+    """An alias (any case) -> its SWAP_MODELS key; anything else, None and '' included, unchanged."""
+    if not isinstance(name, str):
+        return name
+    norm = name.strip().lower()
+    return SWAP_MODEL_ALIASES.get(norm, norm if norm in _KEYS else name)
+
+
+def resolve_swap_model_key(name, known) -> str:
+    """The SWAP_MODELS key a `swap_model` flag loads; inswapper when unknown."""
+    if isinstance(name, str) and name in known:
+        return name
+    key = canonical_swap_model(name)
+    return key if isinstance(key, str) and key in known else "inswapper"

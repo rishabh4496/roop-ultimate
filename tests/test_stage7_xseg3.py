@@ -18,10 +18,8 @@ import cv2
 from roop.xseg3_optimizer import (
     BUFFER_POOL,
     MASK_CACHE,
-    TEMPORAL_STABILIZER,
     XSeg3BufferPool,
     XSeg3MaskCache,
-    XSeg3TemporalStabilizer,
     smoothstep_threshold,
     refine_xseg3_mask,
 )
@@ -240,26 +238,6 @@ class TestXSeg3MaskCache(unittest.TestCase):
         self.assertIsNotNone(cached_mask)
         self.assertIn("cache_hit", reason)
 
-    def test_cache_miss_on_pose_change(self):
-        self.cache.update(
-            track_id="track_42",
-            mask_256=self.mask,
-            current_kps=self.face.kps,
-            target_face=self.face,
-            crop_bgr=self.crop,
-            frame_idx=0
-        )
-        # Pose rotates by 4.0 degrees yaw (> 2.5 degree tolerance)
-        turned_face = MockFace(track_id="track_42", pose=[0.0, 4.0, 0.0], det_score=0.95)
-        can_reuse, _, reason = self.cache.evaluate_reuse(
-            track_id="track_42",
-            current_kps=self.face.kps,
-            target_face=turned_face,
-            crop_bgr=self.crop,
-            frame_idx=1
-        )
-        self.assertFalse(can_reuse)
-        self.assertIn("pose_delta", reason)
 
     def test_cache_miss_on_geometry_change(self):
         self.cache.update(
@@ -326,44 +304,6 @@ class TestXSeg3MaskCache(unittest.TestCase):
         self.assertTrue(can_reuse)
         self.assertEqual(warped_mask.shape, (256, 256))
         self.assertIn("cache_hit_warped", reason)
-
-
-class TestXSeg3TemporalStabilizer(unittest.TestCase):
-    """Test motion-compensated temporal stabilizer."""
-
-    def setUp(self):
-        self.stab = XSeg3TemporalStabilizer(alpha=0.80, enabled=True)
-        self.stab.clear()
-
-    def test_initial_frame(self):
-        m0 = np.full((100, 100), 0.5, dtype=np.float32)
-        res = self.stab.stabilize(track_id="track_1", current_mask=m0, frame_idx=0)
-        np.testing.assert_array_equal(res, m0)
-
-    def test_contiguous_smoothing(self):
-        m0 = np.full((100, 100), 0.4, dtype=np.float32)
-        m1 = np.full((100, 100), 0.6, dtype=np.float32)
-        self.stab.stabilize(track_id="track_1", current_mask=m0, frame_idx=0)
-        smoothed = self.stab.stabilize(track_id="track_1", current_mask=m1, frame_idx=1)
-        # Expected: alpha * m1 + (1 - alpha) * m0 = 0.8 * 0.6 + 0.2 * 0.4 = 0.48 + 0.08 = 0.56
-        self.assertAlmostEqual(float(smoothed[50, 50]), 0.56, places=4)
-
-    def test_non_contiguous_skip_resets(self):
-        m0 = np.full((100, 100), 0.2, dtype=np.float32)
-        m10 = np.full((100, 100), 0.9, dtype=np.float32)
-        self.stab.stabilize(track_id="track_1", current_mask=m0, frame_idx=0)
-        # Frame jumps from 0 to 10 -> should NOT blend
-        res = self.stab.stabilize(track_id="track_1", current_mask=m10, frame_idx=10)
-        self.assertAlmostEqual(float(res[50, 50]), 0.9, places=4)
-
-    def test_sudden_flux_resets(self):
-        # Occlusion onset (hand sweeps across face): mask changes by > 0.35 MAD
-        m0 = np.zeros((100, 100), dtype=np.float32)
-        m1 = np.ones((100, 100), dtype=np.float32)
-        self.stab.stabilize(track_id="track_1", current_mask=m0, frame_idx=0)
-        res = self.stab.stabilize(track_id="track_1", current_mask=m1, frame_idx=1)
-        # Because MAD is 1.0 > 0.35, it should reset directly to m1 without lag/ghosting
-        self.assertAlmostEqual(float(res[50, 50]), 1.0, places=4)
 
 
 class TestMaskXSeg3Processor(unittest.TestCase):

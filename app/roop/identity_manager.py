@@ -36,6 +36,8 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 
+from roop.identity_algebra import l2_normalize, slerp
+
 try:
     from scipy.optimize import linear_sum_assignment
 except Exception as _degrade_error:
@@ -116,9 +118,12 @@ def cosine_similarity(emb1: Optional[Sequence[float]],
         return 0.0
     norm_a = float(np.linalg.norm(a))
     norm_b = float(np.linalg.norm(b))
-    if norm_a <= 1e-6 or norm_b <= 1e-6:
+    if (not math.isfinite(norm_a) or not math.isfinite(norm_b)
+            or norm_a <= 1e-6 or norm_b <= 1e-6):
         return 0.0
     cos_val = float(np.dot(a, b) / (norm_a * norm_b))
+    if not math.isfinite(cos_val):
+        return 0.0
     return float(np.clip(cos_val, -1.0, 1.0))
 
 
@@ -135,6 +140,8 @@ def bbox_iou(box1: Optional[Sequence[float]],
         return 0.0
     ax1, ay1, ax2, ay2 = [float(v) for v in box1[:4]]
     bx1, by1, bx2, by2 = [float(v) for v in box2[:4]]
+    if not all(math.isfinite(v) for v in (ax1, ay1, ax2, ay2, bx1, by1, bx2, by2)):
+        return 0.0
 
     ix1 = max(ax1, bx1)
     iy1 = max(ay1, by1)
@@ -164,6 +171,8 @@ def generalized_iou(box1: Optional[Sequence[float]],
         return 0.0
     ax1, ay1, ax2, ay2 = [float(v) for v in box1[:4]]
     bx1, by1, bx2, by2 = [float(v) for v in box2[:4]]
+    if not all(math.isfinite(v) for v in (ax1, ay1, ax2, ay2, bx1, by1, bx2, by2)):
+        return 0.0
 
     # Ensure min < max
     ax1, ax2 = min(ax1, ax2), max(ax1, ax2)
@@ -700,3 +709,72 @@ class IdentityManager:
                     ref.misses += 1
 
             return assignments
+
+
+# =============================================================================
+# Continuous multi-view source identity (vMF kernel over reference view vectors)
+# =============================================================================
+
+# Concentration of the von Mises-Fisher kernel on the view sphere: a reference 40 degrees away from the target's view
+# weighs exp(-8 * 0.23) = 0.15 of one that matches it.
+VMF_KAPPA: float = 8.0
+# Fastest the view driving the blend may turn on a tracked face (~180 degrees/s at 30 fps).
+MAX_VIEW_STEP_DEG: float = 6.0
+
+
+def target_view(face: Any) -> Optional[np.ndarray]:
+    """The view vector of a target face: the track-clamped one from the pre-pass, else from its own 3-D fit."""
+    if not hasattr(face, 'get'):
+        return None
+    view = face.get('_id_view')
+    if view is not None and np.shape(view) == (3,) and np.isfinite(view).all():
+        return view
+    from roop.faceset_v2 import view_from_geom
+
+    return view_from_geom(face.get('_geom'))
+
+
+def multiview_embedding(bank, view) -> Optional[np.ndarray]:
+    """normalize(sum w_i e_i), w_i ∝ exp(kappa * dot(view, view_i)) * quality_i. C-infinity in `view`.
+    No view -> the quality-weighted mean."""
+    embeddings, views, quality = bank
+    logits = np.zeros(len(quality)) if view is None else VMF_KAPPA * (views @ np.asarray(view, np.float32))
+    weights = np.exp(logits - logits.max()) * quality
+    return l2_normalize((weights / weights.sum()) @ embeddings)
+
+
+def multiview_source(faceset: Any, target_face: Any, wrap) -> Any:
+    """The source Face conditioning this target. One reference: `faces[0]` itself, no math. Two or more:
+    `wrap(faces[0], blended_unit_vector)`."""
+    faces = faceset.faces
+    if len(faces) < 2:
+        return faces[0]
+    from roop.faceset_v2 import multiview_bank
+
+    bank = multiview_bank(faceset)
+    unit = None if bank is None else multiview_embedding(bank, target_view(target_face))
+    return faces[0] if unit is None else wrap(faces[0], unit)
+
+
+def clamp_view_track(faces_by_frame: Dict[int, Any], cuts=()) -> None:
+    """Stamp `_id_view` on one track's faces in frame order: the face's view vector, slerped so it turns at most
+    MAX_VIEW_STEP_DEG per frame. A frame with no 3-D fit holds the last view; a shot cut restarts. Done in the
+    pre-pass because render workers finish frames out of order."""
+    from roop.faceset_v2 import view_from_geom
+
+    previous, previous_index = None, None
+    for index in sorted(faces_by_frame):
+        face = faces_by_frame[index]
+        if previous is not None and any(previous_index < c <= index for c in cuts):
+            previous = None
+        view = view_from_geom(face.get('_geom'))
+        if view is None:
+            view = previous
+        elif previous is not None:
+            angle = math.acos(float(np.clip(np.dot(previous, view), -1.0, 1.0)))
+            limit = math.radians(MAX_VIEW_STEP_DEG) * (index - previous_index)
+            if angle > limit:
+                view = slerp(previous, view, limit / angle)
+        if view is not None:
+            face['_id_view'] = view
+            previous, previous_index = view, index

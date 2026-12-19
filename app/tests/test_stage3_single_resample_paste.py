@@ -49,15 +49,6 @@ def test_processmgr_no_longer_pre_resizes_the_swap_crop_by_default():
     assert "scale_factor = 1 if _single_resample else int(upscale / orig_width)" in src
 
 
-def test_dormant_swapper_fallback_template_is_the_shifted_arcface_128():
-    from roop.face_util import swap_template_points
-    from roop.processors.frame.face_swapper import ARCFACE_DST_128
-    np.testing.assert_allclose(ARCFACE_DST_128, swap_template_points(128, "arcface"), atol=1e-4)
-    src = open(os.path.join(APP, "roop", "processors", "frame", "face_swapper.py"), encoding="utf-8").read()
-    i = src.index("# 4. Sub-pixel bicubic sampling")
-    assert "cv2.INTER_CUBIC" in src[i:i + 400]
-
-
 def test_real_paste_upscale_scale1_beats_the_old_512_scale2_call():
     """The production MaskingMixin.paste_upscale, called both ways ProcessMgr has called it."""
     import threading

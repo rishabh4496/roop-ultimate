@@ -142,13 +142,10 @@ export function createDefaultRecipe(): SwapRecipe {
       temporalPreset: 'smooth',
       smartSkipRoiReuse: true,
       prepassDetectInterval: 1,
-      emaLandmarkSmoothing: {
-        enabled: true,
-        stabilizeFace: true,
-        stabilizeLandmarks: true,
-        stabilizeMethod: 'one_euro',
-        minCutoff: 0.1,
-        beta: 0.1,
+      temporalLock: {
+        trajectorySmooth: true,
+        flowMaskLock: true,
+        hfDetailCarry: true,
       },
       sceneCutSensitivity: 0.3,
       keyframeOverrides: [],
@@ -273,11 +270,9 @@ function migrateFlatToRecipe(flat: Record<string, any>, _target?: SwapRecipe): S
   // Temporal
   if (flat.temporal_smart_skip !== undefined) r.temporal.smartSkipRoiReuse = !!flat.temporal_smart_skip;
   if (flat.prepass_detect_interval !== undefined) r.temporal.prepassDetectInterval = Number(flat.prepass_detect_interval) || 1;
-  if (flat.stabilize_face !== undefined) r.temporal.emaLandmarkSmoothing.stabilizeFace = !!flat.stabilize_face;
-  if (flat.stabilize_landmarks !== undefined) r.temporal.emaLandmarkSmoothing.stabilizeLandmarks = !!flat.stabilize_landmarks;
-  if (flat.stabilize_method !== undefined) r.temporal.emaLandmarkSmoothing.stabilizeMethod = flat.stabilize_method === 'ema' ? 'ema' : 'one_euro';
-  if (flat.stabilize_min_cutoff !== undefined) r.temporal.emaLandmarkSmoothing.minCutoff = Number(flat.stabilize_min_cutoff) || 0.1;
-  if (flat.stabilize_beta !== undefined) r.temporal.emaLandmarkSmoothing.beta = Number(flat.stabilize_beta) || 0.1;
+  if (flat.temporal_trajectory_smooth !== undefined) r.temporal.temporalLock.trajectorySmooth = !!flat.temporal_trajectory_smooth;
+  if (flat.temporal_flow_mask_lock !== undefined) r.temporal.temporalLock.flowMaskLock = !!flat.temporal_flow_mask_lock;
+  if (flat.temporal_hf_detail_carry !== undefined) r.temporal.temporalLock.hfDetailCarry = !!flat.temporal_hf_detail_carry;
 
   // Output
   if (flat.output_video_codec !== undefined) r.output.codec = String(flat.output_video_codec);
@@ -425,11 +420,28 @@ export const useRecipeStore = create<RecipeStoreState>()(
 
           temporal_smart_skip: s.temporal.smartSkipRoiReuse,
           prepass_detect_interval: s.temporal.prepassDetectInterval,
-          stabilize_face: s.temporal.emaLandmarkSmoothing.stabilizeFace,
-          stabilize_landmarks: s.temporal.emaLandmarkSmoothing.stabilizeLandmarks,
-          stabilize_method: s.temporal.emaLandmarkSmoothing.stabilizeMethod,
-          stabilize_min_cutoff: s.temporal.emaLandmarkSmoothing.minCutoff,
-          stabilize_beta: s.temporal.emaLandmarkSmoothing.beta,
+          temporal_trajectory_smooth: s.temporal.temporalLock.trajectorySmooth,
+          temporal_flow_mask_lock: s.temporal.temporalLock.flowMaskLock,
+          temporal_hf_detail_carry: s.temporal.temporalLock.hfDetailCarry,
+          active_preset: 'cinematic_video',
+          use_3dmm_geometry: true,
+          auto_roll_recovery: 'auto',
+          profile_silhouette_clamp: true,
+          occlusion_weighted_alignment: true,
+          pre_recognition_overlap_isolation: 'auto',
+          pose_gated_far_eye_damping: true,
+          pose_gated_anatomical_restores: true,
+          hdr_cast_shadow_transfer: true,
+          skin_undertone_continuity: true,
+          corneal_catchlight_transfer: true,
+          inner_mouth_dental_preserve: true,
+          expression_micro_wrinkles: true,
+          camera_lens_grain_match: true,
+          hair_strand_matting: 'auto',
+          eyeglass_preservation: 'auto',
+          multiview_identity_blending: 'auto',
+          ultra_diffusion_refiner: false,
+          debug_overlay_mode: 'off',
 
           output_video_codec: s.output.codec,
           keep_temp_segments: s.output.keepTempSegments,

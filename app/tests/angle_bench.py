@@ -208,10 +208,10 @@ def build_options(g, swap_model, mask_engine, source_bank=None,
         g.distance_threshold, g.blend_ratio, g.face_swap_mode, 0, "", None,
         1, g.subsample_size, False, False,
         use_3d_recon=False,
-        use_source_bank=(bool(g.CFG.use_source_bank) if source_bank is None
-                         else bool(source_bank)),
+        use_source_bank=(bool(getattr(g.CFG, "use_source_bank", False))
+                         if source_bank is None else bool(source_bank)),
         use_frontalization=False,
-        frontalization_threshold=float(g.CFG.frontalization_threshold),
+        frontalization_threshold=float(getattr(g.CFG, "frontalization_threshold", 0.35)),
         swap_model=swap_model,
         # All three default False -- a still sweep has no temporal axis, and
         # every existing caller keeps exactly the behaviour it had. But they are

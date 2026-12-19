@@ -18,160 +18,21 @@ APP = os.path.dirname(HERE)
 if APP not in sys.path:
     sys.path.insert(0, APP)
 
-from roop.one_euro import EnhancerStabilizer, MaskStabilizer, _alpha          # noqa: E402
 from roop.processors import ultramax_realism as umr                           # noqa: E402
 
 KPS = np.array([[180, 200], [330, 200], [256, 280], [200, 360], [312, 360]], np.float32)
 
 
-def _crop(seed, base=150.0):
-    rng = np.random.default_rng(seed)
-    yy, xx = np.mgrid[0:256, 0:256]
-    low = base + 40 * np.sin(xx / 40.0) * np.cos(yy / 50.0)
-    tex = rng.normal(0, 12, (256, 256))                      # restorer "pores": changes every frame
-    img = np.clip(low + tex, 0, 255)
-    return np.repeat(img[:, :, None], 3, axis=2).astype(np.uint8)
 
 
-def _band(x, sigma=3.2):
-    x = x.astype(np.float32)
-    low = umr._sep_blur_np(x, sigma)
-    return low, x - low
 
 
 # ── 1. frequency-split enhancer stabiliser ───────────────────────────────────
-class TestFreqSplitStabiliser:
-    def _stab(self, freq):
-        # structure release / crop-shift off: the blend factor is the scalar alpha alone
-        return EnhancerStabilizer(strength=0.5, release_knee=0.0, shift_beta=0.0, freq_split=freq)
-
-    def test_off_is_the_scalar_blend(self):
-        st = self._stab(False)
-        a, b = _crop(1), _crop(2)
-        st.apply(a, KPS, 1, track_id=7)
-        out = st.apply(b, KPS, 2, track_id=7)
-        alpha = max(0.15, _alpha(1, st.base_cutoff))
-        want = np.clip(alpha * b.astype(np.float32) + (1 - alpha) * a.astype(np.float32), 0, 255).astype(np.uint8)
-        assert np.array_equal(out, want)
-        assert st._freq is None and st.release_stats['freq_split'] == 0
-
-    def test_on_smooths_low_band_and_keeps_current_texture(self):
-        st = self._stab(True)
-        a, b = _crop(1, 130.0), _crop(2, 170.0)
-        assert st.apply(a, KPS, 1, track_id=7) is a                 # seed passes through
-        out = st.apply(b, KPS, 2, track_id=7)
-        alpha = st._freq.alpha
-        assert alpha == pytest.approx(max(0.15, _alpha(1, st.base_cutoff)))
-        la, _ = _band(a / 255.0)
-        lb, hb = _band(b / 255.0)
-        want = np.clip((1 - alpha) * la + alpha * lb + hb, 0, 1) * 255
-        assert np.abs(out.astype(np.float32) - want).max() <= 1.0
-        # the texture is the CURRENT frame's: high band of out ~ high band of b, not a blend with a
-        _, h_out = _band(out)
-        _, h_b = _band(b)
-        _, h_scalar = _band(np.clip(alpha * b.astype(np.float32) + (1 - alpha) * a.astype(np.float32), 0, 255))
-        assert np.abs(h_out - h_b).mean() < 0.5 * np.abs(h_scalar - h_b).mean()
-        assert st.release_stats['freq_split'] == 1
-        assert 'frequency split' in st.summary_line()
-
-    def test_wobble_backoff_maps_the_scalar_alpha_exactly(self):
-        st = self._stab(True)
-        fs = st._freq
-        for a in (fs.alpha, 0.7, 0.95, 1.0):
-            w = min(max((1 - a) / (1 - fs.alpha), 0.0), 1.0)
-            assert fs._eff_alpha(w) == pytest.approx(a)
-
-    def test_motion_backoff_lags_exactly_like_the_scalar_path(self):
-        # a head move raises the scalar alpha (0.91 here); the split path must carry the same
-        # lag in its low band -- the backoff signal arrives intact through wobble_backoff
-        a, b = _crop(1, 90.0), _crop(2, 200.0)
-        outs = []
-        for freq in (False, True):
-            st = self._stab(freq)
-            st.apply(a, KPS, 1, track_id=3)
-            outs.append(st.apply(b, KPS + 25.0, 2, track_id=3))
-        lo_scalar, _ = _band(outs[0])
-        lo_split, _ = _band(outs[1])
-        assert np.abs(lo_scalar - lo_split).max() <= 1.0
-        assert 5.0 < float((b.astype(np.float32) - outs[1]).mean()) < 15.0      # 0.09 x 110 levels of lag
-
-    def test_release_map_reaches_the_low_band(self):
-        fs = umr.FrequencySplitEnhancerStabiliser(alpha=0.3)
-        x0 = np.full((64, 64, 3), 0.2, np.float32)
-        x1 = np.full((64, 64, 3), 0.8, np.float32)
-        fs.update_numpy(x0, 'k')
-        m = np.zeros((64, 64, 1), np.float32)
-        m[:, 32:] = 1.0                                          # right half released
-        out = fs.update_numpy(x1, 'k', alpha_map=m)
-        assert out[:, :20].mean() == pytest.approx(0.2 + 0.3 * 0.6, abs=1e-3)   # scalar EMA
-        assert out[:, 44:].mean() == pytest.approx(0.8, abs=1e-3)              # took the current frame
-
-    def test_reset_and_prune_drop_low_band_state(self):
-        st = self._stab(True)
-        st.apply(_crop(1), KPS, 1, track_id=1)
-        st.apply(_crop(2), KPS, 2, track_id=1)
-        assert len(st._freq._ema_low) == 1
-        st.apply(_crop(3), KPS + 200, 20, track_id=2)            # t jump > max_missing: track 1 pruned
-        st.apply(_crop(4), KPS + 200, 21, track_id=2)
-        assert [k[0] for k in st._freq._ema_low] == [2]
-        st.reset()
-        assert len(st._freq._ema_low) == 0 and st.tracks == []
-
-    def test_mask_stabiliser_never_gets_the_split(self):
-        assert MaskStabilizer(strength=0.5)._freq is None
-
-    def test_warmup_is_unchanged(self):
-        assert self._stab(True).warmup_frames(0.01) == self._stab(False).warmup_frames(0.01)
 
 
-class TestFreqSplitSwitch:
-    def _on(self, monkeypatch, processors, env=None, glob=None):
-        from roop import ProcessMgr as PM
-        import roop.globals as G
-        if env is None:
-            monkeypatch.delenv('ROOP_ENHANCER_FREQ_SPLIT', raising=False)
-        else:
-            monkeypatch.setenv('ROOP_ENHANCER_FREQ_SPLIT', env)
-        monkeypatch.setattr(G, 'enhancer_freq_split', glob, raising=False)
-        return PM._enhancer_freq_split_enabled(types.SimpleNamespace(processors=processors))
-
-    def test_default_is_off_even_with_ultramax(self, monkeypatch):
-        """Stage 5: the split passed UltraMax's pore boil through (gate flicker 0.145 vs 0.119 without)."""
-        pytest.importorskip('torch')
-        assert self._on(monkeypatch, {'faceswap': {}, 'ultramax': {}}) is False
-        assert self._on(monkeypatch, {'faceswap': {}, 'gpen_256_pro': {}}) is False
-
-    def test_global_and_env_override(self, monkeypatch):
-        pytest.importorskip('torch')
-        assert self._on(monkeypatch, {'gpen': {}}, glob=True) is True
-        assert self._on(monkeypatch, {'ultramax': {}}, glob=False) is False
-        assert self._on(monkeypatch, {'ultramax': {}}, env='0', glob=True) is False
-        assert self._on(monkeypatch, {'gpen': {}}, env='1') is True
 
 
 # ── scene cut / teardown hook ────────────────────────────────────────────────
-class TestSceneCutReset:
-    def test_flush_resets_shared_and_thread_stabiliser(self):
-        from roop.scene_detector import flush_pipeline_temporal_buffers
-        shared = EnhancerStabilizer(strength=0.5, freq_split=True)
-        mine = EnhancerStabilizer(strength=0.5, freq_split=True)
-        for st in (shared, mine):
-            st.apply(_crop(1), KPS, 1, track_id=1)
-            st.apply(_crop(2), KPS, 2, track_id=1)
-            assert st.tracks and st._freq._ema_low
-        mgr = types.SimpleNamespace(enh_stabilizer=shared, _cur_enh_stab=lambda: mine)
-        flushed = flush_pipeline_temporal_buffers(mgr)
-        assert flushed['enhancer_stabilizer'] is True
-        for st in (shared, mine):
-            assert st.tracks == [] and len(st._freq._ema_low) == 0
-        # the first frame after the cut is passed through, not blended with the old shot
-        new = _crop(9, 60.0)
-        assert shared.apply(new, KPS, 3, track_id=1) is new
-
-    def test_flush_without_stabiliser(self):
-        from roop.scene_detector import flush_pipeline_temporal_buffers
-        flushed = flush_pipeline_temporal_buffers(types.SimpleNamespace(enh_stabilizer=None))
-        assert flushed['enhancer_stabilizer'] is False
 
 
 # ── 2. Nyquist-prefiltered warp-back ────────────────────────────────────────
@@ -288,20 +149,3 @@ class TestLinearLight:
         base = np.zeros((4, 4, 3), np.uint8)
         out = linear_blend.blend(top, base, np.full((4, 4), 0.5, np.float32))
         assert int(out[0, 0, 0]) == 180                           # gamma 2.0 (exact sRGB would be 188)
-
-    def test_face_matte_fill_is_linear_light(self, monkeypatch):
-        from roop import face_matte
-        h = w = 16
-        crop = np.full((h, w, 3), 200, np.uint8)                 # bright skin
-        bg = np.full((h, w, 3), 20, np.uint8)                    # shadow
-        a = np.full((h, w), 0.5, np.float32)
-        a[:4] = 0.0
-        a[4:8] = 1.0
-        fm = face_matte.FaceMatte(fill_alpha=a, fill_img=bg)
-        monkeypatch.delenv('ROOP_LINEAR_BLEND', raising=False)
-        lin = fm.fill(crop)
-        monkeypatch.setenv('ROOP_LINEAR_BLEND', '0')
-        srgb = fm.fill(crop)
-        assert int(srgb[10, 0, 0]) == 110                         # code-value mix: the dark seam
-        assert int(lin[10, 0, 0]) > 140                           # linear light: no dark band
-        assert np.array_equal(lin[:4], crop[:4]) and np.array_equal(lin[4:8], bg[4:8])

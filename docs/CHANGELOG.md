@@ -5,6 +5,167 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-18
+
+- **Extreme-yaw angle branch in 3D alignment:** `face_geometry.euler_deg` now selects the equivalent Euler branch with pitch in [-90, 90], so yaw beyond +/-90 no longer folds while pitch and roll jump by 180 degrees. Added rotation and crop-transform continuity regressions. Focused geometry suite: 31 passed, 2 deselected. The Mahek all-file sweep and render regression were paused before completion at the user's request.
+- **All-stage throughput pass for default ordered pipeline (`CropFlowGate`, GPU compositor fusion, hybrid pool reuse):**
+  - Enabled parallel Stage 3 worker execution when `temporal_flow_mask_lock` or `temporal_hf_detail_carry` is active by introducing `CropFlowGate` (`app/roop/flow_backend.py`) so only frame-ordered `CropFlowHistory` transitions serialize across workers instead of collapsing to `threads = 1` or the single-owner stream scheduler.
+  - Added `crop_grade_gpu` (`app/roop/gpu_compositor.py`, wired from `app/roop/compositor.py`) to run `match_lighting`, `undertone_continuity`, `linear_light`, and uint8 rounding in one GPU round-trip, cached static color/kernel tensors, batched shadow blurs (with 4× downsampling when `sig >= 16` and `min(gh, gw) >= 128`), batched `(0, 2)` chromatic channels, and eliminated per-bin CUDA syncs in `_grain_curve_t`.
+  - Added `_modules_satisfied` in `app/roop/face_util.py` to reuse resident hybrid `FaceAnalysis` pools across subset requests, batched `gpu_luma_thumbs` in `app/roop/sparse_range_scan.py`, and removed synchronous `gc.collect()` from Stage 2 hard cuts in `app/roop/procmgr_tracking.py`.
+  - On RTX 4070 (`installed` preset, 600 frames of `extreme/k1.mp4` with `harjot`, `tensorrt`, 20 threads), Stage 3 rose from `7.89` to `12.91` FPS (`+63.6%`), and effective end-to-end throughput rose from `6.39` to `9.42` FPS (`+47.4%`) with `600/600` swaps (`mean_abs_diff = 1.1640/255`). Physical RTX 3060 validation remains open.
+- The local **K1 Harjot Faster** preset lets Stage 3 use parallel workers by disabling flow mask lock and HF detail carry. On the 600-frame RTX 4070 comparison it improved end-to-end throughput from 5.89 to 8.08 FPS with 600 swaps in each arm. The compositor experiments were closed after the real-clip test. See [Optimization Progress](OPTIMIZATION_PROGRESS.md) for the comparisons.
+
+## 2026-12-17
+
+- **"Find angles" restored, and UI fixes.**
+  - `/api/target/auto_angles` had been a stub answering "angle capture removed" since `019c14d`; the scanner and its
+    two pose-bin helpers are back (no removed module is imported). Auto-capture calls it too, so "Scan" again takes up
+    to 90 s more per person. Its coarse pass is now interleaved: a scan cut by the time budget still covers the whole
+    clip. One run per person on a 48 min clip banked 21 and 40 angles (86 s and 63 s, separate process).
+  - Captured faces show their real pose label again (every one read "Front").
+  - "Angle here" no longer reports success when the engine refuses the face.
+  - Search icons no longer overlap the placeholder, the render-time chart no longer cuts "13h" to "3h", the frame
+    readout no longer sits under the view-mode buttons in a narrow viewport, and an empty pose radar no longer warns.
+  - Studio Fine-tune no longer shows 18 controls whose stages were removed (`stabilize_*`, `use_source_bank`,
+    `use_3d_recon`, `use_frontalization`, dense warp). The two browser tests that still drove them were updated, and
+    the "Extreme Angle" preset no longer claims a pose-matched source or a bidirectional pre-pass.
+  - Unverified, left in place: no engine reader was found for `boundary_illumination_strength`.
+
+- **Stage 8B certification** (`chore/stage8b-certification`). The 3DMM fit keeps healthy faces when one model row is invalid and releases its provider-bound session during application cleanup. Invalid overlap boxes and multi-view poses are rejected before they reach recognition. A corrupt neural matte clears its track state and uses the guided matte. Fresh installations use the complete Cinematic preset. CUDA event snapshots survive batch cleanup, and detailed allocator means retain constant-size state. See [the certification report](CERTIFICATION_REPORT.md) for test results and open hardware gates.
+
+- **Stage 8A: Fullstack schema/UI parity, default-on matrix, 3 presets, clean controls, live diagnostic overlays & telemetry** (`feat/stage8a-fullstack-sync`).
+  - Default active preset set to `cinematic_video` ("Cinematic Video (Recommended)") across
+    `app/default_config.yaml`, `app/settings.py`, `app/settings.schema.json`, `app/roop/globals.py`,
+    `app/roop/ProcessOptions.py`, `app/roop/render_policy.py`, FastAPI routes (`app/api.py`),
+    and the React UI store/defaults (`react-ui/`).
+  - Enforced 19 core realism settings **ON by default** (`True` / `"auto"`), with `ultra_diffusion_refiner`
+    opt-in **OFF** (`False`) and `debug_overlay_mode` **`'off'`**.
+  - Added 3 clean top-level presets (`realtime_trt`, `cinematic_video`, `ultra_photoreal`) exposed in `/api/meta`,
+    `GET /api/presets`, `RecipePresetBar.jsx`, and `PresetStudioModal.jsx`.
+  - Removed dead legacy toggles (`use_frontalization`, `frontalization_threshold`, `use_source_bank`,
+    `use_3d_recon`, old `stabilize_*` EMA toggles/sliders) from React UI and active schemas while keeping
+    `project_io.py` / `project_checkpoint.py` migrating legacy project JSON/checkpoints cleanly on load.
+  - Wired 5 live preview diagnostic overlays in `app/roop/preview_diagnostics.py` + `ProcessMgr.py` +
+    `InteractivePreview.jsx`: `silhouette`, `self_occlusion`, `hair_matte`, `flow_disocclusion`, and
+    `overlap_ownership`.
+  - Updated `stage_telemetry.py` and `terminal_dashboard.py` to report `Stage 1 -> Stage 2 (3DMM + Zero-Phase Prepass) -> Stage 3 (TRT Render + Matting + HDR)` FPS, per-stage ms, and VRAM telemetry.
+  - Added `app/tests/test_stage8a_schema_ui_parity.py` asserting full schema/config/UI default parity.
+
+- **Stage 7: multi-view source identity, opt-in Ultra Photoreal refiner** (`feat/stage7-multiview-and-ultra`).
+  - `multiview_identity_blending` (default **auto**). Until now a multi-photo V2 FaceSet swapped with its
+    first photo only. With 2+ references the source vector is now a von Mises-Fisher weighted blend
+    (`identity_manager.multiview_source`, kappa 8) over each reference's 3DMM view vector, times its
+    sharpness x detector confidence. The pre-pass limits the driving view to 6 degrees per frame per track.
+    **This changes output for existing multi-photo sets.** One-photo sets take `faces[0]` untouched.
+    Not applied to image-mode and CSCS swappers. Paths without a pre-pass (preview, live) use the
+    frame's own pose.
+  - `ultra_diffusion_refiner` (default **off** as of Stage 8A, opt-in via preset "Ultra Photoreal (Offline)").
+    Runs after UltraMax and
+    adds only the model's high-frequency luma, gated by the 3-D normal map and target shading, blended with
+    the flow-warped previous residual. **No model ships**: without one in `app/models/diffusion/ultra` faces
+    are not refined and the console says so. A stock img2img pipeline reads the image only; the source
+    embedding, normals and shading reach it only through a backend written to take them. Picture quality
+    is unmeasured. Once a model is installed every UltraMax render runs diffusion (expect a large slowdown)
+    and the native-swap restorer bypass is skipped for UltraMax.
+  - The age / gender / expression identity dials are refused even if the render-validation file is missing.
+    `identity_directions.npz` stays: the jawline dial reads it.
+  - Checked: `app/tests/test_stage7_multiview_and_ultra.py`, and a 90-frame real render with a two-photo set
+    (blend and clamped view on 90/90 faces; refiner path run with a stand-in model).
+
+- **Stage 5 photometric / lens realism** (`feat/stage5-photometric-realism`). Six new settings, all
+  default on: `hdr_cast_shadow_transfer`, `skin_undertone_continuity`, `corneal_catchlight_transfer`,
+  `inner_mouth_dental_preserve`, `expression_micro_wrinkles` and `camera_lens_grain_match`. They run
+  inside the Stage 4 compositor (`compositor.crop_grade` and `camera_match`), so they apply to the
+  RealityUX + multiband path. The legacy compositor is unchanged, apart from the oral-cavity restore
+  now also obeying `inner_mouth_dental_preserve`.
+  - The shadow, wrinkle and catchlight passes work in linear FP32 light. Each decodes once through the
+    session's own view curve (`hdr_color.view_to_linear`: BT.1886, plus the HDR roll-off in a managed
+    HDR session) and encodes once through its exact inverse. The SDR round trip is the identity on all
+    256 codes.
+  - **Cast shadows** (`light_harmonizer.shading_ratio_transfer`): a plate-guided shading ratio with a
+    radius of 10% of the face, solved on a 256 grid. Light above 0.9 is split off and kept, so it
+    stays above 1.0 in HDR. The ratio is clamped to [1/8, 1.1]. **Undertone**
+    (`undertone_continuity`): a*/b* from the plate ring (skin, ears, neck) against the swapped band,
+    faded inward from the matte edge. **Catchlights** (`eyelid_preserver.transfer_catchlights`): plate
+    glints on the parser eye labels, gated per eye by Stage 3 pose. **Wrinkles**
+    (`frequency_split.quotient_detail`): replace `expression_detail` when on. **Lens**
+    (`motion_blur.match_defocus`, `grain_match.noise_curve` / `lateral_shift`): a solved Gaussian
+    PSF with a centre/rim depth-of-field split, grain per brightness bin, and the plate's local
+    lateral chromatic aberration. **Lip-sync** always takes the inner mouth back
+    (`mouth_custody.dental_preserve`).
+  - Two defects were found on a real render, not by the synthetic tests. In the first version of the
+    render, face SSIM fell from 0.981 to 0.967 and PSNR from 38.5 to 30.1 dB, a visible grey cast with
+    a hard patch:
+    - The undertone field recoloured the whole face, and `_masked_low`'s raw-pixel fallback left a
+      hard edge.
+    - A 4% shadow radius read the plate's nose shading as light (+64 levels).
+    The undertone is now chroma only, because matching L darkened the jaw toward the chin's own
+    shadow (p99 16 levels). After the fixes, the RTX 4070 regression render gives SSIM 0.980,
+    PSNR 35.8 dB, 300/300 swapped, PASS.
+  - Cost: the compositor is host-side, so Stage 5 adds no GPU work and no transfer. The brief's
+    "< 2 ms GPU per face" is therefore met trivially and is not the real cost. In the render, per
+    face: `stage4_color` 12.8 to 25.0 ms and `stage4_camera` 2.5 to 7.9 ms of CPU (+17.6 ms); unit
+    bench at 512 px: +29.5 ms. The end-to-end fps effect was **not measured**: one uncounterbalanced
+    300-frame pair.
+  - **Unverified:**
+    - The wrinkle gate (`_CREASE_E0/E1`) was set on synthetic creases. The regression clip's plate
+      reads at most 5e-5 against E0 8e-4, so it never fires there.
+    - No real cast-shadow, HDR, lip-sync or creasing footage was rendered.
+    - BiSeNet has no separate teeth, gum or tongue classes, so the inner mouth is class 11 as a whole.
+    - `FaceGeometry.normal_map_3d` is still not built, so the shading ratio does not use normals.
+    - Gaze/pupil re-alignment was not built.
+    - The RTX 3060 was not run.
+  - Full suite: 7410 passed, 6 failed, 53 min. One failure was the new test file missing the
+    `load_tests` hook (fixed). The other five predate this change:
+    - the ui_v2 history reload test (3 cases): `FaceSet.face_poses` is missing, and it fails the
+      same way at HEAD;
+    - the `faces =` naming subtest: `ProcessMgr.py:2770` is the same at HEAD;
+    - the detector 1080p latency test, which passes when run on its own.
+- **Stage 4 temporal engine.** Video defaults now enable `temporal_trajectory_smooth`,
+  `temporal_flow_mask_lock`, and `temporal_hf_detail_carry`. Stage 2 fits centered,
+  visibility-weighted trajectories and seals them with the packed 3DMM pose and projected
+  landmarks in version 2 checkpoints. Live camera keyframes and contiguous video preview
+  requests use the causal trajectory filter, and still images bypass it.
+- The active trajectory supplies the alignment directly. Applying the previous
+  mask's landmark repair to the same trajectory raised the moving-bar fixture's
+  luma flicker from 0.82 to 1.20 levels against the 1.0-level gate.
+- The mask and restorer share bidirectionally checked face-crop flow. Current occlusions
+  and manual exclusions take precedence over carried alpha. Restorers carry only
+  linear-light high frequencies. The ordered renderer keeps two frame slots per active
+  track and bypasses whole-patch Smart-Skip while crop history is active. The flow backend
+  tries NVIDIA Optical Flow or CUDA Farneback when OpenCV exposes them and uses DIS on this
+  OpenCV build. Resuming from disk uses the sealed trajectory and starts with fresh crop history.
+- All seven Stage 4 checks and the 23 active interaction checks passed. The RTX 4070
+  regression visibly swapped all 300 frames with mean face SSIM 0.982. Its advisory
+  throughput was 7.69 fps against the stored 10.09 fps baseline. CUDA optical flow,
+  the RTX 3060, and a counterbalanced 600-frame throughput run remain unverified.
+
+## 2026-12-16
+
+- **Stage 3 brief: occlusion-weighted alignment, pre-ArcFace overlap isolation, pose-gated far-eye damping and anatomical restores. All four default ON as the brief requires (`occlusion_weighted_alignment`, `pre_recognition_overlap_isolation: auto`, `pose_gated_far_eye_damping`, `pose_gated_anatomical_restores`). Two of the four go against an earlier measured negative; that is recorded here, not hidden.**
+  *Alignment* (`visibility_alignment.TrackAligner`, called in `ProcessMgr.process_face` before `align_crop`; `face_util.estimate_norm(weights=)`; `FaceGeometry.build(kps_weights=)`). Evidence is the previous frame's RAW occluder map (`_stamp_occlusion_state` leaves it on the face as `_occ_evidence`; not `_img_mask`, which carries the mouth restore as "keep"), at most 2 frames old; the anchor is the track's last frame with all 5 keypoints clear. It engages only when that map covers a keypoint AND the keypoint can be rebuilt from the anchor; otherwise the crop matrix is returned untouched (unit-tested identity). Two changes from the Stage 17 library, both measured: a rebuilt keypoint now weighs 1.0, not 0.6 (any unequal weight pulls the crop toward the visible subset's own fit: exact rebuilt points drifted 4.2 px at 0.6, 6e-5 px at 1.0); and weighting alone is never used (it lost on every clip in Stage 17 and again here). `probe_alignment_stage17.py` (oracle mask, real detector, 256 crop, mean px), `base` -> `recon`: s6 eye 2.17 -> 1.45, mouth 8.42 -> 1.99, half 20.0 -> 19.6 (clamp 11.6); s7 eye 1.82 -> 1.59, mouth 5.53 -> 3.09, half 21.3 -> 28.4 (clamp 13.0); **s3 eye 2.73 -> 3.40 and mouth 4.12 -> 4.54 are WORSE.** Production's evidence is one frame late and comes from the mask engine, not an oracle; the Stage 17 end-to-end probe drives the pre-pass, not this path, so **no end-to-end occluded-clip measurement exists for it**. Tracks are reset per render (`procmgr_batch`).
+  *Overlap isolation* (`face_overlap.ownership_regions` / `isolate_crop`; `face_util._isolate_and_reembed` after `stamp_contamination`; `ProcessMgr._composite_faces` -> `process_face(owner=)` -> the mask engines' input, `process_mask(mask_input=)` and RUX `RunLayers`). Depth = 1/3DMM scale (nearer face owns shared pixels), non-owned pixels filled with 127.5. Disjoint padded boxes return None before any work (< 1 ms, no recogniser call, tested). **The re-embedding replaces the plain one for every overlapping face, on the user's explicit choice, against `face_contact.py`'s record that a flat fill moved d(own) 0.18 -> 0.74 on frames the plain crop got right.** Not measured on contact footage (sample1.mp4 not run).
+  *Far-eye damping* (`FaceGeometry.far_eye_damping`, applied with `enhance_common.damp_toward` after the restorer chain in `process_face`): the restorer output is taken back toward the swap over a Gaussian ellipse around the far eye (far = by yaw sign; both eye sockets' facing is identical, ~0.79 -> 0.14 over 0-80 degrees, so facing cannot pick it). Weight = 1 - smoothstep(0.3, 0.7, facing): exactly 0 below ~25 degrees. **Not the brief's `self_occlusion_mask`**: the z-buffered map steps in yaw and would break the C1 requirement. Once, after all restorers, not per restorer.
+  *Restore gates* (`FaceGeometry.restore_gate` = C1 smoothsteps over |yaw| 20-50, |pitch| 20-40, region facing 0.25-0.6) scale `restore_original_eyes` (per eye), `restore_original_mouth`, the expression plan's eye/mouth strengths, oral-cavity, `mouth_dynamics` and the RUX mouth restore. *Lip-sync yield*: `mouth_custody.lipsync_owns_mouth` (lip-sync on and not the silent-video fallback) turns off the original-mouth and inner-mouth restores (`pipeline_manager`, `Mask_RealityUX`, `oral_cavity`); `_finish_lipsync_coart` no longer runs the inner-mouth restore. Ramps are shortcuts, not calibrated on footage.
+  *Checked:* `test_stage3_occlusion_overlap_restores.py` (the brief's 4 gates on synthetic input: drift < 1.5 px, 0 contaminated pixels + colour-recogniser separation, 0-80 degree sweep monotone with |d| < 0.03 and |d2| < 0.003 per 0.25 degrees, lip-sync yield), the alignment probe above, regression benchmark PASS (face SSIM 0.990, 10.09 -> 11.68 fps; synthetic solo clip, no occluder, no overlap); full suite below. *Not done:* a real occluded clip end to end; real ArcFace on contact footage; the 3060; damping/gate ramps on real turned footage; settings have no UI controls.
+
+- **3-D face geometry (`app/roop/geometry`), on by default.** It replaces the 2-D pose and angle code erased in 019c14d with one 3DMM fit per detected face: 3DDFA_V2 `mb1_120x120` (MIT) on the BFM noneck mesh.
+  - **Fit.** It runs at the one exit every detector path shares (`face_util._enrich_detected_faces`), so the Stage 2 pre-pass, live mode and still images all carry it. The fit is stored on the face as `_geom`, a 68-float packed state, which the Stage 2 cache serialises. Gap-filled faces slerp it.
+  - **Telemetry.** `TrajectoryCache` fills the `pose` column with it.
+  - **Stage 3.** Stage 3 turns the packed state into one immutable `FaceGeometry`: SO(3) rotation and quaternion, scale and translation, 68 landmarks with visibility, crop-space silhouette and self-occlusion maps, and the crop affines.
+  - **Weights.** 4 files, 38 MB, `required: false` in `model_manifest.json`, fetched at startup. Without them every face takes the 2-D path unchanged.
+  - **Rolled faces.** A face rolled past 35 degrees, or detected below 0.5 confidence, is re-detected with every aux model on a window turned upright. Its points are mapped back through the inverse of that one affine. A face whose 3DMM fit is rejected is also tried at 180 degrees.
+    - Measured on a real face (`angle.mp4` frame 0) rolled 45 / 90 / 135 / 180 / 270 degrees: keypoint error fell from 16 / 59 / 91 / 105 / 46 px to 2.1 / 2.7 / 3.1 / 2.4 / 2.2 px, and every left/right label is correct (2.8 px upright).
+    - At 225 degrees SCRFD finds no face at all, so pre-orientation cannot help there.
+  - **Profiles.** Past 30 degrees of yaw (C1 ramp to 60), the swap crop is fitted to where the mean head's 5 anchors land at that pose, and far-side anchors are down-weighted. This replaces stretching the keypoints onto a frontal template. At |yaw| <= 30 the matrix is `estimate_norm`'s, bit-identical.
+  - **Silhouette clamp.** Past 20 degrees (ramp to 45), the paste matte is multiplied by a keep map feathered strictly inside the projected mesh. On synthetic 60-85 degree profiles, 0 alpha pixels land outside the silhouette in crop or frame space.
+  - **Fit gate.** A fit whose 5 anchors sit more than 6% of the face diagonal from the detector keypoints is rejected. On `angle.mp4` the good fits measured at most 0.033, the two lost ones 0.14 and 0.235.
+  - **Precision.** The backbone runs TensorRT FP16 (dynamic batch 1/2/8) with an aux canary. On 42 real crops it matched CPU FP32 to a cosine of at least 0.99999 and a rotation of at most 0.24 degrees.
+  - **Timings.** The network takes 0.76 / 0.44 / 0.27 ms per face at batch 1 / 2 / 4. The whole two-pass fit, including crops and decode, takes 3.2 ms for one face and 2.0 ms per face at batch 4.
+  - **Settings.** `use_3dmm_geometry`, `auto_roll_recovery`, `profile_silhouette_clamp`.
+  - **Coverage.** `test_stage2_geometry_and_roll.py`.
+  - **Not measured.** Swap identity and seams on real profile footage over 600 frames. The pre-orientation is per face, so it also runs on every frame of a face that stays rolled, not only at a cut or on a new track.
+
 ## 2026-12-15
 
 - **Face-swap continuity on fast motion and heavy roll.** Automatic target capture screens for motion blur relative to each person's sampled crops. On Sydney, the old selection picked frame 1648 at 4.8° off-axis with Laplacian variance 7.7. On the same scan the revised selection picked frame 1992 with variance 52.1.

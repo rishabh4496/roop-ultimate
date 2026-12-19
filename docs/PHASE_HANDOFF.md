@@ -1,5 +1,7 @@
 # Handoff - shape-profile A/B: CLOSED, no measurable effect (2026-09-03, final)
 
+See [the Stage 8B certification report](CERTIFICATION_REPORT.md) for the rebuilt pipeline, current RTX 4070 evidence, and reproduction commands for the physical RTX 3060 gate.
+
 Device: RTX 4070, driver 616.56, TRT 10.9.0.34, ORT 1.23.2, i9-14900K, 31.7 GB.
 Commits `d542608`, `c264e86`, `4ec1f0f`, `66d754e`, `91c9d48`. Suite **2002
 green**, 1 skipped. Supersedes the VOID run described below; the guard that

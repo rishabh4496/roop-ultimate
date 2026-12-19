@@ -10,10 +10,8 @@ APP = os.path.join(ROOT, 'app')
 if APP not in sys.path:
     sys.path.insert(0, APP)
 
-from roop.one_euro import EnhancerStabilizer, MaskStabilizer
 from roop.face_overlap import build_regions, _same_face
 from roop.ProcessMgr import ProcessMgr
-from roop.temporal_smoother import HighFrequencyFlowStabilizer
 from roop.processors.Enhance_GPEN256Pro import Enhance_GPEN256Pro
 
 
@@ -27,77 +25,8 @@ class DummyFace:
 
 
 class TestGPEN256QualityAndBugs(unittest.TestCase):
-    def test_bug1_two_target_faces_no_smudge_enhancer_stabilizer(self):
-        """When 2 target faces are selected/swapped, EnhancerStabilizer must NOT
-        cross-contaminate Face B with Face A's texture even when bounding boxes touch.
-        """
-        es = EnhancerStabilizer(strength=0.6)
-        
-        # Face A (blueish)
-        crop_a = np.full((256, 256, 3), 100, dtype=np.uint8)
-        crop_a[:, :, 0] = 250
-        kps_a = np.array([[100, 100], [150, 100], [125, 125], [110, 150], [140, 150]], dtype=np.float32)
 
-        # Face B (reddish), nearby/touching
-        crop_b = np.full((256, 256, 3), 100, dtype=np.uint8)
-        crop_b[:, :, 2] = 250
-        kps_b = kps_a + np.array([20.0, 10.0], dtype=np.float32)
 
-        # Apply on frame 0
-        out_a0 = es.apply(crop_a, kps_a, t=0, track_id=0)
-        out_b0 = es.apply(crop_b, kps_b, t=0, track_id=1)
-        self.assertEqual(len(es.tracks), 2, "Tracks must maintain separate entries per track_id")
-
-        # Over 20 frames, Face B must not be smudged with Face A's blue channel
-        for t in range(1, 21):
-            out_a = es.apply(crop_a, kps_a, t=t, track_id=0)
-            out_b = es.apply(crop_b, kps_b, t=t, track_id=1)
-            # Face B blue channel should stay 100, not drift towards Face A's 250
-            self.assertEqual(int(out_b[128, 128, 0]), 100,
-                             f"Face B blue channel contaminated on frame {t}!")
-            # Face A red channel should stay 100, not drift towards Face B's 250
-            self.assertEqual(int(out_a[128, 128, 2]), 100,
-                             f"Face A red channel contaminated on frame {t}!")
-
-    def test_bug1_two_target_faces_mask_stabilizer_isolation(self):
-        """MaskStabilizer must also isolate tracks by track_id."""
-        ms = MaskStabilizer(strength=0.5)
-        mask_a = np.ones((256, 256), dtype=np.float32) * 0.9
-        mask_b = np.ones((256, 256), dtype=np.float32) * 0.2
-        kps_a = np.array([[100, 100], [150, 100], [125, 125], [110, 150], [140, 150]], dtype=np.float32)
-        kps_b = kps_a + np.array([15.0, 5.0], dtype=np.float32)
-
-        out_a0 = ms.apply(mask_a, kps_a, t=0, track_id=0)
-        out_b0 = ms.apply(mask_b, kps_b, t=0, track_id=1)
-        self.assertEqual(len(ms.tracks), 2)
-
-        for t in range(1, 10):
-            out_a = ms.apply(mask_a, kps_a, t=t, track_id=0)
-            out_b = ms.apply(mask_b, kps_b, t=t, track_id=1)
-            self.assertAlmostEqual(float(out_a.mean()), 0.9, places=2)
-            self.assertAlmostEqual(float(out_b.mean()), 0.2, places=2)
-
-    def test_bug2_long_run_quality_retention_in_temporal_smoother(self):
-        """Verify HighFrequencyFlowStabilizer does NOT compound blur on long runs."""
-        hf_stab = HighFrequencyFlowStabilizer(weight=0.15, enabled=True)
-        # Create a textured image
-        rng = np.random.default_rng(42)
-        base = rng.normal(128, 20, (256, 256, 3)).clip(0, 255).astype(np.uint8)
-        
-        # Initial Laplacian variance / high-frequency energy
-        initial_lap = cv2.Laplacian(base, cv2.CV_64F).var()
-        
-        cur = base.copy()
-        for frame_idx in range(60):
-            # Slight subpixel motion/jitter
-            jitter = rng.normal(0, 0.5, (256, 256, 3))
-            frame = np.clip(base + jitter, 0, 255).astype(np.uint8)
-            cur = hf_stab.stabilize(frame, track_id=1, frame_index=frame_idx)
-
-        final_lap = cv2.Laplacian(cur, cv2.CV_64F).var()
-        # Sharpness should be retained (>= 75% of initial variance, not decaying to 20%)
-        ratio = final_lap / initial_lap
-        self.assertGreater(ratio, 0.75, f"High frequency energy collapsed on frame 60: ratio={ratio:.3f}")
 
     def test_bug3_half_face_swap_duplicate_detection_suppressed(self):
         """Verify concentric duplicate detections do NOT slice a face in half in build_regions."""

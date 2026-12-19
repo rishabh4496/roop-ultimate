@@ -36,6 +36,7 @@ from fastapi.responses import JSONResponse, StreamingResponse, Response
 import api_state as state
 from source_gallery import (
     _mask_offsets_from_cfg,
+    estimate_face_pose_from_kps,
     _sources_append,
     _sources_pop,
     _sources_move,
@@ -1511,7 +1512,6 @@ _SETTINGS_INT_RANGES = {
     "max_threads": (1, 128),
     "num_swap_steps": (1, 5),
     "trt_contexts": (1, 4),
-    "stabilization_workers": (1, 12),
     "identity_lock_hold": (1, 30),
     "occlusion_grace_frames": (0, 45),
     "distributed_halo_frames": (0, 120),
@@ -2006,6 +2006,19 @@ def get_meta():
         "image_formats": ["jpg", "png", "webp"],
         "video_formats": ["avi", "mkv", "mp4", "webm"],
         "video_codecs": _available_video_codecs(),
+        "presets": list(_render_policy.TOP_LEVEL_PRESETS.values()),
+        "debug_overlay_modes": ["off", "silhouette", "self_occlusion", "hair_matte",
+                                "flow_disocclusion", "overlap_ownership"],
+        "hair_matting_modes": ["auto", "guided_trimap", "matanyone_e", "off"],
+    }
+
+
+@app.get("/api/presets")
+def get_presets():
+    """Three canonical top-level quality/throughput presets."""
+    return {
+        "default_preset": _render_policy.DEFAULT_ACTIVE_PRESET,
+        "presets": list(_render_policy.TOP_LEVEL_PRESETS.values()),
     }
 
 
@@ -2049,6 +2062,62 @@ def _available_video_codecs():
 
 
 
+# ── Fine pose bins (coverage accounting, NOT display) ────────────────────────
+# estimate_face_pose_from_kps() above is the human-readable label shown in the
+# UI and is deliberately coarse: its "Front" bucket spans roughly ±45° of yaw,
+# and there are only 9 labels in total. That is fine for a caption but useless
+# as a coverage measure — six mildly-turned faces fill the "Front" bucket and
+# then block further capture while true profiles are still missing entirely.
+# So auto-angle harvesting bins on the raw log-ratios instead: symmetric about
+# 0, one bin per meaningful step of yaw/pitch, 9 × 5 possible bins.
+_YAW_EDGES = (-1.20, -0.75, -0.43, -0.15, 0.15, 0.43, 0.75, 1.20)
+_PITCH_EDGES = (-0.75, -0.43, 0.37, 0.75)
+
+
+def _bin_index(value, edges):
+    i = 0
+    for e in edges:
+        if value >= e:
+            i += 1
+    return i
+
+
+def _pose_transition_intervals(timeline):
+    """Frame ranges worth re-scanning at fine stride, best first.
+
+    `timeline` is [(frame_pos, pose_bin | None), ...] from a coarse sweep. A pose
+    that never landed on a coarse sample has to lie BETWEEN two samples whose
+    bins differ, so those gaps — and only those — are where extra decoding pays
+    off. Ranked by how far apart the endpoint bins are: the widest jumps skipped
+    over the most unseen intermediate poses. A gap with the person on one side
+    only still counts (they entered, left, or turned too far to match) but ranks
+    last, because a plain scene cut looks identical and refining it is wasted."""
+    intervals = []
+    for (fa, ba), (fb, bb) in zip(timeline, timeline[1:]):
+        if fb - fa <= 1 or ba == bb:
+            continue
+        if ba is None and bb is None:
+            continue
+        span = 1 if (ba is None or bb is None) else abs(ba[0] - bb[0]) + abs(ba[1] - bb[1])
+        intervals.append((span, fa, fb))
+    intervals.sort(key=lambda x: -x[0])
+    return intervals
+
+
+def _pose_bin(kps):
+    """Fine (yaw_bin, pitch_bin) coverage bucket for a face, or None if unusable."""
+    try:
+        (lex, ley), (rex, rey), (nx, ny), (_lmx, lmy), (_rmx, rmy) = [tuple(p) for p in kps[:5]]
+        yaw = float(np.log((abs(nx - lex) + 1e-6) / (abs(rex - nx) + 1e-6)))
+        eye_y = (ley + rey) * 0.5
+        mouth_y = (lmy + rmy) * 0.5
+        pitch = float(np.log((abs(ny - eye_y) + 1e-6) / (abs(mouth_y - ny) + 1e-6)))
+    except Exception as _degrade_error:
+        _swallowed("api.py:1028", _degrade_error, "fallback continued")
+        return None
+    return (_bin_index(yaw, _YAW_EDGES), _bin_index(pitch, _PITCH_EDGES))
+
+
 # ── The source gallery is TWO parallel lists ─────────────────────────────────
 # `roop_globals.INPUT_FACESETS` holds what the swap actually uses;
 # `ui_globals.ui_input_thumbs` holds the picture of it the gallery draws. They
@@ -2069,24 +2138,6 @@ def _available_video_codecs():
 
 
 
-
-
-def _target_faces_info():
-    """Per-target-face label (parallel to TARGET_FACES / thumbs)."""
-    info = []
-    for face in roop_globals.TARGET_FACES:
-        raw_b = face.get("bbox") if isinstance(face, dict) else getattr(face, "bbox", None)
-        item = {"pose": "Front"}
-        if raw_b is not None:
-            try:
-                b = [float(v) for v in raw_b[:4]]
-                item["bbox"] = b
-                item["width"] = int(round(abs(b[2] - b[0])))
-                item["height"] = int(round(abs(b[3] - b[1])))
-            except Exception:
-                pass
-        info.append(item)
-    return info
 
 
 @app.get("/api/state")
@@ -3280,7 +3331,10 @@ def _target_faces_info():
     can show what angle each captured face is and compute pose coverage."""
     info = []
     for face in roop_globals.TARGET_FACES:
-        pose = "Front"
+        kps = getattr(face, 'kps', None)
+        if kps is None and isinstance(face, dict):
+            kps = face.get('kps')
+        pose = estimate_face_pose_from_kps(kps) if kps is not None else "Front"
         raw_b = face.get("bbox") if isinstance(face, dict) else getattr(face, "bbox", None)
         item = {"pose": pose}
         if raw_b is not None:
@@ -3831,8 +3885,329 @@ def target_add_angle(payload: dict = Body(...)):
 
 @app.post("/api/target/auto_angles")
 def target_auto_angles(payload: dict = Body(...)):
-    """Angle-harvesting endpoint stub (angle math removed)."""
-    return _target_faces_payload({"count": 0, "message": "angle capture removed"})
+    """Auto-harvest many pose angles of an EXISTING captured person from across
+    the whole video into their multi-angle bank — so their identity survives
+    turns/profiles without hand-capturing 30 frames.
+
+    Runs in two phases, both matching each frame's faces against the person's
+    GROWING angle bank (so gradual turns chain: each newly-added angle extends
+    coverage for the next):
+
+      1. a coarse pass over evenly-spaced samples across the whole video, and
+      2. a targeted refine pass that re-scans, at fine stride, only the
+         intervals BETWEEN coarse samples whose pose changed.
+
+    Phase 2 is what stops angles being missed. A head turn lasts well under a
+    second, so at a coarse stride the profile frames fall between samples; but
+    pose is continuous, so a pose that never landed on a sample must lie inside
+    an interval whose endpoints differ. Spending the extra decode there — rather
+    than on uniformly more frames, which mostly returns more of the same frontal
+    look — is what finds the extremes. The intermediate angles it picks up also
+    chain the bank outward, which is what lets a true profile pass ACCEPT at all.
+
+    Budget is per pose BIN (see _pose_bin) rather than one global count, so easy
+    frontal angles can no longer consume the whole allowance before the hard
+    poses are reached. Wrong grabs (rare) are removable via the per-angle ✕ in
+    the UI. The swap already matches min-distance across a person's angles, so a
+    fuller bank directly improves pose robustness."""
+    from roop.face_util import get_all_faces, _attach_source_crops, clamp_cut_values
+    from roop.face_quality import image_quality, blur_outlier
+    if _progress["processing"]:
+        return JSONResponse(status_code=409, content={"message": "busy processing"})
+
+    idx, _media_id, error = _activate_target_from_payload(
+        payload, index=payload.get("index", state.selected_target_index))
+    if error:
+        return error
+    if idx < 0 or idx >= len(list_files_process):
+        return _target_faces_payload({"count": 0, "message": "no target"})
+    target_path = list_files_process[idx].filename
+    if util.is_image(target_path) and not target_path.lower().endswith("gif"):
+        return _target_faces_payload({"count": 0, "message": "auto-angles needs a video target"})
+
+    person_id = _target_person_id_for_payload(payload)
+    if person_id is None:
+        return JSONResponse(status_code=422, content={
+            "error": "invalid_target_person_id",
+            "message": "target_person_id is not present in the active target context",
+            "target_media_id": _media_id,
+        })
+    person_indices = _target_face_indices_for_person(person_id)
+    raw_group = (roop_globals.TARGET_FACE_GROUP[person_indices[0]]
+                 if person_indices else None)
+    if raw_group is None:
+        return _target_faces_payload({"count": 0, "message": "no such person"})
+
+    # Seed the growing bank + pose coverage from the person's existing angles.
+    bank, bin_counts = [], {}
+    for i, g in enumerate(roop_globals.TARGET_FACE_GROUP):
+        if g != raw_group:
+            continue
+        f = roop_globals.TARGET_FACES[i]
+        e = getattr(f, 'embedding', None)
+        if e is not None:
+            bank.append(np.asarray(e, dtype=np.float32))
+        kps = getattr(f, 'kps', None)
+        b = _pose_bin(kps) if kps is not None else None
+        if b is not None:
+            bin_counts[b] = bin_counts.get(b, 0) + 1
+    if not bank:
+        return _target_faces_payload({"count": 0, "message": "capture the person once first"})
+
+    other_embeddings = [np.asarray(roop_globals.TARGET_FACES[i].embedding, dtype=np.float32)
+                        for i, g in enumerate(roop_globals.TARGET_FACE_GROUP)
+                        if g != raw_group and getattr(roop_globals.TARGET_FACES[i], 'embedding', None) is not None]
+
+    # Immutable anchor: the angles that were ALREADY trusted for this person
+    # before this run (hand-captured, or previously accepted). The bank below is
+    # allowed to grow so gradual turns chain in, but every newly accepted angle
+    # must stay within SEED_MAX of one of THESE — otherwise a long video lets the
+    # bank drift angle-by-angle onto a look-alike/bystander, and each drifted
+    # angle then widens the person's match region so OTHER faces get swapped.
+    seed = list(bank)
+
+    # Defaults are tuned so PROFILE angles still qualify. In scipy cosine distance
+    # (0..2) a true profile of the same person sits ~0.7-1.0 from a frontal seed,
+    # so a SEED_MAX near 0.6 silently harvests only near-frontal angles — the bank
+    # then fails to recognise the person the moment they turn, which reads as
+    # "doesn't recognise faces sometimes" and makes the swap blink on and off.
+    # Bank pollution is held off by the cross-person checks below (other_d /
+    # AMBIG_MARGIN), which are relative and therefore don't punish hard poses.
+    ACCEPT = float(payload.get("accept", _ANGLE_ACCEPT))       # same-identity cosine gate
+    SEED_MAX = float(payload.get("seed_max", _ANGLE_SEED_MAX))  # max drift from an original angle
+    AMBIG_MARGIN = float(payload.get("ambig_margin", 0.10))  # min gap to the runner-up
+    NOVELTY = float(payload.get("novelty", 0.15))      # skip near-duplicate embeddings
+    # MAX_ADD is now only a safety stop — the real budget is PER_BIN_CAP, so a
+    # run can no longer spend its whole allowance on near-frontal angles and quit
+    # before the profiles. `per_pose_cap` is still accepted as the old spelling.
+    MAX_ADD = int(payload.get("max_add", 40))
+    MAX_SAMPLES = int(payload.get("samples", 150))
+    # Intake gates for the frames where the relative guards go silent, and the
+    # review cutoff for the report — see the constants for the reasoning.
+    MIN_QUALITY = float(payload.get("min_quality", _ANGLE_MIN_QUALITY))
+    MIN_PX = float(payload.get("min_px", _ANGLE_MIN_PX))
+    BLUR_FRAC = payload.get("blur_frac")            # None -> face_quality default
+    BLUR_WARMUP = payload.get("blur_warmup")
+    LONE_ACCEPT = float(payload.get("lone_accept", _ANGLE_LONE_ACCEPT))
+    REVIEW = float(payload.get("review", _ANGLE_REVIEW))
+    PER_BIN_CAP = int(payload.get("per_bin_cap", payload.get("per_pose_cap", 3)))
+    REFINE_STEPS = int(payload.get("refine_steps", 6))          # sub-samples per interval
+    MAX_REFINE = int(payload.get("refine_intervals", 24))       # intervals to revisit
+    TIME_BUDGET = float(payload.get("time_budget", 90.0))       # seconds, whole scan
+
+    total = get_video_frame_total(target_path) or 0
+    if total <= 1:
+        return _target_faces_payload({"count": 0, "message": "not a video"})
+    stride = max(1, total // MAX_SAMPLES)
+    roop_globals.target_path = target_path
+
+    t0 = time.time()
+    added = 0
+    scanned = 0
+    # What was banked (for the review report) and why faces were turned away.
+    # Both are reported: a run that adds nothing because every candidate was
+    # blurred is a different problem from one that found no matching face, and
+    # without the counts the two are indistinguishable from the toast.
+    banked = []
+    rejected = collections.Counter()
+    sharp_samples = []      # sharpness of every candidate, for the blur median
+    # Phase 1 gets a soft share of the budget. Past it, the coarse pass keeps
+    # SCANNING (the timeline has to span the whole video or phase 2 is blind to
+    # the tail) but stops ADDING, so the targeted pass always has room left to
+    # capture the hard poses it goes looking for.
+    P1_ADDS = max(1, (MAX_ADD * 2) // 3)
+    P1_TIME = TIME_BUDGET * 0.6
+
+    def out_of_budget(time_cap=None):
+        return added >= MAX_ADD or (time.time() - t0) > (TIME_BUDGET if time_cap is None else time_cap)
+
+    def consider_frame(fpos, allow_add=True):
+        """Detect on one frame; add the person's face if it fills a pose gap.
+
+        Returns the person's pose bin on that frame (None if they weren't found),
+        which phase 2 uses to decide which intervals are worth refining. Note the
+        bin is returned even when nothing is added — a frame can be a useful
+        *signpost* for a pose transition without itself being worth capturing."""
+        nonlocal added, scanned
+        img = get_video_frame(target_path, fpos)
+        if img is None:
+            return None
+        scanned += 1
+        faces = get_all_faces(img)
+        if not faces:
+            return None
+        scored = []
+        for f in faces:
+            e = getattr(f, 'embedding', None)
+            if e is None:
+                continue
+            e = np.asarray(e, dtype=np.float32)
+            d = min(float(util.compute_cosine_distance(e, b)) for b in bank)
+            scored.append((d, f, e))
+        if not scored:
+            return None
+        scored.sort(key=lambda x: x[0])
+        best_d, best_f, best_e = scored[0]
+        if best_d > ACCEPT:
+            return None
+        # Anti-drift anchor: chaining against the growing bank follows gradual
+        # turns, but is unbounded — over a long/crowded video it can walk onto a
+        # different identity. Require every accepted angle to also stay within
+        # SEED_MAX of an ORIGINAL angle, so the bank covers new poses but can
+        # never drift to a new person (the cause of "other faces get swapped").
+        seed_d = min(float(util.compute_cosine_distance(best_e, s)) for s in seed)
+        if seed_d > SEED_MAX:
+            return None
+        # Check against other captured target persons: do not capture a face that
+        # belongs or is closer to another target person already in TARGET_FACES.
+        if other_embeddings:
+            other_d = min(float(util.compute_cosine_distance(best_e, oe)) for oe in other_embeddings)
+            if other_d <= best_d + AMBIG_MARGIN:
+                return None
+        # Ambiguity guard: in a multi-person frame, only accept when the winner
+        # is CLEARLY the closest. A near-tie means look-alikes are present and
+        # grabbing the wrong one would poison the bank for the whole swap run.
+        if len(scored) > 1 and scored[1][0] < best_d + AMBIG_MARGIN:
+            return None
+        # Neither guard above could run: one face in the frame and no other
+        # captured person to compare against. Nothing relative is watching, so
+        # require a closer match to the bank — see _ANGLE_LONE_ACCEPT.
+        if len(scored) == 1 and not other_embeddings and best_d > LONE_ACCEPT:
+            rejected['unguarded frame'] += 1
+            return None
+        # Do not bank a face whose recognition crop is contaminated by an
+        # adjacent person (e.g., kissing/cheek-to-cheek): otherwise that mixed
+        # embedding enters the angle bank and matches the bystander later.
+        if len(faces) > 1:
+            from roop import face_contact
+            face_contact.annotate(faces)
+            if face_contact.unreliable(best_f):
+                rejected['contact crop'] += 1
+                return None
+        kps = getattr(best_f, 'kps', None)
+        pose_bin = _pose_bin(kps) if kps is not None else None
+        if pose_bin is None:
+            return None
+        (sx, sy, ex, ey) = best_f["bbox"].astype("int")
+        sx, ex, sy, ey = clamp_cut_values(sx, ex, sy, ey, img)
+        crop = img[sy:ey, sx:ex]
+        if crop.size < 1:
+            return pose_bin
+        # Intake quality — the picture, never the pose. A blurred or tiny crop
+        # has an embedding that sits near everybody, which is the realistic way
+        # a face that is not this person gets past the absolute gates above.
+        #
+        # Measured for EVERY identity-accepted candidate, and deliberately
+        # BEFORE the allow_add / novelty / per-bin-cap returns below. Those skip
+        # most frames on a clip without much pose variety, so sampling after
+        # them fed the blur median a handful of values, the warm-up count was
+        # never reached, and the gate sat inert while blurred frames were banked
+        # — verified by driving the endpoint, not by reading it. The median has
+        # to describe what the clip OFFERS, not what survived the pose budget.
+        # Cost is a crop slice and a Laplacian on an image already decoded, next
+        # to the detection that produced it.
+        qual, qbits = image_quality(best_f, crop)
+        sharp = float(qbits.get('sharpness', 1.0))
+        sharp_samples.append(sharp)
+        if not allow_add:
+            return pose_bin
+        if qbits.get('face_px', 0) < MIN_PX:
+            rejected['too small'] += 1
+            return pose_bin
+        if blur_outlier(sharp, sharp_samples, BLUR_FRAC, BLUR_WARMUP):
+            rejected['blurred'] += 1
+            return pose_bin
+        if qual < MIN_QUALITY:
+            rejected['low quality'] += 1
+            return pose_bin
+        # Skip only when it's BOTH a near-duplicate embedding AND that bin is
+        # already represented — otherwise a new pose is always worth adding.
+        if best_d < NOVELTY and bin_counts.get(pose_bin, 0) >= 1:
+            return pose_bin
+        if bin_counts.get(pose_bin, 0) >= PER_BIN_CAP:
+            return pose_bin
+        _attach_source_crops(best_f, img)
+        roop_globals.TARGET_FACES.append(best_f)
+        roop_globals.TARGET_FACE_GROUP.append(raw_group)
+        roop_globals.TARGET_FACE_PERSON_IDS.append(person_id)
+        roop_globals.TARGET_REFERENCE_FACE_IDS.append(new_target_reference_face_id())
+        ui_globals.ui_target_thumbs.append(util.convert_to_gradio(crop))
+        bank.append(best_e)
+        bin_counts[pose_bin] = bin_counts.get(pose_bin, 0) + 1
+        banked.append({
+            "index": len(roop_globals.TARGET_FACES) - 1,
+            "seed_d": round(seed_d, 3),
+            "quality": round(qual, 3),
+            "face_px": qbits.get('face_px', 0),
+            "frame": int(fpos),
+        })
+        added += 1
+        return pose_bin
+
+    # ── Phase 1: coarse pass over the whole video ────────────────────────────
+    timeline = []   # (frame_pos, pose_bin | None) in time order
+    coarse = range(1, total + 1, stride)
+    # Interleaved passes: when the time budget runs out, the whole clip has still been sampled, not only its start.
+    for fpos in (f for k in range(8) for f in coarse[k::8]):
+        if out_of_budget(P1_TIME):
+            break
+        timeline.append((fpos, consider_frame(fpos, allow_add=added < P1_ADDS)))
+    timeline.sort(key=lambda s: s[0])
+
+    # ── Phase 2: refine the intervals where the pose actually changed ────────
+    intervals = _pose_transition_intervals(timeline)
+    for _span, fa, fb in intervals[:MAX_REFINE]:
+        if out_of_budget():
+            break
+        sub = max(1, (fb - fa) // (REFINE_STEPS + 1))
+        for fpos in range(fa + sub, fb, sub):
+            if out_of_budget():
+                break
+            consider_frame(fpos)
+
+    # ── Review report ────────────────────────────────────────────────────────
+    # Pollution used to be silent: a wrong angle looks like any other thumbnail,
+    # and its damage only shows up much later as the wrong person being swapped
+    # (every swap-time gate takes the MINIMUM over a person's angles, so one bad
+    # entry makes a stranger's whole track measure ~0 to this person). Surfacing
+    # the angles nearest the drift limit turns "check all 30 thumbnails" into
+    # "check these two". A true extreme profile lands here as well — this ranks
+    # what to look at, it does not claim anything is wrong.
+    review = sorted((b for b in banked if b["seed_d"] > REVIEW),
+                    key=lambda b: -b["seed_d"])
+    seed_ds = sorted(b["seed_d"] for b in banked)
+    if banked:
+        print(f'[AutoAngles] +{added} angles over {len(bin_counts)} pose bins, '
+              f'{scanned} frames scanned; distance from the original capture '
+              f'min {seed_ds[0]:.2f} / median {seed_ds[len(seed_ds) // 2]:.2f} / '
+              f'max {seed_ds[-1]:.2f}'
+              + (f'; {len(review)} angle(s) past {REVIEW} — worth a look'
+                 if review else ''))
+    if rejected:
+        print('[AutoAngles] turned away: '
+              + ', '.join(f'{n} {why}' for why, n in rejected.most_common()))
+
+    person_indices = _target_face_indices_for_person(person_id)
+    if person_indices:
+        state.selected_target_person_id = person_id
+        state.selected_target_face_index = person_indices[0]
+        if person_indices[0] < len(roop_globals.TARGET_REFERENCE_FACE_IDS):
+            state.selected_reference_face_id = roop_globals.TARGET_REFERENCE_FACE_IDS[person_indices[0]]
+
+    _save_active_target_context_locked()
+    return _target_faces_payload({
+        "count": added,
+        "scanned": scanned,
+        "bins": len(bin_counts),
+        "refined": min(len(intervals), MAX_REFINE),
+        "seconds": round(time.time() - t0, 1),
+        "banked": banked,
+        "review": review,
+        "rejected": dict(rejected),
+        "seed_span": ({"min": seed_ds[0],
+                       "median": seed_ds[len(seed_ds) // 2],
+                       "max": seed_ds[-1]} if seed_ds else None),
+    })
 
 
 @app.post("/api/target/auto_capture")
@@ -3940,7 +4315,7 @@ def target_auto_capture(payload: dict = Body(...)):
     enriched = 0
     if bool(payload.get("enrich", True)):
         before = len(roop_globals.TARGET_FACES)
-        for person_id in group_to_person.values():
+        for rank, person_id in enumerate(group_to_person.values()):
             try:
                 target_auto_angles({"target_person_id": person_id, "index": idx})
             except Exception as e:
@@ -4604,6 +4979,39 @@ def _apply_surgical_settings(payload):
         roop_globals.occlusion_erosion = 3
 
 
+def _apply_geometry_settings(payload):
+    """3-D face geometry, temporal lock & Stage 5-7 realism: preview and run must agree."""
+    from roop.ProcessOptions import STAGE5_FLAGS
+    cfg = roop_globals.CFG
+    for key in (
+        "use_3dmm_geometry", "profile_silhouette_clamp",
+        "occlusion_weighted_alignment", "pose_gated_far_eye_damping",
+        "pose_gated_anatomical_restores",
+        "temporal_trajectory_smooth", "temporal_flow_mask_lock",
+        "temporal_hf_detail_carry",
+    ):
+        setattr(roop_globals, key, bool(payload.get(key, getattr(cfg, key, True))))
+    for key in STAGE5_FLAGS:
+        setattr(roop_globals, key, bool(payload.get(key, getattr(cfg, key, True))))
+    for key, default in (
+        ("auto_roll_recovery", "auto"),
+        ("pre_recognition_overlap_isolation", "auto"),
+        ("hair_strand_matting", "auto"),
+        ("eyeglass_preservation", "auto"),
+        ("multiview_identity_blending", "auto"),
+        ("active_preset", "cinematic_video"),
+        ("debug_overlay_mode", "off"),
+    ):
+        raw = payload.get(key, getattr(cfg, key, default))
+        if isinstance(raw, bool):
+            val = "auto" if raw else "off"
+        else:
+            val = str(default if raw is None else raw)
+        setattr(roop_globals, key, val)
+    roop_globals.ultra_diffusion_refiner = bool(payload.get(
+        "ultra_diffusion_refiner", getattr(cfg, "ultra_diffusion_refiner", False)))
+
+
 def _apply_enhancer_settings(payload):
     """Enhancer alignment + the second colour pass + tile diffusion, onto roop.globals.
 
@@ -4856,7 +5264,8 @@ def preview(payload: dict = Body(...)):
 
         filename = list_files_process[idx].filename
         target_info = None
-        if util.is_video(filename) or filename.lower().endswith("gif") or util.is_animated_webp(filename):
+        is_moving_preview = util.is_video(filename) or filename.lower().endswith("gif") or util.is_animated_webp(filename)
+        if is_moving_preview:
             from roop.capturer import _probe_video
             target_info = _probe_video(filename)
             if target_info and "sar_val" in target_info:
@@ -4886,6 +5295,7 @@ def preview(payload: dict = Body(...)):
         roop_globals.face_detector_threshold = float(payload.get("face_detector_threshold", roop_globals.CFG.face_detector_threshold))
         roop_globals.face_detector_nms = float(payload.get("face_detector_nms", roop_globals.CFG.face_detector_nms))
         roop_globals.refine_landmarks = bool(payload.get("refine_landmarks", getattr(roop_globals.CFG, "refine_landmarks", False)))
+        _apply_geometry_settings(payload)
         roop_globals.swap_model_mask_strength = float(payload.get("swap_model_mask_strength", getattr(roop_globals.CFG, "swap_model_mask_strength", 0.0)))
         roop_globals.jaw_reshape = bool(payload.get("jaw_reshape", getattr(roop_globals.CFG, "jaw_reshape", False)))
         roop_globals.jaw_reshape_strength = float(payload.get("jaw_reshape_strength", getattr(roop_globals.CFG, "jaw_reshape_strength", 0.5)))
@@ -5047,13 +5457,7 @@ def preview(payload: dict = Body(...)):
                 int(payload.get("num_swap_steps", 1)), roop_globals.subsample_size,
                 bool(payload.get("show_mask_offsets", False)),
                 bool(payload.get("restore_original_mouth", False)),
-                use_3d_recon=bool(payload.get("use_3d_recon", False)),
-                use_source_bank=bool(payload.get("use_source_bank", False)),
-                use_frontalization=bool(payload.get("use_frontalization", False)),
-                frontalization_threshold=float(payload.get("frontalization_threshold", 30.0)),
                 swap_model=swap_model,
-                stabilize_method=payload.get("stabilize_method", "one_euro"),
-                stabilize_face=bool(payload.get("stabilize_face", False)),
                 selection_state=selection_state,
                 processing_request=processing_request)
 
@@ -5118,12 +5522,18 @@ def preview(payload: dict = Body(...)):
                 # Swap + enhancer, no photometric relighting
                 roop_globals.light_harmonizer = False
 
-            _want_diag = bool(payload.get("diagnostics"))
+            _debug_mode = str(getattr(roop_globals, "debug_overlay_mode", "off") or "off").strip().lower()
+            _want_diag = bool(payload.get("diagnostics")) or (_debug_mode != "off")
+            _diag_mode = "matte" if _debug_mode == "off" else _debug_mode
             if _want_diag:
                 from roop import preview_diagnostics as _pdiag
-                _diag_sink = _pdiag.begin()
+                _diag_sink = _pdiag.begin(mode=_diag_mode)
             try:
-                swapped = live_swap(current_frame, options, input_facesets=mapped)
+                if is_moving_preview:
+                    swapped = live_swap(current_frame, options, input_facesets=mapped,
+                                        frame_index=int(frame), preview_media=filename)
+                else:
+                    swapped = live_swap(current_frame, options, input_facesets=mapped)
             finally:
                 if _want_diag:
                     _pdiag.end()
@@ -5137,7 +5547,8 @@ def preview(payload: dict = Body(...)):
                     _w600k = float(roop_globals.distance_threshold)
                     diagnostics = _pdiag.collect(
                         _diag_sink, current_frame.shape, faces_list, kps_list, person_ids,
-                        acquire=_ada.active_threshold(_w600k), hold=_ada.scale(selected_hold_dist(), _w600k))
+                        acquire=_ada.active_threshold(_w600k), hold=_ada.scale(selected_hold_dist(), _w600k),
+                        mode=_diag_mode)
                 except Exception as _diag_err:
                     _swallowed("api:preview_diagnostics", _diag_err)
                     diagnostics = {"error": f"{type(_diag_err).__name__}: {_diag_err}"}
@@ -5327,7 +5738,8 @@ def preview_sweep(payload: dict = Body(...)):
                         try:
                             cur_v = getattr(roop_globals, p_name)
                             setattr(roop_globals, p_name, type(cur_v)(p_val) if cur_v is not None else p_val)
-                        except Exception:
+                        except Exception as exc:
+                            _swallowed("api.py:parameter_sweep", exc, "using the raw sweep value")
                             setattr(roop_globals, p_name, p_val)
 
                 swap_m = tile_payload.get("swap_model", payload.get("swap_model", "inswapper"))
@@ -5743,6 +6155,7 @@ def _run_swap(payload, *, output_directory=None):
         _apply_temporal_compositing_settings(payload)
         _apply_temporal_quality_settings(payload)
         roop_globals.refine_landmarks = bool(payload.get("refine_landmarks", roop_globals.CFG.refine_landmarks))
+        _apply_geometry_settings(payload)
         roop_globals.swap_model_mask_strength = float(payload.get("swap_model_mask_strength", getattr(roop_globals.CFG, "swap_model_mask_strength", 0.0)))
         roop_globals.jaw_reshape = bool(payload.get("jaw_reshape", getattr(roop_globals.CFG, "jaw_reshape", False)))
         roop_globals.jaw_reshape_strength = float(payload.get("jaw_reshape_strength", getattr(roop_globals.CFG, "jaw_reshape_strength", 0.5)))
@@ -5882,23 +6295,8 @@ def _run_swap(payload, *, output_directory=None):
             int(payload.get("num_swap_steps", roop_globals.CFG.num_swap_steps)),
             ApiProgress(),
             processing_request["source_index"],
-            use_3d_recon=bool(payload.get("use_3d_recon", roop_globals.CFG.use_3d_recon)),
             mask_per_frame_json="",
-            use_source_bank=bool(payload.get("use_source_bank", roop_globals.CFG.use_source_bank)),
-            use_frontalization=bool(payload.get("use_frontalization", roop_globals.CFG.use_frontalization)),
-            frontalization_threshold=float(payload.get("frontalization_threshold", roop_globals.CFG.frontalization_threshold)),
             swap_model=payload.get("swap_model", roop_globals.CFG.swap_model),
-            stabilize_face=bool(payload.get("stabilize_face", roop_globals.CFG.stabilize_face)),
-            stabilize_method=payload.get("stabilize_method", roop_globals.CFG.stabilize_method),
-            stabilize_min_cutoff=float(payload.get("stabilize_min_cutoff", roop_globals.CFG.stabilize_min_cutoff)),
-            stabilize_beta=float(payload.get("stabilize_beta", roop_globals.CFG.stabilize_beta)),
-            stabilize_enhancer=bool(payload.get("stabilize_enhancer", roop_globals.CFG.stabilize_enhancer)),
-            stabilize_enhancer_strength=float(payload.get("stabilize_enhancer_strength", roop_globals.CFG.stabilize_enhancer_strength)),
-            stabilize_mask=bool(payload.get("stabilize_mask", roop_globals.CFG.stabilize_mask)),
-            stabilize_mask_strength=float(payload.get("stabilize_mask_strength", roop_globals.CFG.stabilize_mask_strength)),
-            stabilize_landmarks=bool(payload.get("stabilize_landmarks", roop_globals.CFG.stabilize_landmarks)),
-            stabilize_hf_texture=bool(payload.get("stabilize_hf_texture", roop_globals.CFG.stabilize_hf_texture)),
-            stabilize_hf_texture_weight=float(payload.get("stabilize_hf_texture_weight", roop_globals.CFG.stabilize_hf_texture_weight)),
             input_facesets=run_facesets,
             selection_state=selection_state,
             processing_request=processing_request)

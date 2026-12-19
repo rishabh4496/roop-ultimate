@@ -32,6 +32,7 @@ Status labels:
 | Frame upscalers / ESRGAN family | ORT + CUDA | safe/reference | unsafe | unsafe | unsupported | unsupported | unsupported | preferred | available | no (shipping) |
 | RIFE | ORT + CUDA | safe/reference | not-validated | unsupported | unsupported | unsupported | unsupported | preferred | available | no |
 | LivePortrait | ORT + TRT/CUDA/CPU split | safe/reference | not-validated | candidate | candidate* | unsupported | unsupported | available for patched graph | required for stock 5-D warp | patched TRT; stock split |
+| 3DMM regressor (3DDFA_V2 mb1, `roop/geometry`, 2026-12-16) | ORT + TRT/CUDA/CPU | safe/reference; all pose / projection / affine math after the network is float64 numpy | candidate | **default** (conv backbone FP16): 42 real crops cosine min 0.99999 vs CPU FP32, worst rotation 0.24 deg; per-GPU check | unsupported | unsupported | unsupported | available | available (no GPU) | yes, dynamic batch 1/2/8 |
 | Face detection (SCRFD/RetinaFace/YOLOFace) | ORT/InsightFace + TRT/CUDA | safe | candidate | safe | unsupported | unsupported | unsupported | available | available | yes where provider supports |
 | Recognition (buffalo/AdaFace); **2d106det and 1k3d68 landmarks are FP32 by override** | ORT/InsightFace + TRT/CUDA | safe | candidate | safe (w600k_r50 only; landmarks drift 1.2-8.8 px) | unsupported | unsupported | unsupported | available | available | yes where provider supports |
 | Face swapping (all listed swap nets) | ORT + TRT/CUDA | safe/reference | unsafe | candidate | unsupported | unsupported | unsupported | available | available | yes, guarded |
@@ -184,6 +185,7 @@ Skipped off TensorRT (the 3060).
 | `resnet18` (face parser, 2026-12-06) | cosine >= 0.99 on the 19-class logits, label agreement >= 0.98 | mixed cosine 1.0000; wrong picture 0.902 (label agreement does not separate on synthetic input) |
 | `det_10g`, `retinaface_10g`, `retinaface_r50` (2026-12-06) | every output: cosine >= 0.99, max error <= 0.2 of its range | mixed cosine min 0.9991, max_rel 0.056; wrong picture 0.618 / 0.538 |
 | `yoloface_8n` (2026-12-06) | cosine >= 0.999, max error <= 0.2 of its range | mixed 1.0000 / 0.007; wrong picture 0.9931 / 0.531 |
+| `mb1_120x120.batch` (3DMM, 2026-12-16) | cosine >= 0.999, max error <= 0.2 of its range | mixed 0.99997 / 0.0032 on the canary inputs, 0.99999 on 42 real crops; another crop's output up to 0.9967 when the poses are close (collapse detector, not drift) |
 | `gpen-bfr-512`, `gpen_bfr_256` (GPEN Realistic) | **cosine >= 0.97** | healthy cosine min 0.9939 / 0.9922 |
 
 **2026-12-05 update for GPEN-256:** the "unmeasured amount of throughput" below was measured, and it was negative.

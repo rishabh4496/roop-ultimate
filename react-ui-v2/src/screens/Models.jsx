@@ -199,7 +199,7 @@ export default function Models() {
           <label className="relative block">
             <span className="sr-only">Find a model</span>
             <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-faint)]" />
-            <input className="input pl-8 pr-8" type="search" placeholder="Find a model (e.g. hyperswap, xseg)" value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} data-testid="models-find" />
+            <input className="input !pl-8 !pr-8" type="search" placeholder="Find a model (e.g. hyperswap, xseg)" value={modelQuery} onChange={(e) => setModelQuery(e.target.value)} data-testid="models-find" />
             {modelQuery && <button type="button" className="absolute right-1.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-[var(--fg-faint)] hover:text-white" aria-label="Clear the model search" onClick={() => setModelQuery('')}><X size={13} /></button>}
           </label>
           <div className="grid gap-3 min-[1500px]:grid-cols-2">

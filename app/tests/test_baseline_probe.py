@@ -336,7 +336,6 @@ def _src(rel):
     ('roop/ProcessMgr.py', "_bp.vram_snapshot(f'initialize:{key}')"),
     ('roop/ProcessMgr.py', "_bp.vram_snapshot(entry['stage'])"),
     ('roop/ProcessMgr.py', "_bp.frame_tick()"),
-    ('roop/ProcessMgr.py', "_bp.log_stab_geometry(_geo)"),
     ('roop/procmgr_batch.py', "_bp.log_threading('render-start"),
     ('roop/procmgr_runtime.py', "_bp.report()"),
     ('roop/procmgr_runtime.py', "_bp.reset()"),
@@ -416,44 +415,6 @@ def test_first_pass_hit_runs_no_rescue(ladder):
     assert not any(k.startswith('rescue.') for k in s)
 
 
-def test_truthy_auto_pyramid_skips_two_rescues_on_an_engine_that_runs_no_pyramid(ladder, monkeypatch):
-    """`bool('auto')` is True, so with detector_scale_pyramid='auto' the close-up and
-    padding rescues never run -- even on SCRFD, which has no pyramid. The counters
-    must say so, and the stubs prove the rescues really were not called."""
-    ladder.raw_results.append([])
-    monkeypatch.setattr(fu, '_rescue_upscaled', ladder.mk('upscaled', []))
-    monkeypatch.setattr(fu, '_rescue_downscaled', ladder.mk('downscaled', [_face()]))
-    monkeypatch.setattr(fu, '_rescue_padded', ladder.mk('padded', [_face()]))
-    monkeypatch.setattr(fu, '_rescue_rotated', ladder.mk('rotated', [_face()]))
-    monkeypatch.setattr(fu, '_rescue_clahe', ladder.mk('clahe', []))
-    out = fu._detect_faces(FRAME)
-    assert len(out) == 1
-    assert ladder.calls == ['raw', 'upscaled', 'rotated']            # behaviour
-    assert bp.total('rescue.upscaled.attempted') == 1                 # counters agree
-    assert bp.total('rescue.upscaled.succeeded') == 0
-    assert bp.total('rescue.downscaled.attempted') == 0
-    assert bp.total('rescue.downscaled.skipped_multiscale') == 1
-    assert bp.total('rescue.downscaled.skipped_with_no_pyramid_engine') == 1
-    assert bp.total('rescue.padded.skipped_multiscale') == 1
-    assert bp.total('rescue.rotated.attempted') == 1
-    assert bp.total('rescue.rotated.gained') == 1
-    assert bp.total('rescue.clahe.attempted') == 0                    # never reached
-    assert bp.total('detect.first_pass_empty') == 1
-
-
-def test_without_a_pyramid_setting_every_rescue_runs_in_order(ladder, monkeypatch):
-    import roop.globals as g
-    monkeypatch.setattr(g, 'detector_scale_pyramid', None, raising=False)
-    ladder.raw_results.append([])
-    for name in ('upscaled', 'downscaled', 'padded', 'rotated', 'clahe'):
-        monkeypatch.setattr(fu, '_rescue_' + name, ladder.mk(name, []))
-    assert fu._detect_faces(FRAME) == []
-    assert ladder.calls == ['raw', 'upscaled', 'downscaled', 'padded', 'rotated', 'clahe']
-    for name in ('upscaled', 'downscaled', 'padded', 'rotated', 'clahe'):
-        assert bp.total('rescue.%s.attempted' % name) == 1, name
-        assert bp.total('rescue.%s.skipped_multiscale' % name) == 0, name
-
-
 def test_rescue_false_skips_the_ladder_and_says_so(ladder, monkeypatch):
     ladder.raw_results.append([])
     monkeypatch.setattr(fu, '_rescue_upscaled', ladder.mk('upscaled', [_face()]))
@@ -461,21 +422,6 @@ def test_rescue_false_skips_the_ladder_and_says_so(ladder, monkeypatch):
     assert ladder.calls == ['raw']
     assert bp.total('detect.calls_norescue') == 1
     assert bp.total('detect.calls') == 0
-
-
-def test_partial_miss_counts_each_turn_it_really_tried(ladder, monkeypatch):
-    # first pass finds 1 of 2 expected; the 180 turn finds nothing new, the
-    # clockwise turn finds the second person and the loop stops there
-    ladder.raw_results.extend([[_face(10.0)], [], [_face(200.0)]])
-    out = fu._detect_faces(FRAME, expected_count=2)
-    assert len(out) == 2
-    assert ladder.calls == ['raw', 'raw', 'raw']
-    assert bp.total('rescue.partial_miss.entered') == 1
-    assert bp.total('rescue.partial_180.attempted') == 1
-    assert bp.total('rescue.partial_180.gained') == 0
-    assert bp.total('rescue.partial_clockwise.attempted') == 1
-    assert bp.total('rescue.partial_clockwise.gained') == 1
-    assert bp.total('rescue.partial_anticlockwise.attempted') == 0     # stopped early
 
 
 def test_raw_detect_counts_executions_and_names_the_caller(monkeypatch):

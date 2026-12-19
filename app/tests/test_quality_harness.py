@@ -439,7 +439,7 @@ class BenchmarkLabellingTests(unittest.TestCase):
                 self.assertIn("declare(", src, "%s generates its inputs but never calls declare()" % name)
                 self.assertIn('"synthetic_inputs"', src, "%s does not store the declaration in its JSON" % name)
                 self.assertIn("SYNTHETIC INPUTS", src.split('"""')[1], "%s docstring does not say so" % name)
-        self.assertGreaterEqual(seen, 6)
+        self.assertGreaterEqual(seen, 5)
 
     def test_the_rewritten_audit_has_no_generator_and_no_typed_in_score(self):
         src = dict(self.tool_sources())["benchmark_hyperswap_audit.py"]

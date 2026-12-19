@@ -50,6 +50,9 @@ from roop.degrade import swallowed as _swallowed
 
 EMBEDDING_DIM = 512
 DIRECTION_NAMES = ("age", "gender", "jawline", "expression")
+# Render-measured as not writable through the swapper (identity_render_validation.json): never applied.
+# The fitted vectors stay in the .npz, which the jawline dial reads.
+QUARANTINED_DIALS = ("age", "gender", "expression")
 MAX_BLEND_SOURCES = 5
 # How N weighted identities are combined.  "slerp" walks the great circle (exact
 # Slerp for two sources, the weighted spherical mean for 3-5); "linear" is the
@@ -571,6 +574,8 @@ def load_directions(path: Optional[str] = None) -> Optional[AttributeDirections]
                     value.render = dict(json.load(fh).get("directions") or {})
             except (OSError, ValueError):
                 value.render = {}
+            for name in QUARANTINED_DIALS:           # refused even with no validation file
+                value.render.setdefault(name, {"writable": False, "verdict": "quarantined"})
         _directions_cache[path] = (mtime, value)
         return value
 

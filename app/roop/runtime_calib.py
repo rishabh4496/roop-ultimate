@@ -56,9 +56,9 @@ _SIG_FIELDS = [
     ("track",             ["track_identities"]),
     ("temporal",          ["temporal_detection"]),
     ("mask",              ["mask_engine"]),
-    ("stab_face",         ["stabilize_face"]),
-    ("stab_enh",          ["stabilize_enhancer"]),
-    ("stab_mask",         ["stabilize_mask"]),
+    ("traj_smooth",       ["temporal_trajectory_smooth"]),
+    ("flow_mask",         ["temporal_flow_mask_lock"]),
+    ("hf_carry",          ["temporal_hf_detail_carry"]),
     # Expression restore and the post-swap AI upscaler are both whole GPU stages
     # (the restorer alone measured ~34 ms/face). Without them in the signature,
     # runs with and without them fold into ONE EMA bucket and the estimate drifts

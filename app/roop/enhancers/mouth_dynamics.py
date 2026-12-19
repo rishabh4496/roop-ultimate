@@ -343,6 +343,13 @@ class MouthDynamicsEngine:
         # the 256 reference so the seam is the same fraction of the face at both.
         feather = max(1, int(round(feather * original_crop.shape[0] / 256.0)))
         mouth_mask = self.generate_inner_mouth_mask(original_crop, inner_pts, feather_radius=feather)
+        # Off-axis the plate's mouth is not where the swap's is: fade the restore with the pose (C1, 1 when frontal).
+        from roop.geometry.tddfa3d_trt import restore_gates
+        gates = restore_gates(face)
+        if gates is not None and gates[1] < 1.0:
+            if gates[1] <= 0.0:
+                return swapped_crop, False, mar
+            mouth_mask = mouth_mask * np.float32(gates[1])
         restored = self.composite_mouth_aperture(swapped_crop, original_crop, mouth_mask)
 
         return restored, True, mar

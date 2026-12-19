@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
+
+from roop import linear_blend
 from typing import Dict, Optional, Tuple, Any
 
 import roop.globals
@@ -389,7 +391,7 @@ def restore_eye_catchlights(
         # Transfer glint color and peak intensity onto swapped eye
         glint_pixels = tgt_roi.astype(np.float32)
         swp_float = swp_roi.astype(np.float32)
-        blended_roi = np.maximum(swp_float, swp_float * (1.0 - strength * glint_float) + glint_pixels * (strength * glint_float))
+        blended_roi = np.maximum(swp_float, linear_blend.blend(glint_pixels, swp_float, strength * glint_float))
         out[y0:y1, x0:x1] = np.clip(blended_roi, 0, 255).astype(np.uint8)
 
     return out
@@ -574,3 +576,134 @@ def apply_light_harmonization(
     except Exception as e:
         _swallowed("roop/light_harmonizer.py:apply_light_harmonization", e, "light harmonizer failed, keeping crop")
         return swapped_crop
+
+
+# ---------------------------------------------------------------------------
+# Stage 5: linear-light cast-shadow transfer and undertone continuity (Stage 4 compositor, crop_grade)
+# ---------------------------------------------------------------------------
+
+_REC709_BGR = np.array([[0.0722, 0.7152, 0.2126]], np.float32)     # cv2.transform: linear BGR -> luminance
+
+
+def _channel_max(img: np.ndarray) -> np.ndarray:
+    b, g, r = cv2.split(img)       # cv2 on planes: ~10x a strided numpy max over the last axis
+    return cv2.max(cv2.max(b, g), r)
+
+
+def _limit_linear(image: np.ndarray, target: np.ndarray, peak: float) -> np.ndarray:
+    """Move toward `target` as far as every channel stays <= `peak`, scaling the move as a unit (no hue shift)."""
+    delta = target - image
+    room = np.where(delta > 0, np.maximum(peak - image, 0.0), np.inf)
+    scale = np.minimum(1.0, (room / np.maximum(delta, 1e-12)).min(axis=-1, keepdims=True))
+    return image + delta * scale
+
+
+def shading_ratio_transfer(face: np.ndarray, plate: np.ndarray, sample: np.ndarray, weight: np.ndarray,
+                           *, knee: float = 0.9, peak: float = 1.0) -> np.ndarray:
+    """Cast shadows of the plate onto the swapped face, in LINEAR FP32 light.
+
+    `face` / `plate` are linear BGR over the same crop, `sample` (bool) the skin both can be read on, `weight` (0..1)
+    where the result applies. The shading ratio is plate / face luminance after an edge-aware smoothing GUIDED BY THE
+    PLATE (log luminance): skin texture is averaged away, a hat brim's or a blind's shadow edge is kept. One ratio
+    multiplies all three channels, so the hue does not move. Light above `knee` (specular sheen, sweat, rim light)
+    is split off before and added back after, so it is never darkened into a flat patch and, inside an HDR session
+    (`peak` > 1), never clipped. Features off the skin take the ratio from the skin around them (filled by
+    normalised convolution), so the plate's eyes and brows are not read as shadows. The ratio is a smooth field, so
+    it is solved on a grid of at most 256 px and upsampled."""
+    from roop.color_engine import _masked_low
+    from roop.processors.frequency_split import guided_filter
+
+    h, w = sample.shape
+    if np.count_nonzero(sample) < 64:
+        return face
+    specular = np.maximum(face - knee, 0.0)
+    diffuse = face - specular
+    scale = min(1.0, 256.0 / max(h, w))
+    grid = (max(1, round(w * scale)), max(1, round(h * scale)))
+    small = (lambda x: cv2.resize(x, grid, interpolation=cv2.INTER_AREA)) if scale < 1 else (lambda x: x)
+    keep = small(sample.astype(np.float32)) > 0.5
+    # 10% of the face: features (nose ridge, eye sockets) average out and stay the swap's own; the plate-guided
+    # filter still keeps a cast shadow's edge. At 4% the plate's nose shading was read as light (+64 levels, real crop).
+    radius = max(2, int(round(0.10 * min(grid))))
+    logs = []
+    for img in (plate, face):
+        y = small(cv2.transform(img, _REC709_BGR))
+        # Highlights are not shading: read each image's shading off its own non-specular skin only.
+        own = keep & (small((_channel_max(img) <= knee).astype(np.float32)) > 0.99)
+        if np.count_nonzero(own) < 16:
+            own = keep
+        y = np.where(own, y, _masked_low(y, own.astype(np.float32), 3.0 * radius))
+        logs.append(np.log(np.maximum(y, 1e-4)).astype(np.float32))
+    log_plate, log_face = logs
+    # eps in squared log units: skin texture (~0.05) is smoothed, a shadow step (ln 0.4 = -0.9) is not.
+    base_plate = guided_filter(log_plate, radius, eps=0.01)
+    base_face = guided_filter(log_face, radius, eps=0.01, guide=log_plate)
+    # A cast shadow only darkens; overall level and key light are match_lighting's, so brightening is held to 10%.
+    log_ratio = np.clip(base_plate - base_face, np.log(1 / 8), np.log(1.1))
+    if scale < 1:
+        log_ratio = cv2.resize(log_ratio, (w, h), interpolation=cv2.INTER_LINEAR)
+    ratio = np.exp(log_ratio * weight)
+    out = diffuse * ratio[..., None] + specular
+    if float(ratio.max()) > 1.0:             # only a brightening ratio can push a channel past the peak
+        over = _channel_max(out) > peak
+        if over.any():
+            out[over] = _limit_linear(face[over], out[over], peak)
+    return out
+
+
+def undertone_continuity(face: np.ndarray, plate: np.ndarray, alpha: np.ndarray, labels: np.ndarray) -> np.ndarray:
+    """Spatially varying Lab undertone match from the untouched plate ring outside the swap matte.
+
+    `face` / `plate` are BGR code values (float or uint8) over the same crop, `alpha` the swap matte and `labels` the
+    face-parser classes on the 256 Stage 4 grid. a* / b* (tan, flush, stubble) are read from the plate's skin,
+    ears and neck just outside the matte and from the swapped skin just inside it, each
+    spread by normalised convolution; their difference is applied where both sides were seen nearby, fading inward
+    from the matte edge, so the chin, jaw and hairline meet the neck and forehead without a seam and the interior
+    keeps the colour transfer's grade. Returns `face` unchanged with too few samples on either side.
+
+    Measured on a real render crop (2026-12-17): applied across the whole face, the field greyed it (the neck is
+    naturally less saturated than the face), and `_masked_low`'s raw-pixel fallback where the ring did not reach
+    left a hard-edged patch. Hence the inward fade and the confidence weight instead of a fallback. Lightness is
+    not moved: the neck under the jaw sits in the chin's own shadow, a real edge, and matching L there darkened the
+    jaw band; level and gradient stay with `color_engine.match_lighting`."""
+    from roop.mask_engine import SIZE, fit_mask
+
+    if labels is None:
+        return face
+    try:
+        from roop import gpu_compositor
+        if gpu_compositor.is_enabled():
+            out_gpu = gpu_compositor.undertone_continuity_gpu(face, plate, alpha, labels)
+            if out_gpu is not None:
+                return out_gpu
+    except Exception as exc:
+        from roop.degrade import swallowed as _swallowed
+        _swallowed("roop/light_harmonizer.py:undertone_continuity", exc, "CPU fallback")
+    out_hw = face.shape[:2]
+    face_s = cv2.resize(np.asarray(face, np.float32), (SIZE, SIZE), interpolation=cv2.INTER_AREA)
+    plate_s = cv2.resize(np.asarray(plate, np.float32), (SIZE, SIZE), interpolation=cv2.INTER_AREA)
+    a = fit_mask(alpha)
+    inner = (a > 0.5).astype(np.uint8)
+    reach = 0.12 * SIZE
+    outside = cv2.distanceTransform(1 - inner, cv2.DIST_L2, 3)
+    inside = cv2.distanceTransform(inner, cv2.DIST_L2, 3)
+    ring = np.isin(labels, (1, 7, 8, 14)) & (a < 0.05) & (outside < reach)   # skin, ears, neck (not 15 necklace)
+    band = (labels == 1) & (a > 0.9) & (inside < reach)
+    if np.count_nonzero(ring) < 64 or np.count_nonzero(band) < 64:
+        return face
+    sigma = 0.06 * SIZE
+    lab_face = cv2.cvtColor(face_s * np.float32(1 / 255), cv2.COLOR_BGR2Lab)
+    lab_plate = cv2.cvtColor(plate_s * np.float32(1 / 255), cv2.COLOR_BGR2Lab)
+    fields = []
+    for lab, where in ((lab_plate, ring), (lab_face, band)):
+        w = cv2.GaussianBlur(where.astype(np.float32), (0, 0), sigma)
+        fields.append((cv2.GaussianBlur(lab * where[..., None], (0, 0), sigma) / np.maximum(w, 1e-6)[..., None], w))
+    (target, w_ring), (own, w_band) = fields
+    confidence = np.clip(np.minimum(w_ring, w_band) / 0.05, 0.0, 1.0)
+    fade = np.exp(-(inside / (0.08 * SIZE)) ** 2)
+    delta = np.clip(target - own, -8.0, 8.0) * (a * confidence * fade)[..., None]
+    delta[..., 0] = 0.0    # chroma only: L pulled the jaw toward the chin's own shadow on the neck (p99 16 levels)
+    shifted = cv2.cvtColor((lab_face + delta).astype(np.float32), cv2.COLOR_Lab2BGR) * np.float32(255)
+    bgr_delta = cv2.resize(shifted - face_s, out_hw[::-1], interpolation=cv2.INTER_LINEAR)
+    # A plain clip: the field is at most 8 Lab units, so gamut-limiting it as a unit buys nothing for its cost.
+    return np.clip(np.asarray(face, np.float32) + bgr_delta, 0.0, 255.0)

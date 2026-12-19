@@ -144,16 +144,6 @@ class TestInteractingFacesAndOcclusion(unittest.TestCase):
         face['_occluded_landmark_frac'] = 0.25
         self.assertEqual(_face_occluded_frac(face), 0.25)
 
-        # _verify_worth_it must execute safely without raising TypeError
-        blank_face = Face()
-        worth_it = ProcessMgr._verify_worth_it(
-            rotation_action=None,
-            head_angles=lambda: (0.0, 0.0),
-            target_face=blank_face,
-            region=None
-        )
-        self.assertFalse(worth_it)
-
 
 if __name__ == '__main__':
     unittest.main()

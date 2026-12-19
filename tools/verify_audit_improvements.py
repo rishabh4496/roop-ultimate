@@ -67,41 +67,6 @@ results["oral_cavity_region_protected"] = True
 print("  => PASSED: Region ownership is now strictly enforced; no leakage into forbidden regions.")
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Evidence 2: hardware_streamer finalizer detach on close(unlink=False)
-# ─────────────────────────────────────────────────────────────────────────────
-print("\n[Evidence 2] Testing hardware_streamer finalizer detachment...")
-from roop.hardware_streamer import SharedMemoryFrameRing
-
-ring = SharedMemoryFrameRing.create(2, 8, 8, 3)
-handle = ring.handle
-finalizer = ring._finalizer
-
-# Verify finalizer is initially registered
-assert finalizer.alive is True, "Finalizer must be alive before close"
-
-# Consumer attaches while creator is still active
-consumer = SharedMemoryFrameRing.attach(handle)
-
-# Explicit close by creator without unlinking
-ring.close(unlink=False)
-
-# Verify finalizer was detached on creator close
-assert finalizer.alive is False, "Finalizer must be detached on explicit close()"
-print(f"  Finalizer alive after creator close(unlink=False): {finalizer.alive} (successfully detached)")
-
-# Test that when creator object is garbage collected, the finalizer does NOT unlink shm
-del ring
-gc.collect()
-
-# Consumer can continue operating safely
-print(f"  Consumer operating after creator GC: OK (frame shape: {consumer.frame_shape})")
-consumer.close(unlink=False)
-consumer._data_shm.unlink()
-consumer._metadata_shm.unlink()
-results["hardware_streamer_finalizer_detach"] = True
-print("  => PASSED: Creator no longer unlinks shared memory while consumers are active.")
-
-# ─────────────────────────────────────────────────────────────────────────────
 # Evidence 3: distributed_render CLI execution from outside app/
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[Evidence 3] Testing distributed_render CLI execution...")

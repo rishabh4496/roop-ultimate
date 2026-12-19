@@ -16,7 +16,6 @@ for p in (str(APP_DIR), str(REPO_ROOT)):
 
 from roop import motion_blur
 from roop import eyelid_preserver
-from roop.processors.frame import face_swapper
 
 
 def create_mock_68_landmarks(
@@ -364,23 +363,6 @@ class MotionBlurAndBlinkPreservationTest(unittest.TestCase):
     # ==========================================================================
     # 3. Integrated Face Swapper Gating & Dynamics Tests
     # ==========================================================================
-
-    def test_face_swapper_facial_dynamics_integration(self):
-        """Confirm apply_facial_dynamics in face_swapper uses EAR < 0.18 and blends eyelids."""
-        pts = create_mock_68_landmarks(left_eye_open=False, right_eye_open=True, mouth_open=False)
-        out, meta = face_swapper.apply_facial_dynamics(self.target_crop, self.swapped_crop, pts)
-
-        self.assertTrue(meta['is_blinking'], "Blink must be flagged for closed left eye")
-        self.assertLess(meta['left_ear'], 0.18, "Left ear must be below 0.18")
-        self.assertGreater(meta['right_ear'], 0.18, "Right ear must be above 0.18")
-
-        # Closed eye region should preserve target actor's eyelid color
-        left_eye_out = out[95, 80].astype(np.float32)
-        self.assertAlmostEqual(float(left_eye_out[0]), 116.0, delta=3.0)
-
-        # Open eye region should retain swapped face color
-        right_eye_out = out[95, 176]
-        np.testing.assert_array_equal(right_eye_out, np.array([40, 210, 40], dtype=np.uint8))
 
     def test_unified_blur_and_blink_end_to_end(self):
         """Confirm both motion-blur harmonization and eyelid preservation execute coherently."""

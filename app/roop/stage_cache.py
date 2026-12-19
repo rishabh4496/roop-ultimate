@@ -47,7 +47,7 @@ import numpy as np
 JSON_BLOCK_ROWS = 2048
 
 FORMAT_NAME = "roop-stage-cache"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 META_MEMBER = "meta.json"
 
 # Stage-1 modes worth keeping. `fail_safe_full` is a scan that FAILED (stopped, demux error, nothing

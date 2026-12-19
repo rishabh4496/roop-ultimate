@@ -184,3 +184,59 @@ def _match(paste, target, matte, strength, frame_index, track_id, origin, max_si
     out = paste.astype(np.float32) + grain[:, :, None]
     info.update(applied=True, added=float(add))
     return out, info
+
+
+# --- Stage 5: brightness-dependent luma + chroma grain and lateral chromatic aberration (compositor.camera_match) ---
+
+CURVE_BINS = 4
+_CURVE_MIN = 64             # samples a brightness bin needs before its own sigma is trusted
+
+
+def noise_curve(residual: np.ndarray, level: np.ndarray, where: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    """(bins, channels) robust noise sigma of `residual` (H x W x C high-pass) per brightness bin of `level` over
+    `where`. A bin with too few samples takes the all-pixel value, so a face lit to one level is a flat curve."""
+    vals, lev = residual[where], level[where]
+    if len(vals) > _MAX_SAMPLES:          # medians converge long before this (see noise_sigma)
+        vals, lev = vals[::len(vals) // _MAX_SAMPLES], lev[::len(lev) // _MAX_SAMPLES]
+
+    def mad(v):
+        return 1.4826 * np.median(np.abs(v - np.median(v, axis=0)), axis=0)
+    overall = mad(vals)
+    rows = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        sel = (lev >= lo) & (lev <= hi)
+        rows.append(mad(vals[sel]) if np.count_nonzero(sel) >= _CURVE_MIN else overall)
+    return np.asarray(rows, np.float32)
+
+
+def lateral_shift(image: np.ndarray, where: np.ndarray):
+    """Sub-pixel offsets (dx, dy) of the B and R planes against G over `where`'s bounding box: the local lateral
+    chromatic aberration (it is radial about the lens axis; a face-sized patch sees one vector of it). A plane at
+    offset d reads G(x - d). Global Lucas-Kanade translation on the normalised planes, 3 iterations (phase
+    correlation's sub-pixel peak was biased ~0.2 px toward the integer grid); None for a plane when the patch has too
+    little two-directional edge to trust."""
+    ys, xs = np.nonzero(where)
+    if ys.size < 400:
+        return None, None
+    roi = np.asarray(image, np.float32)[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    if min(roi.shape[:2]) < 16:
+        return None, None
+    planes = [(p - p.mean()) / max(float(p.std()), 1e-3) for p in cv2.split(roi)]
+    g = planes[1]
+    gx, gy = cv2.Sobel(g, cv2.CV_32F, 1, 0) / 8, cv2.Sobel(g, cv2.CV_32F, 0, 1) / 8
+    core = (slice(4, -4), slice(4, -4))
+    gx, gy = gx[core], gy[core]
+    a = np.array([[(gx * gx).sum(), (gx * gy).sum()], [(gx * gy).sum(), (gy * gy).sum()]], np.float64)
+    if np.linalg.eigvalsh(a)[0] < 1e-3 * gx.size:
+        return None, None
+    inv = np.linalg.inv(a)
+    out = []
+    for c in (0, 2):
+        d = np.zeros(2)
+        for _ in range(3):
+            back = cv2.warpAffine(planes[c], np.float32([[1, 0, -d[0]], [0, 1, -d[1]]]), roi.shape[1::-1],
+                                  flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+            diff = (back - g)[core]
+            d = d - inv @ np.array([(gx * diff).sum(), (gy * diff).sum()])
+        out.append(d.astype(np.float32) if np.all(np.abs(d) < 4) else None)
+    return tuple(out)
