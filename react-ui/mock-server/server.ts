@@ -2644,6 +2644,7 @@ async function startServer() {
     running: false,
     progress: 0,
     profile: 'providers',
+    mock_sample: false,
     status_msg: '',
     logs: [] as string[],
     result: null as Record<string, unknown> | null,
