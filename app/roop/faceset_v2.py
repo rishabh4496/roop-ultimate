@@ -1434,6 +1434,24 @@ def read_faceset_archive(path):
         raise ValueError("FaceSet metadata is invalid JSON") from exc
 
 
+def read_faceset_metadata(path):
+    """V2 metadata for a ``.fsz`` or ``.fsz3d``: the V3 archive's own ``metadata.json``, or ``None`` if it has none.
+
+    A V3 manifest has already verified every member's sha256 in ``read_faceset_archive``, so the metadata is
+    used exactly as a V2 archive's is.
+    """
+    manifest = read_faceset_archive(path)
+    if manifest is None or manifest.get("schema") != FORMAT_NAME_V3:
+        return manifest
+    with open_validated_zip(path) as zf:
+        if METADATA_MEMBER not in zf.namelist():
+            return None
+        raw = read_member_bounded(zf, zf.getinfo(METADATA_MEMBER))
+    metadata = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    validate_metadata(metadata)
+    return metadata
+
+
 def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
                        source_name=""):
     """Create a V2 archive from a legacy archive or an already-loaded FaceSet.
@@ -1497,13 +1515,13 @@ def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
 
 
 def read_faceset_reference_images(path):
-    """Read RGB reference images from a validated V1 or V2 ``.fsz`` archive without mutation."""
+    """Read RGB reference images from a validated ``.fsz`` or ``.fsz3d`` archive without mutation."""
     try:
         with open_validated_zip(path) as zf:
             infos = zf.infolist()
             name_to_info = {info.filename: info for info in infos}
             if MANIFEST_V3_MEMBER in name_to_info:
-                raise ValueError("FaceSet V3 archive is not supported by read_faceset_reference_images")
+                _parse_v3_from_zip(zf)  # verifies every member; its references then read as V1/V2
             if METADATA_MEMBER in name_to_info:
                 metadata = json.loads(read_member_bounded(zf, name_to_info[METADATA_MEMBER]).decode("utf-8"),
                                       parse_constant=_reject_json_constant)
@@ -1752,7 +1770,7 @@ __all__ = [
     "parse_pose_matrix_key", "select_reference_index",
     "weighted_unit_mean", "validate_v3_manifest", "read_faceset_v3_archive",
     "prepare_faceset_v2", "write_faceset_v2", "read_faceset_archive",
-    "read_faceset_reference_images",
+    "read_faceset_reference_images", "read_faceset_metadata",
     "validate_metadata", "migrate_legacy_fsz", "measure_lighting",
     "slerp_vectors", "get_pose_matched_embedding",
 ]

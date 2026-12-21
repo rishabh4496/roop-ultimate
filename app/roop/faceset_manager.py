@@ -35,7 +35,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from roop.faceset_v2 import FORMAT_NAME_V3, read_faceset_archive
+from roop.faceset_v2 import read_faceset_metadata
 from roop.recognition_registry import get_model_spec
 from roop.safe_archive import open_validated_zip, read_member_bounded
 
@@ -148,17 +148,9 @@ def _stored_model(metadata: Optional[Dict[str, Any]]) -> Tuple[str, bool]:
     return str(tag), True
 
 
-def _read_v1_v2(fsz_path: str):
-    """Read a legacy/V2 archive; a V3 candidate has no swap sources, so say so instead of loading zero faces."""
-    metadata = read_faceset_archive(fsz_path)
-    if metadata is not None and metadata.get("schema") == FORMAT_NAME_V3:
-        raise ValueError("FaceSet V3 (.fsz3d) is a candidate format and cannot be loaded as a swap source yet")
-    return metadata
-
-
 def describe_faceset(fsz_path: str) -> Dict[str, Any]:
     """What an archive is and which embedding space it declares; reads, never writes."""
-    metadata = _read_v1_v2(fsz_path)
+    metadata = read_faceset_metadata(fsz_path)
     stored, tagged = _stored_model(metadata)
     with open_validated_zip(fsz_path) as zf:
         names = zf.namelist()
@@ -221,7 +213,7 @@ def load_and_validate_faceset(fsz_path: str, active_model_id: str, *,
     Results are cached per (archive content hash, model) and are immutable.
     """
     spec = get_model_spec(active_model_id)                 # ValueError names the valid models
-    metadata = _read_v1_v2(fsz_path)                       # V2: schema + per-member SHA-256 verified
+    metadata = read_faceset_metadata(fsz_path)             # V2: schema + per-member SHA-256 verified
     digest = _sha256_file(fsz_path)
     key = derived_cache_key(digest, spec)
     # Only the production detector/embedder are cached: a result computed by an injected stand-in must not

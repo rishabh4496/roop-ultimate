@@ -70,7 +70,7 @@ def _load_into_runtime(record):
     for source in (record.get("inputs") or {}).get("sources") or []:
         path = source["path"]
         saved_id = str(source.get("source_id") or "")
-        if path.lower().endswith(".fsz"):
+        if path.lower().endswith((".fsz", ".fsz3d")):
             faceset = _ingest_faceset(path)
             if saved_id and faceset is not None:
                 faceset._source_id = saved_id

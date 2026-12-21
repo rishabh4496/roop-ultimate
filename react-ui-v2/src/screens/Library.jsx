@@ -45,7 +45,7 @@ export default function Library() {
   const importInput = useRef(null);
   // The default name is the cast face's, without its file extension (a face loaded from the library is
   // called "raunak.fsz"; saved under that it became "raunak.fsz.fsz").
-  const selName = (sourceNameAt(studio, studio.selectedSource) || '').replace(/\.(fsz|jpe?g|png|webp|bmp)$/i, '') || null;
+  const selName = (sourceNameAt(studio, studio.selectedSource) || '').replace(/\.(fsz3d|fsz|jpe?g|png|webp|bmp)$/i, '') || null;
 
   const entries = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -119,7 +119,7 @@ export default function Library() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <SearchBox value={q} onChange={setQ} label="Search the library" placeholder="Search facesets" />
           <button type="button" className="btn" onClick={() => importInput.current?.click()}><Upload size={15} /> Import .fsz</button>
-          <input ref={importInput} type="file" accept=".fsz" className="hidden" onChange={(e) => {
+          <input ref={importInput} type="file" accept=".fsz,.fsz3d" className="hidden" onChange={(e) => {
             const f = e.target.files?.[0]; e.target.value = '';
             if (f) lib.importFile(f);
           }} />

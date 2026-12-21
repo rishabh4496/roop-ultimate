@@ -2561,7 +2561,7 @@ def source_add(files: list[UploadFile] = File(...)):
                            "error": "rejected", "message": str(exc.detail)})
             continue
         try:
-            if path.lower().endswith("fsz"):
+            if path.lower().endswith(("fsz", "fsz3d")):
                 try:
                     _ingest_faceset(path)
                 except ValueError as exc:

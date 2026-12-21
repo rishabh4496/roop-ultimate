@@ -20,6 +20,11 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _png(value: int) -> bytes:
+    import cv2
+    return cv2.imencode(".png", np.full((32, 32, 3), value, np.uint8))[1].tobytes()
+
+
 def _make_v3_manifest(members, *, model_id="default", output_dim=512, geometry_tier="none", extra=None):
     manifest = {
         "schema": fv2.FORMAT_NAME_V3,
@@ -202,16 +207,21 @@ def test_source_gallery_ingest_uses_isolated_temp_dir_and_cleans_up(tmp_path):
     assert sentinel.read_text(encoding="utf-8") == "do-not-delete"
 
 
-def test_v2_loaders_refuse_a_v3_candidate_instead_of_loading_zero_faces(tmp_path):
+def test_v2_loaders_load_a_v3_archive_as_its_legacy_references(tmp_path):
     from roop import faceset_manager
 
-    members = {"0.png": b"\x89PNG\r\n\x1a\nface-bytes"}
-    archive = _write_v3(tmp_path / "cand.fsz3d",
+    members = {"0.png": _png(10), "1.png": _png(20)}
+    archive = _write_v3(tmp_path / "ref.fsz3d",
                         fv2._canonical_json(_make_v3_manifest(members)), members)
-    with pytest.raises(ValueError, match="candidate format"):
-        faceset_manager.load_and_validate_faceset(str(archive), "default")
-    with pytest.raises(ValueError, match="candidate format"):
-        faceset_manager.describe_faceset(str(archive))
+
+    def detector(frame):
+        return [{"embedding": np.arange(1, 513, dtype=np.float32),
+                 "bbox": np.array([0, 0, 10, 10], np.float32), "kps": np.zeros((5, 2), np.float32)}]
+
+    loaded = faceset_manager.load_and_validate_faceset(str(archive), "default", detector=detector)
+    assert loaded.format == "legacy"
+    assert [e.member for e in loaded.entries] == ["0.png", "1.png"]
+    assert faceset_manager.describe_faceset(str(archive))["reference_members"] == ["0.png", "1.png"]
 
 
 def test_v2_metadata_with_non_finite_json_is_rejected(tmp_path):

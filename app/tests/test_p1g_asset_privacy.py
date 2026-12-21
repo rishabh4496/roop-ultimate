@@ -207,9 +207,9 @@ class FacesetUploadAndThumbBoundsTests(unittest.TestCase):
         real_unique = routes_faceset._unique_fsz_path
         injected = False
 
-        def create_collision(name):
+        def create_collision(name, ext=".fsz"):
             nonlocal injected
-            path = real_unique(name)
+            path = real_unique(name, ext)
             if not injected:
                 injected = True
                 with open(path, "wb") as existing:

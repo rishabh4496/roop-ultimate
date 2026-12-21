@@ -12,7 +12,7 @@ import { useStudioUi, THUMB_SIZES } from './uiStore';
 /** Drag payload of a cast face (its index): the cast reorders on it, a person maps on it. */
 export const SOURCE_MIME = 'application/x-roop-source';
 
-const isSourceFile = (f) => f.type.startsWith('image/') || /\.(fsz|jpe?g|png|webp|bmp)$/i.test(f.name);
+const isSourceFile = (f) => f.type.startsWith('image/') || /\.(fsz3d|fsz|jpe?g|png|webp|bmp)$/i.test(f.name);
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/gif': 'gif' };
 
 /** Clipboard images as uniquely named Files the engine accepts (a pasted bitmap is always called image.png). */
@@ -249,7 +249,7 @@ export function CastPanel({ onOpenLibrary }) {
           </button>
         )}
       </div>
-      <input ref={input} type="file" multiple accept="image/*,.fsz" className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} data-testid="cast-add-input" />
+      <input ref={input} type="file" multiple accept="image/*,.fsz,.fsz3d" className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ''; }} data-testid="cast-add-input" />
       <input ref={setInput} type="file" multiple accept="image/*" className="hidden" aria-label="Photos of one person"
         onChange={(e) => { useStudio.getState().addSourceSet(Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'))); e.target.value = ''; }} data-testid="cast-add-set-input" />
       <CastLibrary onOpenLibrary={onOpenLibrary} />

@@ -84,19 +84,19 @@ def _slugify_faceset_name(name: str) -> str:
     name = (name or "").strip()
     # A cast face loaded from the library is named after its file ("raunak.fsz"); saved back under
     # that name it became "raunak.fsz.fsz". The extension is added by the caller, never kept here.
-    if name.lower().endswith(".fsz"):
-        name = name[:-4]
+    if name.lower().endswith((".fsz", ".fsz3d")):
+        name = name[:-4] if name.lower().endswith(".fsz") else name[:-6]
     # Keep it a safe, cross-platform filename stem.
     keep = "".join(c for c in name if c.isalnum() or c in " ._-()").strip(" .")
     return keep or "faceset"
 
-def _unique_fsz_path(name: str) -> str:
+def _unique_fsz_path(name: str, ext: str = ".fsz") -> str:
     lib = _faceset_library_dir()
     stem = _slugify_faceset_name(name)
-    path = os.path.join(lib, f"{stem}.fsz")
+    path = os.path.join(lib, f"{stem}{ext}")
     n = 1
     while os.path.lexists(path):
-        path = os.path.join(lib, f"{stem} ({n}).fsz")
+        path = os.path.join(lib, f"{stem} ({n}){ext}")
         n += 1
     return path
 
@@ -172,7 +172,7 @@ def _library_entries() -> list:
         _swallowed("routes_faceset.py:110", _degrade_error, "fallback continued")
         names = []
     for fn in names:
-        if not fn.lower().endswith(".fsz"):
+        if not fn.lower().endswith((".fsz", ".fsz3d")):
             continue
         fsz_path = os.path.join(lib, fn)
         try:
@@ -278,13 +278,13 @@ def _write_library_thumb(fsz_path: str, images=None):
         traceback.print_exc()
 
 
-def _publish_fsz_no_replace(tmp: str, name: str) -> str:
+def _publish_fsz_no_replace(tmp: str, name: str, ext: str = ".fsz") -> str:
     """Publish a validated upload without replacing a concurrent import."""
     from roop.model_integrity import _reject_link_components
 
     with _FSZ_PUBLISH_LOCK:
         while True:
-            dest = _unique_fsz_path(name)
+            dest = _unique_fsz_path(name, ext)
             _reject_link_components(dest)
             try:
                 os.link(tmp, dest)
@@ -371,7 +371,7 @@ def faceset_library_save(payload: dict = Body(...)):
 def faceset_library_load(payload: dict = Body(...)):
     fn = os.path.basename(str(payload.get("filename", "")))
     path = os.path.join(_faceset_library_dir(), fn)
-    if not (fn.lower().endswith(".fsz") and os.path.exists(path)):
+    if not (fn.lower().endswith((".fsz", ".fsz3d")) and os.path.exists(path)):
         return JSONResponse(status_code=404, content={"message": "faceset not found"})
     try:
         _ingest_faceset(path)
@@ -390,13 +390,13 @@ def faceset_library_rename(payload: dict = Body(...)):
     fn = os.path.basename(str(payload.get("filename", "")))
     lib = _faceset_library_dir()
     old = os.path.join(lib, fn)
-    if not (fn.lower().endswith(".fsz") and os.path.exists(old)):
+    if not (fn.lower().endswith((".fsz", ".fsz3d")) and os.path.exists(old)):
         return JSONResponse(status_code=404, content={"message": "faceset not found"})
     # Renaming to the current name must be a no-op — _unique_fsz_path would see
     # the file itself and "dedupe" it into "<name> (1).fsz".
     if _slugify_faceset_name(payload.get("name", "")) == os.path.splitext(fn)[0]:
         return _faceset_library_payload()
-    new = _unique_fsz_path(payload.get("name", ""))
+    new = _unique_fsz_path(payload.get("name", ""), os.path.splitext(fn)[1])
     try:
         os.replace(old, new)
         old_thumb = os.path.splitext(old)[0] + ".png"
@@ -412,7 +412,7 @@ def faceset_library_delete(payload: dict = Body(...)):
     fn = os.path.basename(str(payload.get("filename", "")))
     lib = _faceset_library_dir()
     path = os.path.join(lib, fn)
-    if fn.lower().endswith(".fsz") and os.path.exists(path):
+    if fn.lower().endswith((".fsz", ".fsz3d")) and os.path.exists(path):
         try:
             os.remove(path)
             thumb = os.path.splitext(path)[0] + ".png"
@@ -427,10 +427,10 @@ def faceset_library_import(file: UploadFile = File(...)):
     from roop.model_integrity import _reject_link_components
 
     base = os.path.basename(file.filename or "")
-    if not base.lower().endswith(".fsz"):
-        return JSONResponse(status_code=400, content={"message": "expected a .fsz file"})
-    stem = os.path.splitext(base)[0]
-    dest = _unique_fsz_path(stem)
+    if not base.lower().endswith((".fsz", ".fsz3d")):
+        return JSONResponse(status_code=400, content={"message": "expected a .fsz or .fsz3d file"})
+    stem, ext = os.path.splitext(base)
+    dest = _unique_fsz_path(stem, ext)
     tmp = f"{dest}.{os.getpid()}.{threading.get_ident()}.{secrets.token_hex(4)}.part"
     created = False
     try:
@@ -472,7 +472,7 @@ def faceset_library_import(file: UploadFile = File(...)):
         except ValueError as exc:
             return JSONResponse(status_code=400, content={"message": str(exc)})
         try:
-            dest = _publish_fsz_no_replace(tmp, stem)
+            dest = _publish_fsz_no_replace(tmp, stem, ext)
             created = False
         except RuntimeError as exc:
             return JSONResponse(status_code=400, content={"message": str(exc)})
@@ -495,7 +495,7 @@ def faceset_library_rebuild_thumbs(payload: dict = Body(default=None)):
     only = os.path.basename(str((payload or {}).get("filename", ""))) if payload else ""
     rebuilt = 0
     for fn in os.listdir(lib) if os.path.isdir(lib) else []:
-        if not fn.lower().endswith(".fsz"):
+        if not fn.lower().endswith((".fsz", ".fsz3d")):
             continue
         if only and fn != only:
             continue

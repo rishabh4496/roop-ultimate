@@ -25,7 +25,7 @@ from roop.FaceSet import FaceSet
 from roop.face_util import extract_face_images
 from roop.capturer import get_image_frame
 from api_media import _rgb_to_dataurl
-from roop.faceset_v2 import FORMAT_NAME_V3, _pose_bin, read_faceset_archive
+from roop.faceset_v2 import _pose_bin, read_faceset_metadata
 from roop.face_reference import clustered_faceset
 from roop import faceset_manager
 from roop.model_integrity import sha256_file
@@ -201,11 +201,10 @@ def _ingest_faceset(path):
     # metadata member or checksum must fail loudly instead of silently loading
     # a partially valid source bank. Legacy PNG-only archives return None and
     # follow the unchanged V1 path below.
-    faceset_metadata = read_faceset_archive(path)
+    # A V3 (.fsz3d) without metadata.json has no V2 metadata: it takes the legacy PNG path below.
+    faceset_metadata = read_faceset_metadata(path)
     # Recorded so a later rebake or relink can refuse an archive whose bytes changed.
     archive_sha256 = sha256_file(path)
-    if faceset_metadata is not None and faceset_metadata.get("schema") == FORMAT_NAME_V3:
-        raise ValueError("FaceSet V3 (.fsz3d) is a candidate format and cannot be loaded as a source yet")
     temp_base = os.environ.get("TEMP") or API_TEMP or None
     if temp_base:
         os.makedirs(temp_base, exist_ok=True)
@@ -500,7 +499,7 @@ def relink_source(index, path, *, share_mode=False):
         path = confined
     else:
         path = os.path.abspath(path)
-    if not path.lower().endswith(".fsz"):
+    if not path.lower().endswith((".fsz", ".fsz3d")):
         return _refused("not_an_archive")
     return _reingest(index, path, getattr(fs, "_source_sha256", None))
 

@@ -145,7 +145,7 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 VIDEO_EXTS = {".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".ts", ".mts", ".m2ts",
               ".mxf", ".mpg", ".mpeg", ".wmv", ".flv", ".3gp", ".ogv"}
 AUDIO_EXTS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus", ".wma"}
-FACESET_EXTS = {".fsz"}
+FACESET_EXTS = {".fsz", ".fsz3d"}
 KIND_EXTS = {"image": IMAGE_EXTS, "video": VIDEO_EXTS, "audio": AUDIO_EXTS, "faceset": FACESET_EXTS}
 
 # Per-file byte cap and per-request file cap, by kind. Targets are real

@@ -231,7 +231,7 @@ def test_ingest_records_the_archive_hash_it_read(tmp_path, gallery, monkeypatch)
     faces, thumbs = gallery
     archive = _archive(tmp_path, "a.fsz", b"archive bytes")
     frame = SimpleNamespace(mask_offsets=None)
-    monkeypatch.setattr(sg, "read_faceset_archive", lambda path: None)
+    monkeypatch.setattr(sg, "read_faceset_metadata", lambda path: None)
     monkeypatch.setattr(sg, "_mask_offsets_from_cfg", lambda: [0.0] * 10)
     monkeypatch.setattr(sg.util, "unzip",
                         lambda src, dst: open(os.path.join(dst, "ref.png"), "wb").close())

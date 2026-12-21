@@ -9,7 +9,7 @@ import { notify } from '../ui/controls';
 // what a drop on the Studio's own zones sends. Those zones keep working: a drop one of them handled
 // (preventDefault) is not handled again here.
 
-const IMAGE = /\.(jpe?g|png|webp|bmp|fsz)$/i;
+const IMAGE = /\.(jpe?g|png|webp|bmp|fsz|fsz3d)$/i;
 const VIDEO = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv|mpe?g|m2ts|gif)$/i;
 
 /** 'image' | 'video' | 'other' for one dropped file. GIF is target media, never a source face. */

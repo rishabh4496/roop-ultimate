@@ -894,7 +894,7 @@ export default function BatchSwap({ settings = {}, notify, onUpdateSetting }) {
             + Add Targets
           </BatchFileButton>
 
-          <BatchFileButton size="sm" variant="secondary" accept="image/*,.fsz" multiple onFiles={handleUploadSources} disabled={uploading}>
+          <BatchFileButton size="sm" variant="secondary" accept="image/*,.fsz,.fsz3d" multiple onFiles={handleUploadSources} disabled={uploading}>
             <Icon.upload size={14} className="mr-1.5" />
             + Add Sources
           </BatchFileButton>
