@@ -188,6 +188,8 @@ def parse_args() -> None:
                          help='UI to launch: react (default for React launcher) or legacy/gradio')
     program.add_argument('--react', action='store_true', default=False,
                          help='Force React client mode')
+    program.add_argument('--offline', action='store_true',
+                         help='Refuse all non-loopback network access (same as ROOP_OFFLINE=1)')
     roop.globals.startup_args = program.parse_args()
     from settings import apply_execution_batch_size
     apply_execution_batch_size(getattr(roop.globals.startup_args, 'execution_batch_size', None))

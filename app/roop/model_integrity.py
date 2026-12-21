@@ -35,6 +35,7 @@ import re
 import socket
 import ssl
 import stat
+import sys
 import tempfile
 import threading
 import time
@@ -833,6 +834,18 @@ STATUS = IntegrityStatus()
 
 def get_status() -> dict:
     return STATUS.snapshot()
+
+
+def run_asset_check(models_dir: Optional[str] = None, *, repair: bool = False) -> int:
+    """`run.py --check-assets` / `--repair-assets`: JSON report on stdout, exit code.
+
+    Exit 0 only when every manifest model is byte-verified and admitted.
+    """
+    verify_and_repair(models_dir, download=repair, log=lambda line: print(line, file=sys.stderr))
+    report = STATUS.snapshot()
+    print(json.dumps(report, indent=2))
+    files = report['files']
+    return 0 if files and all(row['usable'] for row in files) else 1
 
 
 # ── the startup check ────────────────────────────────────────────────────────

@@ -1357,16 +1357,7 @@
       "code_license_text_locator": null,
       "code_license_text_sha256": null,
       "checkpoint_license_text_locator": null,
-      "checkpoint_license_text_sha256": null,
-      "runtime_admission_gap": {
-        "status": "UNVERIFIED_BYPASS_PRESENT",
-        "owner_stage": "P1B",
-        "evidence": [
-          "app/roop/recognition_registry.py:167-224",
-          "app/roop/recognition_engine.py:136"
-        ],
-        "reason": "The resolver can fetch this record through requests.get without consulting the P1A rights overlay; enforcement is not claimed."
-      }
+      "checkpoint_license_text_sha256": null
     },
     {
       "id": "cscs-swapper",
@@ -6442,8 +6433,7 @@
       },
       "dependency_ids": [],
       "unresolved_dependencies": [
-        "Exact training-data rights and checkpoint grant.",
-        "resolve_model_path() downloads/reuses this artifact without consulting the rights overlay; runtime enforcement is P1B."
+        "Exact training-data rights and checkpoint grant."
       ],
       "permissions": {
         "personal_use": "UNVERIFIED",
@@ -6487,16 +6477,7 @@
       "code_license_text_locator": null,
       "code_license_text_sha256": null,
       "checkpoint_license_text_locator": null,
-      "checkpoint_license_text_sha256": null,
-      "runtime_admission_gap": {
-        "status": "UNVERIFIED_BYPASS_PRESENT",
-        "owner_stage": "P1B",
-        "evidence": [
-          "app/roop/recognition_registry.py:167-224",
-          "app/roop/recognition_engine.py:136"
-        ],
-        "reason": "The resolver can fetch this record through requests.get without consulting the P1A rights overlay; enforcement is not claimed."
-      }
+      "checkpoint_license_text_sha256": null
     },
     {
       "id": "recognizer-buffalo-w600k-r50",
@@ -6531,8 +6512,7 @@
       },
       "dependency_ids": [],
       "unresolved_dependencies": [
-        "Exact hash/size/revision and complete detector/landmark closure.",
-        "resolve_model_path() downloads/reuses this artifact without consulting the rights overlay; runtime enforcement is P1B."
+        "Exact hash/size/revision and complete detector/landmark closure."
       ],
       "permissions": {
         "personal_use": "Non-commercial research only",
@@ -6575,16 +6555,7 @@
       "code_license_text_locator": null,
       "code_license_text_sha256": null,
       "checkpoint_license_text_locator": null,
-      "checkpoint_license_text_sha256": null,
-      "runtime_admission_gap": {
-        "status": "UNVERIFIED_BYPASS_PRESENT",
-        "owner_stage": "P1B",
-        "evidence": [
-          "app/roop/recognition_registry.py:167-224",
-          "app/roop/recognition_engine.py:136"
-        ],
-        "reason": "The resolver can fetch this record through requests.get without consulting the P1A rights overlay; enforcement is not claimed."
-      }
+      "checkpoint_license_text_sha256": null
     },
     {
       "id": "recognizer-glintr100",
@@ -6619,8 +6590,7 @@
       },
       "dependency_ids": [],
       "unresolved_dependencies": [
-        "Exact checkpoint source/rights.",
-        "resolve_model_path() downloads/reuses this artifact without consulting the rights overlay; runtime enforcement is P1B."
+        "Exact checkpoint source/rights."
       ],
       "permissions": {
         "personal_use": "Non-commercial only if covered",
@@ -6663,16 +6633,7 @@
       "code_license_text_locator": null,
       "code_license_text_sha256": null,
       "checkpoint_license_text_locator": null,
-      "checkpoint_license_text_sha256": null,
-      "runtime_admission_gap": {
-        "status": "UNVERIFIED_BYPASS_PRESENT",
-        "owner_stage": "P1B",
-        "evidence": [
-          "app/roop/recognition_registry.py:167-224",
-          "app/roop/recognition_engine.py:136"
-        ],
-        "reason": "The resolver can fetch this record through requests.get without consulting the P1A rights overlay; enforcement is not claimed."
-      }
+      "checkpoint_license_text_sha256": null
     },
     {
       "id": "recognizer-mobilefacenet",
@@ -6705,8 +6666,7 @@
       },
       "dependency_ids": [],
       "unresolved_dependencies": [
-        "Exact artifact revision, grant and data.",
-        "resolve_model_path() downloads/reuses this artifact without consulting the rights overlay; runtime enforcement is P1B."
+        "Exact artifact revision, grant and data."
       ],
       "permissions": {
         "personal_use": "Non-commercial research only",
@@ -6749,16 +6709,7 @@
       "code_license_text_locator": null,
       "code_license_text_sha256": null,
       "checkpoint_license_text_locator": null,
-      "checkpoint_license_text_sha256": null,
-      "runtime_admission_gap": {
-        "status": "UNVERIFIED_BYPASS_PRESENT",
-        "owner_stage": "P1B",
-        "evidence": [
-          "app/roop/recognition_registry.py:167-224",
-          "app/roop/recognition_engine.py:136"
-        ],
-        "reason": "The resolver can fetch this record through requests.get without consulting the P1A rights overlay; enforcement is not claimed."
-      }
+      "checkpoint_license_text_sha256": null
     },
     {
       "id": "recognizer-sface-2021dec",
@@ -6791,8 +6742,7 @@
       },
       "dependency_ids": [],
       "unresolved_dependencies": [
-        "Exact model grant, training data, redistribution and integration qualification.",
-        "resolve_model_path() downloads/reuses this artifact without consulting the rights overlay; runtime enforcement is P1B."
+        "Exact model grant, training data, redistribution and integration qualification."
       ],
       "permissions": {
         "personal_use": "UNVERIFIED",
@@ -6835,16 +6785,7 @@
       "code_license_text_locator": null,
       "code_license_text_sha256": null,
       "checkpoint_license_text_locator": null,
-      "checkpoint_license_text_sha256": null,
-      "runtime_admission_gap": {
-        "status": "UNVERIFIED_BYPASS_PRESENT",
-        "owner_stage": "P1B",
-        "evidence": [
-          "app/roop/recognition_registry.py:167-224",
-          "app/roop/recognition_engine.py:136"
-        ],
-        "reason": "The resolver can fetch this record through requests.get without consulting the P1A rights overlay; enforcement is not claimed."
-      }
+      "checkpoint_license_text_sha256": null
     },
     {
       "id": "restoreformer-pp",

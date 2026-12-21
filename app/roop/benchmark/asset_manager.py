@@ -6,8 +6,7 @@ roop-ultimate benchmark suite.  It supports three standard target face workloads
 along with a standardized 10-second 1080p 30fps master calibration sequence.
 
 Assets are generated deterministically using local calibrated face data or
-procedural synthesis if offline, and can optionally be downloaded from a remote
-storage source when configured.
+procedural synthesis. Nothing here touches the network.
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ import math
 import os
 import shutil
 import time
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence, Tuple
@@ -477,51 +475,13 @@ class BenchmarkAssetManager:
         )
         return out_file
 
-    def download_benchmark_clip(
-        self,
-        url: str,
-        output_path: Path | str,
-        timeout: float = 30.0,
-    ) -> bool:
-        """Download a calibrated test video from a remote URL.
-
-        Returns True on success.  On failure (timeout, network down, 404),
-        returns False and leaves the destination clean so synthetic generation
-        can take over.
-        """
-        target = Path(output_path).expanduser().resolve()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temp_target = target.with_suffix(target.suffix + ".download.tmp")
-
-        try:
-            LOGGER.info("Downloading standardized benchmark asset from %s...", url)
-            with urllib.request.urlopen(url, timeout=timeout) as response:
-                with open(temp_target, "wb") as out_file:
-                    shutil.copyfileobj(response, out_file)
-
-            if temp_target.stat().st_size > 0:
-                temp_target.replace(target)
-                LOGGER.info("Successfully downloaded benchmark asset to %s", target)
-                return True
-        except Exception as exc:
-            LOGGER.warning("Could not download benchmark asset from %s: %s", url, exc)
-        finally:
-            if temp_target.exists():
-                try:
-                    temp_target.unlink()
-                except OSError:
-                    pass
-
-        return False
-
     def ensure_benchmark_clip(
         self,
         workload: BenchmarkWorkload | str | int | None = None,
         force_regenerate: bool = False,
-        remote_url: str | None = None,
         progress_cb: Callable[[int, int], None] | None = None,
     ) -> Path:
-        """Return the path to a verified benchmark video, generating or downloading if needed.
+        """Return the path to a verified benchmark video, generating if needed.
 
         Guarantees that a valid, non-empty, readable 1080p 30fps clip exists at the returned path.
         """
@@ -537,11 +497,6 @@ class BenchmarkAssetManager:
                 is_valid = ret
             cap.release()
             if is_valid:
-                return clip_path
-
-        # If remote URL is provided, attempt download first
-        if remote_url:
-            if self.download_benchmark_clip(remote_url, clip_path):
                 return clip_path
 
         # Deterministic generation fallback

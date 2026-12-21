@@ -738,6 +738,8 @@ def main(argv=None) -> int:
     if args.setup_only:
         log("setup complete")
         return 0
+    if offline:
+        os.environ["ROOP_OFFLINE"] = "1"  # run.py refuses non-loopback access
     return launch(forward, open_browser=not args.no_browser)
 
 

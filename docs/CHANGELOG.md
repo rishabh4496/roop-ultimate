@@ -5,6 +5,12 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-22
+
+- **Offline mode is now enforced at runtime.** `run.py --offline` (or `ROOP_OFFLINE=1`) refuses non-loopback access from Python sockets, including LAN workers. The portable launcher sets it for `--offline` and for an offline bundle. It is not a firewall: native code such as ffmpeg is not covered.
+- **`run.py --check-assets`** hashes the manifest models, prints a JSON report and exits 1 if any is unusable. **`--repair-assets`** also fetches, but only rights-admitted artifacts; none is admitted today.
+- Removed the unused benchmark-clip downloader, which fetched a URL with no size or hash check.
+
 ## 2026-12-15
 
 - **Face-swap continuity on fast motion and heavy roll.** Automatic target capture screens for motion blur relative to each person's sampled crops. On Sydney, the old selection picked frame 1648 at 4.8° off-axis with Laplacian variance 7.7. On the same scan the revised selection picked frame 1992 with variance 52.1.

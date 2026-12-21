@@ -3,7 +3,9 @@
 import contextlib
 import hashlib
 import io
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -126,6 +128,79 @@ class OfflineUiContractTests(unittest.TestCase):
         self.assertNotIn("elif util.is_online()", source)
         self.assertIn("model_integrity.verify_and_repair(download=False)", source)
         self.assertNotIn("util.conditional_download(", source)
+
+
+def _run_python(code, **env):
+    """Audit hooks cannot be removed, so every guard test runs in its own process."""
+    app = str(Path(__file__).resolve().parents[1])
+    return subprocess.run([sys.executable, "-c", code], cwd=app, capture_output=True, text=True,
+                          env={**os.environ, "PYTHONPATH": os.pathsep.join(
+                              [app, os.environ.get("PYTHONPATH", "")]), **env})
+
+
+class OfflineGuardTests(unittest.TestCase):
+    def test_guard_refuses_external_access_and_keeps_loopback(self):
+        result = _run_python("""
+import socket
+from roop import offline_guard
+assert offline_guard.install()
+server = socket.create_server(("127.0.0.1", 0))
+socket.create_connection(server.getsockname(), timeout=5).close()
+udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+for attempt in (lambda: socket.getaddrinfo("example.invalid", 443),
+                lambda: socket.gethostbyname("example.invalid"),
+                lambda: socket.gethostbyaddr("192.0.2.1"),
+                lambda: socket.getnameinfo(("192.0.2.1", 80), 0),
+                lambda: socket.socket().connect(("192.0.2.1", 443)),
+                lambda: socket.socket().connect_ex(("192.0.2.1", 443)),
+                lambda: socket.create_connection(("192.0.2.1", 443), timeout=1),
+                lambda: udp.sendto(b"x", ("192.0.2.1", 9))):
+    try:
+        attempt()
+    except PermissionError:
+        continue
+    raise SystemExit("external access was not refused")
+""", ROOP_OFFLINE="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_run_py_arms_the_guard_at_module_level(self):
+        # Inside `if __name__ == "__main__":` a spawned worker would run unguarded.
+        import ast
+        source = (Path(__file__).resolve().parents[1] / "run.py").read_text(encoding="utf-8")
+        top_level = [ast.unparse(node) for node in ast.parse(source).body]
+        self.assertIn("_offline_guard.install()", top_level)
+
+    def test_guard_is_off_without_the_switch(self):
+        result = _run_python(
+            "from roop import offline_guard; assert not offline_guard.install()", ROOP_OFFLINE="0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_startup_check_and_missing_model_make_zero_outbound_attempts(self):
+        # Records attempts, not successes: a refused or failed connect still counts.
+        result = _run_python("""
+import sys, tempfile
+attempts = []
+sys.addaudithook(lambda e, a: attempts.append(e) if e in (
+    "socket.connect", "socket.getaddrinfo", "socket.sendto", "socket.gethostbyname") else None)
+from roop import model_integrity, utilities
+empty = tempfile.mkdtemp()
+model_integrity.verify_and_repair(empty, download=False, log=lambda line: None)
+for entry in model_integrity.load_manifest():
+    utilities.conditional_download(empty, list(entry.urls), required=False)
+assert not attempts, attempts
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_asset_check_reports_json_and_fails_on_a_missing_model(self):
+        from roop import model_integrity
+
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(output):
+            code = model_integrity.run_asset_check(directory)
+        self.assertEqual(code, 1)
+        report = json.loads(output.getvalue())
+        self.assertTrue(report["files"])
+        self.assertFalse(any(row["usable"] for row in report["files"]))
 
 
 if __name__ == "__main__":
