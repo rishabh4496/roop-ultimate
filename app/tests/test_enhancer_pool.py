@@ -78,7 +78,11 @@ class _FakeSession:
             _FakeSession.inflight.add(id(self))
             _FakeSession.peak_distinct = max(_FakeSession.peak_distinct,
                                              len(_FakeSession.inflight))
-        time.sleep(0.01)
+        # Hold the slot until the other workers arrive: a fixed 10 ms sleep let a slow 2-core CI runner
+        # finish one call before the next thread started, so peak_distinct read 1 for a healthy pool.
+        end = time.monotonic() + 0.15
+        while time.monotonic() < end and len(_FakeSession.inflight) < 4:
+            time.sleep(0.002)
         with _FakeSession._lock:
             _FakeSession.inflight.discard(id(self))
 
@@ -109,6 +113,9 @@ class EnhancerPoolCase(unittest.TestCase):
         self._cache = dict(session_pool._pool_cache)
         self._manager = session_pool._resource_manager
         session_pool._resource_manager = session_pool.TensorRTResourceManager()
+        # The real manager limits concurrent leases by free VRAM; a runner with no GPU reads 'none free' and admits 1.
+        # This file tests pooling, not admission, so let every pooled context run.
+        session_pool._resource_manager.admission_limit = lambda pool, items, active: items
         CF.onnxruntime = type("ort", (), {
             "InferenceSession": _FakeSession,
             "SessionOptions": lambda: type("o", (), {

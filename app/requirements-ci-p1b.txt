@@ -10,3 +10,4 @@ timm==1.0.32
 gradio==5.50.0
 ftfy
 regex
+pyvirtualcam

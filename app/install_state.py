@@ -277,6 +277,8 @@ def _runtime_profile(manifest: dict[str, Any]) -> dict[str, Any]:
 
 def _portable_path(value: str) -> str:
     """A path inside the project becomes relative; outside it only the file name is kept (no user names)."""
+    if re.match(r"^([A-Za-z]:|[\\/]{2})", value) and os.name != "nt":
+        return re.split(r"[\\/]", value)[-1]  # a Windows path is not inside a POSIX project root
     try:
         return Path(value).resolve().relative_to(Path(ROOT).resolve()).as_posix()
     except (OSError, ValueError):
