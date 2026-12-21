@@ -189,7 +189,7 @@ class UpdateManagerTests(unittest.TestCase):
 
     def test_external_trust_store_requires_allowlist_and_stays_outside_repo(self):
         with tempfile.TemporaryDirectory() as directory:
-            trust_path = Path(directory) / "trusted-keys.json"
+            trust_path = Path(directory).resolve() / "trusted-keys.json"
             trust_path.write_text(json.dumps({"schema_version": 1, "allowed_origins": [], "keys": []}),
                                   encoding="utf-8")
             with mock.patch.dict(update_manager.os.environ,
@@ -223,7 +223,7 @@ class UpdateManagerTests(unittest.TestCase):
                              provenance_v2._canonical(manifest)).hexdigest(),
                          "signature": base64.b64encode(signature).decode("ascii")}
         with tempfile.TemporaryDirectory() as directory:
-            trust_path = Path(directory) / "trusted-keys.json"
+            trust_path = Path(directory).resolve() / "trusted-keys.json"
             trust_path.write_text(json.dumps({
                 "schema_version": 1,
                 "allowed_origins": ["https://updates.example.test/roop-ultimate"],
@@ -246,7 +246,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_detached_release_attestation_binds_real_git_commit_and_tag(self):
         from roop import provenance_v2
         with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
+            base = Path(directory).resolve()
             repo = base / "release-repo"
             repo.mkdir()
             env = {key: value for key, value in update_manager.os.environ.items()
@@ -424,7 +424,7 @@ class UpdateManagerTests(unittest.TestCase):
 
     def test_snapshot_contains_git_identity_and_config_copy(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             config = root / "app" / "config.yaml"
             config.parent.mkdir()
             config.write_text("provider: cuda\n", encoding="utf-8")
@@ -492,7 +492,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_interrupted_post_activation_transaction_rolls_back_once(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot_root = root / "snapshots"
             snapshot = snapshot_root / "update"
             snapshot.mkdir(parents=True)
@@ -529,7 +529,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_interrupted_transaction_refuses_snapshot_outside_owned_root(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot_root = root / "snapshots"
             snapshot_root.mkdir()
             transaction_path = root / ".update-transaction.json"
@@ -574,9 +574,9 @@ class UpdateManagerTests(unittest.TestCase):
     def test_stage_refuses_a_staging_root_outside_repository(self):
         candidate = "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "repo"
+            root = Path(directory).resolve() / "repo"
             root.mkdir()
-            outside = Path(directory) / "outside-staging"
+            outside = Path(directory).resolve() / "outside-staging"
             with mock.patch.object(update_manager, "ROOT", root), \
                     mock.patch.object(update_manager, "STAGING_ROOT", outside), \
                     mock.patch.object(update_manager, "_run") as run_mock:
@@ -587,8 +587,8 @@ class UpdateManagerTests(unittest.TestCase):
     def test_stage_refuses_a_symlinked_staging_root(self):
         candidate = "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "repo"
-            outside = Path(directory) / "outside-staging"
+            root = Path(directory).resolve() / "repo"
+            outside = Path(directory).resolve() / "outside-staging"
             root.mkdir()
             outside.mkdir()
             link = root / ".update-staging"
@@ -763,7 +763,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_recovery_rejects_snapshot_traversal_before_rollback(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(
                 root, prior, {"app/config.yaml": {"snapshot": "../escape", "sha256": "0" * 64}}, {})
             self._assert_recovery_refuses_snapshot(root, prior, candidate, snapshot)
@@ -777,7 +777,7 @@ class UpdateManagerTests(unittest.TestCase):
         )
         for state in cases:
             with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
-                path = Path(directory) / ".update-transaction.json"
+                path = Path(directory).resolve() / ".update-transaction.json"
                 path.write_text(json.dumps(state), encoding="utf-8")
                 with mock.patch.object(update_manager, "TRANSACTION_PATH", path):
                     with self.assertRaises(update_manager.UpdateError):
@@ -786,7 +786,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_recovery_rejects_corrupted_snapshot_hash_before_rollback(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(
                 root, prior, {"app/config.yaml": {"snapshot": "config.yaml", "sha256": "0" * 64}},
                 {"config.yaml": b"provider: cuda\n"})
@@ -795,7 +795,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_pinokio_post_step_failure_emits_marker_and_attempts_rollback(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(root, prior, {}, {})
             transaction_path = root / ".update-transaction.json"
             output = io.StringIO()
@@ -831,7 +831,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_interrupted_package_mutation_rolls_back_source_but_requires_repair(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(root, prior, {}, {})
             transaction_path = root / ".update-transaction.json"
             with mock.patch.object(update_manager, "ROOT", root), \
@@ -864,7 +864,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_post_update_mutation_marker_is_durable_before_install_step(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(root, prior, {}, {})
             transaction_path = root / ".update-transaction.json"
             with mock.patch.object(update_manager, "ROOT", root), \
@@ -881,7 +881,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_repair_complete_clears_recovery_only_after_install_and_health_proof(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(root, prior, {}, {})
             for client in ("react-ui-v2", "react-ui"):
                 build = root / client / "dist" / "index.html"
@@ -908,7 +908,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_repair_complete_keeps_runtime_fenced_when_health_fails(self):
         prior, candidate = "a" * 40, "b" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshot = self._write_recovery_snapshot(root, prior, {}, {})
             for client in ("react-ui-v2", "react-ui"):
                 build = root / client / "dist" / "index.html"
@@ -933,7 +933,7 @@ class UpdateManagerTests(unittest.TestCase):
 
     def test_package_failure_without_snapshot_persists_recovery_required(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             transaction_path = root / ".update-transaction.json"
             output = io.StringIO()
             with mock.patch.object(update_manager, "ROOT", root), \
@@ -952,7 +952,7 @@ class UpdateManagerTests(unittest.TestCase):
 
     def test_process_lock_rejects_overlapping_update_transaction(self):
         with tempfile.TemporaryDirectory() as directory:
-            lock_path = Path(directory) / ".transaction.lock"
+            lock_path = Path(directory).resolve() / ".transaction.lock"
             child_code = (
                 "import sys,time; from pathlib import Path; "
                 f"sys.path.insert(0, {str(_ROOT / 'app')!r}); "
@@ -976,7 +976,7 @@ class UpdateManagerTests(unittest.TestCase):
 
     def test_apply_channel_gated_reads_update_js(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             (root / "update.js").write_text('message: ["python update_manager.py sync"]', encoding="utf-8")
             with mock.patch.object(update_manager, "ROOT", root):
                 self.assertFalse(update_manager.apply_channel_gated())
@@ -1009,7 +1009,7 @@ class SyncBranchTests(unittest.TestCase):
 
     def test_refused_update_preserves_ready_install_state(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             complete = root / ".pinokio-install-complete.json"
             ready = root / ".pinokio-install-ready.json"
             incomplete = root / ".pinokio-install-incomplete.json"
@@ -1038,7 +1038,7 @@ class SyncBranchTests(unittest.TestCase):
     def test_already_current_update_enters_valid_noop_post_steps_transaction(self):
         sha = "a" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshots = root / ".update-snapshots"
             snapshot = snapshots / "current-release"
             snapshot.mkdir(parents=True)
@@ -1100,7 +1100,7 @@ class SyncBranchTests(unittest.TestCase):
     def test_interrupted_noop_package_mutation_remains_recovery_required(self):
         sha = "a" * 40
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             snapshots = root / ".update-snapshots"
             snapshot = snapshots / "current-release"
             snapshot.mkdir(parents=True)

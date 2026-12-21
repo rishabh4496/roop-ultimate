@@ -113,6 +113,9 @@ class EnhancerPoolCase(unittest.TestCase):
         self._cache = dict(session_pool._pool_cache)
         self._manager = session_pool._resource_manager
         session_pool._resource_manager = session_pool.TensorRTResourceManager()
+        # The real manager limits concurrent leases by free VRAM; a runner with no GPU reads 'none free' and admits 1.
+        # This file tests pooling, not admission, so let every pooled context run.
+        session_pool._resource_manager.admission_limit = lambda pool, items, active: items
         CF.onnxruntime = type("ort", (), {
             "InferenceSession": _FakeSession,
             "SessionOptions": lambda: type("o", (), {
