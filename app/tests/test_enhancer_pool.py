@@ -78,7 +78,11 @@ class _FakeSession:
             _FakeSession.inflight.add(id(self))
             _FakeSession.peak_distinct = max(_FakeSession.peak_distinct,
                                              len(_FakeSession.inflight))
-        time.sleep(0.01)
+        # Hold the slot until the other workers arrive: a fixed 10 ms sleep let a slow 2-core CI runner
+        # finish one call before the next thread started, so peak_distinct read 1 for a healthy pool.
+        end = time.monotonic() + 0.15
+        while time.monotonic() < end and len(_FakeSession.inflight) < 4:
+            time.sleep(0.002)
         with _FakeSession._lock:
             _FakeSession.inflight.discard(id(self))
 

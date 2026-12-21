@@ -131,9 +131,11 @@ jobs:
           app/tests/test_model_registry_precision.py
           tests/test_stage2_model_lifecycle.py
           -q
-      - name: run supplemental P1B loader-admission coverage
+      - name: ffmpeg for the audio-decode tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: run supplemental P1B loader-admission coverage (GPU-marked tests stay out; this runner has no GPU)
         run: >-
-          python -m pytest
+          python -m pytest -m "not gpu"
           app/tests/test_artifact_registry.py
           app/tests/test_core_startup_offline.py
           app/tests/test_model_caller_urls.py
