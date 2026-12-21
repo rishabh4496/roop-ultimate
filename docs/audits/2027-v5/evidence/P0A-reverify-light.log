@@ -1,0 +1,351 @@
+$ <USER>\AppData\Local\Programs\Python\Python310\Scripts\pytest.exe -m not gpu
+[cwd: .]
+[exit: 2]
+============================= test session starts =============================
+platform win32 -- Python 3.10.0, pytest-9.1.1, pluggy-1.7.0
+rootdir: <WORKTREE>
+configfile: pytest.ini
+testpaths: app/tests, tests, face_engine/tests
+plugins: anyio-4.15.1
+collected 4217 items / 40 errors / 232 deselected / 291 skipped / 3985 selected
+
+=================================== ERRORS ====================================
+____________ ERROR collecting app/tests/test_angle_flicker_fix.py _____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_angle_flicker_fix.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_angle_flicker_fix.py:3: in <module>
+    from roop.orientation import action_for_roll, resolve_track_rolls
+E   ModuleNotFoundError: No module named 'roop.orientation'
+____________ ERROR collecting app/tests/test_batch_matrix_queue.py ____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_batch_matrix_queue.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_batch_matrix_queue.py:52: in <module>
+    import routes_queue as q  # noqa: E402
+app\routes_queue.py:46: in <module>
+    from fastapi import APIRouter, Body
+E   ModuleNotFoundError: No module named 'fastapi'
+_____ ERROR collecting app/tests/test_compositing_fallback_visibility.py ______
+ImportError while importing test module '<WORKTREE>\app\tests\test_compositing_fallback_visibility.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_compositing_fallback_visibility.py:33: in <module>
+    from roop import temporal_compositing as tc   # noqa: E402
+E   ImportError: cannot import name 'temporal_compositing' from 'roop' (<WORKTREE>\app\roop\__init__.py)
+__________ ERROR collecting app/tests/test_enhancer_stab_release.py ___________
+ImportError while importing test module '<WORKTREE>\app\tests\test_enhancer_stab_release.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_enhancer_stab_release.py:25: in <module>
+    from roop.one_euro import EnhancerStabilizer, _alpha  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.one_euro'
+_____________ ERROR collecting app/tests/test_face_pose_source.py _____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_face_pose_source.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_face_pose_source.py:45: in <module>
+    from roop.face_3d_recon import _REF3D_68                          # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.face_3d_recon'
+______________ ERROR collecting app/tests/test_faceset_names.py _______________
+ImportError while importing test module '<WORKTREE>\app\tests\test_faceset_names.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_faceset_names.py:18: in <module>
+    from routes_faceset import _slugify_faceset_name  # noqa: E402
+app\routes_faceset.py:10: in <module>
+    from fastapi import APIRouter, Body
+E   ModuleNotFoundError: No module named 'fastapi'
+________________ ERROR collecting app/tests/test_frames_ws.py _________________
+ImportError while importing test module '<WORKTREE>\app\tests\test_frames_ws.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_frames_ws.py:31: in <module>
+    from fastapi.testclient import TestClient  # noqa: E402
+E   ModuleNotFoundError: No module named 'fastapi'
+___________ ERROR collecting app/tests/test_hardware_portability.py ___________
+ImportError while importing test module '<WORKTREE>\app\tests\test_hardware_portability.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_hardware_portability.py:35: in <module>
+    import psutil                                                 # noqa: E402
+E   ModuleNotFoundError: No module named 'psutil'
+__________ ERROR collecting app/tests/test_kalman_kps_stabilizer.py ___________
+ImportError while importing test module '<WORKTREE>\app\tests\test_kalman_kps_stabilizer.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_kalman_kps_stabilizer.py:22: in <module>
+    from roop.one_euro import KalmanKpsStabilizer  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.one_euro'
+______________ ERROR collecting app/tests/test_mask_occlusion.py ______________
+ImportError while importing test module '<WORKTREE>\app\tests\test_mask_occlusion.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_mask_occlusion.py:13: in <module>
+    from roop.one_euro import MaskStabilizer, _alpha  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.one_euro'
+_____________ ERROR collecting app/tests/test_masking_pipeline.py _____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_masking_pipeline.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_masking_pipeline.py:24: in <module>
+    from roop.processors.frame.temporal_stabilizer import TemporalMatrixStabilizer
+E   ModuleNotFoundError: No module named 'roop.processors.frame.temporal_stabilizer'
+__________ ERROR collecting app/tests/test_nvsmi_timeout_backoff.py ___________
+ImportError while importing test module '<WORKTREE>\app\tests\test_nvsmi_timeout_backoff.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_nvsmi_timeout_backoff.py:12: in <module>
+    import routes_diagnostics as rd
+app\routes_diagnostics.py:12: in <module>
+    from fastapi import APIRouter, Body
+E   ModuleNotFoundError: No module named 'fastapi'
+_______________ ERROR collecting app/tests/test_one_euro_vec.py _______________
+ImportError while importing test module '<WORKTREE>\app\tests\test_one_euro_vec.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_one_euro_vec.py:32: in <module>
+    from roop import one_euro_vec as ev                                    # noqa: E402
+E   ImportError: cannot import name 'one_euro_vec' from 'roop' (<WORKTREE>\app\roop\__init__.py)
+________________ ERROR collecting app/tests/test_oom_guards.py ________________
+app\tests\test_oom_guards.py:35: in <module>
+    PM_SRC += open(os.path.join(APP, 'roop', 'procmgr_stabilization.py'), encoding='utf-8').read()
+E   FileNotFoundError: [Errno 2] No such file or directory: 'G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\app\\roop\\procmgr_stabilization.py'
+_______________ ERROR collecting app/tests/test_orientation.py ________________
+ImportError while importing test module '<WORKTREE>\app\tests\test_orientation.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_orientation.py:17: in <module>
+    from roop.orientation import (  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.orientation'
+___ ERROR collecting app/tests/test_output_listing_hides_internal_files.py ____
+ImportError while importing test module '<WORKTREE>\app\tests\test_output_listing_hides_internal_files.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_output_listing_hides_internal_files.py:18: in <module>
+    import routes_output  # noqa: E402
+app\routes_output.py:16: in <module>
+    from fastapi import APIRouter, Body, Request
+E   ModuleNotFoundError: No module named 'fastapi'
+___________ ERROR collecting app/tests/test_output_range_serving.py ___________
+ImportError while importing test module '<WORKTREE>\app\tests\test_output_range_serving.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_output_range_serving.py:21: in <module>
+    from fastapi.testclient import TestClient  # noqa: E402
+E   ModuleNotFoundError: No module named 'fastapi'
+_____________ ERROR collecting app/tests/test_phase12_pipeline.py _____________
+app\tests\test_phase12_pipeline.py:9: in <module>
+    PM += (APP / "roop" / "procmgr_stabilization.py").read_text(encoding="utf-8")
+<USER>\AppData\Local\Programs\Python\Python310\lib\pathlib.py:1132: in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+<USER>\AppData\Local\Programs\Python\Python310\lib\pathlib.py:1117: in open
+    return self._accessor.open(self, mode, buffering, encoding, errors,
+E   FileNotFoundError: [Errno 2] No such file or directory: 'G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\app\\roop\\procmgr_stabilization.py'
+___________ ERROR collecting app/tests/test_pose_source_selector.py ___________
+ImportError while importing test module '<WORKTREE>\app\tests\test_pose_source_selector.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_pose_source_selector.py:11: in <module>
+    from roop.face_3d_recon import pose_warp_plan  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.face_3d_recon'
+__________ ERROR collecting app/tests/test_preview_render_lockout.py __________
+ImportError while importing test module '<WORKTREE>\app\tests\test_preview_render_lockout.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_preview_render_lockout.py:24: in <module>
+    from fastapi.testclient import TestClient  # noqa: E402
+E   ModuleNotFoundError: No module named 'fastapi'
+__________________ ERROR collecting app/tests/test_queue.py ___________________
+ImportError while importing test module '<WORKTREE>\app\tests\test_queue.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_queue.py:29: in <module>
+    import routes_queue as q  # noqa: E402
+app\routes_queue.py:46: in <module>
+    from fastapi import APIRouter, Body
+E   ModuleNotFoundError: No module named 'fastapi'
+______________ ERROR collecting app/tests/test_queue_segments.py ______________
+ImportError while importing test module '<WORKTREE>\app\tests\test_queue_segments.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_queue_segments.py:19: in <module>
+    import routes_queue as q  # noqa: E402
+app\routes_queue.py:46: in <module>
+    from fastapi import APIRouter, Body
+E   ModuleNotFoundError: No module named 'fastapi'
+_____________ ERROR collecting app/tests/test_stab_block_mult.py ______________
+ImportError while importing test module '<WORKTREE>\app\tests\test_stab_block_mult.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_stab_block_mult.py:16: in <module>
+    from roop.procmgr_stabilization import StabilizationSchedulingMixin  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.procmgr_stabilization'
+________________ ERROR collecting app/tests/test_stab_dedup.py ________________
+ImportError while importing test module '<WORKTREE>\app\tests\test_stab_dedup.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_stab_dedup.py:23: in <module>
+    from roop.stab_dedup import StabRawCache                             # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.stab_dedup'
+_______________ ERROR collecting app/tests/test_stab_warmup.py ________________
+ImportError while importing test module '<WORKTREE>\app\tests\test_stab_warmup.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_stab_warmup.py:39: in <module>
+    from roop.one_euro import (                                    # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.one_euro'
+_________ ERROR collecting app/tests/test_stage5_hf_residual_band.py __________
+ImportError while importing test module '<WORKTREE>\app\tests\test_stage5_hf_residual_band.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_stage5_hf_residual_band.py:4: in <module>
+    from roop.temporal_smoother import HighFrequencyFlowStabilizer
+E   ModuleNotFoundError: No module named 'roop.temporal_smoother'
+________ ERROR collecting app/tests/test_sustained_throughput_fixes.py ________
+ImportError while importing test module '<WORKTREE>\app\tests\test_sustained_throughput_fixes.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_sustained_throughput_fixes.py:18: in <module>
+    from roop.temporal_identity import TemporalIdentityStabilizer  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.temporal_identity'
+__________ ERROR collecting app/tests/test_telemetry_rate_window.py ___________
+ImportError while importing test module '<WORKTREE>\app\tests\test_telemetry_rate_window.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_telemetry_rate_window.py:8: in <module>
+    from routes_telemetry import RateWindow  # noqa: E402
+app\routes_telemetry.py:63: in <module>
+    from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+E   ModuleNotFoundError: No module named 'fastapi'
+_______________ ERROR collecting app/tests/test_telemetry_ws.py _______________
+ImportError while importing test module '<WORKTREE>\app\tests\test_telemetry_ws.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_telemetry_ws.py:28: in <module>
+    from fastapi.testclient import TestClient  # noqa: E402
+E   ModuleNotFoundError: No module named 'fastapi'
+____________ ERROR collecting app/tests/test_temporal_identity.py _____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_temporal_identity.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_temporal_identity.py:11: in <module>
+    from roop.temporal_identity import (  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.temporal_identity'
+____________ ERROR collecting app/tests/test_temporal_occlusion.py ____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_temporal_occlusion.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_temporal_occlusion.py:11: in <module>
+    from roop.temporal_occlusion import (  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.temporal_occlusion'
+_________ ERROR collecting app/tests/test_temporal_parallel_blocks.py _________
+ImportError while importing test module '<WORKTREE>\app\tests\test_temporal_parallel_blocks.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_temporal_parallel_blocks.py:34: in <module>
+    from roop.one_euro import ema_warmup_frames                      # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.one_euro'
+_____________ ERROR collecting app/tests/test_temporal_quality.py _____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_temporal_quality.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_temporal_quality.py:3: in <module>
+    from roop.temporal_quality import (
+E   ModuleNotFoundError: No module named 'roop.temporal_quality'
+______________ ERROR collecting app/tests/test_texture_warmup.py ______________
+ImportError while importing test module '<WORKTREE>\app\tests\test_texture_warmup.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_texture_warmup.py:22: in <module>
+    from roop.one_euro import EnhancerStabilizer, KpsStabilizer, MaskStabilizer      # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.one_euro'
+_________ ERROR collecting app/tests/test_ultramax_stage5_contract.py _________
+ImportError while importing test module '<WORKTREE>\app\tests\test_ultramax_stage5_contract.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_ultramax_stage5_contract.py:26: in <module>
+    from roop.api import enhancer_routes
+app\roop\api\enhancer_routes.py:32: in <module>
+    import psutil
+E   ModuleNotFoundError: No module named 'psutil'
+____________ ERROR collecting app/tests/test_update_check_route.py ____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_update_check_route.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_update_check_route.py:21: in <module>
+    import routes_diagnostics
+app\routes_diagnostics.py:12: in <module>
+    from fastapi import APIRouter, Body
+E   ModuleNotFoundError: No module named 'fastapi'
+___________ ERROR collecting app/tests/test_zero_phase_smoother.py ____________
+ImportError while importing test module '<WORKTREE>\app\tests\test_zero_phase_smoother.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_zero_phase_smoother.py:21: in <module>
+    from roop.temporal_smoother import (AdaptiveLandmarkSmoother, ZeroPhaseTrackSmoother,  # noqa: E402
+E   ModuleNotFoundError: No module named 'roop.temporal_smoother'
+_ ERROR collecting tests/test_stage27_preflight_linter_flamegraph_workstation.py _
+ImportError while importing test module '<WORKTREE>\tests\test_stage27_preflight_linter_flamegraph_workstation.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+tests\test_stage27_preflight_linter_flamegraph_workstation.py:14: in <module>
+    from fastapi.testclient import TestClient
+E   ModuleNotFoundError: No module named 'fastapi'
+__________ ERROR collecting tests/test_stage4_geometric_alignment.py __________
+ImportError while importing test module '<WORKTREE>\tests\test_stage4_geometric_alignment.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+tests\test_stage4_geometric_alignment.py:16: in <module>
+    from roop.geometric_alignment import (
+E   ModuleNotFoundError: No module named 'roop.geometric_alignment'
+___________ ERROR collecting tests/test_stage9_temporal_tracking.py ___________
+ImportError while importing test module '<WORKTREE>\tests\test_stage9_temporal_tracking.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+tests\test_stage9_temporal_tracking.py:30: in <module>
+    from roop.temporal_state_machine import (
+E   ModuleNotFoundError: No module named 'roop.temporal_state_machine'
+=========================== short test summary info ===========================
+ERROR app/tests/test_angle_flicker_fix.py
+ERROR app/tests/test_batch_matrix_queue.py
+ERROR app/tests/test_compositing_fallback_visibility.py
+ERROR app/tests/test_enhancer_stab_release.py
+ERROR app/tests/test_face_pose_source.py
+ERROR app/tests/test_faceset_names.py
+ERROR app/tests/test_frames_ws.py
+ERROR app/tests/test_hardware_portability.py
+ERROR app/tests/test_kalman_kps_stabilizer.py
+ERROR app/tests/test_mask_occlusion.py
+ERROR app/tests/test_masking_pipeline.py
+ERROR app/tests/test_nvsmi_timeout_backoff.py
+ERROR app/tests/test_one_euro_vec.py
+ERROR app/tests/test_oom_guards.py - FileNotFoundError: [Errno 2] No such fil...
+ERROR app/tests/test_orientation.py
+ERROR app/tests/test_output_listing_hides_internal_files.py
+ERROR app/tests/test_output_range_serving.py
+ERROR app/tests/test_phase12_pipeline.py - FileNotFoundError: [Errno 2] No su...
+ERROR app/tests/test_pose_source_selector.py
+ERROR app/tests/test_preview_render_lockout.py
+ERROR app/tests/test_queue.py
+ERROR app/tests/test_queue_segments.py
+ERROR app/tests/test_stab_block_mult.py
+ERROR app/tests/test_stab_dedup.py
+ERROR app/tests/test_stab_warmup.py
+ERROR app/tests/test_stage5_hf_residual_band.py
+ERROR app/tests/test_sustained_throughput_fixes.py
+ERROR app/tests/test_telemetry_rate_window.py
+ERROR app/tests/test_telemetry_ws.py
+ERROR app/tests/test_temporal_identity.py
+ERROR app/tests/test_temporal_occlusion.py
+ERROR app/tests/test_temporal_parallel_blocks.py
+ERROR app/tests/test_temporal_quality.py
+ERROR app/tests/test_texture_warmup.py
+ERROR app/tests/test_ultramax_stage5_contract.py
+ERROR app/tests/test_update_check_route.py
+ERROR app/tests/test_zero_phase_smoother.py
+ERROR tests/test_stage27_preflight_linter_flamegraph_workstation.py
+ERROR tests/test_stage4_geometric_alignment.py
+ERROR tests/test_stage9_temporal_tracking.py
+!!!!!!!!!!!!!!!!!! Interrupted: 40 errors during collection !!!!!!!!!!!!!!!!!!!
+=============== 291 skipped, 232 deselected, 40 errors in 9.99s ===============

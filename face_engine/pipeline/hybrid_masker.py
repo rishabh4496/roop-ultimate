@@ -16,6 +16,7 @@ Architecture:
 from __future__ import annotations
 
 import collections
+import logging
 import os
 from pathlib import Path
 from typing import Any, Sequence
@@ -26,6 +27,8 @@ import torch
 import torch.nn.functional as F
 
 from face_engine.core.zero_copy_engine import ZeroCopyExecutionEngine
+
+logger = logging.getLogger(__name__)
 
 
 def soft_dilation_cuda(mask: torch.Tensor, radius: int = 3) -> torch.Tensor:
@@ -93,6 +96,8 @@ class HybridVideoMasker:
         self._zero_copy_engine: ZeroCopyExecutionEngine | None = None
         self._xseg_session = None
         self._sam2_predictor = None
+        self._xseg_status = "not initialized"
+        self._sam2_status = "not initialized"
 
         # FIFO state tracking: stores frame features & conditioning masks
         self._frame_idx = 0
@@ -105,21 +110,26 @@ class HybridVideoMasker:
 
         # 1. Initialize XSeg-3 zero-copy engine
         self._zero_copy_engine = ZeroCopyExecutionEngine()
-        self._xseg_session = self._zero_copy_engine.load_session(self.xseg3_path, trt_fp16=True)
-
-        # 2. Initialize SAM 2 Video Predictor
         try:
-            from sam2.build_sam import build_sam2_video_predictor
-            if self.sam2_ckpt.is_file():
-                self._sam2_predictor = build_sam2_video_predictor(
-                    self.sam2_cfg, str(self.sam2_ckpt), device=self.device
-                )
-                print(f"[HybridVideoMasker] SAM 2 predictor initialized on {self.device}")
-            else:
-                print(f"[HybridVideoMasker] SAM 2 checkpoint not found at {self.sam2_ckpt}, using fallback")
+            self._xseg_session = self._zero_copy_engine.load_session(
+                self.xseg3_path, trt_fp16=True)
         except Exception as exc:
-            print(f"[HybridVideoMasker] Warning: SAM 2 predictor failed to load: {exc}")
-            self._sam2_predictor = None
+            self._xseg_status = f"blocked: {exc}"
+            self._sam2_status = "not initialized because XSeg-3 admission failed"
+            raise RuntimeError(
+                "XSeg-3 could not be admitted or initialized. Use the exact, "
+                "P1A-approved FaceEngine zoo artifact under the configured models "
+                f"directory; details: {exc}") from exc
+        self._xseg_status = "ready: exact registry admission passed"
+
+        # SAM2 uses a PyTorch checkpoint plus a separately resolved config and
+        # package code. The ONNX registry cannot attest that complete closure,
+        # so a local checkpoint is not sufficient evidence to construct a
+        # predictor. Keep the existing landmark-hull fallback and report why.
+        self._sam2_status = (
+            "disabled: checkpoint, config, and package closure do not have "
+            "P1A strict-free admission")
+        logger.warning("[HybridVideoMasker] SAM2 disabled: %s", self._sam2_status)
 
         self._initialized = True
 

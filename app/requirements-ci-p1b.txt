@@ -1,0 +1,9 @@
+# P1B admission regression dependencies. CPU PyTorch is installed from its
+# official CPU index in the CI workflow; ONNX Runtime matches the app's CPU
+# profile. No model artifacts are installed here.
+onnx==1.16.0
+onnxruntime==1.17.1
+opencv-python-headless==4.11.0.86
+insightface==0.7.3
+scikit-image==0.25.2
+timm==1.0.32

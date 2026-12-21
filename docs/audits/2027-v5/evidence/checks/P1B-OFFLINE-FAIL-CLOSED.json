@@ -1,0 +1,17 @@
+{
+  "stage_id": "P1B",
+  "check_id": "P1B-OFFLINE-FAIL-CLOSED",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "command",
+  "summary": "Exact P1B required command exited 0 on pinned app/env NumPy 1.26.4 (121 passed, 1 skipped [WinError 1314 symlink], 16 subtests). Offline guards deny external egress while allowing loopback. Physical firewall/OS egress isolation remains a P1C clean-install check.",
+  "command_ids": [
+    "P1B.safe-acquisition-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/tests/test_offline_operation.py",
+    "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T0816Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json"
+  ]
+}

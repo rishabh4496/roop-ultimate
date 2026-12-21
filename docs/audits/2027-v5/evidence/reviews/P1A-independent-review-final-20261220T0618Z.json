@@ -1,0 +1,79 @@
+{
+  "reviewer_id": "P1AIndependentReviewer_20261220T0618Z",
+  "writer_id": "/root/p1a_registry_reverify",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Read-only final spot review of the current P1A report and its review-reference sentence. The prior final review's five-artifact and check-record snapshot remains the reviewed evidence baseline; this follow-up binds the current report bytes after the one-sentence edit.",
+  "reviewed_snapshot": {
+    "manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+    "candidate_report": {
+      "path": "docs/audits/2027-v5/P1A.md",
+      "sha256": "80cb3f0b2b14e0c8591c44e22460c8b38dd78c6d5529ee9238116194594b58a3"
+    },
+    "prior_final_review": {
+      "reviewer_id": "P1AIndependentReviewer_20261220T0615Z",
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json",
+      "sha256": "4cf14b03fdb02f60bacf57e7b62eeb2f758b38f9bab109b072f1a424d17f2f27",
+      "reviewed_report_sha256": "9ae1d8507ecc739bde73825f64230ed7b1aa992452ba50b0c3018c19bb0851ea"
+    },
+    "required_command_log": {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+      "sha256": "02d5207567337ead7e9b540b485dd78c87a73ac7bf1e887ca4def1899e7e838e",
+      "exit": 0,
+      "passed": 105,
+      "failed": 0,
+      "skipped": 1,
+      "subtests": 13
+    },
+    "registry_counts": {
+      "total": 126,
+      "BLOCKED_UNKNOWN": 103,
+      "BLOCKED_INCOMPATIBLE": 15,
+      "CANDIDATE": 8,
+      "STRICT_FREE": 0,
+      "acquisition_urls": 0
+    }
+  },
+  "findings": [
+    {
+      "status": "resolved",
+      "owner": "P1A orchestrator",
+      "target_stage": "P1B",
+      "summary": "The changed P1A.md sentence names the existing 0615Z final review and its companion, then explicitly says receipt integration and current whole-prefix validation remain pending. The referenced review JSON exists and its digest matches. The sentence does not claim that P1A's current receipt or ledger has already been validated, so it introduces no new gate issue.",
+      "evidence": [
+        "docs/audits/2027-v5/P1A.md:49-54",
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1B rights and model-adoption owner",
+      "target_stage": "P1B",
+      "summary": "The reviewed P1A evidence still has zero STRICT_FREE artifacts and no positively admitted model chain or real model smoke. This is within P1A inventory/policy scope but remains a strict model availability and release limitation.",
+      "evidence": [
+        "app/artifact_registry.json",
+        "docs/audits/2027-v5/P1A.md:17-22"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1C installer and runtime-closure owner",
+      "target_stage": "P1C",
+      "summary": "MuseTalk and KEEP source/package/checkpoint closure, arbitrary Tile Diffusion bundles, and per-platform runtime/FFmpeg closure remain unresolved or blocked.",
+      "evidence": [
+        "docs/audits/2027-v5/P1A.md:35-39",
+        "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md:23,43"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1A orchestrator / stage-ledger owner",
+      "target_stage": "P1B",
+      "summary": "P1A receipt/review integration and fresh whole-prefix validation remain pending, as the current report states. This review does not modify the receipt, check records, or stage ledger.",
+      "evidence": [
+        "docs/audits/2027-v5/P1A.md:1-3,49-54",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ]
+    }
+  ],
+  "recommendation": "PASS_WITH_LIMITS remains justified for inventory and policy scope. The changed sentence points to an existing prior review and accurately preserves the pending receipt/validator state. No STRICT_FREE chain, model inference, hardware validation, or release qualification is established."
+}

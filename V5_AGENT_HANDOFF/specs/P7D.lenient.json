@@ -1,0 +1,94 @@
+{
+ "stage": "P7D",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "integration-tests": {
+   "decision": "PASS",
+   "command": "pytest app/tests/test_backend_serves_ui_v2.py app/tests/test_ui2_integration.py app/tests/test_ui2_readiness_glue.py tests/test_ui_v2_api_contract.py app/tests/test_update_manager.py app/tests/test_update_health.py -q",
+   "exit": 0,
+   "passed": 72,
+   "failed": 0,
+   "skipped": 2,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P7D.integration-tests.log"
+  },
+  "full-suite": {
+   "decision": "FAIL",
+   "command": "python -m pytest -m \"not gpu\" -q -p no:cacheprovider -rfE --ignore=face_engine/tests/test_angle_resilience.py --ignore=face_engine/tests/test_guardrails.py",
+   "exit": 1,
+   "passed": 9559,
+   "failed": 52,
+   "skipped": 132,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\final\\full-suite-not-gpu.log"
+  },
+  "lint": {
+   "decision": "PASS",
+   "command": "npm run lint (react-ui-v2)",
+   "exit": 0,
+   "passed": 0,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\final\\npm_lint.log"
+  },
+  "types-check": {
+   "decision": "PASS",
+   "command": "npm run types:check (react-ui-v2)",
+   "exit": 0,
+   "passed": 0,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\final\\npm_types_check.log"
+  },
+  "render-checks": {
+   "decision": "PASS",
+   "command": "npm run test:render-checks (react-ui-v2)",
+   "exit": 0,
+   "passed": 0,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\final\\npm_test_render-checks.log"
+  },
+  "build": {
+   "decision": "PASS",
+   "command": "npm run build (react-ui-v2)",
+   "exit": 0,
+   "passed": 0,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\final\\npm_build.log"
+  },
+  "verify-offline": {
+   "decision": "PASS",
+   "command": "npm run verify:offline (react-ui-v2)",
+   "exit": 0,
+   "passed": 0,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\final\\npm_verify_offline.log"
+  },
+  "typecheck-atier": {
+   "decision": "UNVERIFIED",
+   "reason": "npm run typecheck / atier:check / verify:atier need the TypeScript package, which is not installed (installing is not authorized)"
+  },
+  "playwright-e2e": {
+   "decision": "UNVERIFIED",
+   "reason": "npm run test:e2e and npm ci not run"
+  },
+  "ci-matrix": {
+   "decision": "UNVERIFIED",
+   "reason": "ci.yml and the CPU/4070/3060 matrix not changed or run"
+  }
+ },
+ "carried_forward_unverified": [
+  "Two face_engine test files fail at collection already at HEAD (test_angle_resilience imports AngleResilientSCRFD, test_guardrails imports DENSE_MAX_YAW_DEG; neither name exists in the sources); they were excluded from the full run, not edited",
+  "docs/audits/V5_READINESS_RECEIPT.md is an honest NOT READY summary written mid-session and now stale: see docs/audits/2027-v5/RELEASE_VERIFICATION.md",
+  "Regenerated react-ui-v2/src/engine/types.generated.ts (added engine3d_bridge_enabled) so the readiness glue test passes"
+ ],
+ "note": "Full non-GPU suite, UI gates and the integration suite run once after the last edit."
+}

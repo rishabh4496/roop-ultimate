@@ -35,8 +35,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from roop.faceset_v2 import read_faceset_archive
+from roop.faceset_v2 import FORMAT_NAME_V3, read_faceset_archive
 from roop.recognition_registry import get_model_spec
+from roop.safe_archive import open_validated_zip, read_member_bounded
 
 STORED_MODEL_ID = "default"                  # the space every embedding written into an .fsz lives in
 MAX_MEMBER_BYTES = 64 * 1024 * 1024          # a reference image larger than this is skipped, not decoded
@@ -74,8 +75,19 @@ class FacesetEmbeddings:
         return self.model_id == self.stored_model_id
 
 
-_cache: "OrderedDict[Tuple[str, str], FacesetEmbeddings]" = OrderedDict()
+_cache: "OrderedDict[Tuple[str, str, str], FacesetEmbeddings]" = OrderedDict()
 _cache_lock = threading.Lock()
+
+
+def derived_cache_key(archive_sha256: str, spec: Any) -> Tuple[str, str, str]:
+    """Cache identity: archive bytes + model namespace + the model/preprocess that made the vectors.
+
+    Replacing the model file or changing its preprocessing yields a different key, so vectors from the
+    old model are never served as if they came from the new one. Archives are local-only by contract.
+    """
+    preprocess = "|".join(str(v) for v in (spec.sha256, spec.input_size, spec.color_space,
+                                           spec.mean, spec.std, spec.output_dim))
+    return (archive_sha256, spec.name, hashlib.sha256(preprocess.encode("utf-8")).hexdigest())
 
 
 def clear_cache() -> None:
@@ -90,12 +102,14 @@ def _field(face: Any, name: str) -> Any:
     return value
 
 
-def _unit(vector: Any) -> Optional[np.ndarray]:
+def _unit(vector: Any, expected_dim: Optional[int] = None) -> Optional[np.ndarray]:
     if vector is None:
         return None
     arr = np.asarray(vector, dtype=np.float32).reshape(-1)
+    if arr.size == 0 or (expected_dim is not None and arr.size != expected_dim):
+        return None
     norm = float(np.linalg.norm(arr))
-    if arr.size == 0 or not np.isfinite(norm) or norm <= 1e-8:
+    if not np.isfinite(norm) or norm <= 1e-8:
         return None
     out = (arr / norm).astype(np.float32)
     out.setflags(write=False)
@@ -115,18 +129,38 @@ def _legacy_members(names: Sequence[str]) -> List[str]:
 
 
 def _stored_model(metadata: Optional[Dict[str, Any]]) -> Tuple[str, bool]:
-    tag = ((metadata or {}).get("identity") or {}).get("embedding_model")
+    if metadata is None:
+        return STORED_MODEL_ID, False
+    ns = metadata.get("embedding_namespace")
+    if isinstance(ns, dict) and ns.get("model_id"):
+        tag = str(ns["model_id"])
+        spec = get_model_spec(tag)
+        if ns.get("output_dim") != spec.output_dim:
+            raise ValueError(
+                f"FaceSet embedding namespace dimension mismatch for {tag!r}: "
+                f"expected {spec.output_dim}, got {ns.get('output_dim')}"
+            )
+        return tag, True
+    tag = (metadata.get("identity") or {}).get("embedding_model")
     if not tag:
         return STORED_MODEL_ID, False
     get_model_spec(str(tag))                               # a tag this build cannot interpret is an error
     return str(tag), True
 
 
+def _read_v1_v2(fsz_path: str):
+    """Read a legacy/V2 archive; a V3 candidate has no swap sources, so say so instead of loading zero faces."""
+    metadata = read_faceset_archive(fsz_path)
+    if metadata is not None and metadata.get("schema") == FORMAT_NAME_V3:
+        raise ValueError("FaceSet V3 (.fsz3d) is a candidate format and cannot be loaded as a swap source yet")
+    return metadata
+
+
 def describe_faceset(fsz_path: str) -> Dict[str, Any]:
     """What an archive is and which embedding space it declares; reads, never writes."""
-    metadata = read_faceset_archive(fsz_path)
+    metadata = _read_v1_v2(fsz_path)
     stored, tagged = _stored_model(metadata)
-    with zipfile.ZipFile(fsz_path, "r") as zf:
+    with open_validated_zip(fsz_path) as zf:
         names = zf.namelist()
     if metadata is None:
         members, cached = _legacy_members(names), 0
@@ -147,7 +181,8 @@ def _decode(zf: zipfile.ZipFile, member: str) -> Tuple[Optional[np.ndarray], str
         return None, "member missing from the archive"
     if info.file_size > MAX_MEMBER_BYTES:
         return None, "reference image larger than %d MB" % (MAX_MEMBER_BYTES // (1024 * 1024))
-    frame = cv2.imdecode(np.frombuffer(zf.read(member), dtype=np.uint8), cv2.IMREAD_COLOR)
+    raw = read_member_bounded(zf, info, max_bytes=MAX_MEMBER_BYTES)
+    frame = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
     return (frame, "") if frame is not None else (None, "not a decodable image")
 
 
@@ -186,9 +221,9 @@ def load_and_validate_faceset(fsz_path: str, active_model_id: str, *,
     Results are cached per (archive content hash, model) and are immutable.
     """
     spec = get_model_spec(active_model_id)                 # ValueError names the valid models
-    metadata = read_faceset_archive(fsz_path)              # V2: schema + per-member SHA-256 verified
+    metadata = _read_v1_v2(fsz_path)                       # V2: schema + per-member SHA-256 verified
     digest = _sha256_file(fsz_path)
-    key = (digest, active_model_id)
+    key = derived_cache_key(digest, spec)
     # Only the production detector/embedder are cached: a result computed by an injected stand-in must not
     # be served to a later caller (or poison one).
     cacheable = detector is None and embedder is None
@@ -204,7 +239,7 @@ def load_and_validate_faceset(fsz_path: str, active_model_id: str, *,
     skipped: List[Tuple[str, str]] = []
     status = "recomputed" if not same_space else "detected"
 
-    with zipfile.ZipFile(fsz_path, "r") as zf:
+    with open_validated_zip(fsz_path) as zf:
         names = zf.namelist()
         if metadata is None:
             plan = [(m, None) for m in _legacy_members(names)]
@@ -217,8 +252,22 @@ def load_and_validate_faceset(fsz_path: str, active_model_id: str, *,
                     for i, s in enumerate(sources)]
 
         # V2 + same space + a cached vector for every row: hand them back, no detection, no engine.
-        if metadata is not None and same_space and plan and all(_unit(p[1][1]) is not None for p in plan):
-            entries = [FacesetEntry(member, 0, _unit(row[1])) for member, row in plan]
+        cached_entries = None
+        if metadata is not None and same_space and plan:
+            for member, row in plan:
+                raw_vec = row[1]
+                if raw_vec is not None:
+                    arr = np.asarray(raw_vec, dtype=np.float32).reshape(-1)
+                    if arr.size != spec.output_dim:
+                        raise ValueError(
+                            f"cached embedding dimension mismatch for {member}: "
+                            f"expected {spec.output_dim}, got {arr.size}"
+                        )
+            cached_units = [(_unit(row[1], spec.output_dim), member) for member, row in plan]
+            if all(vec is not None for vec, _ in cached_units):
+                cached_entries = [FacesetEntry(member, 0, vec) for vec, member in cached_units]
+        if cached_entries is not None:
+            entries = cached_entries
             status = "stored"
         else:
             detect = detector or _default_detector()
@@ -265,13 +314,13 @@ def load_and_validate_faceset(fsz_path: str, active_model_id: str, *,
                         chosen = [(best, faces[best])]
                 for index, face in chosen:
                     if same_space:
-                        vector = _unit(_field(face, "embedding"))
+                        vector = _unit(_field(face, "embedding"), spec.output_dim)
                     else:
                         kps = _field(face, "kps")
                         vector, quality = embed(frame, kps) if kps is not None else (None, 0.0)
-                        if vector is not None and (quality <= 0.0 or np.asarray(vector).size != spec.output_dim):
+                        if vector is not None and quality <= 0.0:
                             vector = None
-                        vector = _unit(vector)
+                        vector = _unit(vector, spec.output_dim)
                     if vector is None:
                         skipped.append((member, "face %d: unusable landmarks or embedding" % index))
                     else:

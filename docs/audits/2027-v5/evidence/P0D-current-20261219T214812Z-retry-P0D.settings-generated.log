@@ -1,0 +1,22 @@
+COMMAND: python tools/gen_settings.py --check
+CWD: repo root
+EXIT=1
+STDOUT:
+STDERR:
+Traceback (most recent call last):
+  File "G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tools\gen_settings.py", line 168, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tools\gen_settings.py", line 155, in main
+    bad = stale()
+  File "G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tools\gen_settings.py", line 147, in stale
+    return [p for p, text in outputs().items() if (_read(p) or "").replace("\r\n", "\n") != text]
+                             ~~~~~~~^^
+  File "G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tools\gen_settings.py", line 134, in outputs
+    return {SCHEMA_PATH: render_schema(build_schema()), CATALOG_PATH: render_catalog()}
+                                       ~~~~~~~~~~~~^^
+  File "G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tools\gen_settings.py", line 47, in build_schema
+    import settings
+  File "G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\settings.py", line 4, in <module>
+    import yaml
+ModuleNotFoundError: No module named 'yaml'

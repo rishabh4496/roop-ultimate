@@ -559,10 +559,12 @@ def collect_activation_amax(model_path: str | os.PathLike[str], calib: Calibrati
     Run in FP32 on ONNX Runtime CUDA with the Conv inputs promoted to graph
     outputs, on the same feeds the INT8 calibrator uses.
     """
+    from roop.model_integrity import require_admitted_model_file
     import onnx
     import onnxruntime as ort
 
-    model = onnx.load(str(model_path))
+    admitted_path = require_admitted_model_file(str(model_path))
+    model = onnx.load(str(admitted_path))
     tensors = sorted({node.input[0] for node in quantizable_convs(model)})
     existing = {o.name for o in model.graph.output}
     for name in tensors:
@@ -747,6 +749,56 @@ def _default_workspace(device_id: int = 0) -> int:
         return int(1 << 30)
 
 
+# Independent trusted build receipts keyed by resolved absolute engine path
+# (empty by default). Adjacent mutable `<engine>.json` manifests are diagnostic
+# metadata only and are never accepted as a trust root for deserialization.
+TRUSTED_QUANT_RECEIPTS: dict[str, dict[str, str]] = {}
+
+
+def _admitted_quant_engine_bytes(
+    engine_path: str | os.PathLike[str],
+    *,
+    source_path: str | os.PathLike[str] | None = None,
+    trusted_receipt: dict[str, str] | None = None,
+) -> bytes:
+    """Return quantized engine bytes only when an independent trusted receipt pins them."""
+    import re
+    from roop.model_integrity import _reject_link_components
+
+    engine = Path(os.path.abspath(engine_path))
+    _reject_link_components(str(engine))
+    if not engine.is_file():
+        raise QuantizationError("quantized engine requires a regular engine file")
+    receipt = (
+        trusted_receipt
+        if trusted_receipt is not None
+        else TRUSTED_QUANT_RECEIPTS.get(os.path.normcase(str(engine)))
+    )
+    if not isinstance(receipt, dict):
+        raise QuantizationError(
+            "quantized engine adoption is disabled: no independent trusted build receipt exists"
+        )
+    engine_digest = receipt.get("engine_sha256")
+    if not isinstance(engine_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", engine_digest):
+        raise QuantizationError("independent quantized engine receipt lacks pinned engine SHA-256")
+    # The source binding is mandatory: an engine built from other ONNX bytes must never pass on its own hash.
+    source_digest = receipt.get("source_sha256")
+    if not isinstance(source_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", source_digest):
+        raise QuantizationError("independent quantized engine receipt lacks pinned source SHA-256")
+    if source_path is None:
+        raise QuantizationError("quantized engine receipt pins source SHA-256 but no source path was provided")
+    source = Path(os.path.abspath(source_path))
+    _reject_link_components(str(source))
+    if not source.is_file():
+        raise QuantizationError("quantized engine requires a regular source file")
+    if file_sha256(source) != source_digest:
+        raise QuantizationError("quantized engine was built from different ONNX bytes")
+    data = engine.read_bytes()
+    if hashlib.sha256(data).hexdigest() != engine_digest:
+        raise QuantizationError("quantized engine bytes do not match their independent trusted receipt")
+    return data
+
+
 def ensure_engine(model_path: str | os.PathLike[str], *, tier: str | None = None,
                   calib: CalibrationSet | None = None, device_id: int = 0,
                   force: bool = False, precision_guard: bool | None = None,
@@ -758,7 +810,9 @@ def ensure_engine(model_path: str | os.PathLike[str], *, tier: str | None = None
     rewrites the calibration cache), FP8 re-collects amax and re-inserts Q/DQ,
     FP16 just rebuilds.
     """
-    model_path = Path(model_path).resolve()
+    from roop.model_integrity import require_admitted_model_file
+
+    model_path = Path(require_admitted_model_file(str(model_path))).resolve()
     tier = select_tier(device_id, tier)
     if tier != "fp16" and calib is None:
         calib = CalibrationSet.load(calibration_set_path(model_path.name))
@@ -810,7 +864,7 @@ def ensure_engine(model_path: str | os.PathLike[str], *, tier: str | None = None
     tmp.write_bytes(serialized)
     os.replace(tmp, engine)
     extra["build_seconds"] = round(time.perf_counter() - started, 1)
-    extra["layer_precisions"] = summary = engine_precision_summary(engine)
+    extra["layer_precisions"] = summary = engine_precision_summary(engine, engine_bytes=serialized)
     # A reduced-precision build that ran no layer at that precision is not
     # that tier. TensorRT 10.9 on an RTX 4070 (Ada, 8.9) accepts every FP8 Q/DQ
     # pair, runs 0 layers in FP8 and emits the pairs as standalone fake-quant
@@ -828,7 +882,13 @@ def ensure_engine(model_path: str | os.PathLike[str], *, tier: str | None = None
     return engine, tier, reasons
 
 
-def engine_precision_summary(engine_path: str | os.PathLike[str]) -> dict[str, int]:
+def engine_precision_summary(
+    engine_path: str | os.PathLike[str],
+    *,
+    engine_bytes: bytes | None = None,
+    trusted_receipt: dict[str, str] | None = None,
+    source_path: str | os.PathLike[str] | None = None,
+) -> dict[str, int]:
     """How many engine layers TensorRT actually ran at each precision.
 
     The only evidence a reduced-precision flag did anything: a build that
@@ -836,8 +896,13 @@ def engine_precision_summary(engine_path: str | os.PathLike[str]) -> dict[str, i
     the API. Counted from the engine inspector's per-layer output formats.
     """
     import tensorrt as trt
+    data = (
+        engine_bytes
+        if engine_bytes is not None
+        else _admitted_quant_engine_bytes(engine_path, source_path=source_path, trusted_receipt=trusted_receipt)
+    )
     runtime = trt.Runtime(trt.Logger(trt.Logger.ERROR))
-    engine = runtime.deserialize_cuda_engine(Path(engine_path).read_bytes())
+    engine = runtime.deserialize_cuda_engine(data)
     inspector = engine.create_engine_inspector()
     counts: dict[str, int] = {}
     try:
@@ -874,7 +939,14 @@ class NativeTRTRunner:
     """
 
     def __init__(self, engine_path: str | os.PathLike[str], *, device_id: int = 0,
-                 contexts: int = 1):
+                 contexts: int = 1, engine_bytes: bytes | None = None,
+                 trusted_receipt: dict[str, str] | None = None,
+                 source_path: str | os.PathLike[str] | None = None):
+        data = (
+            engine_bytes
+            if engine_bytes is not None
+            else _admitted_quant_engine_bytes(engine_path, source_path=source_path, trusted_receipt=trusted_receipt)
+        )
         import tensorrt as trt
         import torch
 
@@ -882,7 +954,7 @@ class NativeTRTRunner:
         self._trt = trt
         self._runtime = trt.Runtime(trt.Logger(trt.Logger.WARNING))
         with torch.cuda.device(self.device):
-            self.engine = self._runtime.deserialize_cuda_engine(Path(engine_path).read_bytes())
+            self.engine = self._runtime.deserialize_cuda_engine(data)
         if self.engine is None:
             raise QuantizationError(f"could not deserialize {engine_path}")
         self.inputs: list[str] = []

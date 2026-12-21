@@ -242,3 +242,12 @@ def test_eta_is_bounded_and_projection_returns_calibrated_crop_pixels():
     assert projected.valid.tolist() == [True]
     behind = project_camera_points(np.asarray(((0.0, 0.0, -1.0),)), CALIBRATION, z_near=0.01)
     assert behind.valid.tolist() == [False]
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

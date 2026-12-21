@@ -65,8 +65,9 @@ class SelectedFaceSafetyTests(unittest.TestCase):
             self.api._progress["processing"] = False
             self.api._benchmark_state["running"] = False
             with patch.object(self.api, "_configuration_ready", return_value=True), \
+                    patch.object(self.api, "_terms_refusal", return_value=None), \
                     patch.object(self.api, "_create_processing_project") as create:
-                response = self.api.trigger_swap({"detection": "Selected face"})
+                response = self.api.trigger_swap({"detection": "Selected face", "consent_attested": True})
             self.assertEqual(response.status_code, 409)
             self.assertIn(b'"target_required":true', response.body)
             create.assert_not_called()
@@ -101,17 +102,23 @@ class SelectedFaceSafetyTests(unittest.TestCase):
             self.api._progress["processing"] = False
             self.api._benchmark_state["running"] = False
             project = {"id": "all-faces-test"}
+            def fake_start(project_id, payload, runtime_lease=None):
+                if runtime_lease is not None:
+                    runtime_lease.release()
+                return {"status": "started"}
+
             with patch.object(self.api, "_configuration_ready", return_value=True), \
+                    patch.object(self.api, "_terms_refusal", return_value=None), \
                     patch.object(self.api, "_unavailable_target_entries", return_value=[]), \
                     patch.object(self.api, "_create_processing_project", return_value=project) as create, \
-                    patch.object(self.api, "_start_existing_project", return_value={"status": "started"}) as start:
-                response = self.api.trigger_swap({"detection": "All faces"})
+                    patch.object(self.api, "_start_existing_project", side_effect=fake_start) as start:
+                response = self.api.trigger_swap({"detection": "All faces", "consent_attested": True})
             self.assertEqual(response["status"], "started")
             # Stage 14: the start response also echoes the frozen selection.
             self.assertIn("request_id", response)
             self.assertIn("processing_selection", response)
             create.assert_called_once()
-            start.assert_called_once_with(project["id"], ANY)
+            start.assert_called_once_with(project["id"], ANY, runtime_lease=ANY)
         finally:
             (self.roop_globals.TARGET_FACES,
              self.roop_globals.INPUT_FACESETS,

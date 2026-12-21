@@ -1,0 +1,20 @@
+{
+  "stage_id": "P1C",
+  "check_id": "P1C-CLEAN-INSTALL",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Offline setup installed 123 packages into the portable venv from the bundle and verified the CUDA and TensorRT providers. Run on the development host, not a clean machine.",
+  "command_ids": [
+    "P1C.install-tests",
+    "P1C.pip-check",
+    "P1C.portable-windows"
+  ],
+  "supporting_artifact_paths": [
+    "portable/bootstrap.py",
+    "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json"
+  ],
+  "evidence": "Offline setup installed 123 packages into the portable venv from the bundle and verified the CUDA and TensorRT providers. Run on the development host, not a clean machine."
+}

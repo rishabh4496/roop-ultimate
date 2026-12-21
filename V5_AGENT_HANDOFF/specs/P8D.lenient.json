@@ -1,0 +1,39 @@
+{
+ "stage": "P8D",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "P8D.pipeline-tests": {
+   "decision": "PASS",
+   "command": "python -m pytest app/tests/test_video_io_hw.py app/tests/test_video_stream_drain.py app/tests/test_frame_rate_and_early_close.py app/tests/test_stage3_single_resample_paste.py app/tests/test_stage3_fp32_islands.py app/tests/test_stage3_swapper_nan_replay.py app/tests/test_stage3_retry_skip.py app/tests/test_gpu_event_timer.py app/tests/test_gpu_recovery.py app/tests/test_enhance_common_gpu.py -q",
+   "exit": 0,
+   "passed": 132,
+   "failed": 0,
+   "skipped": 8,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P8D.pipeline-tests.log"
+  },
+  "P8D.gpu-tests": {
+   "decision": "UNVERIFIED",
+   "reason": "GPU/model-marked suite errors at setup (12 errors, 3 xfailed): no GPU path or model artifacts available here"
+  },
+  "new-contract-tests": {
+   "decision": "PASS",
+   "command": "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)",
+   "exit": 0,
+   "passed": 129,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P8.new-contract.log"
+  },
+  "dlpack-handoff-real-cuda": {
+   "decision": "UNVERIFIED",
+   "reason": "no real CUDA / DLPack run; transfer_telemetry.py is a data contract only"
+  }
+ },
+ "carried_forward_unverified": [
+  "TransferTelemetry and DLPackHandoff.violations are tested contracts with no recording call site (e.g. HwFrame.bgr()) yet",
+  "Device-resident path and same-device guarantees are not exercised"
+ ],
+ "note": "Exact pipeline suite passed; the GPU-marked suite could not run here."
+}

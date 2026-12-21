@@ -11,6 +11,7 @@ bucket the swap will meet, which is the whole point of the radar.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
@@ -40,7 +41,17 @@ DUPLICATE_COSINE = 0.96
 
 
 def pose_bucket(yaw: Optional[float], pitch: Optional[float]) -> str:
-    """Pose classification removed; defaults every face to frontal."""
+    """Classify ``(yaw, pitch)`` in degrees into the five Pose Radar buckets."""
+    y = _num(yaw, 0.0)
+    p = _num(pitch, 0.0)
+    if y >= PROFILE_YAW:
+        return "right_profile"
+    if y <= -PROFILE_YAW:
+        return "left_profile"
+    if p >= ANGLE_PITCH:
+        return "high_angle"
+    if p <= -ANGLE_PITCH:
+        return "low_angle"
     return "frontal"
 
 
@@ -171,7 +182,8 @@ def plan_prune(rows: Sequence[Dict[str, Any]], embeddings: Sequence[Any],
 # ── Morph Lab ───────────────────────────────────────────────────────────────
 
 def morph_summary(embeddings: Sequence[Any], weights: Sequence[float], mode: str = DEFAULT_BLEND_MODE,
-                  deid: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  deid: Optional[Dict[str, Any]] = None,
+                  embedding_space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
     """The blend of 2-5 identities and how far it sits from each.
 
     ``weights`` may be free-weighted (50, 30, 20) or already normalised (0.5, 0.3, 0.2): the blend is
@@ -187,6 +199,15 @@ def morph_summary(embeddings: Sequence[Any], weights: Sequence[float], mode: str
         raise ValueError(f"a morph needs 2 to {MAX_BLEND_SOURCES} identities, got {len(embeddings)}")
     if len(weights) != len(embeddings):
         raise ValueError("one weight per identity")
+    embedding_space_id = None
+    if embedding_space_ids is not None:
+        spaces = list(embedding_space_ids)
+        if (len(spaces) != len(embeddings)
+                or any(not isinstance(value, str)
+                       or re.fullmatch(r"[0-9a-f]{64}", value) is None for value in spaces)
+                or len(set(spaces)) != 1):
+            raise ValueError("morph identities must share one verified recognition namespace")
+        embedding_space_id = spaces[0]
     raw = np.array([max(0.0, _num(w)) for w in weights], dtype=np.float64)
     units = [_unit(e) for e in embeddings]
     if any(u is None for u in units):
@@ -216,6 +237,7 @@ def morph_summary(embeddings: Sequence[Any], weights: Sequence[float], mode: str
     dominant = int(np.argmax(used))
     return {
         "mode": mode,
+        "embedding_space_id": embedding_space_id,
         "weights": [round(float(w), 4) for w in used],
         "weights_as_given": [round(float(w), 4) for w in raw],
         "cosine_to_each": cos,

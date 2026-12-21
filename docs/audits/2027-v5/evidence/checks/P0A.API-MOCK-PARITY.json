@@ -1,0 +1,15 @@
+{
+  "stage_id": "P0A",
+  "check_id": "P0A.API-MOCK-PARITY",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "The recorded parity command exited 0. Route and UI/mock coverage artifacts are source-level inventories: 329 of 330 wrapper callsites were mapped, one POST endpoint is missing, and response semantics/runtime acceptance remain unverified.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0A-reverify-api-mock-parity.log",
+    "docs/audits/2027-v5/evidence/P0A-route-catalog.tsv",
+    "docs/audits/2027-v5/evidence/P0A-ui-api-calls.tsv",
+    "docs/audits/2027-v5/evidence/P0A-ui-backend-mock-coverage.tsv",
+    "docs/audits/2027-v5/evidence/P0A-mock-route-registration-supplement.tsv"
+  ]
+}

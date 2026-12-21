@@ -3,12 +3,10 @@
 Tracking may run any registered model (face_analyser.set_recognition_model); the swappers must
 only ever see the 512-d buffalo_l/w600k_r50 vector on face.embedding. Three things enforce it:
 
-  1. roop/swap_identity.validate_identity_embedding at the swapper's identity entry points
-     (size, finiteness, zero vector) -- tested here on the real cache and the real converter path.
-  2. An import ratchet: nothing in app/ outside the recognition modules may import the tracking
-     API. This is what closes the case a shape check cannot -- a 512-d vector from the WRONG
-     model (AdaFace, Glint-R100) -- so adding such an import must be a deliberate edit of
-     ALLOWED_RECOGNITION_IMPORTERS, not a side effect.
+  1. The source face is stamped only after strict buffalo_l admission and an exact w600k SHA match;
+     every embedding consumer checks the producer namespace before width/value validation or cache use.
+  2. An import ratchet keeps the tracking recogniser API out of swapper paths. The contract reads
+     only the default spec metadata, so it is an explicit, narrow registry importer.
   3. The latent is computed once per source face (cache hit on every later frame).
 """
 import ast
@@ -22,6 +20,9 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from roop.swap_identity import SWAP_EMBEDDING_DIM, validate_identity_embedding  # noqa: E402
+from roop.recognition_registry import get_model_spec  # noqa: E402
+
+_DEFAULT_SPACE_ID = get_model_spec("default").embedding_space_id
 
 try:
     from roop.hyperswap_optimizer import HyperSwapSourceCache
@@ -36,9 +37,11 @@ APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 class _Face(dict):
     """insightface.Face-like: item and attribute access, `embedding` as an attribute."""
 
-    def __init__(self, embedding):
+    def __init__(self, embedding, embedding_space_id=_DEFAULT_SPACE_ID):
         super().__init__()
         self.embedding = embedding
+        if embedding_space_id is not None:
+            self.embedding_space_id = embedding_space_id
 
 
 def _vec(seed=0, n=SWAP_EMBEDDING_DIM):
@@ -126,7 +129,8 @@ class TestSourceCache(unittest.TestCase):
         before = cache.get_latent(face, "hyperswap_1a", "normed").copy()
 
         class _Engine:                                       # a 128-d tracking model (SFace-like)
-            spec = type("S", (), {"output_dim": 128, "input_size": (112, 112)})()
+            spec = type("S", (), {"output_dim": 128, "input_size": (112, 112),
+                                   "alignment_mode": "arcface_112_v2"})()
             model_name = "facerecognizersf"
 
             def compute_embedding(self, crop):
@@ -148,6 +152,10 @@ class TestSwapperPaths(unittest.TestCase):
     def _swapper(self, mode, key="ghost_1_256"):
         sw = FaceSwapInsightFace()
         sw.embedding_mode, sw.loaded_model_key = mode, key
+        from roop.processors.FaceSwapInsightFace import SWAP_MODELS
+        from roop.swapper_contract import contract_for
+        contract_key = "inswapper" if mode == "normed_emap" else "ghost_1"
+        sw.model_contract = contract_for(contract_key, SWAP_MODELS[contract_key])
         sw.emap = np.eye(512, dtype=np.float32)
         sw.converter = mock.Mock()
         sw.converter.run.side_effect = lambda _o, feed: [np.asarray(feed["input"], np.float32) * 2.0]
@@ -159,6 +167,16 @@ class TestSwapperPaths(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sw._compute_latent(_Face(bad))
         sw.converter.run.assert_not_called()
+
+    def test_converter_path_rejects_unlabelled_and_foreign_namespace_before_cache(self):
+        from roop.swapper_contract import EmbeddingBoundaryError
+        for space_id, code in ((None, "source_embedding_namespace_missing"),
+                               ("foreign-512d-space", "source_embedding_namespace_mismatch")):
+            sw = self._swapper("converted_norm")
+            with self.assertRaises(EmbeddingBoundaryError) as caught:
+                sw._compute_latent(_Face(_vec(9), embedding_space_id=space_id))
+            self.assertEqual(caught.exception.code, code)
+            sw.converter.run.assert_not_called()
 
     def test_converter_path_runs_once_per_source_face_and_caches_on_the_face(self):
         sw, face = self._swapper("converted_norm"), _Face(_vec(6))
@@ -189,14 +207,28 @@ RECOGNITION_NAMES = frozenset({
 })
 RECOGNITION_MODULES = frozenset({"roop.recognition_engine", "roop.recognition_registry", "roop.ui_recognition"})
 
-# The only production files allowed to touch it (app-relative, '/' separators). Adding a file here
-# is the explicit decision to route a recogniser into the pipeline: read roop/swap_identity.py
-# first, and calibrate the model's match threshold before any gate uses it.
+# Explicit production allowlist (app-relative, '/' separators). Most entries use the tracking
+# recogniser API; the five marked "namespace only" below read registry metadata solely to validate
+# provenance/width and do not route those embeddings into swapper identity paths. New tracking-API
+# consumers still require the swap identity contract review and a calibrated model threshold.
 ALLOWED_RECOGNITION_IMPORTERS = frozenset({
     "roop/face_analyser.py",          # defines the API; imports engine/registry lazily
+    "roop/face_util.py",               # verifies admitted buffalo_l bytes before tagging Face embeddings
+    "roop/ProcessMgr.py",              # stamps full registered IDs into immutable frame permissions
+    "roop/procmgr_tracking.py",         # pairs each tracking embedding key with its registered space ID
+    "roop/recognizer_adaface.py",       # pins AdaFace asset admission and output contract to its registry spec
+    "project_checkpoint.py",           # refuses restored target embeddings with missing/foreign registered IDs
+    "roop/swapper_contract.py",        # reads only the default spec's ID and width for fail-closed swap contracts
+    "roop/processors/frame/face_swapper.py",  # verifies the default source-space at the legacy frame boundary
+    "roop/processors/frame/onnx_swappers.py", # pins the frame adapter to the default source-space contract
     "roop/recognition_engine.py",
     "roop/recognition_registry.py",
     "roop/ui_recognition.py",
+    "roop/face_clustering.py",       # namespace only: model spec/cache tagging around caller-selected embeddings
+    "roop/face_bank.py",              # namespace only: pins Face Bank records to the scan recogniser's spec
+    "roop/faceset_v2.py",             # namespace only: validates persisted IDs; no model loading or inference
+    "routes_identity_lab.py",        # namespace only: validates Morph Lab compatibility and legacy default provenance
+    "api.py",                         # namespace only: validates autocluster provenance/width, not swapper identity
     "roop/faceset_manager.py",        # read-only per-model faceset embeddings; no loader/render calls it
     "roop/worker_pool.py",            # tracking-side recipe for process pools; no render uses it
     "routes_recognition.py",

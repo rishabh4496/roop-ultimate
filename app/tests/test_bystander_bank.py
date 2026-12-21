@@ -13,10 +13,14 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from roop.recognition_registry import get_model_spec
 from roop.bystander_bank import (MARGIN, NON_TARGET_BYSTANDER, TARGET, TAU_HOLD,
                                  TAU_LOCK, UNKNOWN, IdentityBank, TargetBank,
                                  TrackLedger, bystanders_from_tracks,
                                  differential_margin_gate)
+
+W600K_SPACE = get_model_spec('default').embedding_space_id
+ADAFACE_SPACE = get_model_spec('adaface').embedding_space_id
 
 
 def _vec(seed, dim=512):
@@ -80,36 +84,55 @@ class IdentityBankTest(unittest.TestCase):
 
     def test_same_person_merges_different_people_do_not(self):
         a, b = _vec(1), _vec(2)
-        bank = IdentityBank(merge_sim=0.55)
-        self.assertEqual(bank.add(a), 0)
-        self.assertEqual(bank.add(_mix(a, _vec(3), 0.95)), 0)
-        self.assertEqual(bank.add(b), 1)
+        bank = IdentityBank(merge_sim=0.55, embedding_space_id=W600K_SPACE)
+        self.assertEqual(bank.add(a, embedding_space_id=W600K_SPACE), 0)
+        self.assertEqual(bank.add(_mix(a, _vec(3), 0.95), embedding_space_id=W600K_SPACE), 0)
+        self.assertEqual(bank.add(b, embedding_space_id=W600K_SPACE), 1)
         self.assertEqual(len(bank), 2)
 
     def test_capacity_is_bounded(self):
-        bank = IdentityBank(merge_sim=0.99, max_entries=4)
+        bank = IdentityBank(merge_sim=0.99, max_entries=4, embedding_space_id=W600K_SPACE)
         for i in range(20):
-            bank.add(_vec(100 + i))
+            bank.add(_vec(100 + i), embedding_space_id=W600K_SPACE)
         self.assertLessEqual(len(bank), 4)
 
     def test_rejects_unusable_embeddings(self):
-        bank = IdentityBank()
-        self.assertEqual(bank.add(None), -1)
-        self.assertEqual(bank.add(np.zeros(512)), -1)
-        self.assertEqual(bank.add(np.full(512, np.nan)), -1)
+        bank = IdentityBank(embedding_space_id=W600K_SPACE)
+        self.assertEqual(bank.add(None, embedding_space_id=W600K_SPACE), -1)
+        self.assertEqual(bank.add(np.zeros(512), embedding_space_id=W600K_SPACE), -1)
+        self.assertEqual(bank.add(np.full(512, np.nan), embedding_space_id=W600K_SPACE), -1)
         self.assertEqual(len(bank), 0)
 
     def test_empty_bank_reports_no_bystander(self):
-        self.assertEqual(IdentityBank().max_similarity(_vec(1)), (-1.0, -1))
+        bank = IdentityBank(embedding_space_id=W600K_SPACE)
+        self.assertEqual(bank.max_similarity(_vec(1), embedding_space_id=W600K_SPACE), (-1.0, -1))
 
     def test_target_bank_keeps_every_angle(self):
         front, profile = _vec(10), _vec(11)       # unrelated: two angles
-        bank = TargetBank([front, profile])
-        self.assertGreater(bank.similarity(front), 0.99)
-        self.assertGreater(bank.similarity(profile), 0.99)
+        bank = TargetBank([front, profile], embedding_space_id=W600K_SPACE)
+        self.assertGreater(bank.similarity(front, embedding_space_id=W600K_SPACE), 0.99)
+        self.assertGreater(bank.similarity(profile, embedding_space_id=W600K_SPACE), 0.99)
         # a single mean of the two would score ~0.7 on each -- the point.
         mean = (front + profile) / np.linalg.norm(front + profile)
         self.assertLess(float(mean @ front), 0.8)
+
+    def test_embedding_banks_require_and_reject_mismatched_namespaces(self):
+        embedding = _vec(12)
+        with self.assertRaisesRegex(ValueError, 'embedding_space_id is required'):
+            IdentityBank()
+        with self.assertRaisesRegex(ValueError, 'embedding_space_id is required'):
+            TargetBank([embedding])
+
+        identity_bank = IdentityBank(embedding_space_id=W600K_SPACE)
+        identity_bank.add(embedding, embedding_space_id=W600K_SPACE)
+        with self.assertRaisesRegex(ValueError, 'namespace mismatch'):
+            identity_bank.add(_vec(13), embedding_space_id=ADAFACE_SPACE)
+        with self.assertRaisesRegex(ValueError, 'namespace mismatch'):
+            identity_bank.max_similarity(_vec(13), embedding_space_id=ADAFACE_SPACE)
+
+        target_bank = TargetBank([embedding], embedding_space_id=W600K_SPACE)
+        with self.assertRaisesRegex(ValueError, 'namespace mismatch'):
+            target_bank.similarity(_vec(13), embedding_space_id=ADAFACE_SPACE)
 
 
 class TrackLedgerTest(unittest.TestCase):
@@ -155,47 +178,69 @@ class TrackLedgerTest(unittest.TestCase):
 class BystandersFromTracksTest(unittest.TestCase):
 
     def setUp(self):
-        self.target = TargetBank([_vec(1)])
+        self.target = TargetBank([_vec(1)], embedding_space_id=W600K_SPACE)
         self.other = _vec(2)
 
     def _track(self, emb, n=20, dirty=False):
         return {'emb_mean': emb, 'emb_n': n, 'emb_dirty': dirty}
 
     def test_clean_sustained_stranger_is_registered(self):
-        bank = bystanders_from_tracks([self._track(self.other)], self.target)
+        bank = bystanders_from_tracks(
+            [self._track(self.other)], self.target, embedding_space_id=W600K_SPACE)
         self.assertEqual(len(bank), 1)
-        self.assertGreater(bank.max_similarity(self.other)[0], 0.99)
+        self.assertGreater(bank.max_similarity(self.other, embedding_space_id=W600K_SPACE)[0], 0.99)
 
     def test_target_like_track_is_never_a_bystander(self):
         near_target = _mix(_vec(1), _vec(9), 0.7)
-        bank = bystanders_from_tracks([self._track(near_target)], self.target)
+        bank = bystanders_from_tracks(
+            [self._track(near_target)], self.target, embedding_space_id=W600K_SPACE)
         self.assertEqual(len(bank), 0)
 
     def test_contaminated_track_is_never_a_bystander(self):
-        bank = bystanders_from_tracks([self._track(self.other, dirty=True)], self.target)
+        bank = bystanders_from_tracks(
+            [self._track(self.other, dirty=True)], self.target, embedding_space_id=W600K_SPACE)
         self.assertEqual(len(bank), 0)
 
     def test_short_fragment_is_never_a_bystander(self):
-        bank = bystanders_from_tracks([self._track(self.other, n=2)], self.target)
+        bank = bystanders_from_tracks(
+            [self._track(self.other, n=2)], self.target, embedding_space_id=W600K_SPACE)
         self.assertEqual(len(bank), 0)
 
     def test_fragments_of_one_person_merge(self):
         frags = [self._track(self.other, n=30),
                  self._track(_mix(self.other, _vec(5), 0.95), n=8)]
-        bank = bystanders_from_tracks(frags, self.target)
+        bank = bystanders_from_tracks(frags, self.target, embedding_space_id=W600K_SPACE)
         self.assertEqual(len(bank), 1)
 
     def test_gate_with_registered_bystander_end_to_end(self):
-        bank = bystanders_from_tracks([self._track(self.other)], self.target)
+        bank = bystanders_from_tracks(
+            [self._track(self.other)], self.target, embedding_space_id=W600K_SPACE)
         # a face that is half target, half bystander
         face = _mix(_vec(1), self.other, 0.5)
-        s_t = self.target.similarity(face)
-        s_b, j = bank.max_similarity(face)
+        s_t = self.target.similarity(face, embedding_space_id=W600K_SPACE)
+        s_b, j = bank.max_similarity(face, embedding_space_id=W600K_SPACE)
         d = differential_margin_gate(s_t, s_b, bystander_index=j)
         self.assertFalse(d.bound)                  # ambiguous -> refused
-        pure = differential_margin_gate(self.target.similarity(_vec(1)),
-                                        bank.max_similarity(_vec(1))[0])
+        pure = differential_margin_gate(
+            self.target.similarity(_vec(1), embedding_space_id=W600K_SPACE),
+            bank.max_similarity(_vec(1), embedding_space_id=W600K_SPACE)[0])
         self.assertTrue(pure.bound)
+
+    def test_bystander_builder_rejects_mismatched_target_space(self):
+        with self.assertRaisesRegex(ValueError, 'target embedding namespace mismatch'):
+            bystanders_from_tracks(
+                [self._track(self.other)], self.target, embedding_space_id=ADAFACE_SPACE)
+
+    def test_bystander_builder_rejects_mismatched_bystander_bank_space(self):
+        bank = IdentityBank(embedding_space_id=ADAFACE_SPACE)
+        with self.assertRaisesRegex(ValueError, 'bystander embedding namespace mismatch'):
+            bystanders_from_tracks(
+                [self._track(self.other)], self.target,
+                embedding_space_id=W600K_SPACE, bank=bank)
+
+    def test_bystander_builder_requires_explicit_space(self):
+        with self.assertRaisesRegex(ValueError, 'embedding_space_id is required'):
+            bystanders_from_tracks([self._track(self.other)], self.target)
 
 
 if __name__ == '__main__':

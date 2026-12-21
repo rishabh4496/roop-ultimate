@@ -40,7 +40,7 @@ it against what is currently loaded.  A person or source that has since been
 removed FAILS the job with a reason — it is never silently re-resolved to a
 different person, a skip, or whatever the UI happens to show at that moment.
 """
-from roop import stage_telemetry
+from roop import queue_transitions, stage_telemetry
 from roop.degrade import swallowed as _swallowed
 
 from fastapi import APIRouter, Body
@@ -92,6 +92,27 @@ _benchmark_running = lambda: False           # noqa: E731
 # compares against belong to that media.  None (tests) skips validation.
 _selection_invalidation = None
 
+
+def _terms_refusal():
+    """Use the same intended-use gate as `/api/swap` without an import cycle.
+
+    `api.py` imports this router before it finishes registering routes, so the
+    shared helper is resolved only when a request reaches the queue start
+    handler. At that point `api` is fully initialized.
+    """
+    from api import _terms_refusal as refuse
+    return refuse()
+
+
+def _project_consent_refusal(project_id, payload, operation):
+    from api import _authorize_project_consent
+    allowed, reason = _authorize_project_consent(project_id, payload, operation)
+    if allowed:
+        return None
+    return JSONResponse(status_code=403, content={
+        "message": f"Project authorization required: {reason}",
+        "consent_required": True})
+
 QUEUE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "queue.json")
 
 # Canonical job lifecycle.  `status` below is retained as a compatibility
@@ -131,6 +152,9 @@ _runner = None
 # retires instead of dispatching into the next one — see _loop.
 _generation = 0
 _cancel_requested = set()
+# A queue-start checkbox applies to this live process and these jobs only. Never
+# persist this set: a consent_attested bit from queue.json is not a new action.
+_fresh_attested_job_ids = set()
 
 
 def _empty_progress():
@@ -158,12 +182,38 @@ def _state(job):
     return current
 
 
+# Queue state -> the P6B lifecycle table's state. PREPARING and PROCESSING are both RUNNING there.
+_LIFECYCLE = {
+    "QUEUED": "QUEUED", "PREPARING": "RUNNING", "PROCESSING": "RUNNING",
+    "PAUSE_REQUESTED": "PAUSE_REQUESTED", "PAUSED": "PAUSED", "COMPLETED": "COMPLETED",
+    "FAILED": "FAILED", "CANCELLED": "CANCELLED", "INTERRUPTED": "CANCELLED",
+    "RECOVERABLE": "RECOVERY_REQUIRED",
+}
+
+
+def _audit_transition(job, new_state):
+    """Report (never block) a queue edge that the P6B lifecycle table does not allow.
+
+    shortcut: observe-only. The UI retries stopped jobs (CANCELLED -> QUEUED) and the queue
+    completes RUNNING -> COMPLETED without a VERIFYING state, so enforcing the table would
+    break shipped behaviour. Move to enforcement once those edges are reconciled."""
+    old, new = _LIFECYCLE.get(job.get("state")), _LIFECYCLE[new_state]
+    if old is None or old == new:
+        return
+    try:
+        queue_transitions.transition(old, new)
+    except ValueError as exc:
+        _swallowed("routes_queue.py:_set_state", exc,
+                   f"queue edge {job.get('state')} -> {new_state} is outside the P6B lifecycle table; allowed")
+
+
 def _set_state(job, new_state, persist=False):
     """Move `job` to `new_state`. `persist=True` also writes the queue file, for the
     transitions no caller saves right after (PROCESSING, PAUSED / PAUSE_REQUESTED):
     a crash in any of the ten states must find that state on disk, not the previous one."""
     if new_state not in JOB_STATES:
         raise ValueError(f"unknown queue state: {new_state}")
+    _audit_transition(job, new_state)
     job["state"] = new_state
     job["status"] = _LEGACY_STATUS[new_state]
     job["recoverable"] = new_state == "RECOVERABLE"
@@ -221,6 +271,11 @@ def _normalize_loaded_job(job):
     job.setdefault("error", "")
     job.setdefault("started", 0.0)
     job.setdefault("finished", 0.0)
+    # Old queue files may contain this bit from a prior UI action. It is not a
+    # durable consent record and must never authorize a recovered worker.
+    payload = job.get("payload")
+    if isinstance(payload, dict):
+        payload.pop("consent_attested", None)
     _set_state(job, state_value)
     return job
 
@@ -539,6 +594,9 @@ def queue_duplicate(payload: dict = Body(...)):
 @router.post("/api/queue/retry")
 def queue_retry(payload: dict = Body(default={})):
     """Put failed/stopped jobs back to pending (one by id, or all of them)."""
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
     job_id = payload.get("id")
     with _lock:
         targets = ([_find(str(job_id))] if job_id
@@ -619,7 +677,7 @@ def _announce_segment(job, spec, state, **detail):
 def _segment_path(job, spec):
     from roop.segment_output import segment_destination
     ext = "." + str(getattr(roop_globals.CFG, "output_video_format", "mp4") or "mp4")
-    return segment_destination(roop_globals.output_path, spec, ext)
+    return segment_destination(roop_globals.output_path or "", spec, ext)
 
 
 def _group_pairs_locked(group_id):
@@ -735,8 +793,25 @@ def _next_pending():
     return None
 
 
-def _run_one(job):
+def _is_terms_refusal(response) -> bool:
+    """Recognize the shared API's structured 403 without trusting its prose."""
+    if getattr(response, "status_code", None) != 403:
+        return False
+    try:
+        body = json.loads(response.body)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return bool(isinstance(body, dict) and body.get("terms_required"))
+
+
+def _run_one(job, runtime_lease=None):
     """Dispatch one job and block until it finishes. Returns (state, error)."""
+    refused = _terms_refusal()
+    if refused is not None:
+        return "QUEUED", "accept current intended-use terms before this queued job can run"
+    with _lock:
+        if job.get("consent_revoked"):
+            return "FAILED", "project consent was revoked; explicitly attest again to restart this job"
     job["processing_started"] = False
     if job.get("cancel_requested") or job["id"] in _cancel_requested:
         return "CANCELLED", "cancelled before processing"
@@ -833,6 +908,12 @@ def _run_one(job):
     _apply_segment(list_files_process[idx], job)
 
     payload = dict(job.get("payload") or {})
+    # Treat the persisted bit as stale. A fresh checkbox is represented only by
+    # the process-local job id set below; turn it into a saved project record
+    # before the API render path and then pass the worker a validation-only
+    # payload. Revocation and this authorization use the same queue->checkpoint
+    # lock order, so revoke cannot race a late implicit grant.
+    payload.pop("consent_attested", None)
     payload["target_index"] = idx
     actual_media_id = getattr(list_files_process[idx], "media_id", "") or ""
     if not actual_media_id and _ensure_target_media_id is not None:
@@ -868,6 +949,26 @@ def _run_one(job):
             _swallowed("routes_queue.py:504", exc, "fallback continued")
             return "FAILED", f"could not create processing checkpoint: {exc}"
     if project_id:
+        with _lock:
+            live = _find(job["id"])
+            if live is None or live.get("consent_revoked"):
+                return "FAILED", "project consent was revoked; explicitly attest again to restart this job"
+            fresh_attestation = job["id"] in _fresh_attested_job_ids
+            allowed = _project_consent_refusal(
+                project_id,
+                {"consent_attested": True} if fresh_attestation else {},
+                "render" if fresh_attestation else "resume")
+            if allowed is not None:
+                _fresh_attested_job_ids.discard(job["id"])
+                return "FAILED", "project authorization required before queued render"
+            _fresh_attested_job_ids.discard(job["id"])
+            payload["_consent_operation"] = "render" if fresh_attestation else "resume"
+            job_payload = dict(job.get("payload") or {})
+            job_payload.pop("consent_attested", None)
+            job["payload"] = job_payload
+            job.pop("resume_pending", None)
+            job.pop("consent_revoked", None)
+            _save()
         payload["_project_id"] = project_id
 
     _set_state(job, "PROCESSING", persist=True)
@@ -893,7 +994,9 @@ def _run_one(job):
         _announce_segment(job, spec, "PROCESSING")
     run_started = time.time()
     try:
-        _run_swap(payload)          # blocking; clears processing in its own finally
+        run_result = _invoke_run_swap(payload, runtime_lease=runtime_lease)
+        if _is_terms_refusal(run_result):
+            return "QUEUED", "accept current intended-use terms before this queued job can run"
 
         # Auto-Fallback Enhancer Retry on Error
         if _progress.get("error") and (payload.get("auto_fallback") or job.get("auto_fallback")):
@@ -901,7 +1004,7 @@ def _run_one(job):
             if payload.get("enhancer") != "None":
                 _progress.update({"error": "", "desc": f"Auto-retrying with enhancer=None due to error: {err_msg}"})
                 payload["enhancer"] = "None"
-                _run_swap(payload)
+                _invoke_run_swap(payload, runtime_lease=runtime_lease)
     finally:
         roop_globals._segment_spec = None
         roop_globals._dashboard_job = None
@@ -929,6 +1032,27 @@ def _run_one(job):
     if not roop_globals.processing and _progress.get("progress", 0.0) < 1.0:
         return "INTERRUPTED", "processing stopped before completion"
     return "COMPLETED", ""
+
+
+def _invoke_run_swap(payload, *, runtime_lease=None):
+    """Pass the queue-owned lease to the real API seam, preserving small test doubles."""
+    if runtime_lease is None:
+        return _run_swap(payload)
+    try:
+        import inspect
+        parameters = inspect.signature(_run_swap).parameters
+    except (TypeError, ValueError):
+        parameters = {}
+    if "runtime_lease" in parameters:
+        return _run_swap(payload, runtime_lease=runtime_lease,
+                         release_runtime_lease=False)
+    return _run_swap(payload)
+
+
+def _try_runtime_lease():
+    """Import the shared updater fence lazily to keep the queue harness light."""
+    from update_lock import try_acquire_runtime_lease
+    return try_acquire_runtime_lease()
 
 
 def _say(msg):
@@ -961,6 +1085,9 @@ def _loop(gen):
     """
     finished_all = False
     while True:
+        terms_refused = False
+        lease_refused = False
+        runtime_lease = None
         with _lock:
             if not _queue["running"] or gen != _generation:
                 break
@@ -980,19 +1107,55 @@ def _loop(gen):
                     _say("[Queue] all jobs finished")
                     finished_all = True
                     break
-                _set_state(job, "PREPARING")
-                job["started"] = time.time()
-                job["error"] = ""
-                job["cancel_requested"] = False
-                _queue["current"] = job["id"]
-                _save()
+                refused = _terms_refusal()
+                if refused is not None:
+                    # Leave the job runnable. The operator can acknowledge the
+                    # current terms and start this same queue again.
+                    job["error"] = "accept current intended-use terms to continue this queue"
+                    _queue["running"] = False
+                    _queue["paused"] = False
+                    _queue["current"] = None
+                    _save()
+                    terms_refused = True
+                else:
+                    try:
+                        runtime_lease = _try_runtime_lease()
+                    except Exception as exc:
+                        _swallowed("routes_queue.py:_loop.runtime_lease", exc, "admission refused", strict=False)
+                        lease_error = f"render admission could not verify updater state: {exc}"
+                        runtime_lease = None
+                    else:
+                        lease_error = "an update transaction is active or awaiting recovery"
+                    if runtime_lease is None:
+                        # Keep the job queued and do not persist PREPARING or
+                        # PROCESSING. The updater owns the same lease, so this
+                        # is a normal admission refusal, not a failed render.
+                        job["error"] = lease_error
+                        _queue["running"] = False
+                        _queue["paused"] = False
+                        _queue["current"] = None
+                        _save()
+                        lease_refused = True
+                    else:
+                        _set_state(job, "PREPARING")
+                        job["started"] = time.time()
+                        job["error"] = ""
+                        job["cancel_requested"] = False
+                        _queue["current"] = job["id"]
+                        _save()
+        if terms_refused:
+            _say("[Queue] stopped before the next job: accept current intended-use terms; pending jobs remain queued")
+            break
+        if lease_refused:
+            _say("[Queue] update transaction active or awaiting recovery; pending jobs remain queued")
+            break
         if job is None:
             time.sleep(0.25)     # paused — hold without burning the CPU
             continue
 
         _say(f'[Queue] running "{job["target_name"]}"')
         try:
-            status, error = _run_one(job)
+            status, error = _run_one(job, runtime_lease=runtime_lease)
         except Exception as e:          # a crashed job must not kill the batch
             import traceback
             traceback.print_exc()
@@ -1002,10 +1165,18 @@ def _loop(gen):
             except Exception as _ce:
                 _swallowed("routes_queue:crash_autopsy", _ce)
             status, error = "FAILED", str(e)
+        finally:
+            if runtime_lease is not None:
+                try:
+                    runtime_lease.release()
+                except Exception as exc:
+                    _swallowed("routes_queue.py:runtime_lease_release", exc,
+                               "queue status bookkeeping continued")
 
         try:
             with _lock:
                 live = _find(job["id"])   # it may have been edited or removed meanwhile
+                _fresh_attested_job_ids.discard(job["id"])
                 if live is not None:
                     _set_state(live, status)
                     live["error"] = error
@@ -1050,6 +1221,9 @@ def _loop(gen):
             # over, and the remaining jobs are the whole point of a queue.
             import traceback
             traceback.print_exc()
+    with _lock:
+        if gen == _generation and not _queue["running"]:
+            _fresh_attested_job_ids.clear()
     if finished_all:
         _print_batch_summary()
 
@@ -1119,12 +1293,15 @@ except Exception as _exc:          # the queue works without the dashboard
 
 
 @router.post("/api/queue/start")
-def queue_start():
-    global _runner, _generation
+def queue_start(payload: dict = Body(default={})):
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
     with _lock:
         if _queue["running"]:
             return _snapshot()
-        if not any(_state(j) in RUNNABLE_STATES for j in _queue["jobs"]):
+        if not any(_state(j) in RUNNABLE_STATES or j.get("consent_revoked")
+                   for j in _queue["jobs"]):
             return JSONResponse(status_code=400,
                                 content={"message": "nothing left to run — retry or add a job"})
         if _progress["processing"]:
@@ -1134,6 +1311,50 @@ def queue_start():
             return JSONResponse(status_code=409,
                                 content={"message": "the hardware benchmark is running — "
                                                     "cancel it first, or wait for it to finish"})
+        if not isinstance(payload, dict) or payload.get("consent_attested") is not True:
+            return JSONResponse(status_code=403, content={
+                "message": "Confirm authorization for every queued target, person and source before starting.",
+                "consent_required": True})
+    return _start_queue(consent_attested=True)
+
+
+def _start_queue(consent_attested, *, consent_checked=False):
+    """Start dispatch after an HTTP attestation or a successful project-scope check."""
+    global _runner, _generation
+    with _lock:
+        if _queue["running"]:
+            return _snapshot()
+        if _progress["processing"]:
+            return JSONResponse(status_code=409,
+                                content={"message": "a single run is already processing"})
+        if _benchmark_running():
+            return JSONResponse(status_code=409,
+                                content={"message": "the hardware benchmark is running — "
+                                                    "cancel it first, or wait for it to finish"})
+        if not consent_checked and consent_attested is not True:
+            return JSONResponse(status_code=403, content={
+                "message": "Confirm authorization for every queued target, person and source before starting.",
+                "consent_required": True})
+        if consent_attested is True and not consent_checked:
+            # The request grants a process-local, one-dispatch authorization. Do
+            # not serialize the checkbox into queue.json where a later process
+            # could mistake it for fresh consent.
+            _fresh_attested_job_ids.clear()
+            for job in _queue["jobs"]:
+                if _state(job) in RUNNABLE_STATES or job.get("consent_revoked"):
+                    if job.get("consent_revoked"):
+                        job.pop("consent_revoked", None)
+                        _set_state(job, "QUEUED")
+                        job.update({"error": "", "finished": 0.0, "cancel_requested": False})
+                    job.pop("resume_pending", None)
+                    payload = dict(job.get("payload") or {})
+                    payload.pop("consent_attested", None)
+                    job["payload"] = payload
+                    _fresh_attested_job_ids.add(job["id"])
+            _save()
+        if not any(_state(j) in RUNNABLE_STATES for j in _queue["jobs"]):
+            return JSONResponse(status_code=400,
+                                content={"message": "nothing left to run — retry or add a job"})
         pause_controller.cancel()
         _queue["running"] = True
         _queue["paused"] = False
@@ -1144,6 +1365,38 @@ def queue_start():
     _runner = threading.Thread(target=_loop, args=(gen,), name="queue-runner", daemon=True)
     _runner.start()
     return _snapshot()
+
+
+def revoke_project_jobs(project_id: str):
+    """Invalidate pending queue authority for a project after consent revocation.
+
+    The queue lock is intentionally acquired before the checkpoint consent lock
+    used by the worker. This serializes revoke with worker authorization. Active
+    workers are marked so the project route can also stop the in-flight render.
+    """
+    project_id = str(project_id or "")
+    if not project_id:
+        return 0
+    disabled = 0
+    with _lock:
+        for job in _queue["jobs"]:
+            if str(job.get("project_id") or "") != project_id:
+                continue
+            payload = dict(job.get("payload") or {})
+            payload.pop("consent_attested", None)
+            job["payload"] = payload
+            _fresh_attested_job_ids.discard(job.get("id"))
+            state_value = _state(job)
+            if state_value in RUNNABLE_STATES or state_value in (
+                    "PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED"):
+                job["consent_revoked"] = True
+                if state_value in RUNNABLE_STATES:
+                    _set_state(job, "FAILED")
+                    job["error"] = "project consent revoked; fresh attestation required"
+                    job["finished"] = time.time()
+                disabled += 1
+        _save()
+    return disabled
 
 
 @router.post("/api/queue/pause")
@@ -1174,6 +1427,9 @@ def queue_pause():
 
 @router.post("/api/queue/resume")
 def queue_resume(payload: dict | None = Body(default=None)):
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
     # A recovered project must pass the same identity/environment validation as
     # the Projects screen. Never turn a stale queue entry into a silent new run.
     payload = payload if isinstance(payload, dict) else {}
@@ -1185,6 +1441,18 @@ def queue_resume(payload: dict | None = Body(default=None)):
             selected_state = _state(selected) if selected else ""
         if selected is None:
             return JSONResponse(status_code=404, content={"message": "no such job"})
+        attested = payload.get("consent_attested") is True
+        consent_checked = False
+        if selected_state == "RECOVERABLE" and project_id:
+            refused = _project_consent_refusal(
+                project_id, payload if attested else {}, "resume")
+            if refused is not None:
+                return refused
+            consent_checked = True
+        elif selected_state == "RECOVERABLE" and not attested:
+            return JSONResponse(status_code=403, content={
+                "message": "Confirm authorization for this recovered job before resuming.",
+                "consent_required": True})
         if selected_state == "RECOVERABLE" and project_id and _validate_project is not None:
             try:
                 reasons = list(_validate_project(project_id, selected.get("payload") or {},
@@ -1201,7 +1469,10 @@ def queue_resume(payload: dict | None = Body(default=None)):
                     "reasons": reasons,
                 })
         if selected_state == "RECOVERABLE":
-            return resume_project_job(project_id) if project_id else _resume_job(job_id)
+            return (resume_project_job(project_id, consent_attested=attested,
+                                       consent_checked=consent_checked)
+                    if project_id and consent_checked else
+                    _resume_job(job_id, consent_attested=attested))
     pause_controller.resume()
     with _lock:
         _queue["paused"] = False
@@ -1217,7 +1488,14 @@ def queue_resume(payload: dict | None = Body(default=None)):
     return _snapshot()
 
 
-def _resume_job(job_id):
+def _resume_job(job_id, *, consent_attested=False):
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    if consent_attested is not True:
+        return JSONResponse(status_code=403, content={
+            "message": "Confirm authorization for this recovered job before resuming.",
+            "consent_required": True})
     with _lock:
         job = _find(job_id)
         if job is None:
@@ -1227,11 +1505,20 @@ def _resume_job(job_id):
         _set_state(job, "QUEUED")
         job.update({"error": "", "finished": 0.0, "cancel_requested": False})
         _save()
-    return queue_start()
+    return _start_queue(consent_attested=consent_attested is True)
 
 
-def resume_project_job(project_id: str):
+def resume_project_job(project_id: str, *, consent_attested=False, consent_checked=False):
     """Make one validated persisted project runnable, without auto-resuming it."""
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    if not consent_checked:
+        refused = _project_consent_refusal(
+            project_id, {"consent_attested": True} if consent_attested is True else {}, "resume")
+        if refused is not None:
+            return refused
+        consent_checked = True
     try:
         import project_checkpoint as pc
         from roop.journal import verify_and_recover_segments
@@ -1255,8 +1542,9 @@ def resume_project_job(project_id: str):
             return JSONResponse(status_code=409, content={"message": "project is already processing"})
         _set_state(job, "QUEUED")
         job.update({"error": "", "finished": 0.0, "cancel_requested": False})
+        job["resume_pending"] = True
         _save()
-    return queue_start()
+    return _start_queue(consent_attested=consent_attested is True, consent_checked=True)
 
 
 def mark_project_checkpoint(project_id: str, state_value: str):
@@ -1383,7 +1671,7 @@ _RERENDERABLE = ("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED", "RECOVERABLE
 
 def _segment_groups_snapshot():
     from roop import segment_output
-    out_dir = roop_globals.output_path
+    out_dir = roop_globals.output_path or ""      # unset until startup picks one
     with _lock:
         groups = {}
         for job in _queue["jobs"]:
@@ -1488,6 +1776,18 @@ def queue_segment_rerender(payload: dict = Body(...)):
     """Queue ONE slice again. Its file is replaced when it finishes, no other slice is touched, and
     when the whole split is complete again it is re-joined (`_join_if_group_done`). `start: true`
     also starts the runner if it is idle."""
+    start_requested = bool(payload.get("start"))
+    with _lock:
+        queue_running = bool(_queue["running"])
+    if start_requested or queue_running:
+        if not isinstance(payload, dict) or payload.get("consent_attested") is not True:
+            return JSONResponse(status_code=403, content={
+                "message": "Confirm authorization for this slice and its target, person and source before re-rendering.",
+                "consent_required": True})
+        refused = _terms_refusal()
+        if refused is not None:
+            return refused
+
     job_id = str(payload.get("id") or "")
     with _lock:
         job = _find(job_id)
@@ -1505,8 +1805,10 @@ def queue_segment_rerender(payload: dict = Body(...)):
         for j in group:
             j.pop("group_join", None)           # the old join no longer describes the set
         _save()
-    if payload.get("start") and not _queue["running"]:
-        queue_start()
+    if start_requested and not _queue["running"]:
+        start_result = queue_start({"consent_attested": True})
+        if getattr(start_result, "status_code", None) is not None:
+            return start_result
     return {"queue": _snapshot(), "groups": _segment_groups_snapshot()}
 
 

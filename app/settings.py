@@ -34,7 +34,7 @@ from roop import stage4_settings
 
 UI_SETTINGS = (
     # Server
-    ('server_share', 'Public server (share)', 'Server'),
+    ('server_share', 'Share server (HTTPS proxy required)', 'Server'),
     ('clear_output', 'Clear output folder before each run', 'Server'),
     ('server_name', 'Server name', 'Server'),
     ('server_port', 'Server port', 'Server'),
@@ -1215,6 +1215,8 @@ class Settings:
         self.ultramax_detail_weight = float(self.default_get(data, 'ultramax_detail_weight', 0.75))
         self.ultramax_texture_detail = float(self.default_get(data, 'ultramax_texture_detail', 0.42))
         self.ultramax_grain_match = float(self.default_get(data, 'ultramax_grain_match', 0.30))
+        # Optional engine3d bridge: default OFF until P1 asset/camera/rights gates and held-out qualification pass.
+        self.engine3d_bridge_enabled = bool(self.default_get(data, 'engine3d_bridge_enabled', False))
         self.ultramax_local_color = bool(self.default_get(data, 'ultramax_local_color', True))
         self.ultramax_eye_protect = float(self.default_get(data, 'ultramax_eye_protect', 0.65))
         # Dense-landmark smoothing. Rides on stabilize_face: the kps filter above
@@ -1684,6 +1686,7 @@ class Settings:
             'ultramax_detail_weight': self.ultramax_detail_weight,
             'ultramax_texture_detail': self.ultramax_texture_detail,
             'ultramax_grain_match': self.ultramax_grain_match,
+            'engine3d_bridge_enabled': self.engine3d_bridge_enabled,
             'ultramax_local_color': self.ultramax_local_color,
             'ultramax_eye_protect': self.ultramax_eye_protect,
             'stabilize_landmarks': self.stabilize_landmarks,

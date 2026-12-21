@@ -65,6 +65,15 @@ class TestSceneCutDetectionAndBufferFlushing(unittest.TestCase):
         mgr._landmark_smoother = MagicMock()
         mgr._hf_stabilizer = MagicMock()
         mgr._target_appearance = MagicMock()
+        mgr._temporal_occlusion = None
+        local_landmark = MagicMock()
+        local_hf = MagicMock()
+        local_appearance = MagicMock()
+        mgr._temporal_engine.side_effect = lambda name: {
+            'landmark_smoother': local_landmark,
+            'hf_stabilizer': local_hf,
+            'target_appearance': local_appearance,
+        }.get(name)
 
         flushed = flush_pipeline_temporal_buffers(mgr)
         self.assertTrue(flushed.get('face_swapper_temporal'))
@@ -75,9 +84,12 @@ class TestSceneCutDetectionAndBufferFlushing(unittest.TestCase):
         # A cut flushes the tracks only; reset() would also zero the run's tallies (Stage 5).
         mgr._landmark_smoother.flush_state.assert_called_once()
         mgr._hf_stabilizer.flush_state.assert_called_once()
+        local_landmark.flush_state.assert_called_once()
+        local_hf.flush_state.assert_called_once()
         mgr._landmark_smoother.reset.assert_not_called()
         mgr._hf_stabilizer.reset.assert_not_called()
         mgr._target_appearance.reset.assert_called_once()
+        local_appearance.reset.assert_called_once()
 
 
 class TestFaceIdentityClusteringAndHungarianMatching(unittest.TestCase):
@@ -317,6 +329,7 @@ class TestFaceBankAndMultiTargetMapping(unittest.TestCase):
     def test_api_autocluster_groups_same_identities(self):
         import roop.globals as roop_globals
         from api import target_autocluster, list_files_process, ProcessEntry
+        from roop.recognition_registry import get_model_spec
         import api
         entry = ProcessEntry("fake.mp4", 100, 10, 1)
         api._ensure_target_media_id(entry)
@@ -328,12 +341,13 @@ class TestFaceBankAndMultiTargetMapping(unittest.TestCase):
             rng = np.random.RandomState(999)
             e1 = normalize_embedding(rng.randn(512))
             e2 = normalize_embedding(rng.randn(512))
+            space_id = get_model_spec("default").embedding_space_id
 
             # Two angles of Person 1, two angles of Person 2
-            f1_a = {'embedding': normalize_embedding(e1 + rng.randn(512) * 0.005)}
-            f1_b = {'embedding': normalize_embedding(e1 + rng.randn(512) * 0.005)}
-            f2_a = {'embedding': normalize_embedding(e2 + rng.randn(512) * 0.005)}
-            f2_b = {'embedding': normalize_embedding(e2 + rng.randn(512) * 0.005)}
+            f1_a = {'embedding': normalize_embedding(e1 + rng.randn(512) * 0.005), 'embedding_space_id': space_id}
+            f1_b = {'embedding': normalize_embedding(e1 + rng.randn(512) * 0.005), 'embedding_space_id': space_id}
+            f2_a = {'embedding': normalize_embedding(e2 + rng.randn(512) * 0.005), 'embedding_space_id': space_id}
+            f2_b = {'embedding': normalize_embedding(e2 + rng.randn(512) * 0.005), 'embedding_space_id': space_id}
 
             roop_globals.TARGET_FACES.clear()
             roop_globals.TARGET_FACES.extend([f1_a, f1_b, f2_a, f2_b])

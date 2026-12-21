@@ -1,0 +1,10 @@
+COMMAND: pytest.exe tests/test_v5_stage_ledger.py -q
+CWD: repo root
+EXIT=0
+........................................................s............... [ 85%]
+............                                                             [100%]
+83 passed, 1 skipped in 11.90s
+Exception ignored in: <function Console.__del__ at 0x0000029B828D3E20>
+Traceback (most recent call last):
+  File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pyreadline3\console\console.py", line 256, in __del__
+OSError: [WinError -1073741816] Windows Error 0xc0000008

@@ -79,6 +79,8 @@ class BatchProcessingMixin:
         except Exception:
             pass
         self._writer_error = None
+        if getattr(self, '_nonfrontal_router', None) is not None:
+            self._nonfrontal_router.reset()   # latched verdicts must not leak between clips
         # Dependencies are bound at call time because ProcessMgr owns the
         # shared runtime instrumentation and scheduler singletons. This keeps
         # the extracted batch boundary explicit without creating a second copy
@@ -94,7 +96,7 @@ class BatchProcessingMixin:
         from queue import Queue
         from threading import Thread
         from roop.ProcessMgr import (
-            _audit_report, _audit_reset,
+            _audit_report, _audit_reset, _MAX_STAB_WARMUP, StreamingStabilizationHistory,
             _configure_opencv_worker_threads, _prof, _prof_report, _prof_reset,
             bar_write, set_detailed_profiler, set_runtime_monitor,
             ChunkedProgress, FFMPEG_VideoWriter, PROGRESS_BAR_FORMAT,
@@ -140,6 +142,8 @@ class BatchProcessingMixin:
         # Stage 17: a distributed GOP chunk renders as its own local clip (frames 0..n) but its driving audio is the WHOLE
         # source track, so the chunk's absolute start frame is added here. 0 everywhere else.
         self._lipsync_frame_start = frame_start + int(getattr(roop.globals, 'lipsync_frame_offset', 0) or 0)
+        # source_portfolio's frame LUT is keyed by absolute decoder frame; the render counts from its start.
+        self._angle_frame_offset = self._lipsync_frame_start
         # Stage 11: roto zones and identity pins are keyed by the UI's 1-based absolute frame number.
         roop.globals.roto_frame_base = int(frame_start or 0) + 1
         roop.globals.roto_preview_frame = None
@@ -223,19 +227,180 @@ class BatchProcessingMixin:
         # together, so one of them accumulating across clips while the other does
         # not is worse than either being wrong alone.
         _prof_reset()
+        _temporal_identity_enabled = bool(
+            getattr(getattr(self, '_temporal_identity', None), 'enabled', False))
+        _temporal_occlusion_enabled = bool(
+            getattr(getattr(self, '_temporal_occlusion', None), 'enabled', False))
         _temporal_expression_enabled = bool(
             getattr(getattr(self, '_temporal_expression', None), 'enabled', False))
+        _target_appearance_enabled = bool(
+            getattr(getattr(self, '_target_appearance', None), 'enabled', False))
+        _temporal_state_enabled = (_temporal_identity_enabled
+                                   or _temporal_occlusion_enabled
+                                   or _temporal_expression_enabled)
+        _temporal_compositing_enabled = bool(
+            getattr(getattr(self, '_temporal_compositing', None), 'enabled', False))
+        _temporal_quality_enabled = bool(
+            getattr(getattr(self, '_temporal_quality', None), 'enabled', False))
         self._temporal_mode = bool(
             getattr(roop.globals, 'temporal_detection', False)
-            or _temporal_expression_enabled)
+            or _temporal_state_enabled or _temporal_compositing_enabled
+            or _temporal_quality_enabled)
         self._temporal_faces = None
         self._cast_order_cache = None     # holds the old dict otherwise (see _cast_slots)
         self.stage2_frame_plan = {}
         self._temporal_covered = 0
+        # A ProcessMgr instance can render more than one clip.  Never let a
+        # completed clip's compact stabilization context seed the next one.
         self._stab_history = None
-        self._stab_active = False
-        self._precomputed_mode = False
-        self._precomputed_kps = None
+        if self._temporal_mode:
+            self.kps_stabilizer = None
+            self._kps_stab_factory = None
+            # ...and with it the landmark smoother that hangs off `_apply_stab`,
+            # which is only reachable through the kps stabilizer just dropped.
+            # The tracking pre-pass owns the coupled kps+lm106 smoothing on this
+            # path (procmgr_tracking._build_temporal_faces) and reports its own
+            # per-track summary, so leaving this instance enabled would be a
+            # second, unreachable copy of the same feature -- and would make
+            # `_report_smoother_summaries` warn "enabled but never invoked" on
+            # every default render, which is a false alarm that would train a
+            # reader to ignore the one message that catches a real regression.
+            if self._landmark_smoother is not None:
+                self._landmark_smoother.enabled = False
+        _want_kps_stab = self.kps_stabilizer is not None
+        _want_enh_stab = self.enh_stabilizer is not None
+        _want_mask_stab = self.mask_stabilizer is not None
+        # Parallel stabilization is now the DEFAULT. Smoothing is sequential per
+        # face, not per clip, so a contiguous block primed with enough warm-up
+        # produces the same output as running the whole clip in order — and the
+        # warm-up needed for that is derived from the filter (see
+        # _stab_warmup_frames), not guessed. Turning it off costs 2-3x on the
+        # swap pass, measured, because the fallback is ONE thread.
+        # ROOP_STAB_PARALLEL=0 restores the sequential path.
+        # A temporal filter is a recurrence.  The normal path preserves one
+        # live state over the entire clip in the bounded decode -> CUDA ->
+        # encode stream, rather than priming a fresh block and discarding it.
+        # Keep the old block path as an explicit rollback only.
+        # DEFAULT '0' -- the streaming stream is OPT-IN, measured 2026-09-02.
+        #
+        # It is a real continuous FIFO with zero warm-up recompute, and that is
+        # exactly what makes it slow: `use_unified_scheduler` pins the run to
+        # ONE inference owner (`_inference_workers = 1` below), so decode fills
+        # a 3-deep queue that a single consumer drains. Counterbalanced ABBA,
+        # 141 output frames, production stabilizer settings, RTX 4070:
+        #
+        #     streaming (cuda_owner=1)   155.5 / 154.8 s   GPU peak 68-73%
+        #     parallel blocks (8 wkrs)   126.4 / 139.0 s   GPU peak 92-97%
+        #                                -> blocks +16.9%
+        #
+        # The worst block arm still beat the best streaming arm by 11.4%, and
+        # the block path does ~28% MORE inference to get there (361 face
+        # instances against 283, the excess being warm-up frames it
+        # re-processes). Output frame counts are identical, 141 in / 141 out.
+        #
+        # Note for anyone reading a thread profile before changing this: the
+        # FASTER arm has FEWER OS threads (198 mean against 256). Thread count
+        # and the GIL are not what gates this pipeline -- inference
+        # concurrency is. See also the Gate E sweep, 0.7% across threads 4..20.
+        _streaming_stabilization = (
+            (_want_kps_stab or _want_enh_stab or _want_mask_stab)
+            and os.environ.get('ROOP_STAB_STREAMING', '0') != '0')
+        _parallel_ok = os.environ.get('ROOP_STAB_PARALLEL', '1') != '0'
+        self._stab_warmup = self._stab_warmup_frames()
+        if _parallel_ok and self._stab_warmup >= _MAX_STAB_WARMUP:
+            # A filter this slow never forgets its seed within a bounded warm-up,
+            # so no block boundary can be made seam-free. Correctness wins.
+            print(f"[Stabilize] smoothing too slow to parallelise safely "
+                  f"(needs >{_MAX_STAB_WARMUP} warm-up frames) — staying sequential.")
+            _parallel_ok = False
+        # The opt-in identity and occlusion engines keep a per-track output
+        # history, so they need frames IN ORDER. That used to be satisfied by
+        # pinning the whole run to one worker, which cost 2.7x measured
+        # (12.90 -> 4.79 fps on the locked fixture, 2026-08-31) -- and the
+        # measurement that matters is that a plain `threads=1` control with no
+        # flag set was 4.79 too, so the entire cost was the pinning and none of
+        # it was the features.
+        #
+        # Ordered does not mean serial. The parallel-stabilization path already
+        # hands each worker a CONTIGUOUS block, runs it in frame order, gives it
+        # its own filter instances, and primes it with warm-up frames it then
+        # discards -- which is the same problem and the same solution. So these
+        # engines now ride that path (`clone_for_block` per block, warm-up from
+        # their own recurrences) instead of collapsing it.
+        #
+        # Expression is not here on purpose: its state is written by the
+        # sequential tracking pre-pass and `plan()` only reads, so it has always
+        # been safe at full width.
+        # TemporalIdentity blends each crop with the track's ordered output history, so it needs ordered blocks.
+        _want_temporal_identity = _temporal_identity_enabled
+        _want_temporal_occlusion = _temporal_occlusion_enabled
+        from roop.temporal_stabilizer import enabled as _stage2_enabled
+        _hf_needs_order = (_stage2_enabled() and getattr(getattr(self, '_hf_stabilizer', None), 'enabled', False)
+                           and not (_want_kps_stab or _want_mask_stab or _want_enh_stab))
+        _want_temporal_ordered = (_want_temporal_identity or _want_temporal_occlusion
+                                  or _target_appearance_enabled
+                                  or _temporal_compositing_enabled
+                                  or _temporal_quality_enabled or _hf_needs_order)
+        # 3x, i.e. warm-up overhead capped at 33%. Below that the priming costs
+        # more than the extra workers return, measured both ways on this fixture.
+        self._stab_min_block_multiple = 3 if _want_temporal_ordered else 1
+        use_parallel_stab = ((not _streaming_stabilization)
+                              and (_want_kps_stab or _want_enh_stab or _want_mask_stab
+                               or _want_temporal_ordered)
+                              and threads > 1 and _parallel_ok)
+        # shortcut: the two-pass keypoint precompute is not in the restored source, so kps-only smoothing that
+        # cannot run in parallel blocks takes the single-thread path; add the precompute to regain the threads.
+        _two_pass_ok = False
+        # 2-pass smooths sequentially in pass 1 and then swaps ROUND-ROBIN in
+        # pass 2. That is fine for a kps filter, whose work is finished before
+        # pass 2 begins, and useless here: the output history advances during the
+        # swap. So it is never an option for the temporal engines.
+        use_2pass = ((not _streaming_stabilization) and (not use_parallel_stab)
+                     and _want_kps_stab and not _want_enh_stab
+                     and not _want_mask_stab and not _want_temporal_ordered
+                     and threads > 1 and _two_pass_ok)
+        if _want_temporal_ordered and not use_parallel_stab and threads != 1:
+            # Only reached when the parallel path is unavailable outright
+            # (ROOP_STAB_PARALLEL=0, or a filter too slow to prime inside
+            # _MAX_STAB_WARMUP). Round-robin workers would advance one track's
+            # history out of order, so correctness still wins -- but say what it
+            # costs, because the symptom the user sees is `execution_threads=1`
+            # and a render at a third of its fps.
+            _label = ('TemporalIdentity' if _want_temporal_identity
+                      else 'TemporalOcclusion' if _want_temporal_occlusion
+                      else 'TemporalCompositing' if _temporal_compositing_enabled
+                      else 'Texture carry' if _hf_needs_order
+                      else 'TemporalQuality')
+            print(f'[{_label}] ordered output history and no parallel-block '
+                  f'path available: this run gets ONE worker instead of '
+                  f'{threads}.', flush=True)
+            threads = 1
+        if ((_want_kps_stab or _want_enh_stab or _want_mask_stab
+             or _want_temporal_ordered)
+                and not _streaming_stabilization and not use_2pass and not use_parallel_stab):
+            if threads != 1:
+                print("[Stabilize] Forcing single thread for temporal smoothing.")
+            threads = 1
+            self._stab_active = True
+            self._stab_t = 0
+            if self.kps_stabilizer is not None:
+                self.kps_stabilizer.reset()
+            if self.enh_stabilizer is not None:
+                self.enh_stabilizer.reset()
+            if self.mask_stabilizer is not None:
+                self.mask_stabilizer.reset()
+
+        if _streaming_stabilization:
+            # The one CUDA owner advances these exactly once per frame.  This
+            # is the rolling FIFO: no clone, no block boundary, no rework.
+            self._stab_active = True
+            self._stab_t = 0
+            self._stab_history = StreamingStabilizationHistory()
+            for _stab in (self.kps_stabilizer, self.enh_stabilizer,
+                          self.mask_stabilizer):
+                if _stab is not None:
+                    _stab.reset()
+
 
         # Animated WebP: OpenCV cannot decode it — use PIL-based reader instead
         is_awebp = source_video.lower().endswith('.webp')
@@ -465,6 +630,75 @@ class BatchProcessingMixin:
         # memory budget is counted in frames of this size. Only now, with the
         # dimensions known, can we tell how wide a stabilized run can actually
         # go — so the parallel/sequential choice made above gets one last look.
+        self._stab_frame_bytes = int(width) * int(height) * 3
+        if use_parallel_stab:
+            # The stabilization path owns its chunk queues. Never reuse the
+            # frame scheduler's depth for whole decoded chunks.
+            self._stab_chunk_queue_capacity = 1
+            _wu, _blk, _width, _bpc = self._stab_parallel_geometry(threads)
+            if _width < 2:
+                # 1-wide is single-threaded anyway, and paying the chunk
+                # buffering and block bookkeeping on top of that measured SLOWER
+                # than the plain sequential path (2.65 vs 2.92 fps at strength
+                # 1.0, 1080p). Take the path that is actually faster.
+                #
+                # RE-ASK THE 2-PASS QUESTION. It was answered above as
+                # `(not use_parallel_stab) and ...` while parallel was still on,
+                # so it came out False for a reason that has just stopped being
+                # true. Leaving it stale is what turned a memory-tight machine
+                # into a ONE-WORKER render: the kps-only path has a way to keep
+                # every thread (smooth sequentially in pass 1, swap
+                # multi-threaded in pass 2) and it was being skipped silently.
+                use_parallel_stab = False
+                # `not _want_temporal_ordered` for the same reason it is excluded
+                # above: pass 2 swaps round-robin, and the output history the
+                # identity/occlusion engines keep advances during the swap.
+                use_2pass = (_want_kps_stab and not _want_enh_stab
+                             and not _want_mask_stab and not _want_temporal_ordered
+                             and threads > 1 and _two_pass_ok)
+                orig_threads = threads
+                if _want_temporal_ordered:
+                    threads = 1
+                print(f"[Stabilize] warm-up {_wu}f needs {_blk}f blocks and only "
+                      f"one fits the memory budget — not chunking "
+                      f"(1-wide chunking is slower than the sequential path). "
+                      f"Raise ROOP_STAB_CHUNK_MB to widen it.")
+                if not use_2pass:
+                    # Say what it COSTS, at the moment it is decided. This used
+                    # to report only the stabilizer's chunk geometry, while the
+                    # thing the user actually sees -- `execution_threads=1` in
+                    # the progress bar, and a render at a fraction of its fps --
+                    # went unexplained thousands of log lines later.
+                    # `_warn_single_worker_on_gpu` cannot cover this: it runs in
+                    # batch_process, BEFORE this drop happens.
+                    print(f"[Stabilize] this run gets ONE worker thread instead "
+                          f"of {orig_threads}: temporal smoothing has to see frames "
+                          f"in order, and only the kps-only case can be split "
+                          f"into two passes (enhancer={_want_enh_stab}, "
+                          f"mask={_want_mask_stab}). Free RAM, or turn "
+                          f"stabilize_enhancer/stabilize_mask off to keep the "
+                          f"threads.")
+                    threads = 1
+                    self._stab_active = True
+                    self._stab_t = 0
+                    if self.kps_stabilizer is not None:
+                        self.kps_stabilizer.reset()
+                    if self.enh_stabilizer is not None:
+                        self.enh_stabilizer.reset()
+                    if self.mask_stabilizer is not None:
+                        self.mask_stabilizer.reset()
+            else:
+                # The initial capture was opened for the generic path. The
+                # parallel path opens its own sequential decoder below, so do
+                # not keep two FFmpeg/NVDEC readers alive for the same clip.
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception as _degrade_error:
+                        _swallowed("roop/ProcessMgr.py:2447", _degrade_error, "fallback continued")
+                        pass
+                    cap = None
+
         self.output_to_file = output_method != "Virtual Camera"
         self.output_to_cam = output_method == "Virtual Camera" or output_method == "Both"
 
@@ -894,7 +1128,7 @@ class BatchProcessingMixin:
             use_unified_scheduler = bool(
                 scheduler_enabled and self._runtime_scheduler is not None and
                 self._runtime_scheduler.frame_pipeline_allowed(
-                    stateful_stabilization=False))
+                    stateful_stabilization=use_parallel_stab or self._stab_active))
             if scheduler_enabled and self._runtime_scheduler is not None:
                 print('[RuntimeScheduler] unified coordinator ON: '
                       f"mode={'frame' if use_unified_scheduler else 'ordered-chunk'}, "
@@ -903,7 +1137,12 @@ class BatchProcessingMixin:
             if not use_unified_scheduler:
                 self._swap_batcher = self._make_swap_batcher(threads)
             print(_runtime_banner.runtime_selection_line(self, 'video'), flush=True)
-            if use_unified_scheduler:
+            if use_parallel_stab:
+                with ChunkedProgress(total=self.total_frames, desc='Processing', unit='frames', dynamic_ncols=True,
+                                     bar_format=progress_bar_format) as progress:
+                    self._run_stab_parallel(source_video, awebp_frames, frame_start, frame_end, frame_count,
+                                            threads, lambda: self.update_progress(progress))
+            elif use_unified_scheduler:
                 _inference_workers = 1
                 self._active_inference_workers = _inference_workers
                 print('[RuntimeScheduler] unified frame pipeline ON: '
@@ -998,10 +1237,11 @@ class BatchProcessingMixin:
                                 encoded_count = stage3_encoded_this_run(
                                     getattr(self, '_encoded_frame_count', None), writer)
                                 if encoded_count is not None and expected_count > 0:
-                                    assert encoded_count == expected_count, (
-                                        f"Stage 3 frame count parity mismatch: encoded {encoded_count} frames, "
-                                        f"expected {expected_count} frames for trim range"
-                                    )
+                                    if encoded_count != expected_count:
+                                        raise RuntimeError(
+                                            f"Stage 3 frame count parity mismatch: encoded {encoded_count} frames, "
+                                            f"expected {expected_count} frames for trim range"
+                                        )
                             writer.close()
                 except Exception as exc:
                     if failed:

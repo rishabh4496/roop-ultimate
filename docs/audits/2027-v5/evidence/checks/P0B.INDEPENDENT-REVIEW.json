@@ -1,0 +1,12 @@
+{
+  "stage_id": "P0B",
+  "check_id": "P0B.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "PASS_WITH_LIMITS: current independent reviewer p0b_current_evidence_review_20261220T003013Z supports the scoped P0B cleanup evidence with the manifest-permitted regression and link-boundary limitations.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P0B-independent-review-current-20261220T003013Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P0B-independent-review-current-20261220T003013Z.md"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "reviewer_id": "p7b_security_review",
+  "writer_id": "codex_orchestrator",
+  "stage": "P7B",
+  "title": "Independent review of content-bound receipts and output publication",
+  "decision": "PASS_WITH_LIMITS",
+  "decision_basis": "The reviewer confirmed that transaction recovery verifies the signed receipt set against final bytes, route verification requires the requested receipt to match its signed ledger entry, output listing marks only trusted content-verified items publishable, and deletion refuses internal transaction files. No remaining failure was found in the reviewed transaction/routing delta. The path replacement race and stale-v1 recovery test gap remain explicit limits.",
+  "scope": "Read-only review of app/roop/provenance_v2.py, app/routes_output.py, app/api.py, app/roop/core.py, app/tests/test_output_route_layout.py, app/tests/test_p7_provenance_v2.py and app/tests/test_api_access.py in the feat-roop-ultimate-2027 worktree.",
+  "findings": [
+    {
+      "id": "P7B-R1",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "A stale v2 sidecar or older non-matching transaction ledger no longer prevents recovery from a later signed transaction that matches current output bytes. The retained route regression test covers stale v2 sidecars, candidate retry and refusal to delete transaction ledgers."
+    },
+    {
+      "id": "P7B-R2",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "Output listing, relative and absolute output file routes, and media routes apply provenance status checks; untrusted self-signed media is content-verified but not labeled publishable."
+    },
+    {
+      "id": "P7B-R3",
+      "status": "carried_forward",
+      "severity": "medium",
+      "owner": "P7B security owner",
+      "target_stage": "P8G",
+      "summary": "The output route verifies a path and the streaming generator later reopens the path. A narrow same-user replacement between those operations can make streamed bytes differ from the verified bytes."
+    },
+    {
+      "id": "P7B-R4",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P7B security owner",
+      "target_stage": "P8G",
+      "summary": "The stale-v1-sidecar recovery branch calls the transaction recovery helper, but no direct test exercises a stale v1 sidecar followed by a valid prepared transaction."
+    }
+  ],
+  "limitations": [
+    "No real completed-job image or video render was signed and served through the postpass/API/UI path; tests use synthetic local PNG fixtures.",
+    "Local self-signed Ed25519 receipts establish byte integrity for a key, not publisher identity, subject consent or source rights. Key rotation/revocation and C2PA are not implemented.",
+    "Hardware is UNKNOWN when the probe is unavailable; no physical GPU, egress-denied operating-system, clean-install or live UI end-to-end run was performed.",
+    "A same-user path replacement between provenance verification and the later stream open remains a medium local race; carry to P8G.",
+    "The stale-v1-sidecar recovery branch lacks a direct regression test; carry to P8G."
+  ],
+  "tests_run_by_reviewer": false,
+  "edits_by_reviewer": false
+}

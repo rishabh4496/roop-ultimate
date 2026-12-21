@@ -80,6 +80,8 @@ class ProviderMatrix(unittest.TestCase):
         if ov_device:
             patches += [mock.patch.object(openvino_runner, "OpenVinoAsyncSession", _FakeOv),
                         mock.patch.object(openvino_runner, "device_name", return_value="Fake NPU")]
+        # the tiny test model is not a registry artifact; admission has its own tests
+        patches.append(mock.patch("roop.model_integrity.require_admitted_model_file", side_effect=lambda p: p))
         for p in patches:
             p.start()
             self.addCleanup(p.stop)

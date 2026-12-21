@@ -199,7 +199,12 @@ class TrajectoryCache:
         n = len(frames)
         rows = np.zeros(n, dtype=ROW)
         if n:
-            poses = np.full((n, 3), np.nan, dtype=np.float32)
+            poses = np.full((n, 3), np.nan, dtype=np.float32)          # NaN = no solvable pose for that face
+            from roop.head_pose import head_pose_from_kps
+            for i in range(n):
+                hp = head_pose_from_kps(kps_arr[i])
+                if hp is not None:
+                    poses[i] = (hp.yaw, hp.pitch, hp.roll)
             rows["frame"], rows["track"], rows["flags"] = frames, tracks, flags
             rows["kps"], rows["bbox"], rows["pose"] = kps_arr, bbox_arr, poses
             m = similarity_matrices(kps_arr, template_points(), sar)

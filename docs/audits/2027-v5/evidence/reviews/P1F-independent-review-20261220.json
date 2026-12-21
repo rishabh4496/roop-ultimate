@@ -1,0 +1,68 @@
+{
+  "reviewer_id": "P1FGReviewer_20261220",
+  "writer_id": "claude-p1f-writer",
+  "stage": "P1F",
+  "title": "Geometry/UV research bridge: qualification first, not mandatory model installation",
+  "decision": "FAIL",
+  "decision_basis": "Required P1F.geometry-tests passes (85 passed, exit 0). The bridge is default off and not wired into the app, and the math is covered by synthetic oracles. Must-fix P1F-R1: the rights/calibration gate accepts free-text strings and a self-declared calibration flag as evidence. Held-out qualification and the independent-review receipt are UNVERIFIED. Expected to move to PASS_WITH_LIMITS once P1F-R1 is fixed and the receipts exist.",
+  "scope": "Read-only independent review of V5 stage P1F. Branch feat/roop-ultimate-2027. Playbook: V5_AGENT_HANDOFF/roop_ultimate_2027_master_upgrade_playbook_v5.md lines 350-355. Manifest: docs/audits/2027-v5/evidence/v5-stage-manifest.json (P1F entry). SHA-256 (sha256sum) of files reviewed: app/roop/engine3d/contracts.py 149a25320b1b99b00ed4c8fbaab05977cf240362f362092eb2d855f7c61c1cfc; app/roop/engine3d/projection.py 4363556691f06b75e6cee88e2a743a159cee61365a38a96d61792384395ba459; app/roop/engine3d/capabilities.py 597801b7412d529bccf9d7e6f4d62d0636ca9cf8789fb7f01dfc73029920d56f; app/roop/engine3d/pipeline_3dmm.py 61f037e4a317e59317bcba56ef960e93788ecc129c9d9bd8cbe148bffb0a1fb4; app/roop/engine3d/pose_solver.py 7f2133a1add0900c3756a6843e3902f17c3cd4fbcfaf69fbab6f96e1eccd3b84; app/roop/engine3d/uv_baker.py eb97ce35b82c8e51d527095bee55ce098b25d98cc736bd97faece4f70ea6180f; docs/3dmm_math_spec.md 4199655bb8f28787e630d9cd1435f9054d3d28625276b3b01eaf20b3fcbf9fd2; docs/3dmm_stage_status.md 57ee71af47ed7fcc02bddc773056919e0be0c7d3627b4404d0e9857d5811449e; app/tests/test_engine3d_projection.py 2672f583a765e62c7bbea413599bd365809d2f4c40f15a2a907949f0579185a4; app/tests/test_3dmm_e2e_pipeline.py e3ff0ff0d56caf11dd206bfe6f5fc4df9ec77e78ac2ec113dd138a3f3d72db31; app/tests/test_3dmm_uv_baker.py e6c590b5f3c8e834e6b0d70682f1eda5e2f127cb75740b092306da1102c704a3.",
+  "commands": [
+    {
+      "id": "P1F.geometry-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\app",
+      "command": "G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\tools\\run_pytest.py tests/test_engine3d_projection.py tests/test_3dmm_pose_solver.py tests/test_3dmm_rasterizer.py tests/test_3dmm_uv_baker.py tests/test_3dmm_surface_relight.py tests/test_3dmm_e2e_pipeline.py -q -p no:cacheprovider",
+      "result": "85 passed, exit 0"
+    }
+  ],
+  "check_verdicts": [
+    {
+      "check_id": "P1F-ASSET-RIGHTS-CALIBRATION",
+      "verdict": "FAIL",
+      "evidence": "Gate accepts any non-empty strings: pipeline_3dmm.py:230-231 checks only `not license_id or not rights_status`. AssetProvenance (contracts.py:100-105) has no registry status, no evidence reference and no verifier. Calibration (contracts.py:44-54) has no evidence field; metric_quality=\"calibrated\" is self-declared and accepted at pipeline_3dmm.py:308. provenance_status==\"qualified\" is a caller-set string (pipeline_3dmm.py ~ line 252, capabilities.py:42, :82). No asset registry exists. The stage status doc records the Chehra K5 calibration as absent (docs/3dmm_stage_status.md:119) and a SUPR/FLAME licence conflict (:117). Only test: test_qualification_refuses_unrecorded_rights_and_non_metric_units (test_3dmm_e2e_pipeline.py:381) covers an empty string.",
+      "paths": ["app/roop/engine3d/pipeline_3dmm.py:230-231", "app/roop/engine3d/pipeline_3dmm.py:308", "app/roop/engine3d/contracts.py:44-54", "app/roop/engine3d/contracts.py:100-105", "app/roop/engine3d/capabilities.py:42,82", "docs/3dmm_stage_status.md:117-119", "app/tests/test_3dmm_e2e_pipeline.py:381"]
+    },
+    {
+      "check_id": "P1F-MATH-REFERENCE",
+      "verdict": "PASS_WITH_LIMITS",
+      "evidence": "Covered by the required geometry command (85 passed). Synthetic oracles for: proper camera rotation and column-vector round trip (test_engine3d_projection.py:48), finite-difference Jacobian (:166), Brown-Conrady path and rejection of unrectified unknown distortion (:93, :110), near-plane invalid points (:115), perspective-correct interpolation (:140), crop/homography and A·K (:84), pose Jacobian (test_3dmm_pose_solver.py:356), rasterizer seam and degenerate rejection (test_3dmm_rasterizer.py:72, :110), UV harmonic completion (test_3dmm_uv_baker.py:327). Proper-rotation contract enforced (projection.py:49; contracts.py `_proper_rotations`). Limits: all oracles are synthetic. I did not individually trace the weighted similarity fit, so its reflection and negative-scale rejection is not confirmed by reading.",
+      "paths": ["docs/3dmm_math_spec.md", "app/tests/test_engine3d_projection.py:48,84,93,110,115,140,166", "app/tests/test_3dmm_pose_solver.py:356", "app/tests/test_3dmm_rasterizer.py:72,110", "app/tests/test_3dmm_uv_baker.py:327", "app/roop/engine3d/projection.py:49"]
+    },
+    {
+      "check_id": "P1F-DISABLED-PATH-PARITY",
+      "verdict": "PASS_WITH_LIMITS",
+      "evidence": "test_default_off_returns_exact_plate_without_constructing_components (test_3dmm_e2e_pipeline.py:71) asserts the exact plate is returned and no components are built. Fail-closed cases keep the original plate: :81, :96, :118, :132. The bridge is not imported by any module outside engine3d/ and its tests (grep), so the app's disabled path is the unchanged baseline by construction. There is no end-to-end test of the app path because the bridge is unwired (docs/3dmm_stage_status.md:5).",
+      "paths": ["app/tests/test_3dmm_e2e_pipeline.py:71,81,96,118,132", "app/roop/engine3d/pipeline_3dmm.py", "docs/3dmm_stage_status.md:5"]
+    },
+    {
+      "check_id": "P1F-HELDOUT-QUALIFICATION",
+      "verdict": "UNVERIFIED",
+      "evidence": "No qualification artifact exists (docs/audits/2027-v5/evidence/checks/ is absent). The only held-out evidence is a synthetic five-view oracle: uv_baker held-out projection (test_3dmm_uv_baker.py:435) and the stage-status report (docs/3dmm_stage_status.md:68). The manifest marks this check allow_unverified: true. No real held-out data was available.",
+      "paths": ["app/tests/test_3dmm_uv_baker.py:435", "docs/3dmm_stage_status.md:68", "docs/audits/2027-v5/evidence/v5-stage-manifest.json (P1F-HELDOUT-QUALIFICATION)"]
+    },
+    {
+      "check_id": "P1F.INDEPENDENT-REVIEW",
+      "verdict": "UNVERIFIED",
+      "evidence": "This document is the review. The receipt path docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json does not exist, and the checks/ directory is absent in both this worktree and the main checkout. The coordinator must file the receipt.",
+      "paths": ["docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220.md"]
+    }
+  ],
+  "must_fix": [
+    {
+      "id": "P1F-R1",
+      "severity": "must-fix",
+      "summary": "The qualification gate treats free-text strings and a self-declared calibration flag as evidence. A caller can pass any non-empty license_id and rights_status, set provenance_status to 'qualified', and set metric_quality to 'calibrated' with no evidence reference, and the gate will admit the asset. The playbook requires an asset registry status and shot calibration evidence before any production geometry, and says never to infer a licence.",
+      "paths": ["app/roop/engine3d/pipeline_3dmm.py:230-231,308", "app/roop/engine3d/contracts.py:44-54,100-105", "app/roop/engine3d/capabilities.py:82"],
+      "latent_risk": "The bridge is not wired into the app (no importers outside engine3d/), so this is not reachable from the running application today. It is a must-fix before any wiring.",
+      "fix_suggestion": "Require a registry record (id, hash, licence text reference, verifier) and a calibration evidence reference, and check them against the asset and shot hashes inside the gate. Add a test where a forged 'qualified' or 'calibrated' string without a matching record is refused."
+    }
+  ],
+  "should_fix": [],
+  "not_checked": [
+    "pose_solver.py (1763 lines) and uv_baker.py (2307 lines) were not read line by line. Coverage is from test names and the docs. Fully reading them was out of time budget for this review.",
+    "Weighted similarity fit reflection and negative-scale rejection were not traced by reading.",
+    "No GPU, production asset, real calibrated shot, or held-out data was run or available.",
+    "The v4 handoff folder was not updated. That is outside this review's scope."
+  ],
+  "must_fix_count": 1,
+  "should_fix_count": 0
+}

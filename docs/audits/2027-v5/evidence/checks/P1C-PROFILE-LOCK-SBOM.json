@@ -1,0 +1,21 @@
+{
+  "stage_id": "P1C",
+  "check_id": "P1C-PROFILE-LOCK-SBOM",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "The completion manifest records a runtime profile; the bundle hashes every file and a CycloneDX list of its 140 Python packages and 2 archives was generated from that inventory. There is no hash-locked requirements closure; npm packages and binaries inside wheels are not enumerated.",
+  "command_ids": [
+    "P1C.install-tests",
+    "P1C.pip-check"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json",
+    "app/install_state.py",
+    "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json"
+  ],
+  "evidence": "The completion manifest records a runtime profile; the bundle hashes every file and a CycloneDX list of its 140 Python packages and 2 archives was generated from that inventory. There is no hash-locked requirements closure; npm packages and binaries inside wheels are not enumerated."
+}

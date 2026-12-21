@@ -1,0 +1,16 @@
+{
+  "stage_id": "P1B",
+  "check_id": "P1B.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "Re-review after the quarantine race and cleanup fixes returned PASS_WITH_LIMITS; an earlier review the same day returned FAIL and is kept. The 20261220 fixed review covers acquisition, admission, quarantine, TLS and the required commands. Loader, UI and CI files in the P1B path list edited after the 1057Z review have not been re-reviewed.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json"
+  ],
+  "evidence": "Independent review P1BReviewer_20261220_fixed decision PASS_WITH_LIMITS."
+}

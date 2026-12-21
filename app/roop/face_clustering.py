@@ -10,6 +10,7 @@ from sklearn.cluster import DBSCAN, AgglomerativeClustering
 
 from roop import recognizer_adaface as _ada
 from roop.degrade import swallowed as _swallowed
+from roop.recognition_registry import get_model_spec
 
 
 def normalize_embedding(emb: Any) -> Optional[np.ndarray]:
@@ -22,7 +23,7 @@ def normalize_embedding(emb: Any) -> Optional[np.ndarray]:
             return None
         norm = float(np.linalg.norm(arr))
         if norm < 1e-9 or not np.isfinite(norm):
-            return np.zeros_like(arr, dtype=np.float32)
+            return None
         return arr / norm
     except (ValueError, TypeError):
         return None
@@ -31,33 +32,37 @@ def normalize_embedding(emb: Any) -> Optional[np.ndarray]:
 def extract_face_embedding(
     face: Any,
     frame: Optional[np.ndarray] = None,
-    prefer_adaface: bool = False
+    prefer_adaface: bool = False,
+    model_name: Optional[str] = None,
 ) -> Optional[np.ndarray]:
-    """Extract normalized 512-d embedding using AdaFace or ArcFace.
+    """Extract a normalized embedding in one explicit recognition namespace.
 
-    Caches the normalized embedding on the face object under '_normed_embedding'
-    and updates 'embedding' if missing.
+    AdaFace failure is a rejected observation; it must not fall back to the
+    face's ArcFace vector and silently mix spaces in a Face Bank cluster.
     """
     if face is None:
         return None
 
-    # Check cached normalized vector
-    cached = getattr(face, '_normed_embedding', None)
-    if cached is None and isinstance(face, dict):
-        cached = face.get('_normed_embedding')
-    if cached is not None:
-        return cached
+    model_name = model_name or ('adaface' if prefer_adaface or _ada.ready() else 'default')
+    spec = get_model_spec(model_name)
+    namespace_id = spec.embedding_space_id
+    cached = (face.get('_normed_embedding') if isinstance(face, dict)
+              else getattr(face, '_normed_embedding', None))
+    cached_namespace = (face.get('_normed_embedding_space_id') if isinstance(face, dict)
+                        else getattr(face, '_normed_embedding_space_id', None))
+    cached_array = normalize_embedding(cached)
+    if cached_namespace == namespace_id and cached_array is not None and cached_array.size == spec.output_dim:
+        return cached_array
 
-    raw_emb = None
-    # 1. Try AdaFace if preferred or ready
-    if prefer_adaface or _ada.ready():
+    if model_name == 'adaface':
+        if not _ada.ready():
+            return None
         try:
             raw_emb = _ada.face_embedding(face, frame)
         except Exception as err:
-            _swallowed("face_clustering.py:extract_face_embedding:ada", err, "fallback to arcface")
-
-    # 2. Try ArcFace embedding from FaceAnalysis
-    if raw_emb is None:
+            _swallowed("face_clustering.py:extract_face_embedding:ada", err, "observation rejected")
+            return None
+    else:
         raw_emb = getattr(face, 'normed_embedding', None)
         if raw_emb is None:
             raw_emb = getattr(face, 'embedding', None)
@@ -65,13 +70,18 @@ def extract_face_embedding(
             raw_emb = face.get('normed_embedding', face.get('embedding'))
 
     normed = normalize_embedding(raw_emb)
-    if normed is not None:
+    if normed is not None and normed.size == spec.output_dim:
         try:
             if isinstance(face, dict):
                 face['_normed_embedding'] = normed
-            setattr(face, '_normed_embedding', normed)
+                face['_normed_embedding_space_id'] = namespace_id
+            else:
+                setattr(face, '_normed_embedding', normed)
+                setattr(face, '_normed_embedding_space_id', namespace_id)
         except (AttributeError, TypeError, KeyError):
             pass
+    else:
+        return None
 
     return normed
 

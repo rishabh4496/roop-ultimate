@@ -99,3 +99,128 @@ jobs:
         run: choco install ffmpeg -y --no-progress
       - name: pytest (both trees, GPU tests skipped)
         run: python -m pytest -m "not gpu" -q -p no:cacheprovider -rfE
+
+  python-p1b-admission:
+    name: python P1B model admission (CPU)
+    runs-on: ubuntu-latest
+    env:
+      NO_ALBUMENTATIONS_UPDATE: "1"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            app/requirements-ci.txt
+            app/requirements-ci-p1b.txt
+      - name: install the P1B CPU test stack
+        run: python -m pip install -r app/requirements-ci.txt
+      - name: install CPU PyTorch matching the app runtime
+        run: python -m pip install torch==2.7.0 torchvision==0.22.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: install P1B ONNX and processor dependencies
+        run: python -m pip install -r app/requirements-ci-p1b.txt
+      - name: run the exact P1B required acquisition suite
+        run: >-
+          python -m pytest
+          app/tests/test_model_integrity.py
+          app/tests/test_offline_operation.py
+          app/tests/test_new_swap_models.py
+          app/tests/test_model_registry_precision.py
+          tests/test_stage2_model_lifecycle.py
+          -q
+      - name: run supplemental P1B loader-admission coverage
+        run: >-
+          python -m pytest
+          app/tests/test_artifact_registry.py
+          app/tests/test_core_startup_offline.py
+          app/tests/test_model_caller_urls.py
+          app/tests/test_p1b_admission_loaders.py
+          app/tests/test_p1b_benchmark_loader_admission.py
+          app/tests/test_p1b_builtin_loader_admission.py
+          app/tests/test_p1b_clipseg_admission.py
+          app/tests/test_p1b_dfm_route_admission.py
+          app/tests/test_p1b_diagnostic_cli_admission.py
+          app/tests/test_p1b_vitseg_admission.py
+          app/tests/test_p1b_legacy_frame_loader_admission.py
+          app/tests/test_p1b_faceanalysis_admitted_bundle.py
+          app/tests/test_p1b_trt_model_admission.py
+          app/tests/test_p1b_trt_native_admission.py
+          app/tests/test_p1b_trt_bench_native_admission.py
+          app/tests/test_stage3_dfm_adapter.py
+          app/tests/test_swapper_abstraction.py
+          app/tests/test_ui2_readiness_glue.py
+          app/tests/test_enhancer_pool.py
+          app/tests/test_restorer_fp16_tools.py
+          app/tests/test_strict_session.py
+          app/tests/test_aux_canary.py
+          app/tests/test_recognizer_adaface.py
+          app/tests/test_update_health.py
+          app/tests/test_retinaface_gpu_engine.py
+          app/tests/test_recognition_registry.py
+          app/tests/test_ui_recognition.py
+          app/tests/test_p1g_asset_privacy.py
+          app/tests/test_p7a_consent_revocation.py
+          app/tests/test_p7a_project_consent.py
+          face_engine/tests/test_runtime.py
+          face_engine/tests/test_p1b_session_admission.py
+          face_engine/tests/test_p1b_derived_batch_admission.py
+          face_engine/tests/test_p1b_trt_cache_integrity.py
+          face_engine/tests/test_trt_compiler.py
+          tests/test_stage13_inference_runtime.py
+          tests/test_build_trt_engines.py
+          -q -ra
+      - name: run required P1B compileall check
+        run: python -m compileall -q app/roop face_engine
+
+  react-ui-v2:
+    name: React UI V2 checks + mock E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            react-ui-v2/package-lock.json
+      # V2 typecheck and its mock Playwright server use the root TypeScript and tsx installs.
+      - name: install root tooling used by V2
+        run: npm ci --no-audit --no-fund
+      - name: install React UI V2 from its lockfile
+        run: npm ci --no-audit --no-fund
+        working-directory: react-ui-v2
+      - name: install Chromium for mock browser tests
+        run: npx playwright install --with-deps chromium
+        working-directory: react-ui-v2
+      - name: lint
+        run: npm run lint
+        working-directory: react-ui-v2
+      - name: typecheck
+        run: npm run typecheck
+        working-directory: react-ui-v2
+      - name: generated TypeScript API contract is current
+        run: npm run types:check
+        working-directory: react-ui-v2
+      - name: generated accessibility tier is current
+        run: npm run atier:check
+        working-directory: react-ui-v2
+      - name: accessibility tier round trip
+        run: npm run verify:atier
+        working-directory: react-ui-v2
+      - name: production build
+        run: npm run build
+        working-directory: react-ui-v2
+      - name: production bundle is offline-first
+        run: npm run verify:offline
+        working-directory: react-ui-v2
+      - name: render checks
+        run: npm run test:render-checks
+        working-directory: react-ui-v2
+      # Mock E2E uses the built V2 UI plus a local mock API; it is not live engine/GPU evidence.
+      - name: mock Playwright E2E
+        run: npm run test:e2e
+        working-directory: react-ui-v2

@@ -1,0 +1,12 @@
+{
+  "stage_id": "P7B",
+  "check_id": "P7B.signed-final-bytes",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Ed25519/JCS unit tests cover exact-byte signing and verification, tampering, key trust classification, legacy status and signed transaction recovery. The API tests verify receipt commit after postpasses and before COMPLETED. Synthetic PNG fixtures passed; real completed-job media was not rendered or served end to end.",
+  "command_ids": ["P7B.provenance-tests"],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/logs/P7B-P7B.provenance-tests.log",
+    "docs/audits/2027-v5/evidence/logs/P7B-P7B.extended-contract-and-access-tests.log"
+  ]
+}

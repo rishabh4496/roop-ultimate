@@ -1,0 +1,19 @@
+{
+  "stage_id": "P2D",
+  "check_id": "P2D.HARD_PROTECTION",
+  "status": "UNVERIFIED",
+  "evidence_kind": "artifact",
+  "summary": "The required P2D suite passed (146 passed, 8 skipped) and includes synthetic occluded-area masking, no-face passthrough, face-region ordering, and mask-fusion cases. It does not assert exact protected-plate pixel equality across every production consumer, conservative protection during cross-resolution resampling, or a final binary hard-protection mask. The existing black-bar test uses a mean-intensity threshold, so it cannot establish the playbook's exact protected-output invariant.",
+  "command_ids": [
+    "P2D.ownership-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/tests/test_occlusion_mask.py",
+    "app/tests/test_face_overlap.py",
+    "app/tests/test_mask_fusion.py",
+    "app/tests/test_stage13_noface_passthrough.py",
+    "docs/audits/2027-v5/evidence/logs/P2D-ownership-tests-20261220T215321Z.log"
+  ],
+  "owner": "P2D evidence audit",
+  "target_stage": "P2D"
+}

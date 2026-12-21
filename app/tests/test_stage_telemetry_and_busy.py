@@ -363,10 +363,12 @@ class DeferredHash(unittest.TestCase):
             return real(path, chunk_size)
         with mock.patch.object(pc, "file_sha256", counting):
             self.assertEqual(pc.finalize_inputs(record["id"]), [])
-        self.assertEqual(len(calls), 1, "a freshly completed digest must not be verified again")
+        # P7A: finalize_inputs deliberately re-verifies the file after completing a digest (the
+        # file could change between the two reads), so a pending digest costs exactly two reads.
+        self.assertEqual(len(calls), 2, "complete once, then verify once; never a third read")
         with mock.patch.object(pc, "file_sha256", counting):
             self.assertEqual(pc.finalize_inputs(record["id"]), [])      # now a stored digest: verified once
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
 
     def test_the_resume_endpoints_validate_quickly_and_the_worker_finalizes(self):
         with open(os.path.join(APP, "routes_projects.py"), encoding="utf-8") as _f:

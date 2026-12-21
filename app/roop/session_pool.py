@@ -75,7 +75,7 @@ def _auto_pool_defaults():
         < 7 GB    (e.g. RTX 3060 6GB)       -> 0 / 0  (single context + lock)
         7-11.5 GB (e.g. 3080 10GB)          -> 2 / 2
         11.5-15.5 GB (e.g. RTX 4070 12GB)   -> 2 / 2
-        >= 15.5 GB (e.g. RTX 3090 24GB)     -> 8 / 8
+        >= 15.5 GB (e.g. RTX 3090 24GB)     -> 4 / 4
 
     Note the 11.5 boundary: a nominal "12GB" card reports ~11.99GB to torch
     (RTX 4070 = 12282 MiB), so the large-card tier must sit just below 12 to
@@ -751,8 +751,10 @@ class TensorRTResourceManager:
         if not rec:
             return False
         free_mb, total_mb = _live_vram_mb()
-        if not free_mb:
+        if free_mb is None:
             return False
+        if free_mb <= 0:
+            return True
         # A lazy ORT/TensorRT context may allocate on its first inference.  A
         # free-memory value barely above the safety floor is therefore already
         # pressure: admit no additional context until an existing lease returns.

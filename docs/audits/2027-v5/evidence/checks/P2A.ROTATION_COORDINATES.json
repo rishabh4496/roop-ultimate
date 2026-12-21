@@ -1,0 +1,21 @@
+{
+  "stage_id": "P2A",
+  "check_id": "P2A.ROTATION_COORDINATES",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Exact CW 90/180/270 pixel-centre and half-open box corner transforms, SAR sanitization, and exhaustive rotation oracle tests pass. Real-media EXIF/track rotation footage NOT RUN.",
+  "command_ids": [
+    "P2A.detection-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/observation_geometry.py",
+    "app/roop/face_util.py",
+    "app/tests/test_p2a_rotation_oracle.py",
+    "app/tests/test_p2a_rotation_contract.py",
+    "app/tests/test_p2_rotation_geometry.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json"
+  ],
+  "evidence": "Exact CW 90/180/270 pixel-centre and half-open box corner transforms, SAR sanitization, and exhaustive rotation oracle tests pass. Real-media EXIF/track rotation footage NOT RUN."
+}

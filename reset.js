@@ -38,6 +38,18 @@ module.exports = {
       params: {
         path: ".pinokio-install-complete.json"
       }
+    },
+    {
+      method: "fs.rm",
+      params: {
+        path: ".pinokio-install-ready.json"
+      }
+    },
+    {
+      method: "fs.rm",
+      params: {
+        path: ".pinokio-install-incomplete.json"
+      }
     }
   ]
 }

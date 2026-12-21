@@ -1,0 +1,117 @@
+{
+  "schema_version": 3,
+  "updated_utc": "2026-12-21T18:31:28Z",
+  "snapshot_kind": "manual evidence snapshot",
+  "worktree": {
+    "branch": "feat/roop-ultimate-2027",
+    "head": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+    "dirty_paths": 963
+  },
+  "lineage": {
+    "current_root_playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+    "ledger_playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+    "manifest_playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+    "current_manifest_sha256": "ca7aa91b1e696c0179643c0e308f1c3baaa7ea9fa597431d82dd21096e679a39",
+    "ledger_sha256": "d383472cb2c957cddcec389e7b76d853d6240a6a781a7dd03832103c6825e05e",
+    "playbook_matches_ledger": false
+  },
+  "ledger": {
+    "bound_stages": 42,
+    "fully_verified_stages": 0,
+    "total_stages": 42,
+    "receipt_status_counts": {
+      "PASS": 0,
+      "PASS_WITH_LIMITS": 41,
+      "PASS_CORE_WITH_OPTIONAL_BLOCKERS": 1,
+      "NOT_RUN_OR_UNVERIFIED": 0
+    },
+    "receipt_hashes_match_ledger": true,
+    "validation": {
+      "valid": true,
+      "errors": 0,
+      "warnings": 303,
+      "next_stage": null,
+      "source": "Orchestrator read-only state audit; raw validator output is not included in this dashboard bundle."
+    },
+    "interpretation": "All 42 stages are bound. None has unqualified PASS evidence, so verified progress is 0/42. Validator next_stage=null does not mean all stages are complete."
+  },
+  "pillars": [
+    { "id": "P0", "name": "Foundation", "bound": 4, "total": 4, "fully_verified": 0 },
+    { "id": "P1", "name": "Rights and assets", "bound": 7, "total": 7, "fully_verified": 0 },
+    { "id": "P2", "name": "Detection and identity", "bound": 4, "total": 4, "fully_verified": 0 },
+    { "id": "P3", "name": "Compositing", "bound": 3, "total": 3, "fully_verified": 0 },
+    { "id": "P4", "name": "Quality", "bound": 3, "total": 3, "fully_verified": 0 },
+    { "id": "P5", "name": "Interface", "bound": 6, "total": 6, "fully_verified": 0 },
+    { "id": "P6", "name": "Workflow and media", "bound": 4, "total": 4, "fully_verified": 0 },
+    { "id": "P7", "name": "Security and provenance", "bound": 4, "total": 4, "fully_verified": 0 },
+    { "id": "P8", "name": "Performance and release", "bound": 7, "total": 7, "fully_verified": 0 }
+  ],
+  "evidence": [
+    {
+      "label": "Latest full non-GPU suite · r11",
+      "result": "9,893 passed · 1 failed · 98 skipped · 530 deselected · 2 xfailed · exit 1",
+      "state": "warning",
+      "detail": "The only failure is teardown cleanup in CodeFormerCanary.test_every_model_passes_against_itself: Windows WinError 145 from TemporaryDirectory cleanup. This remains a failing full-suite run.",
+      "artifact": "V5_AGENT_HANDOFF/logs/final2/full-suite-not-gpu-r11-current-20261221T1752Z.log",
+      "sha256": "d56c0680e845cf08f37fe63d33b557129395482b69bca483098f1c2b8f6e2746"
+    },
+    {
+      "label": "Focused cleanup follow-up · r13",
+      "result": "102 passed · 2 warnings",
+      "state": "info",
+      "detail": "The saved log has no command header and its filename timestamp is 18:37Z, later than this snapshot's capture time. Treat as a reported focused result, not a replacement for the red full suite.",
+      "artifact": "V5_AGENT_HANDOFF/logs/final2/cleanup-focused-r13-20261221T1837Z.log",
+      "sha256": "93a5a8ba7e2e48e0e479b73ff7309f62464446dd812506f34c528b86902a84d4"
+    },
+    {
+      "label": "P1F focused module · r15",
+      "result": "16 passed",
+      "state": "good",
+      "detail": "Reported by the orchestrator. The exact command and artifact path were not included in the dashboard bundle."
+    },
+    {
+      "label": "Full non-GPU suite · r15",
+      "result": "IN PROGRESS · result not yet available",
+      "state": "info",
+      "detail": "Orchestrator reported the full suite is running at snapshot time. This status does not imply a pass; replace it with the captured final output when the run ends."
+    },
+    {
+      "label": "Stage receipt dispositions",
+      "result": "42 bound · 0 fully verified",
+      "state": "warning",
+      "detail": "Receipt hashes match the ledger. Dispositions are 41 PASS_WITH_LIMITS and 1 PASS_CORE_WITH_OPTIONAL_BLOCKERS; none is unqualified PASS."
+    },
+    {
+      "label": "Playbook and manifest lineage",
+      "result": "MISMATCH",
+      "state": "warning",
+      "detail": "The root lenient playbook hash differs from the playbook hash pinned by both the ledger and manifest."
+    },
+    {
+      "label": "Release qualification",
+      "result": "BLOCKED / UNVERIFIED",
+      "state": "warning",
+      "detail": "Strict-free weights, physical GPU, real-media A/B, clean-host, soak, and publisher-trust evidence are not established in this snapshot."
+    }
+  ],
+  "agent_snapshot": {
+    "mode": "manual_tool_snapshot",
+    "source": "Codex collaboration.list_agents",
+    "observed_utc": "2026-12-21T18:31:22Z",
+    "not_live": true,
+    "stale_after_seconds": 90,
+    "max_active_child_agents": 8,
+    "unassigned_slots_at_capture": 0,
+    "orchestrator": { "name": "Orchestrator", "status": "active" },
+    "children": [
+      { "id": "/root/p0_status_audit", "name": "P0 status audit", "status": "active", "task": "P0A–P0D" },
+      { "id": "/root/p1_status_audit", "name": "P1 status audit", "status": "active", "task": "P1A–P1G" },
+      { "id": "/root/p2_status_audit", "name": "P2 status audit", "status": "active", "task": "P2A–P2D" },
+      { "id": "/root/p3_p4_status_audit", "name": "P3/P4 status audit", "status": "active", "task": "P3A–P4C" },
+      { "id": "/root/p5_p6_status_audit", "name": "P5/P6 status audit", "status": "active", "task": "P5A–P5F" },
+      { "id": "/root/p7_p8_status_audit", "name": "P7/P8 status audit", "status": "active", "task": "P6A–P6D" },
+      { "id": "/root/r9_git_failure_audit", "name": "Git failure audit", "status": "active", "task": "P7A–P8G" },
+      { "id": "/root/r9_other_failure_audit", "name": "Dashboard audit", "status": "active", "task": "Dashboard UX/data refresh" }
+    ]
+  }
+}

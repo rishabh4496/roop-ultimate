@@ -93,7 +93,9 @@ class TestUltraMaxStartupCanary(unittest.TestCase):
         with patch('roop.strict_session.create_strictly_accelerated_session', side_effect=build), \
                 patch.object(UM, 'providers_for', return_value=(['TensorrtExecutionProvider', 'CUDAExecutionProvider'], 'mixed')), \
                 patch('roop.aux_canary.guard', side_effect=guard) as g, \
-                patch('roop.session_pool.pooling_enabled', return_value=False):
+                patch('roop.session_pool.pooling_enabled', return_value=False), \
+                patch('roop.model_integrity.require_admitted_model_file', side_effect=lambda path: str(path)), \
+                patch('roop.processors.codeformer_w32.model_for', side_effect=lambda path: path):  # no admitted synthetic model exists here
             workers = [threading.Thread(target=p.Initialize, args=({'devicename': 'cuda'},)) for _ in range(threads)]
             for w in workers:
                 w.start()

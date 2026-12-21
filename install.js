@@ -56,7 +56,7 @@ module.exports = {
         },
         path: "react-ui-v2",
         message: [
-          "npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps",
+          "npm ci --no-audit --no-fund || node ../react-ui/scripts/verify-build.mjs ci-failed",
           "node ../react-ui/scripts/verify-build.mjs build"
         ],
         on: [{
@@ -82,12 +82,12 @@ module.exports = {
         path: "react-ui",
         message: [
           // package-lock.json is shipped with the project. npm ci makes the
-          // frontend install deterministic on a fresh machine and installs
-          // the platform-specific optional build binary selected by npm.
-          // `npm ci` exits EUSAGE when the lockfile is missing or disagrees
-          // with package.json; `||` is the same in cmd.exe and POSIX shells,
-          // and the fallback resolves from package.json instead of failing.
-          "npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps",
+          // frontend install deterministic on a fresh machine, installs the
+          // platform-specific optional build binary selected by npm, and fails
+          // closed when the lockfile disagrees with package.json. ci-failed
+          // prints the break marker: node_modules left by an earlier install
+          // would otherwise pass the vite check and build against stale modules.
+          "npm ci --no-audit --no-fund || node scripts/verify-build.mjs ci-failed",
           // Name the missing vite binary here instead of letting the next
           // line fail with the shell's "'vite' is not recognized".
           "node scripts/verify-build.mjs vite",
@@ -150,7 +150,7 @@ module.exports = {
         venv: "env",
         path: "app",
         message: [
-          "uv pip install --no-deps sam2 hydra-core omegaconf iopath portalocker antlr4-python3-runtime==4.9.3"
+          "uv pip install --no-deps sam2 hydra-core omegaconf==2.3.0 iopath portalocker antlr4-python3-runtime==4.9.3"
         ]
       }
     },

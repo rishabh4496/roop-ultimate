@@ -1,0 +1,4 @@
+$ app/env/Scripts/python.exe tools/gen_settings.py --check
+[cwd: .]
+[exit: 0]
+generated settings files are up to date

@@ -49,14 +49,22 @@
   "model_changes": [],
   "schema_version": 2,
   "tracked_file_hashes": {
-    "app/provision_runtime.py": "adc1dd66ee9bb2b995050e196c628b46c213de095e217b24df04b8dcbf7bdb7d",
-    "app/requirements.txt": "9da96b92e8018ff8ac6350b7d4f69608ee44039c51197bd5e935493d8eaf7192",
-    "app/update_health.py": "7e9323cee2b05a60f14b8c71970263c6904209dfffb0f64333c30f9342f1304e",
-    "app/update_manager.py": "1cb7e22a0b1af74d1f59dc20e91f2fa50d8ea8e4937ba3661661bf1e77cf3b9b",
-    "react-ui/package-lock.json": "b4c0ca82d1fad70fdb39209ff84c8f949671ec0bc7c2739db60f8f43ca9ab87d",
-    "react-ui/package.json": "67143ee4696a870b4104e8e3211e5ac89de39f00282f4704885274bdb219ca90",
-    "scripts/fix_tensorrt.js": "1084ea447a5076b65469ca2b4824142245946908620c0c11d960531f5a0721ac",
-    "torch.js": "fc11d982a64ed659e0fe8f40e46bb11d163afb5262ed8a6784dc9d2e4c534006",
-    "update.js": "915ed310a887b5665285bca88d1b0f71df18aabb388b5ee5e57479613dc07cd4"
+    "app/artifact_registry.json": "89b568d0b14c210c44250734decc0f85ff3d7f6724223c9862f67b466c38136c",
+    "app/install_state.py": "5be5531c8037d664d8bf2deb5d8423fe34d28606751db66f5ffb93bd2e9648da",
+    "app/provision_runtime.py": "fcff24a2a50cf2628daa0959c0b1ea218382cbd6ae63b580801671d15bd0e6d9",
+    "app/requirements.txt": "bf58aae99d1dc0e5d4847034d5fb91c104c0aa1f393c5629696d567371364d02",
+    "app/roop/provenance_v2.py": "d72dc32957c663a6a7a2f848d57ea486bc9dcba72d8ae51d930f3efcc26f32bc",
+    "app/update_health.py": "c95af8cb68db6b90ecf01b58da5603efbe616c575b39c5e001f95217c3f05351",
+    "app/update_lock.py": "1bb03c14574ec40047992b84cc5202f73306bfb0534dc8c7da52975b1dbb457f",
+    "app/update_manager.py": "f6e0f5f36cd3527362edff48cef96bec9094ff71c4e5ec043b1a6a05f5027265",
+    "app/verify_ort.py": "d31603feb2eea5eb70ac4b2ea75ef08f232ad7408243f378a75b76b16ce14dca",
+    "react-ui-v2/package-lock.json": "a89f448f14023a108ac7d4fe7857d3151c19de5cbc1994eb749de280d5226e18",
+    "react-ui-v2/package.json": "508382681b206d8feb8525916feed7234fe0de72370cf8c1d755932846a4cb31",
+    "react-ui/package-lock.json": "406e334d5fd49b51551e94262257f518caf989c020e99d36c69dd69d24c1658b",
+    "react-ui/package.json": "dd1b429cf51e54bad768ff98d6a1687ffa76ea2af25c24efbd1278ab77715123",
+    "react-ui/scripts/verify-build.mjs": "4e8aafb2f0e9b6340a0903d804f9dadce709099f857bd39578e449c4fd318bba",
+    "scripts/fix_tensorrt.js": "b289fec8062da2475e6c0484b3a8a3b4f6028145d69329f1d1969bd231790bf9",
+    "torch.js": "8257d687f8a2656362f6296dc191abe55fb476f964cd7110f3a2ff7685808c4a",
+    "update.js": "0683b395139f02c434f6dae5a114ad6f9c900dc29cca63ab4f6677d32af8a549"
   }
 }

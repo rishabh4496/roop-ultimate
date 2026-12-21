@@ -3,11 +3,15 @@ import { Download, ExternalLink, FolderOpen, RefreshCw, Trash2 } from 'lucide-re
 import { getJSON } from '@engine/api';
 import { outputSource } from '@engine/components/outputUrl';
 import { useRun } from '../engine/run';
+import { ARMED, SUBMITTING, useTwoStep } from '../engine/twoStep';
 import { SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
 import { BulkBar, CheckBox, Empty, SearchBox, SizeSlider, ViewToggle } from './a/Controls';
 import Lightbox from './a/Lightbox';
 import OrphanSegments from './OrphanSegments';
+import RecoveryDesk from './RecoveryDesk';
+import ReviewDesk from './ReviewDesk.jsx';
+import RenderObservatory from './RenderObservatory';
 import Segments from './Segments';
 import { GridCard, ListRow } from './a/OutputCard';
 import VirtualGrid from './a/VirtualGrid';
@@ -95,16 +99,37 @@ export default function Outputs() {
   const keys = useMemo(() => list.map((f) => f.name), [list]);
   const sel = useSelection(keys);
 
-  const removeFiles = useCallback(async (names) => {
-    if (!names.length) return;
+  const performDelete = useCallback(async (names) => {
     const what = names.length === 1 ? `“${names[0]}”` : `${names.length} files`;
-    if (!window.confirm(`Delete ${what}? This removes ${names.length === 1 ? 'the file' : 'them'} from the output folder on disk.`)) return;
     const failed = await deleteOutputs(names);
     const deleted = names.length - failed.length;
     if (failed.length) notify(`${deleted ? `Deleted ${deleted} of ${names.length}. ` : ''}${failed.slice(0, 2).join('; ')}${failed.length > 2 ? '…' : ''}`, 'error');
     else notify(`Deleted ${what}`);
     await load();
   }, [load]);
+
+  const removeFiles = useCallback(async (names) => {
+    if (!names.length) return;
+    const what = names.length === 1 ? `“${names[0]}”` : `${names.length} files`;
+    if (!window.confirm(`Delete ${what}? This removes ${names.length === 1 ? 'the file' : 'them'} from the output folder on disk.`)) return;
+    await performDelete(names);
+  }, [performDelete]);
+
+  // Bulk delete is two-step: the first click arms the selection (digest = the sorted names), the second
+  // commits it only if the selection is unchanged. The commit runs in an effect once SUBMITTING is reached.
+  const bulk = useTwoStep();
+  const bulkDigest = () => JSON.stringify([...sel.selected].sort());
+  const onBulkDelete = () => {
+    if (!sel.count) return;
+    if (bulk.state !== ARMED) { bulk.arm(bulkDigest()); return; }
+    bulk.confirm(bulkDigest());
+  };
+  useEffect(() => {
+    if (bulk.state !== SUBMITTING) return undefined;
+    let live = true;
+    performDelete(JSON.parse(bulk.digest)).then(() => { if (live) bulk.ack(); }, (e) => { if (live) bulk.fail(e.message); });
+    return () => { live = false; };
+  }, [bulk.state, bulk.digest, performDelete]);
 
   const activate = (f, e) => {
     if (e.shiftKey || e.ctrlKey || e.metaKey || sel.count > 0) { sel.toggle(f.name, { shift: e.shiftKey }); return; }
@@ -148,6 +173,9 @@ export default function Outputs() {
 
   return (
     <div className="mx-auto max-w-[1700px] space-y-3" data-testid="outputs">
+      <RenderObservatory />
+      <RecoveryDesk />
+      <ReviewDesk />
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Outputs" className="gradient-text" /></h1>
@@ -192,7 +220,7 @@ export default function Outputs() {
       <BulkBar count={sel.count} onClear={sel.clear}>
         <button type="button" className="btn btn-sm" onClick={openSelected}><ExternalLink size={13} /> Open</button>
         <button type="button" className="btn btn-sm" onClick={downloadSelected}><Download size={13} /> Download</button>
-        <button type="button" className="btn btn-danger btn-sm" onClick={() => removeFiles([...sel.selected])} data-testid="outputs-bulk-delete"><Trash2 size={13} /> Delete</button>
+        <button type="button" className="btn btn-danger btn-sm" onClick={onBulkDelete} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); bulk.cancel(); } }} onBlur={bulk.cancel} disabled={bulk.state === SUBMITTING} aria-live="polite" data-testid="outputs-bulk-delete"><Trash2 size={13} /> {bulk.state === ARMED ? `Confirm delete ${sel.count}` : 'Delete'}</button>
       </BulkBar>
 
       {data === null ? (

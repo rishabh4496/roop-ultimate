@@ -435,7 +435,11 @@ class ResourceManager:
     def frame_budget_mb(hardware: HardwareProfile, workload: WorkloadProfile) -> int:
         """Return a bounded frame-buffer budget, not a model-memory budget."""
         free_ram = hardware.ram_available_gb or hardware.ram_total_gb * 0.25
-        free_vram = hardware.vram_available_gb or hardware.vram_total_gb
+        raw_free_vram = hardware.vram_available_gb
+        if raw_free_vram is None or raw_free_vram < 0:
+            free_vram = hardware.vram_total_gb
+        else:
+            free_vram = float(raw_free_vram)
         if hardware.vram_total_gb < 7.0:
             cap = 1536
         elif hardware.vram_total_gb < 11.5:
@@ -446,7 +450,7 @@ class ResourceManager:
             cap = min(cap, 1536)
         if workload.resolution_class == "above_1080p":
             cap = min(cap, 2048)
-        if free_vram and free_vram < 1.5:
+        if free_vram is not None and free_vram < 1.5:
             cap = min(cap, 1024)
         return max(512, cap)
 
@@ -3393,7 +3397,7 @@ def small_card_enhancer_policy(hardware: HardwareProfile,
         return {"requested": value, "effective": value, "changed": False,
                 "reason": "adaptive wrapper enforces its own small-card null-path safety"}
     return {"requested": value, "effective": "None", "changed": True,
-            "reason": "measured enhancer path exceeds the strict 2.5GB RSS gate"}
+            "reason": "sub-7GB VRAM/RSS headroom protection (measured RTX 3060: keep peaks at 91-94% VRAM, +675 MB VRAM / +428 MB RSS vs stripped; neither path meets 2.5 GB RSS)"}
 
 
 def small_card_decode_policy(hardware: HardwareProfile) -> dict:

@@ -676,3 +676,12 @@ def test_target_identity_metadata_and_frozen_beta_are_enforced():
         fit_metadata={**source_identity.fit_metadata, "identity_role": "source"})
     with pytest.raises(ValueError, match="explicit target IdentityState"):
         solver.solve(asset, source_identity, calibration, frame)
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

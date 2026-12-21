@@ -376,3 +376,160 @@ def test_synthetic_asset_never_passes_policy_gate_even_with_injected_stages():
     )
     _assert_exact_passthrough(result, _frame())
     assert "synthetic" in result[1].reason
+
+
+def _write_record(tmp_path, data, name=None):
+    import hashlib
+    import json
+    import uuid
+
+    path = tmp_path / (name or f"record-{uuid.uuid4().hex}.json")
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return str(path), hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_verified_record_hashes_and_parses_the_same_bytes(tmp_path, monkeypatch):
+    import builtins
+    import io
+    import json
+    import os
+    from roop.engine3d import pipeline_3dmm as pipeline_module
+
+    original = {"verifier": "unit-test reviewer", "marker": "hashed"}
+    replacement = {"verifier": "unit-test reviewer", "marker": "replacement"}
+    path, digest = _write_record(tmp_path, original)
+    replacement_bytes = json.dumps(replacement).encode("utf-8")
+    real_open = builtins.open
+    replaced = False
+
+    def replace_after_first_read(file, mode="r", *args, **kwargs):
+        nonlocal replaced
+        if os.fspath(file) == path and mode in ("rb", "r") and not replaced:
+            payload = None
+            if mode == "rb":
+                with real_open(file, "rb") as handle:
+                    payload = handle.read()
+            with real_open(file, "wb") as handle:
+                handle.write(replacement_bytes)
+            replaced = True
+            if payload is not None:
+                return io.BytesIO(payload)
+        return real_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", replace_after_first_read)
+    record, reason = pipeline_module._verified_record(path, digest)
+
+    assert reason is None
+    assert record == original
+    assert replaced is True
+
+
+def _with_rights_record(asset, tmp_path, **overrides):
+    data = {"asset_hash": asset.provenance.asset_hash, "license_id": asset.provenance.license_id,
+            "rights_status": asset.provenance.rights_status, "model_units": asset.model_units,
+            "verifier": "unit-test reviewer"}
+    data.update(overrides)
+    path, digest = _write_record(tmp_path, data)
+    return replace(asset, provenance=replace(asset.provenance, rights_record=path, rights_record_sha256=digest))
+
+
+def test_qualification_refuses_unrecorded_rights_and_non_metric_units(tmp_path):
+    from roop.engine3d import pipeline_3dmm as pipeline_module
+
+    base = create_synthetic_head_fixture()
+    source = _identity(base, role="source", identity_id="source-A")
+    real = replace(base, provenance=replace(base.provenance, synthetic=False, license_id=None))
+    target = _identity(real, role="target", identity_id="target-A")
+    ok, reason = pipeline_module._qualified(_components(real, target), source)
+    assert ok is False and "rights/licence" in reason
+
+    licensed = replace(real, provenance=replace(real.provenance, license_id="test-licence"),
+                       model_units="arbitrary")
+    licensed = _with_rights_record(licensed, tmp_path)
+    ok, reason = pipeline_module._qualified(_components(licensed, target), source)
+    assert ok is False and "model_units" in reason
+
+
+def test_free_text_rights_strings_and_bad_records_never_qualify(tmp_path):
+    from roop.engine3d import pipeline_3dmm as pipeline_module
+
+    base = create_synthetic_head_fixture()
+    source = _identity(base, role="source", identity_id="source-A")
+    forged = replace(base, model_units="m", provenance=replace(
+        base.provenance, synthetic=False, license_id="forged-licence", rights_status="forged"))
+    target = _identity(forged, role="target", identity_id="target-A")
+    components = _components(forged, target)
+    calibration = _calibration()
+
+    ok, reason = pipeline_module._qualified(components, source, calibration)
+    assert ok is False and "rights/licence record" in reason
+
+    valid = _with_rights_record(forged, tmp_path)
+    wrong_digest = replace(valid, provenance=replace(valid.provenance, rights_record_sha256="0" * 64))
+    ok, reason = pipeline_module._qualified(_components(wrong_digest, target), source, calibration)
+    assert ok is False and "digest" in reason
+
+    other_asset = _with_rights_record(forged, tmp_path, asset_hash="someone-else-asset")
+    ok, reason = pipeline_module._qualified(_components(other_asset, target), source, calibration)
+    assert ok is False and "does not match" in reason
+
+    unnamed = _with_rights_record(forged, tmp_path, verifier="  ")
+    ok, reason = pipeline_module._qualified(_components(unnamed, target), source, calibration)
+    assert ok is False and "verifier" in reason
+
+    # A verifiable record clears the rights stage; later stages (no target metadata) still refuse this fixture.
+    ok, reason = pipeline_module._qualified(_components(valid, target), source, calibration)
+    assert ok is False and "rights" not in (reason or "")
+
+
+def test_calibration_metric_flag_alone_never_qualifies(tmp_path):
+    from roop.engine3d import pipeline_3dmm as pipeline_module
+
+    calibration = _calibration()
+    assert "missing" in pipeline_module._calibration_evidence_reason(None)
+    assert "does not verify" in pipeline_module._calibration_evidence_reason(calibration)  # flag alone
+
+    path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": [4, 3],
+                                            "K": calibration.K.tolist(), "verifier": "unit-test reviewer"})
+    evidenced = replace(calibration, evidence=path, evidence_sha256=digest)
+    assert pipeline_module._calibration_evidence_reason(evidenced) is None
+    assert "does not verify" in pipeline_module._calibration_evidence_reason(
+        replace(calibration, evidence=path, evidence_sha256="0" * 64))
+    assert "does not match" in pipeline_module._calibration_evidence_reason(replace(evidenced, shot_id="other"))
+
+
+def test_malformed_calibration_image_size_fails_closed(tmp_path):
+    from roop.engine3d import pipeline_3dmm as pipeline_module
+
+    calibration = _calibration()
+    path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": 4,
+                                            "K": calibration.K.tolist(), "verifier": "unit-test reviewer"})
+    evidenced = replace(calibration, evidence=path, evidence_sha256=digest)
+    assert "does not match" in pipeline_module._calibration_evidence_reason(evidenced)
+
+
+def test_malformed_calibration_matrix_fails_closed(tmp_path):
+    from roop.engine3d import pipeline_3dmm as pipeline_module
+
+    calibration = _calibration()
+    matrix = calibration.K.tolist()
+    oversized = [matrix, matrix]
+    path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": [4, 3],
+                                            "K": oversized, "verifier": "unit-test reviewer"})
+    evidenced = replace(calibration, evidence=path, evidence_sha256=digest)
+    assert "does not match" in pipeline_module._calibration_evidence_reason(evidenced)
+
+    matrix[0][0] = 10**400
+    path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": [4, 3],
+                                            "K": matrix, "verifier": "unit-test reviewer"})
+    evidenced = replace(calibration, evidence=path, evidence_sha256=digest)
+    assert "does not match" in pipeline_module._calibration_evidence_reason(evidenced)
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

@@ -1,0 +1,18 @@
+{
+  "stage_id": "P1G",
+  "check_id": "P1G-EXPLICIT-ASSET-LIFECYCLE",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Explicit revoke, rebake, relink, cache/remove, and cancel routes exist and preserve archives on disk; P1G-F1..P1G-F7 resolved and verified (23 lifecycle tests passed). Minor P1G-NEW-1..4 and no-UI/in-flight-cancel limits carried.",
+  "command_ids": [
+    "P1G.asset-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/source_gallery.py",
+    "app/tests/test_p1g_asset_lifecycle.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json"
+  ],
+  "evidence": "Explicit revoke, rebake, relink, cache/remove, and cancel routes exist and preserve archives on disk; P1G-F1..P1G-F7 resolved and verified (23 lifecycle tests passed). Minor P1G-NEW-1..4 and no-UI/in-flight-cancel limits carried."
+}

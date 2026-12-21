@@ -21,6 +21,7 @@ import json
 import math
 import os
 import copy
+import re
 import tempfile
 import zipfile
 
@@ -29,14 +30,47 @@ import numpy as np
 
 from roop.identity_detail import (aggregate_detail_representations,
                                    build_detail_representation)
+from roop.safe_archive import open_validated_zip, read_member_bounded
 
 
 FORMAT_NAME = "roop.fsz"
 FORMAT_VERSION = 2
 METADATA_MEMBER = "metadata.json"
+FORMAT_NAME_V3 = "roop.fsz3d"
+FORMAT_VERSION_V3 = 3
+MANIFEST_V3_MEMBER = "manifest.json"
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_M01_EPS = 1e-10
 DEFAULT_MIN_QUALITY = 0.35
 DEFAULT_MAX_ENTRIES = 32
 DEFAULT_MAX_PER_BIN = 6
+
+POSE_BINS = (
+    "profile_left",
+    "strong_left",
+    "left",
+    "slight_left",
+    "frontal",
+    "slight_right",
+    "right",
+    "strong_right",
+    "profile_right",
+)
+POSE_MATRIX_YAW_BINS = ("left", "center", "right")
+POSE_MATRIX_PITCH_BINS = ("down", "center", "up")
+POSE_MATRIX_YAW_NAMES = POSE_MATRIX_YAW_BINS
+POSE_MATRIX_PITCH_NAMES = POSE_MATRIX_PITCH_BINS
+POSE_MATRIX_YAW_EDGES = (-25.0, 25.0)
+POSE_MATRIX_PITCH_EDGES = (-15.0, 15.0)
+POSE_MATRIX_CELLS = tuple((y, p) for y in POSE_MATRIX_YAW_NAMES
+                          for p in POSE_MATRIX_PITCH_NAMES)
+POSE_MATRIX_CELLS = tuple(
+    (yaw_bin, pitch_bin)
+    for yaw_bin in POSE_MATRIX_YAW_BINS
+    for pitch_bin in POSE_MATRIX_PITCH_BINS
+)
+_POSE_MATRIX_YAW_EDGE = 25.0
+_POSE_MATRIX_PITCH_EDGE = 15.0
 
 # Absolute motion-blur floor, applied to the native-resolution face crop.
 #
@@ -187,6 +221,86 @@ def _landmarks_3d(face):
     if value is not None and value.ndim == 2 and value.shape[0] >= 68 and value.shape[1] >= 3:
         return value[:68, :3].astype(np.float32)
     return None
+
+
+def _pose(face):
+    """Return ``(pitch, yaw, roll)`` using InsightFace's pose ordering."""
+    raw = _array(_get(face, "pose"))
+    if raw is not None and raw.size >= 2:
+        raw = raw.reshape(-1)
+        pitch = _json_float(raw[0], 0.0)
+        yaw = _json_float(raw[1], 0.0)
+        roll = _json_float(raw[2], 0.0) if raw.size >= 3 else 0.0
+        return pitch, yaw, roll
+    yaw = _json_float(_get(face, "yaw"), 0.0)
+    pitch = _json_float(_get(face, "pitch"), 0.0)
+    roll = _json_float(_get(face, "roll"), 0.0)
+    return pitch, yaw, roll
+
+
+def _pose_bin(yaw):
+    yaw = _json_float(yaw, 0.0)
+    if yaw <= -65.0:
+        return "profile_left"
+    if yaw <= -45.0:
+        return "strong_left"
+    if yaw <= -25.0:
+        return "left"
+    if yaw <= -10.0:
+        return "slight_left"
+    if yaw < 10.0:
+        return "frontal"
+    if yaw < 25.0:
+        return "slight_right"
+    if yaw < 45.0:
+        return "right"
+    if yaw < 65.0:
+        return "strong_right"
+    return "profile_right"
+
+
+def pose_matrix_cell(pose):
+    """Map ``(yaw, pitch)`` degrees to a ``(yaw_bin, pitch_bin)`` 3x3 cell."""
+    yaw = pitch = None
+    if pose is not None:
+        try:
+            seq = list(pose)
+            if len(seq) >= 1:
+                yaw = _json_float(seq[0])
+            if len(seq) >= 2:
+                pitch = _json_float(seq[1])
+        except TypeError:
+            pass
+    if yaw is None or not (-_POSE_MATRIX_YAW_EDGE > yaw or yaw > _POSE_MATRIX_YAW_EDGE):
+        yaw_bin = "center"
+    elif yaw < -_POSE_MATRIX_YAW_EDGE:
+        yaw_bin = "left"
+    else:
+        yaw_bin = "right"
+    if pitch is None or not (-_POSE_MATRIX_PITCH_EDGE > pitch or pitch > _POSE_MATRIX_PITCH_EDGE):
+        pitch_bin = "center"
+    elif pitch < -_POSE_MATRIX_PITCH_EDGE:
+        pitch_bin = "down"
+    else:
+        pitch_bin = "up"
+    return (yaw_bin, pitch_bin)
+
+
+def pose_matrix_key(cell):
+    """Serialize a ``(yaw_bin, pitch_bin)`` cell to its metadata key."""
+    yaw_bin, pitch_bin = cell
+    return f"{yaw_bin}_{pitch_bin}"
+
+
+def parse_pose_matrix_key(key):
+    """Parse a serialized 3x3 pose matrix key, or return ``None`` if invalid."""
+    if not isinstance(key, str):
+        return None
+    parts = key.split("_")
+    if len(parts) != 2:
+        return None
+    cell = (parts[0], parts[1])
+    return cell if cell in POSE_MATRIX_CELLS else None
 
 
 def _sharpness(crop):
@@ -424,10 +538,14 @@ def _entry(face, image, source_index):
     lm2d = _landmarks_2d(face)
     lm68 = _landmarks_68(face)
     lm3d = _landmarks_3d(face)
+    pitch, yaw, roll = _pose(face)
+    pose_bin = _pose_bin(yaw)
+    pose_cell = pose_matrix_key(pose_matrix_cell((yaw, pitch)))
     raw_embedding = _array(_get(face, "embedding"))
     normalized = _normalised(_get(face, "normed_embedding"))
     if normalized is None:
         normalized = _normalised(raw_embedding)
+    embedding_space_id = _recognition_space_id(face)
     sharp_score, sharp_var = _sharpness(crop)
     laplacian_variance = _native_laplacian_variance(crop)
     exposure_score, saturation_score, luminance = _exposure_saturation(crop)
@@ -457,7 +575,10 @@ def _entry(face, image, source_index):
     return {
         "source_index": int(source_index),
         "reference_member": "",
+        "pose_bin": pose_bin,
+        "pose_cell": pose_cell,
         "identity": {
+            "embedding_space_id": embedding_space_id,
             "arcface_embedding": _json_array(raw_embedding),
             "embedding": _json_array(raw_embedding),
             "normalized_embedding": _json_array(normalized),
@@ -465,6 +586,9 @@ def _entry(face, image, source_index):
         },
         "geometry": {
             "bbox": _json_array(bbox),
+            "yaw": round(float(yaw), 5),
+            "pitch": round(float(pitch), 5),
+            "roll": round(float(roll), 5),
             "landmarks_68": _json_array(lm68),
             "landmarks_68_3d": _json_array(lm3d),
             "landmarks_2d": _json_array(lm2d),
@@ -482,6 +606,20 @@ def _entry(face, image, source_index):
         "expression": _expression(lm68, bbox),
         "identity_details": _identity_details(crop, sharp_score, image=image, face=face),
     }
+
+
+def _recognition_space_id(face):
+    value = _get(face, "embedding_space_id")
+    if value is None:
+        value = _get(face, "_normed_embedding_space_id")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _HEX64_RE.fullmatch(value):
+        raise ValueError("FaceSet recognition embedding namespace is invalid")
+    from roop.recognition_registry import RECOGNITION_REGISTRY
+    if value not in {spec.embedding_space_id for spec in RECOGNITION_REGISTRY.values()}:
+        raise ValueError("FaceSet recognition embedding namespace is not registered")
+    return value
 
 
 def _embedding(entry):
@@ -584,39 +722,75 @@ def _select_candidates(entries, min_quality, max_entries, max_per_bin, allowed=N
     if not valid:
         raise ValueError("no reference image met the FaceSet V2 quality threshold")
 
-    chosen = []
+    by_bin = {name: [] for name in POSE_BINS}
     for i in sorted(valid, key=lambda j: (-float(entries[j]["quality"]["score"]), j)):
-        if len(chosen) >= max_entries:
-            break
-        emb = _embedding(entries[i])
-        if emb is not None and any(_cosine_distance(emb, _embedding(entries[j])) is not None
-                                   and _cosine_distance(emb, _embedding(entries[j])) < 0.08
-                                   for j in chosen):
-            rejected.append({"index": int(i), "reason": "near_duplicate", "score": round(float(entries[i]["quality"]["score"]), 6)})
+        bin_name = entries[i].get("pose_bin", "frontal")
+        bucket = by_bin.setdefault(bin_name, [])
+        if len(bucket) >= max_per_bin:
+            rejected.append({"index": int(i), "reason": "pose_bin_full",
+                             "pose_bin": bin_name,
+                             "score": round(float(entries[i]["quality"]["score"]), 6)})
             continue
-        chosen.append(i)
+        emb = _embedding(entries[i])
+        if emb is not None and any(
+            _cosine_distance(emb, _embedding(entries[j])) is not None
+            and _cosine_distance(emb, _embedding(entries[j])) < 0.08
+            for j in bucket
+        ):
+            rejected.append({"index": int(i), "reason": "near_duplicate",
+                             "pose_bin": bin_name,
+                             "score": round(float(entries[i]["quality"]["score"]), 6)})
+            continue
+        bucket.append(i)
+
+    chosen = []
+    while len(chosen) < max_entries:
+        added = False
+        for bin_name in POSE_BINS:
+            bucket = by_bin.get(bin_name) or []
+            if bucket and len(chosen) < max_entries:
+                chosen.append(bucket.pop(0))
+                added = True
+        if not added:
+            break
+    for bin_name, leftover in by_bin.items():
+        for i in leftover:
+            rejected.append({"index": int(i), "reason": "max_entries",
+                             "pose_bin": bin_name,
+                             "score": round(float(entries[i]["quality"]["score"]), 6)})
     return chosen[:max_entries], rejected
 
 
 def _dermal_patch(entries):
-    """Pick the sharpest, highest-resolution reference's detail map."""
-    pool = list(range(len(entries)))
-
+    """Pick the sharpest, highest-resolution frontal reference's detail map."""
     def rank(index):
         quality = entries[index].get("quality") or {}
         return (float(quality.get("laplacian_variance", 0.0)),
                 float(quality.get("face_pixels", 0.0)),
                 -index)
 
-    for index in sorted(pool, key=rank, reverse=True):
-        detail = ((entries[index].get("identity_details") or {}).get("high_frequency"))
-        if not detail or not detail.get("residual_q"):
+    usable = [
+        index for index in range(len(entries))
+        if ((entries[index].get("identity_details") or {}).get("high_frequency") or {}).get("residual_q")
+    ]
+    if not usable:
+        return {}
+
+    tiers = (
+        ([i for i in usable if entries[i].get("pose_cell") == "center_center"], True, "pose_cell_center"),
+        ([i for i in usable if (entries[i].get("pose_cell") or "").startswith("center_")], True, "yaw_center"),
+        (usable, False, "none"),
+    )
+    for pool, is_frontal, basis in tiers:
+        if not pool:
             continue
+        index = sorted(pool, key=rank, reverse=True)[0]
+        detail = entries[index]["identity_details"]["high_frequency"]
         quality = entries[index].get("quality") or {}
         return {
             "source_index": int(index),
-            "is_frontal": True,
-            "frontal_basis": "none",
+            "is_frontal": is_frontal,
+            "frontal_basis": basis,
             "laplacian_variance": round(float(quality.get("laplacian_variance", 0.0)), 5),
             "face_pixels": round(float(quality.get("face_pixels", 0.0)), 5),
             "texture": detail,
@@ -673,6 +847,14 @@ def prepare_faceset_v2(faces, images, source_name="", min_quality=None,
         entries.append(_entry(face, image, i))
     if not entries:
         raise ValueError("FaceSet has no reference images")
+    embedding_spaces = {
+        (entry.get("identity") or {}).get("embedding_space_id")
+        for entry in entries
+        if _embedding(entry) is not None
+    }
+    if len(embedding_spaces) > 1:
+        raise ValueError("FaceSet references contain mixed or unknown recognition namespaces")
+    embedding_space_id = next(iter(embedding_spaces), None)
 
     # Pre-screen: motion blur first, then identity outliers against the median
     # of what survives. Both are absolute floors and run before the relative
@@ -690,9 +872,40 @@ def prepare_faceset_v2(faces, images, source_name="", min_quality=None,
         entries, min_quality, max_entries, max_per_bin, allowed=screened)
     rejected = blur_rejected + identity_rejected + rejected
     selected_entries = [entries[i] for i in chosen]
+    pose_bank = {name: [] for name in POSE_BINS}
+    pose_bin_members = {}
     for new_index, entry in enumerate(selected_entries):
         entry["source_index"] = int(chosen[new_index])
         entry["reference_member"] = f"{new_index}.png"
+        pose_bank.setdefault(entry.get("pose_bin", "frontal"), []).append(new_index)
+        cell_key = entry.get("pose_cell") or pose_matrix_key(
+            pose_matrix_cell(((entry.get("geometry") or {}).get("yaw"),
+                              (entry.get("geometry") or {}).get("pitch"))))
+        pose_bin_members.setdefault(cell_key, []).append(new_index)
+
+    pose_bins = {}
+    for key in sorted(pose_bin_members):
+        parsed_cell = parse_pose_matrix_key(key)
+        if parsed_cell is None:
+            continue
+        members = pose_bin_members[key]
+        cell_vectors = []
+        cell_weights = []
+        for idx in members:
+            vector = _embedding(selected_entries[idx])
+            if vector is not None:
+                cell_vectors.append(vector)
+                cell_weights.append(max(0.01, float((selected_entries[idx].get("quality") or {}).get("score", 0.0))))
+        centroid = None
+        if cell_vectors:
+            centroid = _normalised(np.average(np.asarray(cell_vectors), axis=0, weights=np.asarray(cell_weights)))
+        pose_bins[key] = {
+            "yaw_bin": parsed_cell[0],
+            "pitch_bin": parsed_cell[1],
+            "members": members,
+            "support": len(members),
+            "embedding": _json_array(centroid),
+        }
 
     vectors = []
     weights = []
@@ -737,12 +950,14 @@ def prepare_faceset_v2(faces, images, source_name="", min_quality=None,
     metadata = {
         "schema": FORMAT_NAME,
         "version": FORMAT_VERSION,
+        "embedding_space_id": embedding_space_id,
         "source_name": str(source_name or ""),
         "compatibility": {
             "legacy_root_png_members": True,
             "legacy_fields_preserved": ["faces", "ref_images", "embedding_average", "embeddings_backup", "face_3d", "face_3d_bank", "face_poses"],
         },
         "identity": {
+            "embedding_space_id": embedding_space_id,
             "arcface_embedding": _json_array(global_embedding),
             "embedding": _json_array(global_embedding),
             "normalized_embedding": _json_array(global_embedding),
@@ -759,6 +974,8 @@ def prepare_faceset_v2(faces, images, source_name="", min_quality=None,
         # `pose_source_selector` drives runtime selection from `sources`.
         "default_embedding": _json_array(global_embedding),
         "mean_embedding": _json_array(global_embedding),
+        "pose_bank": pose_bank,
+        "pose_bins": pose_bins,
         "dermal_patch": dermal_patch,
         "sources": selected_entries,
         "rejected": rejected,
@@ -850,19 +1067,50 @@ def validate_metadata(metadata):
         raise ValueError("unsupported FaceSet schema")
     if int(metadata.get("version", -1)) != FORMAT_VERSION:
         raise ValueError(f"unsupported FaceSet version: {metadata.get('version')}")
+    top_space = metadata.get("embedding_space_id")
+    if top_space is not None and (not isinstance(top_space, str) or not _HEX64_RE.fullmatch(top_space)):
+        raise ValueError("FaceSet recognition embedding namespace is invalid")
     sources = metadata.get("sources")
     if not isinstance(sources, list) or not sources:
         raise ValueError("FaceSet metadata has no sources")
     members = []
+    source_spaces = set()
     for source in sources:
         if not isinstance(source, dict):
             raise ValueError("FaceSet source entry is not an object")
+        source_space = (source.get("identity") or {}).get("embedding_space_id")
+        if source_space is not None:
+            if not isinstance(source_space, str) or not _HEX64_RE.fullmatch(source_space):
+                raise ValueError("FaceSet source recognition embedding namespace is invalid")
+            source_spaces.add(source_space)
+            if top_space is not None and source_space != top_space:
+                raise ValueError("FaceSet source recognition namespace differs from the archive")
         member = source.get("reference_member")
         if not isinstance(member, str) or os.path.basename(member) != member or not member.endswith(".png"):
             raise ValueError("FaceSet source member is unsafe")
         members.append(member)
     if len(set(members)) != len(members):
         raise ValueError("FaceSet source members are duplicated")
+    if len(source_spaces) > 1:
+        raise ValueError("FaceSet sources contain mixed recognition namespaces")
+    if top_space is not None and source_spaces and source_spaces != {top_space}:
+        raise ValueError("FaceSet archive recognition namespace does not match its sources")
+    index_block = metadata.get("index")
+    if index_block is not None:
+        if not isinstance(index_block, dict):
+            raise ValueError("FaceSet index metadata is not an object")
+        ref_members = index_block.get("reference_members")
+        if ref_members is not None:
+            if not isinstance(ref_members, list):
+                raise ValueError("FaceSet index reference_members is not a list")
+            for member in ref_members:
+                if (not isinstance(member, str)
+                        or not member
+                        or os.path.basename(member) != member
+                        or member in (".", "..")
+                        or "/" in member or "\\" in member
+                        or not member.endswith(".png")):
+                    raise ValueError("FaceSet index reference member is unsafe")
     for source in sources:
         geometry = source.get("geometry") or {}
         bbox = geometry.get("bbox")
@@ -901,6 +1149,23 @@ def validate_metadata(metadata):
         if not isinstance(indexes, list) or any(not isinstance(i, int) or i < 0 or i >= len(sources) for i in indexes):
             raise ValueError("FaceSet pose bank index is invalid")
 
+    pose_bins = metadata.get("pose_bins")
+    if pose_bins is not None:
+        if not isinstance(pose_bins, dict):
+            raise ValueError("FaceSet pose bins is not an object")
+        for key, cell in pose_bins.items():
+            parsed_cell = parse_pose_matrix_key(key)
+            if parsed_cell is None or not isinstance(cell, dict):
+                raise ValueError(f"FaceSet pose bin key is invalid: {key!r}")
+            if (cell.get("yaw_bin"), cell.get("pitch_bin")) != parsed_cell:
+                raise ValueError(f"FaceSet pose bin coordinates mismatch: {key!r}")
+            cell_members = cell.get("members")
+            if (not isinstance(cell_members, list)
+                    or any(not isinstance(i, int) or i < 0 or i >= len(sources) for i in cell_members)):
+                raise ValueError(f"FaceSet pose bin members are invalid: {key!r}")
+            if cell.get("embedding") is not None and _normalised(cell.get("embedding")) is None:
+                raise ValueError(f"FaceSet pose bin embedding is invalid: {key!r}")
+
     # The three keys below are optional: V2 archives written before they
     # existed (and `migrate_legacy_fsz` output from those builds) stay valid,
     # so they are checked for shape only when present.
@@ -938,29 +1203,216 @@ def validate_metadata(metadata):
     for member, digest in hashes.items():
         if member not in members or not isinstance(digest, str) or len(digest) != 64:
             raise ValueError("FaceSet checksum metadata is invalid")
-    return {"version": FORMAT_VERSION, "sources": len(sources), "members": tuple(members)}
+    return {"version": FORMAT_VERSION, "sources": len(sources), "members": tuple(members),
+            "embedding_space_id": top_space or next(iter(source_spaces), None)}
+
+
+def _reject_json_constant(token):
+    raise ValueError(f"FaceSet JSON contains non-finite value: {token}")
+
+
+def _finite_f64(value):
+    arr = np.asarray(value, dtype=np.float64)
+    if not np.isfinite(arr).all():
+        raise ValueError("nonfinite input")
+    return arr
+
+
+def _unit_f64(value):
+    arr = _finite_f64(value)
+    scale = float(np.max(np.abs(arr))) if arr.size else 0.0
+    if scale == 0.0:
+        raise ValueError("zero vector")
+    arr = arr / scale
+    return arr / float(np.linalg.norm(arr))
+
+
+def weighted_unit_mean(vectors, weights):
+    """M01 float64 weighted spherical centroid returning ``(unit_vec, n_eff)``."""
+    vecs = _finite_f64(vectors)
+    q = _finite_f64(weights)
+    if q.ndim != 1 or q.size == 0 or np.any(q < 0.0):
+        raise ValueError("invalid weights")
+    q_max = float(np.max(q))
+    if q_max <= 0.0:
+        raise ValueError("zero-sum weights")
+    if vecs.ndim != 2 or vecs.shape[0] != q.shape[0] or vecs.shape[1] == 0:
+        raise ValueError("vectors and weights shape mismatch")
+    norms = np.linalg.norm(vecs, axis=1)
+    if not np.allclose(norms, 1.0, atol=_M01_EPS, rtol=0.0):
+        raise ValueError("non-unit vector")
+    q_scaled = q / q_max
+    p = q_scaled / float(np.sum(q_scaled))
+    v = p @ vecs
+    if float(np.linalg.norm(v)) <= _M01_EPS:
+        raise ValueError("antipodal cancellation")
+    n_eff = float(1.0 / np.dot(p, p))
+    return _unit_f64(v), n_eff
+
+
+def validate_v3_manifest(manifest, *, expected_namespace=None, expected_members=None):
+    """Validate a decoded V3 (``.fsz3d``) manifest dict and return a summary report."""
+    if not isinstance(manifest, dict):
+        raise ValueError("FaceSet V3 manifest is not an object")
+    if manifest.get("schema") != FORMAT_NAME_V3:
+        raise ValueError("unsupported FaceSet V3 schema")
+    version = manifest.get("version")
+    if type(version) is not int or version != FORMAT_VERSION_V3:
+        raise ValueError(f"unsupported FaceSet V3 version: {version!r}")
+
+    geometry_tier = manifest.get("geometry_tier")
+    if geometry_tier != "none":
+        raise ValueError(f"unsupported FaceSet V3 geometry_tier: {geometry_tier!r}")
+
+    namespace = manifest.get("embedding_namespace")
+    if not isinstance(namespace, dict):
+        raise ValueError("FaceSet V3 manifest requires embedding_namespace")
+    model_id = namespace.get("model_id")
+    output_dim = namespace.get("output_dim")
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise ValueError("FaceSet V3 embedding_namespace.model_id is required")
+    if type(output_dim) is not int or output_dim <= 0:
+        raise ValueError("FaceSet V3 embedding_namespace.output_dim must be a positive int")
+    if expected_namespace is not None:
+        exp_model = expected_namespace["model_id"] if isinstance(expected_namespace, dict) else expected_namespace.name
+        exp_dim = expected_namespace["output_dim"] if isinstance(expected_namespace, dict) else expected_namespace.output_dim
+        if model_id != exp_model:
+            raise ValueError(
+                f"FaceSet V3 embedding namespace model_id mismatch: expected {exp_model!r}, got {model_id!r}"
+            )
+        if output_dim != exp_dim:
+            raise ValueError(
+                f"FaceSet V3 embedding namespace output_dim mismatch: expected {exp_dim}, got {output_dim}"
+            )
+
+    for emb_key in ("default_embedding", "mean_embedding"):
+        vec = manifest.get(emb_key)
+        if vec is not None:
+            try:
+                arr = np.asarray(vec, dtype=np.float64)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"FaceSet V3 {emb_key} is invalid") from exc
+            if arr.ndim != 1 or arr.shape[0] != output_dim or not np.isfinite(arr).all():
+                raise ValueError(
+                    f"FaceSet V3 {emb_key} dimension or value mismatch (expected {output_dim})"
+                )
+
+    integrity = manifest.get("integrity")
+    members = integrity.get("members") if isinstance(integrity, dict) else None
+    if not isinstance(members, dict):
+        raise ValueError("FaceSet V3 manifest requires integrity.members object")
+    for member, entry in members.items():
+        if (not isinstance(member, str) or not member or member == MANIFEST_V3_MEMBER
+                or "\\" in member or member.startswith("/")
+                or any(ord(c) < 0x20 or ord(c) == 0x7F for c in member)
+                or any(part in ("", ".", "..") for part in member.split("/"))):
+            raise ValueError(f"FaceSet V3 member name is invalid: {member!r}")
+        if not isinstance(entry, dict):
+            raise ValueError(f"FaceSet V3 integrity entry is invalid for {member!r}")
+        size = entry.get("size")
+        digest = entry.get("sha256")
+        if type(size) is not int or size < 0:
+            raise ValueError(f"FaceSet V3 integrity size is invalid for {member!r}")
+        if not isinstance(digest, str) or not _HEX64_RE.match(digest):
+            raise ValueError(f"FaceSet V3 integrity sha256 is invalid for {member!r}")
+
+    if expected_members is not None:
+        expected_list = list(expected_members)
+        expected_set = set(expected_list)
+        if len(expected_list) != len(expected_set):
+            raise ValueError("FaceSet V3 archive contains duplicate entries")
+        declared_set = set(members.keys())
+        missing = sorted(declared_set - expected_set)
+        extra = sorted(expected_set - declared_set)
+        if missing:
+            raise ValueError(f"FaceSet V3 manifest references missing member(s): {missing}")
+        if extra:
+            raise ValueError(f"FaceSet V3 archive contains undeclared member(s): {extra}")
+
+    return {
+        "schema": FORMAT_NAME_V3,
+        "version": FORMAT_VERSION_V3,
+        "geometry_tier": geometry_tier,
+        "embedding_namespace": {"model_id": model_id, "output_dim": output_dim},
+        "members": tuple(sorted(members.keys())),
+    }
+
+
+def _parse_v3_from_zip(zf, *, expected_namespace=None):
+    infos = zf.infolist()
+    raw_names = [info.filename for info in infos]
+    if len(raw_names) != len(set(raw_names)):
+        raise ValueError("FaceSet V3 archive contains duplicate entries")
+    if any(info.is_dir() for info in infos):
+        raise ValueError("FaceSet V3 archive must not contain directory entries")
+    if MANIFEST_V3_MEMBER not in raw_names:
+        raise ValueError(f"FaceSet V3 archive missing {MANIFEST_V3_MEMBER}")
+    manifest_bytes = read_member_bounded(zf, zf.getinfo(MANIFEST_V3_MEMBER))
+    manifest = json.loads(manifest_bytes.decode("utf-8"), parse_constant=_reject_json_constant)
+    if manifest_bytes != _canonical_json(manifest):
+        raise ValueError("FaceSet V3 manifest must be canonical JSON")
+    non_manifest = [name for name in raw_names if name != MANIFEST_V3_MEMBER]
+    report = validate_v3_manifest(
+        manifest,
+        expected_namespace=expected_namespace,
+        expected_members=non_manifest,
+    )
+    declared = manifest["integrity"]["members"]
+    for member in report["members"]:
+        entry = declared[member]
+        data = read_member_bounded(zf, zf.getinfo(member))
+        if len(data) != entry["size"]:
+            raise ValueError(f"FaceSet V3 member size mismatch: {member}")
+        if _sha256(data) != entry["sha256"]:
+            raise ValueError(f"FaceSet V3 member sha256 mismatch: {member}")
+    return manifest
+
+
+def read_faceset_v3_archive(path, *, expected_namespace=None):
+    """Read and strictly validate a V3 (``.fsz3d``) archive."""
+    try:
+        with open_validated_zip(path) as zf:
+            return _parse_v3_from_zip(zf, expected_namespace=expected_namespace)
+    except zipfile.BadZipFile as exc:
+        raise ValueError("invalid or corrupt .fsz3d ZIP archive") from exc
+    except UnicodeDecodeError as exc:
+        raise ValueError("FaceSet V3 manifest is not UTF-8 JSON") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError("FaceSet V3 manifest is invalid JSON") from exc
 
 
 def read_faceset_archive(path):
-    """Read and validate a V2 archive, or return ``None`` for a legacy archive."""
+    """Read and validate a V2 or V3 archive, or return ``None`` for a legacy archive."""
     try:
-        with zipfile.ZipFile(path, "r") as zf:
-            bad = zf.testzip()
-            if bad is not None:
-                raise ValueError(f"corrupt FaceSet member: {bad}")
-            names = set(zf.namelist())
+        with open_validated_zip(path) as zf:
+            infos = zf.infolist()
+            names = {info.filename for info in infos}
+            if MANIFEST_V3_MEMBER in names:
+                return _parse_v3_from_zip(zf)
             if METADATA_MEMBER not in names:
+                for info in infos:
+                    read_member_bounded(zf, info)
                 return None
-            metadata = json.loads(zf.read(METADATA_MEMBER).decode("utf-8"))
+            metadata = json.loads(read_member_bounded(zf, zf.getinfo(METADATA_MEMBER)).decode("utf-8"),
+                                  parse_constant=_reject_json_constant)
             report = validate_metadata(metadata)
             for member in report["members"]:
                 if member not in names:
                     raise ValueError(f"FaceSet metadata references missing member: {member}")
             hashes = ((metadata.get("integrity") or {}).get("sha256") or {})
+            checked = {METADATA_MEMBER}
             for member in report["members"]:
+                data = read_member_bounded(zf, zf.getinfo(member))
+                checked.add(member)
                 expected = hashes.get(member)
-                if expected and _sha256(zf.read(member)) != expected:
+                if hashes and not expected:
+                    # An archive that lists digests must list one for EVERY member, or a member could be swapped.
+                    raise ValueError(f"FaceSet checksum missing for member: {member}")
+                if expected and _sha256(data) != expected:
                     raise ValueError(f"FaceSet checksum mismatch: {member}")
+            for info in infos:
+                if info.filename not in checked:
+                    read_member_bounded(zf, info)
             return metadata
     except zipfile.BadZipFile as exc:
         raise ValueError("invalid or corrupt .fsz ZIP archive") from exc
@@ -979,17 +1431,21 @@ def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
     but records empty analysis fields; the normal source-gallery loader can then
     enrich the in-memory FaceSet when it detects those references.
     """
-    output_path = output_path or path
+    # Never convert in place: the legacy archive is the only copy until the caller has checked the new one.
+    if output_path is None or os.path.normcase(os.path.realpath(output_path)) == os.path.normcase(os.path.realpath(path)):
+        raise ValueError("migrate_legacy_fsz needs an output_path different from the source archive")
     if faceset is not None:
         return write_faceset_v2(output_path, faceset, images or getattr(faceset, "ref_images", None) or [], source_name=source_name)
-    with zipfile.ZipFile(path, "r") as zf:
-        bad = zf.testzip()
-        if bad is not None:
-            raise ValueError(f"corrupt FaceSet member: {bad}")
-        names = sorted(n for n in zf.namelist() if os.path.basename(n) == n and n.lower().endswith(".png"))
+    with open_validated_zip(path) as zf:
+        infos = zf.infolist()
+        name_to_info = {info.filename: info for info in infos}
+        names = sorted(n for n in name_to_info if os.path.basename(n) == n and n.lower().endswith(".png"))
         if not names:
             raise ValueError("legacy FaceSet contains no root PNG references")
-        images_bytes = [zf.read(name) for name in names]
+        for info in infos:
+            if info.filename not in names:
+                read_member_bounded(zf, info)
+        images_bytes = [read_member_bounded(zf, name_to_info[name]) for name in names]
     entries = []
     for i, data in enumerate(images_bytes):
         entries.append({
@@ -1028,14 +1484,235 @@ def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
     return metadata
 
 
+def read_faceset_reference_images(path):
+    """Read RGB reference images from a validated V1 or V2 ``.fsz`` archive without mutation."""
+    try:
+        with open_validated_zip(path) as zf:
+            infos = zf.infolist()
+            name_to_info = {info.filename: info for info in infos}
+            if MANIFEST_V3_MEMBER in name_to_info:
+                raise ValueError("FaceSet V3 archive is not supported by read_faceset_reference_images")
+            if METADATA_MEMBER in name_to_info:
+                metadata = json.loads(read_member_bounded(zf, name_to_info[METADATA_MEMBER]).decode("utf-8"),
+                                      parse_constant=_reject_json_constant)
+                report = validate_metadata(metadata)
+                hashes = ((metadata.get("integrity") or {}).get("sha256") or {})
+                members = list(report["members"])
+                for member in members:
+                    if member not in name_to_info:
+                        raise ValueError(f"FaceSet metadata references missing member: {member}")
+            else:
+                hashes = {}
+                members = sorted(
+                    n for n in name_to_info
+                    if os.path.basename(n) == n and n.lower().endswith(".png")
+                )
+                if not members:
+                    raise ValueError("FaceSet contains no root PNG references")
+            checked = {METADATA_MEMBER} if METADATA_MEMBER in name_to_info else set()
+            decoded = []
+            for member in members:
+                data = read_member_bounded(zf, name_to_info[member])
+                checked.add(member)
+                expected = hashes.get(member)
+                if hashes and not expected:
+                    # An archive that lists digests must list one for EVERY member, or a member could be swapped.
+                    raise ValueError(f"FaceSet checksum missing for member: {member}")
+                if expected and _sha256(data) != expected:
+                    raise ValueError(f"FaceSet checksum mismatch: {member}")
+                bgr = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+                if bgr is None:
+                    raise ValueError(f"could not decode FaceSet reference image: {member}")
+                decoded.append((member, cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)))
+            for info in infos:
+                if info.filename not in checked:
+                    read_member_bounded(zf, info)
+            return decoded
+    except zipfile.BadZipFile as exc:
+        raise ValueError("invalid or corrupt .fsz ZIP archive") from exc
+    except UnicodeDecodeError as exc:
+        raise ValueError("FaceSet metadata is not UTF-8 JSON") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError("FaceSet metadata is invalid JSON") from exc
+
+
+def select_reference_index(metadata, pose=None):
+    """Select the closest reference index for ``pose=(yaw, pitch)``."""
+    sources = (metadata or {}).get("sources") or []
+    if not sources:
+        return 0
+    yaw = pitch = 0.0
+    if pose is not None:
+        try:
+            seq = list(pose)
+            if len(seq) >= 1:
+                yaw = _json_float(seq[0], 0.0)
+            if len(seq) >= 2:
+                pitch = _json_float(seq[1], 0.0)
+        except TypeError:
+            pass
+    best_index = 0
+    best_score = float("inf")
+    for i, entry in enumerate(sources):
+        geometry = (entry.get("geometry") or {}) if isinstance(entry, dict) else {}
+        sy = _json_float(geometry.get("yaw"), 0.0)
+        sp = _json_float(geometry.get("pitch"), 0.0)
+        quality = float(((entry.get("quality") or {}) if isinstance(entry, dict) else {}).get("score", 0.0))
+        score = math.hypot(yaw - sy, pitch - sp) - 0.05 * quality
+        if score < best_score:
+            best_score = score
+            best_index = i
+    return int(best_index)
+
+
 def measure_lighting(image, bbox=None):
     """Cheap frame lighting vector for optional runtime source selection."""
     crop = _crop_for_face(image, _array(bbox).reshape(4) if bbox is not None else None)
     return _appearance(crop)
 
 
+def slerp_vectors(v0, v1, t: float, eps: float = 1e-7):
+    """Spherical linear interpolation between two normalized vectors on GPU/CPU."""
+    import torch
+    is_tensor = isinstance(v0, torch.Tensor)
+    if not is_tensor:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        t0 = torch.as_tensor(v0, dtype=torch.float32, device=device)
+        t1 = torch.as_tensor(v1, dtype=torch.float32, device=device)
+    else:
+        t0 = v0.float()
+        t1 = v1.float()
+
+    t0_norm = torch.nn.functional.normalize(t0, p=2, dim=-1)
+    t1_norm = torch.nn.functional.normalize(t1, p=2, dim=-1)
+
+    dot = torch.clamp(torch.sum(t0_norm * t1_norm, dim=-1, keepdim=True), -1.0, 1.0)
+    if torch.abs(dot) > 0.9995:
+        res = (1.0 - t) * t0_norm + t * t1_norm
+        out = torch.nn.functional.normalize(res, p=2, dim=-1)
+        return out if is_tensor else out.cpu().numpy()
+
+    theta_0 = torch.acos(dot)
+    sin_theta_0 = torch.sin(theta_0)
+    theta_t = theta_0 * t
+    sin_theta_t = torch.sin(theta_t)
+
+    s0 = torch.sin(theta_0 - theta_t) / (sin_theta_0 + eps)
+    s1 = sin_theta_t / (sin_theta_0 + eps)
+
+    res = (s0 * t0_norm) + (s1 * t1_norm)
+    out = torch.nn.functional.normalize(res, p=2, dim=-1)
+    return out if is_tensor else out.cpu().numpy()
+
+
+def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch: float,
+                               device=None, eps: float = 1e-6):
+    """Inverse-distance weighted SLERP across the top-3 closest pose embeddings."""
+    import torch
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    def _first_present(*values):
+        for v in values:
+            if v is not None:
+                return v
+        return None
+
+    candidates = []
+    fallback_vec = None
+    if isinstance(bank_or_faceset, dict):
+        sources = bank_or_faceset.get("sources") or []
+        ident_block = bank_or_faceset.get("identity") or {}
+        fallback_vec = _first_present(
+            bank_or_faceset.get("mean_embedding"),
+            bank_or_faceset.get("default_embedding"),
+            ident_block.get("normalized_embedding"),
+            ident_block.get("embedding"),
+        )
+    else:
+        meta = getattr(bank_or_faceset, "faceset_metadata", None) or {}
+        sources = meta.get("sources") or getattr(bank_or_faceset, "face_metadata", None) or []
+        fallback_vec = _first_present(
+            getattr(bank_or_faceset, "mean_embedding", None),
+            getattr(bank_or_faceset, "identity_embedding", None),
+            getattr(bank_or_faceset, "default_embedding", None),
+        )
+
+    for entry in sources:
+        if not isinstance(entry, dict):
+            continue
+        geom = entry.get("geometry") or {}
+        ident = entry.get("identity") or {}
+        vec = (ident.get("normalized_embedding")
+               if ident.get("normalized_embedding") is not None
+               else ident.get("arcface_embedding", ident.get("embedding")))
+        if vec is None:
+            continue
+        arr = _array(vec).reshape(-1)
+        if arr.size == 0 or not np.isfinite(arr).all():
+            continue
+        norm = float(np.linalg.norm(arr))
+        if norm <= 1e-8:
+            continue
+        yaw = _json_float(geom.get("yaw"), 0.0)
+        pitch = _json_float(geom.get("pitch"), 0.0)
+        dist = math.hypot(yaw - float(target_yaw), pitch - float(target_pitch))
+        candidates.append((dist, arr / norm))
+
+    if not candidates and not isinstance(bank_or_faceset, dict):
+        faces = getattr(bank_or_faceset, "faces", None) or []
+        poses = getattr(bank_or_faceset, "face_poses", None) or []
+        for idx, face in enumerate(faces):
+            vec = face.get("embedding") if isinstance(face, dict) else getattr(face, "embedding", None)
+            if vec is None:
+                continue
+            arr = _array(vec).reshape(-1)
+            if arr.size == 0 or not np.isfinite(arr).all():
+                continue
+            norm = float(np.linalg.norm(arr))
+            if norm <= 1e-8:
+                continue
+            yaw, pitch = poses[idx] if idx < len(poses) and poses[idx] is not None else (0.0, 0.0)
+            dist = math.hypot(float(yaw or 0.0) - float(target_yaw),
+                              float(pitch or 0.0) - float(target_pitch))
+            candidates.append((dist, arr / norm))
+
+    if not candidates:
+        if fallback_vec is None:
+            return None
+        arr = _array(fallback_vec).reshape(-1)
+        if arr.size == 0 or not np.isfinite(arr).all():
+            return None
+        t_fb = torch.as_tensor(arr, dtype=torch.float32, device=device)
+        return torch.nn.functional.normalize(t_fb, p=2, dim=-1)
+
+    candidates.sort(key=lambda item: item[0])
+    top = candidates[:3]
+    if top[0][0] <= 1e-3 or len(top) == 1:
+        t0 = torch.as_tensor(top[0][1], dtype=torch.float32, device=device)
+        return torch.nn.functional.normalize(t0, p=2, dim=-1)
+
+    weights = [1.0 / (d + eps) for d, _ in top]
+    acc = torch.as_tensor(top[0][1], dtype=torch.float32, device=device)
+    acc = torch.nn.functional.normalize(acc, p=2, dim=-1)
+    w_acc = weights[0]
+    for (_, vec), w in zip(top[1:], weights[1:]):
+        t_next = torch.as_tensor(vec, dtype=torch.float32, device=device)
+        w_acc_new = w_acc + w
+        acc = slerp_vectors(acc, t_next, w / w_acc_new, eps=eps)
+        w_acc = w_acc_new
+    return torch.nn.functional.normalize(acc, p=2, dim=-1)
+
+
 __all__ = [
     "FORMAT_NAME", "FORMAT_VERSION", "METADATA_MEMBER",
+    "FORMAT_NAME_V3", "FORMAT_VERSION_V3", "MANIFEST_V3_MEMBER",
+    "POSE_BINS", "POSE_MATRIX_YAW_BINS", "POSE_MATRIX_PITCH_BINS",
+    "POSE_MATRIX_CELLS", "pose_matrix_cell", "pose_matrix_key",
+    "parse_pose_matrix_key", "select_reference_index",
+    "weighted_unit_mean", "validate_v3_manifest", "read_faceset_v3_archive",
     "prepare_faceset_v2", "write_faceset_v2", "read_faceset_archive",
+    "read_faceset_reference_images",
     "validate_metadata", "migrate_legacy_fsz", "measure_lighting",
+    "slerp_vectors", "get_pose_matched_embedding",
 ]

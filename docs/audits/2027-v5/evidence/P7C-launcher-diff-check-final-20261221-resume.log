@@ -1,0 +1,19 @@
+warning: in the working copy of 'app/roop/ProcessMgr.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/roop/procmgr_masking.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/settings.schema.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/tests/test_faceset_manager.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/tests/test_matte_roi.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/tests/test_sub_7gb_tensorrt_policy.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/tests/test_update_manager.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/update_manager.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'face_engine/core/trt_compiler.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'face_engine/tests/test_runtime.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'face_engine/utils/downloads.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'react-ui-v2/src/App.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'react-ui-v2/src/engine/types.generated.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'react-ui-v2/src/styles/app.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'react-ui/src/components/settingsCatalog.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tools/bench_restorer_batch.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'update.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'update_manifest.json', LF will be replaced by CRLF the next time Git touches it
+NODE_EXIT=0 DIFF_EXIT=0

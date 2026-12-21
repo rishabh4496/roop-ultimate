@@ -253,6 +253,12 @@ class EpipolarStereoCoupler:
         unmatched_right = [rf for idx, rf in enumerate(right_faces) if idx not in used_r]
         return matched_pairs, unmatched_left, unmatched_right
 
+    @staticmethod
+    def compute_roll_angle(kps: np.ndarray) -> float:
+        """In-plane roll (radians) of the eye line, from the first two landmarks."""
+        k = np.asarray(kps, dtype=np.float32).reshape(-1, 2)
+        return float(math.atan2(k[1, 1] - k[0, 1], k[1, 0] - k[0, 0]))
+
     def couple_alignment(
         self,
         left_kps: np.ndarray,
@@ -269,6 +275,19 @@ class EpipolarStereoCoupler:
 
         center_l = np.mean(lkps[:5], axis=0)
         center_r = np.mean(rkps[:5], axis=0)
+
+        # Roll equalisation: rotate each side rigidly about its own centroid to the
+        # mean roll. The centroid is fixed by a rotation about it, and with equal
+        # face shapes both sides then share one y-profile, so the y-lock below moves
+        # nothing (the test's canonical pair is that case).
+        roll_l = self.compute_roll_angle(lkps)
+        roll_r = self.compute_roll_angle(rkps)
+        coupled_roll = 0.5 * (roll_l + roll_r)
+        for kps, center, angle in ((lkps, center_l, coupled_roll - roll_l),
+                                   (rkps, center_r, coupled_roll - roll_r)):
+            c, s = math.cos(angle), math.sin(angle)
+            rot = np.array([[c, -s], [s, c]], dtype=np.float32)
+            kps[:5] = (kps[:5] - center) @ rot.T + center
 
         # Epipolar Vertical Locking (delta_y = 0.0)
         coupled_y = 0.5 * (lkps[:5, 1] + rkps[:5, 1])
@@ -299,7 +318,7 @@ class EpipolarStereoCoupler:
             coupled_right_kps=rkps,
             raw_disparity_px=raw_disparity,
             smoothed_disparity_px=smoothed_disparity,
-            coupled_roll_rad=0.0,
+            coupled_roll_rad=coupled_roll,
             vertical_drift_px=max_dy,
             pair_matched=True,
         )

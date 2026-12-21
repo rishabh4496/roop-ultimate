@@ -1,0 +1,16 @@
+{
+  "stage_id": "P1D",
+  "check_id": "P1D.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "First review failed on the in-place rewrite; the re-review after the fix passed with limits.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P1D-independent-review-20261220-ledger.json",
+    "docs/audits/2027-v5/evidence/reviews/P1D-independent-review-20261220-ledger.md"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1D.INDEPENDENT-REVIEW.json"
+  ],
+  "evidence": "First review failed on the in-place rewrite; the re-review after the fix passed with limits."
+}

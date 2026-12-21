@@ -197,6 +197,7 @@ class FrameNumbering(_Saved):
 
 class FaceBankScores(unittest.TestCase):
     def _members(self, c, base, frames, extra=None):
+        from roop.recognition_registry import get_model_spec
         rng = np.random.default_rng(c + 5)
         out = []
         for f in frames:
@@ -204,6 +205,7 @@ class FaceBankScores(unittest.TestCase):
             if extra is not None and f in extra:
                 v = extra[f]
             out.append({'embedding': (v / np.linalg.norm(v)).astype(np.float32), 'frame_idx': f,
+                        'embedding_space_id': get_model_spec('default').embedding_space_id,
                         'off_axis': 0.0, 'det_score': 0.9, 'yaw': 0.0, 'crop': np.zeros((8, 8, 3), np.uint8),
                         'face': object()})
         return out

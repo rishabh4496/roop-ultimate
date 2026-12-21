@@ -1,0 +1,53 @@
+{
+  "id": "P4B",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/roop/applied_face.py",
+    "app/roop/hardware_key.py",
+    "app/tests/test_applied_face_contract.py",
+    "docs/audits/2027-v5/P4A.json"
+  ],
+  "gates": {
+    "P4B.source-proof-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_swap_faces_detected_list.py app/tests/test_target_selection_contract.py app/tests/test_stage1_swap_continuity.py app/tests/test_swap_audit.py app/tests/test_swap_audit_distributions.py app/tests/test_swap_canary.py -q",
+      "exit": 0,
+      "passed": 103,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P4B-P4B.source-proof-tests.log",
+      "log_sha256": "2b9df81c33276409cff213ab6a0a0b67f3fbd9be0b5c9bc79b99cf859de68144"
+    },
+    "new-contract-tests": {
+      "decision": "PASS",
+      "command": "pytest app/tests/test_p4_quality_event.py app/tests/test_make_quality_lock.py app/tests/test_temporal_generation_contract.py",
+      "exit": 0,
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P4B-new-contract-tests.log",
+      "log_sha256": "6cdf2d27b4b69320ae48769f62c77f0d8acf1fe8aac506bcbe841c20878c7711"
+    },
+    "source-proof-render": {
+      "decision": "UNVERIFIED",
+      "reason": "no full-clip continuous render or ARTIFACT_READBACK run"
+    },
+    "editorial-exceptions-and-ui": {
+      "decision": "UNVERIFIED",
+      "reason": "editorial exception list and UI DTO not built"
+    }
+  },
+  "carried_forward_unverified": [
+    "QualityEvent (12 statuses; VERIFIED_APPLIED only with independent evidence) has no runtime emitter yet",
+    "Applied-source review diagnostics not produced"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Exact manifest suite 103 passed plus 19 contract tests.",
+  "unowned_changes_claimed_at_bind": 2,
+  "recorded_utc": "2026-12-20T23:02:36Z"
+}

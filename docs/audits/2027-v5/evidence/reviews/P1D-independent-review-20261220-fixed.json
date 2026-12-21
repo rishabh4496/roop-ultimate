@@ -1,0 +1,59 @@
+{
+  "reviewer_id": "P1DEReviewer_20261220_fixed",
+  "writer_id": "claude-p1d-writer",
+  "stage": "P1D",
+  "supersedes_decision_in": "P1D-independent-review-20261220.json (FAIL, kept unchanged)",
+  "decision": "PASS_WITH_LIMITS",
+  "decision_basis": "P1D-R1 (must-fix) is fixed and covered by tests. Required P1D.archive-tests is green (102 passed, exit 0). P1D-R2 and P1D-R3 are not fixed. Both are should-fix, so they are carried with owner 'P1D independent review' and target_stage P1F. No must-fix finding remains.",
+  "scope": "Re-review of the fixes after the FAIL review. Branch feat/roop-ultimate-2027. SHA-256 (sha256sum) of files re-read: app/roop/faceset_v2.py f62e1131b02b8a6af27f5ccfb7151bea4e89f24f896143572cec79440228c1e0; app/tests/test_faceset_v2.py 8019b5df4bac8f93656b5597cf37dacada7226a464783a74fe1f519b7d96b83b; app/roop/safe_archive.py 51a600b0ad82deafbc96bf2f9b6b2a095236f529469e39f8d8ab77f5dd3f7997 (unchanged since FAIL review). Source was not edited by this review.",
+  "commands": [
+    {
+      "id": "P1D.archive-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\app",
+      "command": "G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\tools\\run_pytest.py tests/test_faceset_v2.py tests/test_faceset_manager.py tests/test_faceset_mean_format_neutral.py tests/test_faceset_names.py tests/test_build_faceset_v2.py tests/test_source_faceset_mapping.py -q -p no:cacheprovider",
+      "result": "102 passed, 1 warning, 3 subtests passed, exit 0"
+    }
+  ],
+  "fix_verification": [
+    {
+      "finding": "P1D-R1",
+      "status": "FIXED",
+      "file_line": "app/roop/faceset_v2.py:1373-1375",
+      "evidence": "migrate_legacy_fsz now raises ValueError when output_path is None or its realpath (normcased) equals the source's. Checked on both branches: the faceset= path (line 1376) and the zip path. Callers: app/tests/test_build_faceset_v2.py:69 and app/tests/test_3dmm_uv_baker.py:571 pass a distinct destination. test_faceset_v2.py:155 and :582 pass distinct outputs. New test test_legacy_migration_refuses_to_overwrite_its_source (app/tests/test_p1e_migrate_facesets.py:561) asserts both None and same-path raise and the source bytes are unchanged.",
+      "residual": "Hard links to the source are not detected by realpath. A write to a hard-linked name replaces only that name, so the source inode is still intact. Not a data-loss path. Not flagged."
+    }
+  ],
+  "carried_findings": [
+    {
+      "id": "P1D-R2",
+      "severity": "should-fix",
+      "status": "OPEN, carried",
+      "owner": "P1D independent review",
+      "target_stage": "P1F",
+      "file_line": "app/roop/faceset_v2.py:1350 and :1457",
+      "summary": "V2 checksum verification is skipped for any member without an integrity digest (if expected and ...). Still present. Corruption detection only, since digests live in the writer-controlled metadata. V3 is not affected. No omitted-digest test exists.",
+      "carry_reason": "Should-fix on a V2 read path. Not reachable by the migration rules under review, and it does not affect the V3 path."
+    },
+    {
+      "id": "P1D-R3",
+      "severity": "should-fix",
+      "status": "OPEN, carried",
+      "owner": "P1D independent review",
+      "target_stage": "P1F",
+      "file_line": "app/roop/safe_archive.py:299 and :301",
+      "summary": "_zip_publish moves the destination to a backup, then moves the new file in. A crash between the two leaves no file at the destination, and nothing restores it automatically. The original is kept in the backup dir, so recovery is manual. Still present (safe_archive.py hash unchanged).",
+      "carry_reason": "Narrow window, original retained in the backup, and the path only runs when unzip replaces an existing target."
+    }
+  ],
+  "info_findings_unchanged": [
+    "P1D-R4 (pickle and executable names are extension-blocked only; no pickle loading in faceset paths). Pass.",
+    "P1D-R5 (write_faceset_v2 replaces an existing path, intended for user saves). Noted only."
+  ],
+  "not_checked": [
+    "No new adversarial archive tests were run; the fix was verified by reading and by the required test set.",
+    "The new test test_legacy_migration_refuses_to_overwrite_its_source was not mutation-checked against the unfixed code (source edits are out of scope for review)."
+  ],
+  "must_fix_count": 0,
+  "should_fix_count": 2,
+  "carried_count": 2
+}

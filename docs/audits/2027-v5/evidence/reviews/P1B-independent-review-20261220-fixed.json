@@ -1,0 +1,81 @@
+{
+  "reviewer_id": "P1BReviewer_20261220_fixed",
+  "writer_id": "claude-p1b-writer",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent re-review of V5 stage P1B after the writer's fixes, on the current bytes. SHA-256 (sha256sum) of the files reviewed: app/roop/model_integrity.py cfadaad257feb3edf957b4646ecd2fbf3db8d8eda2eb489b50aa31626ef3d641; app/roop/utilities.py 357715ec91f2b7cf1061b5df5a838da5fd9839fd57fc4c3666781ae4b4f90fc1; app/tests/test_model_integrity.py 74cd2f182ee7458d68b7a8d3ac49a560f9a1d929f5cc7f4ada835253c620851c; app/tests/test_install_state.py 8cf9c7d6a4c36ada2b3b832fdbe0664ac579563828225f74aa2360abb8692d0f; face_engine/utils/downloads.py 8e3d75daf62679e5f120d50e4f03c187a7f4780b6e72f65c759dd2af21acbb1f (unchanged). Commands from the worktree root with G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe: (1) V5_AGENT_HANDOFF\\tools\\run_pytest.py app/tests/test_model_integrity.py app/tests/test_offline_operation.py app/tests/test_new_swap_models.py app/tests/test_model_registry_precision.py tests/test_stage2_model_lifecycle.py -q -p no:cacheprovider -> 123 passed, 1 skipped, exit 0; (2) -m compileall -q app/roop face_engine -> exit 0; (3) flake loop: run_pytest.py on app/tests/test_model_integrity.py and app/tests/test_install_state.py, 40 runs -> 40 of 40 passed (58 passed, 1 skipped each).",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "The required P1B pytest command is green: 123 passed, 1 skipped, exit 0. The compileall command exits 0. The flake loop passed 40 of 40 runs. The earlier blocker (teardown cleanup failure in test_corrupt_model_is_quarantined_when_replacement_fails) no longer appears; its root cause is handled as a carried limit below.",
+      "paths": [
+        "app/tests/test_model_integrity.py:392",
+        "app/tests/test_model_integrity.py:523-531"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "The artifact lock is reentrant per thread, and the reentrancy is correct. A thread-local set keyed by the absolute destination path skips the second acquisition, so no second file descriptor is opened for the same file (which would self-deadlock on Windows via msvcrt and on POSIX via flock). The set is cleared in finally. In app code the nested call always receives the same absolute string, so the key matches. test_artifact_lock_nests_within_one_thread covers the nesting.",
+      "paths": [
+        "app/roop/model_integrity.py:342-353",
+        "app/roop/model_integrity.py:516",
+        "app/roop/model_integrity.py:730",
+        "app/tests/test_model_integrity.py:624-636"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "The repair transaction re-checks under the lock. repair_artifact (model_integrity.py:716-750) hashes the file again under the lock before it quarantines or refetches, so bytes published between the caller's unlocked hash and the lock are kept. test_good_bytes_published_after_the_unlocked_hash_survive_repair covers this, with a control case that still moves bad bytes aside.",
+      "paths": [
+        "app/roop/model_integrity.py:716-750",
+        "app/tests/test_model_integrity.py:594-622"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "All writers to a model path in app code hold the lock. The only writers are download_resumable, which takes the lock at model_integrity.py:516, and quarantine_file, which is called only inside the lock (model_integrity.py:669 and :733). Callers of download_resumable (app/clip/clip.py:110, app/sidecar_keep/setup_sidecar.py:70, tools/build_trt_engines.py:279) go through the lock. face_engine/utils/downloads.py has no writer: download_file raises before any file operation, so it needs no lock.",
+      "paths": [
+        "app/roop/model_integrity.py:516",
+        "app/roop/model_integrity.py:669",
+        "app/roop/model_integrity.py:733",
+        "app/clip/clip.py:110",
+        "app/sidecar_keep/setup_sidecar.py:70",
+        "tools/build_trt_engines.py:279",
+        "face_engine/utils/downloads.py:56-80"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1B independent review",
+      "target_stage": "P1C",
+      "summary": "Limit: the post-move digest check is not implemented. A writer outside the lock (a user copying a file into the models directory, or another tool) could replace a model file between the locked hash and the move aside. The moved bytes would then be quarantined, not loadable, and removed after a successful verified refetch (model_integrity.py:749). No in-app writer does this, so I accept the limit. Recommended hardening: after the move, re-hash the quarantine file and rename it back if its digest is not the rejected one.",
+      "paths": [
+        "app/roop/model_integrity.py:733-749",
+        "app/roop/utilities.py:996"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1B independent review",
+      "target_stage": "P1C",
+      "summary": "Limit: repair_artifact quarantines before it checks admission. On the network path it calls quarantine_file (model_integrity.py:733) and only then require_admitted_entry (:736). Every current caller checks admission first (verify_and_repair, and conditional_download at utilities.py:976), so no current path reaches this. Recommended fix: move require_admitted_entry above the quarantine step.",
+      "paths": [
+        "app/roop/model_integrity.py:733-736",
+        "app/roop/utilities.py:976"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1B independent review",
+      "target_stage": "P1C",
+      "summary": "Limit: the teardown failure's root cause is not identified. The fix is ignore_cleanup_errors=True in the test temp directories (test_model_integrity.py:392, :589, :640; test_install_state.py:16). That makes the tests pass, but it also hides cleanup failures and leaves temp directories under app/. Two new leftover directories (app/tmpeexfjxi4, app/tmpjl98b56n) appeared during these runs, and earlier leftovers app/tmp5loewdls, app/tmp_2syyujr and app/tmpy39_vl_9 were not deleted. Add a check that the tests leave no temp directories, or move the temp root out of the app tree.",
+      "paths": [
+        "app/tests/test_model_integrity.py:392",
+        "app/tests/test_model_integrity.py:589",
+        "app/tests/test_model_integrity.py:640",
+        "app/tests/test_install_state.py:16",
+        "app/tmpeexfjxi4",
+        "app/tmpjl98b56n"
+      ]
+    }
+  ]
+}

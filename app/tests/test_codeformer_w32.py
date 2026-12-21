@@ -81,6 +81,18 @@ class Convert(unittest.TestCase):
             self.assertEqual(cw.model_for(src), out)
             self.assertEqual(os.path.getmtime(out), mtime)            # reused, not rewritten
 
+    def test_checked_path_rejects_a_derived_copy_changed_after_it_was_pinned(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, 'codeformer.fp16.onnx')
+            onnx.save(_model(), src)
+            out = cw.model_for(src)
+            self.assertEqual(cw.checked_path(src, out), out)
+            self.assertEqual(cw.checked_path(src, src), src)
+            with open(out, 'ab') as f:
+                f.write(b'tamper')
+            self.assertEqual(cw.checked_path(src, out), src)             # falls back to the admitted original
+            self.assertEqual(cw.checked_path(src, os.path.join(d, 'gone.onnx')), src)
+
     def test_switch_off_returns_the_original(self):
         from unittest import mock
         with mock.patch.dict(os.environ, {'ROOP_CODEFORMER_W32': '0'}):

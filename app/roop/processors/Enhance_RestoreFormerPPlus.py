@@ -54,6 +54,8 @@ class Enhance_RestoreFormerPPlus():
             # replace Mac mps with cpu for the moment
             self.devicename = self.plugin_options["devicename"].replace('mps', 'cpu')
             model_path = resolve_relative_path('../models/restoreformer_plus_plus.onnx')
+            from roop.model_integrity import require_admitted_model_file
+            require_admitted_model_file(model_path)
 
             from roop.utilities import get_onnx_session_options
             opts = get_onnx_session_options()
@@ -64,6 +66,14 @@ class Enhance_RestoreFormerPPlus():
             # tools/restorer_native_engine.py and docs/perf/restorer_fp16_islands_2026-10-10.md). The ORT TensorRT
             # provider cannot express a per-layer precision, so this is the only way an island reaches a render.
             native_engine = os.environ.get('ROOP_RESTORER_NATIVE_ENGINE', '').strip()
+            if native_engine:
+                from roop.trt_native_runner import admitted_native_engine_bytes
+                try:
+                    admitted_native_engine_bytes(native_engine, model_path)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    print('[Session] RestoreFormer native engine rejected (%s); using admitted ONNX' % exc,
+                          flush=True)
+                    native_engine = ''
 
             def _bind(sess):
                 iob = sess.io_binding()
@@ -71,6 +81,7 @@ class Enhance_RestoreFormerPPlus():
                 return (sess, iob)
 
             def _build_ort(_i=0):
+                require_admitted_model_file(model_path)
                 from roop.strict_session import create_strictly_accelerated_session
                 sess = create_strictly_accelerated_session(
                     model_path, providers=session_providers, sess_options=opts,
@@ -80,6 +91,7 @@ class Enhance_RestoreFormerPPlus():
                 return _bind(sess)
 
             def _build_native(_i=0):    # the opt-in native engine replaces the ORT builder, pool extras included
+                require_admitted_model_file(model_path)
                 from roop.trt_native_runner import NativeSession
                 sess = NativeSession(native_engine, device_id=int(getattr(roop.globals, 'cuda_device_id', 0)),
                                      onnx_path=model_path, providers=session_providers)
@@ -109,9 +121,13 @@ class Enhance_RestoreFormerPPlus():
                 # face passes every other check. On failure the restorer is rebuilt on TensorRT FP32, then CUDA/CPU;
                 # `session_providers` is rebound so the pool extras below are built on whatever the primary now runs on.
                 from roop import aux_canary
+                def _build_canary_reference(chain):
+                    require_admitted_model_file(model_path)
+                    return onnxruntime.InferenceSession(model_path, opts, providers=chain)
+
                 _guarded, session_providers, _verdict = aux_canary.guard(
-                    'restoreformer_plus_plus', self.model_restoreformerpplus, model_path, session_providers,
-                    lambda chain: onnxruntime.InferenceSession(model_path, opts, providers=chain))
+                    'restoreformer_plus_plus', self.model_restoreformerpplus, model_path,
+                    session_providers, _build_canary_reference)
                 if _guarded is not self.model_restoreformerpplus:
                     self.model_restoreformerpplus, self.io_binding = _bind(_guarded)
             if not native_engine:

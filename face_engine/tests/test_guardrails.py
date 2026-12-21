@@ -95,6 +95,7 @@ def test_alignment_policy_falls_back_to_five_points() -> None:
 
 # ---------------------------------------------------------------------------- aligner
 @cuda
+@pytest.mark.gpu
 def test_warps_survive_singular_matrices_and_keep_the_good_face_exact() -> None:
     frame = torch.rand(1, 3, 240, 320, device="cuda") * 255
     good = torch.as_tensor(FRONTAL[None] + [100, 60], dtype=torch.float32, device="cuda")

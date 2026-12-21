@@ -22,7 +22,7 @@ Callers feed ``w`` with ``fidelity_dtype(session)``.
 """
 from __future__ import annotations
 
-import json
+import hashlib
 import os
 import threading
 
@@ -31,6 +31,7 @@ import numpy as np
 from roop.degrade import swallowed as _swallowed
 
 _lock = threading.Lock()
+_verified_targets: dict[tuple[str, str], str] = {}
 _DOUBLE, _FLOAT = 11, 1
 
 
@@ -42,6 +43,14 @@ def enabled() -> bool:
 def _target(model_path: str) -> str:
     d, name = os.path.split(os.path.abspath(model_path))
     return os.path.join(d, 'w32', name)
+
+
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(4 * 1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def convert(model, w_name='w') -> bool:
@@ -65,34 +74,63 @@ def convert(model, w_name='w') -> bool:
 
 def model_for(model_path: str) -> str:
     """The float32-``w`` copy of ``model_path`` (built on first use), or ``model_path`` itself when
-    the copy cannot be made or is switched off. Never raises."""
+    the copy cannot be made or is switched off. Does not raise, except where ROOP strict mode makes `_swallowed` re-raise."""
     if not enabled():
         return model_path
     try:
         st = os.stat(model_path)
+        source_sha256 = _sha256_file(model_path)
+        after_hash = os.stat(model_path)
+        if (st.st_size, st.st_mtime_ns, st.st_ino) != (
+                after_hash.st_size, after_hash.st_mtime_ns, after_hash.st_ino):
+            return model_path
         target = _target(model_path)
-        stamp = {'source_size': st.st_size, 'source_mtime': int(st.st_mtime), 'version': 1}
-        side = target + '.json'
+        cache_key = (os.path.abspath(model_path), source_sha256)
         with _lock:
-            if os.path.isfile(target) and os.path.isfile(side):
-                with open(side, encoding='utf-8') as f:
-                    if json.load(f) == stamp:
-                        return target
+            expected_target_sha256 = _verified_targets.get(cache_key)
+            if (expected_target_sha256 and os.path.isfile(target)
+                    and expected_target_sha256 == _sha256_file(target)):
+                return target
             import onnx
             model = onnx.load(model_path)
+            if _sha256_file(model_path) != source_sha256:
+                return model_path
             if not convert(model):
                 return model_path
             os.makedirs(os.path.dirname(target), exist_ok=True)
             tmp = f'{target}.{os.getpid()}.tmp'
             onnx.save(model, tmp)
-            os.replace(tmp, target)
-            with open(side, 'w', encoding='utf-8') as f:
-                json.dump(stamp, f)
+            target_sha256 = _sha256_file(tmp)
+            if os.path.isfile(target) and _sha256_file(target) == target_sha256:
+                os.unlink(tmp)
+            else:
+                os.replace(tmp, target)
+            if _sha256_file(target) != target_sha256:
+                raise RuntimeError(f'{target} changed after it was written')  # the handler below logs it once
+            _verified_targets[cache_key] = target_sha256
             print(f"[CodeFormer] fidelity input made float32: {target}", flush=True)
             return target
     except Exception as exc:
         _swallowed('roop/processors/codeformer_w32.py:model_for', exc, 'original float64-w model')
         return model_path
+
+
+def checked_path(model_path: str, session_path: str) -> str:
+    """``session_path`` if it is ``model_path`` or the derived copy ``model_for`` pinned, re-hashed right now; else ``model_path``.
+    Call it immediately before a session opens the file."""
+    if session_path == model_path:
+        return session_path
+    source = os.path.abspath(model_path)
+    try:
+        actual = _sha256_file(session_path)
+        with _lock:
+            pinned = {digest for (src, _), digest in _verified_targets.items() if src == source}
+        if actual not in pinned:
+            raise RuntimeError(f'{session_path} does not match the digest pinned when it was derived')
+    except Exception as exc:
+        _swallowed('roop/processors/codeformer_w32.py:checked_path', exc, 'original float64-w model')
+        return model_path
+    return session_path
 
 
 def fidelity_dtype(session):

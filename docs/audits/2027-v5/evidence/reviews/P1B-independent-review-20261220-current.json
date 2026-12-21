@@ -1,0 +1,71 @@
+{
+  "reviewer_id": "P1BReviewer_20261220_current",
+  "writer_id": "claude-p1b-writer",
+  "decision": "FAIL",
+  "scope": "Independent current-bytes review of V5 stage P1B (content-addressed safe model and dependency acquisition). SHA-256 (sha256sum) of the files reviewed: app/roop/model_integrity.py ca670ac29334c5e018f68a566a0cd34c4dd3608a93103f8c0aba84e7b363e41e; app/roop/utilities.py 8ace5a18894337be1f1359f40a358258e8837b347ec356ccbdaf9e5efbd715cf; app/roop/core.py a0f3b1ec0ef8cfb42c1b622b286ee2045aa57a02624353e5fb3a7d5635e2634e; app/roop/processors/frame/face_swapper.py fdf34b1fc6908471955b306a12ed8b6bd94a16f98110179dc609382d83482ddd; app/tests/test_model_integrity.py 9688eaa0aaf7ae291d89eed4d5f6d3af4b0396d248a92190d31d41e36d251085; app/tests/test_offline_operation.py 7fd52231f0ac970aba272d8c4f065cbff622b54d17b4ef2ebd5530125304ecdd; face_engine/utils/downloads.py 8e3d75daf62679e5f120d50e4f03c187a7f4780b6e72f65c759dd2af21acbb1f; face_engine/models/zoo.py 28d5dc32f8b546da1e5bb6f5ac2a72fb93f1488e6e8443ba178a7ca95a28e866; app/roop/recognition_registry.py 4957036f46e6d136f62380c21af8dd2ec67637fd59f52561afd61910e052b237; app/roop/artifact_registry.py 52f6c686002eaa1e5cdb8ab08a11421e8c6603026618f744257b0befcf4c5e57; app/roop/model_lifecycle.py 9352efe38a3ceb865d78783742a8d2139002c8617c12f30ed7e529603d20701c. Commands run from the worktree root with G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe: (1) V5_AGENT_HANDOFF\\tools\\run_pytest.py app/tests/test_model_integrity.py app/tests/test_offline_operation.py app/tests/test_new_swap_models.py app/tests/test_model_registry_precision.py tests/test_stage2_model_lifecycle.py -q -p no:cacheprovider -> 120 passed, 1 skipped, 1 failed (test_corrupt_model_is_quarantined_when_replacement_fails, teardown rmdir WinError 145), exit 1; (2) -m compileall -q app/roop face_engine -> exit 0. Flake loop: VerifyAndRepairTests run 30 more times -> 1 further failure of the same test with the same teardown error.",
+  "findings": [
+    {
+      "status": "blocked",
+      "summary": "The required P1B pytest command is not green. test_corrupt_model_is_quarantined_when_replacement_fails fails at teardown: TemporaryDirectory cleanup of app/tmp<random> raises WinError 145 (directory not empty) after its assertions passed. It reproduced in 2 of 31 runs of the same class (the original run and 1 of 30 loops). No in-process writer was found: the test uses no threads and no background server, and the handles in the quarantine and lock paths are closed before the test ends. The most consistent explanation is a Windows delete-pending entry held by another process on a freshly created file in the test directory, but that is unproven. Owner action: make the test's temp-dir cleanup tolerant (for example ignore_cleanup_errors or a bounded retry) or move the test directory out of the app tree, then rerun the exact command until it is green. Leftover directories app/tmp5loewdls, app/tmp_2syyujr and app/tmpy39_vl_9 were not deleted.",
+      "paths": [
+        "app/tests/test_model_integrity.py:388-392",
+        "app/tests/test_model_integrity.py:523-531",
+        "app/tmp5loewdls",
+        "app/tmp_2syyujr",
+        "app/tmpy39_vl_9"
+      ]
+    },
+    {
+      "status": "blocked",
+      "summary": "The quarantine path has a real check-then-move race. verify_and_repair hashes the file (model_integrity.py:878-881), then calls quarantine_file(path) (line 909) without holding the _artifact_lock that download_resumable uses, and without hashing the moved bytes. utilities.conditional_download does the same at utilities.py:993. A concurrent writer can replace the path between the hash and the rename, so the file moved aside may be a different, possibly verified, artifact. After a successful refetch, os.remove(quarantine) (model_integrity.py:920) then deletes whatever was moved. Consequence: lost or duplicated bytes and a needless download. It is not an admission bypass, because quarantine names are not loadable. Fix: run verify, quarantine and refetch under one artifact lock, and verify the moved file's digest equals the rejected digest, renaming it back if not. Add a two-writer test for this path.",
+      "paths": [
+        "app/roop/model_integrity.py:657-667",
+        "app/roop/model_integrity.py:878-920",
+        "app/roop/utilities.py:993"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "No global TLS weakening remains. A search of app/ and face_engine/ finds no ssl default-context override, no _create_unverified_context and no CERT_NONE. The model downloader builds ssl.create_default_context() and refuses to run unless verify_mode is CERT_REQUIRED and check_hostname is true (model_integrity.py:311-318). A certificate verification error stops the retry loop (model_integrity.py:617-619).",
+      "paths": [
+        "app/roop/model_integrity.py:311-318",
+        "app/roop/model_integrity.py:617-619"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "Acquisition is pinned and fail-closed. HTTPS only; redirects are refused (_NoRedirect, model_integrity.py:261); a final URL whose hostname differs from the pinned host is rejected; the connection uses only addresses validated before connect; the proxy and tunnels are disabled (model_integrity.py:277-278). Content-Range, Content-Length and size envelopes are checked before writes.",
+      "paths": [
+        "app/roop/model_integrity.py:261",
+        "app/roop/model_integrity.py:269-300",
+        "app/roop/model_integrity.py:515-620"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "Admission and offline default hold. fetch_entry calls require_admitted_entry before any network use (model_integrity.py:674-678). conditional_download defaults to allow_network=False (utilities.py:955-956), and the startup callers do not pass it, so startup stays offline. Unadmitted or unlisted artifacts are rejected before any download. test_default_mode_never_downloads (test_model_integrity.py:543-560) and the DNS-denial mock cover this.",
+      "paths": [
+        "app/roop/model_integrity.py:674-678",
+        "app/roop/model_integrity.py:792",
+        "app/roop/utilities.py:955-968",
+        "app/tests/test_model_integrity.py:543-560"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "Publish is verified twice. The .part file is size- and SHA-256-checked before os.replace (model_integrity.py:647), and the published file is re-hashed afterwards; on failure it is quarantined. Both pass in the required test file. The manifest lookup matches by suffix (model_integrity.py:156-168), but admission still binds the exact registry path, so a suffix match cannot admit an unregistered file.",
+      "paths": [
+        "app/roop/model_integrity.py:645-656",
+        "app/roop/model_integrity.py:156-168"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "The second required command passes: python -m compileall -q app/roop face_engine exited 0 with no output.",
+      "paths": [
+        "app/roop",
+        "face_engine"
+      ]
+    }
+  ]
+}

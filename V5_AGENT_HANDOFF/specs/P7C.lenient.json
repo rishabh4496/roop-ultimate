@@ -1,0 +1,112 @@
+{
+  "stage": "P7C",
+  "status": "PASS_WITH_LIMITS",
+  "gates": {
+    "P7C.update-tests": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "python -m pytest app/tests/test_update_manager.py app/tests/test_update_health.py app/tests/test_update_manifest_head.py app/tests/test_update_check_route.py -q",
+      "exit": 0,
+      "passed": 75,
+      "failed": 0,
+      "skipped": 1,
+      "level": "L1",
+      "log_src": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/docs/audits/2027-v5/evidence/P7C-required-update-tests-final-20261221-resume.log"
+    },
+    "P7C.clean-install-rollback": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Local rollback, refusal, no-op transaction and recovery tests passed; clean-host live update remains UNVERIFIED.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_src": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/docs/audits/2027-v5/evidence/P7C-required-update-tests-final-20261221-resume.log"
+    },
+    "P7C.release-integrity": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Generated HEAD/worktree manifest checks and declared-input SBOM tests; publisher trust is not provisioned.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_src": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/docs/audits/2027-v5/evidence/P7C-manifest-checks-final-20261221-resume.log"
+    },
+    "P7C.INDEPENDENT-REVIEW": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Read-only review report: docs/audits/2027-v5/evidence/reviews/P7C-independent-review-20261221.md; JSON companion is adjacent.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P7C.admission-lock-project-queue": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_update_lock.py app/tests/test_project_checkpoint.py app/tests/test_queue.py -q",
+      "exit": 0,
+      "passed": 72,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_src": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/docs/audits/2027-v5/evidence/P7C-admission-lock-project-queue-final-20261221-resume.log"
+    },
+    "P7C.sbom-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_p7_gen_sbom.py -q",
+      "exit": 0,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_src": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/docs/audits/2027-v5/evidence/P7C-sbom-tests.log"
+    },
+    "P7C.launcher-diff-check": {
+      "decision": "PASS",
+      "command": "node --check update.js; git diff --check",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_src": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/docs/audits/2027-v5/evidence/P7C-launcher-diff-check-final-20261221-resume.log"
+    }
+  },
+  "carried_forward_unverified": [
+    "No production publisher trust store/key/origin is provisioned; publisher verification fails closed and no clean-host live update or rollback was run.",
+    "The pinned manifest still says P7C.clean-install-rollback.allow_unverified=false; current lenient receipt mode accepts UNVERIFIED under the root P7C playbook, so the manifest was preserved to avoid invalidating earlier receipt hashes.",
+    "Legacy Gradio callback-specific update-fence integration is not tested; carry to P7D if the deprecated legacy UI remains supported.",
+    "app/roop/core.py has a duplicate unguarded benchmark dispatch not reachable through the normal guarded run.py CLI path; carry to P7D before claiming direct core.run support.",
+    "SBOM scope is declared Python/npm inputs and registry-declared model-rights entries, not installed/native closure or verified model bytes; carry to P8G release evidence."
+  ],
+  "extra_changed_paths": [
+    "app/api.py",
+    "app/project_checkpoint.py",
+    "app/roop/project_render.py",
+    "app/routes_autotune.py",
+    "app/routes_projects.py",
+    "app/routes_queue.py",
+    "app/run.py",
+    "app/tests/test_project_checkpoint.py",
+    "app/tests/test_queue.py",
+    "app/tests/test_update_lock.py",
+    "app/tests/test_update_manager.py",
+    "app/tests/test_update_manifest_head.py",
+    "app/ui/tabs/faceswap_tab.py",
+    "app/update_lock.py",
+    "app/update_manager.py",
+    "docs/audits/2027-v5/P7C.md",
+    "docs/audits/2027-v5/evidence/P7C-admission-lock-project-queue-final-20261221-resume.log",
+    "docs/audits/2027-v5/evidence/P7C-launcher-diff-check-final-20261221-resume.log",
+    "docs/audits/2027-v5/evidence/P7C-ledger-prebind-after-deferrals-20261221.log",
+    "docs/audits/2027-v5/evidence/P7C-manifest-checks-final-20261221-resume.log",
+    "docs/audits/2027-v5/evidence/P7C-model-rights-bom.cdx.json",
+    "docs/audits/2027-v5/evidence/P7C-required-update-tests-final-20261221-resume.log",
+    "docs/audits/2027-v5/evidence/P7C-sbom-tests.log",
+    "docs/audits/2027-v5/evidence/P7C-software-sbom.cdx.json",
+    "docs/audits/2027-v5/evidence/P7C-update-tests-no-pytest.log",
+    "docs/audits/2027-v5/evidence/P7C-update-tests-runner-unavailable.log",
+    "docs/audits/2027-v5/evidence/P7C-update-tests.log",
+    "docs/audits/2027-v5/evidence/reviews/P7C-independent-review-20261221.json",
+    "docs/audits/2027-v5/evidence/reviews/P7C-independent-review-20261221.md",
+    "tools/gen_sbom.py",
+    "tools/gen_update_manifest.py",
+    "update.js",
+    "update_manifest.json"
+  ],
+  "claim_unowned_changes": false,
+  "reverified_from_prior_run": false,
+  "note": "This binding uses only current final test logs and the independent PASS_WITH_LIMITS review. Earlier failed/unavailable logs remain historical and are not acceptance evidence. No production publisher trust is provisioned. The root lenient P7C playbook is authoritative; the pinned manifest was not edited."
+}

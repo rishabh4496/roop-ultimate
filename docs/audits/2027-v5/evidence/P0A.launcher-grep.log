@@ -1,0 +1,433 @@
+COMMAND: git grep -n "react-ui-v2\|start_react\|start_legacy" -- \'*.js\' \'*.py\' \'*.md\'
+CWD: repo root
+EXIT=0
+AGENTS.md:44:The legacy Gradio UI (`app/ui/`, launched by `start_legacy.js`) is **deprecated**:
+AGENTS.md:45:`start_legacy.js` prints a banner and runs `app/legacy_ui_check.py` first, which fails the
+AGENTS.md:46:launch if the UI reads a `Settings` attribute that no longer exists. `start_react.js` is the
+README.md:109:cd ..\react-ui-v2; npm ci --no-audit --no-fund; npm run build
+README.md:120:cd ../react-ui-v2 && npm ci --no-audit --no-fund && npm run build
+README.md:144:interface can be started with `start_legacy.js`.
+angle_maths.md:12067:        # of 24 single-face previews (start_react.js log, 2026-09-21) with the
+app/README.md:62:`ui/` is the original Gradio interface. It still starts (`start_legacy.js`) but
+app/api.py:2332:    directory, which for this backend is `app/` — start_react.js runs
+app/api.py:7030:                         "react-ui-v2", "dist")
+app/api.py:7125:    """React UI 2.0 under /v2/: a real file in react-ui-v2/dist, else (for an in-app path) its
+app/api.py:7133:                     "<h1>React UI 2.0 build missing</h1><p>Expected <code>react-ui-v2/dist/index.html</code>."
+app/api.py:7134:                     " Build it with <code>cd react-ui-v2 &amp;&amp; npm run build</code>, or restart through"
+app/api.py:7285:            "<p>The production React UI build was not found at <code>react-ui-v2/dist/index.html</code>.</p>"
+app/api.py:7286:            "<p>To build the UI, run: <code>cd react-ui-v2 &amp;&amp; npm run build</code> or launch via Pinokio (<code>start.js</code>).</p>"
+app/api_access.py:16:launcher's own Stop/Pause/Resume scripts get the token from start_react.js,
+app/api_access.py:126:        a UI that works and start_react.js can capture the token for its
+app/install_state.py:223:    react_build = ROOT / "react-ui-v2" / "dist" / "index.html"
+app/legacy_ui_check.py:2:"""Pre-flight for ``start_legacy.js``: say the Gradio UI is deprecated, and fail loudly if it cannot start.
+app/legacy_ui_check.py:4:The Gradio interface under ``app/ui/`` is frozen (``app/README.md``); ``start_react.js`` is the supported launcher
+app/legacy_ui_check.py:13:deprecation notice is printed either way. ``start_legacy.js`` breaks on the ``[LEGACY-UI] FAIL`` marker.
+app/legacy_ui_check.py:30:    "Use 'Start' (start_react.js) instead."
+app/roop/ProcessMgr.py:5675:        # of 24 single-face previews (start_react.js log, 2026-09-21) with the
+app/roop/session_pool.py:971:# start_react.js, which is tracked and ships to every install — so a 6GB card,
+app/settings.py:755:    # (app/ui, `start_legacy.js`), which reads them while it builds its widgets, keeps launching.
+app/storage_manager.py:67:        "evidence": "start_react.js serves the current React tree and its installed node_modules; these dependencies are not cleanup candidates.",
+app/storage_manager.py:368:                ("react-ui/node_modules", "required dependencies", "The active React UI dependency tree is required by start_react.js."),
+app/storage_manager.py:369:                ("react-ui-v2/node_modules", "required dependencies", "React UI 2.0's dependency tree is required to build it (start_react.js)."),
+app/tests/acceptance_selected_face_swap.py:11:Requires a running backend (start_react.js / run.py --ui react). Point it
+app/tests/autotune_live_smoke.py:5:1. Starts the React backend exactly as start_react.js does, seeds a library
+app/tests/frame_transport_ab.py:110:    # Exactly what start_react.js runs (the backend the React client talks to).
+app/tests/runtime_lifecycle.py:107:        # Exercise the same explicit mode as start_react.js. Relying only on an
+app/tests/test_api_access.py:238:    """start_react.js captures the token from the ready line; pinokio.js shows
+app/tests/test_api_access.py:250:        src = self._launcher("start_react.js")
+app/tests/test_api_access.py:252:        self.assertIsNotNone(m, "start_react.js lost its URL capture")
+app/tests/test_api_access.py:267:        start = self._launcher("start_react.js")
+app/tests/test_backend_outlives_gradio.py:98:        legacy = _read(os.path.join(_ROOT, "start_legacy.js"))
+app/tests/test_backend_outlives_gradio.py:102:        text = _read(os.path.join(_ROOT, "start_react.js"))
+app/tests/test_backend_outlives_gradio.py:130:        """Legacy branch must not print http:// so start_legacy.js captures Gradio."""
+app/tests/test_backend_serves_ui_v2.py:3:2.0 (react-ui-v2/) is 1.0's client with a new visual layer, built with Vite `base: '/v2/'`. It is
+app/tests/test_backend_serves_ui_v2.py:26:DIST2 = os.path.join(ROOT, 'react-ui-v2', 'dist')
+app/tests/test_backend_serves_ui_v2.py:44:@unittest.skipUnless(BUILT2, 'react-ui-v2/dist has not been built')
+app/tests/test_cutlist_export_document.py:1:"""React UI 2.0's cut-list export (react-ui-v2/src/engine/interchange.js cutListDocument) against the
+app/tests/test_default_client_capability.py:114:    """A react-ui-v2 import specifier as a file, following its vite aliases."""
+app/tests/test_default_client_capability.py:129:    """Every source file reachable from react-ui-v2/src/main.jsx."""
+app/tests/test_default_client_capability.py:130:    start = os.path.join(_ROOT, "react-ui-v2", "src", "main.jsx")
+app/tests/test_default_client_capability.py:155:    match = re.search(r"require\('\./(start_react(?:_v2)?)\.js'\)", start)
+app/tests/test_default_client_capability.py:211:        self.assertEqual(_client_dir_of_default(), "react-ui-v2")
+app/tests/test_default_client_capability.py:212:        self.assertFalse(os.path.exists(os.path.join(_ROOT, "start_react_v2.js")))
+app/tests/test_default_client_capability.py:213:        self.assertNotIn("react-ui-v2", _read("start.js"))
+app/tests/test_default_client_capability.py:216:        if not os.path.isdir(os.path.join(_ROOT, "react-ui-v2", "src")):
+app/tests/test_default_client_capability.py:217:            self.skipTest("react-ui-v2 is not present")
+app/tests/test_default_client_capability.py:229:        self.assertEqual({}, missing, "react-ui-v2 cannot: " + "; ".join(
+app/tests/test_default_client_capability.py:238:        self.assertEqual([], visual, "react-ui-v2 imports 1.0 visuals")
+app/tests/test_default_client_capability.py:244:        root = os.path.join(_ROOT, "react-ui-v2")
+app/tests/test_default_client_capability.py:246:            self.skipTest("react-ui-v2 is not present")
+app/tests/test_default_client_capability.py:257:        self.assertEqual([], hits, "react-ui-v2 carries React UI 1.0's look")
+app/tests/test_install_state.py:119:        dist = self.paths["ROOT"] / "react-ui-v2" / "dist"
+app/tests/test_install_state.py:128:        dist = self.paths["ROOT"] / "react-ui-v2" / "dist"
+app/tests/test_launcher_activation.py:4:re-exports `start_react.js` and the Pinokio menu's default action starts it.
+app/tests/test_launcher_activation.py:40:        self.assertIn("require('./start_react.js')", _read("start.js"))
+app/tests/test_launcher_activation.py:43:        for name in ("start_react.js", "start_legacy.js"):
+app/tests/test_launcher_activation.py:47:        self.assertIn('path: "react-ui"', _read("start_react.js"))
+app/tests/test_launcher_activation.py:55:        UI' and reaches start_legacy.js by href only.  A
+app/tests/test_launcher_activation.py:67:        self.assertIn("start_react.js", idle[first:first + 60],
+app/tests/test_launcher_activation.py:84:        self.assertIn("require('./start_react.js')", _read("start.js"))
+app/tests/test_launcher_activation.py:86:            re.search(r'start_react_script\s*=.*?info\.running\("start\.js"\)',
+app/tests/test_launcher_activation.py:102:        start = _read("start_react.js")
+app/tests/test_launcher_activation.py:128:        start = _read('start_react.js')
+app/tests/test_launcher_activation.py:153:        self.assertIn('numpy==1.26.4', _read('start_react.js'))
+app/tests/test_launcher_activation.py:156:        start = _read('start_react.js')
+app/tests/test_launcher_activation.py:164:        text = _read("start_react.js")
+app/tests/test_launcher_conditions.py:27:LAUNCHERS = ("torch.js", "install.js", "update.js", "start_react.js")
+app/tests/test_launcher_e2e_harness.py:181:                return [{"default": True, "text": "Start", "href": "start_react.js"}]
+app/tests/test_launcher_e2e_harness.py:254:        """Load actual start_react.js steps."""
+app/tests/test_launcher_e2e_harness.py:255:        start_js = ROOT / "start_react.js"
+app/tests/test_launcher_e2e_harness.py:408:                            "react_build": "react-ui-v2/dist/index.html",
+app/tests/test_launcher_e2e_harness.py:432:        """Simulate running start_react.js. Returns (history, backend_launched)."""
+app/tests/test_launcher_e2e_harness.py:536:        # In a fresh directory, start_react.js must detect incomplete state and not run backend
+app/tests/test_launcher_e2e_harness.py:543:        self.assertTrue(triggered_install, "start_react.js must trigger install.js when not installed")
+app/tests/test_react_launcher_serves_build.py:29:`start_react.js` exports a function, and a launcher can be broken in ways that
+app/tests/test_react_launcher_serves_build.py:86:            'file:///' + os.path.join(ROOT, 'start_react.js').replace(os.sep, '/'))});
+app/tests/test_react_launcher_serves_build.py:239:        start = self._read('start_react.js')
+app/tests/test_react_launcher_serves_build.py:244:        for name in ('start_react.js', 'install.js', 'update.js'):
+app/tests/test_react_launcher_serves_build.py:253:                          s.get('params', {}).get('path') == 'react-ui-v2'
+app/tests/test_stage6_atier_controls.py:1:"""Stage 6: the A-tier control registry (react-ui-v2/src/engine/atier/controls.ts, exported to
+app/tests/test_stage6_atier_controls.py:32:REGISTRY = os.path.join(ROOT, 'react-ui-v2', 'src', 'engine', 'atier', 'controls.generated.json')
+app/tests/test_target_path_resolution.py:3:The backend's working directory is `app/` — start_react.js runs `python run.py`
+app/tests/test_track_stitch.py:484:                               '..', '..', 'start_react.js'), encoding='utf-8').read()
+app/tests/test_ui2_integration.py:13:        entries = [f"{ui}/{entry}" for ui in ("react-ui", "react-ui-v2")
+app/tests/test_ui2_integration.py:24:        self.assertIn("require('./start_react.js')", (ROOT / "start.js").read_text(encoding="utf-8"))
+app/tests/test_ui2_integration.py:25:        launcher = (ROOT / "start_react.js").read_text(encoding="utf-8")
+app/tests/test_ui2_integration.py:26:        self.assertIn('"react-ui-v2"', launcher)
+app/tests/test_ui2_readiness_glue.py:27:UI2 = os.path.join(ROOT, 'react-ui-v2', 'src')
+app/tests/test_ui2_readiness_glue.py:248:    """react-ui-v2/src/engine/types*.ts against what the engine serves."""
+app/tests/test_video_stream_release.py:9:13.9% ended in a traceback (start_react.js log, 2026-09-21).
+conftest.py:29:# The launchers already opt out (start_react.js, portable/bootstrap.py); a bare `pytest`
+docs/3dmm_stage_status.md:12:- UI serving in `app/api.py` defaults to React UI 2.0 when its built index exists, otherwise React UI 1.0. `start_react.js` builds the supported clients. Fonts are vendored locally in both React source trees; no remote CDN/font link was found. Legacy Gradio is frozen. No UI default was changed.
+docs/A_TIER_VERIFICATION_REPORT.md:24:Static AST/regex inspection across `app/roop/`, `app/core/`, `app/api.py`, `app/settings.py`, `app/routes_*.py`, `face_engine/`, `react-ui-v2/src/`, and `react-ui/src/` verified:
+docs/A_TIER_VERIFICATION_REPORT.md:25:- **API / Mock / UI Schema Parity:** `183` backend route paths matched all `170` API/WS call sites in `react-ui-v2/src/` (`0` unmatched); `check_api_mock_parity.py` passed (`backend routes 200 | mock routes 156`); `atier:check` (`controls.generated.json`) current.
+docs/A_TIER_VERIFICATION_REPORT.md:80:- **React UI 2.0 (`react-ui-v2`):**
+docs/CHANGELOG.md:44:    - Seven expert accordions over a typed registry (`react-ui-v2/src/engine/atier/controls.ts`). Each of the 55 controls is a live `Settings` key with a named reader.
+docs/CHANGELOG.md:152:  - **Tests:** `react-ui-v2/e2e/ports.spec.js` (7, mock). The keyframe test removes its keyframes, because the mock keeps the blend and `tools.spec` adds the first one. **Not run** against the real engine or with the GPU suite: a render held the RTX 4070 throughout.
+docs/CHANGELOG.md:164:  - **Tests.** e2e: `react-ui-v2/e2e/studio.spec.js` "grid renders one pane per…" (mock). `/api/preview_upscale` was added to `V2_MUST_HAVE`.
+docs/CHANGELOG.md:749:    - `react-ui-v2/e2e/features2.spec.js` adds 10 tests. Mock suite: 44 of 44 pass.
+docs/CHANGELOG.md:799:    - `react-ui-v2/e2e/features.spec.js` adds 8 tests. Mock suite: 34 of 34 pass. Live spec: passed again with the new build.
+docs/CHANGELOG.md:804:  - `react-ui-v2/e2e/`, run with `npm run test:e2e`: 26 Playwright tests against the built app and 1.0's mock server. All pass.
+docs/CHANGELOG.md:836:  - **Live.** The running backend already serves `/v2/` (it reads `react-ui-v2/dist` per request). A read-only tour of `http://127.0.0.1:42003/v2/` during a 54,190-frame render passed 14 checks: live telemetry with Pause/Stop, the real queue (9 jobs), 34 facesets, 35 Morph Lab identities, 7 verified model files, 170 runs, all settings. It found that frame thumbnails broke while the engine refuses decodes (503) during analysis. `FrameImg` now shows a placeholder and retries with back-off.
+docs/CHANGELOG.md:840:- **React UI 2.0 rebuilt as a new client: its own screens and no 1.0 visuals.** This supersedes the copy-plus-visual-layer 2.0 below (`bdff209`). `scripts/sync_react_ui_v2.py` and `react-ui-v2/V1_BASE.json` are gone with it. Full record: [`UI_V2_VISUAL_AUDIT.md`](UI_V2_VISUAL_AUDIT.md).
+docs/CHANGELOG.md:864:  - **What it is.** `react-ui-v2/` is 1.0 copied file for file. Twelve "owned" files are edited to mount `src/v2fx/`:
+docs/CHANGELOG.md:873:  - **Parity is enforced, not claimed.** `scripts/sync_react_ui_v2.py --check` fails when any non-owned file differs from 1.0, or when 1.0 changes a file 2.0 owns (base hashes in `react-ui-v2/V1_BASE.json`). Running it without `--check` copies 1.0's changes across. `test_default_client_capability.py` runs that check. It used to fail if `react-ui-v2` existed at all; it now also requires 1.0 to stay the default client and 2.0 to reference the four job-intake routes.
+docs/CHANGELOG.md:874:  - **Backend.** `app/api.py` serves `react-ui-v2/dist` under `/v2/` from the existing 404 fallback (no mount, so it cannot shadow a route). It uses a path-safe `_dist_file` and the same share-mode token gate as 1.0. `/api/ui/status` adds a `v2` block.
+docs/CHANGELOG.md:875:  - **Launcher.** `start_react.js` builds 2.0 after 1.0 with no break on failure, so 2.0 can never stop 1.0 from launching. `pinokio.js` shows "Open React UI 2.0" once its build exists. `storage_manager` protects `react-ui-v2/node_modules`, and `scripts/cleanup.py` lists `react-ui-v2/dist` as rebuildable.
+docs/CHANGELOG.md:1027:- **Workstation overhaul, Stage 16: repository root hygiene, audit archival, single-source agent rules, legacy-UI deprecation, API/mock parity check.** No render-path code changed. Code `scripts/verification/check_api_mock_parity.py` (new), `app/legacy_ui_check.py` (new), `start_legacy.js`, `.githooks/pre-commit`, `.github/workflows/ci.yml`, `package.json` (`check:api-parity`), `react-ui/mock-server/server.ts` (`fps_now`). Tests `app/tests/test_check_api_mock_parity.py` (17).
+docs/CHANGELOG.md:1030:  - **Legacy UI.** The brief calls `web_ui/` the legacy UI behind `start_legacy.js`; it is not. `web_ui/README.md`: it is the control surface of the separate `face_engine/` product (port 8765, its own API) and is tested by its own suites, so it was NOT deprecated. What `start_legacy.js` launches is the frozen Gradio UI (`app/ui/`). That launcher now logs a deprecation notice and runs `app/legacy_ui_check.py` first, which breaks the script on `[LEGACY-UI] FAIL`. The check is about `Settings`, not endpoints, because Gradio runs in-process and calls no route: it fails if `app/ui/` reads a `CFG.<attr>` that `Settings` no longer defines (the failure that deleting `keep_frames` etc. caused once, 2026-10-21 item 7) or if `gradio` is not installed. Today: 48 attributes read, 0 missing. The URL-capture step and its `local.set` are unchanged and `ROOP_REACT_CLIENT` is still absent from the file (`test_backend_outlives_gradio`).
+docs/CHANGELOG.md:1282:  *Premises, with sites.* (1) **All eight cited commits resolve.** (2) **The three Identity Blender sliders were not "disabled"**: they rendered dimmed (`opacity-40 pointer-events-none`) when `/api/identity/blend` reported the direction unavailable, because `identity_render_validation.json` marks `age`, `gender`, `expression` `writable: false` and `identity_algebra.dial_steps` refuses them. Removed from the panel anyway; `jawline` (`step_per_dial` 0.75, guard cosine 0.80) is the one left. A recipe that comes back from the server (`BlendRecipe.from_payload` fills all four names) or an older save can still hold a value for a removed dial, with no slider to clear it, so `identityBlend.normalizeBlend` drops them at both entry points. (3) **There is no Stage 1 stride or detector-worker input anywhere in the UI** (`grep` of `react-ui/src`): only the one toggle, in `#/settings`, not `#/faceswap` or `#/batch`. (4) **"Temp Frame Format PNG/JPG" is not a setting**: the only hits are a benchmark RECOMMENDATION row (`benchmark/ui_dashboard.py`) that writes `output_image_format`, the real image-output format, which stays. (5) **The global precision does not conflict with the per-model pins**: `precision_policy.providers_for` for xseg, 2d106det, 1k3d68, resnet18 and RestoreFormer++ resolves FP32 under global mixed, fp32 AND fp16 (`test_per_model_pins_win_over_every_global_value`). What a global `fp16` DOES do is reach every row the policy calls `fp16=candidate / mixed=safe` (the GPEN family, detection, recognition, masks) at FP16, precision `PRECISION_POLICY.md` says still needs its quality gate - so that one choice was removed, not the select. (6) **No angle-HUD state or config key is left** in `react-ui/src`, `app/settings.py`, `config.yaml` or the schema (`c59eea7` removed the UI only; the remaining "angle" hits are unrelated features). What remains is backend: `routes_angle_scan.py` (`/ws/angle-scan`, `/api/angle-scan/*`) has no UI caller; not removed (outside the brief's state/config scope, and `source_portfolio` routing in the render path consumes what it builds). (7) **The legacy Gradio UI (`start_legacy.js`) reads `CFG.keep_frames`, `skip_audio`, `video_swapping_method` and `wait_after_extraction` while it builds its widgets**, so deleting the attributes would have stopped it launching: they are now CLASS constants on `Settings` (never loaded, saved or in the schema). `core.batch_process`' disk branch is therefore untouched; it is unreachable from the React app and `POST /api/swap`, and still serves Gradio.
+docs/CHANGELOG.md:1569:  *The real defect:* Pinokio keeps running a script after a command in a shell exits non-zero. So a failed `npm ci` (EUSAGE reproduced here with no lockfile) was followed by `npm run build`, then by `install_state.py commit`, which published `.pinokio-install-complete.json` without a UI. Also, `start_react.js` matched `npm ERR!`, which npm 11 no longer prints (`npm error`).
+docs/CHANGELOG.md:1570:  *Fixed:* `install.js`, `update.js` and `start_react.js` run `npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps` (the fallback was run under `cmd.exe` with no lockfile: EUSAGE, then exit 0), then `react-ui/scripts/verify-build.mjs vite` before `npm run build` and `... dist` after, and break on its `[build-verify] FAIL` marker. `install_state.py commit --require-react-build` (passed by install.js and update.js) refuses to publish the manifest when `react-ui/dist/index.html` is missing or empty and records `failed_stage=react_build`. `verify_ort.py --require-extras` (install.js only; start-up verification is unchanged) makes the manifest depend on `sam2` and `onnxconverter_common` importing, since their `--no-deps` installs fail silently. NumPy 1.26.4 was already gated by `verify_numpy`.
+docs/ENV_FLAGS.md:671:| `ROOP_TEMPORAL_STEP` | 1 (**launcher sets `2`**) | Scan stride for the "Analyzing faces" pre-pass. The pre-pass is detection-bound — measured `track_wait` 10.81 ms/frame against `track_detect` 43.52 ms over a 4-instance pool, i.e. the loop is blocked on the detector ~97% of the time — so `2` roughly halves it, and the pre-pass is ~30% of a long run. Skipped frames are filled by *linear* interpolation, which is exact for steady motion and lags a fast head turn; set back to `1` in `start_react.js` for whip pans / quick cuts. Capped at `ROOP_TEMPORAL_GAP`. |
+docs/PERFORMANCE_OPTIMIZATION_HANDOFF.md:872:M  start_react.js
+docs/PIPELINE_STATE.md:21:| **Stage 7** | Automated A-tier quality/continuity harness (`scripts/verify_a_tier_swap.py`), REALY region alignment, GOP seam validation, Sliced Automation Unlock, zero-regression repo audit & fixes, React UI 2.0 offline/parity verification | **COMPLETE** | `docs/A_TIER_VERIFICATION_REPORT.md`, `scripts/verify_a_tier_swap.py` (`s7.mp4` 600f + `angle.mp4` 381f + 3-chunk GOP seam test PASS), `test_standalone_install.py` (5/5), `react-ui-v2` `verify:offline` + 81/81 E2E, regression benchmark PASS (`9.81 fps`), 314 pytest tests PASS. Full record §11. |
+docs/PIPELINE_STATE.md:37:| **Stage 7** | `app/roop/distributed_render.py`, `app/roop/procmgr_batch.py`, `app/api.py`, `app/roop/timeline_tracks.py`, `react-ui-v2/src/preview/Toolbar.jsx`, `react-ui-v2/src/preview/Stage.jsx`, `react-ui-v2/src/preview/Loupe.jsx`, `react-ui-v2/src/studio/Overlays.jsx`, `react-ui-v2/src/studio/Tools.jsx`, `react-ui-v2/src/studio/Timeline.jsx`, `react-ui-v2/package.json`, `react-ui-v2/scripts/verify-offline-bundle.mjs` *(new)* | Implement 12-frame pre-roll/post-roll IDR overlap halos & global frame-offset `keyframes`/`fidelity_ramps`/`mask_parameters` evaluation in `distributed_render.py`; close React UI 2.0 feature parity gaps (blend/diff/heatmap compare modes, rotated wipe angle, 3.5x split loupe, feathered undoable mask brush, chapter markers); add `verify:offline` check matching React UI 1.0. |
+docs/PIPELINE_STATE.md:52:   - **React UI 2.0 (`react-ui-v2/src/studio/` & `preview/` & `screens/b/`):** *Partial parity only — gaps identified for Stage 7:*
+docs/PIPELINE_STATE.md:60:   - **React UI 2.0 (`react-ui-v2/src/studio/Timeline.jsx:29-326`):** has filmstrip, in/out trim handles, scene cuts (`tracks.scene_cuts`), tool lanes (`Scenes`, `Curves`, `Pins`), face presence lanes, `AudioLanes`, and EDL/OTIO exports — **missing interactive chapter markers**.
+docs/PIPELINE_STATE.md:74:   - Verified compliant in source today: `react-ui-v2/src/main.jsx:3-5` bundles `@fontsource-variable/geist` and `@fontsource-variable/jetbrains-mono` locally (`5.3.0`); `react-ui-v2/index.html:1-17` contains zero external links; full `https?://` grep across `react-ui-v2/src/` matches only an inline `data:image/svg+xml` namespace (`react-ui-v2/src/styles/app.css:72`).
+docs/PIPELINE_STATE.md:75:   - **Gap:** Unlike `react-ui/package.json:15-16` (`verify:offline` -> `scripts/verify-offline-bundle.mjs`), `react-ui-v2/package.json` **lacks a `verify:offline` CI build guard** to enforce the zero-CDN invariant going forward.
+docs/PIPELINE_STATE.md:570:- **No `SwapPipelineConfig` exists in code.** It is a class in `A_TIER_ARCHITECTURE_SPEC.md` only. The live config is `app/settings.py` `Settings`, read and written by `GET/POST /api/settings` and stored per profile by `/api/profiles`. Every control maps to a `Settings` attribute. The UI's typed registry stands in for the spec's model: `react-ui-v2/src/engine/atier/controls.ts`, exported to `controls.generated.json` for the Python test.
+docs/PIPELINE_STATE.md:685:  - New: `app/tests/test_stage6_atier_controls.py`, `app/tests/acceptance_stage6_diagnostics.py`, `react-ui-v2/.render-check/render-stage6.mjs`, `react-ui-v2/e2e/stage6.spec.js`
+docs/PIPELINE_STATE.md:708:- `react-ui-v2`: `typecheck`, `build`, `verify:offline` (`161` files, `0` external URLs), `atier:check`, `test:render-checks`, and `test:e2e` (**81/81 passed**) all green; `react-ui` `verify:offline` **PASS** (`19` files, `0` external URLs).
+docs/PIPELINE_STATE.md:806:- `react-ui-v2/e2e/features2.spec.js`
+docs/PIPELINE_STATE.md:807:- `react-ui-v2/e2e/readiness.spec.js` (new)
+docs/PIPELINE_STATE.md:808:- `react-ui-v2/package.json`
+docs/PIPELINE_STATE.md:809:- `react-ui-v2/scripts/types-export.mjs` (new)
+docs/PIPELINE_STATE.md:810:- `react-ui-v2/scripts/verify-offline.mjs`
+docs/PIPELINE_STATE.md:811:- `react-ui-v2/src/App.jsx`
+docs/PIPELINE_STATE.md:812:- `react-ui-v2/src/engine/atier/controls.generated.json`
+docs/PIPELINE_STATE.md:813:- `react-ui-v2/src/engine/atier/controls.ts`
+docs/PIPELINE_STATE.md:814:- `react-ui-v2/src/engine/audition.js` (new)
+docs/PIPELINE_STATE.md:815:- `react-ui-v2/src/engine/markers.js` (new)
+docs/PIPELINE_STATE.md:816:- `react-ui-v2/src/engine/payload.js`
+docs/PIPELINE_STATE.md:817:- `react-ui-v2/src/engine/presets.js`
+docs/PIPELINE_STATE.md:818:- `react-ui-v2/src/engine/studio.js`
+docs/PIPELINE_STATE.md:819:- `react-ui-v2/src/engine/types.generated.ts` (new)
+docs/PIPELINE_STATE.md:820:- `react-ui-v2/src/engine/types.ts` (new)
+docs/PIPELINE_STATE.md:821:- `react-ui-v2/src/screens/Batch.jsx`
+docs/PIPELINE_STATE.md:822:- `react-ui-v2/src/screens/FaceManager.jsx`
+docs/PIPELINE_STATE.md:823:- `react-ui-v2/src/screens/FacePairs.jsx` (new)
+docs/PIPELINE_STATE.md:824:- `react-ui-v2/src/screens/History.jsx`
+docs/PIPELINE_STATE.md:825:- `react-ui-v2/src/screens/Live.jsx`
+docs/PIPELINE_STATE.md:826:- `react-ui-v2/src/screens/ModelExtras.jsx` (new)
+docs/PIPELINE_STATE.md:827:- `react-ui-v2/src/screens/Models.jsx`
+docs/PIPELINE_STATE.md:828:- `react-ui-v2/src/screens/OrphanSegments.jsx` (new)
+docs/PIPELINE_STATE.md:829:- `react-ui-v2/src/screens/Outputs.jsx`
+docs/PIPELINE_STATE.md:830:- `react-ui-v2/src/screens/Projects.jsx`
+docs/PIPELINE_STATE.md:831:- `react-ui-v2/src/screens/Settings.jsx`
+docs/PIPELINE_STATE.md:832:- `react-ui-v2/src/screens/System.jsx`
+docs/PIPELINE_STATE.md:833:- `react-ui-v2/src/screens/Tuning.jsx`
+docs/PIPELINE_STATE.md:834:- `react-ui-v2/src/screens/a/HistoryRow.jsx`
+docs/PIPELINE_STATE.md:835:- `react-ui-v2/src/screens/a/JobDrawer.jsx`
+docs/PIPELINE_STATE.md:836:- `react-ui-v2/src/screens/a/RunTelemetry.jsx` (new)
+docs/PIPELINE_STATE.md:837:- `react-ui-v2/src/screens/a/historyModel.js`
+docs/PIPELINE_STATE.md:838:- `react-ui-v2/src/screens/b/HardwareCards.jsx`
+docs/PIPELINE_STATE.md:839:- `react-ui-v2/src/shell/OfflineBanner.jsx`
+docs/PIPELINE_STATE.md:840:- `react-ui-v2/src/shell/shortcuts.js`
+docs/PIPELINE_STATE.md:841:- `react-ui-v2/src/studio/AudioLane.jsx`
+docs/PIPELINE_STATE.md:842:- `react-ui-v2/src/studio/SceneMarkers.jsx`
+docs/PIPELINE_STATE.md:843:- `react-ui-v2/src/studio/Studio.jsx`
+docs/PIPELINE_STATE.md:844:- `react-ui-v2/src/studio/Timeline.jsx`
+docs/PIPELINE_STATE.md:845:- `react-ui-v2/src/studio/Tools.jsx`
+docs/PIPELINE_STATE.md:846:- `react-ui-v2/src/studio/Viewport.jsx`
+docs/PIPELINE_STATE.md:847:- `react-ui-v2/src/studio/panels/ATierPanel.jsx`
+docs/PIPELINE_STATE.md:848:- `react-ui-v2/src/studio/panels/GradePanel.jsx` (new)
+docs/PIPELINE_STATE.md:849:- `react-ui-v2/src/studio/panels/fineTuneSpec.js`
+docs/PIPELINE_STATE.md:850:- `react-ui-v2/src/studio/panels/inspectorHelp.js`
+docs/PIPELINE_STATE.md:851:- `react-ui-v2/src/studio/panels/uiStore.js`
+docs/PIPELINE_STATE.md:852:- `react-ui-v2/src/studio/preview/Diagnostics.jsx`
+docs/PIPELINE_STATE.md:853:- `react-ui-v2/src/studio/preview/Loupe.jsx`
+docs/PIPELINE_STATE.md:854:- `react-ui-v2/src/studio/preview/Panes.jsx`
+docs/PIPELINE_STATE.md:855:- `react-ui-v2/src/studio/preview/Toolbar.jsx`
+docs/PIPELINE_STATE.md:856:- `react-ui-v2/src/studio/preview/prefs.js`
+docs/PIPELINE_STATE.md:857:- `react-ui-v2/src/studio/preview/sample.js`
+docs/PIPELINE_STATE.md:858:- `react-ui-v2/src/styles/app.css`
+docs/PIPELINE_STATE.md:859:- `react-ui-v2/src/styles/preview.css`
+docs/PIPELINE_STATE.md:860:- `react-ui-v2/src/styles/studio.css`
+docs/PIPELINE_STATE.md:861:- `react-ui-v2/vite.config.js`
+docs/REACT_UI_V2_READINESS_AUDIT.md:4:**Audit scope:** Complete `react-ui-v2/` source & build bundle, shared `@engine` modules in `react-ui/src/`, backend API/WebSocket/checkpoint/queue modules in `app/`, `docs/A_TIER_ARCHITECTURE_SPEC.md`, `docs/PIPELINE_STATE.md`, and `docs/A_TIER_VERIFICATION_REPORT.md`.  
+docs/REACT_UI_V2_READINESS_AUDIT.md:5:**Constraint respected:** Zero edits made to application source files (`app/`, `react-ui/`, `react-ui-v2/`); this document records all verified findings and concrete Stage 8B remediation diffs.
+docs/REACT_UI_V2_READINESS_AUDIT.md:11:| Verification Check | Command (`react-ui-v2/`) | Outcome | Observed Details |
+docs/REACT_UI_V2_READINESS_AUDIT.md:25:5. **[P1] History "Apply Settings" Drops Request-Scoped Overrides & Studio Syncs Zero `clipFx` to Server:** `react-ui-v2/src/screens/a/historyModel.js:9-11` (`runSettings`) strips `identity_blend`, `roto_polygons`, `identity_pins`, `override_audio_path`, `enhancer`, and `face_distance`; Studio `clipFx` exists only in `localStorage` (`roop_v2_clipfx`).
+docs/REACT_UI_V2_READINESS_AUDIT.md:33:`SwapPipelineConfig` in `docs/A_TIER_ARCHITECTURE_SPEC.md:170-234` is a **design-time Pydantic specification (`BaseModel`, `extra="forbid"`) that does not exist in runtime `app/` Python code**. Live validation/persistence uses `Settings` (`app/settings.py`), `STAGE4_DEFAULTS`/`BOUNDS` (`app/roop/stage4_settings.py`), `requestFields` (`react-ui-v2/src/engine/payload.js`), `FineTune` (`react-ui-v2/src/studio/panels/fineTuneSpec.js`), `ATierPanel` (`react-ui-v2/src/engine/atier/controls.ts`), and `Settings.jsx` (`@schema` generated from `app/settings.py`).
+docs/REACT_UI_V2_READINESS_AUDIT.md:37:| **Pipeline Config Container** | Spec `SwapPipelineConfig` (`docs/A_TIER_ARCHITECTURE_SPEC.md:170-234`) vs `Settings` (`app/settings.py`) + `/api/settings` (`app/api.py:1930-1998`) | Untyped `roop.globals` + `Settings` JSON/YAML + ad-hoc payload coercion | `useStudio.settings` (`react-ui-v2/src/engine/studio.js`) + `payload.js` | **Diverged (Doc-only Pydantic model):** `extra="forbid"` never enforced server-side. |
+docs/REACT_UI_V2_READINESS_AUDIT.md:48:| **Stage 18 3D LUT & Color Grading** | `app/settings.py:1268,1275-1284` (`stereo_mode`, `lut_path`, `lut_bake`, `lut_opacity`, `color_temperature`, `color_tint`, `color_vibrance`, `color_skin_protect`, `lift_m`, `gamma_m`, `gain_m`) | **BUG:** `app/api.py:5085-5087` (`_apply_lut_grading_settings`) reads **`color_lift`, `color_gamma`, `color_gain`**, NOT `Settings`'s `lift_m`/`gamma_m`/`gain_m`! | **ZERO controls in `react-ui-v2/`** (`Studio`, `FineTune`, or `Settings.jsx` LUT grading panel missing) | **(a)+(b) P0 Regression & Key Mismatch:** `lift_m`/`gamma_m`/`gain_m` silently ignored by `/api/preview` & `/api/swap`, and no UI v2 LUT/grading UI exists. |
+docs/REACT_UI_V2_READINESS_AUDIT.md:50:| **GOP Halo Config** | Spec `distributed_overlap_pre_roll_frames`, `distributed_overlap_post_roll_frames` (`docs/A_TIER_ARCHITECTURE_SPEC.md:224-225`) | Hardcoded `halo=12` in `app/roop/distributed_render.py:630` (`plan_chunks(..., n_workers=ram_workers, halo=12)`); **not in `Settings` or `/api/queue/segments*`** | None in `react-ui-v2` | **(a) Missing backend & frontend config:** Hardcoded `12`-frame halo cannot be configured per run or via Settings. |
+docs/REACT_UI_V2_READINESS_AUDIT.md:62:4. **In `ATierPanel` (`react-ui-v2/src/engine/atier/controls.ts`):** Missing 7 of 10 `preserve_*` BiSeNet toggles (`preserve_skin`, `eyebrows`, `eyes`, `nose`, `upper_lip`, `lower_lip`, `neck`), 8 of 20 `grade_*` channels (`exposure`, `saturation`), 9 of 14 `expression_*` sliders/flags, and `dynamic_detail_strength` (all exist in `fineTuneSpec.js`).
+docs/REACT_UI_V2_READINESS_AUDIT.md:73:1. **CRITICAL (`app/routes_projects.py:58-186` + `react-ui-v2/src/screens/Projects.jsx:108,116`):** `_load_into_runtime(record)` restores `sources`, `target`, `target_faces`, and `target_context` (`face_mapping`, `person_names`), then `Projects.jsx:117` calls `useStudio.getState().boot()`. **`_load_into_runtime` never applies `record["settings"]["payload"]` to `roop_globals.CFG`**, and UI v2 never hydrates `.roop` `timeline`/`automation` into `clipFx`. Clicking **Load** after confirming *"Its media, sources and settings replace the current ones"* silently leaves the old settings in place.
+docs/REACT_UI_V2_READINESS_AUDIT.md:78:4. **HIGH (`react-ui-v2/src/screens/a/historyModel.js:9-11`):** `runSettings(settings)` drops every key not in `schema.settings`, so **History -> Apply settings** silently discards `identity_blend`, `roto_polygons`, `identity_pins`, `mouth_custody_mode`, `override_audio_path`, and `frame_start`/`frame_end` (if stored in snapshot), and drops `enhancer`/`face_distance` if the history row pre-dated `selected_enhancer`/`max_face_distance` normalization.
+docs/REACT_UI_V2_READINESS_AUDIT.md:147:--- a/react-ui-v2/src/screens/a/historyModel.js
+docs/REACT_UI_V2_READINESS_AUDIT.md:148:+++ b/react-ui-v2/src/screens/a/historyModel.js
+docs/REACT_UI_V2_READINESS_AUDIT.md:171:*(Also remove `vfx_multi_pass`, `vfx_export_matte`, `vfx_export_crops` from `UI_SETTINGS` in `app/settings.py` lines `110-112` and regenerate `app/settings.schema.json` + `react-ui-v2/src/components/settingsCatalog.js` via `python tools/gen_settings.py`.)*
+docs/REACT_UI_V2_READINESS_AUDIT.md:179:Hash router in `react-ui-v2/src/App.jsx:48-64, 127-149` resolves `#/<route>` cleanly and falls back unrecognized hashes to `'studio'`. All 10 screens render in production build with functional backend API wiring:
+docs/REACT_UI_V2_READINESS_AUDIT.md:213:--- a/react-ui-v2/src/engine/payload.js
+docs/REACT_UI_V2_READINESS_AUDIT.md:214:+++ b/react-ui-v2/src/engine/payload.js
+docs/REACT_UI_V2_READINESS_AUDIT.md:275:+    `react-ui-v2` scripts `npm run verify:offline`, `npm run lint`, and `npm run build`.
+docs/REACT_UI_V2_READINESS_AUDIT.md:285:- **Automated gate:** `cd react-ui-v2; npm run verify:offline` -> **PASS** (161 files across source & `dist/` scanned; 0 external URLs).
+docs/REACT_UI_V2_READINESS_AUDIT.md:291:  - **Only permitted external call:** Clicking **"Check compatibility"** in `Settings -> System` (`System.jsx:175-188`) calls local `GET /api/update/check` -> server-side outbound request in `app/routes_diagnostics.py:586`. Zero client-side outbound calls exist anywhere in `react-ui-v2`.
+docs/REACT_UI_V2_READINESS_AUDIT.md:310:--- a/react-ui-v2/src/studio/panels/fineTuneSpec.js
+docs/REACT_UI_V2_READINESS_AUDIT.md:311:+++ b/react-ui-v2/src/studio/panels/fineTuneSpec.js
+docs/REACT_UI_V2_READINESS_AUDIT.md:326:--- a/react-ui-v2/vite.config.js
+docs/REACT_UI_V2_READINESS_AUDIT.md:327:+++ b/react-ui-v2/vite.config.js
+docs/REACT_UI_V2_READINESS_AUDIT.md:356:- [ ] **Restore "Split into N equal segments" workflow in `Batch.jsx`:** Add `splitSegmentJobs(state, count)` in `react-ui-v2/src/engine/payload.js` and expose a split control in `Batch.jsx` so users can create fault-tolerant joinable multi-segment runs without relying on accidental Timeline overrides.
+docs/REACT_UI_V2_READINESS_AUDIT.md:360:- [ ] **Fix `History -> Apply settings` key loss:** Update `react-ui-v2/src/screens/a/historyModel.js:9-11` (`runSettings`) to preserve `roto_polygons`, `identity_pins`, `identity_blend`, `mouth_custody_mode`, `override_audio_path`, and `enhancer` / `face_distance` legacy aliases.
+docs/REACT_UI_V2_READINESS_AUDIT.md:365:- [ ] **Clean stale `test_ui2_integration.py` / `react-ui-v1-backup` documentation** across `KNOWN_ISSUES.md` and sibling `docs/development/*.md` docs to point at `app/tests/test_backend_serves_ui_v2.py` and `react-ui-v2` npm scripts.
+docs/REACT_UI_V2_READINESS_AUDIT.md:369:- [ ] **Remove `.dfm` "and restart" stale copy** in `react-ui-v2/src/studio/panels/ATierPanel.jsx:124`.
+docs/REACT_UI_V2_READINESS_AUDIT.md:370:- [ ] **Display per-site fallback breakdown (`tele.fallbacks.sites`)** in `react-ui-v2/src/screens/b/HardwareCards.jsx:93-94`.
+docs/REACT_UI_V2_RELEASE_CHECKLIST.md:19:| v2 static checks | in `react-ui-v2`: `npx --no-install tsc --noEmit`, `npm run lint`, `npm run types:check`, `npm run atier:check` | Exit 0. |
+docs/REACT_UI_V2_RELEASE_CHECKLIST.md:20:| v2 production build | in `react-ui-v2`: `npm run build` | Exit 0, no missing-asset warning. Largest chunk 496.82 kB. |
+docs/REACT_UI_V2_RELEASE_CHECKLIST.md:21:| Offline asset audit | in `react-ui-v2`: `npm run verify:offline` | Exit 0: 198 files, 33 of them from `dist/`, no external URL. Planted `.js`, `.css` and `.html` URLs each produced exit 1. |
+docs/REACT_UI_V2_RELEASE_CHECKLIST.md:22:| v2 render checks | in `react-ui-v2`: `npm run test:render-checks` | Exit 0. |
+docs/REACT_UI_V2_RELEASE_CHECKLIST.md:23:| v2 browser suite (mock backend) | in `react-ui-v2`: `npm run test:e2e` | Exit 0, 89 passed. |
+docs/REACT_UI_V2_RELEASE_CHECKLIST.md:30:| Ten screens on the real app | started with `pterm start start.js`; in `react-ui-v2`: `npm run test:e2e:live -- live-smoke.spec.js` | Exit 0. All ten hash screens: no console error, uncaught exception, failed or external request, or HTTP status of 400 or above. `/ws/telemetry` sent JSON. |
+docs/REACT_UI_V2_RELEASE_CHECKLIST.md:31:| Real-engine flow | in `react-ui-v2`: `npm run test:e2e:live -- live.spec.js` | Exit 0: preview, In/Out, Start/Pause/Resume/Stop, a 30-frame render, History and the batch queue. The test outputs and History entry were removed afterwards. |
+docs/REPO_AUDIT_MANIFEST.md:72:| `app/docs/screenshot.png` | 3,549,458 B | 0 references in `app/`, `react-ui/`, `react-ui-v2/`, `docs/` (only listed in `roop_3d/audit/protected_paths.json:847`) | **SAFE TO DELETE** |
+docs/REPO_AUDIT_MANIFEST.md:75:| `app/legacy_ui_check.py` | 4,548 B | 0 Python importers; **ONLY** invoked by deprecated `start_legacy.js:25` for frozen `app/ui/` | **KEEP ONLY WHILE `start_legacy.js` EXISTS** (delete when `app/ui/` is removed) |
+docs/REPO_AUDIT_MANIFEST.md:199:| Config Key | `default_config.yaml` | `settings.py` | `ProcessOptions.py` | `api.py` / `core.py` | UI (`react-ui` / `react-ui-v2`) | Runtime Defect |
+docs/REPO_AUDIT_MANIFEST.md:205:| `far_cheek_feather` (`ROOP_FAR_CHEEK_FEATHER`) | — | `:213, 231, 1307, 1745` | — | `api.py:1534` | `react-ui-v2` (`atier/controls.ts:118`; `types.generated.ts:221`) | **No-op** (`roop/profile_feather.py` erased; 0 runtime readers) |
+docs/REPO_AUDIT_MANIFEST.md:212:| `hf_flow_backend`, `hf_flow_vram`, `hf_flow_weights`, `hf_flow_cycle_sigma`, `hf_flow_bilateral_sigma` | `:120-124` | `:183-187, 1231-1235, 1692-1696` | — | `project_checkpoint.py:293` (`hf_flow_vram` only) | `react-ui-v2` (`types.generated.ts`) | **No-op** (`ROOP_HF_FLOW_*` have 0 readers outside `settings.py`) |
+docs/REPO_AUDIT_MANIFEST.md:213:| `temporal_compositing`, `_strength`, `_mask_alpha`, `_cache_size`, `_detail_weight`, `_color_strength`, `_max_feather` (7 keys) | `:137-143` | `:1318-1324, 1751-1757` | — | `api.py:4665-4677` (`globals.py:186`) | `react-ui-v2` (`types.generated.ts:227-232`) | **No-op** (`temporal_compositing.py` deleted; `ProcessMgr.py:802,1133` hardcodes `None`) |
+docs/REPO_AUDIT_MANIFEST.md:214:| `temporal_quality_control`, `_logging`, `_history`, `_cache_size` (4 keys) | `:146-149` | `:1326-1329, 1758-1761` | — | `api.py:4691-4698` | `react-ui-v2` (`types.generated.ts:234`) | **No-op** (`temporal_quality.py` deleted; `ProcessMgr.py:1134` hardcodes `None`) |
+docs/REPO_AUDIT_MANIFEST.md:215:| `prepass_landmark_filter` (`ROOP_PREPASS_FILTER`) | — | `:95, 172, 229, 1502, 1822` | — | — | `react-ui`, `react-ui-v2` | **No-op** (`prepass_policy.filter_kind()` has 0 callers in `procmgr_tracking.py`) |
+docs/REPO_AUDIT_MANIFEST.md:220:| `output_show_video` | `:76` (`true`) | `:107, 1111, 1603` | — | `project_checkpoint.py:292` | `react-ui` (`Settings.jsx:755`), `react-ui-v2` | **No-op in React UI** (only read by deprecated `app/ui/tabs/settings_tab.py:53`) |
+docs/REPO_AUDIT_MANIFEST.md:221:| `launch_browser` | `:46` (`false`) | `:1123, 1609` | — | — | `react-ui-v2` (`types.generated.ts`) | **No-op in React UI** (only read by deprecated `app/ui/main.py:539`) |
+docs/REPO_AUDIT_MANIFEST.md:222:| `stereo_mode` | — | `:1270, 1716` | — | — | `react-ui-v2` (`types.generated.ts`) | **No-op in `app/`** (only used inside `face_engine/`) |
+docs/TROUBLESHOOTING.md:4:project root -- `logs/api/<script>/` for `install.js`, `start_react.js` and friends, with
+docs/TROUBLESHOOTING.md:6:`start_react.js` log. Moved here from the README on 2026-09-22; text unchanged unless noted.
+docs/UI_V2_VISUAL_AUDIT.md:3:2026-11-28. React UI 2.0 lives in `react-ui-v2/` and is served by the same backend at `/v2/`.
+docs/UI_V2_VISUAL_AUDIT.md:34:   walks the import graph from `react-ui-v2/src/main.jsx`, following the aliases, and reads routes
+docs/UI_V2_VISUAL_AUDIT.md:134:- **`npm run test:render-checks` (react-ui-v2), 2 scripts:**
+docs/UI_V2_VISUAL_AUDIT.md:256:- **`react-ui-v2/e2e/`, `npm run test:e2e`:** 26 tests against the built app and 1.0's mock server,
+docs/archive/roopv2.md:55:- [x] Reviewed the active launcher UI (`pinokio.js`) and active React starter (`start_react.js`). No launcher changes are being made in Stage 1.
+docs/archive/roopv2.md:72:- `start_react.js` launches the Python backend from `app` and the React UI from `react-ui`; both are daemon-managed.
+docs/archive/roopv2.md:78:Source: `logs\api\start_react.js\latest` at audit start.
+docs/archive/roopv2.md:102:- The backend entry point is `app\run.py`; FastAPI is served by `app\api.py`; named faceset persistence is served by `app\routes_faceset.py`; the React client is launched by `start_react.js`.
+docs/archive/roopv2.md:105:- The persisted configuration says pool values `2 / 2 / 2` (TRT / detection-mask / detector), while `start_react.js` exports `ROOP_TRT_POOL=4` and `ROOP_DETMASK_POOL=4`. `app\run.py` then loads `config.yaml` before importing Roop and unconditionally replaces those two environment values with `2`, so the **persisted configuration wins** and the active effective pools are `2 / 2`. This is a configuration-provenance issue: the launcher values currently do not do what their text implies.
+docs/archive/roopv2.md:148:**Files reviewed:** `start_react.js`, `app\run.py`, initial API state and faceset mapping in `app\api.py`, `app\roop\ProcessEntry.py`.
+docs/archive/roopv2.md:150:1. `start_react.js` correctly starts backend and React processes as daemons and correctly captures the React URL through a parenthesized regex / `input.event[1]` local assignment. No Stage 2 fault found in that URL handoff.
+docs/audit/ultramax_audit.md:106:- **Locations:** `app/roop/api/enhancer_routes.py:49-265, 420-571`, `react-ui/src/components/EnhancerSettings.tsx:50-244`, `react-ui-v2/src/screens/Tuning.jsx:13-14`, `app/tests/diag_ultramax_cost_and_colour.py:76`, `app/tests/bench_ultramax_vs_codeformer.py:34-39`.
+docs/audit/ultramax_audit.md:173:| **Legacy Gradio UI (`start_legacy.js`)** | `start_legacy.js:1-60`; `app/ui/tabs/faceswap_tab.py:247, 411-419, 893-993` | **Partial / Frozen** | Dropdown at `faceswap_tab.py:247` does **not** list `"UltraMax"`, though `value=roop.globals.CFG.selected_enhancer` passes through if set in `config.yaml` (`legacy_ui_check.py` gates launch) |
+docs/development/ARCHITECTURE.md:45:`start_react.js` starts the backend and Vite server with relative paths and captures the displayed URL. It also exposes a loopback `api_url` to Pinokio controls. `pinokio.js` selects install/start/update/maintenance entries based on environment and running state.
+docs/development/ARCHITECTURE.md:68:per-job frame concurrency. `react-ui-v2/src/workflow/useQueue.js` and
+docs/development/ARCHITECTURE.md:134:`app/api.py`, `app/routes_queue.py`, `app/roop/core.py`, `app/roop/ProcessMgr.py`, `app/run.py`, `react-ui/src/api.js`, `react-ui/src/App.jsx`, `pinokio.js`, and `start_react.js`.
+docs/development/CURRENT_STATE.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/CURRENT_STATE.md:8:re-exports `start_react.js`, the Pinokio menu has one Start action, and
+docs/development/CURRENT_STATE.md:9:`react-ui-v2/`, `start_react_v2.js` and the five `test_ui2_*.py` files are
+docs/development/CURRENT_STATE.md:141:saying so explicitly. `start_legacy.js` is deliberately NOT marked: there Gradio
+docs/development/CURRENT_STATE.md:324:`start_react_v2.js`, and the Pinokio menu's default action starts V2.
+docs/development/CURRENT_STATE.md:408:`start_react_v2.js`. It launches `react-ui-v2` with dynamically allocated
+docs/development/CURRENT_STATE.md:502:- `npm run build` and `npm run lint` in `react-ui-v2` passed.
+docs/development/CURRENT_STATE.md:662:`react-ui-v2/` package. It has an independent Vite entry point, hash
+docs/development/CURRENT_STATE.md:692:publisher. `react-ui-v2/src/api.js` exposes a sequence-keyed
+docs/development/CURRENT_STATE.md:725:The isolated `react-ui-v2/` package now contains a media-first `#/create`
+docs/development/CURRENT_STATE.md:738:- `react-ui-v2`: `npm run build` passed; 31 modules transformed.
+docs/development/CURRENT_STATE.md:739:- `react-ui-v2`: `npm run lint` passed with no warnings.
+docs/development/CURRENT_STATE.md:818:- `react-ui-v2`: `npm run build` passed; 33 modules transformed.
+docs/development/CURRENT_STATE.md:819:- `react-ui-v2`: `npm run lint` passed.
+docs/development/CURRENT_STATE.md:853:- `react-ui-v2`: build and lint passed; 33 modules transformed.
+docs/development/DECISIONS.md:15:| The legacy Gradio interface remains available | `app/ui/` and `start_legacy.js` remain present; `app/README.md` calls it frozen |
+docs/development/DECISIONS.md:24:| React UI 2.0 starts as a parallel package | `react-ui-v2/index.html`, `react-ui-v2/src/main.jsx`, and `react-ui-v2/README.md`; preserves the existing V1/current clients and keeps migration reversible |
+docs/development/DECISIONS.md:25:| V2 themes share one token schema | `react-ui-v2/src/theme/tokens.js` defines seven theme data sets consumed by one `ThemeProvider`; no per-theme component tree exists |
+docs/development/DECISIONS.md:26:| V2 creation uses a narrow verified-route adapter | `react-ui-v2/src/api.js` and `src/workflow/useCreationWorkflow.js` call only verified FastAPI routes; unsupported checkpoint/update/cleanup/hardware controls remain unavailable rather than simulated |
+docs/development/ENVIRONMENT_CONTRACT.md:6:launches `start_react.js`, and `start.js` re-exports that file. It builds both
+docs/development/ENVIRONMENT_CONTRACT.md:7:React generations; the API serves V2 at `/` when `react-ui-v2/dist/index.html`
+docs/development/ENVIRONMENT_CONTRACT.md:10:`start_legacy.js`; `start.js` does not re-export `start_react_v2.js`.
+docs/development/ENVIRONMENT_CONTRACT.md:43:`pinokio.js` is the dynamic menu. It detects `app/env`, selects the running React or legacy start script, and exposes install, update, clean, TensorRT repair, link, and reset actions. `start_react.js` uses Pinokio-selected ports, starts `python run.py` from `app`, starts Vite from `react-ui`, binds services to loopback, and sets the displayed URL through the captured shell event (`input.event[1]`).
+docs/development/ENVIRONMENT_CONTRACT.md:136:`pinokio.js`, `install.js`, `start_react.js`, `start_legacy.js`, `update.js`, `reset.js`, `scripts/clean.js`, `torch.js`, `scripts/cleanup.py`, `app/requirements.txt`, `react-ui/package.json`, `app/settings.py`, `.gitignore`, and `AGENTS.md`.
+docs/development/JOB_CONTRACT.md:99:`react-ui-v2/src/workflow/useQueue.js` polls `/api/queue` while work is active
+docs/development/JOB_CONTRACT.md:128:`app/roop/session_pool.py`, `react-ui-v2/src/workflow/useQueue.js`,
+docs/development/JOB_CONTRACT.md:129:`react-ui-v2/src/components/QueuePanel.jsx`, and `app/tests/test_queue.py`.
+docs/development/KNOWN_ISSUES.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/KNOWN_ISSUES.md:145:saying so explicitly. `start_legacy.js` is deliberately NOT marked: there Gradio
+docs/development/KNOWN_ISSUES.md:280:8. **The current React README says the backend is on port 8001, while `start_react.js` allocates the next Pinokio port.** This may be documentation shorthand, but the distinction is not consistently expressed.
+docs/development/KNOWN_ISSUES.md:286:14. **V2 live preview is sampled at approximately 1 Hz.** The existing watched publisher measured approximately 1.979 Hz, but V2 intentionally reuses the existing one-second progress poll to avoid extra status traffic. Browser timing and full-render impact remain unverified (`react-ui-v2/src/screens/CreateScreen.jsx:45-58`, `app/roop/live_preview.py:116-158`).
+docs/development/KNOWN_ISSUES.md:578:    `react-ui`. Both fixed; V2 now ships `react-ui-v2/public/favicon.svg`.
+docs/development/KNOWN_ISSUES.md:580:56. **`scripts/cleanup.py` did not know about `react-ui-v2/dist`.** Both clients ship,
+docs/development/MASTER_PLAN.md:38:saying so explicitly. `start_legacy.js` is deliberately NOT marked: there Gradio
+docs/development/PROCESSING_CONTRACT.md:411:`react-ui-v2/src/api.js:56-60` (`liveFrameUrl`) and
+docs/development/PROCESSING_CONTRACT.md:412:`react-ui-v2/src/screens/CreateScreen.jsx:45-58` (`PreviewPanel`). It reads
+docs/development/SESSION_HANDOFF.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/SESSION_HANDOFF.md:7:**React UI 1.0 is the sole production client.** `react-ui-v2/`,
+docs/development/SESSION_HANDOFF.md:8:`start_react_v2.js` and five `test_ui2_*.py` files are gone; `start.js`
+docs/development/SESSION_HANDOFF.md:9:re-exports `start_react.js`; the Pinokio menu has one Start action.
+docs/development/SESSION_HANDOFF.md:100:saying so explicitly. `start_legacy.js` is deliberately NOT marked: there Gradio
+docs/development/SESSION_HANDOFF.md:313:still launchable.** `start.js` re-exports `start_react_v2.js`; the Pinokio menu
+docs/development/SESSION_HANDOFF.md:316:Vite scaffold default. To roll back: point `start.js` at `./start_react.js`.
+docs/development/SESSION_HANDOFF.md:549:- New parallel package: `react-ui-v2/`.
+docs/development/SESSION_HANDOFF.md:550:- Entry point: `react-ui-v2/index.html` -> `src/main.jsx`.
+docs/development/SESSION_HANDOFF.md:580:- Added: `react-ui-v2/` foundation files.
+docs/development/SESSION_HANDOFF.md:608:- `react-ui-v2/#/create` is a media-first workflow with a primary target
+docs/development/SESSION_HANDOFF.md:1215:  warnings only; `node --check start_react.js` and `git diff --check` passed.
+docs/development/SESSION_HANDOFF.md:1289:- Python compilation, `node --check start_react.js`, and `git diff --check`
+docs/development/SESSION_HANDOFF.md:1427:- `react-ui-v2/src/api.js`
+docs/development/SESSION_HANDOFF.md:1428:- `react-ui-v2/src/workflow/useOperationsStatus.js`
+docs/development/SESSION_HANDOFF.md:1429:- `react-ui-v2/src/screens/SettingsScreen.jsx`
+docs/development/SESSION_HANDOFF.md:1430:- `react-ui-v2/src/screens/HomeScreen.jsx`
+docs/development/SESSION_HANDOFF.md:1431:- `react-ui-v2/src/components/AppShell.jsx`
+docs/development/SESSION_HANDOFF.md:1432:- `react-ui-v2/src/styles.css`
+docs/development/SESSION_HANDOFF.md:1433:- `react-ui-v2/README.md`
+docs/development/SESSION_HANDOFF.md:1439:- `npm run build` and `npm run lint` in `react-ui-v2`.
+docs/development/SESSION_HANDOFF.md:1572:- Ran build and lint for both `react-ui-v2` and `react-ui`; V2 was clean and V1
+docs/development/SESSION_HANDOFF.md:1630:- `npm run build` and `npm run lint` in `react-ui-v2`: PASS.
+docs/development/SESSION_HANDOFF.md:1640:- `git diff --check` and `node --check start_react.js`: pending final checklist.
+docs/development/SESSION_HANDOFF.md:1752:  (V1), not `react-ui-v2`.
+docs/development/SESSION_HANDOFF.md:1761:- The current `start_react.js` URL capture uses the required parenthesized
+docs/development/SESSION_HANDOFF.md:1799:- `node --check start_react.js` — passed.
+docs/development/SESSION_HANDOFF.md:1829:`start_react_v2.js`. React UI 1.0 remains the default `start.js`/
+docs/development/SESSION_HANDOFF.md:1830:`start_react.js` path and was not removed or replaced. The working tree was
+docs/development/SESSION_HANDOFF.md:1846:- Pinokio direct launch of `start_react_v2.js` completed successfully.
+docs/development/SESSION_HANDOFF.md:1848:  `ready_script: start_react_v2.js`, and V2 URL `http://127.0.0.1:42004`.
+docs/development/SESSION_HANDOFF.md:1850:- The launcher output showed the V2 shell path `react-ui-v2`.
+docs/development/SESSION_HANDOFF.md:1856:- The `pterm run --default start_react_v2.js` selector did not select V2 and
+docs/development/SESSION_HANDOFF.md:1870:- `start_react_v2.js`
+docs/development/SESSION_HANDOFF.md:1886:- `node --check start_react_v2.js`
+docs/development/STORAGE_CONTRACT.md:134:`app/roop/utilities.py`, `start_react.js`, `.gitignore`, AGENTS.md, and the
+docs/development/TERMINAL_CONTRACT.md:75:`react-ui/src/components/Processing.jsx`, existing `logs/api/start_react.js`,
+docs/development/UI2_BEHAVIOR_CONTRACT.md:3:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI2_BEHAVIOR_CONTRACT.md:25:This document defines the **non-negotiable functional, API, state, and architectural invariants** for **React UI 2.0** (`react-ui-v2/`).
+docs/development/UI2_BEHAVIOR_CONTRACT.md:254:1. **Route Coverage Test:** Automated contract test verifying that 100% of the 87 routes are reachable in `react-ui-v2/`.
+docs/development/UI2_CONTRACT.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/UI2_CONTRACT.md:5:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI2_CONTRACT.md:23:`start_react_v2.js` and the Pinokio menu's default action starts V2. React UI
+docs/development/UI2_CONTRACT.md:61:| V2 foundation/workflow | `react-ui-v2/`, with `index.html` -> `src/main.jsx`, its own Vite package, and the Stage 5A Create route | VERIFIED as a separate entry point; creation integration is limited to the routes listed below |
+docs/development/UI2_CONTRACT.md:318:The new V2 foundation is now a separate package at `react-ui-v2/`. Its clearly
+docs/development/UI2_CONTRACT.md:319:identifiable browser entry point is `react-ui-v2/index.html` ->
+docs/development/UI2_CONTRACT.md:320:`react-ui-v2/src/main.jsx`; its independent development command is
+docs/development/UI2_CONTRACT.md:451:`react-ui-v2/src/screens/CreateScreen.jsx` is the media-first V2 creation
+docs/development/UI2_CONTRACT.md:455:adapter in `react-ui-v2/src/api.js` and `useCreationWorkflow.js`.
+docs/development/UI2_DESIGN_SPECIFICATION.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/UI2_DESIGN_SPECIFICATION.md:5:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI2_DESIGN_SPECIFICATION.md:270:1. **Tokens & Base Styles:** Deploy workstation CSS variables, typographic hierarchy, custom range inputs, and scrollbar styles into `react-ui-v2/src/styles.css`.
+docs/development/UI2_DESIGN_SPECIFICATION.md:271:2. **AppShell & Navigation:** Construct modern workstation shell with NavRail, WorkstationHeader, PersistentBottomDock, and CommandPalette in `react-ui-v2/src/components/`.
+docs/development/UI2_DESIGN_SPECIFICATION.md:272:3. **Interactive Canvas & Overlay Engine:** Rebuild `InteractiveCanvas`, `CrossfadeImage`, `TrackingOverlay`, `ComparisonWipeSlider`, and `Loupe` in `react-ui-v2/src/components/stage/`.
+docs/development/UI2_DESIGN_SPECIFICATION.md:273:4. **Timeline Scrubber Deck:** Rebuild `TimelineDeck` with measured timecode ruler, In/Out range markers, and filmstrip caching in `react-ui-v2/src/components/timeline/`.
+docs/development/UI2_FINAL_ACCEPTANCE.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/UI2_FINAL_ACCEPTANCE.md:5:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI2_MIGRATION_PLAN.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/UI2_MIGRATION_PLAN.md:5:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI2_MIGRATION_PLAN.md:30:re-exports `start_react_v2.js` and the Pinokio menu's default action starts V2.
+docs/development/UI2_MIGRATION_PLAN.md:57:| V2 complete required functionality | FAIL | `react-ui-v2/README.md` defines a deliberately parallel, partial scope. `CreateScreen.jsx` explicitly renders unavailable functionality, and V1 still contains feature surfaces and API consumers not present in V2. |
+docs/development/UI2_MIGRATION_PLAN.md:65:| Pinokio launch behavior remains correct | BLOCKED for V2 migration; PASS for current V1 path | `start_react.js:40-42` launches `react-ui`; `start.js:1` aliases it; `install.js:21-23` and `reset.js:12` manage V1 dependencies. The URL capture at `start_react.js:44-53` follows the required Pinokio pattern, but it does not launch V2. |
+docs/development/UI2_MIGRATION_PLAN.md:74:- `react-ui-v2/`, the parallel V2 client and its current source of migration
+docs/development/UI2_MIGRATION_PLAN.md:78:- `pinokio.js`, `start.js`, `start_react.js`, `start_legacy.js`, `install.js`,
+docs/development/UI2_MIGRATION_PLAN.md:102:   behavior has been switched to V2 and tested end to end. `start_legacy.js`
+docs/development/UI2_MIGRATION_PLAN.md:156:   Pinokio installation path, then launch through `start_react.js` (the current
+docs/development/UI2_MIGRATION_PLAN.md:157:   verified V1 path). Use `start_legacy.js` only when the legacy Gradio path is
+docs/development/UI2_PERFORMANCE_AUDIT.md:3:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI2_PREVIEW_VALIDATION.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/UI2_PREVIEW_VALIDATION.md:5:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI2_REGRESSION_REPORT.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/UI2_REGRESSION_REPORT.md:5:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI2_REGRESSION_REPORT.md:21:**Target Implementation:** React UI 2.0 (`react-ui-v2/`)  
+docs/development/UI2_UX_UI_REVIEW.md:3:> **SUPERSEDED — 2026-09-02.** React UI 2.0 (`react-ui-v2/`) was **removed**
+docs/development/UI_V1_V2_MIGRATION_AUDIT.md:7:   `react-ui-v2/src`, diffed against the 104 routes actually registered by
+docs/development/UPDATE_AUDIT.md:39:| React UI 2.0 dependency update | **MISSING** | `react-ui-v2/package.json` and `react-ui-v2/package-lock.json` exist, but `update.js` has no `react-ui-v2` install/build step. | V2 dependency refresh is not covered by the current Update action. V1 remains the active client and must not be removed or replaced by an audit. |
+docs/development/UPDATE_AUDIT.md:60:| Dependency version tracking | **PARTIAL** | `react-ui/package-lock.json` and `react-ui-v2/package-lock.json` record npm dependency versions/integrity; `torch.js` pins several critical wheels; `app/settings.py:69-180` probes runtime versions. | Some versions are observable, but there is no complete saved environment manifest or one canonical stack identity used by Update. |
+docs/development/VALIDATION_MATRIX.md:3:> **Current verification (2026-12-14).** The `test_ui2_*.py` files and the `react-ui-v1-backup/` check named in this document are historical and no longer exist. React UI 2.0 is verified by `app/tests/test_backend_serves_ui_v2.py` and, in `react-ui-v2/`, by `npm run lint`, `npm run build`, `npm run verify:offline`, `npm run test:render-checks` and `npm run test:e2e`.
+docs/development/VALIDATION_MATRIX.md:39:| pinokio menu | idle menu default action -> `start_react.js`; running menu -> Open / Stop / Pause / Resume / Terminal; a running `start.js` resolves to the same client | **PASS** (exercised by executing `pinokio.js`, not through Pinokio itself) |
+docs/development/VALIDATION_MATRIX.md:89:saying so explicitly. `start_legacy.js` is deliberately NOT marked: there Gradio
+docs/development/VALIDATION_MATRIX.md:201:| `start.js` | re-exports `start_react.js` (V1) with the reason recorded inline |
+docs/development/VALIDATION_MATRIX.md:231:| V2 still present and launchable | `start_react_v2.js` and `react-ui-v2/src` intact; own menu action retained |
+docs/development/VALIDATION_MATRIX.md:276:| V1 covered by install/reset | `install.js` and `reset.js` both name `react-ui` and `react-ui-v2` | PASS |
+docs/development/VALIDATION_MATRIX.md:548:| Dependency validation | Full health worker verified 17 direct Python requirements and both installed React dependency trees (`react-ui`, `react-ui-v2`) | PASS on observed 4070 host |
+docs/development/VALIDATION_MATRIX.md:594:| V2 build | `npm run build` in `react-ui-v2` -> 35 modules transformed | PASS |
+docs/development/VALIDATION_MATRIX.md:595:| V2 lint | `npm run lint` in `react-ui-v2` -> exit 0 | PASS |
+docs/development/VALIDATION_MATRIX.md:713:| React UI 2.0 | `npm run build` and `npm run lint` in `react-ui-v2`; Vite transformed 35 modules; both exit 0 | PASS |
+docs/development/VALIDATION_MATRIX.md:827:| Pinokio launch behavior remains correct | BLOCKED for V2 migration; PASS for current V1 path and separate V2 preview path | Current V1 scripts remain the default. The new `start_react_v2.js` path was launched through Pinokio, served `react-ui-v2` at HTTP 200, and reached `/api/meta` at HTTP 200; the V2 path is not the production default. |
+docs/development/VALIDATION_MATRIX.md:862:| V1 reachable from the launcher | `start_react.js` unchanged and present in every `pinokio.js` branch; asserted by `test_launcher_activation` | PASS |
+docs/development/VALIDATION_MATRIX.md:863:| V1 covered by install/reset | `install.js` and `reset.js` both name `react-ui` and `react-ui-v2` | PASS |
+docs/development/VALIDATION_MATRIX.md:933:| Cleanup report | read-only categorised report; `react-ui-v2/dist` now included, `node_modules` still excluded from every category | PASS for review |
+docs/perf/sustained_throughput_2026-10-11/resource_lifecycle_report.md:45:| **C-11** | `app/roop/core.py:15-16`<br>`start_react.js:140` | `if any(arg.startswith('--execution-provider') for arg in sys.argv):`<br>`    os.environ['OMP_NUM_THREADS'] = '1'` | In web UI production mode, `start_react.js` runs `python run.py --ui react` without `--execution-provider`. Thus `OMP_NUM_THREADS` is **never set to 1**. OpenMP defaults to 32 threads. 20 worker threads spawning OpenMP kernels create massive thread oversubscription and CPU contention. | strongly supported | constant-limit with escalating CPU contention | Set `os.environ['OMP_NUM_THREADS'] = '1'` unconditionally at the top of `core.py` and `run.py`. | Very low. |
+docs/perf/sustained_throughput_2026-10-11/resource_lifecycle_report.md:177:- In `start_react.js:140`, the application is launched with:
+face_engine/README.md:753:`start_react.js` and the regression benchmark run it).
+install.js:44:    // install instead of at first launch. start_react.js builds again on every
+install.js:57:        path: "react-ui-v2",
+pause.js:5:// resume.js. args.api_url is set by pinokio.js from start_react.js's api_url local.
+pinokio.js:16:    // start.js is a thin re-export of start_react.js, so EITHER path can be
+pinokio.js:23:    let start_react_script = info.running("start_react.js") ? "start_react.js"
+pinokio.js:27:      start_react: start_react_script !== null,
+pinokio.js:28:      start_legacy: info.running("start_legacy.js"),
+pinokio.js:43:      if (running.start_react) {
+pinokio.js:44:        let local = info.local(start_react_script)
+pinokio.js:55:          let has_v2 = info.exists("react-ui-v2/dist/index.html")
+pinokio.js:90:            href: start_react_script,
+pinokio.js:97:            href: start_react_script,
+pinokio.js:100:      } else if (running.start_legacy) {
+pinokio.js:101:        let local = info.local("start_legacy.js")
+pinokio.js:111:            href: "start_legacy.js",
+pinokio.js:118:            href: "start_legacy.js",
+pinokio.js:161:          href: "start_react.js",
+pinokio.js:165:          href: "start_legacy.js",
+react-ui-v2/e2e/global-setup.js:26:    throw new Error('react-ui-v2/dist is missing. Run `npm run build` in react-ui-v2 first.');
+react-ui-v2/e2e/global-setup.js:38:    throw new Error(`react-ui-v2/dist is older than ${stale.join(', ')}. Run \`npm run build\` in react-ui-v2 so the suite tests the code as it is.`);
+react-ui-v2/e2e/playwright.live.config.js:1:// React UI 2.0 against the REAL engine: `npm run test:e2e:live` in react-ui-v2.
+react-ui/README.md:10:* **In Pinokio** (`start_react.js`): the launcher runs `npm run build` and then starts only the
+reset.js:27:        path: "react-ui-v2/node_modules"
+reset.js:33:        path: "react-ui-v2/dist"
+resume.js:3:// args.api_url is set by pinokio.js from start_react.js's api_url local.
+roop_3d/audit/inventory.md:65:├── start.js                      # Root Pinokio entrypoint (delegates to start_react.js)
+roop_3d/audit/inventory.md:66:├── start_react.js                # Supported React launcher
+roop_3d/audit/inventory.md:74:1. **`start.js`**: Default Pinokio entrypoint. Automatically delegates execution to `start_react.js`.
+roop_3d/audit/inventory.md:75:2. **`start_react.js`**: Supported production launcher. Instantiates FastAPI backend on dynamic port and launches Vite React UI frontend.
+roop_3d/audit/inventory.md:76:3. **`start_legacy.js`**: Deprecated legacy launcher. Runs `app/legacy_ui_check.py` before starting Gradio UI.
+scripts/cleanup.py:545:        "react-ui/dist, react-ui-v2/dist and lint caches. Rebuilt automatically on the next launch.",
+scripts/cleanup.py:547:        # clients. React UI 2.0 (react-ui-v2/, 1.0's screens with a new visual
+scripts/cleanup.py:548:        # layer, served at /v2/) is rebuilt by start_react.js like 1.0.
+scripts/cleanup.py:550:                             os.path.join(ROOT, "react-ui-v2", "dist"),
+start.js:2:module.exports = require('./start_react.js')
+start_legacy.js:2:// install can still open it. The supported launcher is start_react.js ("Start" in the sidebar). Before the
+start_legacy.js:16:          raw: "DEPRECATED: the legacy Gradio UI is frozen and has none of the workstation features added since the overhaul. Use Start (start_react.js) for the supported React UI."
+start_legacy.js:42:            // Work-stealing granularity for the parallel stabilizer (see start_react.js)
+start_react.js:33:        when: "{{!exists('react-ui-v2/node_modules/vite/bin/vite.js')}}",
+start_react.js:43:          path: "react-ui-v2",
+start_react.js:59:          path: "react-ui-v2",
+stop.js:8:// start_react.js `api_url` local variable). The server keeps running, so a new
+tests/test_ui_v2_api_contract.py:35:UI = Path(__file__).resolve().parents[1] / "react-ui-v2"
+tests/test_ui_v2_api_contract.py:41:        pytest.skip("React UI v2 contract payloads require Node and npm ci in react-ui-v2")
+tools/audit_ultramax_baseline.py:16:    "react-ui-v2/src",
+tools/audit_ultramax_baseline.py:43:        r"recipe_matrix|distributed_render|start_legacy|default_config|update_manifest|render_policy|render_controls|render_slot",
+tools/probe_telemetry_latency.py:3:Starts the real backend (what start_react.js runs), seeds a library faceset and a clip, then
+tools/terminal_monitor.py:127:    log_path = os.path.join(workspace_root, "logs", "api", "start_react.js", "latest")
+tools/terminal_monitor.py:219:        return f"{CLR_WARN}[Roop Terminal]{RST} No active render stream detected in logs/api/start_react.js/latest."
+update.js:88:      path: "react-ui-v2",

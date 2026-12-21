@@ -1,0 +1,23 @@
+{
+  "stage_id": "P0D",
+  "check_id": "P0D.UI-BUILD",
+  "status": "UNVERIFIED",
+  "evidence_kind": "command",
+  "summary": "Root typecheck could not run because tsc is unavailable. React UI 2 lint, build, offline verification, and clean install were not run; dependencies were not acquired.",
+  "command_ids": [
+    "P0D.root-typecheck",
+    "P0D.v2-lint",
+    "P0D.v2-build",
+    "P0D.v2-offline",
+    "P0D.clean-install"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log"
+  ],
+  "owner": "P0D integration/environment owner",
+  "target_stage": "P1B",
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json"
+  ],
+  "evidence": "Root typecheck could not run because tsc is unavailable. React UI 2 lint, build, offline verification, and clean install were not run; dependencies were not acquired."
+}

@@ -1,0 +1,14 @@
+...                                                                      [100%]
+============================== warnings summary ===============================
+..\..\app\env\lib\site-packages\fastapi\telemetry\_api.py:10
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+..\..\app\env\lib\site-packages\starlette\testclient.py:45
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\starlette\testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+3 passed, 2 warnings in 12.68s
+
+EXIT_CODE=0

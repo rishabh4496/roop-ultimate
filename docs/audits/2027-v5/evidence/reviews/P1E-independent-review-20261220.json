@@ -1,0 +1,62 @@
+{
+  "reviewer_id": "P1DEReviewer_20261220",
+  "writer_id": "claude-p1e-writer",
+  "stage": "P1E",
+  "decision": "FAIL",
+  "decision_basis": "Required P1E.migration-tests command is green (15 passed, exit 0). Review found one must-fix journal-integrity defect in the migrator: a plain re-run of --apply overwrites a CONVERTED_2D journal entry with SKIPPED and drops its backup link. Reproduced on synthetic data. Source was not edited.",
+  "scope": "Read-only independent review of V5 stage P1E (migration of legacy .fsz to the .fsz3d 2D wrapper). Branch feat/roop-ultimate-2027, HEAD 0a15811. SHA-256 (sha256sum) of files reviewed: scripts/migrate_facesets_to_fsz3d.py f39dcbfb0b9a0fda1b549a91edc2253374369b1bc9586b23bc6bb4ba2c32679c; app/tests/test_p1e_migrate_facesets.py d378c64e50ae163eee2784aa3b650e292b54de9f537d7d5c0cc5cb55b7c4c011; app/roop/safe_archive.py 51a600b0ad82deafbc96bf2f9b6b2a095236f529469e39f8d8ab77f5dd3f7997; app/roop/faceset_v2.py f42aaa9a92b1c53a424ee515fce3bc5d337c1436c049eccd10a5b3443a1ea609 (write_faceset_v2 and the 2D candidate helpers). Reproduction script (scratch, synthetic data only, no real facesets touched): C:\\Users\\rishr\\AppData\\Local\\Temp\\claude\\s\\836750118310\\scratchpad\\p1e_repro\\repro.py.",
+  "commands": [
+    {
+      "id": "P1E.migration-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\tools\\run_pytest.py app/tests/test_p1e_migrate_facesets.py -q -p no:cacheprovider",
+      "result": "15 passed, exit 0"
+    },
+    {
+      "id": "P1E.repro-plain-rerun",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\app",
+      "command": "python -I repro.py (apply, then plain apply with no --resume, on a temp directory)",
+      "result": "RUN1 exit 0, journal CONVERTED_2D with backup_path. RUN2 exit 0, journal SKIPPED reason destination_exists_conflict, backup_path dropped, backup file still on disk (orphaned). Destination exists; source untouched."
+    }
+  ],
+  "findings": [
+    {
+      "id": "P1E-R1",
+      "severity": "must-fix",
+      "check": "P1E migration journal integrity (partial writes and crash recovery)",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:1009-1024 (dest-exists branch) and :1087-1100 (SKIPPED journal write)",
+      "summary": "On a plain --apply re-run without --resume, an item that was already CONVERTED_2D and whose destination exists is planned as SKIPPED/destination_exists_conflict. The SKIPPED branch then overwrites entries[rel] with a new record that has no backup_path or backup_sha256. The journal loses the link to the backup and records a converted file as skipped. The backup stays on disk, untracked.",
+      "evidence": "Reproduced on synthetic data: after a successful apply the journal reads CONVERTED_2D with backup_path. A second plain apply returns exit 0 and the journal reads SKIPPED with backup_path absent. The backup file is still in _backup_v2. _is_resumed_complete (lines 843-874) requires CONVERTED_2D, so a later --resume cannot mark the item complete. Only the --verify-only path still reports the destination as verified.",
+      "impact": "No data is destroyed: the source and the backup are intact. The journal is wrong, the exit code is 0, and the backup can no longer be traced from the state file. The existing test test_publish_then_crash_is_recovered_as_converted_not_skipped covers only the --resume path, so no test catches this.",
+      "fix_suggestion": "Never overwrite a CONVERTED_2D journal entry with SKIPPED. When the destination exists and verifies with a matching idempotence key, keep the prior CONVERTED_2D record (or record SKIPPED_RESUMED with the backup fields). Add a test: apply, re-run apply without --resume, assert the journal still reads CONVERTED_2D with backup_path."
+    },
+    {
+      "id": "P1E-R2",
+      "severity": "should-fix",
+      "check": "P1E lossy migration (report honesty)",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:679-681 (copy_names limited to root PNGs and metadata.json) and inspect_legacy_fsz at :375-442 (accepts other members)",
+      "summary": "The 2D wrapper copies only root-level PNG references and metadata.json. Any other legacy member (subdirectory entries, extra files) is dropped from the output, and the report does not count or list the dropped members. inspect_legacy_fsz still reports such an archive as valid.",
+      "evidence": "Code read only. No test asserts a dropped-member count.",
+      "impact": "Not destructive: the verbatim source is kept in the backup and the source is never modified. The loss is silent in the report, so an operator cannot tell which legacy members the .fsz3d omits.",
+      "fix_suggestion": "Record the dropped member names in each action and in the report counts, or treat unexpected members as invalid for migration. Add a test for an archive with an extra member."
+    }
+  ],
+  "passed_checks": [
+    "Dry-run is the default; --apply is required to write (main/parser, lines 1304-1342).",
+    "Source .fsz is never written, moved or deleted; verified by repro (source untouched after both runs).",
+    "Apply holds an exclusive O_EXCL lock (run_migration 911-933); a second run is refused while it is held and the lock is released afterwards (test_apply_refuses_while_another_run_holds_the_lock_and_releases_it_after).",
+    "Backup is created exclusively ('xb'), copied, fsynced, and hash-verified against the source before it is recorded (_create_unique_backup 605-650).",
+    "Candidate is built in a temp file, fully verified (verify_fsz3d_archive) before publish, and the source is re-hashed right before publish (1172-1185).",
+    "Publish is no-replace: os.rename on Windows and os.link on POSIX both fail if the destination exists (_publish_no_replace 823-840; race covered by test_atomic_publication_does_not_clobber_destination_created_in_race).",
+    "Crash after publish and before state save is recovered as CONVERTED_2D on resume (test_publish_then_crash_is_recovered_as_converted_not_skipped).",
+    "Hostile input: links and junctions rejected on root and entries (inventory 445-557), hidden and backup names excluded, duplicate and ambiguous names, EOCD bounds, size and ratio caps and encryption checks (_safe_zip_member 179-233; test_inspector_rejects_ambiguous_paths_links_and_oversized_members).",
+    "Disk-space check aborts apply before any write (test_disk_space_check_aborts_apply_before_writing).",
+    "Stale lock file after a crash is not auto-removed; the error message tells the operator to remove it manually. Acceptable, not flagged."
+  ],
+  "not_checked": [
+    "Power-loss durability beyond fsync of the backup and candidate (directory fsync not performed for the state file).",
+    "No run against real user facesets (out of scope and forbidden by the coordinator)."
+  ],
+  "must_fix_count": 1,
+  "should_fix_count": 1
+}

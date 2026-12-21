@@ -1,0 +1,25 @@
+{
+  "reviewer_id": "P1BIndependentSecurityReviewer_20261220T0816Z",
+  "writer_id": "/root",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Delta re-review of the 6 P1B security/admission fixes covering trt_quant, stage3_trt_parity_gate, stage5b_expression_gate, model_integrity, trt_compiler, trt_native_runner, routes_dfm, and updated negative tests. Not legal clearance, production model adoption, real-media inference, or release certification.",
+  "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "All 6 prior blocking findings closed: trt_quant receipt & admission guards, stage3_trt_parity_gate admitted path, stage5b_expression_gate FaceAnalysis glob removal, model_integrity hardlink/retry/is_admitted_path fixes, TensorRTEngine engine_bytes & graph_sha256 enforcement, and routes_dfm bounded O_EXCL|O_NOFOLLOW writer."
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1B safe-acquisition and model-integrity owner",
+      "target_stage": "P1C",
+      "summary": "Minor non-blocking P1B hardening follow-ups remain: routes_dfm O_EXCL cleanup guard, trt_quant source_sha256 binding, trt_native_runner normcase receipt key, and metadata-only onnx.load ordering in trt_session_builder."
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1B safe-acquisition and model-integrity owner",
+      "target_stage": "P1C",
+      "summary": "Zero STRICT_FREE production artifacts are admitted; real pinned-artifact download/smoke remains UNVERIFIED."
+    }
+  ]
+}

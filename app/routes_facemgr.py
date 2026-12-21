@@ -7,7 +7,7 @@ declaration order cannot change which handler matches.
 """
 from roop.degrade import swallowed as _swallowed
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, HTTPException
 import contextlib
 import io
 import traceback
@@ -20,6 +20,7 @@ import numpy as np
 import roop.globals as roop_globals
 from roop import utilities as util
 from roop.face_util import extract_face_images
+import safe_paths as _safe_paths
 from fastapi import File, Form, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from roop.capturer import get_video_frame, get_video_frame_total
@@ -119,7 +120,49 @@ def _facemgr_ingest(face, crop_bgr, restore):
             raw_emb = face.get("embedding")
         emb = normalize_embedding(raw_emb)
 
-    yaw, pitch, roll = 0.0, 0.0, 0.0
+    def _read_angle(key):
+        val = face.get(key) if isinstance(face, dict) else getattr(face, key, None)
+        if val is None or isinstance(val, bool):
+            return None
+        try:
+            fval = float(val)
+            return fval if np.isfinite(fval) else None
+        except (TypeError, ValueError):
+            return None
+
+    yaw, pitch, roll = _read_angle("yaw"), _read_angle("pitch"), _read_angle("roll")
+    if yaw is None or pitch is None or roll is None:
+        raw_pose = face.get("pose") if isinstance(face, dict) else getattr(face, "pose", None)
+        if raw_pose is not None:
+            try:
+                p_arr = np.asarray(raw_pose, dtype=np.float64).reshape(-1)
+                if p_arr.size >= 3 and np.isfinite(p_arr[:3]).all():
+                    # InsightFace pose order is [pitch, yaw, roll]
+                    if pitch is None:
+                        pitch = float(p_arr[0])
+                    if yaw is None:
+                        yaw = float(p_arr[1])
+                    if roll is None:
+                        roll = float(p_arr[2])
+            except (TypeError, ValueError):
+                pass
+    if yaw is None or pitch is None or roll is None:
+        try:
+            from roop.head_pose import head_pose_from_kps
+            kps = face.get("kps") if isinstance(face, dict) else getattr(face, "kps", None)
+            hp = head_pose_from_kps(kps) if kps is not None else None
+            if hp is not None:
+                if yaw is None:
+                    yaw = float(hp.yaw)
+                if pitch is None:
+                    pitch = float(hp.pitch)
+                if roll is None:
+                    roll = float(hp.roll)
+        except Exception as _hp_err:
+            _swallowed("routes_facemgr.py:head_pose", _hp_err, "pose fallback to 0")
+    yaw = 0.0 if yaw is None else yaw
+    pitch = 0.0 if pitch is None else pitch
+    roll = 0.0 if roll is None else roll
 
     if isinstance(face, dict):
         face["embedding"] = emb
@@ -184,20 +227,37 @@ def facemgr_add(files: list[UploadFile] = File(...),
                       detector: str = Form("scrfd"),
                       restore: bool = Form(False)):
     video_path = None
-    for f in files:
-        path = _save_upload(f)
-        if util.has_image_extension(path):
-            with _facemgr_detector(detector):
-                for fd in extract_face_images(path, (False, 0), 0.5):
-                    _facemgr_ingest(fd[0], fd[1], restore)
-        elif util.is_video(path) or path.lower().endswith("gif"):
-            fm_files.append(path)
-            video_path = path
-            try:
-                state.current_video_fps = util.detect_fps(path)
-            except Exception as _degrade_error:
-                _swallowed("routes_facemgr.py:123", _degrade_error, "fallback continued")
-                state.current_video_fps = 30
+    _safe_paths.check_count(files, ("image", "video"))
+    staged = []
+    try:
+        # Validate every file before ingesting any: one rejection ingests nothing.
+        for f in files:
+            path = _save_upload(f, kinds=("image", "video"))
+            staged.append(path)
+            from api import _check_decode_limits_for_target
+            _check_decode_limits_for_target(path)
+            if not (util.has_image_extension(path) or util.is_video(path) or path.lower().endswith(".gif")):
+                raise HTTPException(status_code=400, detail="unsupported Face Manager upload")
+        for path in staged:
+            if util.has_image_extension(path):
+                with _facemgr_detector(detector):
+                    for fd in extract_face_images(path, (False, 0), 0.5):
+                        _facemgr_ingest(fd[0], fd[1], restore)
+            else:
+                fm_files.append(path)
+                video_path = path
+                try:
+                    state.current_video_fps = util.detect_fps(path)
+                except Exception as _degrade_error:
+                    _swallowed("routes_facemgr.py:123", _degrade_error, "fallback continued")
+                    state.current_video_fps = 30
+    finally:
+        for path in staged:
+            if path not in fm_files:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
     resp = _facemgr_faces_payload()
     if video_path:
         resp["video"] = os.path.basename(video_path)

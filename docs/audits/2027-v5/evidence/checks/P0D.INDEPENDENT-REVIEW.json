@@ -1,0 +1,15 @@
+{
+  "stage_id": "P0D",
+  "check_id": "P0D.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "Fresh independent review recommends PASS_WITH_LIMITS for sequential progression; the final integrated prefix validator passed with valid=true and next_stage=P1A.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json"
+  ],
+  "evidence": "No fresh independent review is linked yet. The stage remains unaccepted until a reviewer reviews the frozen candidate and the final prefix validator passes."
+}

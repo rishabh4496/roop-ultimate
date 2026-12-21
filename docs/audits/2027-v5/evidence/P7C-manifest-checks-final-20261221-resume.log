@@ -1,0 +1,3 @@
+update_manifest.json at HEAD matches its dependency contract
+update_manifest.json at working tree matches its dependency contract
+CHECK_EXIT=0 WORKTREE_EXIT=0

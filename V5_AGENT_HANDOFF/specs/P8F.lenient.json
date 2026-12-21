@@ -1,0 +1,40 @@
+{
+ "stage": "P8F",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "P8F.writer-tests": {
+   "decision": "PASS",
+   "command": "python -m pytest app/tests/test_stage4_mux_fastpath.py app/tests/test_restore_audio_frame_count.py app/tests/test_ffmpeg_writer_colour.py app/tests/test_ffmpeg_writer_lifecycle.py app/tests/test_distributed_render.py app/tests/test_stage_cache.py app/tests/test_ui_job_recovery.py app/tests/test_frame_rate_and_early_close.py -q",
+   "exit": 0,
+   "passed": 160,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P8F.writer-tests.log"
+  },
+  "P8F.gpu-tests": {
+   "decision": "UNVERIFIED",
+   "reason": "GPU/model-marked suite errors at setup (12 errors, 3 xfailed): not runnable here"
+  },
+  "new-contract-tests": {
+   "decision": "PASS",
+   "command": "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)",
+   "exit": 0,
+   "passed": 129,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P8.new-contract.log"
+  },
+  "crash-injection-100k-soak": {
+   "decision": "UNVERIFIED",
+   "reason": "no write-ahead journal, crash-injection or 100k-frame soak"
+  }
+ },
+ "carried_forward_unverified": [
+  "segment_commit.check_partition is wired into distributed_render.plan_chunks (a corrupt chunk plan now raises ValueError; with the gate patched out the corruption test fails, so it is exercised); valid plans unchanged",
+  "SegmentLedger, predicted_completion/assign_chunk and queue_transitions.record_commit/validate_intervals/transition still have no production caller",
+  "Staging/rename/fsync, startup reconciliation and rational PTS math not built"
+ ],
+ "note": "Exact writer suite 160 passed; 109 tests across the planner suites after wiring."
+}

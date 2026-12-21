@@ -1,0 +1,65 @@
+{
+  "id": "P5F",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "docs/audits/2027-v5/P5E.json"
+  ],
+  "gates": {
+    "lint": {
+      "decision": "PASS",
+      "command": "npm run lint (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5F-lint.log",
+      "log_sha256": "09ca7b2bce38563498dc89829b139bfda6dc92ca4c0a4330803171b50bcd55aa"
+    },
+    "render-checks": {
+      "decision": "PASS",
+      "command": "npm run test:render-checks (react-ui-v2): 205 PASS lines",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5F-render-checks.log",
+      "log_sha256": "71bf5aee4fc1f62922d3703d2d48d10fbf582c4998e47538c1c4517a0d211702"
+    },
+    "build": {
+      "decision": "PASS",
+      "command": "npm run build (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5F-build.log",
+      "log_sha256": "4132b440c4c2137a7365e26c3808f880ac008c020dd79a32ae27e98061bbda1f"
+    },
+    "verify-offline": {
+      "decision": "PASS",
+      "command": "npm run verify:offline (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5F-verify-offline.log",
+      "log_sha256": "82dba7f36ab59c7e2bf60c246ca7532ac0f7aa949249ae66a9678eadb89caa7f"
+    },
+    "typecheck": {
+      "decision": "NOT_RUN",
+      "reason": "npm run typecheck cannot start: TypeScript is not installed in this worktree (installing is not authorized)"
+    },
+    "playwright-e2e": {
+      "decision": "NOT_RUN",
+      "reason": "Playwright e2e / live browser not run"
+    }
+  },
+  "carried_forward_unverified": [
+    "Python oracle port (ui_v5_oracle), repo-gates JSON evidence, ui-matrix screenshots, live cold start and the independent review seat not produced",
+    "npm ci and Playwright NOT_RUN; typecheck NOT_RUN",
+    "UI handoff summary published at docs/audits/2027-v5/UI_HANDOFF.md"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Local UI gates: lint, 205 render checks, production build, offline verifier all exit 0.",
+  "unowned_changes_claimed_at_bind": 1,
+  "recorded_utc": "2026-12-20T23:06:24Z"
+}

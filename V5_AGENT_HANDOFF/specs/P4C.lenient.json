@@ -1,0 +1,49 @@
+{
+ "stage": "P4C",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "P4C.p2-regression": {
+   "decision": "PASS",
+   "command": "python -m pytest -q app/tests/test_detection_interaction_improvements.py app/tests/test_stage8_border_and_roll_geometry.py app/tests/test_nms.py app/tests/test_face_contact.py app/tests/test_face_overlap.py app/tests/test_identity_lock.py app/tests/test_stage1_swap_continuity.py app/tests/test_recognition_engine.py app/tests/test_stage3_swapper_contract.py",
+   "exit": 0,
+   "passed": 208,
+   "failed": 0,
+   "skipped": 5,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P4C.p2-regression.log"
+  },
+  "P4C.p3-regression": {
+   "decision": "PASS",
+   "command": "python -m pytest -q app/tests/test_nonfrontal_mask_path.py app/tests/test_mask_occlusion.py app/tests/test_mouth_custody.py app/tests/test_eye_mouth_passthrough.py app/tests/test_stage3_single_resample_paste.py app/tests/test_compositing_fallback_visibility.py app/tests/test_stage3_swapper_nan_replay.py app/tests/test_3dmm_surface_relight.py",
+   "exit": 0,
+   "passed": 82,
+   "failed": 0,
+   "skipped": 4,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P4C.p3-regression.log"
+  },
+  "P4C.p4-regression": {
+   "decision": "PASS",
+   "command": "python -m pytest -q app/tests/test_temporal_quality.py app/tests/test_temporal_tracker.py app/tests/test_temporal_occlusion.py app/tests/test_temporal_compositing.py app/tests/test_flow_coast.py app/tests/test_target_person_identity.py app/tests/test_swap_identity_isolation.py app/tests/test_stage13_noface_passthrough.py",
+   "exit": 0,
+   "passed": 112,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P4C.p4-regression.log"
+  },
+  "challenge-matrix": {
+   "decision": "UNVERIFIED",
+   "reason": "challenge strata matrix not generated"
+  },
+  "full-suite-and-review": {
+   "decision": "UNVERIFIED",
+   "reason": "no independent review; full suite carried (see TESTING.md)"
+  }
+ },
+ "carried_forward_unverified": [
+  "P4C.QUALITY_LOCK.json digests working-tree files (many uncommitted changes) and goes stale when any listed file changes",
+  "fixture split hashes, runtime config digest, legal route and reviewer proof carried forward UNVERIFIED"
+ ],
+ "note": "P2/P3/P4 regression bundles run once after the final edits (208/82/112 passed, 0 failed)."
+}

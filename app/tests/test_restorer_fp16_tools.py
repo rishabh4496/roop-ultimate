@@ -9,6 +9,7 @@ tensor, (c) leaves the source model alone, and (d) with an empty selection is a 
 import os
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -151,7 +152,8 @@ class NativeSessionShim(unittest.TestCase):
         orig = tnr.NativeEngine
         tnr.NativeEngine = FakeEngine
         try:
-            s = tnr.NativeSession('x.engine')
+            with mock.patch.object(tnr, 'admitted_native_engine_bytes', return_value=b'test-only admitted engine'):
+                s = tnr.NativeSession('x.engine', onnx_path='x.onnx')
             self.assertEqual(s.get_providers(), ['TensorrtNativeEngine'])
             self.assertEqual(s.get_inputs()[0].name, 'input')
             self.assertEqual(s.get_inputs()[0].shape, [1, 3, 8, 8])

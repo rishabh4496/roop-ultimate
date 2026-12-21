@@ -171,6 +171,13 @@ def _dimension_value(dimension: Any) -> Optional[int]:
 def _read_model_input_shapes(model_path: Path) -> Dict[str, Tuple[Any, ...]]:
     """Read graph input dimensions without constructing a fallback inference session."""
 
+    # Admit the exact bytes before any parser (onnx protobuf or ORT) touches them.
+    from roop.model_integrity import require_admitted_model_file
+
+    try:
+        model_path = Path(require_admitted_model_file(str(model_path)))
+    except Exception as error:
+        raise TensorRTSessionError(f"cannot inspect ONNX inputs for {model_path}: {error}") from error
     try:
         import onnx
 
@@ -534,17 +541,20 @@ def build_tensorrt_session(
         raise TensorRTSessionError(
             f"TensorRTExecutionProvider is unavailable; ORT providers are {sorted(available)!r}"
         )
+    from roop.model_integrity import require_admitted_model_file
+
+    admitted_path = Path(require_admitted_model_file(str(path)))
     settings = config or TensorRTSessionConfig.from_environment()
     options = session_options or ort.SessionOptions()
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     # ORT lists the CPU EP on every session; this is what makes "no CPU fallback" true:
     # a node TensorRT cannot take fails construction instead of running on the CPU.
     options.add_session_config_entry("session.disable_cpu_ep_fallback", "1")
-    providers = [("TensorrtExecutionProvider", settings.provider_options(path))]
+    providers = [("TensorrtExecutionProvider", settings.provider_options(admitted_path))]
     try:
         from roop.trt_build_guard import around_trt_build
-        with around_trt_build("session:" + path.stem):
-            session = ort.InferenceSession(str(path), sess_options=options, providers=providers)
+        with around_trt_build("session:" + admitted_path.stem):
+            session = ort.InferenceSession(str(admitted_path), sess_options=options, providers=providers)
     except Exception as error:
         raise TensorRTSessionError(
             f"TensorRT session construction failed for {path}; no fallback was attempted: {error}"

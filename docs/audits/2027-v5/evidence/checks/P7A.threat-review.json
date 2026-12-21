@@ -1,0 +1,12 @@
+{
+  "stage_id": "P7A",
+  "check_id": "P7A.threat-review",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "Independent post-fix review found no high-severity default bypass. Journal ordering, resume-ID dispatch, portable scope mismatch, preview revocation response paths and preview decode-limit wiring are resolved. Local TOCTOU, in-flight response timing, cleanup and unavailable OS containment remain documented carry-forward limits.",
+  "command_ids": ["P7A.security-tests"],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P7A-independent-review-20261221.json",
+    "docs/audits/2027-v5/evidence/reviews/P7A-independent-review-20261221.md"
+  ]
+}

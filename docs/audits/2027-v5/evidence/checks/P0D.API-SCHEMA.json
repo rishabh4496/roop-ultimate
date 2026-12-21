@@ -1,0 +1,17 @@
+{
+  "stage_id": "P0D",
+  "check_id": "P0D.API-SCHEMA",
+  "status": "PASS",
+  "evidence_kind": "command",
+  "summary": "The current API schema parity command passed all nine tests.",
+  "command_ids": [
+    "P0D.api-schema-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json"
+  ],
+  "evidence": "The current API schema parity command passed all nine tests."
+}

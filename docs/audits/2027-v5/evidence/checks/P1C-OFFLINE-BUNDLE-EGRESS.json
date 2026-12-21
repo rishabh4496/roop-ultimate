@@ -1,0 +1,18 @@
+{
+  "stage_id": "P1C",
+  "check_id": "P1C-OFFLINE-BUNDLE-EGRESS",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "command",
+  "summary": "Setup ran with --offline from the bundle. Outbound traffic was not blocked at the OS level or counted.",
+  "command_ids": [
+    "P1C.v2-ci",
+    "P1C.portable-windows"
+  ],
+  "supporting_artifact_paths": [
+    "portable/run.bat"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json"
+  ],
+  "evidence": "Setup ran with --offline from the bundle. Outbound traffic was not blocked at the OS level or counted."
+}

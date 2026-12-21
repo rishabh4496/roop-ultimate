@@ -30,6 +30,7 @@ from face_engine.pipeline.provenance import (
     verify_provenance_manifest,
     sign_and_embed_file,
     extract_and_verify_file,
+    write_provenance_sidecar,
     _embed_png_provenance,
     _read_png_provenance,
     embed_frequency_watermark,
@@ -289,6 +290,42 @@ class TestStage22CryptographicProvenance(unittest.TestCase):
             self.assertTrue(valid, f"Verification failed: {reason}")
             self.assertEqual(ext_manifest["schema"], "roop.provenance.v1")
             self.assertEqual(ext_manifest["synthetic_media_disclosure"], "Roop Ultimate Studio Verification")
+
+    def test_png_and_sidecar_tamper_rejected(self):
+        dummy_img = np.zeros((16, 16, 3), dtype=np.uint8)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key = b"test-only-provenance-key-32bytes"
+            png_path = os.path.join(tmpdir, "signed.png")
+            cv2.imwrite(png_path, dummy_img)
+            ok, _ = sign_and_embed_file(png_path, secret_key=key)
+            self.assertTrue(ok)
+            valid, _, reason = extract_and_verify_file(png_path, secret_key=key)
+            self.assertTrue(valid, reason)
+            # Wrong key must fail
+            bad_key_ok, _, _ = extract_and_verify_file(png_path, secret_key=b"wrong-key")
+            self.assertFalse(bad_key_ok)
+            # Modifying image pixels while keeping provenance chunk must fail payload hash
+            orig_manifest = _read_png_provenance(png_path)
+            tampered_path = os.path.join(tmpdir, "tampered.png")
+            cv2.imwrite(tampered_path, np.full((16, 16, 3), 255, dtype=np.uint8))
+            _embed_png_provenance(tampered_path, orig_manifest)
+            tampered_ok, _, tampered_reason = extract_and_verify_file(tampered_path, secret_key=key)
+            self.assertFalse(tampered_ok)
+            self.assertIn("hash", tampered_reason.lower())
+
+            # Detached sidecar verification + tamper detection (no remux)
+            media_path = os.path.join(tmpdir, "clip.mp4")
+            with open(media_path, "wb") as fh:
+                fh.write(b"fake-mp4-bytes-v1")
+            ok_sc, _, sc_path = write_provenance_sidecar(media_path, secret_key=key)
+            self.assertTrue(ok_sc and os.path.isfile(sc_path))
+            sc_valid, _, sc_reason = extract_and_verify_file(media_path, secret_key=key)
+            self.assertTrue(sc_valid, sc_reason)
+            with open(media_path, "wb") as fh:
+                fh.write(b"fake-mp4-bytes-v2-tampered")
+            sc_bad, _, sc_bad_reason = extract_and_verify_file(media_path, secret_key=key)
+            self.assertFalse(sc_bad)
+            self.assertIn("hash", sc_bad_reason.lower())
 
     def test_dct_frequency_watermark_psnr_and_recovery(self):
         # 128x128 image gives 16x16 = 256 blocks of 8x8 (enough for 32 bytes = 256 bits)

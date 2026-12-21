@@ -164,3 +164,12 @@ def test_nonfinite_flow_and_auxiliary_confidence_do_not_leak():
     )
     assert not unsupported.valid.any()
     assert not unsupported.confidence.any()
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

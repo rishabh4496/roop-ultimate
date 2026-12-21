@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { postJSON } from '@engine/api';
 import { buildPreviewPayload } from '../../engine/payload';
+import { authorizePreview } from '../../engine/consent';
 import { useStudio } from '../../engine/studio';
 import { UPSCALERS } from './upscalers';
 
@@ -109,12 +110,13 @@ let baseSerial = 0;
 const baseId = (img) => { if (img !== lastBase) { lastBase = img; baseSerial += 1; } return baseSerial; };
 
 /** The request each pane makes, or null when it cannot make one yet. Exported for the tests. */
-export function paneRequest(kind, value, s, frame, base) {
+export function paneRequest(kind, value, s, frame, base, previewConsentId = null) {
   if (kind.id === 'upscale') {
     if (!base) return null;
-    return { path: '/api/preview_upscale', body: { image: base, subtype: value }, key: `u|${value}|${baseId(base)}` };
+    return { path: '/api/preview_upscale', body: { image: base, subtype: value, preview_consent_id: previewConsentId }, key: `u|${value}|${baseId(base)}|${previewConsentId || ''}` };
   }
   const body = buildPreviewPayload(s, { frame, swap: s.sources.length > 0, override: { [kind.key]: value } });
+  if (previewConsentId) body.preview_consent_id = previewConsentId;
   return { path: '/api/preview', body, key: `p|${kind.id}|${value}|${fnv(JSON.stringify(body))}` };
 }
 
@@ -138,9 +140,35 @@ export function useGridPanes({ enabled, kind, values, frame, deps, base }) {
     setPanes((prev) => Object.fromEntries(values.filter((v) => prev[v]).map((v) => [v, { ...prev[v], loading: false, error: null }])));
 
     const timer = setTimeout(async () => {
+      const studio = useStudio.getState();
+      if (kind.id === 'upscale' && !base) {
+        setPanes((p) => Object.fromEntries(values.map((value) => [value, {
+          ...p[value], loading: false, error: null, waiting: true,
+        }])));
+        return;
+      }
+      const scopePayload = buildPreviewPayload(studio, { frame, swap: true });
+      let previewConsentId = null;
+      try {
+        if (kind.id === 'upscale' || studio.sources.length > 0) {
+          previewConsentId = await authorizePreview(scopePayload, studio);
+        }
+      } catch (e) {
+        if (live()) setPanes((p) => Object.fromEntries(values.map((value) => [value, {
+          ...p[value], loading: false, error: e?.message || 'authorization failed', waiting: false,
+        }])));
+        return;
+      }
+      if (!live()) return;
+      if ((kind.id === 'upscale' || studio.sources.length > 0) && !previewConsentId) {
+        setPanes((p) => Object.fromEntries(values.map((value) => [value, {
+          ...p[value], loading: false, error: 'Preview authorization cancelled', waiting: false,
+        }])));
+        return;
+      }
       for (const value of values) {
         if (!live()) return;
-        const req = paneRequest(kind, value, useStudio.getState(), frame, base);
+        const req = paneRequest(kind, value, useStudio.getState(), frame, base, previewConsentId);
         if (!req) { setPanes((p) => ({ ...p, [value]: { ...p[value], loading: false, error: null, waiting: true } })); continue; }
         const hit = cache.get(req.key);
         if (hit) {
@@ -162,7 +190,7 @@ export function useGridPanes({ enabled, kind, values, frame, deps, base }) {
           }
         } catch (e) {
           if (!live()) return;
-          // One pane failing is normal (a swapper downloads on first use, SAM2-tracked masking needs a
+          // One pane failing is normal (a swapper model may be unavailable, SAM2-tracked masking needs a
           // video pre-pass): it says so in its own pane and the others carry on.
           setPanes((p) => ({ ...p, [value]: { ...p[value], loading: false, error: errorText(e) } }));
           if (e?.status === 409) return;   // a render started: every later pane would be refused too

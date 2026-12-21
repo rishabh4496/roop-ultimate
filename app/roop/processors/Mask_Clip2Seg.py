@@ -3,10 +3,11 @@ import numpy as np
 import torch
 import threading
 from torchvision import transforms
-from clip.clipseg import CLIPDensePredT
+from clip.clipseg import CLIPDensePredT, load_admitted_checkpoint
 import numpy as np
 
 from roop.typing import Frame
+from roop.artifact_registry import is_admitted
 from roop.utilities import resolve_relative_path
 
 THREAD_LOCK_CLIP = threading.Lock()
@@ -24,15 +25,24 @@ class Mask_Clip2Seg():
 
 
     def Initialize(self, plugin_options:dict):
+        if not is_admitted("clipseg-pipeline"):
+            raise RuntimeError("CLIPSeg is blocked until its exact model and dependency rights are admitted")
         if self.plugin_options is not None:
             if self.plugin_options["devicename"] != plugin_options["devicename"]:
                 self.Release()
 
         self.plugin_options = plugin_options
         if self.model_clip is None:
-            self.model_clip = CLIPDensePredT(version='ViT-B/16', reduce_dim=64, complex_trans_conv=True)
-            self.model_clip.eval();
-            self.model_clip.load_state_dict(torch.load(resolve_relative_path('../models/CLIP/rd64-uni-refined.pth'), map_location=torch.device('cpu')), strict=False)
+            model_clip = CLIPDensePredT(version='ViT-B/16', reduce_dim=64, complex_trans_conv=True)
+            model_clip.eval()
+            checkpoint_path = resolve_relative_path('../models/CLIP/rd64-uni-refined.pth')
+            state = load_admitted_checkpoint(
+                checkpoint_path,
+                'prewarm-clip-rd64-uni-refined',
+                map_location=torch.device('cpu'),
+            )
+            model_clip.load_state_dict(state, strict=False)
+            self.model_clip = model_clip
 
         device = torch.device(self.plugin_options["devicename"])
         self.model_clip.to(device)

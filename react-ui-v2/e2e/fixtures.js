@@ -78,6 +78,21 @@ export const test = base.extend({
         localStorage.setItem('roop_v2_fx', JSON.stringify({ ambient: false }));
       } catch { /* storage blocked: the app still renders */ }
     });
+    // P7A: every swapped preview asks for an attestation (window.confirm) and a backend token. The
+    // mock has no such endpoint, so answer both here; other dialogs still reach each test's own handler.
+    await page.addInitScript(() => {
+      const ask = window.confirm.bind(window);
+      // Live face swapping is left out: features2.spec.js drives both its accept and its dismiss.
+      window.confirm = (m) => (/^Authorize (?!starting live face swapping)/.test(String(m)) ? true : ask(m));
+    });
+    await page.route((u) => u.pathname === '/api/preview/authorize', (route) => route.fulfill({ json: { preview_consent_id: 'e2e-preview-consent' } }));
+    await page.route((u) => u.pathname === '/api/preview/consent/revoke', (route) => route.fulfill({ json: { ok: true } }));
+    // P1B: the engine marks each recognition backbone `status`; Apply stays disabled unless it is 'ready'.
+    await page.route((u) => u.pathname === '/api/recognition/models', (route) => route.fulfill({ json: { models: [
+      { key: 'default', display_name: 'InsightFace w600k (ArcFace)', dim: 512, description: 'Default face recognition backbone', downloaded: true, status: 'ready' },
+      { key: 'adaface', display_name: 'AdaFace IR-101', dim: 512, description: 'Quality-adaptive margin loss backbone', downloaded: true, status: 'ready' },
+      { key: 'facenet512', display_name: 'FaceNet-512', dim: 512, description: 'VGGFace2 trained Inception-ResNet', downloaded: false, status: 'missing', status_reason: 'not downloaded' },
+    ] } }));
     await page.route((u) => u.pathname === '/api/faceset/library', (route) => route.fulfill({ json: ENGINE_SHAPES.library }));
     await page.route((u) => u.pathname === '/api/models/integrity', (route) => route.fulfill({ json: ENGINE_SHAPES.integrity }));
     await page.route((u) => u.pathname.startsWith('/outputs/'), (route) => route.fulfill({ contentType: 'image/png', body: PNG_1X1 }));

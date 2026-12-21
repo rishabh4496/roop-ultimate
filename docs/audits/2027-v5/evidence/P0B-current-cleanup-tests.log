@@ -1,0 +1,23 @@
+COMMAND: pytest.exe tests/test_cleanup_script.py tests/test_ui_api_surface.py tests/test_api_schema_parity.py -q -rs
+CWD: app
+EXIT=0
+.......................sss....ssss...............                      [100%]
+============================== warnings summary ===============================
+app/tests/test_api_schema_parity.py::TestApiSchemaParity::test_settings_parity_with_schema_json
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\roop\runtime_optimizer.py:610: DeprecationWarning: numpy.core is deprecated and has been renamed to numpy._core. The numpy._core namespace contains private NumPy internals and its use is discouraged, as NumPy internals can change without warning in any release. In practice, most real-world usage of numpy.core is to access functionality in the public NumPy API. If that is the case, use the public NumPy API. If not, you are using NumPy internals. If you would still like to access an internal attribute, use numpy._core._multiarray_umath.
+    features = getattr(getattr(np, "core", None), "_multiarray_umath", None)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_cleanup_script.py:356: symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{d6715300-8069-4d37-949b-28980fb91697}\\Temp\\cleanup_script_1wfufcm3\\api\\launcher\\external.mp4' -> 'C:\\Users\\rishr\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{d6715300-8069-4d37-949b-28980fb91697}\\Temp\\cleanup_script_1wfufcm3\\api\\launcher\\app\\output\\alias.mp4'
+SKIPPED [1] tests\test_cleanup_script.py:389: junction creation unavailable: Access is denied.
+SKIPPED [1] tests\test_cleanup_script.py:367: junction creation unavailable: Access is denied.
+SKIPPED [1] tests\test_cleanup_script.py:512: directory symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{d6715300-8069-4d37-949b-28980fb91697}\\Temp\\tmp0vcm1nag\\target' -> 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{d6715300-8069-4d37-949b-28980fb91697}\\Temp\\tmp0vcm1nag\\link'
+SKIPPED [1] tests\test_cleanup_script.py:485: hard links unavailable
+SKIPPED [1] tests\test_cleanup_script.py:528: junction creation unavailable: Access is denied.
+SKIPPED [1] tests\test_cleanup_script.py:497: symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{d6715300-8069-4d37-949b-28980fb91697}\\Temp\\tmpjymh4ifu\\target' -> 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{d6715300-8069-4d37-949b-28980fb91697}\\Temp\\tmpjymh4ifu\\link'
+42 passed, 7 skipped, 1 warning, 2 subtests passed in 2.11s
+Exception ignored in: <function Console.__del__ at 0x0000019815863E20>
+Traceback (most recent call last):
+  File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pyreadline3\console\console.py", line 255, in __del__
+OSError: [WinError -1073741816] Windows Error 0xc0000008

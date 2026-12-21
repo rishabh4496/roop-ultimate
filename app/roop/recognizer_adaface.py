@@ -60,6 +60,7 @@ MODEL_URL = ('https://huggingface.co/Evn9172/cvlface_adaface_ir101_webface4m_onn
 # output 'embedding' [batch,512] (unnormalised — AdaFace's feature norm carries
 # its quality signal, so normalise only for the cosine comparison).
 INPUT_SIZE = 112
+OUTPUT_DIM = 512
 ALIGN_MODE = 'arcface_112_v2'
 
 _ENABLED = os.environ.get('ROOP_ADAFACE', '').strip().lower() in ('1', 'true', 'on')
@@ -116,9 +117,18 @@ def _model_path():
 
 
 def download():
-    """Fetch the model if absent. Safe to call repeatedly."""
-    conditional_download(resolve_relative_path('../models'), [MODEL_URL])
-    return os.path.exists(_model_path())
+    """Fetch only a rights-admitted, pinned AdaFace model if it is missing."""
+    from roop.recognition_registry import model_status, resolve_model_path
+
+    models_dir = os.path.dirname(_model_path())
+    status = model_status('adaface', models_dir)
+    if status['status'] == 'ready':
+        return True
+    if status['status'] != 'missing':
+        raise RuntimeError(f"AdaFace model is unavailable: {status['reason']}")
+    conditional_download(models_dir, [MODEL_URL])
+    resolve_model_path('adaface', models_dir)
+    return True
 
 
 def _get_session():
@@ -126,11 +136,30 @@ def _get_session():
     if _session is None:
         with _lock:
             if _session is None:
+                from roop.recognition_registry import get_model_spec, model_status, resolve_model_path
+
+                spec = get_model_spec('adaface')
+                expected_mean = (127.5, 127.5, 127.5)
+                if (spec.input_size != (INPUT_SIZE, INPUT_SIZE)
+                        or spec.color_space != 'BGR'
+                        or spec.mean != expected_mean or spec.std != expected_mean
+                        or spec.alignment_mode != ALIGN_MODE or spec.output_dim != OUTPUT_DIM):
+                    raise RuntimeError('AdaFace runtime preprocessing does not match its registered model contract')
                 path = _model_path()
-                if not os.path.exists(path):
+                models_dir = os.path.dirname(path)
+                status = model_status('adaface', models_dir)
+                if status['status'] == 'missing':
                     download()
+                elif status['status'] != 'ready':
+                    raise RuntimeError(f"AdaFace model is unavailable: {status['reason']}")
+                try:
+                    path = resolve_model_path('adaface', models_dir)
+                except RuntimeError as exc:
+                    raise RuntimeError(f"AdaFace model is unavailable: {exc}") from exc
                 if not os.path.exists(path):
                     raise FileNotFoundError(f'AdaFace model missing: {path}')
+                from roop.model_integrity import require_admitted_model_file
+                path = require_admitted_model_file(path)
                 from roop.utilities import get_onnx_session_options
                 providers, _precision = providers_for(
                     'recognition:adaface', roop.globals.execution_providers, path)
@@ -157,7 +186,10 @@ def embed_crop(crop_bgr):
     x = np.expand_dims(x.transpose(2, 0, 1), axis=0)
     sess = _get_session()
     out = sess.run(None, {sess.get_inputs()[0].name: x})[0]
-    return np.asarray(out[0], dtype=np.float32)
+    embedding = np.asarray(out[0], dtype=np.float32)
+    if embedding.shape != (OUTPUT_DIM,):
+        raise RuntimeError(f'AdaFace output must have shape ({OUTPUT_DIM},), got {embedding.shape}')
+    return embedding
 
 
 def face_embedding(face, frame=None):

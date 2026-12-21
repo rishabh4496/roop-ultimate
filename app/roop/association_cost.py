@@ -18,16 +18,13 @@ the reading is a fifth of it -- the contamination census (Stage 16,
 embedding still prefers the right person by a median 0.45 cosine, and only past
 ~0.4 does it stop being usable.
 
-`composite_cost` is the Stage 16 candidate:
-
-    C = l_id * r(c) * (1 - S)  +  l_iou * (1 - GIoU)  +  l_kpt * KPT  +  l_pose * POSE
-
-where S is the cosine similarity to the track's identity, r(c) tapers the
-identity term as contamination c rises (full strength below `contam_full`,
-`contam_floor` above `contam_zero`), GIoU is generalised IoU against the
-track's propagated box, KPT is the mean 5-keypoint distance to the propagated
-keypoints in units of the detection's own size, and POSE is the mean absolute
-yaw/pitch/roll difference in units of 90 degrees.
+`composite_cost` divides the weighted sum by the weights of its available
+terms. Cosine and generalized-IoU costs are mapped to [0, 1]; keypoint residual
+is normalized by box diagonal and capped at 1; yaw/pitch/roll use wrapped
+degrees and RMS distance normalized by 180. Missing or invalid optional terms
+are omitted. Identity and IoU remain hard gates. This pre-pass receives only
+box/velocity history, not predictive covariance, so it does not claim a
+Mahalanobis motion gate.
 
 Nothing here touches a model or a frame; the caller supplies numbers.
 """
@@ -79,8 +76,13 @@ def giou(a: Sequence[float], b: Sequence[float]) -> float:
 def cosine_distance(a: Any, b: Any) -> float:
     a = np.asarray(a, np.float32).reshape(-1)
     b = np.asarray(b, np.float32).reshape(-1)
-    d = float(np.linalg.norm(a) * np.linalg.norm(b))
-    return 1.0 if d <= 1e-9 else float(1.0 - np.dot(a, b) / d)
+    if a.shape != b.shape or a.size == 0 or not np.all(np.isfinite(a)) or not np.all(np.isfinite(b)):
+        return 2.0
+    d = float(np.linalg.norm(a.astype(np.float64)) * np.linalg.norm(b.astype(np.float64)))
+    if not np.isfinite(d) or d <= 1e-9:
+        return 1.0
+    val = float(1.0 - np.dot(a.astype(np.float64), b.astype(np.float64)) / d)
+    return 2.0 if not np.isfinite(val) else float(np.clip(val, 0.0, 2.0))
 
 
 def legacy_cost(box_iou: float, cos_dist: float, dirty: bool,
@@ -143,24 +145,88 @@ def composite_cost(det_bbox: Sequence[float], det_kps: Optional[np.ndarray],
                    prior_pose: Optional[np.ndarray],
                    iou_min: float, emb_max: float,
                    w: CostWeights = CostWeights()) -> Optional[float]:
-    """The Stage 16 cost. ``None`` = not a candidate.
+    """Return a weighted mean of finite, available normalized terms.
 
-    Gates are the legacy ones with ONE change: a dirty face is no longer
-    appearance-blind, it is appearance-DISCOUNTED (`identity_reliability`).
+    IoU and cosine gates remain hard gates. No motion innovation is available
+    in this caller's bbox/velocity-only prepass state, so this cost makes no
+    Mahalanobis-motion claim.
     """
-    b_iou = iou(det_bbox, prior_bbox)
-    if b_iou < iou_min:
+    try:
+        det_box = np.asarray(det_bbox, dtype=np.float64).reshape(-1)
+        prior_box = np.asarray(prior_bbox, dtype=np.float64).reshape(-1)
+        cosine_distance = float(cos_dist)
+        iou_threshold = float(iou_min)
+        embedding_threshold = float(emb_max)
+        weights = tuple(float(getattr(w, name)) for name in
+                        ('identity', 'iou', 'kpt', 'pose'))
+    except (TypeError, ValueError, OverflowError, AttributeError):
         return None
-    if cos_dist > emb_max and not dirty:
+    if (det_box.size != 4 or prior_box.size != 4
+            or not np.isfinite(det_box).all() or not np.isfinite(prior_box).all()
+            or det_box[2] <= det_box[0] or det_box[3] <= det_box[1]
+            or prior_box[2] <= prior_box[0] or prior_box[3] <= prior_box[1]
+            or not np.isfinite(cosine_distance) or not 0.0 <= cosine_distance <= 2.0
+            or not np.isfinite(iou_threshold) or not 0.0 <= iou_threshold <= 1.0
+            or not np.isfinite(embedding_threshold)
+            or not 0.0 <= embedding_threshold <= 2.0
+            or not all(np.isfinite(value) and value >= 0.0 for value in weights)):
         return None
-    sim = 1.0 - cos_dist
-    cost = w.identity * identity_reliability(contam, w) * (1.0 - sim)
-    cost += w.iou * (1.0 - giou(det_bbox, prior_bbox))
-    if det_kps is not None and prior_kps is not None and w.kpt > 0:
-        dk = np.asarray(det_kps, np.float32).reshape(-1, 2)
-        pk = np.asarray(prior_kps, np.float32).reshape(-1, 2)
-        if dk.shape == pk.shape:
-            db = np.asarray(det_bbox, np.float32)
-            size = max(float(np.sqrt(max((db[2] - db[0]) * (db[3] - db[1]), 1e-6))), 1.0)
-            cost += w.kpt * float(np.mean(np.linalg.norm(dk - pk, axis=1))) / size
-    return float(cost)
+
+    b_iou = iou(det_box, prior_box)
+    if not np.isfinite(b_iou) or b_iou < iou_threshold:
+        return None
+    if cosine_distance > embedding_threshold and not dirty:
+        return None
+    try:
+        reliability = identity_reliability(contam, w)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not np.isfinite(reliability):
+        return None
+
+    weighted_terms = []
+    identity_weight = weights[0] * float(reliability)
+    if identity_weight > 0.0:
+        weighted_terms.append((identity_weight, cosine_distance / 2.0))
+    if weights[1] > 0.0:
+        # Generalized IoU is in [-1, 1], so this maps its cost to [0, 1].
+        overlap_cost = (1.0 - giou(det_box, prior_box)) / 2.0
+        if not np.isfinite(overlap_cost):
+            return None
+        weighted_terms.append((weights[1], float(np.clip(overlap_cost, 0.0, 1.0))))
+
+    if det_kps is not None and prior_kps is not None and weights[2] > 0.0:
+        try:
+            detected_points = np.asarray(det_kps, dtype=np.float64).reshape(-1, 2)
+            prior_points = np.asarray(prior_kps, dtype=np.float64).reshape(-1, 2)
+            if (detected_points.shape == prior_points.shape and detected_points.size
+                    and np.isfinite(detected_points).all()
+                    and np.isfinite(prior_points).all()):
+                diagonal = max(float(np.hypot(det_box[2] - det_box[0],
+                                              det_box[3] - det_box[1])), 1.0)
+                residual = float(np.mean(np.linalg.norm(
+                    detected_points - prior_points, axis=1))) / diagonal
+                if np.isfinite(residual):
+                    weighted_terms.append((weights[2], float(np.clip(residual, 0.0, 1.0))))
+        except (TypeError, ValueError, OverflowError):
+            pass
+
+    if det_pose is not None and prior_pose is not None and weights[3] > 0.0:
+        try:
+            detected_pose = np.asarray(det_pose, dtype=np.float64).reshape(-1)
+            prior_pose_array = np.asarray(prior_pose, dtype=np.float64).reshape(-1)
+            if (detected_pose.shape == prior_pose_array.shape == (3,)
+                    and np.isfinite(detected_pose).all()
+                    and np.isfinite(prior_pose_array).all()):
+                # face_analyser's yaw/pitch/roll contract is degrees.
+                pose_delta = (detected_pose - prior_pose_array + 180.0) % 360.0 - 180.0
+                pose_cost = float(np.sqrt(np.mean(pose_delta * pose_delta)) / 180.0)
+                if np.isfinite(pose_cost):
+                    weighted_terms.append((weights[3], float(np.clip(pose_cost, 0.0, 1.0))))
+        except (TypeError, ValueError, OverflowError):
+            pass
+
+    total_weight = sum(weight for weight, _cost in weighted_terms)
+    if not np.isfinite(total_weight) or total_weight <= 0.0:
+        return None
+    return float(sum(weight * term for weight, term in weighted_terms) / total_weight)

@@ -535,8 +535,10 @@ class TestStage3ProcessMgrFatalAbort(unittest.TestCase):
             with self.assertRaises(RuntimeError) as ctx:
                 mgr._run_stab_parallel("unused", frames, 0, 2, 2, 1, lambda: None)
 
-        self.assertIn("stabilization worker failed", str(ctx.exception))
-        self.assertIsInstance(ctx.exception.__cause__, ProviderAssertionError)
+        # The coordinator's finally re-raises the first worker error as-is (not wrapped), so the
+        # fatal type survives for is_fatal_cuda_error; the wrapper path is settle-only.
+        self.assertIsInstance(ctx.exception, ProviderAssertionError)
+        self.assertIn("no-trt", str(ctx.exception))
         self.assertFalse(roop.globals.processing)
 
 

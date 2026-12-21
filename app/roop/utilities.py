@@ -5,7 +5,6 @@ import mimetypes
 import os
 import platform
 import shutil
-import ssl
 import subprocess
 import sys
 import threading
@@ -363,11 +362,6 @@ def get_small_card_safe_providers(providers=None, model_path=None, stage=None):
           f"estimate={estimated_bytes / 2**20:.0f}MB, "
           f"total={live_total_bytes / 2**30:.2f}GB)", flush=True)
     return selected
-
-# monkey patch ssl for mac
-if platform.system().lower() == "darwin":
-    ssl._create_default_https_context = ssl._create_unverified_context
-
 
 # https://github.com/facefusion/facefusion/blob/master/facefusion
 def _probe_frame_rate(target_path: str):
@@ -937,12 +931,19 @@ def _handle_missing_model(download_file_path: str, download_directory_path: str,
                       still boots offline with whatever partial model set exists;
                       the missing model only surfaces if its feature is used."""
     name = os.path.basename(download_file_path)
-    detail = "you appear to be offline" if reason == "offline" else f"download failed: {reason}"
-    msg = (
-        f"Model '{name}' is not available locally and could not be downloaded "
-        f"({detail}). Place the file in '{download_directory_path}' to use this "
-        f"feature offline."
-    )
+    if reason == "rights":
+        msg = (f"Model '{name}' is blocked: its exact path is not approved for STRICT_FREE use. "
+               "A local copy will not bypass this check; qualify the artifact's rights evidence first.")
+    elif reason == "runtime acquisition disabled":
+        msg = (f"Model '{name}' is unavailable: automatic model acquisition is disabled during normal app use. "
+               "The managed model-setup route is not wired yet.")
+    else:
+        detail = "you appear to be offline" if reason == "offline" else f"download failed: {reason}"
+        msg = (
+            f"Model '{name}' is not available locally and could not be downloaded "
+            f"({detail}). Place the file in '{download_directory_path}' to use this "
+            f"feature offline."
+        )
     if required:
         raise RuntimeError(msg)
     try:
@@ -951,50 +952,75 @@ def _handle_missing_model(download_file_path: str, download_directory_path: str,
         print(f"[OFFLINE] {msg}")
 
 
-def conditional_download(download_directory_path: str, urls: List[str], required: bool = True) -> None:
-    if not os.path.exists(download_directory_path):
-        os.makedirs(download_directory_path)
-
-    if hasattr(ssl, '_create_unverified_context'):
-        ssl._create_default_https_context = ssl._create_unverified_context
-
+def conditional_download(download_directory_path: str, urls: List[str], required: bool = True,
+                         *, allow_network: bool = False) -> None:
+    """Verify local artifacts; acquire only when an explicit setup caller opts in."""
     for url in urls:
-        download_file_path = os.path.join(
-            download_directory_path, os.path.basename(url)
-        )
-        if os.path.exists(download_file_path):
-            continue
-
         parsed = urlparse(url)
-        host = parsed.hostname
-        if not host:
+        download_file_path = os.path.join(
+            download_directory_path, os.path.basename(parsed.path)
+        )
+        if parsed.scheme != "https" or not parsed.hostname:
             _handle_missing_model(download_file_path, download_directory_path,
-                                  required, reason="model URL has no host")
+                                  required, reason="model URL must use HTTPS")
             continue
 
-        # Auto offline mode: with no connectivity to THIS model host, don't
-        # block on a download timeout. Fall back to local files and let
-        # _handle_missing_model apply the required policy.
-        if not is_online(hosts=(host,)):
-            _handle_missing_model(download_file_path, download_directory_path, required, reason="offline")
-            continue
-
-        # Download to a .part file and rename only on success. Writing the
-        # final filename directly means an interrupted download leaves a
-        # truncated file that the exists() check above then treats as a
-        # complete model forever (cryptic ONNX load error until the user
-        # deletes it by hand).
-        #
-        # The .part is KEPT on a network failure: model_integrity resumes it
-        # with an HTTP Range request next time instead of restarting at byte
-        # zero. A model listed in app/model_manifest.json is also held to its
-        # size and SHA256 before it is renamed into place.
         from roop import model_integrity
         entry = model_integrity.lookup(download_file_path)
+        if entry is None or url not in entry.urls:
+            _handle_missing_model(download_file_path, download_directory_path,
+                                  required, reason="model has no approved size and SHA256")
+            continue
+
+        from roop import artifact_registry
+        if (artifact_registry.owner_local_override_file() is not None
+                and os.path.isfile(download_file_path) and not os.path.islink(download_file_path)):
+            try:
+                model_integrity.require_admitted_model_file(download_file_path)   # owner-approved exact bytes
+                continue                                                          # already local: no network
+            except model_integrity.DownloadError:
+                pass                                                              # fall through to the normal gate
+        try:
+            model_integrity.require_admitted_entry(entry, download_file_path)
+        except model_integrity.DownloadError as exc:
+            _handle_missing_model(download_file_path, download_directory_path,
+                                  required, reason=f"artifact admission failed: {exc}")
+            return
+
+        if os.path.lexists(download_file_path):
+            valid = False
+            if not os.path.islink(download_file_path) and os.path.isfile(download_file_path):
+                try:
+                    valid = (os.path.getsize(download_file_path) == entry.size
+                             and model_integrity.sha256_file(download_file_path) == entry.sha256)
+                except OSError:
+                    pass
+            if valid:
+                continue
+
+        if not allow_network:
+            # Re-verifies under the artifact lock; bad bytes are moved aside only if they still fail.
+            try:
+                outcome = model_integrity.repair_artifact(entry, download_file_path, [url],
+                                                          allow_network=False)
+            except OSError as exc:
+                _handle_missing_model(download_file_path, download_directory_path,
+                                      required, reason=f"could not quarantine corrupt model: {exc}")
+                continue
+            if outcome == "disabled":
+                _handle_missing_model(download_file_path, download_directory_path,
+                                      required, reason="runtime acquisition disabled")
+            continue
+
+        # Download to a .part file and rename only on success. Existing files
+        # were rehashed above, so a truncated or altered file is quarantined.
+        #
+        # The .part is kept on network failure and resumes only for a manifest
+        # entry; expected size and SHA256 are checked before the final rename.
         try:
             with tqdm(
-                total=entry.size if entry else 0,
-                desc=f"Downloading {url}",
+                total=entry.size,
+                desc=f"Downloading {os.path.basename(parsed.path) or 'model artifact'}",
                 unit="B",
                 unit_scale=True,
                 unit_divisor=1024,
@@ -1003,17 +1029,18 @@ def conditional_download(download_directory_path: str, urls: List[str], required
                     if total and _bar.total != total:
                         _bar.total = total
                     _bar.update(done - _bar.n)
-                model_integrity.download_resumable(
-                    url, download_file_path,
-                    expected_size=entry.size if entry else None,
-                    expected_sha256=entry.sha256 if entry else None,
+                model_integrity.repair_artifact(
+                    entry, download_file_path, [url], allow_network=True,
                     progress=_report)
         except Exception as exc:
-            _swallowed("roop/utilities.py:984", exc, "fallback continued")
+            safe_reason = f"verified model acquisition failed ({type(exc).__name__})"
+            _swallowed("roop/utilities.py:conditional_download",
+                       RuntimeError(safe_reason), "fallback continued")
             # A failed download (transient network error, host down, partial
             # transfer) is handled the same way as offline: clear error if the
             # model is required now, otherwise warn and move on.
-            _handle_missing_model(download_file_path, download_directory_path, required, reason=str(exc))
+            _handle_missing_model(download_file_path, download_directory_path,
+                                  required, reason=safe_reason)
 
 
 def get_local_files_from_folder(folder: str) -> List[str]:
@@ -1115,8 +1142,10 @@ def zip(files, zipname):
 
 
 def unzip(zipfilename: str, target_path: str):
-    with zipfile.ZipFile(zipfilename, "r") as zip_file:
-        zip_file.extractall(target_path)
+    """Safely extract a faceset ZIP using the shared archive validator."""
+    from roop.safe_archive import unzip as safe_unzip
+
+    return safe_unzip(zipfilename, target_path)
 
 
 def mkdir_with_umask(directory):
@@ -1287,5 +1316,13 @@ def get_onnx_session_options(optimization_level=None):
     except Exception as _degrade_error:
         _swallowed("roop/utilities.py:1251", _degrade_error, "fallback continued")
         return None
+
+def rotation_affines(bbox: np.ndarray, roll_degrees: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Build forward/inverse target-space rotations around a face bbox centre."""
+    x0, y0, x1, y1 = np.asarray(bbox, dtype=np.float32).reshape(4)
+    centre = ((float(x0) + float(x1)) * 0.5, (float(y0) + float(y1)) * 0.5)
+    forward = cv2.getRotationMatrix2D(centre, float(roll_degrees), 1.0)
+    return forward.astype(np.float32), cv2.invertAffineTransform(forward).astype(np.float32)
+
 
 print_cuda_info()

@@ -1,0 +1,15 @@
+{
+  "stage_id": "P0B",
+  "check_id": "P0B.CLEANUP-SAFETY",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "command",
+  "summary": "The scoped cleanup tests and CLI help completed; 7 link/junction/hardlink privilege cases skipped, so those destructive-path behaviors are not dynamically verified.",
+  "command_ids": [
+    "P0B.cleanup-tests",
+    "P0B.cleanup-help"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0B-current-cleanup-tests-20261220T031701008.log",
+    "docs/audits/2027-v5/evidence/P0B-current-cleanup-help-20261220T031703419.log"
+  ]
+}

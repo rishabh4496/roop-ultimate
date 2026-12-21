@@ -90,7 +90,9 @@ class _Mgr(TrackingMixin):
 
 
 def _track(tid, emb, first, last):
-    return {'id': tid, 'emb_mean': emb, 'first_seen': first, 'last_seen': last}
+    x = 0.0 if tid % 2 == 0 else 300.0
+    return {'id': tid, 'emb_mean': emb, 'first_seen': first, 'last_seen': last,
+            'bbox': np.array([x, 0.0, x + 100.0, 100.0], dtype=np.float32)}
 
 
 def _shots(*spans):
@@ -114,8 +116,11 @@ def _merge(per_frame, more):
     return per_frame
 
 
-def _assign(tracks, per_frame, captured=(PERSON_A, PERSON_B), groups=(0, 1)):
-    return _Mgr(list(captured), groups)._assign_track_sources(tracks, per_frame)
+def _assign(tracks, per_frame, captured=(PERSON_A, PERSON_B), groups=(0, 1),
+            shot_boundaries=()):
+    mgr = _Mgr(list(captured), groups)
+    mgr._shot_boundaries = set(shot_boundaries)
+    return mgr._assign_track_sources(tracks, per_frame)
 
 
 class TheFixture(unittest.TestCase):
@@ -153,12 +158,12 @@ class InheritingAcrossACut(unittest.TestCase):
         return tracks, per_frame
 
     def test_both_later_tracks_get_their_own_person(self):
-        src, _m, _r, inherited = _assign(*self._clip())
+        src, _m, _r, inherited = _assign(*self._clip(), shot_boundaries=(100,))
         self.assertEqual(src[0], 0)
         self.assertEqual(src[1], 1)
         self.assertEqual(src[2], 0, 'the second shot of person A')
         self.assertEqual(src[3], 1, 'the second shot of person B')
-        self.assertIn(2, inherited)
+        self.assertNotIn(2, inherited, 'the first later track is directly eligible')
         self.assertIn(3, inherited)
 
     def test_it_propagates_through_the_shot_it_just_assigned(self):
@@ -168,7 +173,8 @@ class InheritingAcrossACut(unittest.TestCase):
         tracks, per_frame = self._clip()
         tracks.append(_track(4, A3, 200, 299))
         _merge(per_frame, _shots((4, 200, 299)))
-        src, _m, _r, inherited = _assign(tracks, per_frame)
+        src, _m, _r, inherited = _assign(
+            tracks, per_frame, shot_boundaries=(100, 200))
         self.assertEqual(src[4], 0)
         self.assertEqual(inherited[4][0], 2, 'reached through the second shot')
 
@@ -190,7 +196,8 @@ class InheritingAcrossACut(unittest.TestCase):
         tracks, per_frame = self._clip()
         tracks.append(_track(4, middle, 200, 299))
         _merge(per_frame, _shots((4, 200, 299)))
-        src, _m, _r, _i = _assign(tracks, per_frame)
+        src, _m, _r, _i = _assign(
+            tracks, per_frame, shot_boundaries=(100, 200))
         self.assertIsNone(src[4])
 
     def test_a_concurrent_second_track_is_still_a_second_body(self):
@@ -200,11 +207,11 @@ class InheritingAcrossACut(unittest.TestCase):
         tracks, per_frame = self._clip()
         tracks.append(_track(4, A2, 100, 199))
         _merge(per_frame, _shots((4, 100, 199)))
-        src, _m, _r, _i = _assign(tracks, per_frame)
-        # Which of the two identical tracks wins is arbitrary; that only ONE of
-        # them holds person A over those frames is the property. One source per
-        # person per frame is what stops a swap landing on two faces at once.
-        self.assertEqual([src[2], src[4]].count(0), 1)
+        src, _m, _r, _i = _assign(tracks, per_frame, shot_boundaries=(100,))
+        # Identical same-shot alternatives have no calibrated margin, so both
+        # abstain rather than assign the source to an arbitrary detection.
+        self.assertIsNone(src[2])
+        self.assertIsNone(src[4])
 
     def test_with_one_person_selected_nothing_changes(self):
         """THE regression guard. With a single captured person the margin is
@@ -222,24 +229,16 @@ class InheritingAcrossACut(unittest.TestCase):
 
     def test_the_kill_switch(self):
         with mock.patch.object(_pt, '_TRACK_INHERIT_MARGIN', 0.0):
-            src, _m, _r, inherited = _assign(*self._clip())
-        self.assertIsNone(src[2])
+            src, _m, _r, inherited = _assign(*self._clip(), shot_boundaries=(100,))
+        self.assertEqual(src[2], 0)
         self.assertIsNone(src[3])
         self.assertEqual(inherited, {})
 
 
-class TheMarginIsAnchoredPerShot(unittest.TestCase):
-    """The anchor margin compares a person's later tracks with their BEST one.
-
-    Across a cut that best track is a different camera set-up -- on Monica
-    Bellucci .mp4 a frontal close-up at 0.10 -- and the same person's crowd /
-    profile shots (0.27-0.44 against a 0.50 gate) were all refused, which left
-    them unbound: contact frames refused as "crop shared", hard poses dropped to
-    the per-frame gate. The margin now anchors per shot. Within one shot it is
-    exactly what it was, which is the case it was built for.
-    """
+class SameShotAlternativePolicy(unittest.TestCase):
+    """Separate shots remain independent; same-shot alternatives abstain."""
     CLOSEUP = _at(PERSON_A, 0.10, 20)
-    CROWD = _at(PERSON_A, 0.55, 21)     # under the 0.75 gate, over anchor+margin
+    CROWD = _at(PERSON_A, 0.55, 21)     # under the absolute 0.75 gate
 
     def _assign_cut(self, cuts, tracks, per_frame):
         mgr = _Mgr([PERSON_A], (0,))
@@ -261,27 +260,29 @@ class TheMarginIsAnchoredPerShot(unittest.TestCase):
         self.assertEqual(src[1], 0)
         self.assertEqual(refused, 0)
 
-    def test_inside_one_shot_the_margin_still_refuses(self):
-        """No cut between them: the margin's own case, unchanged."""
+    def test_inside_one_shot_alternatives_abstain(self):
+        """Same-shot alternatives abstain rather than use an uncalibrated gap."""
         src, _m, refused, _i = self._assign_cut({200}, *self._clip())
-        self.assertEqual(src[0], 0)
+        self.assertIsNone(src[0])
         self.assertIsNone(src[1])
-        self.assertEqual(refused, 1)
+        self.assertEqual(refused, 2)
 
     def test_no_cuts_recorded_is_the_old_behaviour(self):
         src, _m, refused, _i = self._assign_cut((), *self._clip())
+        self.assertIsNone(src[0])
         self.assertIsNone(src[1])
-        self.assertEqual(refused, 1)
+        self.assertEqual(refused, 2)
 
     def test_a_track_spanning_the_anchor_shot_is_held_to_it(self):
         """Re-ID joins one face across cuts, so a track can sit in several
-        shots. If ANY of them already has an anchor, the margin applies."""
+        shots. It competes in every shared shot and is withheld."""
         tracks = [_track(0, self.CLOSEUP, 0, 99), _track(1, self.CROWD, 50, 199)]
         per_frame = _shots((0, 0, 49), (1, 100, 199))
         _merge(per_frame, _shots((1, 60, 70)))
         src, _m, refused, _i = self._assign_cut({100}, tracks, per_frame)
+        self.assertIsNone(src[0])
         self.assertIsNone(src[1])
-        self.assertEqual(refused, 1)
+        self.assertEqual(refused, 2)
 
     def test_over_the_gate_in_another_shot_is_still_refused(self):
         """The single-person guard above, with a real cut: a disjoint track is
@@ -307,12 +308,6 @@ class TheAdaFaceFloorIsMeasuredNotRescaled(unittest.TestCase):
         from roop.procmgr_runtime import _TRACK_ASSIGN_FLOOR_ADAFACE as f
         self.assertGreater(f, self.TARGET_OWN_MAX)
         self.assertLess(f, self.BYSTANDER_MIN)
-
-    def test_the_rescaled_floor_would_have_refused_the_kiss_track(self):
-        from roop.procmgr_runtime import _TRACK_ASSIGN_FLOOR
-        rescaled = _TRACK_ASSIGN_FLOOR * 0.5 / 0.75
-        kiss_track, anchor, margin = 0.32, 0.11, 0.15 * 0.5 / 0.75
-        self.assertGreater(kiss_track, max(anchor + margin, rescaled))
 
     def test_the_adaface_branch_uses_it_unscaled(self):
         import re

@@ -1,0 +1,58 @@
+{
+  "reviewer_id": "P2ABReviewer_20261220",
+  "writer_id": "claude-p2a-writer",
+  "decision": "FAIL",
+  "scope": "Independent read-only review of V5 stage P2A (observation protocol, forensic detector baseline, safe rotation/scale rescue) against the playbook section P2A (roop_ultimate_2027_master_upgrade_playbook_v5.md, Stage P2A) and the check_contracts in docs/audits/2027-v5/evidence/v5-stage-manifest.json. SHA-256 of reviewed files: app/roop/observation_geometry.py dacff13a7646c9029dd444b8a43f691b8632e8e9eb810c5abfc9030650be7f44; app/roop/orientation.py 0282383d14bcf1c12fd917aea29b153e9b0d7a25b35fcbc75d7f8670f0d65476; app/roop/face_util.py e43a1fe6c3fd238c9279e91974036b2f54eab4f5ebb9bf282742ea6a5c1e45a0; app/roop/nms.py e6ca4973f5c51d704fcf12b64843099db4cb47f4487d138803cbf84d7df65224; app/tests/test_p2_rotation_geometry.py cbeade3f6759431f46f666645d00abf2a60cde91800f8b988f0891992d489438; app/tests/test_orientation.py 995250135c9a6b5b14fea9c5d626cac7d7cc48a52557191ae3e6090ece8c52ba; docs/audits/2027-v5/evidence/v5-stage-manifest.json ca7aa91b1e696c0179643c0e308f1c3baaa7ea9fa597431d82dd21096e679a39. Required command (P2A.detection-tests), run_pytest.py from worktree root with app venv: 86 passed, 11 subtests passed, exit 0. Additional: test_p2_rotation_geometry.py, test_orientation.py, test_visibility_alignment.py 43 passed, exit 0. Independent oracle (np.rot90 pixel grid plus half-open box pixel-set check, all frames up to 6x4, 90/180/270): 0 mismatches. Compile: not re-run for this record (P1C fixed record ran compileall exit 0).",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "Rotation coordinate contract matches playbook section 4. observation_geometry.rotate_point (lines 39-43) gives 90 CW (H-1-y, x), 180 (W-1-x, H-1-y), 270 (y, W-1-x). rotate_box (lines 76-81) transforms all four half-open corners and clips outward (lines 83-88). inverse_rotate_box (lines 92-98) inverts through the rotated dimensions. face_util._inverse_rotate_point_array (lines 871-904) is the continuous form and was checked by hand against the inverse. The independent oracle found 0 mismatches.",
+      "paths": ["app/roop/observation_geometry.py:26-98", "app/roop/face_util.py:871-904", "app/roop/face_util.py:907-932"]
+    },
+    {
+      "status": "resolved",
+      "summary": "Roll sign convention was NOT changed and is internally consistent. Roll from kps is atan2(dx,dy) of eye-mid to mouth-mid (orientation.py:57-69), so chin toward +x gives +90. action_for_roll maps positive roll to rotate_clockwise (orientation.py:121). face_util._action_for_down_axis uses the same atan2 and maps negative tilt to rotate_anticlockwise (face_util.py:2384-2389). residual_roll subtracts the turn degrees (orientation.py:124-130). Physically, a clockwise quarter-turn sends a chin pointing east to south, which stands the face up. No failing test exists, so the convention stays as it is.",
+      "paths": ["app/roop/orientation.py:57-69", "app/roop/orientation.py:100-130", "app/roop/face_util.py:2378-2389"]
+    },
+    {
+      "status": "resolved",
+      "summary": "Accumulation across orientations is implemented. _rescue_rotated runs clockwise, anticlockwise and 180 in sequence (face_util.py:1719-1746) and extends one list in plate coordinates. It stops early only when expected_count is reached. Duplicates are rejected against the faces already kept (face_util.py:1671-1712, using _is_face_duplicate on un-rotated copies). Only survivors get aux models. A turn that raises does not stop the others (face_util.py:1735-1737).",
+      "paths": ["app/roop/face_util.py:1671-1712", "app/roop/face_util.py:1715-1746"]
+    },
+    {
+      "status": "blocked",
+      "summary": "Required evidence artifacts are absent. The manifest requires docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json, P2A.ROTATION_COORDINATES.json and P2A.RESCUE_HOLDOUT.json (allow_unverified false). None exists; the checks directory holds only P1A/P1B/P0 files. Every P2A check therefore fails its own evidence contract, whatever the code does.",
+      "paths": ["docs/audits/2027-v5/evidence/v5-stage-manifest.json (P2A check_contracts)", "docs/audits/2027-v5/evidence/checks/"]
+    },
+    {
+      "status": "blocked",
+      "summary": "P2A.OBSERVATION_BASELINE: no baseline. There is no annotated set of true visible faces and distractors per size, angle, occlusion and lighting, no rectangular/macro-crop, mirrored, 270-degree or no-face set, and no annotation of known misses. There is no immutable observation DTO with frame_id, pts, scene_id, generation, detector digest, per-point observed/imputed state, detection score and quality flags. The only observation types are visibility_alignment.Observation (kps and landmarks only, visibility_alignment.py:167-171) and optimized_prepass.FaceObservation (optimized_prepass.py:437). The playbook says to adapt an existing type, and that has not been done.",
+      "paths": ["app/roop/visibility_alignment.py:167-171", "app/roop/optimized_prepass.py:437", "docs/audits/2027-v5/evidence/checks/"]
+    },
+    {
+      "status": "blocked",
+      "summary": "P2A.RESCUE_HOLDOUT: the rescue decision is ad hoc, not bounded. The rotated rescue runs only when the upright pass returns nothing (face_util.py:2654-2660) or when expected_count is short (partial-miss pass, face_util.py:2680-2700). There are no reason tags, no rescue_budget, no cap on concurrent extra leases per frame or job, and no needs_review emission (grep of app/roop for needs_review and rescue_budget returns nothing). Coverage is counted by _bp.count keys only (face_util.py:2661, 2700 region). The playbook triggers (suspicious small or huge face, high roll, low visibility, border clip, outlier landmark, scene cut, periodic empty-scene scan) are not implemented as rescue reasons.",
+      "paths": ["app/roop/face_util.py:2654-2662", "app/roop/face_util.py:2680-2700", "app/roop/face_util.py:1715-1746"]
+    },
+    {
+      "status": "blocked",
+      "summary": "P2A.RESCUE_HOLDOUT: no labelled calibration split, no one-to-one match of candidates to ground truth, no precision, recall_visible or eligible_visible, no NME with a declared normalization, no confidence intervals by independent clip/subject, and no false-emission measure for extreme rear/covered shots. The existing P2A tests named in the playbook (test_detection_interaction_improvements, test_detector_fixed_size, test_nms and others) pass, but they are unit and mock checks. They cannot prove detector success on authorized 270-degree, mixed-roll or clip-edge footage (playbook exit requirement).",
+      "paths": ["app/tests/test_detection_interaction_improvements.py", "app/tests/test_detector_fixed_size.py", "app/tests/test_nms.py"]
+    },
+    {
+      "status": "resolved",
+      "summary": "NMS centre-gate is present and documented. nms.nms_keep (lines 53-90) suppresses by IoU plus a centre separation test in face-widths (CENTER_FRAC, default 0.25), so two faces with separated centres both survive. This matches the playbook rule that different subjects are not suppressed by overlap alone. Soft-NMS is not implemented, which is acceptable because the playbook marks it as a candidate, not a requirement.",
+      "paths": ["app/roop/nms.py:47-90"]
+    },
+    {
+      "status": "blocked",
+      "summary": "Playbook item 3 and exit: no explicit cap on extra concurrent leases per frame and no per-job budget. _rescue_rotated takes one lease per pass (face_util.py:1670-1700 region, lease_face_analyser) and the three passes run serially. The per-frame worst case is bounded by three passes, but there is no configured budget, no skip reason recorded, and no evidence of latency or VRAM per active provider (playbook exit requires actual latency and VRAM numbers and a rollback).",
+      "paths": ["app/roop/face_util.py:1671-1700", "app/roop/face_util.py:1715-1746"]
+    },
+    {
+      "status": "resolved",
+      "summary": "P2A.INDEPENDENT-REVIEW (this record): performed with the required runner and the required command. Must-fix blocked findings above keep this stage at FAIL.",
+      "paths": ["docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220.md"]
+    }
+  ]
+}

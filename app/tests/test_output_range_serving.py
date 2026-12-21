@@ -57,9 +57,19 @@ class ServingTests(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.name = "range_probe.mp4"
         self.path = os.path.join(self.dir, self.name)
-        self.body = bytes(range(256)) * 40          # 10,240 bytes
+        self.body = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + bytes(range(256)) * 40  # valid MP4 header + 10,240 bytes
         with open(self.path, "wb") as f:
             f.write(self.body)
+        from pathlib import Path
+        from unittest import mock
+        from roop import provenance_v2
+        self._key_patch = mock.patch.object(
+            provenance_v2, "local_signing_key_path",
+            return_value=Path(self.dir) / "test_ed25519.key")
+        self._key_patch.start()
+        self.addCleanup(self._key_patch.stop)
+        provenance_v2.publish_local_receipt(
+            self.path, disclosure="Synthetic test media", generator_version="test")
         self._orig_out = api.roop_globals.output_path
         api.roop_globals.output_path = self.dir
         self.addCleanup(setattr, api.roop_globals, "output_path", self._orig_out)

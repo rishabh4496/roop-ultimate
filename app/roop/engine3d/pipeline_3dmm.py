@@ -7,6 +7,9 @@ are explicitly supplied by the caller.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 from dataclasses import dataclass, field, replace
 from typing import Mapping, Protocol, Sequence
 
@@ -211,6 +214,8 @@ def _valid_temporal_history(
             return None, "temporal history is not strictly increasing in frame_id and PTS"
         previous_frame, previous_pts = state.frame_id, state.PTS
     if prior is not None:
+        if not isinstance(prior, TrackState):
+            return None, "prior state is invalid"
         if prior.track_id != frame.track_id:
             return None, "prior track does not match target track"
         if prior.frame_id >= frame.frame_id or prior.PTS >= frame.pts:
@@ -220,11 +225,71 @@ def _valid_temporal_history(
     return selected, None
 
 
-def _qualified(components: PipelineComponents, source_identity: IdentityState) -> tuple[bool, str | None]:
+_RECORD_MAX_BYTES = 1024 * 1024
+
+
+def _verified_record(path: str | None, digest: str | None) -> tuple[dict | None, str | None]:
+    """Load a JSON evidence record only when its bytes match the declared sha256 and it names a verifier."""
+    if not path or not digest:
+        return None, "record path or sha256 is not declared"
+    if not os.path.isfile(path):
+        return None, "record file is missing or too large"
+    try:
+        with open(path, "rb") as handle:
+            payload = handle.read(_RECORD_MAX_BYTES + 1)
+    except OSError:
+        return None, "record file is missing or too large"
+    if len(payload) > _RECORD_MAX_BYTES:
+        return None, "record file is missing or too large"
+    if hashlib.sha256(payload).hexdigest().lower() != str(digest).lower():
+        return None, "record sha256 does not match the declared digest"
+    try:
+        record = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, "record is not valid JSON"
+    if not isinstance(record, dict) or not str(record.get("verifier") or "").strip():
+        return None, "record does not name a verifier"
+    return record, None
+
+
+def _calibration_evidence_reason(calibration: Calibration | None) -> str | None:
+    if calibration is None:
+        return "camera calibration evidence is missing"
+    record, reason = _verified_record(calibration.evidence, calibration.evidence_sha256)
+    if record is None:
+        return f"camera calibration evidence does not verify: {reason}"
+    try:
+        evidence_k = np.asarray(record["K"], dtype=float)
+        calibration_k = np.asarray(calibration.K, dtype=float)
+        same_k = evidence_k.shape == calibration_k.shape and np.allclose(evidence_k, calibration_k)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        same_k = False
+    image_size = record.get("image_size")
+    if (record.get("shot_id") != calibration.shot_id
+            or not isinstance(image_size, list)
+            or image_size != list(calibration.image_size) or not same_k):
+        return "camera calibration evidence does not match the shot"
+    return None
+
+
+def _qualified(components: PipelineComponents, source_identity: IdentityState,
+               calibration: Calibration | None = None) -> tuple[bool, str | None]:
     asset = components.asset
     target = components.target_identity
     if asset.provenance.synthetic:
         return False, "synthetic model asset is not production-qualified"
+    if not asset.provenance.license_id or not asset.provenance.rights_status:
+        return False, "asset rights/licence is not recorded; geometry stays disabled"
+    record, record_reason = _verified_record(asset.provenance.rights_record, asset.provenance.rights_record_sha256)
+    if record is None:
+        return False, f"asset rights/licence record does not verify ({record_reason}); geometry stays disabled"
+    if (record.get("asset_hash") != asset.provenance.asset_hash
+            or record.get("license_id") != asset.provenance.license_id
+            or record.get("rights_status") != asset.provenance.rights_status
+            or record.get("model_units") != asset.model_units):
+        return False, "asset rights/licence record does not match the asset's provenance"
+    if asset.model_units != "m":
+        return False, "asset model_units is not metric 'm'; metric basis is not qualified"
     if target.identity_role != "target" or not target.identity_id:
         return False, "target identity must be explicitly role-qualified"
     target_metadata = target.fit_metadata
@@ -252,8 +317,9 @@ def _qualified(components: PipelineComponents, source_identity: IdentityState) -
                if capability.support.get(name) is not True]
     if missing:
         return False, "asset support is absent or unobserved: " + ", ".join(missing)
-    if target.identity_role == "source":
-        return False, "source identity cannot be used as the target fit"
+    calibration_reason = _calibration_evidence_reason(calibration)
+    if calibration_reason:
+        return False, calibration_reason
     return True, None
 
 
@@ -280,15 +346,15 @@ class Pipeline3DMM:
             raise ValueError("frame_rgb must be finite")
         if np.any((frame < 0.0) | (frame > 1.0)):
             raise ValueError("linear frame_rgb values must be in [0,1]")
-        if not isinstance(calibration, Calibration):
-            return _passthrough(frame, "degraded", "camera calibration is missing or invalid")
-        if frame.shape[:2] != (calibration.image_size[1], calibration.image_size[0]):
-            return _passthrough(frame, "degraded", "frame dimensions do not match calibration")
         policy = context or PipelineContext()
         if type(policy.enabled) is not bool:
             return _passthrough(frame, "degraded", "pipeline policy enabled value must be bool")
         if not policy.enabled:
             return _passthrough(frame, "unavailable", "3DMM pipeline policy is disabled")
+        if not isinstance(calibration, Calibration):
+            return _passthrough(frame, "degraded", "camera calibration is missing or invalid")
+        if frame.shape[:2] != (calibration.image_size[1], calibration.image_size[0]):
+            return _passthrough(frame, "degraded", "frame dimensions do not match calibration")
         selected = components or self._components
         if source_identity.identity_role != "source" or not source_identity.identity_id:
             return _passthrough(frame, "degraded", "source identity must be explicitly role-qualified")
@@ -318,7 +384,7 @@ class Pipeline3DMM:
         foreground = np.asarray(foreground)
         if foreground.shape != frame.shape[:2] or not np.isfinite(foreground).all() or np.any((foreground < 0) | (foreground > 1)):
             return _passthrough(frame, "degraded", "foreground protection mask is invalid")
-        qualified, reason = _qualified(selected, source_identity)
+        qualified, reason = _qualified(selected, source_identity, calibration)
         if not qualified:
             return _passthrough(frame, "unavailable", reason or "3DMM capability is unavailable")
         missing_components = [name for name in _REQUIRED_COMPONENTS if getattr(selected, name) is None]
@@ -399,8 +465,6 @@ class Pipeline3DMM:
             final = selected.protected_composite.composite(frame, blended, foreground)
             if not _finite_buffers(final, frame.shape[:2]):
                 return _passthrough(frame, "degraded", "3DMM output contains non-finite values")
-            if final.linear_rgb.shape != frame.shape:
-                return _passthrough(frame, "degraded", "3DMM output dimensions do not match original plate")
             protected = (foreground >= 1.0) | (final.alpha <= 0.0)
             if np.any(protected):
                 rgb = np.array(final.linear_rgb, copy=True)

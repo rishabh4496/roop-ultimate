@@ -170,6 +170,10 @@ def parse_args() -> None:
                          help='Source image or folder of same-identity reference images')
     program.add_argument('--project', dest='project', default=None,
                          help='Portable .roop project session to load')
+    program.add_argument('--consent-attested', dest='consent_attested', action='store_true',
+                         help='Attest project-specific rights and subject consent for CLI operations')
+    program.add_argument('--resume-project', dest='resume_project', action='store_true',
+                         help=argparse.SUPPRESS)
     program.add_argument('--render', action='store_true', default=False,
                          help='Render the --project headlessly and exit')
     program.add_argument('--output', dest='output', default=None,
@@ -191,6 +195,9 @@ def parse_args() -> None:
     if not getattr(roop.globals.startup_args, "project", None) and any(
             getattr(roop.globals.startup_args, flag, None) for flag in project_flags):
         program.error("--render, --output, --export-fcpxml, --export-edl, and --scene-detect require --project")
+    if (getattr(roop.globals.startup_args, "consent_attested", False)
+            and not getattr(roop.globals.startup_args, "project", None)):
+        program.error("--consent-attested requires --project")
     if getattr(roop.globals.startup_args, 'react', False) or getattr(roop.globals.startup_args, 'ui', None) == 'react':
         os.environ['ROOP_REACT_CLIENT'] = '1'
     elif getattr(roop.globals.startup_args, 'ui', None) in ('gradio', 'legacy'):
@@ -681,65 +688,16 @@ def pre_check() -> bool:
         update_status('Python version is not supported - please upgrade to 3.9 or higher.')
         return False
     
-    # SHA256-verify the manifest models (app/model_manifest.json) and fetch
-    # what is missing or corrupt, resumably. Runs while the API thread is
-    # already serving, so the React splash shows its progress. Hashes are
-    # cached against size+mtime, so a normal boot costs one stat per model.
-    # The health probe verifies but must not download.
+    # Read-only SHA256 validation; missing or corrupt models require explicit repair.
     from roop import model_integrity
     try:
-        model_integrity.verify_and_repair(
-            download=os.environ.get('ROOP_UPDATE_HEALTH') != '1')
+        model_integrity.verify_and_repair(download=False)
     except (OSError, ValueError, KeyError) as exc:
         print(f'[ModelIntegrity] check could not run: {exc}', flush=True)
         model_integrity.STATUS.finish('degraded', f'integrity check failed: {exc}')
 
-    # A health probe must be read-only: it validates the installed local model
-    # set and must not turn application startup into a download operation.
     if os.environ.get('ROOP_UPDATE_HEALTH') == '1':
-        print('Health validation mode: skipping model pre-download.', flush=True)
-    # Pre-warm is best-effort and cache-first. Existing local models do not
-    # need an Internet probe; missing optional models warn instead of aborting
-    # startup because all pre-warm calls use required=False.
-    else:
-        _pre_warm = [
-            ('../models', [
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/inswapper_128.onnx',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/GFPGANv1.4.onnx',
-                'https://github.com/csxmli2016/DMDNet/releases/download/v1/DMDNet.pth',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/GPEN-BFR-512.onnx',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/restoreformer_plus_plus.onnx',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/xseg.onnx',
-            ]),
-            ('../models/CLIP', [
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/rd64-uni-refined.pth',
-            ]),
-            ('../models/CodeFormer', [
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/CodeFormerv0.1.onnx',
-                # Half-precision export of the same graph — 189 MB against 377,
-                # and 1.60x faster on CUDA (measured 162.9 -> 102.0 ms/call at
-                # 512 on an RTX 4070). Downloaded with required=False like the
-                # rest, so an offline install simply does not offer the tier.
-                'https://huggingface.co/netrunner-exe/Face-Upscalers-onnx/resolve/main/codeformer.fp16.onnx',
-            ]),
-            ('../models/Frame', [
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/deoldify_artistic.onnx',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/deoldify_stable.onnx',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/isnet-general-use.onnx',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/real_esrgan_x4.onnx',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/real_esrgan_x2.onnx',
-                'https://huggingface.co/countfloyd/deepfake/resolve/main/lsdir_x4.onnx',
-                'https://huggingface.co/deepghs/imgutils-models/resolve/main/real_esrgan/RealESRGAN_x4plus_anime_6B.onnx',
-                'https://huggingface.co/facefusion/models-3.3.0/resolve/main/ultra_sharp_2_x4.onnx',
-                'https://huggingface.co/JackCui/facefusion/resolve/main/clear_reality_x4.onnx',
-                'https://huggingface.co/wanesoft/faceswap_pack/resolve/main/span_kendata_x4.onnx',
-                'https://huggingface.co/MonsterMMORPG/Wan_GGUF/resolve/main/Viso_Master_Models/realesr-general-x4v3.onnx',
-                'https://huggingface.co/wanesoft/faceswap_pack/resolve/main/nomos8k_sc_x4.onnx',
-                'https://huggingface.co/yuvraj108c/rife-onnx/resolve/main/rife49_ensemble_True_scale_1_sim.onnx',
-            ]),
-        ]
-        for subdir, urls in _pre_warm:
-            util.conditional_download(util.resolve_relative_path(subdir), urls, required=False)
+        print('Health validation mode: read-only model verification.', flush=True)
     print_cuda_info()  # Debug CUDA during pre-check
 
 
@@ -1267,16 +1225,45 @@ def get_face_crop_from_frame(frame_bgr) -> str:
     """Return a base64 PNG data-URL of the canonical 512×512 aligned face crop from *frame_bgr*."""
     import base64 as _b64
     import cv2 as _cv2
-    from roop.face_util import get_first_face, align_crop
+    import roop.globals
+    from roop.face_util import (
+        get_first_face,
+        get_all_faces,
+        align_crop,
+        face_rotation_action,
+        rotation_improves_upright,
+    )
+    from roop.ProcessMgr import ProcessMgr
 
     if frame_bgr is None:
         return ""
 
-    face = get_first_face(frame_bgr)
+    frame = frame_bgr
+    face = get_first_face(frame)
     if face is None or not hasattr(face, 'kps') or face.kps is None:
         return ""
 
-    crop, _ = align_crop(frame_bgr, face.kps, 512)
+    if getattr(roop.globals, 'autorotate_faces', False) and getattr(face, 'bbox', None) is not None:
+        action = face_rotation_action(face, frame.shape[:2])
+        if action is not None:
+            import numpy as _np
+            x0, y0, x1, y1 = [float(v) for v in face.bbox[:4]]
+            offs = int(max(x1 - x0, y1 - y0) * 0.25)
+            x0m = max(0, int(_np.floor(x0 - offs)))
+            y0m = max(0, int(_np.floor(y0 - offs)))
+            x1m = min(frame.shape[1], int(_np.ceil(x1 + offs)))
+            y1m = min(frame.shape[0], int(_np.ceil(y1 + offs)))
+            if x1m > x0m and y1m > y0m:
+                cut = ProcessMgr.apply_rotation(frame[y0m:y1m, x0m:x1m], action)
+                rotfaces = get_all_faces(cut, rescue=False) or []
+                rotface = ProcessMgr._match_rotated_face(
+                    face, rotfaces, action, x1m - x0m, y1m - y0m, x0m, y0m)
+                if (rotface is not None and getattr(rotface, 'kps', None) is not None
+                        and rotation_improves_upright(face, rotface)):
+                    face = rotface
+                    frame = cut
+
+    crop, _ = align_crop(frame, face.kps, 512)
     ok, buf = _cv2.imencode('.png', crop)
     if not ok:
         return ""
@@ -1443,8 +1430,15 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
                           stabilize_landmarks=True, stabilize_hf_texture=True,
                           stabilize_hf_texture_weight=0.15,
                           input_facesets=None, selection_state=None,
-                          processing_request=None, **kwargs) -> None:
+                          processing_request=None, cancelled=None, defer_provenance=False, **kwargs) -> None:
     global clip_text, process_mgr
+
+    # API-owned runs supply a cooperative cancellation predicate. Check before
+    # any GPU/process-manager setup, and again immediately before the batch
+    # boundary below. Direct/legacy callers omit it and retain their old start
+    # behavior.
+    if cancelled is not None and cancelled():
+        return
 
     # One name for the governor, ProcessOptions and the plugins below.
     from roop.processors.frame.model_registry import canonical_swap_model
@@ -1528,6 +1522,9 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
         options.sources_in_person_order = input_facesets is not None
         process_mgr.initialize(facesets, roop.globals.TARGET_FACES, options)
 
+        if cancelled is not None and cancelled():
+            return
+
         # Stash per-frame mask map and batch options on globals so batch_process can access them
         roop.globals.mask_per_frame = _parse_per_frame_masks(mask_per_frame_json)
         roop.globals._batch_selected_index    = selected_index
@@ -1545,7 +1542,8 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
         roop.globals._batch_stabilize_hf_texture = stabilize_hf_texture
         roop.globals._batch_stabilize_hf_texture_weight = stabilize_hf_texture_weight
 
-        batch_process(output_method, files, use_new_method)
+        batch_process(output_method, files, use_new_method,
+                      preserve_processing_state=cancelled is not None)
     finally:
         from roop import vram_governor
         vram_governor.finish()
@@ -1705,12 +1703,21 @@ def _warn_single_worker_on_gpu() -> None:
         pass
 
 
-def batch_process(output_method, files:list[ProcessEntry], use_new_method) -> None:
+def batch_process(output_method, files:list[ProcessEntry], use_new_method,
+                  *, preserve_processing_state=False) -> None:
     global clip_text, process_mgr
 
+    if preserve_processing_state:
+        # The API already claimed the run. In this mode, do not resurrect a
+        # cancellation delivered between batch_process_regular's final check
+        # and this function's entry; its frame workers check this bit before
+        # decoding/processing each frame.
+        if not roop.globals.processing:
+            return
+    else:
+        roop.globals.processing = True
     _clear_terminal_for_new_run()
 
-    roop.globals.processing = True
     # One Stage 4 result per finished video (roop/finalize_output.py); api._run_swap reads it.
     roop.globals.last_finalize = []
     # Marks the encode as live so a terminal Ctrl-C (destroy()) can wait for the
@@ -1784,6 +1791,18 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method) -> No
             if synthetic_label.label_enabled():
                 for _out in fakeimages:
                     synthetic_label.label_file(_out)
+            if not defer_provenance:
+                from roop import provenance as _prov
+                from roop.provenance_v2 import publish_local_receipt
+                if not _prov.is_provenance_enabled():
+                    raise RuntimeError('Verified output publication requires provenance signing to be enabled.')
+                for _out in fakeimages:
+                    if not _out or not os.path.isfile(_out):
+                        raise RuntimeError(f'Final image is missing before provenance commit: {_out!r}')
+                    publish_local_receipt(
+                        _out, disclosure=_prov.get_provenance_disclosure(),
+                        generator_version='roop-ultimate-v5',
+                        settings={'swap_model': str(swap_model)})
             origimages.clear()
             fakeimages.clear()
 
@@ -1982,6 +2001,16 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method) -> No
                         from roop import synthetic_label
                         if synthetic_label.label_enabled() and not (_fin or {}).get('labelled'):
                             synthetic_label.label_file(destination)
+                        # Sign the finalized file only after all media metadata edits are complete.
+                        if (_fin is None or _fin.get('ok')) and not defer_provenance:
+                            from roop import provenance as _prov
+                            from roop.provenance_v2 import publish_local_receipt
+                            if not _prov.is_provenance_enabled():
+                                raise RuntimeError('Verified output publication requires provenance signing to be enabled.')
+                            publish_local_receipt(
+                                destination, disclosure=_prov.get_provenance_disclosure(),
+                                generator_version='roop-ultimate-v5',
+                                settings={'swap_model': str(swap_model)})
 
                 elif is_streaming_only == False and not stopped:
                     update_status(f'Failed processing {os.path.basename(v.finalname)}!')

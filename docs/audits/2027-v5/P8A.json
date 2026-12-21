@@ -1,0 +1,68 @@
+{
+  "id": "P8A",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/roop/backend_manager.py",
+    "app/roop/precision_policy.py",
+    "docs/audits/2027-v5/evidence/P8A-portability-tests-20261221-p8-final.log",
+    "docs/audits/2027-v5/evidence/P8A-provenance-check-20261221-p8-final.log",
+    "docs/audits/2027-v5/evidence/reviews/P8-independent-review-20261221.md",
+    "face_engine/pipeline/provenance.py"
+  ],
+  "gates": {
+    "P8A.portability-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_hardware_portability.py app/tests/test_hardware_signature_migration.py app/tests/test_gpu_preflight.py app/tests/test_gpu_identity.py app/tests/test_canonical_provider_decision.py app/tests/test_provider_matrix.py app/tests/test_provider_fallback_is_loud.py app/tests/test_no_unmanaged_gpu_sessions.py app/tests/test_stage2_precision_profiles.py app/tests/test_precision_policy.py app/tests/test_backend_manager.py app/tests/test_p8_hardware_key.py -m \"not gpu\" -q -p no:cacheprovider -rs",
+      "exit": 0,
+      "passed": 112,
+      "failed": 0,
+      "skipped": 3,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P8A-P8A.portability-tests.log",
+      "log_sha256": "cb6c80c3758476b1bbc2c96f9dabfce842d45a689775da2bc92a4180f0f77128"
+    },
+    "P8A.provenance-check": {
+      "decision": "PASS",
+      "command": "python -m pytest tests/test_stage22_nle_vfx_provenance.py app/tests/test_p7_provenance_v2.py -q -p no:cacheprovider -rs",
+      "exit": 0,
+      "passed": 29,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P8A-P8A.provenance-check.log",
+      "log_sha256": "fc0a1a9ad92ccb14b1155d30de99fcd2ec93c55245433910804222ce49a005a6"
+    },
+    "P8A.provider-admission": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Fixed backend_manager.py TRT fail-closed + provider_admission + _DRIVER_SMI_CACHE lock + provenance.py unknown_hardware_profile; hardware runs UNVERIFIED.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8A.profile-and-cache": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Fixed precision_policy.py fp8 fail-closed when hardware is None, bundle_member_providers forwarding, write_decision_cache file guard.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8A.INDEPENDENT-REVIEW": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Read-only review docs/audits/2027-v5/evidence/reviews/P8-independent-review-20261221.md",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    }
+  },
+  "carried_forward_unverified": [
+    "Physical RTX 4070 / RTX 3060 Laptop / CPU-only / multi-GPU L3 provider admission and driver-change cache invalidation remain UNVERIFIED.",
+    "face_engine/pipeline/provenance.py minor temp-file/trailing-byte/video-sidecar review findings carried forward."
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Removed hardcoded offline_standard_profile:cuda:12gb fallback, fixed TensorRT fail-closed admission & driver cache lock, and gated fp8 when hardware is None.",
+  "unowned_changes_claimed_at_bind": 0,
+  "recorded_utc": "2026-12-21T10:20:31Z"
+}

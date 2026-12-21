@@ -29,12 +29,16 @@ from face_engine.pipeline.aligner import (
     warp_face_inverse_gpu,
 )
 from face_engine.pipeline.detector import (
+    AngleResilientSCRFD,
+    DualDetections,
     Face,
     GPUDetections,
     GPUSCRFDDetector,
     Normalization,
     SCRFDDetector,
     YOLOFaceDetector,
+    unrotate_boxes_cuda,
+    unrotate_points_cuda,
 )
 from face_engine.pipeline.masker import (
     CompositeMasker,
@@ -81,7 +85,8 @@ from face_engine.pipeline.provenance import (
 __all__ = [
     "ByteTrackConfig", "ByteTracks",
     "EpipolarCouplingResult", "EpipolarStereoCoupler",
-    "GPUSCRFDDetector", "GuardedCrops", "ProfileGuardedAligner", "RobustByteTracker",
+    "AngleResilientSCRFD", "DualDetections", "GPUSCRFDDetector", "GuardedCrops",
+    "ProfileGuardedAligner", "RobustByteTracker",
     "StereoMode", "StereoViewPartition", "profile_guarded_similarity_cuda",
     "CANONICAL_TEMPLATES", "TEMPLATES", "AlignedFace", "AlignmentError", "CompositeMasker",
     "Face", "FaceRegion", "GPUDetections", "GPUMaskResult", "GPUMasker", "LucasKanadeTracker",
@@ -90,6 +95,7 @@ __all__ = [
     "crop_valid_mask_cuda", "estimate_similarity_transform", "estimate_similarity_transform_cuda",
     "is_stereo_active", "partition_stereo_frame", "paste_mask_to_canvas", "recombine_stereo_frame",
     "similarity_matrices_cuda", "synchronize_stereo_crops", "template_points",
+    "unrotate_boxes_cuda", "unrotate_points_cuda",
     "warp_face_by_translation", "warp_face_cuda", "warp_face_gpu", "warp_face_inverse",
     "warp_face_inverse_cuda", "warp_face_inverse_gpu",
     "PROVENANCE_SCHEMA", "DEFAULT_DISCLOSURE", "DEFAULT_VERSION",

@@ -2,11 +2,12 @@
 
 ## Stage 18 amendment (2026-09-02) - PATH is part of the contract
 
-**React UI 2.0 is the default client.** `start.js` re-exports
-`start_react_v2.js`; the Pinokio menu default starts V2; React UI 1.0 keeps its
-own action in every launcher branch and is covered by `install.js` and
-`reset.js`. Rollback: point `start.js` at `./start_react.js`. The `react-ui-v1`
-tag is the immutable reference and is asserted by a test.
+**React UI 2.0 is served at `/` when its build is present.** The Pinokio menu
+launches `start_react.js`, and `start.js` re-exports that file. It builds both
+React generations; the API serves V2 at `/` when `react-ui-v2/dist/index.html`
+exists and exposes V2 at `/v2/`. V1 is served at `/v1/` when built and is the
+root fallback when V2 is absent. The separate "Start Legacy UI" menu action is
+`start_legacy.js`; `start.js` does not re-export `start_react_v2.js`.
 
 **Three tools were being invoked by bare name and worked only because a
 Pinokio-managed shell happened to put them on PATH.** Outside one -- the health
@@ -23,11 +24,11 @@ worker, the updater, a benchmark child process, a plain terminal:
 mirrors it. Resolution is runtime-only -- **no absolute path is written into any
 launcher script or config**, per the project guide's `PINOKIO_HOME` rule.
 
-**The health worker passes end to end on the RTX 3060 for the first time:** 8/8
-checks, `healthy: true`, exit 0, including its `/api/meta` launch probe and the
-dependency trees of BOTH React clients. Its launch probe now drains the child's
-stdout on a thread (an undrained pipe blocks a chatty child before it can bind)
-and its budget is configurable via `ROOP_HEALTH_LAUNCH_TIMEOUT`.
+**Historical Stage 18 validation on the RTX 3060:** 8/8 checks, `healthy: true`,
+exit 0, including its `/api/meta` launch probe and both React dependency trees.
+This is a saved result for that test environment, not current RTX 3060 evidence.
+The launch probe drains child stdout on a thread and its budget is configurable
+via `ROOP_HEALTH_LAUNCH_TIMEOUT`.
 
 **Known startup window:** `run.py` starts the API thread before `core.run()`
 populates `roop.globals.CFG`, because the launcher waits on the loopback URL
@@ -41,7 +42,17 @@ rather than crashing the detector, but still runs with default configuration.
 
 `pinokio.js` is the dynamic menu. It detects `app/env`, selects the running React or legacy start script, and exposes install, update, clean, TensorRT repair, link, and reset actions. `start_react.js` uses Pinokio-selected ports, starts `python run.py` from `app`, starts Vite from `react-ui`, binds services to loopback, and sets the displayed URL through the captured shell event (`input.event[1]`).
 
-`install.js` creates/uses the `app/env` virtual environment, installs `app/requirements.txt` with `uv`, installs React dependencies with `npm`, invokes `torch.js`, and installs SAM2-related packages. `update.js` now invokes `app/update_manager.py`, which requires an exact-commit compatibility manifest and only permits a source-only fast-forward. It does not reinstall Python/Node dependencies or invoke critical-runtime/model installers. `reset.js` removes `app/env` and `react-ui/node_modules`. `scripts/clean.js` delegates selectable cleanup to `scripts/cleanup.py`; its documented scope excludes models, environment, facesets, and output.
+`install.js` creates/uses the `app/env` virtual environment, installs
+`app/requirements.txt` with `uv`, installs React dependencies with `npm`,
+invokes `torch.js`, and installs SAM2-related packages. The Pinokio `update.js`
+path first runs `python update_manager.py sync`, then reinstalls Python
+requirements, invokes `torch.js`, reinstalls NumPy, and runs npm install/build
+steps for both React clients. It does not call the manifest-gated
+`update_manager.py apply`; the compatibility/health/staging/rollback contract
+below is therefore not a guarantee of the current Update button path. `reset.js`
+removes `app/env` and `react-ui/node_modules`. `scripts/clean.js` delegates
+selectable cleanup to `scripts/cleanup.py`; its documented scope excludes
+models, environment, facesets, and output.
 
 Stage 10 adds the application-owned storage review at `GET /api/storage` and
 the explicit single-item deletion boundary at `POST /api/storage/delete`.
@@ -54,15 +65,13 @@ each safe deletion. The legacy Pinokio `Clean` action remains unchanged and is
 not a substitute for the reference-aware application review.
 
 Stage 9A audited these paths in `UPDATE_AUDIT.md`. Stage 9B added immutable
-manifest admission; Stage 9C adds a source-only transaction around the
-existing fast-forward. `app/update_manager.py` first health-checks the prior
-installation, records an atomic transaction and a Git backup ref, copies the
-ignored `app/config.yaml`, validates a detached candidate worktree, activates
-only with `git merge --ff-only`, and then runs post-update health checks.
-Failure captures health/process diagnostics and attempts to restore the prior
-commit and copied configuration, followed by another health check. No
-dependency, model, CUDA, ONNX Runtime, TensorRT, Python, FFmpeg, driver, or
-other critical-runtime installer is invoked.
+manifest admission; Stage 9C added a source-only transaction around
+fast-forward activation. That `update_manager.py apply` transaction is not
+called by the current Pinokio `update.js` path. Its health checks, detached
+staging, snapshot, activation and rollback behavior must not be attributed to
+the Update button until the launcher is wired to `apply` and that path is
+verified. The current button's separate dependency/runtime installation steps
+are described above.
 
 Stage 11 adds `TERMINAL_CONTRACT.md`: terminal reporting is a read-only view of
 the backend-owned runtime snapshot. `/api/progress` and `/api/runtime/state`

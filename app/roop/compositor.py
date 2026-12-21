@@ -54,6 +54,77 @@ def laplacian_blend(source, target, alpha, levels=4):
     return cv2.convertScaleAbs(cv2.sqrt(mixed), alpha=255.0)
 
 
+@dataclass(frozen=True)
+class ProtectedResult:
+    image: np.ndarray
+    contributing: int   # pixels that took foreground or fill
+    restored: int       # requested edits refused because the pixel was hard-protected or outside the allowed support
+
+
+def _unit_map(name, value, shape):
+    out = np.asarray(value, dtype=np.float32)
+    if out.shape != shape or not np.isfinite(out).all():
+        raise ValueError(f"{name} must be a finite {shape} map")
+    return np.clip(out, 0.0, 1.0)
+
+
+def _flag_map(name, value, shape, default):
+    if value is None:
+        return np.full(shape, default, bool)
+    out = np.asarray(value, dtype=bool)
+    if out.shape != shape:
+        raise ValueError(f"{name} must be a {shape} map")
+    return out
+
+
+def protected_compose(plate, foreground, alpha, *, hard=None, soft=None, allowed=None, fill=None):
+    """Protected-pixel algebra: J=(1-V)I+V*C on a permitted vacated sliver, then O=(1-A)J+A*F.
+
+    A = alpha*(1-soft) and V = clip(T-S)*Q*(1-soft) are exactly zero on hard-protected or outside-allowed pixels,
+    so those keep the plate bit for bit. Only contributing pixels are read from F and C: a NaN elsewhere is never
+    multiplied, and a non-finite contributing pixel is rejected. `fill` is (target_skin, source_skin, confidence,
+    fill_allowed, candidate) or None. Work is in the caller's working space; nothing is gamma-mixed here."""
+    plate = np.asarray(plate)
+    shape = plate.shape[:2]
+    protected = _flag_map("hard", hard, shape, False)
+    open_ = _flag_map("allowed", allowed, shape, True) & ~protected
+    keep = 1.0 - (np.zeros(shape, np.float32) if soft is None else _unit_map("soft", soft, shape))
+    want = _unit_map("alpha", alpha, shape)
+    a = np.where(open_, want * keep, 0.0).astype(np.float32)
+    v = np.zeros(shape, np.float32)
+    asked = want > 0
+    if fill is not None:
+        target, source, conf, permit, candidate = fill
+        t, s_, q = (_unit_map(n, x, shape) for n, x in (("target", target), ("source", source), ("confidence", conf)))
+        v_want = np.clip(t - s_, 0.0, 1.0) * q * keep
+        asked |= v_want > 0
+        v = np.where(open_ & _flag_map("fill_allowed", permit, shape, False), v_want, 0.0).astype(np.float32)
+    base = plate.astype(np.float32)
+    joined = base.copy()
+    vi = v > 0
+    if vi.any():
+        cand = np.asarray(candidate, dtype=np.float32)
+        if cand.shape != base.shape or not np.isfinite(cand[vi]).all():
+            raise ValueError("fill candidate is not finite where it contributes")
+        joined[vi] = (1.0 - v[vi, None]) * base[vi] + v[vi, None] * cand[vi]
+    out = joined
+    ai = a > 0
+    if ai.any():
+        fg = np.asarray(foreground, dtype=np.float32)
+        if fg.shape != base.shape or not np.isfinite(fg[ai]).all():
+            raise ValueError("foreground is not finite where it contributes")
+        out = joined.copy()
+        out[ai] = (1.0 - a[ai, None]) * joined[ai] + a[ai, None] * fg[ai]
+    changed = vi | ai
+    result = plate.copy()
+    if np.issubdtype(plate.dtype, np.integer):
+        info = np.iinfo(plate.dtype)
+        result[changed] = np.rint(out[changed]).clip(info.min, info.max).astype(plate.dtype)
+    else:
+        result[changed] = out[changed].astype(plate.dtype)
+    return ProtectedResult(result, int(changed.sum()), int((asked & ~open_).sum()))
+
+
 def warp_matte(alpha, matrix, shape, *, full_frame=False):
     """Inverse warp a crop matte to the smallest canvas covering its footprint."""
     h, w = shape[:2]

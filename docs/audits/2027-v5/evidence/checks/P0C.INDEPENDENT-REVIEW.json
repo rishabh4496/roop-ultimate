@@ -1,0 +1,11 @@
+{
+  "stage_id": "P0C",
+  "check_id": "P0C.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "Independent review of the lenient gate returned PASS_WITH_LIMITS; its two carried-forward limits were accepted by the owner and target P8G.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-lenient-gate-20261220.json"
+  ]
+}

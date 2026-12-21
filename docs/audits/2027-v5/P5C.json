@@ -1,0 +1,65 @@
+{
+  "id": "P5C",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "docs/audits/2027-v5/P5B.json"
+  ],
+  "gates": {
+    "lint": {
+      "decision": "PASS",
+      "command": "npm run lint (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5C-lint.log",
+      "log_sha256": "09ca7b2bce38563498dc89829b139bfda6dc92ca4c0a4330803171b50bcd55aa"
+    },
+    "render-checks": {
+      "decision": "PASS",
+      "command": "npm run test:render-checks (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5C-render-checks.log",
+      "log_sha256": "216d29f0f1aceec3edbbcb909ef0166e12a90fd21b44677a6f9beedf8b5621c8"
+    },
+    "build": {
+      "decision": "PASS",
+      "command": "npm run build (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5C-build.log",
+      "log_sha256": "fd97a12e9628bd1ca88527bb93de5ecc936ef5432f5f6c6fa5a3013e5f2b9a63"
+    },
+    "verify-offline": {
+      "decision": "PASS",
+      "command": "npm run verify:offline (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5C-verify-offline.log",
+      "log_sha256": "8b36fdce9d9de19a0b9c25c2f700a47ead95a8639b7d323eb5385ccf07a8b754"
+    },
+    "typecheck": {
+      "decision": "NOT_RUN",
+      "reason": "npm run typecheck cannot start: TypeScript is not installed in this worktree (installing is not authorized)"
+    },
+    "playwright-e2e": {
+      "decision": "NOT_RUN",
+      "reason": "Playwright e2e / live browser not run"
+    }
+  },
+  "carried_forward_unverified": [
+    "12 workstation styles exist as token tiers (colours, radii, type, motion durations, a few panel rules) with a deck, Alt+[ / Alt+], persistence and a 320 ms curtain; they are NOT layout-topology adapters (no rails/islands/transport restructuring)",
+    "Only Georgia is used as the serif fallback; Instrument Serif / Space Grotesk / Plex are not bundled; style 01 keeps the current look rather than the playbook's #0D0E11",
+    "120-cell screenshot tour, human visual review, forced-colours, 200% zoom and touch cells NOT_RUN"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "StyleDeck is mounted in App.jsx header and exercised by build/lint only; no unit test covers workstations.js stepping yet.",
+  "unowned_changes_claimed_at_bind": 1,
+  "recorded_utc": "2026-12-20T23:03:40Z"
+}

@@ -1,0 +1,773 @@
+{
+  "id": "P2A",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P1G"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P2AWriter",
+      "role": "P2A writer",
+      "model": "Antigravity (main agent)",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/roop/detection_holdout.py",
+        "app/roop/face_analyser.py",
+        "app/roop/face_util.py",
+        "app/roop/nonfrontal.py",
+        "app/roop/observation_dto.py",
+        "app/roop/observation_geometry.py",
+        "app/roop/orientation.py",
+        "app/roop/procmgr_tracking.py",
+        "app/roop/rescue_budget.py",
+        "app/roop/sparse_range_scan.py",
+        "app/roop/temporal_tracker.py",
+        "app/tests/test_alignment.py",
+        "app/tests/test_p2_rotation_geometry.py",
+        "app/tests/test_p2a_detection_holdout.py",
+        "app/tests/test_p2a_observation_dto.py",
+        "app/tests/test_p2a_rescue_budget.py",
+        "app/tests/test_p2a_rotation_contract.py",
+        "app/tests/test_p2a_rotation_oracle.py",
+        "app/tests/test_rotated_face_match.py",
+        "app/tests/test_stage8_roi_derotation.py",
+        "app/ui/tabs/faceswap_tab.py",
+        "docs/audits/2027-v5/P2A.md",
+        "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+        "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "id": "P2AReviewer",
+      "role": "P2A independent review",
+      "model": "research subagent (read-only)",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+        "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md"
+      ]
+    }
+  ],
+  "changed_paths": [
+    "app/roop/detection_holdout.py",
+    "app/roop/face_analyser.py",
+    "app/roop/face_util.py",
+    "app/roop/nonfrontal.py",
+    "app/roop/observation_dto.py",
+    "app/roop/observation_geometry.py",
+    "app/roop/orientation.py",
+    "app/roop/procmgr_tracking.py",
+    "app/roop/rescue_budget.py",
+    "app/roop/sparse_range_scan.py",
+    "app/roop/temporal_tracker.py",
+    "app/tests/test_alignment.py",
+    "app/tests/test_p2_rotation_geometry.py",
+    "app/tests/test_p2a_detection_holdout.py",
+    "app/tests/test_p2a_observation_dto.py",
+    "app/tests/test_p2a_rescue_budget.py",
+    "app/tests/test_p2a_rotation_contract.py",
+    "app/tests/test_p2a_rotation_oracle.py",
+    "app/tests/test_rotated_face_match.py",
+    "app/tests/test_stage8_roi_derotation.py",
+    "app/ui/tabs/faceswap_tab.py",
+    "docs/audits/2027-v5/P2A.md",
+    "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+    "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+    "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+    "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log",
+    "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+    "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md",
+    "docs/audits/UPGRADE_CONTRACT.md"
+  ],
+  "current_callsite_consumer": [
+    "app/roop/face_util.py:_detect_faces",
+    "app/roop/face_util.py:_rescue_rotated",
+    "app/roop/face_util.py:estimate_norm",
+    "app/roop/face_util.py:_inverse_rotate_point_array"
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": "app/roop/detection_holdout.py",
+      "sha256": "0336c740a4e0462387f2f0dae766a750f3eba7d3b5a59577c36592d418befb09"
+    },
+    {
+      "path": "app/roop/face_analyser.py",
+      "sha256": "c1125f05e89d341540347b4a551783f46f2350737ee98858cf4fe146e6c5130f"
+    },
+    {
+      "path": "app/roop/face_util.py",
+      "sha256": "9b1e6b43bf4e5835fe70dcc5f1a274346494debf716f48806b83bc623ee2e2fb"
+    },
+    {
+      "path": "app/roop/nonfrontal.py",
+      "sha256": "b3b4b88cac844e37427c09c4302d99e35035e116a408eb99649947e136da094c"
+    },
+    {
+      "path": "app/roop/observation_dto.py",
+      "sha256": "30da0747e72806c6244d676088c7ed6c1fb9e4623ed70355ce62b80ba2d7b60b"
+    },
+    {
+      "path": "app/roop/observation_geometry.py",
+      "sha256": "dacff13a7646c9029dd444b8a43f691b8632e8e9eb810c5abfc9030650be7f44"
+    },
+    {
+      "path": "app/roop/orientation.py",
+      "sha256": "0282383d14bcf1c12fd917aea29b153e9b0d7a25b35fcbc75d7f8670f0d65476"
+    },
+    {
+      "path": "app/roop/procmgr_tracking.py",
+      "sha256": "9ed9a0c15cd6762fba702436ebd22f7ca5165fd2969cfcea7832217b38bab291"
+    },
+    {
+      "path": "app/roop/rescue_budget.py",
+      "sha256": "f78cbf03c6f8479c6f12efd31fe030527394dcd81d1d9103f23e5b36caf5876a"
+    },
+    {
+      "path": "app/roop/sparse_range_scan.py",
+      "sha256": "d08066e9637a580759b33d6a290b83646137d9e451c9ed58e9ef2d048e2c105e"
+    },
+    {
+      "path": "app/roop/temporal_tracker.py",
+      "sha256": "22006a2c2f2e31e01f918088c63750af36ad50c0f4d9bab1691955cabe34ce4b"
+    },
+    {
+      "path": "app/tests/test_alignment.py",
+      "sha256": "41b6550c5457c927f568cf37560601c625f5cb5f00052b1882fd0d311a7f9c93"
+    },
+    {
+      "path": "app/tests/test_p2_rotation_geometry.py",
+      "sha256": "cbeade3f6759431f46f666645d00abf2a60cde91800f8b988f0891992d489438"
+    },
+    {
+      "path": "app/tests/test_p2a_detection_holdout.py",
+      "sha256": "6812a519b9cf514de76d7b52f3bcc1f46026e1784c263d65ccd38b5b5602078a"
+    },
+    {
+      "path": "app/tests/test_p2a_observation_dto.py",
+      "sha256": "9ce64a4e7ab1356f7f42c19e21603b598feccbe807ccf387e240bcbbc37736a1"
+    },
+    {
+      "path": "app/tests/test_p2a_rescue_budget.py",
+      "sha256": "ab606dd0ec64fba5d034f0df75d60a28965f5853727064e14b3c1c1a24d7d2b8"
+    },
+    {
+      "path": "app/tests/test_p2a_rotation_contract.py",
+      "sha256": "647bca6bf41f5e8f07119f435ab353379e4f4792db49905cae31b2a19a2f5db4"
+    },
+    {
+      "path": "app/tests/test_p2a_rotation_oracle.py",
+      "sha256": "8f85fa7edd3711edfe25e297e2de72e93941717af420dc6edc652e5d96f981b4"
+    },
+    {
+      "path": "app/tests/test_rotated_face_match.py",
+      "sha256": "979d05150d04dd7847bf669041dddb41f698958198f42fdf1de1ea92113aee77"
+    },
+    {
+      "path": "app/tests/test_stage8_roi_derotation.py",
+      "sha256": "c8af75d9af8502ccfefd1d8e0c0948c5231eda36b876c9cf34ac1c5afec2f658"
+    },
+    {
+      "path": "app/ui/tabs/faceswap_tab.py",
+      "sha256": "4d236104863499bfe1bcfa7771574f4dd89b8fe06da5dc6ae576acfe9ceca9f6"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log",
+      "sha256": "fb35aa2772580350611130716ae7b3d9df0ffe38fdf861bb1f01670d8ad06018"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+      "sha256": "53beeca38eee139fa9faeabd65e949353a1825da6777a5ea77073c08e55d1809"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+      "sha256": "0588a07c12c6c5903c37923e120172d9e9836a26d5387bc21b65e3ee005e2951"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+      "sha256": "298b25afb059ef53247c0f44f5ee9e226921124f6ddab2f4d2822aa1763866a4"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json",
+      "sha256": "7f910d3e0f4c9a9c91c3da04c7e4ca3b4c71075babcf29a76a384550effe8fdd"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+      "sha256": "fa0362228ff79a5f7fdec20689963809b3007b0fe85c20505bc9ac6ae418502f"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md",
+      "sha256": "69a34724204857820ae7050f4aca8773f37e9634222ffecbc8d883719a565728"
+    },
+    {
+      "path": "docs/audits/2027-v5/P2A.md",
+      "sha256": "6b4988f9f6ff93a760c061e3e0295565a7447c8bd9a490b73d61acea494ebb4a"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows 11 workstation",
+    "provider": "synthetic and unit-level runs"
+  },
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "python -m pytest app/tests/test_detection_interaction_improvements.py app/tests/test_detector_fixed_size.py app/tests/test_detector_failure_visibility.py app/tests/test_detector_resolution_options.py app/tests/test_stage8_border_and_roll_geometry.py app/tests/test_stage8_roi_derotation.py app/tests/test_nms.py -q",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 86,
+      "failed": 0,
+      "skipped": 0,
+      "skipped_count": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log",
+      "log_sha256": "fb35aa2772580350611130716ae7b3d9df0ffe38fdf861bb1f01670d8ad06018",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P2A.detection-tests"
+    }
+  ],
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83"
+  },
+  "candidate": {
+    "P2A.detection-tests": "86 passed, exit 0"
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P2A.md records each check and its limits.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/P2A.md"
+      ]
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Every required check has a record.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json"
+      ]
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "All non-mutable evidence artifacts are hashed.",
+      "artifact_paths": [
+        "app/roop/detection_holdout.py",
+        "app/roop/face_analyser.py",
+        "app/roop/face_util.py",
+        "app/roop/nonfrontal.py",
+        "app/roop/observation_dto.py",
+        "app/roop/observation_geometry.py",
+        "app/roop/orientation.py",
+        "app/roop/procmgr_tracking.py",
+        "app/roop/rescue_budget.py",
+        "app/roop/sparse_range_scan.py",
+        "app/roop/temporal_tracker.py",
+        "app/tests/test_alignment.py",
+        "app/tests/test_p2_rotation_geometry.py",
+        "app/tests/test_p2a_detection_holdout.py",
+        "app/tests/test_p2a_observation_dto.py",
+        "app/tests/test_p2a_rescue_budget.py",
+        "app/tests/test_p2a_rotation_contract.py",
+        "app/tests/test_p2a_rotation_oracle.py",
+        "app/tests/test_rotated_face_match.py",
+        "app/tests/test_stage8_roi_derotation.py",
+        "app/ui/tabs/faceswap_tab.py",
+        "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log",
+        "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+        "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+        "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md",
+        "docs/audits/2027-v5/P2A.md",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Independent review P2A_FinalReviewer_20261220.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+        "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md"
+      ]
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "When rescue budget is exhausted, additional rotations are skipped and (frame_index, reason) is recorded in needs_review without inventing detections.",
+  "rollback": "All changes are uncommitted in the feature worktree .worktrees/feat-roop-ultimate-2027.",
+  "reviewer": {
+    "id": "P2A_FinalReviewer_20261220",
+    "writer": "antigravity-p2a-writer",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+    "evidence_sha256": "fa0362228ff79a5f7fdec20689963809b3007b0fe85c20505bc9ac6ae418502f",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md",
+    "companion_sha256": "69a34724204857820ae7050f4aca8773f37e9634222ffecbc8d883719a565728"
+  },
+  "chief_approval": "Recorded for validator decision.",
+  "evidence_artifacts": [
+    {
+      "path": "app/roop/detection_holdout.py",
+      "sha256": "0336c740a4e0462387f2f0dae766a750f3eba7d3b5a59577c36592d418befb09",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/face_analyser.py",
+      "sha256": "c1125f05e89d341540347b4a551783f46f2350737ee98858cf4fe146e6c5130f",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/face_util.py",
+      "sha256": "9b1e6b43bf4e5835fe70dcc5f1a274346494debf716f48806b83bc623ee2e2fb",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/nonfrontal.py",
+      "sha256": "b3b4b88cac844e37427c09c4302d99e35035e116a408eb99649947e136da094c",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/observation_dto.py",
+      "sha256": "30da0747e72806c6244d676088c7ed6c1fb9e4623ed70355ce62b80ba2d7b60b",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/observation_geometry.py",
+      "sha256": "dacff13a7646c9029dd444b8a43f691b8632e8e9eb810c5abfc9030650be7f44",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/orientation.py",
+      "sha256": "0282383d14bcf1c12fd917aea29b153e9b0d7a25b35fcbc75d7f8670f0d65476",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/procmgr_tracking.py",
+      "sha256": "9ed9a0c15cd6762fba702436ebd22f7ca5165fd2969cfcea7832217b38bab291",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/rescue_budget.py",
+      "sha256": "f78cbf03c6f8479c6f12efd31fe030527394dcd81d1d9103f23e5b36caf5876a",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/sparse_range_scan.py",
+      "sha256": "d08066e9637a580759b33d6a290b83646137d9e451c9ed58e9ef2d048e2c105e",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/temporal_tracker.py",
+      "sha256": "22006a2c2f2e31e01f918088c63750af36ad50c0f4d9bab1691955cabe34ce4b",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_alignment.py",
+      "sha256": "41b6550c5457c927f568cf37560601c625f5cb5f00052b1882fd0d311a7f9c93",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p2_rotation_geometry.py",
+      "sha256": "cbeade3f6759431f46f666645d00abf2a60cde91800f8b988f0891992d489438",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p2a_detection_holdout.py",
+      "sha256": "6812a519b9cf514de76d7b52f3bcc1f46026e1784c263d65ccd38b5b5602078a",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p2a_observation_dto.py",
+      "sha256": "9ce64a4e7ab1356f7f42c19e21603b598feccbe807ccf387e240bcbbc37736a1",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p2a_rescue_budget.py",
+      "sha256": "ab606dd0ec64fba5d034f0df75d60a28965f5853727064e14b3c1c1a24d7d2b8",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p2a_rotation_contract.py",
+      "sha256": "647bca6bf41f5e8f07119f435ab353379e4f4792db49905cae31b2a19a2f5db4",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p2a_rotation_oracle.py",
+      "sha256": "8f85fa7edd3711edfe25e297e2de72e93941717af420dc6edc652e5d96f981b4",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_rotated_face_match.py",
+      "sha256": "979d05150d04dd7847bf669041dddb41f698958198f42fdf1de1ea92113aee77",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_stage8_roi_derotation.py",
+      "sha256": "c8af75d9af8502ccfefd1d8e0c0948c5231eda36b876c9cf34ac1c5afec2f658",
+      "kind": "source"
+    },
+    {
+      "path": "app/ui/tabs/faceswap_tab.py",
+      "sha256": "4d236104863499bfe1bcfa7771574f4dd89b8fe06da5dc6ae576acfe9ceca9f6",
+      "kind": "source"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log",
+      "sha256": "fb35aa2772580350611130716ae7b3d9df0ffe38fdf861bb1f01670d8ad06018",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+      "sha256": "53beeca38eee139fa9faeabd65e949353a1825da6777a5ea77073c08e55d1809",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+      "sha256": "0588a07c12c6c5903c37923e120172d9e9836a26d5387bc21b65e3ee005e2951",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+      "sha256": "298b25afb059ef53247c0f44f5ee9e226921124f6ddab2f4d2822aa1763866a4",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json",
+      "sha256": "7f910d3e0f4c9a9c91c3da04c7e4ca3b4c71075babcf29a76a384550effe8fdd",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+      "sha256": "fa0362228ff79a5f7fdec20689963809b3007b0fe85c20505bc9ac6ae418502f",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md",
+      "sha256": "69a34724204857820ae7050f4aca8773f37e9634222ffecbc8d883719a565728",
+      "kind": "review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/P2A.md",
+      "sha256": "6b4988f9f6ff93a760c061e3e0295565a7447c8bd9a490b73d61acea494ebb4a",
+      "kind": "stage_report"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "contract"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P2A.md records each check and its limits.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P2A.md"
+        ],
+        "command_ids": [
+          "P2A.detection-tests"
+        ],
+        "check_ids": [
+          "P2A.OBSERVATION_BASELINE",
+          "P2A.ROTATION_COORDINATES",
+          "P2A.RESCUE_HOLDOUT",
+          "P2A.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Every required check has a record.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+          "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+          "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+          "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [
+          "P2A.detection-tests"
+        ],
+        "check_ids": [
+          "P2A.OBSERVATION_BASELINE",
+          "P2A.ROTATION_COORDINATES",
+          "P2A.RESCUE_HOLDOUT",
+          "P2A.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All non-mutable evidence artifacts are hashed.",
+        "artifact_paths": [
+          "app/roop/detection_holdout.py",
+          "app/roop/face_analyser.py",
+          "app/roop/face_util.py",
+          "app/roop/nonfrontal.py",
+          "app/roop/observation_dto.py",
+          "app/roop/observation_geometry.py",
+          "app/roop/orientation.py",
+          "app/roop/procmgr_tracking.py",
+          "app/roop/rescue_budget.py",
+          "app/roop/sparse_range_scan.py",
+          "app/roop/temporal_tracker.py",
+          "app/tests/test_alignment.py",
+          "app/tests/test_p2_rotation_geometry.py",
+          "app/tests/test_p2a_detection_holdout.py",
+          "app/tests/test_p2a_observation_dto.py",
+          "app/tests/test_p2a_rescue_budget.py",
+          "app/tests/test_p2a_rotation_contract.py",
+          "app/tests/test_p2a_rotation_oracle.py",
+          "app/tests/test_rotated_face_match.py",
+          "app/tests/test_stage8_roi_derotation.py",
+          "app/ui/tabs/faceswap_tab.py",
+          "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log",
+          "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+          "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+          "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+          "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+          "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md",
+          "docs/audits/2027-v5/P2A.md",
+          "docs/audits/UPGRADE_CONTRACT.md"
+        ],
+        "command_ids": [
+          "P2A.detection-tests"
+        ],
+        "check_ids": [
+          "P2A.OBSERVATION_BASELINE",
+          "P2A.ROTATION_COORDINATES",
+          "P2A.RESCUE_HOLDOUT",
+          "P2A.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review P2A_FinalReviewer_20261220.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+          "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md"
+        ],
+        "command_ids": [
+          "P2A.detection-tests"
+        ],
+        "check_ids": [
+          "P2A.OBSERVATION_BASELINE",
+          "P2A.ROTATION_COORDINATES",
+          "P2A.RESCUE_HOLDOUT",
+          "P2A.INDEPENDENT-REVIEW"
+        ]
+      }
+    ],
+    "required_tiers": [],
+    "tier_evidence": [],
+    "required_commands": [
+      {
+        "cwd": "repo root",
+        "command": "python -m pytest app/tests/test_detection_interaction_improvements.py app/tests/test_detector_fixed_size.py app/tests/test_detector_failure_visibility.py app/tests/test_detector_resolution_options.py app/tests/test_stage8_border_and_roll_geometry.py app/tests/test_stage8_roi_derotation.py app/tests/test_nms.py -q",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 86,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log",
+        "log_sha256": "fb35aa2772580350611130716ae7b3d9df0ffe38fdf861bb1f01670d8ad06018",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P2A.detection-tests"
+      }
+    ],
+    "acceptance_evidence": [
+      {
+        "id": "P2A.OBSERVATION_BASELINE",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Immutable FaceObservation DTO and detection baseline suites pass (86 passed / 11 subtests; 89 passed / 1390 subtests). Synthetic/unit baseline only; NO authorized real-media 270-degree/mixed-roll/clip-edge baseline executed.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json"
+        ],
+        "command_ids": [
+          "P2A.detection-tests"
+        ]
+      },
+      {
+        "id": "P2A.ROTATION_COORDINATES",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Exact CW 90/180/270 pixel-centre and half-open box corner transforms, SAR sanitization, and exhaustive rotation oracle tests pass. Real-media EXIF/track rotation footage NOT RUN.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json"
+        ],
+        "command_ids": [
+          "P2A.detection-tests"
+        ]
+      },
+      {
+        "id": "P2A.RESCUE_HOLDOUT",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Bounded RescueBudget (lock, max_concurrent lease cap, bounded needs_review list) and holdout scoring arithmetic (one-to-one IoU, None zero-denominators, Wilson CI) verified by unit tests. Sealed real-media holdout and latency/VRAM measurements NOT RUN; defaults are proposed, not calibrated.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json"
+        ],
+        "command_ids": [
+          "P2A.detection-tests"
+        ]
+      },
+      {
+        "id": "P2A.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent read-only review P2A_FinalReviewer_20261220 returned PASS_WITH_LIMITS with 0 HIGH/MEDIUM findings and 6 LOW notes (P2A-R2-01..06).",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "reviewer": {
+      "id": "P2A_FinalReviewer_20261220",
+      "writer": "antigravity-p2a-writer",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+      "evidence_sha256": "fa0362228ff79a5f7fdec20689963809b3007b0fe85c20505bc9ac6ae418502f",
+      "companion_path": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.md",
+      "companion_sha256": "69a34724204857820ae7050f4aca8773f37e9634222ffecbc8d883719a565728"
+    },
+    "ownership": [
+      {
+        "path": "app/roop/detection_holdout.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/face_analyser.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/face_util.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/nonfrontal.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/observation_dto.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/observation_geometry.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/orientation.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/procmgr_tracking.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/rescue_budget.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/sparse_range_scan.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/temporal_tracker.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_alignment.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_p2_rotation_geometry.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_p2a_detection_holdout.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_p2a_observation_dto.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_p2a_rescue_budget.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_p2a_rotation_contract.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_p2a_rotation_oracle.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_rotated_face_match.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/tests/test_stage8_roi_derotation.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/ui/tabs/faceswap_tab.py",
+        "owner": "P2A detection owner"
+      }
+    ],
+    "dependency_receipt_hashes": {
+      "P1G": "009f7625867e0bc63b4bcec530e8c8a537e26f42b6fb44c896382119680aad0d"
+    },
+    "blockers": [],
+    "limitations": [
+      "NO authorized real-media 270-degree, mixed-roll, or clip-edge baseline or sealed holdout run was executed; evidence covers unit/mock/oracle tests only.",
+      "Real-media latency and VRAM numbers per active provider are NOT measured; worktree app/models lacks production ONNX weights.",
+      "P2A rescue budget defaults (per_frame=3, max_review=1000, per_job=None, max_concurrent=None) are proposed values, not holdout-calibrated.",
+      "P2A-R2-01 (low -> P4C): _detect_faces constructs a fresh local RescueBudget(per_frame=3) without calling start_frame(frame_index), setting per_job, or setting max_concurrent; _rescue_rotated calls request() sequentially rather than acquire_lease()/release_lease().",
+      "P2A-R2-02 (low -> P8G): needs_review uses list.pop(0) (O(n) for large max_review); direct attribute reads are unlocked; release_lease() clamps silently at 0.",
+      "P2A-R2-03 (low -> P8G): detector_config is shallow-frozen via MappingProxyType(dict(...)); bbox/unclipped_bbox call len() before checking sequence type; _finite rejects numpy float32 scalars.",
+      "P2A-R2-04 (low -> P8G): _nonneg_int misses OverflowError and accepts exact float integers; _valid_box accepts 4-char numeric strings; match_one_to_one iterates candidates/truths twice.",
+      "P2A-R2-06 (low -> P8G): Comment wording in test_control_rotating_only_min_max_corners_is_wrong can be clearer; assertion (0, 2) != (0, 1) is mathematically valid.",
+      "_detect_faces constructs a fresh local RescueBudget(per_frame=3) without calling start_frame(frame_index), setting per_job, or setting max_concurrent; _rescue_rotated calls request() sequentially rather than acquire_lease()/release_lease().",
+      "needs_review uses list.pop(0) (O(n) for large max_review); direct attribute reads are unlocked; release_lease() clamps silently at 0.",
+      "detector_config is shallow-frozen via MappingProxyType(dict(...)); bbox/unclipped_bbox call len() before checking sequence type; _finite rejects numpy float32 scalars.",
+      "_nonneg_int misses OverflowError and accepts exact float integers; _valid_box accepts 4-char numeric strings; match_one_to_one iterates candidates/truths twice.",
+      "Comment wording in test_control_rotating_only_min_max_corners_is_wrong can be clearer; assertion (0, 2) != (0, 1) is mathematically valid."
+    ],
+    "claims": []
+  }
+}

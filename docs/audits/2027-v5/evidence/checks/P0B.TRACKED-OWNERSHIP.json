@@ -1,0 +1,12 @@
+{
+  "stage_id": "P0B",
+  "check_id": "P0B.TRACKED-OWNERSHIP",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "The P0B audit retained uncertain paths and proposed no source deletion. Dynamic reference coverage and full worktree attribution remain limited to the author-supplied P0B scope.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "scripts/cleanup.py",
+    "app/tests/test_cleanup_script.py"
+  ]
+}

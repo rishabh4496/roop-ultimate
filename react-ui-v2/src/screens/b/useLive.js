@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getJSON, postJSON } from '@engine/api';
 import { notify } from '../../ui/controls';
+import { useStudio } from '../../engine/studio';
+import { buildPreviewPayload } from '../../engine/payload';
+import { consentScope, confirmAuthorization } from '../../engine/consent';
 import { readPref, writePref, clamp } from './prefs';
 
 // The live camera, as the ENGINE reports it (docs/LIVE_MODE.md, app/routes_livecam.py, roop/virtualcam.py).
@@ -34,6 +37,36 @@ function loadForm() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+export function liveConsentScope(form, target, studio) {
+  const capture = form.source === 'webcam'
+    ? `webcam device ${form.cam}`
+    : `${form.source} ${target || '(no target selected)'}`;
+  const payload = buildPreviewPayload(studio, { frame: studio.frame || 1, swap: true });
+  payload.target_media_id = `live:${form.source}:${form.source === 'webcam' ? form.cam : target || 'unselected'}`;
+  const scoped = consentScope({ target_name: `Live capture: ${capture}`, payload }, studio);
+  return `${scoped}\nOperation: process this capture in real time${form.obs ? ' and optionally send it to the OBS virtual camera' : ''}.`;
+}
+
+/** The UI's existing prompt may pass an explicit true; direct hook callers must confirm here. */
+export async function requestLiveCameraStart({ form, target, audioIn, audioOut, studio, consentAttested = false }) {
+  if (consentAttested !== true && !confirmAuthorization('starting live face swapping', [liveConsentScope(form, target, studio)])) {
+    return { cancelled: true };
+  }
+  const body = {
+    cam_number: form.cam,
+    resolution: form.res,
+    fps: form.fps,
+    detector_interval: form.interval,
+    stream_obs: form.obs,
+    audio_input_device: form.audio && audioIn !== '' ? Number(audioIn) : null,
+    audio_output_device: form.audio && audioOut !== '' ? Number(audioOut) : null,
+    source_type: form.source,
+    consent_attested: true,
+  };
+  if (form.source !== 'webcam') body.target_id = target || null;
+  return { cancelled: false, response: await postJSON('/api/livecam/start', body, { timeout: 0 }) };
+}
 
 export default function useLive() {
   const [form, setFormState] = useState(loadForm);
@@ -115,22 +148,18 @@ export default function useLive() {
     if (alive.current) setPending('');
   }, []);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (consentAttested = false) => {
     if (!begin('start')) return;
     setStartError('');
     try {
-      const body = {
-        cam_number: form.cam,
-        resolution: form.res,
-        fps: form.fps,
-        detector_interval: form.interval,
-        stream_obs: form.obs,
-        audio_input_device: form.audio && audioIn !== '' ? Number(audioIn) : null,
-        audio_output_device: form.audio && audioOut !== '' ? Number(audioOut) : null,
-        source_type: form.source,
-      };
-      if (form.source !== 'webcam') body.target_id = target || null;
-      await postJSON('/api/livecam/start', body, { timeout: 0 });
+      const startResult = await requestLiveCameraStart({
+        form, target, audioIn, audioOut, studio: useStudio.getState(), consentAttested,
+      });
+      if (startResult.cancelled) {
+        const why = 'Live camera authorization cancelled.';
+        setStartError(why); notify(why, 'warn');
+        return;
+      }
       // 200 only means the session was created: the device opens in the engine's capture thread. Ask until it
       // reports itself active, or says why it is not.
       let st = null;

@@ -1,0 +1,25 @@
+{
+  "reviewer_id": "P0CValidatorNextStageIndependentReview_20261220T1538Z",
+  "writer_id": "CodexRoot_validator_and_ledger_next_stage_test_writer",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent review of the V5 P0C validator next-stage semantics and its regression test. scripts/verification/validate_v5_stage_ledger.py SHA-256 F48AFF7C22184BA77E73BA93725C985053FCA0948A244817F2FF71E4C11AAC18; tests/test_v5_stage_ledger.py SHA-256 65AE845B9F3B867A8671823FB58580A8D3706C89A770E9A13E772C06405B7D80. This decision applies only to the reviewed semantics change, not to P0C stage acceptance.",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "The validator compares ledger.next_stage with the first receipt that actually fails validation, or with the next manifest stage after a wholly valid listed prefix. It still preserves all receipt and gate errors and returns valid=false when any error remains. The regression covers an invalid P0B receipt with next_stage=P0B; no acceptance criterion is weakened.",
+      "paths": [
+        "scripts/verification/validate_v5_stage_ledger.py:1340-1345",
+        "tests/test_v5_stage_ledger.py:1452-1466"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "summary": "P0C stage requalification is incomplete. The P0C receipt still binds previous validator and test hashes; current required P0C suites and logs, source/test evidence hashes, receipt/ledger references, and the final required prefix-validation command must be reconciled. The independent reviewer did not run tests.",
+      "paths": [
+        "docs/audits/2027-v5/P0C.json",
+        "scripts/verification/validate_v5_stage_ledger.py",
+        "tests/test_v5_stage_ledger.py"
+      ]
+    }
+  ]
+}

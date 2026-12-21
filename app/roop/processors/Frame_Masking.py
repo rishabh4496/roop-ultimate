@@ -28,6 +28,8 @@ class Frame_Masking():
             self.devicename = self.plugin_options["devicename"]
             self.devicename = self.devicename.replace('mps', 'cpu')
             model_path = resolve_relative_path('../models/Frame/isnet-general-use.onnx')
+            from roop.model_integrity import require_admitted_model_file
+            require_admitted_model_file(model_path)
             from roop.utilities import get_onnx_session_options
             providers, _precision = providers_for(
                 'frame_masking:isnet', roop.globals.execution_providers, model_path)

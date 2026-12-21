@@ -1,0 +1,4 @@
+COMMAND: python --version
+CWD: repo root
+EXIT=0
+Python 3.15.2

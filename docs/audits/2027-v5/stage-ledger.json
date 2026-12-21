@@ -1,0 +1,219 @@
+{
+  "schema_version": 2,
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "manifest_sha256": "ca7aa91b1e696c0179643c0e308f1c3baaa7ea9fa597431d82dd21096e679a39",
+  "next_stage": null,
+  "stages": [
+    {
+      "stage_id": "P0A",
+      "receipt": "docs/audits/2027-v5/P0A.json",
+      "sha256": "79816890613cc96412661ff008edd1216e1979f4dc2fa46f3c8ed74fe849171d"
+    },
+    {
+      "stage_id": "P0B",
+      "receipt": "docs/audits/2027-v5/P0B.json",
+      "sha256": "2c0a13290c432d135de44fcfcebbd6c23f144a32c05e9cdad8bc66ee18f20f28"
+    },
+    {
+      "stage_id": "P0C",
+      "receipt": "docs/audits/2027-v5/P0C.json",
+      "sha256": "e597b4b35dde77a2d026921c1cf6ef9f6567d58b5d0ec3d1a831aacf272818db"
+    },
+    {
+      "stage_id": "P0D",
+      "receipt": "docs/audits/2027-v5/P0D.json",
+      "sha256": "d11dd2040da003d4d1b2a5ccf61a70e61c48356be48d9e0a29f82cddf665d186"
+    },
+    {
+      "stage_id": "P1A",
+      "receipt": "docs/audits/2027-v5/P1A.json",
+      "sha256": "d3a4d1d15b57c423b09e7e45d515a165334600c0ad53a4b7d17b1839949ece85"
+    },
+    {
+      "stage_id": "P1B",
+      "receipt": "docs/audits/2027-v5/P1B.json",
+      "sha256": "d25932defaae61650d2257218b8b09636f0269a39533b249278c1c21207f4e49"
+    },
+    {
+      "stage_id": "P1C",
+      "receipt": "docs/audits/2027-v5/P1C.json",
+      "sha256": "ca2245ac1a1351540e828999bf3e80401efd98716dcc95a987267b8249f59515"
+    },
+    {
+      "stage_id": "P1D",
+      "receipt": "docs/audits/2027-v5/P1D.json",
+      "sha256": "75f818d4ad9843dbd6c0d991060f84fbac503ff5cd8675a918abeedfeb5e0380"
+    },
+    {
+      "stage_id": "P1E",
+      "receipt": "docs/audits/2027-v5/P1E.json",
+      "sha256": "a6844cb6f2ec4866882750742366eaf5a49913e3b277262cf93ba4a7fb171275"
+    },
+    {
+      "stage_id": "P1F",
+      "receipt": "docs/audits/2027-v5/P1F.json",
+      "sha256": "3fb478f30ba31fd82601d1bdd43453ecafd171927c6c0ec03a56190ad34ad4cc"
+    },
+    {
+      "stage_id": "P1G",
+      "receipt": "docs/audits/2027-v5/P1G.json",
+      "sha256": "009f7625867e0bc63b4bcec530e8c8a537e26f42b6fb44c896382119680aad0d"
+    },
+    {
+      "stage_id": "P2A",
+      "receipt": "docs/audits/2027-v5/P2A.json",
+      "sha256": "8bc263e9dc80673c09a210d289bcffee25fd9af3a5c2931bc795fb6187e0f70f"
+    },
+    {
+      "stage_id": "P2B",
+      "receipt": "docs/audits/2027-v5/P2B.json",
+      "sha256": "ee216d4cca066bc407df58f1ab43f4f92c5fa1713016bc3665a2add07e985628"
+    },
+    {
+      "stage_id": "P2C",
+      "receipt": "docs/audits/2027-v5/P2C.json",
+      "sha256": "63ab3c58bd6e0360d51a7d9641a0e1d5cca7941b182c3c8eb31eaca4434a6de8"
+    },
+    {
+      "stage_id": "P2D",
+      "receipt": "docs/audits/2027-v5/P2D.json",
+      "sha256": "02bcfa278ca827ff5992ea11f49902d8e3adda1aa757999411d35362d70d836e"
+    },
+    {
+      "stage_id": "P3A",
+      "receipt": "docs/audits/2027-v5/P3A.json",
+      "sha256": "ea3a277e609fbb5562c3f4d24074c88d76b242bd6053dff9dd3bdfdee96cad69"
+    },
+    {
+      "stage_id": "P3B",
+      "receipt": "docs/audits/2027-v5/P3B.json",
+      "sha256": "1f579f3b085bcd03b0f01b8611d5c79dfa207eb1fea8fee30a7f0fc69f1af466"
+    },
+    {
+      "stage_id": "P3C",
+      "receipt": "docs/audits/2027-v5/P3C.json",
+      "sha256": "9fa044ed3bf5ebad7864afc8806141cfc5b7de5eee972bc2f5fdf0d84841014d"
+    },
+    {
+      "stage_id": "P4A",
+      "receipt": "docs/audits/2027-v5/P4A.json",
+      "sha256": "99dd040f2efd96918eb75205351c7307c4a7d128d3b10683630fdbc67bb62b81"
+    },
+    {
+      "stage_id": "P4B",
+      "receipt": "docs/audits/2027-v5/P4B.json",
+      "sha256": "e2c1b70b01da2b0f979ea039ea68dd7c140de115cb620404e75f131540de0a42"
+    },
+    {
+      "stage_id": "P4C",
+      "receipt": "docs/audits/2027-v5/P4C.json",
+      "sha256": "9605b28de03725cfc8a74ae8a250369f635088a06ef4cc8aaf5e479eb0cf99ca"
+    },
+    {
+      "stage_id": "P5A",
+      "receipt": "docs/audits/2027-v5/P5A.json",
+      "sha256": "75ef67c76557559b47c5b4248088acc463e29261cff8074c4ee34e650b735352"
+    },
+    {
+      "stage_id": "P5B",
+      "receipt": "docs/audits/2027-v5/P5B.json",
+      "sha256": "7dc5d6c7aeb4b9b051d612c254fd3f79dab0ba7330a2296cc72d7ea835e63925"
+    },
+    {
+      "stage_id": "P5C",
+      "receipt": "docs/audits/2027-v5/P5C.json",
+      "sha256": "dfe86daaa8763167f96048a9e8e49b837cc1a207c48c988320945c788bce952e"
+    },
+    {
+      "stage_id": "P5D",
+      "receipt": "docs/audits/2027-v5/P5D.json",
+      "sha256": "21fc7b49f287101857c9eee0dfa778a6542d99a4793febe1a2a0e3f2a48a749d"
+    },
+    {
+      "stage_id": "P5E",
+      "receipt": "docs/audits/2027-v5/P5E.json",
+      "sha256": "c9aafa53d4367f28328e65061ff6ab9e399955d18da749491752b857dc05210b"
+    },
+    {
+      "stage_id": "P5F",
+      "receipt": "docs/audits/2027-v5/P5F.json",
+      "sha256": "b37f59d3677992a80ec7c4f81001bc191dbb89913d28a7650a7d904392329690"
+    },
+    {
+      "stage_id": "P6A",
+      "receipt": "docs/audits/2027-v5/P6A.json",
+      "sha256": "71c99e285ad9bb7f6d0214684b04bb3fd24633d1b3f0a46094a7dbadc7cec546"
+    },
+    {
+      "stage_id": "P6B",
+      "receipt": "docs/audits/2027-v5/P6B.json",
+      "sha256": "b92b174b0135a2e8c2bc9e9120ae228ff337ddeb470b420d08a89f9be9a559f5"
+    },
+    {
+      "stage_id": "P6C",
+      "receipt": "docs/audits/2027-v5/P6C.json",
+      "sha256": "18ac28d79278254ad189f890d5bc06d8d72447f392a69709c00802a017d9ee3f"
+    },
+    {
+      "stage_id": "P6D",
+      "receipt": "docs/audits/2027-v5/P6D.json",
+      "sha256": "7d8f139559a4722e61a806476de9c70b7f5ac823a0a60a1559085c516e34d90a"
+    },
+    {
+      "stage_id": "P7A",
+      "receipt": "docs/audits/2027-v5/P7A.json",
+      "sha256": "6f8e23757f027210e6e8e55c985f404454efcaded6b2dc6ed5c458a0d85f6f80"
+    },
+    {
+      "stage_id": "P7B",
+      "receipt": "docs/audits/2027-v5/P7B.json",
+      "sha256": "e518aad8daccbbf580b12643e3b2fcbb2d6cfb633c3fe7b6ae35a2d69e7b8256"
+    },
+    {
+      "stage_id": "P7C",
+      "receipt": "docs/audits/2027-v5/P7C.json",
+      "sha256": "0c87eb89a9cc470a4d2f20a35e06845bd2fe4345f4c97d3cbb1512003526fb1a"
+    },
+    {
+      "stage_id": "P7D",
+      "receipt": "docs/audits/2027-v5/P7D.json",
+      "sha256": "6dd7b3032f4f2fabd8aaa799811cea60804db8b99f3f544b355d47a73997aa7b"
+    },
+    {
+      "stage_id": "P8A",
+      "receipt": "docs/audits/2027-v5/P8A.json",
+      "sha256": "c9c831250a02247bf4d5abeceb39c8fa18aeb9f8ae9bb7c3554e1922dbb46259"
+    },
+    {
+      "stage_id": "P8B",
+      "receipt": "docs/audits/2027-v5/P8B.json",
+      "sha256": "71a57d992d03c69a973c6ce358cebf61bffdd6216edc18c03c44137edbf849b3"
+    },
+    {
+      "stage_id": "P8C",
+      "receipt": "docs/audits/2027-v5/P8C.json",
+      "sha256": "a7fd2bf25d75793e655fcc90ed6faaecdafc98d66b5ac14f8079002ecee09e2d"
+    },
+    {
+      "stage_id": "P8D",
+      "receipt": "docs/audits/2027-v5/P8D.json",
+      "sha256": "f979de0448e09ba685562c4ac1abcc6ca5f2f5b266471bad8aaab0d74ed88338"
+    },
+    {
+      "stage_id": "P8E",
+      "receipt": "docs/audits/2027-v5/P8E.json",
+      "sha256": "1321c0226c01277c215e7be6e1aa82254f5487805d60f701704afccf3bae7dad"
+    },
+    {
+      "stage_id": "P8F",
+      "receipt": "docs/audits/2027-v5/P8F.json",
+      "sha256": "6636241c9f22466efaa7b00a7bb4b641ca8b9c0297b194d3310503b8e081cd35"
+    },
+    {
+      "stage_id": "P8G",
+      "receipt": "docs/audits/2027-v5/P8G.json",
+      "sha256": "3e12f9ba5800ee13c30f01de3e310fb42dcb39f1004ff67f79f366a4d8bcb6ba"
+    }
+  ],
+  "deferred_worktree_paths": []
+}

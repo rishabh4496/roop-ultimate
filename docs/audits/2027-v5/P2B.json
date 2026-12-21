@@ -1,0 +1,584 @@
+{
+  "id": "P2B",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P2A"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P2BWriter",
+      "role": "P2B writer",
+      "model": "Antigravity (main agent)",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/roop/face_3d_recon.py",
+        "app/roop/face_analyser.py",
+        "app/roop/face_util.py",
+        "app/roop/head_pose.py",
+        "app/roop/pose_quality.py",
+        "app/roop/pose_source_selector.py",
+        "app/roop/visibility_alignment.py",
+        "app/tests/test_p2b_crop_consumer.py",
+        "app/tests/test_p2b_visibility_alignment.py",
+        "app/tests/test_visibility_alignment.py",
+        "docs/audits/2027-v5/P2B.md",
+        "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+        "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "id": "P2BReviewer",
+      "role": "P2B independent review",
+      "model": "research subagent (read-only)",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+        "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md"
+      ]
+    }
+  ],
+  "changed_paths": [
+    "app/roop/face_3d_recon.py",
+    "app/roop/face_analyser.py",
+    "app/roop/face_util.py",
+    "app/roop/head_pose.py",
+    "app/roop/pose_quality.py",
+    "app/roop/pose_source_selector.py",
+    "app/roop/visibility_alignment.py",
+    "app/tests/test_p2b_crop_consumer.py",
+    "app/tests/test_p2b_visibility_alignment.py",
+    "app/tests/test_visibility_alignment.py",
+    "docs/audits/2027-v5/P2B.md",
+    "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+    "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+    "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+    "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log",
+    "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+    "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md",
+    "docs/audits/UPGRADE_CONTRACT.md"
+  ],
+  "current_callsite_consumer": [
+    "app/roop/face_util.py:estimate_norm",
+    "app/roop/face_util.py:align_crop",
+    "app/roop/face_analyser.py:canonicalize_face_alignment",
+    "app/roop/visibility_alignment.py:qualify_alignment"
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": "app/roop/face_3d_recon.py",
+      "sha256": "22dadd4a9a30e638c59d53fa278f30862668c36bab3a94efdbd426dbc567f4f3"
+    },
+    {
+      "path": "app/roop/face_analyser.py",
+      "sha256": "c1125f05e89d341540347b4a551783f46f2350737ee98858cf4fe146e6c5130f"
+    },
+    {
+      "path": "app/roop/face_util.py",
+      "sha256": "9b1e6b43bf4e5835fe70dcc5f1a274346494debf716f48806b83bc623ee2e2fb"
+    },
+    {
+      "path": "app/roop/head_pose.py",
+      "sha256": "296e874e046558b41582b0c9353ab14a853b1160a0b593b0b32bc8ae27a18a88"
+    },
+    {
+      "path": "app/roop/pose_quality.py",
+      "sha256": "4be3240ba8c5abbdca452bb1b13c19c81d0179eb792eb058484c875dfa78beb0"
+    },
+    {
+      "path": "app/roop/pose_source_selector.py",
+      "sha256": "b5a81ac207121aeff1b4481f926e09720dcc00798b5d6ac78552afeb337dec0d"
+    },
+    {
+      "path": "app/roop/visibility_alignment.py",
+      "sha256": "4123adc3824bb316dca51925f672a391447a71203109428676d96d6da6cfaf09"
+    },
+    {
+      "path": "app/tests/test_p2b_crop_consumer.py",
+      "sha256": "7b88e849943f8b06ae6916687d36be5eb2c60506b04e663aeba4e38e25ae3bd2"
+    },
+    {
+      "path": "app/tests/test_p2b_visibility_alignment.py",
+      "sha256": "1123f3c71a22a0ffddbe209feef90d648c5fb0d6a78808a9776830f07fee27f6"
+    },
+    {
+      "path": "app/tests/test_visibility_alignment.py",
+      "sha256": "f0985ca41316eb3c681cd11b267fb4775fb3c733b91f135c3a6248d5a3abc7b3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log",
+      "sha256": "933cf8542d85ca763c473ac5c37f61972d25063aa1f14089e36a1c370d2d709e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+      "sha256": "d5d7a5805d792570b9bd6ff549a475639531d8ca4b876228642bc2729caea4c1"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+      "sha256": "ac659a0bfcc68b3885c641679267769d624d130b8c19c827f702926faa0b515a"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+      "sha256": "54b89a2b5ed8e5c4e5d2ef3490b52f87fa1a6db341c39ff55a4d8b67dc9fbe92"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json",
+      "sha256": "23fb85e600a0cc1efed117ed498b88de1753445d0fbb5ead274eac8758be0385"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+      "sha256": "1c021c75cc1950d91f8e2b2cacf0fe07b7e1e73c3bbd93598acf8f9ee2dd3822"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md",
+      "sha256": "61d80ebc26178a187f7c178530adc1509e44867c465eb53eaf40941fdaadbcbe"
+    },
+    {
+      "path": "docs/audits/2027-v5/P2B.md",
+      "sha256": "d4f6658568d15033c889ddf4b9d8e940b8165cd7f7bfeace540d3ba398cfe1ce"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows 11 workstation",
+    "provider": "synthetic and unit-level runs"
+  },
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "python -m pytest app/tests/test_head_pose.py app/tests/test_pose_canonicalization.py app/tests/test_pose_quality.py app/tests/test_pose_shape.py app/tests/test_stage3_single_resample_paste.py app/tests/test_nonfrontal_mask_path.py app/tests/test_face_pose_source.py app/tests/test_engine3d_projection.py -q",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 162,
+      "failed": 0,
+      "skipped": 0,
+      "skipped_count": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log",
+      "log_sha256": "933cf8542d85ca763c473ac5c37f61972d25063aa1f14089e36a1c370d2d709e",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P2B.alignment-tests"
+    }
+  ],
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83"
+  },
+  "candidate": {
+    "P2B.alignment-tests": "162 passed, exit 0"
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P2B.md records each check and its limits.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/P2B.md"
+      ]
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Every required check has a record.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json"
+      ]
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "All non-mutable evidence artifacts are hashed.",
+      "artifact_paths": [
+        "app/roop/face_3d_recon.py",
+        "app/roop/face_analyser.py",
+        "app/roop/face_util.py",
+        "app/roop/head_pose.py",
+        "app/roop/pose_quality.py",
+        "app/roop/pose_source_selector.py",
+        "app/roop/visibility_alignment.py",
+        "app/tests/test_p2b_crop_consumer.py",
+        "app/tests/test_p2b_visibility_alignment.py",
+        "app/tests/test_visibility_alignment.py",
+        "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log",
+        "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+        "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md",
+        "docs/audits/2027-v5/P2B.md",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Independent review P2B_FinalReviewer_20261220.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+        "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md"
+      ]
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "When qualify_alignment abstains, estimate_norm logs via roop.degrade.swallowed and falls back to unweighted SimilarityTransform; canonicalize_face_alignment reports alignment_fallback=True and alignment_reason in info.",
+  "rollback": "All changes are uncommitted in the feature worktree .worktrees/feat-roop-ultimate-2027.",
+  "reviewer": {
+    "id": "P2B_FinalReviewer_20261220",
+    "writer": "antigravity-p2b-writer",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+    "evidence_sha256": "1c021c75cc1950d91f8e2b2cacf0fe07b7e1e73c3bbd93598acf8f9ee2dd3822",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md",
+    "companion_sha256": "61d80ebc26178a187f7c178530adc1509e44867c465eb53eaf40941fdaadbcbe"
+  },
+  "chief_approval": "Recorded for validator decision.",
+  "evidence_artifacts": [
+    {
+      "path": "app/roop/face_3d_recon.py",
+      "sha256": "22dadd4a9a30e638c59d53fa278f30862668c36bab3a94efdbd426dbc567f4f3",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/face_analyser.py",
+      "sha256": "c1125f05e89d341540347b4a551783f46f2350737ee98858cf4fe146e6c5130f",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/face_util.py",
+      "sha256": "9b1e6b43bf4e5835fe70dcc5f1a274346494debf716f48806b83bc623ee2e2fb",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/head_pose.py",
+      "sha256": "296e874e046558b41582b0c9353ab14a853b1160a0b593b0b32bc8ae27a18a88",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/pose_quality.py",
+      "sha256": "4be3240ba8c5abbdca452bb1b13c19c81d0179eb792eb058484c875dfa78beb0",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/pose_source_selector.py",
+      "sha256": "b5a81ac207121aeff1b4481f926e09720dcc00798b5d6ac78552afeb337dec0d",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/visibility_alignment.py",
+      "sha256": "4123adc3824bb316dca51925f672a391447a71203109428676d96d6da6cfaf09",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p2b_crop_consumer.py",
+      "sha256": "7b88e849943f8b06ae6916687d36be5eb2c60506b04e663aeba4e38e25ae3bd2",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p2b_visibility_alignment.py",
+      "sha256": "1123f3c71a22a0ffddbe209feef90d648c5fb0d6a78808a9776830f07fee27f6",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_visibility_alignment.py",
+      "sha256": "f0985ca41316eb3c681cd11b267fb4775fb3c733b91f135c3a6248d5a3abc7b3",
+      "kind": "source"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log",
+      "sha256": "933cf8542d85ca763c473ac5c37f61972d25063aa1f14089e36a1c370d2d709e",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+      "sha256": "d5d7a5805d792570b9bd6ff549a475639531d8ca4b876228642bc2729caea4c1",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+      "sha256": "ac659a0bfcc68b3885c641679267769d624d130b8c19c827f702926faa0b515a",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+      "sha256": "54b89a2b5ed8e5c4e5d2ef3490b52f87fa1a6db341c39ff55a4d8b67dc9fbe92",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json",
+      "sha256": "23fb85e600a0cc1efed117ed498b88de1753445d0fbb5ead274eac8758be0385",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+      "sha256": "1c021c75cc1950d91f8e2b2cacf0fe07b7e1e73c3bbd93598acf8f9ee2dd3822",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md",
+      "sha256": "61d80ebc26178a187f7c178530adc1509e44867c465eb53eaf40941fdaadbcbe",
+      "kind": "review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/P2B.md",
+      "sha256": "d4f6658568d15033c889ddf4b9d8e940b8165cd7f7bfeace540d3ba398cfe1ce",
+      "kind": "stage_report"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "contract"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P2B.md records each check and its limits.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P2B.md"
+        ],
+        "command_ids": [
+          "P2B.alignment-tests"
+        ],
+        "check_ids": [
+          "P2B.VISIBLE_SUPPORT",
+          "P2B.CROP_CONSUMER",
+          "P2B.ALIGNMENT_QUALIFICATION",
+          "P2B.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Every required check has a record.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+          "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+          "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+          "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [
+          "P2B.alignment-tests"
+        ],
+        "check_ids": [
+          "P2B.VISIBLE_SUPPORT",
+          "P2B.CROP_CONSUMER",
+          "P2B.ALIGNMENT_QUALIFICATION",
+          "P2B.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All non-mutable evidence artifacts are hashed.",
+        "artifact_paths": [
+          "app/roop/face_3d_recon.py",
+          "app/roop/face_analyser.py",
+          "app/roop/face_util.py",
+          "app/roop/head_pose.py",
+          "app/roop/pose_quality.py",
+          "app/roop/pose_source_selector.py",
+          "app/roop/visibility_alignment.py",
+          "app/tests/test_p2b_crop_consumer.py",
+          "app/tests/test_p2b_visibility_alignment.py",
+          "app/tests/test_visibility_alignment.py",
+          "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log",
+          "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+          "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+          "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+          "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+          "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md",
+          "docs/audits/2027-v5/P2B.md",
+          "docs/audits/UPGRADE_CONTRACT.md"
+        ],
+        "command_ids": [
+          "P2B.alignment-tests"
+        ],
+        "check_ids": [
+          "P2B.VISIBLE_SUPPORT",
+          "P2B.CROP_CONSUMER",
+          "P2B.ALIGNMENT_QUALIFICATION",
+          "P2B.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review P2B_FinalReviewer_20261220.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+          "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md"
+        ],
+        "command_ids": [
+          "P2B.alignment-tests"
+        ],
+        "check_ids": [
+          "P2B.VISIBLE_SUPPORT",
+          "P2B.CROP_CONSUMER",
+          "P2B.ALIGNMENT_QUALIFICATION",
+          "P2B.INDEPENDENT-REVIEW"
+        ]
+      }
+    ],
+    "required_tiers": [],
+    "tier_evidence": [],
+    "required_commands": [
+      {
+        "cwd": "repo root",
+        "command": "python -m pytest app/tests/test_head_pose.py app/tests/test_pose_canonicalization.py app/tests/test_pose_quality.py app/tests/test_pose_shape.py app/tests/test_stage3_single_resample_paste.py app/tests/test_nonfrontal_mask_path.py app/tests/test_face_pose_source.py app/tests/test_engine3d_projection.py -q",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 162,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log",
+        "log_sha256": "933cf8542d85ca763c473ac5c37f61972d25063aa1f14089e36a1c370d2d709e",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P2B.alignment-tests"
+      }
+    ],
+    "acceptance_evidence": [
+      {
+        "id": "P2B.VISIBLE_SUPPORT",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "weighted_similarity and qualify_alignment reject collinear src/dst, non-finite coords/weights, mismatched shapes, and imputed points; P2B-07/P2B-10 low notes carried forward. No production caller passes live occlusion weights yet.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json"
+        ],
+        "command_ids": [
+          "P2B.alignment-tests"
+        ]
+      },
+      {
+        "id": "P2B.CROP_CONSUMER",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "estimate_norm, align_crop, and canonicalize_face_alignment accept and forward sar=/weights=/predicted= with float64 SAR display-space conversion and abstention logging via roop.degrade.swallowed. ProcessMgr.py:5878 aligns before process_mask at 6400.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json"
+        ],
+        "command_ids": [
+          "P2B.alignment-tests"
+        ]
+      },
+      {
+        "id": "P2B.ALIGNMENT_QUALIFICATION",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "AlignmentQualification provenance surfaced in canonicalize_face_alignment info dict; manifest alignment suite (162 passed / 265 subtests) and supplemental tests (47 passed / 5 subtests) exit 0. No authorized real partial/profile render executed; isolated engine3d remains disabled; P2B-01 archived nose Y sign carried forward.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json"
+        ],
+        "command_ids": [
+          "P2B.alignment-tests"
+        ]
+      },
+      {
+        "id": "P2B.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent read-only review and delta re-review P2B_FinalReviewer_20261220 returned PASS_WITH_LIMITS (P2B-02,03,04,06,08,09,11 resolved; P2B-01,05 remainder,07,10 carried forward).",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "reviewer": {
+      "id": "P2B_FinalReviewer_20261220",
+      "writer": "antigravity-p2b-writer",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+      "evidence_sha256": "1c021c75cc1950d91f8e2b2cacf0fe07b7e1e73c3bbd93598acf8f9ee2dd3822",
+      "companion_path": "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md",
+      "companion_sha256": "61d80ebc26178a187f7c178530adc1509e44867c465eb53eaf40941fdaadbcbe"
+    },
+    "ownership": [
+      {
+        "path": "app/roop/face_3d_recon.py",
+        "owner": "P2B alignment owner"
+      },
+      {
+        "path": "app/roop/face_analyser.py",
+        "owner": "P2A detection owner"
+      },
+      {
+        "path": "app/roop/face_util.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/head_pose.py",
+        "owner": "P2B alignment owner"
+      },
+      {
+        "path": "app/roop/pose_quality.py",
+        "owner": "P2B alignment owner"
+      },
+      {
+        "path": "app/roop/pose_source_selector.py",
+        "owner": "P2B alignment owner"
+      },
+      {
+        "path": "app/roop/visibility_alignment.py",
+        "owner": "P2B alignment owner"
+      },
+      {
+        "path": "app/tests/test_p2b_crop_consumer.py",
+        "owner": "P2B alignment owner"
+      },
+      {
+        "path": "app/tests/test_p2b_visibility_alignment.py",
+        "owner": "P2B alignment owner"
+      },
+      {
+        "path": "app/tests/test_visibility_alignment.py",
+        "owner": "P2B alignment owner"
+      }
+    ],
+    "dependency_receipt_hashes": {
+      "P2A": "8bc263e9dc80673c09a210d289bcffee25fd9af3a5c2931bc795fb6187e0f70f"
+    },
+    "blockers": [],
+    "limitations": [
+      "No production caller passes real occlusion weights= or predicted= yet: app/roop/ProcessMgr.py:5878 calls canonicalize_face_alignment before self.process_mask runs at line 6400.",
+      "No authorized real partial-occlusion or profile-footage render test was executed; evidence covers unit/synthetic-pixel tests only.",
+      "P2B-01 (high -> P4C): CANONICAL_FACE_3D_5[2,1] = -0.095 is unchanged because it is the exact archived constant from angle_maths.md:1530 and pinned by tests/test_angles.py; retains -35.0 deg frontal pitch bias vs ArcFace 5pt template in estimate_head_pose_pnp and inverted Z sign relative to OpenCV +Z away (matching _REF3D_68).",
+      "Isolated app/roop/engine3d remains disabled (zero imports across app/roop/*.py and app/roop/processors/*.py).",
+      "P2B-05 (medium -> P8G): Shape mismatch and src/dst finiteness checks added in weighted_umeyama_alignment; collinearity check and scale=1.0 fallback remain carried forward (not on the qualify_alignment/estimate_norm crop-fit path).",
+      "P2B-07 (low -> P8G): Test comment fixed; scaled floor 0.05/n still lets [1,1,0.05,0,0] pass weighted_similarity at n=5 while qualify_alignment rejects it via OCCLUDED_BELOW=0.50.",
+      "P2B-10 (low -> P8G): _lmeds_similarity docstring mentions weighted median while computing unweighted np.median(r); sample_probability lacks h<2/w<2 and NaN guards.",
+      "CANONICAL_FACE_3D_5[2,1] = -0.095 is unchanged because it is the exact archived constant from angle_maths.md:1530 and pinned by tests/test_angles.py; retains -35.0 deg frontal pitch bias vs ArcFace 5pt template in estimate_head_pose_pnp and inverted Z sign relative to OpenCV +Z away (matching _REF3D_68).",
+      "Shape mismatch and src/dst finiteness checks added in weighted_umeyama_alignment; collinearity check and scale=1.0 fallback remain carried forward (not on the qualify_alignment/estimate_norm crop-fit path).",
+      "Test comment fixed; scaled floor 0.05/n still lets [1,1,0.05,0,0] pass weighted_similarity at n=5 while qualify_alignment rejects it via OCCLUDED_BELOW=0.50.",
+      "_lmeds_similarity docstring mentions weighted median while computing unweighted np.median(r); sample_probability lacks h<2/w<2 and NaN guards."
+    ],
+    "claims": []
+  }
+}

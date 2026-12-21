@@ -3,13 +3,18 @@
 Every case builds its own tree in a temp dir; nothing here touches a real install.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, APP)
@@ -125,6 +130,27 @@ class PinokioScratchTest(_Launcher):
         self.assertEqual(cleanup._package_caches(), [])
 
 
+class ScratchRaceTest(_Launcher):
+    def test_disappearing_nested_cache_paths_do_not_abort_scan(self):
+        base = os.path.join(self.home, "cache", "TEMP")
+        claude = os.path.join(base, "claude")
+        project = os.path.join(claude, "project")
+        os.makedirs(project)
+        cleanup.PINOKIO_HOME = self.home
+        original_listdir = os.listdir
+
+        with mock.patch.dict(os.environ, {"TEMP": base, "TMPDIR": base, "TMP": base}):
+            for vanished in (claude, project):
+                def listdir(path, vanished=vanished):
+                    if os.path.normcase(path) == os.path.normcase(vanished):
+                        raise FileNotFoundError(path)
+                    return original_listdir(path)
+
+                with self.subTest(vanished=vanished), mock.patch.object(
+                        os, "listdir", side_effect=listdir):
+                    self.assertEqual(cleanup._old_scratch(), [])
+
+
 class UploadsTest(_Launcher):
     def setUp(self):
         super().setUp()
@@ -146,6 +172,12 @@ class UploadsTest(_Launcher):
 
     def test_nothing_goes_while_a_project_is_resumable(self):
         self.project("PAUSED")
+        self.assertEqual(self.names(), set())
+
+    def test_nothing_goes_while_a_persisted_queue_job_is_active(self):
+        queue = {"jobs": [{"state": "PROCESSING", "target_path": self.used}]}
+        with open(os.path.join(self.app, "queue.json"), "w") as fh:
+            json.dump(queue, fh)
         self.assertEqual(self.names(), set())
 
     def test_a_corrupt_project_protects_everything(self):
@@ -231,6 +263,59 @@ class DriverStaleEngineTest(_Launcher):
         self.assertNotIn(os.path.join("fp16_gpu", "d_drv617.42_trt10.9.engine"), got)
 
 
+class StorageManagerLockTest(_Launcher):
+    def test_scan_lock_serializes_calls_on_one_manager(self):
+        from storage_manager import StorageManager
+
+        manager = StorageManager(project_root=self.root)
+        first_entered = threading.Event()
+        second_entered = threading.Event()
+        release_first = threading.Event()
+        state_lock = threading.Lock()
+        active = maximum = calls = 0
+        errors = []
+
+        def runtime():
+            nonlocal active, maximum, calls
+            with state_lock:
+                calls += 1
+                current = calls
+                active += 1
+                maximum = max(maximum, active)
+            if current == 1:
+                first_entered.set()
+                release_first.wait(2)
+            else:
+                second_entered.set()
+            with state_lock:
+                active -= 1
+            return {"references": set(), "active_work": False, "active_reasons": []}
+
+        manager._runtime = runtime
+
+        def scan():
+            try:
+                manager.scan()
+            except BaseException as exc:
+                errors.append(exc)
+
+        first = threading.Thread(target=scan)
+        second = threading.Thread(target=scan)
+        first.start()
+        self.assertTrue(first_entered.wait(1))
+        second.start()
+        try:
+            self.assertFalse(second_entered.wait(0.05))
+        finally:
+            release_first.set()
+        first.join(2)
+        second.join(2)
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(maximum, 1)
+
+
 class WorkProductTest(_Launcher):
     """Renders, project caches and uploads: deleted only past the keep window."""
 
@@ -267,6 +352,60 @@ class WorkProductTest(_Launcher):
     def test_renders_old_video_and_provenance_only(self):
         self.assertEqual(self.names(cleanup._old_renders, os.path.join(self.app, "output")),
                          {"old.mp4", "old.mp4.provenance.json"})
+
+    def test_symlinked_render_is_not_a_cleanup_candidate(self):
+        target = os.path.join(self.root, "external.mp4")
+        link = os.path.join(self.app, "output", "alias.mp4")
+        _touch(target, 10, b"target-data")
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlink creation unavailable: {exc}")
+        self.assertNotIn(link, cleanup._old_renders())
+        self.assertTrue(os.path.exists(target))
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction behavior")
+    def test_upload_scan_does_not_traverse_junction(self):
+        base = os.path.join(self.app, "temp", "api_uploads")
+        target = os.path.join(self.home, "external")
+        junction = os.path.join(base, "external")
+        os.makedirs(target)
+        _touch(os.path.join(target, "old.mp4"), 10, b"external")
+        result = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", junction, target],
+            capture_output=True, text=True)
+        if result.returncode:
+            self.skipTest(f"junction creation unavailable: {result.stderr}")
+        try:
+            candidates = cleanup._old_uploads()
+            prefix = os.path.normcase(junction + os.sep)
+            self.assertFalse(any(os.path.normcase(path).startswith(prefix)
+                                 for path in candidates))
+        finally:
+            if os.path.lexists(junction):
+                subprocess.run(["cmd", "/c", "rmdir", junction],
+                               capture_output=True, text=True, check=False)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction behavior")
+    def test_upload_scan_does_not_follow_junction_root(self):
+        app_root = os.path.join(self.root, "alternate-app")
+        base = os.path.join(app_root, "temp", "api_uploads")
+        target = os.path.join(self.home, "external-root")
+        os.makedirs(os.path.dirname(base))
+        os.makedirs(target)
+        _touch(os.path.join(target, "old.mp4"), 10, b"external")
+        result = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", base, target],
+            capture_output=True, text=True)
+        if result.returncode:
+            self.skipTest(f"junction creation unavailable: {result.stderr}")
+        try:
+            with mock.patch.object(cleanup, "APP", app_root):
+                self.assertEqual(cleanup._old_uploads(), [])
+        finally:
+            if os.path.lexists(base):
+                subprocess.run(["cmd", "/c", "rmdir", base],
+                               capture_output=True, text=True, check=False)
 
     def test_uploads_only_old_files(self):
         self.assertEqual(self.names(cleanup._old_uploads, os.path.join(self.app, "temp", "api_uploads")),
@@ -354,6 +493,105 @@ class SizeTest(unittest.TestCase):
             self.assertEqual(cleanup._size(d), 0)
             os.remove(b)
             self.assertEqual(cleanup._size(d), 1000)
+
+    def test_symlinked_file_is_not_counted_or_removed(self):
+        with tempfile.TemporaryDirectory() as d:
+            target, link = os.path.join(d, "target"), os.path.join(d, "link")
+            _touch(target, data=b"x" * 1000)
+            try:
+                os.symlink(target, link)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symlink creation unavailable: {exc}")
+            self.assertEqual(cleanup._size(link), 0)
+            freed, error = cleanup._remove(link)
+            self.assertEqual(freed, 0)
+            self.assertIn("link or junction", error)
+            self.assertTrue(os.path.islink(link))
+            self.assertTrue(os.path.exists(target))
+
+    def test_directory_symlink_is_not_traversed_or_removed(self):
+        with tempfile.TemporaryDirectory() as d:
+            target, link = os.path.join(d, "target"), os.path.join(d, "link")
+            os.makedirs(target)
+            _touch(os.path.join(target, "media.bin"), data=b"y" * 1000)
+            try:
+                os.symlink(target, link, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"directory symlink creation unavailable: {exc}")
+            self.assertEqual(cleanup._size(link), 0)
+            freed, error = cleanup._remove(link)
+            self.assertEqual(freed, 0)
+            self.assertIn("link or junction", error)
+            self.assertTrue(os.path.islink(link))
+            self.assertTrue(os.path.exists(os.path.join(target, "media.bin")))
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction behavior")
+    def test_junction_is_not_traversed_or_removed(self):
+        with tempfile.TemporaryDirectory() as d:
+            target, junction = os.path.join(d, "target"), os.path.join(d, "junction")
+            os.makedirs(target)
+            _touch(os.path.join(target, "media.bin"), data=b"z" * 1000)
+            result = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", junction, target],
+                capture_output=True, text=True)
+            if result.returncode:
+                self.skipTest(f"junction creation unavailable: {result.stderr}")
+            try:
+                self.assertEqual(cleanup._size(junction), 0)
+                freed, error = cleanup._remove(junction)
+                self.assertEqual(freed, 0)
+                self.assertIn("link or junction", error)
+                self.assertTrue(os.path.exists(os.path.join(target, "media.bin")))
+            finally:
+                if os.path.lexists(junction):
+                    subprocess.run(["cmd", "/c", "rmdir", junction],
+                                   capture_output=True, text=True, check=False)
+
+
+class CleanupExecutionTest(_Launcher):
+    def test_missing_candidate_is_a_noop_and_later_candidate_is_removed(self):
+        vanished = os.path.join(self.root, "scratch", "vanished")
+        later = os.path.join(self.root, "scratch", "later")
+        _touch(vanished)
+        _touch(later)
+
+        def find():
+            paths = [vanished, later]
+            os.remove(vanished)  # Simulate deletion after discovery, before clean().
+            return paths
+
+        output = io.StringIO()
+        with mock.patch.dict(cleanup.TARGETS, {
+                "p0b-race": ("Race fixture", "Temporary test fixture", find)}):
+            with contextlib.redirect_stdout(output):
+                cleanup.clean(["p0b-race"])
+        self.assertFalse(os.path.exists(later))
+        self.assertNotIn("could not be removed", output.getvalue())
+
+    def test_partial_failure_is_reported_and_later_candidate_is_removed(self):
+        failed = os.path.join(self.root, "scratch", "locked")
+        later = os.path.join(self.root, "scratch", "later")
+        _touch(failed)
+        _touch(later)
+        real_remove = cleanup._remove
+
+        def remove(path):
+            if path == failed:
+                return 0, "permission denied"
+            return real_remove(path)
+
+        output = io.StringIO()
+        with mock.patch.dict(cleanup.TARGETS, {
+                "p0b-partial": ("Partial fixture", "Temporary test fixture",
+                                lambda: [failed, later])}):
+            with mock.patch.object(cleanup, "_remove", side_effect=remove):
+                with contextlib.redirect_stdout(output):
+                    cleanup.clean(["p0b-partial"])
+        self.assertTrue(os.path.exists(failed))
+        self.assertFalse(os.path.exists(later))
+        self.assertIn("1 item(s) could not be removed", output.getvalue())
+
+
 
 
 if __name__ == "__main__":

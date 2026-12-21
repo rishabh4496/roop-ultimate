@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1E",
+  "check_id": "P1E-2D-UNQUALIFIED-FALLBACK",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Output is labelled 2D with no geometry claim. Members outside the archive root are dropped from the wrapper and not listed in the report; the verbatim backup keeps them.",
+  "command_ids": [
+    "P1E.migration-tests"
+  ],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json"
+  ],
+  "evidence": "Output is labelled 2D with no geometry claim. Members outside the archive root are dropped from the wrapper and not listed in the report; the verbatim backup keeps them."
+}

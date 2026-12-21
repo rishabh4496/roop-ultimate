@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from roop.degrade import swallowed
+from roop.model_integrity import sha256_file
+from roop.render_plan import migrate_project
 
 PROJECT_FORMAT = "roop-session"
 PROJECT_VERSION = 1
@@ -56,26 +58,45 @@ def _relative_path(path: str, project_path: str) -> str:
         return str(path)
 
 
+class MediaMismatchError(ValueError):
+    """A referenced media file is missing or no longer matches the content hash saved with the project."""
+
+
 def media_reference(path: str, project_path: str, *, kind: str = "media", asset_id: str | None = None) -> dict:
     absolute = os.path.abspath(os.path.expanduser(str(path)))
-    return {
+    reference = {
         "id": asset_id or uuid.uuid4().hex[:12],
         "kind": kind,
         "absolute_path": absolute,
         "relative_path": _relative_path(absolute, project_path),
         "name": os.path.basename(absolute),
     }
+    if os.path.isfile(absolute):
+        reference["sha256"] = sha256_file(absolute)
+    return reference
 
 
 def resolve_media(reference: Mapping[str, Any], project_path: str) -> str:
-    """Resolve a portable media reference, preferring a valid relative path."""
+    """Resolve a portable media reference, preferring a valid relative path.
+
+    A reference saved with a content hash resolves only to a file whose bytes still match it, so a lost or
+    replaced clip stops the render instead of being read silently. References without a hash (older projects)
+    resolve exactly as before.
+    """
     relative = str(reference.get("relative_path") or "")
-    if relative:
-        candidate = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(project_path)), relative))
-        if os.path.exists(candidate):
-            return candidate
     absolute = os.path.abspath(os.path.expanduser(str(reference.get("absolute_path") or "")))
-    return absolute
+    candidates = [os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(project_path)), relative))] if relative else []
+    candidates.append(absolute)
+    digest = reference.get("sha256")
+    if not digest:
+        if relative and os.path.exists(candidates[0]):
+            return candidates[0]
+        return absolute
+    for candidate in candidates:
+        if os.path.isfile(candidate) and sha256_file(candidate).lower() == str(digest).lower():
+            return candidate
+    name = reference.get("name") or os.path.basename(absolute)
+    raise MediaMismatchError(f"media '{name}' is missing or no longer matches the content hash saved with the project")
 
 
 def _asset_from_checkpoint(item: Mapping[str, Any], project_path: str, kind: str) -> dict:
@@ -237,6 +258,10 @@ def load_project(path: str, *, recover: bool = True) -> dict:
         raise ValueError("invalid or newer .roop project after recovery") from None
     if value.get("format") != PROJECT_FORMAT or version > PROJECT_VERSION:
         raise ValueError("invalid or newer .roop project after recovery")
+    if version == 0:
+        # A v0 file differs from v1 only by the missing stamp; stamp it so the migration path accepts it.
+        value["project_version"] = 1
+    value = migrate_project(value, PROJECT_VERSION)
     value["settings"] = _with_ultramax_defaults(value.get("settings") or {})
     return value
 
@@ -255,7 +280,7 @@ def append_journal(path: str, event: Mapping[str, Any]) -> None:
         os.fsync(fh.fileno())
 
 
-def recover_project(path: str, document: Mapping[str, Any] | None = None) -> dict:
+def recover_project(path: str, document: Mapping[str, Any] | None = None, *, persist: bool = True) -> dict:
     current = copy.deepcopy(dict(document or load_project(path, recover=False)))
     journal = Path(journal_path(path))
     if not journal.is_file():
@@ -277,7 +302,8 @@ def recover_project(path: str, document: Mapping[str, Any] | None = None) -> dic
                 continue
             candidate = event.get("project")
             if (event.get("op") == "snapshot" and isinstance(candidate, dict)
-                    and candidate.get("format") == PROJECT_FORMAT):
+                    and candidate.get("format") == PROJECT_FORMAT
+                    and candidate.get("id") == current.get("id")):
                 try:
                     version = int(candidate.get("project_version", 0))
                 except (TypeError, ValueError):
@@ -290,7 +316,8 @@ def recover_project(path: str, document: Mapping[str, Any] | None = None) -> dic
                     latest_stamp = stamp
     if latest:
         current = latest
-        _atomic_write(path, current)
+        if persist:
+            _atomic_write(path, current)
     return current
 
 

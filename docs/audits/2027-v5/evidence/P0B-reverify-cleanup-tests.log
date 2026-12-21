@@ -1,0 +1,19 @@
+$ pytest tests/test_cleanup_script.py tests/test_ui_api_surface.py tests/test_api_schema_parity.py -q -rs
+[cwd: app]
+[exit: 0]
+.......................sss....ssss...............                      [100%]
+============================== warnings summary ===============================
+app/tests/test_api_schema_parity.py::TestApiSchemaParity::test_settings_parity_with_schema_json
+  <WORKTREE>\app\roop\runtime_optimizer.py:610: DeprecationWarning: numpy.core is deprecated and has been renamed to numpy._core. The numpy._core namespace contains private NumPy internals and its use is discouraged, as NumPy internals can change without warning in any release. In practice, most real-world usage of numpy.core is to access functionality in the public NumPy API. If that is the case, use the public NumPy API. If not, you are using NumPy internals. If you would still like to access an internal attribute, use numpy._core._multiarray_umath.
+    features = getattr(getattr(np, "core", None), "_multiarray_umath", None)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_cleanup_script.py:356: symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: '<USER>\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{3f943da8-3e85-4627-960f-6c5623ee4702}\\Temp\\cleanup_script_5g5p9yw0\\api\\launcher\\external.mp4' -> '<USER>\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{3f943da8-3e85-4627-960f-6c5623ee4702}\\Temp\\cleanup_script_5g5p9yw0\\api\\launcher\\app\\output\\alias.mp4'
+SKIPPED [1] tests\test_cleanup_script.py:389: junction creation unavailable: Access is denied.
+SKIPPED [1] tests\test_cleanup_script.py:367: junction creation unavailable: Access is denied.
+SKIPPED [1] tests\test_cleanup_script.py:512: directory symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: '<USER>\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{3f943da8-3e85-4627-960f-6c5623ee4702}\\Temp\\tmp6ua4ciw5\\target' -> '<USER>\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{3f943da8-3e85-4627-960f-6c5623ee4702}\\Temp\\tmp6ua4ciw5\\link'
+SKIPPED [1] tests\test_cleanup_script.py:485: hard links unavailable
+SKIPPED [1] tests\test_cleanup_script.py:528: junction creation unavailable: Access is denied.
+SKIPPED [1] tests\test_cleanup_script.py:497: symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: '<USER>\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{3f943da8-3e85-4627-960f-6c5623ee4702}\\Temp\\tmpp8gr2a06\\target' -> '<USER>\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{3f943da8-3e85-4627-960f-6c5623ee4702}\\Temp\\tmpp8gr2a06\\link'
+42 passed, 7 skipped, 1 warning, 2 subtests passed in 1.88s

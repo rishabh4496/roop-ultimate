@@ -1,0 +1,12 @@
+﻿........................................................................ [ 28%]
+........................................................................ [ 56%]
+........................................................................ [ 84%]
+.........................................                                [100%]
+============================== warnings summary ===============================
+portable\runtime\venv\lib\site-packages\fastapi\telemetry\_api.py:10
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\portable\runtime\venv\lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+257 passed, 1 warning in 51.68s
+EXIT_CODE=0

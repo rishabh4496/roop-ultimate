@@ -18,15 +18,34 @@ import psutil
 
 from roop.ProcessOptions import ProcessOptions
 
-from roop.face_util import get_first_face, get_all_faces, analysis_pooled
+from roop.face_util import (
+    get_first_face,
+    get_all_faces,
+    analysis_pooled,
+    rotate_clockwise,
+    rotate_anticlockwise,
+    rotate_image_180,
+    face_rotation_action,
+    rotation_improves_upright,
+    swap_moved_the_face,
+    SWAP_MOVED_TOL,
+    solve_pose_5pt,
+    solve_pose_jaw_5pt,
+    _inverse_rotate_point_array,
+)
 from roop import face_util
+from roop import orientation
+from roop import stage0_preflight as _stage0
+from roop.observation_geometry import inverse_rotate_box
+from roop.processors.FaceSwapInsightFace import verify_tol_for as _swap_verify_tol_for
 from roop import runtime_banner as _runtime_banner
 from roop import baseline_probe as _bp
 from roop import restore_regions
+from roop import source_portfolio as _source_portfolio
 from roop import synthetic_label as _synthetic_label
 from roop import selected_routing
 from roop.face_util import estimate_norm
-from roop.face_analyser import FaceTracker
+from roop.face_analyser import FaceTracker, canonicalize_face_alignment
 from roop.lipsync_audio import frame_time
 from roop import mouth_custody
 from roop import linear_blend as _linear_blend
@@ -37,7 +56,8 @@ import roop.vr_util as vr
 
 from typing import Any, List, Callable
 from roop.typing import Frame, Face
-from roop.procmgr_masking import MaskingMixin
+from roop.procmgr_masking import MaskingMixin, nonfrontal_routing_enabled
+from roop.nonfrontal import NonFrontalRouter
 from roop.procmgr_color import ColorTransferMixin
 from roop.procmgr_merger import MergerMixin
 from roop.identity_detail import (restore_identity_detail,
@@ -49,14 +69,17 @@ from roop.adaptive_enhancer import evaluate_face_frame
 from roop.procmgr_tiling import PixelBoostMixin
 from roop.procmgr_tracking import TrackingMixin, track_source_index
 from roop.procmgr_batch import BatchProcessingMixin, should_emit_frame
+from roop.procmgr_stabilization import StabilizationSchedulingMixin
+from roop.one_euro import _MAX_WARMUP as _MAX_STAB_WARMUP, StreamingStabilizationHistory
 from roop.face_overlap import build_regions as build_face_regions, FaceRegion
 from roop import face_contact
 from roop import recognizer_adaface as _ada
+from roop.track_permission import TrackPermission, get_track_permission
 from roop.target_selection import (normalize_target_selection, resolve_processing_selection,
                                    selection_group_ids)
 from roop import live_preview as _live_preview
 from roop.procmgr_runtime import selected_hold_dist as _selected_hold_dist
-from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_CONF_BY_TRACK, AUDIT_OCC_CARRY, LOCK_MIN_DET, set_runtime_monitor, set_detailed_profiler
+from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_CONF_BY_TRACK, AUDIT_OCC_CARRY, LOCK_MIN_DET, VERIFY_SWAP, VERIFY_MIN_OFFAXIS, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, set_runtime_monitor, set_detailed_profiler
 from roop.stage_profiler import StageProfiler
 from roop.runtime_optimizer import RuntimeOptimizer, RuntimeMonitor, SafeAdaptiveController
 from roop.runtime_scheduler import UnifiedRuntimeScheduler
@@ -517,11 +540,14 @@ def _detect_face_in_roi(frame: np.ndarray, last_bbox: np.ndarray):
     crop_size = max(rx2 - rx1, ry2 - ry1)
     scale = max(1.0, 320.0 / crop_size)
     if scale > 1.1:
-        new_w = int((rx2 - rx1) * scale)
-        new_h = int((ry2 - ry1) * scale)
+        crop_w, crop_h = crop.shape[1], crop.shape[0]
+        new_w = int(crop_w * scale)
+        new_h = int(crop_h * scale)
         crop = cv2.resize(crop, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+        scale_x, scale_y = new_w / crop_w, new_h / crop_h
     else:
         scale = 1.0
+        scale_x = scale_y = 1.0
 
     try:
         # Hybrid detector mode deliberately removes buffalo_l's det_model after
@@ -535,8 +561,8 @@ def _detect_face_in_roi(frame: np.ndarray, last_bbox: np.ndarray):
         # leftmost in the crop: with 50% padding a neighbour is often in it too,
         # and `min(bbox[0])` handed back the bystander (audit M6). Judge in crop
         # coordinates, where last_bbox maps by the same offset and scale.
-        _lb = np.array([(x1 - rx1) * scale, (y1 - ry1) * scale,
-                        (x2 - rx1) * scale, (y2 - ry1) * scale], np.float32)
+        _lb = np.array([(x1 - rx1) * scale_x, (y1 - ry1) * scale_y,
+                        (x2 - rx1) * scale_x, (y2 - ry1) * scale_y], np.float32)
         _lc = np.array([(_lb[0] + _lb[2]) * 0.5, (_lb[1] + _lb[3]) * 0.5], np.float32)
 
         def _closeness(f):
@@ -554,20 +580,20 @@ def _detect_face_in_roi(frame: np.ndarray, last_bbox: np.ndarray):
         _swallowed("roop/ProcessMgr.py:478", _degrade_error, "fallback continued")
         return None
 
-    # Remap all 2-D coordinates from (scaled) crop space to full-frame space
+    # Boxes use half-open edges; landmarks use OpenCV's half-pixel resize centers.
     def _remap2d(pts):
         if pts is None:
             return None
         pts = pts.copy().astype(np.float32)
-        pts[:, 0] = pts[:, 0] / scale + rx1
-        pts[:, 1] = pts[:, 1] / scale + ry1
+        pts[:, 0] = (pts[:, 0] + 0.5) / scale_x - 0.5 + rx1
+        pts[:, 1] = (pts[:, 1] + 0.5) / scale_y - 0.5 + ry1
         return pts
 
     face.bbox = face.bbox.copy().astype(np.float32)
-    face.bbox[0] = face.bbox[0] / scale + rx1
-    face.bbox[1] = face.bbox[1] / scale + ry1
-    face.bbox[2] = face.bbox[2] / scale + rx1
-    face.bbox[3] = face.bbox[3] / scale + ry1
+    face.bbox[0] = face.bbox[0] / scale_x + rx1
+    face.bbox[1] = face.bbox[1] / scale_y + ry1
+    face.bbox[2] = face.bbox[2] / scale_x + rx1
+    face.bbox[3] = face.bbox[3] / scale_y + ry1
 
     if face.kps is not None:
         face.kps = _remap2d(face.kps)
@@ -575,8 +601,8 @@ def _detect_face_in_roi(frame: np.ndarray, last_bbox: np.ndarray):
         face.landmark_2d_106 = _remap2d(face.landmark_2d_106)
     if getattr(face, 'landmark_3d_68', None) is not None:
         lm3d = face.landmark_3d_68.copy().astype(np.float32)
-        lm3d[:, 0] = lm3d[:, 0] / scale + rx1
-        lm3d[:, 1] = lm3d[:, 1] / scale + ry1
+        lm3d[:, 0] = (lm3d[:, 0] + 0.5) / scale_x - 0.5 + rx1
+        lm3d[:, 1] = (lm3d[:, 1] + 0.5) / scale_y - 0.5 + ry1
         lm3d[:, 2] = lm3d[:, 2] / scale          # depth scales with image scale
         face.landmark_3d_68 = lm3d
 
@@ -665,7 +691,8 @@ def _with_unit_embedding(inputface, unit):
     return out
 
 
-class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerMixin, PixelBoostMixin, TrackingMixin):
+class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerMixin, PixelBoostMixin, TrackingMixin,
+                 StabilizationSchedulingMixin):
     plugins = {
         'faceswap'          : 'FaceSwapInsightFace',
         'mask_clip2seg'     : 'Mask_Clip2Seg',
@@ -728,6 +755,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # Cumulative count of target faces handed to process_face — used by the
         # learned runtime estimator to derive average faces/frame (density).
         self.total_swaps = 0
+        # Latches the profile/occluded mask route per face (ROOP_NONFRONTAL_MASK=auto).
+        self._nonfrontal_router = NonFrontalRouter()
         # Set by core.live_swap on the shared preview ProcessMgr: preview
         # renders must not be published to the batch live-view frame.
         self.is_preview = False
@@ -784,12 +813,16 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self._mask_stab_factory = None
         self._stab_min_block_multiple = 1
         self._stab_chunk_queue_capacity = None
-        self._temporal_identity = None
-        self._temporal_occlusion = None
+        from roop.temporal_identity import TemporalIdentityStabilizer
+        self._temporal_identity = TemporalIdentityStabilizer.from_env()
+        from roop.temporal_occlusion import TemporalOcclusionEngine
+        self._temporal_occlusion = TemporalOcclusionEngine.from_env()
         from roop.temporal_expression import TemporalExpressionEngine
         self._temporal_expression = TemporalExpressionEngine.from_env()
-        self._landmark_smoother = None
-        self._hf_stabilizer = None
+        from roop.temporal_smoother import (AdaptiveLandmarkSmoother,
+                                            HighFrequencyFlowStabilizer)
+        self._landmark_smoother = AdaptiveLandmarkSmoother.from_env(enabled=False)
+        self._hf_stabilizer = HighFrequencyFlowStabilizer.from_env(enabled=False)
         self._target_appearance = TargetAppearanceStabilizer(
             enabled=bool(getattr(roop.globals,
                                  'target_conditioned_appearance', False)),
@@ -1121,13 +1154,16 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                          else getattr(roop.globals, 'CFG', None))
         self.swap_identity_strength = strength_from(_strength_src)
         self._identity_strength_applied = 0
-        self.dense_piecewise_warp = False
-        self.swap_contour_morph = 0.0
+        from roop import dense_warp
+        self.dense_piecewise_warp = dense_warp.enabled_from(_strength_src)
+        self.swap_contour_morph = dense_warp.contour_morph_from(_strength_src)
         if self.swap_identity_strength < 0.999:
             print(f"[Identity] swap_identity_strength={self.swap_identity_strength:.2f}: "
                   f"source identity slerped toward the target's track identity", flush=True)
-        self._temporal_identity = None
-        self._temporal_occlusion = None
+        from roop.temporal_identity import TemporalIdentityStabilizer
+        self._temporal_identity = TemporalIdentityStabilizer.from_env()
+        from roop.temporal_occlusion import TemporalOcclusionEngine
+        self._temporal_occlusion = TemporalOcclusionEngine.from_env()
         from roop.temporal_expression import TemporalExpressionEngine
         self._temporal_expression = TemporalExpressionEngine.from_env()
         self._temporal_compositing = None
@@ -1198,13 +1234,119 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             print(f'[RuntimeOptimizer] small-card enhancer policy unavailable: {_exc}',
                   flush=True)
 
-        self.kps_stabilizer = None
-        self._kps_stab_factory = None
-        self.enh_stabilizer = None
-        self._enh_stab_factory = None
-        self.mask_stabilizer = None
-        self._mask_stab_factory = None
-        self._want_hf_stabilize = False
+        # Build the One Euro stabilizers when requested. They only take effect in
+        # the sequential video path (run_batch_inmem sets _stab_active).
+        # Factories rebuild fresh, independent stabilizer instances (used to give
+        # each worker its own state in the parallel-stabilization path).
+        if getattr(options, 'stabilize_face', False):
+            method = getattr(options, 'stabilize_method', 'one_euro')
+            if method == 'ema':
+                from roop.one_euro import EmaKpsStabilizer
+                self._kps_stab_factory = lambda: EmaKpsStabilizer(alpha=0.3)
+            elif method == 'kalman':
+                from roop.one_euro import KalmanKpsStabilizer
+                self._kps_stab_factory = lambda: KalmanKpsStabilizer()
+            else:
+                from roop.one_euro import KpsStabilizer
+                _mc = getattr(options, 'stabilize_min_cutoff', 0.05)
+                _bt = getattr(options, 'stabilize_beta', 0.02)
+                self._kps_stab_factory = lambda: KpsStabilizer(min_cutoff=_mc, beta=_bt)
+            self.kps_stabilizer = self._kps_stab_factory()
+        else:
+            self.kps_stabilizer = None
+            self._kps_stab_factory = None
+        if getattr(options, 'stabilize_enhancer', False):
+            from roop.one_euro import EnhancerStabilizer
+            _st = getattr(options, 'stabilize_enhancer_strength', 0.5)
+            # One stats dict for every per-block instance, so the end-of-run
+            # line (_report_smoother_summaries) counts the whole render.
+            _es_stats = {}
+            # Stage 4: frequency-split blend (low band only) -- default on for
+            # UltraMax, `enhancer_freq_split` (globals) opts any enhancer in or
+            # out, ROOP_ENHANCER_FREQ_SPLIT=0/1 overrides both (A/B lever). It
+            # changes only what each instance blends: no thread or worker rule.
+            _fs = _enhancer_freq_split_enabled(options)
+            self._enh_stab_factory = lambda: EnhancerStabilizer(strength=_st, stats=_es_stats,
+                                                                freq_split=_fs)
+            self.enh_stabilizer = self._enh_stab_factory()
+        else:
+            self.enh_stabilizer = None
+            self._enh_stab_factory = None
+        if getattr(options, 'stabilize_mask', False):
+            from roop.one_euro import MaskStabilizer
+            _mst = getattr(options, 'stabilize_mask_strength', 0.5)
+            # motion_beta=0 (unlike the enhancer's default 8.0): the parent
+            # class raises its cutoff — i.e. backs off smoothing — in
+            # proportion to how fast the kps CENTROID moves in full-frame
+            # coordinates, which is right for enhancer texture (real motion
+            # legitimately changes what the pixels should look like, so
+            # blending through it causes ghosting) but wrong for the mask.
+            # The mask lives in the ALIGNED crop, which already cancels head
+            # translation/rotation/scale — its residual jitter is segmentation
+            # edge noise (a hairline landing a pixel differently frame to
+            # frame), essentially uncorrelated with how fast the head is
+            # moving in the original frame. Measured on a kissing close-up
+            # (continuous real head motion): motion_beta=8.0 (inherited
+            # default) reduced frame-to-frame delta in the mask-edge region by
+            # only 2.9%, because the stabilizer read the ordinary head motion
+            # as "moving fast, back off" and mostly passed the raw mask
+            # through. motion_beta=0 uses a constant cutoff derived from
+            # strength alone, unaffected by head speed.
+            # Experimental occlusion response. A value in (0, 1] makes the
+            # mask reveal the original plate faster when an occluder enters,
+            # while leaving the normal smoothing on the way back to the swap.
+            # It is opt-in so existing output and the 3060/4070 defaults remain
+            # bit-for-bit unchanged. See MaskStabilizer for the directionality.
+            try:
+                _fast_restore = float(os.environ.get(
+                    'ROOP_MASK_OCCLUSION_FAST_RESTORE', '0') or 0.0)
+            except (TypeError, ValueError):
+                _fast_restore = 0.0
+            _fast_restore = min(1.0, max(0.0, _fast_restore))
+            if _fast_restore > 0.0:
+                print('[Stabilize] occlusion fast-restore enabled: '
+                      f'alpha={_fast_restore:.2f}', flush=True)
+            # mask_flow_warp: motion-compensate the previous mask before the
+            # blend (see MaskStabilizer.__init__). One stats dict for every
+            # per-chunk instance so the end-of-run line covers the render.
+            _flow_warp = bool(getattr(roop.globals, 'mask_flow_warp', False))
+            _flow_stats = {'applied': 0, 'declined': 0, 'reset': 0}
+            _fusion = os.environ.get('ROOP_MASK_FUSION', '0').strip().lower() in ('1', 'on', 'true', 'guided')
+            if _fusion:
+                from roop.mask_fusion import FusionMaskStabilizer
+                _guided = os.environ.get('ROOP_MASK_FUSION', '').strip().lower() == 'guided'
+                print('[Stabilize] mask fusion (flow-advected + hysteresis%s) replaces the mask EMA'
+                      % (' + guided matte' if _guided else ''), flush=True)
+                self._mask_stab_factory = lambda: FusionMaskStabilizer(
+                    strength=_mst, motion_beta=0.0,
+                    fast_restore_alpha=_fast_restore,
+                    flow_warp=_flow_warp, flow_stats=_flow_stats, guided=_guided,
+                    confidence_flow=True)
+            else:
+                from roop.temporal_stabilizer import enabled as _stage2_enabled
+                self._mask_stab_factory = lambda: MaskStabilizer(
+                    strength=_mst, motion_beta=0.0,
+                    fast_restore_alpha=_fast_restore,
+                    flow_warp=_flow_warp, flow_stats=_flow_stats,
+                    confidence_flow=_stage2_enabled())
+            self.mask_stabilizer = self._mask_stab_factory()
+        else:
+            self.mask_stabilizer = None
+            self._mask_stab_factory = None
+
+        self._landmark_smoother.enabled = bool(
+            getattr(options, 'stabilize_face', False)
+            and getattr(options, 'stabilize_landmarks', True))
+        self._hf_stabilizer.enabled = False
+        self._want_hf_stabilize = bool(
+            getattr(options, 'stabilize_hf_texture', False))
+        try:
+            self._hf_stabilizer.weight = min(0.9, max(0.0, float(
+                getattr(options, 'stabilize_hf_texture_weight', 0.15))))
+        except (TypeError, ValueError):
+            pass
+        self._landmark_smoother.reset()
+        self._hf_stabilizer.reset()
         self._stab_active = False
         self._stab_t = 0
         self._stab_warmup = 0
@@ -1214,9 +1356,14 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # Only request the analysis sub-models actually needed → faster detection.
         pose_features_need_68 = bool(getattr(roop.globals, 'refine_landmarks', False))
         modules = ["landmark_2d_106", "detection", "recognition"]
-        if pose_features_need_68:
+        autorotate = bool(getattr(roop.globals, 'autorotate_faces', False))
+        if pose_features_need_68 or getattr(roop.globals, 'autorotate_faces', False):
             modules.insert(0, "landmark_3d_68")
-        roop.globals.lm68_lazy = False
+        # Autorotate alone loads the 68-point model but keeps it out of the per-face loop and runs
+        # it on demand (face_util.ensure_landmark_3d_68); the pose features read every face's
+        # landmarks, so for them it stays in the loop.
+        roop.globals.lm68_lazy = (not pose_features_need_68 and autorotate)
+        face_util.reset_lm68_state()
         face_util.reset_merged_count()
         roop.globals.g_desired_face_analysis = modules
         if options.swap_mode == "all_female" or options.swap_mode == "all_male":
@@ -1292,6 +1439,30 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # selection did NOT move with it. See roop/runtime_banner.py.
         self._selection_snapshot = _runtime_banner.snapshot_selection(self)
         print(_runtime_banner.runtime_selection_line(self, 'init'), flush=True)
+
+        if getattr(self, '_want_hf_stabilize', False):
+            _has_enhancer = any(getattr(p, 'type', None) == 'enhance'
+                                for p in newprocessors)
+            from roop.temporal_stabilizer import enabled as _stage2_enabled
+            self._hf_stabilizer.enabled = _has_enhancer or _stage2_enabled()
+            print('[HFStabilize] request=%s enhancer_processors=%s active=%s '
+                  'backend=%s vram_filter=%s' % (
+                      bool(self._want_hf_stabilize),
+                      [getattr(p, 'processorname', type(p).__name__)
+                       for p in newprocessors if getattr(p, 'type', None) == 'enhance'],
+                      bool(self._hf_stabilizer.enabled),
+                      getattr(self._hf_stabilizer, 'backend', 'unknown'),
+                      getattr(self._hf_stabilizer, 'vram_filter', 'unknown')),
+                  flush=True)
+            if not self._hf_stabilizer.enabled:
+                print('[HFStabilize] stabilize_hf_texture is on but no enhancer '
+                      'is in the chain; the filter has nothing to damp and '
+                      'stays off.', flush=True)
+            elif not (getattr(self.options, 'stabilize_enhancer', False)
+                      or getattr(self.options, 'stabilize_mask', False)):
+                print('[HFStabilize] note: enhancer and mask smoothing are off, so frames are not processed in runs '
+                      'and this filter will only reach a small share of faces (the end-of-run line reports the '
+                      'real figure). Turn on enhancer smoothing for it to apply to ~85-90%.', flush=True)
 
         # ── Parse manual mask JSON (written by the canvas masking modal) ──────
         # New format: {"0": {"exclude": "data:...", "canonical": true}, "1": {...}}
@@ -2048,7 +2219,25 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
 
 
     def _report_smoother_summaries(self):
-        return
+        enh = getattr(self, 'enh_stabilizer', None)
+        if enh is not None and hasattr(enh, 'summary_line'):
+            line = enh.summary_line()
+            if line:
+                print(line, flush=True)
+        mask = getattr(self, 'mask_stabilizer', None)
+        if mask is not None and hasattr(mask, 'flow_summary_line'):
+            line = mask.flow_summary_line()
+            if line:
+                print(line, flush=True)
+        for name in ('_landmark_smoother', '_hf_stabilizer'):
+            engine = getattr(self, name, None)
+            if engine is None or not getattr(engine, 'enabled', False):
+                continue
+            line = engine.summary_line() if hasattr(engine, 'summary_line') else None
+            if line:
+                print(line, flush=True)
+            else:
+                print(f'[{name}] ENABLED BUT NEVER INVOKED on this run', flush=True)
 
 
     def _make_swap_batcher(self, threads):
@@ -2345,7 +2534,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # The unordered case is plain round-robin dispatch, which the gate in
         # run_batch_inmem now prevents outright for these engines rather than
         # silently degrading them here.
-        for _tname in ('temporal_expression', 'target_appearance'):
+        for _tname in ('temporal_occlusion', 'temporal_expression', 'target_appearance'):
             _engine = self._temporal_engine(_tname)
             if _engine is not None:
                 _engine.set_ordered(True)
@@ -2359,7 +2548,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self._count_stage3('gpu_frames')
         self._tls.roto_faces = []
         self._tls.zero_swap_expected = None
-        num_swapped, resimg = self.swap_faces(frame, None, stabilize=False, frame_idx=frame_idx)
+        num_swapped, resimg = self.swap_faces(
+            frame, None, stabilize=getattr(self, '_stab_active', False), frame_idx=frame_idx)
         if frame_idx is not None and not getattr(self._tls, 'stage_count_off', False):
             # Not on a stabilizer warm-up rerun or an OOM retry: that frame was
             # (or will be) checked once already, and a second look from another
@@ -2434,8 +2624,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                       'already scanned (it would repeat that detection).', flush=True)
             self._publish_live(frame)
             return frame
-        self._publish_live(frame)
-        return frame
+        result = self.retry_rotated(frame)          # RETRY_ROTATED
+        self._publish_live(result)
+        return result
 
     # ── Stage 11 helpers ──────────────────────────────────────────────────────
     @staticmethod
@@ -2474,24 +2665,1010 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             bank = self._identity_lock_bank = _il.LockBank(cfg)
         return bank.lock()
 
+    def _run_stab_parallel(self, source_video, awebp_frames, frame_start, frame_end,
+                           frame_count, threads, progress_cb):
+        """Parallel stabilization — the default path for a stabilized render.
+
+        Decodes the clip in chunks sequentially into memory (no seek → HEVC-safe),
+        splits each chunk into contiguous sub-blocks, and runs each sub-block IN
+        ORDER with its own stabilizer instances. A warm-up overlap primes each
+        block's filter from the frames just before it (carried across the chunk
+        boundary too), so block boundaries are seam-free — with the warm-up
+        LENGTH solved from the filter's smoothing factor rather than fixed, which
+        is what makes that claim true at every strength setting rather than only
+        the weak ones. Frames are written in order through the already-open
+        videowriter. Uses bounded chunk queues with cancellation-aware handoffs
+        so decode, processing, and encode overlap without unbounded buffering
+        or shutdown hangs."""
+        # NOT `n_blocks`: the per-chunk dispatch below binds that name itself, and
+        # this value has to survive the whole run.
+        WU, block, stab_width, blocks_per_chunk = self._stab_parallel_geometry(threads)
+        CHUNK = blocks_per_chunk * block
+        try:
+            explicit_chunk = int(os.environ.get('ROOP_STAB_CHUNK', '0') or '0')
+            # The runtime profile's chunk value is a bounded recommendation for
+            # generic queue sizing. Stabilization has a stricter invariant: the
+            # chunk must be a whole number of warm-up-amortising blocks derived
+            # from the current frame bytes and available RAM. Only the explicit
+            # stabilization override may replace that geometry, and it is
+            # rounded down to a whole block so a manual chunk value cannot move
+            # the block grid (which would change the warm-up frames and output).
+            if explicit_chunk > 0:
+                CHUNK = max(block, (explicit_chunk // block) * block)
+        except ValueError:
+            pass
+        if stab_width < threads:
+            print(f"[Stabilize] warm-up {WU}f needs {block}f blocks; the memory "
+                  f"budget fits {stab_width} of them, so this run stabilises "
+                  f"{stab_width}-wide instead of {threads}. "
+                  f"Raise ROOP_STAB_CHUNK_MB to widen it.")
+        elif os.environ.get('ROOP_STAB_WARMUP'):
+            # Don't repeat the <=1% claim for a hand-set value: the bound comes
+            # from the derivation, and an override is exactly how you break it.
+            print(f"[Stabilize] parallel: {stab_width} workers, "
+                  f"{blocks_per_chunk} blocks x {block}f per chunk, warm-up "
+                  f"{WU}f (ROOP_STAB_WARMUP override — seam-freeness not guaranteed).")
+        else:
+            print(f"[Stabilize] parallel: {stab_width} workers, "
+                  f"{blocks_per_chunk} blocks x {block}f per chunk "
+                  f"({blocks_per_chunk / max(1, stab_width):.1f} per worker, so an "
+                  f"idle worker has one to steal), warm-up {WU}f "
+                  f"(<=1% seed residual at boundaries).")
+        # Measurement only: the same geometry as one key=value line, with the
+        # redundant fraction and the RAM it was derived from beside it.
+        _geo = dict(getattr(self, '_stab_geometry_info', None) or {})
+        _geo.update(getattr(self, '_stab_budget_info', None) or {})
+        _geo.update({'workers': int(stab_width), 'blocks_per_chunk': int(blocks_per_chunk),
+                     'block': int(block), 'wu': int(WU), 'chunk_frames': int(CHUNK),
+                     'chunk_mb': round(CHUNK * float(_geo.get('frame_mb', 0.0)), 1),
+                     'ROOP_STAB_CHUNK_override': os.environ.get('ROOP_STAB_CHUNK', 'unset'),
+                     'ROOP_STAB_WARMUP_override': os.environ.get('ROOP_STAB_WARMUP', 'unset')})
+        _bp.log_stab_geometry(_geo)
+
+        # Warm-up dedup: whichever of two neighbouring blocks reaches an overlap frame first computes its raw
+        # swap / restore / mask; the other takes it and only replays its own filters. See roop.stab_dedup and
+        # docs/perf/stab_warmup.md. None (today's behaviour exactly) unless the raw stage is provably state-free.
+        self._stab_raw, _dedup_why = self._stab_dedup_plan(block, WU, frame_count)
+        print(f"[StabDedup] {'ON' if self._stab_raw is not None else 'off'}: {_dedup_why}", flush=True)
+
+        self._parallel_stab = True
+        self._stab_active = True
+        cap = None
+
+        def _gen_frames():
+            nonlocal cap
+            if awebp_frames is not None:
+                subset = awebp_frames[frame_start:frame_end] if frame_end > frame_start else awebp_frames[frame_start:]
+                for fr in subset:
+                    yield fr
+            else:
+                from roop import hdr_pipeline as _hdr_pipeline
+                _hdr_spec = _hdr_pipeline.active_for(source_video)
+                if _hdr_spec is not None:
+                    # The OpenCV probe is not reliable for 10/12-bit HEVC;
+                    # the managed spec is already authoritative.
+                    source_width, source_height = _hdr_spec.width, _hdr_spec.height
+                    source_fps = getattr(self, '_lipsync_fps', 0.0)
+                    cap = None
+                else:
+                    cap = cv2.VideoCapture(source_video)
+                    source_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                    source_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                    source_fps = cap.get(cv2.CAP_PROP_FPS)
+                cap = open_video_capture(
+                    source_video,
+                    source_width,
+                    source_height,
+                    source_fps,
+                    fallback_capture=cap,
+                    start_frame=frame_start,
+                    tag='stabilized decode',
+                )
+                if frame_start > 0:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_start)
+                produced = 0
+                while produced < frame_count:
+                    # Instrumented like the sequential reader at _prof('decode').
+                    # Without this the stage table has no `decode` row on the
+                    # STABILIZED path -- which is the path production takes, so
+                    # Phase 2's "decode FPS" was unmeasurable on the real
+                    # pipeline while looking fine on the path nobody runs.
+                    with _prof('decode'):
+                        ret, fr = cap.read()
+                    if not ret or fr is None:
+                        break
+                    yield fr
+                    produced += 1
+
+        gen = _gen_frames()
+        carry = []
+        chunk_start = 0
+        # One bounded slot lets decode overlap the current processing chunk
+        # without multiplying the multi-hundred-MB chunk buffers.
+        # Cancellation is handled by timed puts plus explicit queue draining
+        # during shutdown, so the reader cannot be stranded on a full queue.
+        # The scheduler depth is only a fallback for direct helper calls; a
+        # profiled stabilized render sets this capacity to one at the geometry
+        # decision point above.
+        _runtime_scheduler = getattr(self, '_runtime_scheduler', None)
+        _scheduler_capacity = getattr(self._runtime_scheduler, 'queue_capacity', 2)
+        _stab_queue_capacity = getattr(self, '_stab_chunk_queue_capacity', None)
+        if _stab_queue_capacity is None:
+            _stab_queue_capacity = _scheduler_capacity
+        try:
+            _stab_queue_capacity = max(1, int(_stab_queue_capacity))
+        except (TypeError, ValueError):
+            _stab_queue_capacity = 1
+        prefetch_q = Queue(_stab_queue_capacity)
+        self._runtime_read_queue = prefetch_q
+        _reader_exc = [None]
+        _reader_done = Event()
+        _consumer_done = Event()
+
+        def _reader():
+            # Everything below is wrapped so the sentinel in the finally is sent
+            # on EVERY exit path. Decoding can raise — a corrupt frame, a cv2
+            # error, an ffmpeg pipe that closed — and without this the thread
+            # would die silently with the consumer parked on prefetch_q.get()
+            # forever. Same hang as a dropped sentinel, reached from the other
+            # direction.
+            try:
+                _read_loop()
+            except Exception as exc:
+                _reader_exc[0] = exc
+                bar_write(f'[Stabilize] frame reader failed: '
+                          f'{type(exc).__name__}: {exc}')
+                roop.globals.processing = False
+            finally:
+                _send_sentinel()
+                _reader_done.set()
+
+        def _read_loop():
+            while roop.globals.processing:
+                # Pause: stop reading new frames while paused
+                while getattr(roop.globals, 'pause', False) and roop.globals.processing:
+                    time.sleep(0.05)
+                if not roop.globals.processing:
+                    break
+                chunk = []
+                _decode_started = time.perf_counter()
+                for fr in gen:
+                    chunk.append(fr)
+                    if len(chunk) >= CHUNK:
+                        break
+                if not chunk:
+                    break
+                if _runtime_scheduler is not None:
+                    _runtime_scheduler.record_progress(decoded=len(chunk))
+                    _runtime_scheduler.record_stage(
+                        'decode', time.perf_counter() - _decode_started,
+                        calls=len(chunk))
+                # Bounded for the same reason as the write queue: if the consumer
+                # stops (writer death, cancel), an unbounded put parks this thread
+                # holding a whole decoded chunk — ~1.1GB at 192 1080p frames.
+                while True:
+                    try:
+                        prefetch_q.put(chunk, timeout=0.5)
+                        break
+                    except _QueueFull:
+                        if not roop.globals.processing:
+                            break
+                if not roop.globals.processing:
+                    break
+
+        def _send_sentinel():
+            # The sentinel is how the consumer learns the stream ended, so it must
+            # be DELIVERED, not merely attempted. A bounded attempt that gives up
+            # is worse than a blocking one: the reader exits, and the consumer
+            # waits on an end-of-stream that will never arrive. That is a
+            # guaranteed hang traded for a conditional one — measured, on a
+            # 2400-frame clip, after the queue stayed full for the timeout while
+            # the tail chunks were still being processed.
+            #
+            # Retrying forever is safe here precisely because the consumer is the
+            # one draining this queue: it frees a slot every chunk. `processing`
+            # going false is the only way out, which is what cancel sets.
+            while not _consumer_done.is_set():
+                try:
+                    prefetch_q.put(None, timeout=0.5)
+                    return
+                except _QueueFull:
+                    if not roop.globals.processing:
+                        try:
+                            while True:
+                                prefetch_q.get_nowait()
+                        except _QueueEmpty:
+                            pass
+
+        rt = Thread(target=_reader, name='stab_reader', daemon=True)
+        rt.start()
+
+        # Background write thread: chunk N results are queued here immediately
+        # after workers join, so the sequential FFMPEG write overlaps with workers
+        # processing chunk N+1 instead of stalling between chunks.
+        # One chunk can be in-flight; main blocks only when write is
+        # slower than processing (correct back-pressure; prevents unbounded RAM).
+        _write_q = Queue(_stab_queue_capacity)
+        # Expose it so runtime telemetry can report a real output-queue depth
+        # on this path instead of the sequential path's absent queues.
+        self._runtime_write_queue = _write_q
+
+        _writer_exc = [None]  # propagate write errors back to the main thread
+        _worker_exc = [None]  # propagate processing-worker errors back to the main thread
+        _writer_stop = Event()
+        _written_indices = set()
+
+        def _release_pending_results(results):
+            """Release output reservations for frames that will not be encoded.
+
+            ``process_frame(..., output_pending=True)`` reserves one output
+            before the result is handed to the parallel writer.  Normal writes
+            release that reservation at the encode boundary.  Cancellation or
+            writer failure can discard a whole result dictionary before that
+            boundary, which otherwise leaves ``PauseController`` permanently
+            seeing one pending output and makes a real pause request unable to
+            acknowledge.
+            """
+            if not isinstance(results, dict):
+                return
+            pending = sum(1 for frame in results.values() if frame is not None)
+            if pending:
+                pause_controller.pending_output(-pending)
+            results.clear()
+
+        def _writer():
+            results = None
+            try:
+                while True:
+                    try:
+                        # Ordered reassembly: the writer can only take the NEXT
+                        # chunk in output order, so time spent here is the encoder
+                        # starved by the workers (ROOP_PROFILE row; the `wait_`
+                        # prefix keeps it out of the HUD's work columns).
+                        with _prof('wait_reorder'):
+                            item = _write_q.get(timeout=0.25)
+                    except _QueueEmpty:
+                        if _writer_stop.is_set():
+                            return
+                        continue
+                    if item is None:
+                        break
+                    cs, res, clen = item
+                    results = res
+                    _encode_started = time.perf_counter()
+                    _encoded_count = 0
+                    for gi in range(cs, cs + clen):
+                        fr = res.pop(gi, None)  # pop frees the frame ref immediately after write
+                        if fr is None:
+                            continue
+                        try:
+                            if gi in _written_indices:
+                                continue
+                            if not roop.globals.processing:
+                                continue
+                            if self.output_to_file and should_emit_frame(
+                                    getattr(self, '_distributed_emit', None), gi):
+                                # Same reason as the decode probe above: the stage
+                                # table had no `encode` row on the stabilized path.
+                                with _prof('encode'):
+                                    self.videowriter.write_frame(fr)
+                            if self.output_to_cam:
+                                self.streamwriter.WriteToStream(fr)
+                            if self.output_to_file or self.output_to_cam:
+                                _stage_telemetry.retire()
+                            _written_indices.add(gi)
+                            _encoded_count += 1
+                            if _runtime_scheduler is not None:
+                                _runtime_scheduler.record_progress(encoded=1)
+                            # Real-time progress is reported directly by worker threads in _process_block
+                            # as frames complete on GPU, avoiding bursty FPS and frozen terminal bars.
+                            # Evict trailing frames outside the warm-up window so block-0 warm-up of the next
+                            # chunk can still access recent temporal faces and track assignments.
+                            _evict_gi = gi - max(64, int(WU * 2))
+                            if _evict_gi >= 0:
+                                if self._temporal_faces is not None:
+                                    self._temporal_faces.pop(_evict_gi, None)
+                                if hasattr(self, '_track_assignments') and self._track_assignments is not None:
+                                    self._track_assignments.pop(_evict_gi, None)
+                                if hasattr(self, '_precomputed_kps') and self._precomputed_kps is not None:
+                                    self._precomputed_kps.pop(_evict_gi, None)
+                            # The frame/queue hook lived ONLY in the sequential
+                            # encoder loop, while production runs this parallel
+                            # stabilization writer. That left the monitor with
+                            # frames=0 and no queue/worker telemetry, and made the
+                            # adaptive controller unreachable on the path the user
+                            # actually renders with. Same call, same safe boundary
+                            # (immediately after a frame is written).
+                            self._runtime_adaptive_boundary()
+                            pause_controller.checkpoint(
+                                lambda: bool(roop.globals.processing), wait_for_ack=False)
+                            if pause_controller.snapshot()["acknowledged"]:
+                                self._checkpoint_at_safe_output(gi)
+                                pause_controller.wait_until_resumed(
+                                    lambda: bool(roop.globals.processing))
+                        finally:
+                            # Every popped frame owns exactly one reservation,
+                            # including frames skipped during cancellation and
+                            # frames whose encoder write raises.
+                            pause_controller.pending_output(-1)
+                    if _runtime_scheduler is not None and _encoded_count:
+                        _runtime_scheduler.record_stage(
+                            'encode', time.perf_counter() - _encode_started,
+                            calls=_encoded_count)
+                    res.clear()
+                    results = None
+            except Exception as exc:
+                _release_pending_results(results)
+                _writer_exc[0] = exc
+                # Say so HERE. This used to be recorded silently and re-raised in
+                # the caller's `finally` — which the caller could not reach,
+                # because it was parked in _write_q.put() waiting for this very
+                # thread. The render simply stopped, with no message.
+                bar_write(f'[Stabilize] write thread failed: '
+                          f'{type(exc).__name__}: {exc}')
+
+        _wt = Thread(target=_writer, name='stab_writer', daemon=True)
+        _wt.start()
+
+        _chunk_no = 0
+        current_results = None
+
+        def _process_stab_frame(frame, frame_idx, output_pending=False, pristine=None, before_wait=None):
+            """Run one stabilized frame without parking a chunk worker.
+
+            The normal ``process_frame`` wrapper waits for a requested pause.
+            A parallel stabilization worker must instead return its partial
+            chunk so the writer can drain reservations and acknowledge the
+            pause.  Calling the wrapped implementation inside this bounded,
+            nonblocking scope preserves the same accounting without blocking
+            the chunk join.
+            """
+            with pause_scope(lambda: bool(roop.globals.processing), wait=False) as allowed:
+                if not allowed:
+                    return False, None
+                frame_fn = self.process_frame
+                implementation = getattr(frame_fn, '__wrapped__', None)
+
+                def _once(src, counted=True):
+                    # Warm-up priming and an OOM retry re-run frames the report has already counted (or will
+                    # not count): the flag keeps `_count_stage3` from counting them again.
+                    self._tls.stage_count_off = not counted
+                    try:
+                        if implementation is not None:
+                            return implementation(self, src, frame_idx=frame_idx)
+                        return frame_fn(src, frame_idx=frame_idx, output_pending=output_pending)
+                    finally:
+                        self._tls.stage_count_off = False
+                if pristine is None:
+                    result = _once(frame, counted=False)   # warm-up priming: its frames are discarded, nothing to rescue
+                else:
+                    # A device out-of-memory error reruns the frame alone after the caches are flushed
+                    # (roop/gpu_recovery.py). `pristine` is the caller's untouched snapshot - the failed
+                    # attempt may have mutated `frame` in place. The retry can advance this block's temporal
+                    # filters a second time on that one frame; without it the frame is written untouched
+                    # AND the filters were left half-advanced anyway. `before_wait` releases the warm-up
+                    # dedup slot this thread holds so its neighbour is not made to wait for a frame that
+                    # is about to be redone.
+                    result = _gpu_recovery.run_frame(
+                        lambda: _once(frame), lambda: _once(pristine.copy(), counted=False), site='stabilization',
+                        abort=lambda: not roop.globals.processing, before_wait=before_wait)
+                if output_pending and result is not None:
+                    pause_controller.pending_output(1)
+                return True, result
+
+        # ── Persistent worker pool, chunks overlapped ─────────────────────────
+        # This used to spawn `stab_width` threads per chunk and join them all
+        # before the next chunk could start. Every chunk therefore ended in a
+        # tail where the workers that drew cheap blocks idled until the
+        # unluckiest block finished (py-spy dump of a live 720p render: all 8
+        # workers alive for ~16 of every 17 samples, then 1-4 of them, then 0 at
+        # the join; GPU util dropped to 13-17% in that gap every ~10 s while the
+        # CPU sat at 24%), and every per-thread buffer (restorer IO bindings,
+        # CLAHE/LCT scratch, CUDA-graph state) was rebuilt for the new threads
+        # every ~10 s.
+        #
+        # Now `stab_width` threads live for the whole render and drain ONE FIFO
+        # queue of (chunk, block) items. The dispatcher below queues chunk N+1's
+        # blocks as soon as its frames are decoded, so a worker that finishes
+        # the last block of chunk N takes a block of chunk N+1 instead of
+        # idling. Block grid, warm-up and per-block filter state are untouched:
+        # each block still primes itself from raw frames carried in `combined`,
+        # and the FIFO order guarantees every block of chunk N has STARTED
+        # before any of chunk N+1 (so a dedup wait can never form a cycle).
+        #
+        # Output order is unchanged: chunks are retired strictly oldest-first
+        # into `_write_q`. A pause/interrupt retires every in-flight chunk
+        # together (see `_settle_oldest`).
+        _stab_depth = self._stab_overlap_depth(CHUNK)
+        print(f"[Stabilize] chunk overlap {'ON' if _stab_depth > 1 else 'off'}: persistent pool of "
+              f"{max(1, int(stab_width))} workers, up to {_stab_depth} chunk(s) in flight "
+              f"(ROOP_STAB_OVERLAP=0 restores one chunk at a time).", flush=True)
+        work_q = Queue()
+        inflight = []                  # _StabChunk, oldest first; touched only by this (coordinator) thread
+        _inflight_lock = Lock()        # guards ctx.remaining / ctx.busy, written by workers
+        _requeued_any = [False]
+
+        class _StabChunk:
+            __slots__ = ('chunk', 'combined', 'results', 'start', 'carry_in', 'no', 'fn', 'remaining',
+                         'done', 'interrupted', 't0', 't_done', 'busy', 'read_wait')
+
+            def __init__(self, chunk, combined, results, start, carry_in, no, interrupted, read_wait):
+                self.chunk, self.combined, self.results = chunk, combined, results
+                self.start, self.carry_in, self.no = start, carry_in, no
+                self.fn = None
+                self.remaining = 0
+                self.done = Event()
+                self.interrupted = interrupted
+                self.t0 = time.perf_counter()
+                self.t_done = None
+                self.busy = {}
+                self.read_wait = read_wait
+
+        def _stab_worker(_wi):
+            try:
+                from core.cpu_topology import pin_current_thread_to_p_cores
+                pin_current_thread_to_p_cores(high_priority=True)
+            except (ImportError, OSError, RuntimeError, AttributeError):
+                pass
+            if gc.isenabled():
+                gc.disable()
+            while True:
+                # A worker idle for want of a block: decode not keeping up, or
+                # the in-flight chunk limit holding the next chunk back.
+                with _prof('wait_work'):
+                    item = work_q.get()
+                if item is None:
+                    return
+                ctx, a, b = item
+                _w0 = time.perf_counter()
+                try:
+                    if roop.globals.processing:
+                        ctx.fn(a, b)
+                except Exception as exc:
+                    # A processing worker used to die silently here. The
+                    # coordinator then joined a partial worker set, marked
+                    # the run stopped, and the API reported no traceback or
+                    # actionable error. Preserve the first failure, wake
+                    # the reader/writer, and let the caller's normal
+                    # exception path mark the project FAILED.
+                    if _worker_exc[0] is None:
+                        _worker_exc[0] = exc
+                        bar_write(f'[Stabilize] processing worker failed: '
+                                  f'{type(exc).__name__}: {exc}')
+                    roop.globals.processing = False
+                finally:
+                    _now = time.perf_counter()
+                    with _inflight_lock:
+                        ctx.busy[_wi] = ctx.busy.get(_wi, 0.0) + (_now - _w0)
+                        ctx.remaining -= 1
+                        if ctx.remaining <= 0:
+                            ctx.t_done = _now
+                            ctx.done.set()
+
+        pool = [Thread(target=_stab_worker, args=(i,), name=f'stab_proc{i}', daemon=True)
+                for i in range(max(1, int(stab_width)))]
+
+        def _wait_done(ctx):
+            while not ctx.done.wait(0.25):
+                if not any(w.is_alive() for w in pool):
+                    break
+
+        def _enqueue(ctx):
+            """Hand a finished chunk to the writer. (queued, seconds stalled on back-pressure)."""
+            # Queue the chunk for the background write thread.
+            # Blocks only when FFMPEG is slower than frame processing
+            # (correct back-pressure; prevents unbounded memory growth).
+            # Bounded, and aware of whether anyone is still draining.
+            #
+            # A bounded _write_q can fill when a writer has stopped consuming
+            # blocks this put forever — and the `_wt.is_alive()` guard in the
+            # finally below is then unreachable, because reaching a finally
+            # requires leaving the try. A writer that raised recorded its
+            # exception and RETURNED, so that is exactly what happened: this
+            # thread parked in put(), the reader parked behind it, memory
+            # climbed, and the render stopped with no error. Observed at 58%
+            # of a 2400-frame clip.
+            _t_put0 = time.perf_counter()
+            queued = False
+            while True:
+                try:
+                    _write_q.put((ctx.start, ctx.results, len(ctx.chunk)), timeout=0.5)
+                    queued = True
+                    break
+                except _QueueFull:
+                    if (_writer_exc[0] is not None or not _wt.is_alive()
+                            or not roop.globals.processing):
+                        break
+            if not queued:
+                _release_pending_results(ctx.results)
+            # Ownership moved to _write_q. The writer or queue drain now
+            # owns all reservations in this dictionary.
+            return queued, time.perf_counter() - _t_put0
+
+        def _after_chunk(ctx, stall):
+            if _PROFILE:
+                _bts = list(ctx.busy.values())
+                _imbal = (max(_bts) - min(_bts)) if _bts else 0.0
+                _t_proc = (ctx.t_done or time.perf_counter()) - ctx.t0
+                _fps = len(ctx.chunk) / _t_proc if _t_proc > 0 else 0.0
+
+                reset = "\033[0m"
+                bold = "\033[1m"
+                cyan = "\033[96m"
+                green = "\033[92m"
+                yellow = "\033[93m"
+                magenta = "\033[95m"
+
+                fps_color = green if _fps >= 30 else (yellow if _fps >= 15 else "\033[91m")
+                stall_color = yellow if (stall * 1000) > 100 else cyan
+                wait_color = yellow if (ctx.read_wait * 1000) > 100 else cyan
+
+                print(f"{magenta}{bold}[STAB CHUNK {ctx.no:3d}]{reset} "
+                      f"frames={bold}{green}{len(ctx.chunk):4d}{reset} | "
+                      f"read_wait={wait_color}{ctx.read_wait*1000:6.0f}ms{reset} | "
+                      f"in-flight={bold}{fps_color}{_t_proc:6.2f}s ({_fps:5.1f} FPS){reset} | "
+                      f"write_stall={stall_color}{stall*1000:6.0f}ms{reset} | "
+                      f"imbalance={yellow}{_imbal:5.2f}s{reset} "
+                      f"(slow={max(_bts) if _bts else 0:.2f}s / fast={min(_bts) if _bts else 0:.2f}s)",
+                      flush=True)
+            if self._stab_raw is not None:
+                # Everything older than the carried tail has had both of its visits (or never will).
+                self._stab_raw.drop_before(ctx.start + len(ctx.chunk) - WU)
+            ctx.chunk = ctx.combined = ctx.results = ctx.fn = None
+
+        def _pause_boundary():
+            # A parallel worker returns as soon as a pause is requested,
+            # leaving the writer as the only owner of the current chunk's
+            # output reservations. Wait here for that writer to drain them
+            # and acknowledge the pause before trying to consume another
+            # input chunk. Without this boundary the coordinator spins on
+            # an input reader that is correctly waiting for resume.
+            pause_controller.checkpoint(
+                lambda: bool(roop.globals.processing), wait_for_ack=True)
+            if pause_controller.snapshot()["acknowledged"]:
+                pause_controller.wait_until_resumed(
+                    lambda: bool(roop.globals.processing))
+
+        def _settle_oldest():
+            """Retire the oldest in-flight chunk. 'ok' | 'requeued' | 'stop'."""
+            nonlocal carry, chunk_start
+            ctx = inflight[0]
+            _wait_done(ctx)
+            if _worker_exc[0] is not None:
+                raise RuntimeError(
+                    f'stabilization worker failed: {type(_worker_exc[0]).__name__}: '
+                    f'{_worker_exc[0]}') from _worker_exc[0]
+            if not (pause_controller.snapshot()["requested"] or ctx.interrupted.is_set()):
+                inflight.pop(0)
+                queued, stall = _enqueue(ctx)
+                if not queued:
+                    return 'stop'
+                _after_chunk(ctx, stall)
+                if _writer_exc[0] is not None or not _wt.is_alive():
+                    return 'stop'   # leave the chunk loop; finally drains and re-raises
+                if not inflight:
+                    # Nothing else of ours holds an output reservation, so the
+                    # blocking boundary cannot strand one.
+                    _pause_boundary()
+                return 'ok'
+
+            # A pause was requested (or a worker stopped on one). Workers return
+            # their partial results rather than parking, and an acknowledgement
+            # needs EVERY output reservation drained -- including those of the
+            # chunks queued behind this one. Retire them all together, in order:
+            # chunks up to and including the first interrupted one are written
+            # (the interrupted one partially, exactly as before); anything after
+            # it is released and re-queued whole, because writing it now would
+            # put later frames ahead of the first chunk's unfinished ones.
+            retry = []
+            bad = False
+            while inflight:
+                c = inflight[0]
+                _wait_done(c)
+                if _worker_exc[0] is not None:
+                    raise RuntimeError(
+                        f'stabilization worker failed: {type(_worker_exc[0]).__name__}: '
+                        f'{_worker_exc[0]}') from _worker_exc[0]
+                inflight.pop(0)
+                if bad:
+                    _release_pending_results(c.results)
+                    retry.append(c)
+                    continue
+                if c.interrupted.is_set() and roop.globals.processing:
+                    # Every worker stopped at ITS next frame, so the results hold a prefix of
+                    # each block. Writing those now and the rest after the retry would emit
+                    # an earlier block's remainder AFTER a later block's prefix -- frames out
+                    # of order in the video. Keep only the run that is contiguous from the
+                    # chunk start; the retry recomputes the rest and the writer skips what it
+                    # has already written.
+                    _k = c.start
+                    while _k in c.results:
+                        _k += 1
+                    _stray = [g for g in c.results if g >= _k]
+                    for g in _stray:
+                        if c.results.pop(g, None) is not None:
+                            pause_controller.pending_output(-1)
+                queued, stall = _enqueue(c)
+                if not queued:
+                    return 'stop'
+                if c.interrupted.is_set() and roop.globals.processing:
+                    bad = True
+                    retry.append(c)
+                else:
+                    _after_chunk(c, stall)
+            if _writer_exc[0] is not None or not _wt.is_alive():
+                return 'stop'
+            _pause_boundary()
+            # A nonblocking worker stops admitting new frames as soon as
+            # the request arrives. The part it already produced is now
+            # durable, but the rest of this input chunk is still pending.
+            # Put the chunk back ahead of the reader sentinel and retry it
+            # after resume. The writer de-duplicates indices already
+            # emitted from the first partial attempt.
+            if retry and roop.globals.processing:
+                carry = retry[0].carry_in
+                chunk_start = retry[0].start
+                with prefetch_q.mutex:
+                    for c in reversed(retry):
+                        prefetch_q.queue.appendleft(c.chunk)
+                _requeued_any[0] = True
+                return 'requeued'
+            return 'ok'
+
+        try:
+            for _w in pool:
+                _w.start()
+            while True:
+                # Retire whatever has already finished, oldest first, without waiting.
+                _leave = False
+                while inflight and inflight[0].done.is_set():
+                    if _settle_oldest() == 'stop':
+                        _leave = True
+                        break
+                if _leave:
+                    break
+                # Pool full: the next chunk has to wait for the oldest one.
+                if len(inflight) >= _stab_depth:
+                    if _settle_oldest() == 'stop':
+                        break
+                    continue
+                _t_get0 = time.perf_counter()
+                try:
+                    # Short poll while chunks are in flight so a finished one is written promptly.
+                    chunk = prefetch_q.get(timeout=0.05 if inflight else 0.25)
+                except _QueueEmpty:
+                    if not inflight and (not roop.globals.processing or _reader_done.is_set()):
+                        break
+                    continue
+                _t_get = time.perf_counter() - _t_get0   # read-starvation wait
+                if chunk is None:
+                    # End of stream. Finish what is in flight FIRST: a pause can send
+                    # chunks back, and they must be ahead of this sentinel.
+                    _requeued_any[0] = False
+                    _leave = False
+                    while inflight:
+                        if _settle_oldest() == 'stop':
+                            _leave = True
+                            break
+                    if _leave:
+                        break
+                    if _requeued_any[0]:
+                        with prefetch_q.mutex:
+                            prefetch_q.queue.append(None)
+                        continue
+                    break
+                if not roop.globals.processing:
+                    break
+
+                combined = carry + chunk
+                base = len(carry)
+                base_global = chunk_start - base
+                # stab_width, not threads: the chunk was sized to hold exactly
+                # this many warm-up-amortising blocks. Splitting it `threads` ways
+                # instead would hand back blocks shorter than the warm-up they
+                # each have to pay for.
+                results = {}
+                pause_interrupted = Event()
+
+                # ── Closure-capture fix ──────────────────────────────────────
+                # _process_block is re-defined each loop iteration. Without default-arg
+                # capture, every thread closure shares the same `combined`,
+                # `base`, `base_global` and `results` variables — dangerous when
+                # Python advances the outer loop before threads finish reading them.
+                # Binding them as default args freezes the values per chunk.
+                def _process_block(a, b,
+                                    _combined=combined, _base=base,
+                                    _base_global=base_global, _results=results,
+                                    _progress_cb=progress_cb,
+                                    _pause_interrupted=pause_interrupted):
+                    _dedup = self._stab_raw
+                    # The pool's threads outlive a block; this block was written for a thread that
+                    # started empty. Clearing only this thread's dict reproduces that exactly.
+                    self._tls.__dict__.clear()
+                    self._tls.kps = self._kps_stab_factory() if self._kps_stab_factory else None
+                    self._tls.enh = self._enh_stab_factory() if self._enh_stab_factory else None
+                    self._tls.mask = self._mask_stab_factory() if self._mask_stab_factory else None
+                    # Same contract as the three filters above, for the same
+                    # reason: this block owns its per-track output history, so it
+                    # advances in frame order within the block and cannot be
+                    # interleaved with another block's. Read back through
+                    # `_temporal_engine`, never off `self` directly.
+                    # `landmark_smoother` / `hf_stabilizer` are cloned here for
+                    # the state reason only, not the ordering one: both decline
+                    # when frames are non-contiguous, but two blocks sharing one
+                    # dict would still thrash a track's entry between two frame
+                    # indices, and the HF filter would additionally share cv2
+                    # DIS handles across threads (silent buffer corruption).
+                    for _tname in ('temporal_identity', 'temporal_occlusion',
+                                   'target_appearance', 'temporal_compositing',
+                                   'temporal_quality', 'landmark_smoother',
+                                   'hf_stabilizer'):
+                        _shared = getattr(self, '_' + _tname, None)
+                        setattr(self._tls, _tname,
+                                _shared.clone_for_block()
+                                if _shared is not None and _shared.enabled else None)
+                    # Same contract, no `enabled` flag: the dispatch tracker is
+                    # always live. A block owns its own so `coast` cannot invent
+                    # a face from another block's Kalman state -- see
+                    # `_dispatch_tracker`. Re-cloned per block, so a stolen block
+                    # starts from its own warm-up rather than the previous one.
+                    _dt_shared = getattr(self, '_dispatch_face_tracker', None)
+                    if _dt_shared is not None:
+                        get_thread_tracker(_dt_shared, getattr(self, '_dispatch_epoch', 0), fresh=True)
+                    # The ROI-rescue cache is "the frame before this one"; the
+                    # frame before a block's first frame is its warm-up, not the
+                    # last frame of whatever block this thread ran previously.
+                    self._tls.last_found_bboxes = None
+                    self._tls.temporal_block = True
+                    ca = _base + a
+                    # Measured, not derived: the warm-up frames this block actually
+                    # runs (the first block of a clip has fewer than WU) against the
+                    # frames it outputs. baseline_probe.report() turns them into the
+                    # redundant share; the counts below are split out as "main+warmup".
+                    _bp.count('stab.blocks')
+                    _bp.count('stab.warmup_frames', ca - max(0, ca - WU))
+                    _bp.count('stab.output_frames', b - a)
+                    _bp.warmup_enter()
+                    try:
+                        for ci in range(max(0, ca - WU), ca):   # warm-up: prime filter, discard
+                            if not roop.globals.processing:
+                                return
+                            self._tls.t = _base_global + ci
+                            try:
+                                # Pass the real frame index so the temporal-detection /
+                                # SAM2 / identity-track caches stay usable in this path.
+                                allowed, _ = _process_stab_frame(
+                                    _combined[ci], frame_idx=_base_global + ci)
+                                if not allowed:
+                                    _pause_interrupted.set()
+                                    return
+                            except Exception as _degrade_error:
+                                _swallowed("roop/ProcessMgr.py:3521", _degrade_error, "fallback continued")
+                                if _gpu_recovery.is_fatal_cuda_error(_degrade_error):
+                                    raise
+                                pass
+                            finally:
+                                if _dedup is not None:
+                                    _dedup.abandon()
+                    finally:
+                        _bp.warmup_exit()
+                    # Warm-up frames paint faces too, but they are discarded: do not
+                    # let the first real frame report them as its own.
+                    self._tls.faces_reported = getattr(self._tls, 'faces_painted', 0)
+                    _process_started = time.perf_counter()
+                    for ci in range(ca, _base + b):
+                        if not roop.globals.processing:
+                            return
+                        gi = _base_global + ci
+                        self._tls.t = gi
+                        fallback_frame = _owned_fallback_frame(_combined[ci])
+                        try:
+                            # The counted per-frame unit on this path, matching
+                            # _prof('frame_total') in the sequential encoder loop.
+                            # The warm-up frames above are deliberately NOT
+                            # counted: they are primed twice by design, and
+                            # including them would inflate the frame count and
+                            # deflate ms/frame on exactly the path production uses.
+                            with _prof('frame_total'):
+                                allowed, out = _process_stab_frame(
+                                    _combined[ci], frame_idx=gi, output_pending=True,
+                                    pristine=fallback_frame,
+                                    before_wait=_dedup.abandon if _dedup is not None else None)
+                            if not allowed:
+                                _pause_interrupted.set()
+                                return
+                        except Exception as _degrade_error:
+                            audit_frame_failed(_degrade_error)
+                            if _gpu_recovery.is_fatal_cuda_error(_degrade_error):
+                                roop.globals.processing = False
+                                bar_write(
+                                    f'[ProcessMgr] fatal GPU error at stabilization frame {gi} '
+                                    f'({type(_degrade_error).__name__}): '
+                                    f'{_degrade_error} — aborting render'
+                                )
+                                raise
+                            bar_write(
+                                f'[ProcessMgr] stabilization frame {gi} processing '
+                                f'failed ({type(_degrade_error).__name__}): '
+                                f'{_degrade_error} — writing original/interpolated '
+                                'target frame'
+                            )
+                            out = fallback_frame
+                            pause_controller.pending_output(1)
+                        finally:
+                            if _dedup is not None:
+                                _dedup.abandon()
+                        if out is None:
+                            bar_write(
+                                f'[ProcessMgr] stabilization frame {gi} produced no '
+                                'output — writing original/interpolated target frame'
+                            )
+                            out = fallback_frame
+                            pause_controller.pending_output(1)
+                        _results[gi] = out
+                        del out
+                        if _progress_cb and gi not in _written_indices:
+                            _progress_cb()
+                    if _runtime_scheduler is not None and b > a:
+                        _runtime_scheduler.record_progress(processed=b - a)
+                        _runtime_scheduler.record_stage(
+                            'process', time.perf_counter() - _process_started,
+                            calls=b - a)
+
+                # ── Block dispatch ────────────────────────────────────────────
+                # Per-frame cost varies a lot (face count/size, masking, close-up
+                # rescue paths) and isn't temporally uniform, so statically handing
+                # each thread one fixed contiguous range let one "unlucky" thread's
+                # range dominate the chunk's wall time while the others sat idle.
+                # Blocks therefore go through one shared FIFO queue that a
+                # persistent pool drains, so an idle worker takes the next block --
+                # of THIS chunk, or, once this chunk's queue is empty, of the next.
+                # That last part is what removes the end-of-chunk tail that more
+                # blocks per chunk could only amortise. Block size is deliberately
+                # NOT reduced to create slack: a block is 4x the warm-up it discards.
+                # Blocks are laid out at their FIXED size from the chunk start,
+                # not by dividing the chunk into equal parts. That is what
+                # keeps the block grid over the video identical no matter how
+                # many blocks a chunk happens to hold, so enlarging the chunk
+                # changes scheduling only and never the frames a block is primed
+                # from. A short final chunk simply yields a short last block.
+                _bounds = []
+                for bi in range(max(1, min(-(-len(chunk) // block), len(chunk)))):
+                    a = bi * block
+                    b = min(len(chunk), a + block)
+                    if b > a:
+                        _bounds.append((a, b))
+                ctx = _StabChunk(chunk, combined, results, chunk_start, carry,
+                                 _chunk_no, pause_interrupted, _t_get)
+                ctx.fn = _process_block
+                ctx.remaining = len(_bounds)
+                inflight.append(ctx)
+                for a, b in _bounds:
+                    work_q.put((ctx, a, b))
+                _chunk_no += 1
+                # Input bookkeeping happens at dispatch: the carried tail is RAW frames,
+                # so the next chunk can be primed before this one has finished.
+                carry = combined[-WU:] if WU > 0 else []
+                chunk_start += len(chunk)
+                # Drop this iteration's references so `ctx` is the only owner of the chunk
+                # (the closure's default arguments would otherwise pin it until the next
+                # iteration rebinds `_process_block`).
+                chunk = combined = results = _process_block = ctx = None
+        finally:
+            # Tell the reader's sentinel loop that the consumer is leaving.
+            # Set this before draining so shutdown cannot race back into a
+            # blocked sentinel put.
+            _consumer_done.set()
+            # Stop the worker pool: discard blocks nobody started, wake every worker, wait for
+            # the ones mid-block (they stop at the next frame once `processing` is false).
+            try:
+                while True:
+                    work_q.get_nowait()
+            except _QueueEmpty:
+                pass
+            for _w in pool:
+                work_q.put(None)
+            for _w in pool:
+                if _w.is_alive():
+                    _w.join(timeout=60)
+            for _c in inflight:
+                _release_pending_results(_c.results)
+            del inflight[:]
+            # Drain _write_q before sending the sentinel when:
+            #  - cancel: discard queued frames so the writer exits promptly.
+            #  - writer died (IOError / broken pipe): the queue may still hold an
+            #    item that nobody will ever consume; put(None) would block forever
+            #    on a full queue without this drain.
+            _release_pending_results(current_results)
+            current_results = None
+            if _writer_exc[0] is not None or not _wt.is_alive():
+                roop.globals.processing = False
+            if not roop.globals.processing or not _wt.is_alive():
+                try:
+                    while True:
+                        item = _write_q.get_nowait()
+                        if isinstance(item, tuple) and len(item) > 1:
+                            _release_pending_results(item[1])
+                except _QueueEmpty:
+                    # An empty queue is the normal end state while draining
+                    # cancelled work. It is not a degraded fallback and must
+                    # not appear in the user's terminal as an error.
+                    pass
+                except Exception as _degrade_error:
+                    _swallowed("roop/ProcessMgr.py:3663", _degrade_error, "fallback continued")
+                    pass
+            if _wt.is_alive():
+                try:
+                    _write_q.put(None, timeout=1.0)   # sentinel
+                except _QueueFull:
+                    _writer_stop.set()
+            else:
+                _writer_stop.set()
+            _wt.join(timeout=15)
+
+            # Interrupt a decode call before waiting for the reader. This is
+            # important on cancellation and writer failure: a pipe read can
+            # otherwise outlive the queue handoff and consume the whole join
+            # timeout while holding its current frame.
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception as _degrade_error:
+                    _swallowed("roop/ProcessMgr.py:3681", _degrade_error, "fallback continued")
+                    pass
+                cap = None
+
+            # Drain the prefetch queue so _reader's put() can't block
+            try:
+                while not prefetch_q.empty():
+                    prefetch_q.get_nowait()
+            except _QueueEmpty:
+                # `empty()` is only a hint and another cleanup path can win the
+                # race between the check and get_nowait(). That race is expected
+                # during shutdown, not a processing failure.
+                pass
+            except Exception as _degrade_error:
+                _swallowed("roop/ProcessMgr.py:3689", _degrade_error, "fallback continued")
+                pass
+            rt.join(timeout=5)
+            if self._stab_raw is not None:
+                print(self._stab_raw.summary_line(), flush=True)
+                self._stab_raw.clear()
+                self._stab_raw = None
+            self._parallel_stab = False
+            self._stab_chunk_queue_capacity = None
+            self._runtime_read_queue = None
+            self._runtime_write_queue = None
+            if self._temporal_faces is not None:
+                self._temporal_faces.clear()
+            if hasattr(self, '_track_assignments') and self._track_assignments is not None:
+                self._track_assignments.clear()
+            if hasattr(self, '_precomputed_kps') and self._precomputed_kps is not None:
+                self._precomputed_kps.clear()
+            for _a in ('kps', 'enh', 't'):
+                if hasattr(self._tls, _a):
+                    delattr(self._tls, _a)
+            # Re-raise write / worker / read errors AFTER all cleanup so cap/prefetch are always freed
+            if _writer_exc[0] is not None:
+                raise _writer_exc[0]
+            if _worker_exc[0] is not None:
+                raise _worker_exc[0]
+            if _reader_exc[0] is not None:
+                raise _reader_exc[0]
+
     def retry_rotated(self, frame):
+        """Second look for a frame that swapped nothing: turn it 90 degrees each way, swap, turn it back."""
+        detected = getattr(getattr(self, '_tls', None), 'retry_detected_faces', None)
+        if detected:
+            if not any(face_rotation_action(f, frame.shape[:2]) for f in detected):
+                return frame        # every detected face already stands upright
+        # None or empty detection: a turned face may simply have been missed, so look again.
+        for turn, back in ((rotate_clockwise, rotate_anticlockwise), (rotate_anticlockwise, rotate_clockwise)):
+            # frame_idx stays None: cached pre-pass faces are in upright coordinates.
+            swapped, result = self.swap_faces(turn(frame), None)
+            if swapped > 0:
+                return back(result)
         return frame
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     # ── Stabilizer accessors: in the parallel path each worker has its own
     #    instances + frame-time via thread-local storage; otherwise the shared
@@ -2559,7 +3736,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
 
 
     def _cur_kps_stab(self):
-        return None
+        return getattr(self._tls, 'kps', None) if self._parallel_stab else self.kps_stabilizer
 
 
     def _restore_expression(self, crop, aligned_img, target_face, kps_crop=None):
@@ -2633,6 +3810,23 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             bar_write(f"[ProcessMgr] expression restore failed: {e}")
             return crop
 
+    def _route_source(self, pf, face):
+        """The source vector (a `source_portfolio.Route`) for one target face, or None if it cannot be routed.
+
+        The LUT is keyed by ABSOLUTE decoder frame, the render counts from its trim start, so the trim
+        offset is added first; a LUT built from another clip is ignored (the pose is then solved live)."""
+        try:
+            abs_frame = int(getattr(self, '_angle_frame_offset', 0) or 0) + int(self._tls.frame_idx)
+        except (AttributeError, TypeError, ValueError):
+            abs_frame = None
+        lut = getattr(roop.globals, 'ANGLE_FRAME_LUT', None)
+        if lut is not None:
+            same = lambda path: os.path.normcase(os.path.abspath(str(path or '')))
+            if abs_frame is None or same(getattr(lut, 'media_path', '')) != same(getattr(roop.globals, 'target_path', '')):
+                lut = None
+        return _source_portfolio.route(pf, getattr(face, 'kps', None), getattr(face, 'bbox', None),
+                                       frame_idx=abs_frame, lut=lut)
+
     @staticmethod
     def _kps_in_crop(target_face, M, crop, fake_frame):
         """The target's five keypoints in `crop`'s pixels (`M` maps the frame to fake_frame's crop; `crop` may
@@ -2648,7 +3842,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             return None
 
     def _cur_enh_stab(self):
-        return None
+        return getattr(self._tls, 'enh', None) if self._parallel_stab else self.enh_stabilizer
 
     def _restore_ultra_recombine(self, restored, swap, target_face, M,
                                  scale_factor):
@@ -2686,10 +3880,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             return restored
 
     def _cur_mask_stab(self):
-        return None
+        return getattr(self._tls, 'mask', None) if self._parallel_stab else self.mask_stabilizer
 
     def _cur_stab_t(self):
-        return 0
+        return getattr(self._tls, 't', 0) if self._parallel_stab else self._stab_t
 
     @staticmethod
     def _temporal_track_id(face):
@@ -2712,11 +3906,185 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             return None
 
     @staticmethod
+    def _permission_face_value(face, name, default=None):
+        try:
+            if isinstance(face, dict):
+                return face.get(name, default)
+            return getattr(face, name, default)
+        except Exception as exc:
+            _swallowed("roop/ProcessMgr.py:_permission_face_value", exc, "returning default", strict=False)
+            return default
+
+    def _stamp_track_permission(self, face, source_index, frame_index,
+                                refusal_reason=None):
+        """Attach exact routing facts consumed at the swap/composite boundary."""
+        generation = getattr(self, '_dispatch_epoch', None)
+        if type(generation) is not int or generation < 0:
+            generation = None
+            refusal_reason = refusal_reason or 'run_generation_unavailable'
+
+        if type(frame_index) is not int or frame_index < 0:
+            frame_index = None
+            refusal_reason = refusal_reason or 'frame_index_unavailable'
+
+        if type(source_index) is not int or source_index < 0:
+            source_index = None
+            refusal_reason = refusal_reason or 'source_unavailable'
+
+        track_id = self._permission_face_value(face, '_track_id')
+        if track_id is None:
+            track_id = self._permission_face_value(face, 'track_id')
+        if type(track_id) is not int or track_id < 0:
+            track_id = None
+
+        explicit_visibility = self._permission_face_value(face, 'occlusion_state')
+        if explicit_visibility in ('visible', 'partial', 'occluded', 'unknown'):
+            visibility_state = explicit_visibility
+        elif explicit_visibility == 'coasted' or self._permission_face_value(face, '_coasted', False):
+            visibility_state = 'coasted'
+        elif explicit_visibility == 'imputed' or self._permission_face_value(face, '_interpolated', False):
+            visibility_state = 'imputed'
+        elif explicit_visibility is None:
+            # A live detector observation can render; a later mask may refine it.
+            visibility_state = 'visible'
+        else:
+            visibility_state = 'unknown'
+            refusal_reason = refusal_reason or 'visibility_state_unavailable'
+
+        try:
+            from roop.recognition_registry import get_model_spec
+            model_name = 'default' if not _ada.ready() else 'adaface'
+            namespace_id = get_model_spec(model_name).embedding_space_id
+        except Exception as exc:
+            _swallowed("roop/ProcessMgr.py:_stamp_track_permission.namespace", exc, "identity_namespace_unavailable", strict=False)
+            namespace_id = None
+        if not isinstance(namespace_id, str) or not namespace_id.strip():
+            namespace_id = None
+            refusal_reason = refusal_reason or 'identity_namespace_unavailable'
+
+        if refusal_reason is None:
+            if frame_index is None:
+                refusal_reason = 'frame_index_unavailable'
+            elif source_index is None:
+                refusal_reason = 'source_unavailable'
+            elif visibility_state in ('imputed', 'coasted') and track_id is None:
+                refusal_reason = f'{visibility_state}_geometry_without_track_identity'
+
+        permission = TrackPermission(
+            run_generation=generation,
+            frame_index=frame_index,
+            track_id=track_id,
+            source_index=source_index,
+            visibility_state=visibility_state,
+            namespace_id=namespace_id,
+            refusal_reason=refusal_reason,
+        )
+        try:
+            if isinstance(face, dict):
+                face['_track_permission'] = permission
+            else:
+                setattr(face, '_track_permission', permission)
+        except Exception as exc:
+            # If the route cannot carry the record, it cannot use it as authority.
+            _swallowed("roop/ProcessMgr.py:_stamp_track_permission.attach", exc, "permission not attached", strict=False)
+            return None
+        return permission
+
+    def _track_permission_allows(self, face, source_index, frame_index):
+        permission = get_track_permission(face)
+        return bool(permission and permission.allows_identity(
+            run_generation=getattr(self, '_dispatch_epoch', None),
+            frame_index=frame_index,
+            source_index=source_index,
+        ))
+
+    def _track_permission_allows_render(self, face, source_index, frame_index,
+                                        mask_available=False):
+        permission = get_track_permission(face)
+        return bool(permission and permission.allows_render(
+            run_generation=getattr(self, '_dispatch_epoch', None),
+            frame_index=frame_index,
+            source_index=source_index,
+            mask_available=mask_available,
+        ))
+
+    def _refresh_track_permission_visibility(self, face, source_index):
+        """Refresh only a still-current permission after the mask measured visibility."""
+        permission = get_track_permission(face)
+        frame_index = getattr(self._tls, 'frame_idx', None)
+        if permission is None or not permission.allows_identity(
+                run_generation=getattr(self, '_dispatch_epoch', None),
+                frame_index=frame_index,
+                source_index=source_index):
+            return permission
+        return self._stamp_track_permission(face, source_index, frame_index)
+
+    @staticmethod
     def _temporal_confidence(face):
         try:
             return float(getattr(face, 'det_score', 0.0) or 0.0)
         except (TypeError, ValueError):
             return 0.0
+
+    def _apply_landmark_stab(self, face):
+        smoother = self._temporal_engine('landmark_smoother')
+        if smoother is None or not smoother.enabled:
+            return
+        dense = getattr(face, 'landmark_2d_106', None)
+        kps_out, dense_out, _beta = smoother.smooth(
+            face.kps, dense,
+            track_id=self._temporal_track_id(face),
+            frame_index=getattr(self._tls, 'frame_idx', None))
+        if kps_out is not None:
+            face.kps = np.asarray(kps_out, dtype=np.float32)
+        if dense is not None and dense_out is not None:
+            face.landmark_2d_106 = np.asarray(dense_out, dtype=np.float32)
+            try:
+                face['landmark_2d_106'] = face.landmark_2d_106
+            except (TypeError, KeyError):
+                pass
+
+    def _apply_stab(self, face):
+        """Replace a face's 5-point kps with the temporally smoothed version,
+        and carry the same smoothing to its DENSE landmarks.
+
+        The dense pass is not decoration. `face.kps` drives the alignment
+        matrix; `face.landmark_2d_106` drives `landmark_hull`, which is the
+        paste matte's outline. Smoothing only the first left the crop steady
+        while its own outline jittered a pixel or two every frame -- the
+        boundary crawl at the jaw and hairline. Both now move under ONE beta
+        (see AdaptiveLandmarkSmoother, note (c)), so they cannot settle at
+        different rates and open a sliver of untouched plate during motion.
+        """
+        if isinstance(face, dict) and face.get('_stage2_geometry'):
+            return
+        engine = getattr(self._tls, 'stage2_stabilizer', None)
+        if (engine is not None and isinstance(face, dict) and face.get('bbox') is not None
+                and getattr(self.options, 'stabilize_method', 'one_euro') == 'one_euro'):
+            track_id = self._temporal_track_id(face)
+            if track_id is None:
+                track_id = engine.associate(face['bbox'])
+            face['_stage2_track'] = track_id
+            with _prof('stage2_geometry'):
+                engine.geometry(track_id, face, getattr(self.options, 'stabilize_landmarks', True))
+            return
+        ks = self._cur_kps_stab()
+        if ks is None:
+            return
+        try:
+            if face is not None and getattr(face, 'kps', None) is not None:
+                with _prof('stabilize'):
+                    face.kps = ks.apply(face.kps, self._cur_stab_t())
+                    self._apply_landmark_stab(face)
+                if self._stab_history is not None:
+                    track_id = self._temporal_track_id(face)
+                    if track_id is None:
+                        track_id = tuple(np.rint(face.kps.mean(axis=0) / 32.0).astype(int))
+                    self._stab_history.record_landmarks(
+                        track_id, face.kps, self._cur_stab_t())
+        except Exception as _degrade_error:
+            _swallowed("roop/ProcessMgr.py:4015", _degrade_error, "fallback continued")
+            pass
 
     def swap_faces(self, frame, temp_frame=None, stabilize=False, frame_idx=None):
         num_faces_found = 0
@@ -2744,6 +4112,26 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # nowhere near where this frame's face was.
         _last_bboxes = getattr(self._tls, 'last_found_bboxes', None)
 
+        # Tick once per frame if any stabilizer is active. Parallel path uses a
+        # per-thread frame index (TLS) instead of this shared counter.
+        if (stabilize and self._stab_active and not self._parallel_stab
+                and (self.kps_stabilizer is not None or self.enh_stabilizer is not None
+                     or self.mask_stabilizer is not None)):
+            self._stab_t += 1
+            if (self._stab_history is not None and
+                    self._stab_history.observe_frame(frame, self._stab_t)):
+                # Seed this new shot from its first real frame.  A scene cut is
+                # a true discontinuity, not a missing-frame gap, so carrying an
+                # old face/mask/affine into it is the temporal artifact.
+                for _stab in (self._cur_kps_stab(), self._cur_enh_stab(), self._cur_mask_stab(),
+                              self.kps_stabilizer, self.enh_stabilizer,
+                              self.mask_stabilizer,
+                              getattr(self._tls, 'expr_smoother', None)):
+                    if _stab is not None and hasattr(_stab, 'reset'):
+                        # flush_state (history only) where defined, so run tallies survive the cut.
+                        getattr(_stab, 'flush_state', _stab.reset)()
+                bar_write(f'[Stabilize] scene cut at frame {frame_idx}; rolling history reset')
+                gc.collect()
         if getattr(self, '_trajectory', None) is not None and frame_idx is not None:
             assert frame_idx in self._trajectory, (
                 f"Processing frame {frame_idx} is out of bounds for Stage 2 Trajectory Cache "
@@ -2752,11 +4140,35 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             _ = self._trajectory.get_frame(frame_idx)
         cuts = getattr(self, '_shot_boundaries', None)
         cut = bool(cuts and frame_idx is not None and frame_idx in cuts)
+        if stabilize and self._stab_active and frame_idx is not None:
+            from roop.temporal_stabilizer import TemporalStabilizer, enabled
+            if enabled():
+                engine = getattr(self._tls, 'stage2_stabilizer', None)
+                if engine is None or frame_idx == 0:
+                    engine = self._tls.stage2_stabilizer = TemporalStabilizer(
+                        getattr(self, '_video_fps', 30),
+                        getattr(self.options, 'stabilize_min_cutoff', 0.05),
+                        getattr(self.options, 'stabilize_beta', 0.02))
+                cut = engine.begin_frame(frame, frame_idx, cut)
+                mask = self._cur_mask_stab()
+                if getattr(mask, 'confidence_flow', False):
+                    mask.expire(self._cur_stab_t())
+                hf = self._temporal_engine('hf_stabilizer')
+                if hf is not None and hf.enabled:
+                    hf.expire(frame_idx)
         if cut:
             from roop.scene_detector import flush_pipeline_temporal_buffers
             flush_pipeline_temporal_buffers(self)
-        do_kps_stab = False
-        precomp = False
+            for _stab in (self._cur_kps_stab(), self._cur_enh_stab(), self._cur_mask_stab(),
+                          self.kps_stabilizer, self.enh_stabilizer, self.mask_stabilizer,
+                          self._temporal_engine('hf_stabilizer'),
+                          getattr(self._tls, 'expr_smoother', None)):
+                if _stab is not None and hasattr(_stab, 'reset'):
+                    # A cut drops the carried state; an engine whose tallies are shared with its
+                    # per-block clones (HF stabiliser, landmark smoother) keeps them, or the
+                    # end-of-render summary counts only the faces after the last cut (Stage 5).
+                    getattr(_stab, 'flush_state', _stab.reset)()
+        do_kps_stab = stabilize and self._stab_active and self._cur_kps_stab() is not None
 
         # Temporal detection: consume the pre-pass faces for this frame instead
         # of re-detecting (already gap-filled + smoothed; keeps workers parallel
@@ -2797,7 +4209,16 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             self._tls.last_found_bboxes = np.array([face.bbox])   # cache for next frame
             if temp_frame is None:
                 temp_frame = frame.copy()
+            if do_kps_stab:
+                self._apply_stab(face)
             num_faces_found += 1
+            permission = self._stamp_track_permission(
+                face, self.options.selected_index, frame_idx)
+            if permission is None or not permission.allows_identity(
+                    run_generation=getattr(self, '_dispatch_epoch', None),
+                    frame_index=frame_idx,
+                    source_index=self.options.selected_index):
+                return 0, frame
             temp_frame = self.process_face(self.options.selected_index, face, temp_frame, plate=frame)
             del face
 
@@ -2809,6 +4230,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             # must not be, because the last face pasted wins wherever two of them
             # overlap, and match order changes frame to frame.
             pending = []
+            permission_refusals = {}
             if _tfaces:
                 faces = list(_tfaces)
             else:
@@ -3406,8 +4828,16 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             # never changed. The lock feeds EVERY frame of the track through a small
                             # state machine (a clean frame is evidence too) and turns a short, weak
                             # challenge into a hold. Off by default; preview has no frame order.
+                            # Untrusted/bypassed frames (contaminated, carried,
+                            # pinned, or source-already-used) carry no valid
+                            # identity evidence and must NOT advance clean_run
+                            # or release a challenged track in _lock.
+                            _is_pinned_frame = bool(
+                                tid is not None and tid in (getattr(self, '_pinned_tracks', None) or {}))
+                            _lock_trusted = (not dirty and not carried and not _is_pinned_frame
+                                             and veto_kind != VETO_SOURCE_REUSED)
                             _lock = (self._identity_lock()
-                                     if (tid is not None and frame_idx is not None) else None)
+                                     if (_lock_trusted and tid is not None and frame_idx is not None) else None)
                             if _lock is not None:
                                 _is_identity_veto = veto_kind in (VETO_OTHER_FITS, VETO_FAR_FROM_OWN,
                                                                   VETO_SINGLE_ABS)
@@ -3859,6 +5289,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     track_binding=_bound_source,
                     hold_threshold=_hold_threshold,
                 )
+                _assigned_indices = {fidx for _source, fidx in _assign.pending}
+                for fidx, reason in _assign.reasons.items():
+                    if fidx not in _assigned_indices and 0 <= fidx < len(faces):
+                        _refused_face = faces[fidx]
+                        permission_refusals[id(_refused_face)] = reason
 
                 if _DEBUG_MATCH:
                     rank = ({g: r for r, g in enumerate(sorted(set(self.target_face_groups)))}
@@ -4020,6 +5455,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             # precisely when two people are close enough to interact.
             if not pending:
                 for face in faces:
+                    self._stamp_track_permission(
+                        face, None, frame_idx,
+                        permission_refusals.get(id(face), 'no_source_assignment'))
                     del face
                 faces.clear()
                 return 0, frame
@@ -4052,6 +5490,33 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 if _suppressed:
                     pending = [p for idx, p in enumerate(pending) if idx not in _suppressed]
 
+            # Attach the final source assignment before ownership. Visibility
+            # and mask support are checked separately at the final paste gate.
+            source_by_face = {id(face): source for source, face in pending}
+            for face in faces:
+                source = source_by_face.get(id(face))
+                reason = permission_refusals.get(id(face))
+                permission = self._stamp_track_permission(
+                    face, source, frame_idx,
+                    None if source is not None else (reason or 'no_source_assignment'))
+                if source is not None and (
+                        permission is None
+                        or not permission.allows_identity(
+                            run_generation=getattr(self, '_dispatch_epoch', None),
+                            frame_index=frame_idx,
+                            source_index=source)):
+                    _audit_hit('refused: track permission')
+            pending = [
+                (source, face) for source, face in pending
+                if self._track_permission_allows(face, source, frame_idx)
+            ]
+            num_faces_found = len(pending)
+            if not pending:
+                for face in faces:
+                    del face
+                faces.clear()
+                return 0, frame
+
             _matched = {id(f) for _, f in pending}
             _min_bystander_det = max(0.65, float(getattr(roop.globals, 'face_detector_threshold', 0.60)))
             def _valid_bystander(f):
@@ -4077,6 +5542,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     ([float(v) for v in f.bbox], int(s)) for s, f in pending)
             if temp_frame is None:
                 temp_frame = frame.copy()
+            if do_kps_stab:
+                # once per face, after matching: the smoothed points drive alignment and matte
+                for _face in {id(f): f for _, f in pending}.values():
+                    self._apply_stab(_face)
             temp_frame = self._composite_faces(pending, frame, temp_frame, _others)
 
             for face in faces:
@@ -4233,8 +5702,200 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         return np.clip(out, 0.0, 1.0)
 
 
+    _ROTATED_MATCH_MIN_IOU = 0.3
+
+    @staticmethod
+    def _resolved_roll(face):
+        try:
+            roll = (face.get('roll_deg') if isinstance(face, dict)
+                    else getattr(face, 'roll_deg', None))
+            return None if roll is None else float(roll)
+        except Exception as _degrade_error:
+            _swallowed("roop/ProcessMgr.py:_resolved_roll", _degrade_error, "fallback continued")
+            return None
+
+    def rotation_action(self, original_face, frame:Frame):
+        track_action = (original_face.get('rotation_action') if isinstance(original_face, dict)
+                        else getattr(original_face, 'rotation_action', None))
+        if track_action is not None or (isinstance(original_face, dict) and 'rotation_action' in original_face):
+            return track_action
+        roll = self._resolved_roll(original_face)
+        if roll is not None:
+            return orientation.action_for_roll(roll)
+        return face_rotation_action(original_face, frame.shape[:2])
+
+    @staticmethod
+    def apply_rotation(frame:Frame, rotation_action):
+        if rotation_action == "rotate_anticlockwise":
+            return rotate_anticlockwise(frame)
+        if rotation_action == "rotate_clockwise":
+            return rotate_clockwise(frame)
+        if rotation_action == "rotate_180":
+            return rotate_image_180(frame)
+        return frame
+
+    def auto_unrotate_frame(self, frame:Frame, rotation_action):
+        if rotation_action == "rotate_anticlockwise":
+            return rotate_clockwise(frame)
+        elif rotation_action == "rotate_clockwise":
+            return rotate_anticlockwise(frame)
+        elif rotation_action == "rotate_180":
+            return rotate_image_180(frame)
+        return frame
+
+    @staticmethod
+    def _unrotate_points(pts, rotation_action, orig_cut_w, orig_cut_h, startX, startY):
+        degrees = orientation.rotation_degrees(rotation_action)
+        pts_arr = np.asarray(pts, dtype=np.float32)
+        if degrees is None:
+            res = pts_arr.copy()
+        else:
+            res = _inverse_rotate_point_array(pts_arr, int(orig_cut_w), int(orig_cut_h), degrees)
+        res[..., 0] += startX
+        res[..., 1] += startY
+        return res
+
+    @staticmethod
+    def _unrotated_bbox(bbox, rotation_action, orig_cut_w, orig_cut_h, startX, startY):
+        degrees = orientation.rotation_degrees(rotation_action)
+        b = np.asarray(bbox[:4], dtype=np.float64)
+        if degrees is None:
+            x0, y0, x1, y1 = b
+        else:
+            x0, y0, x1, y1 = inverse_rotate_box(b, int(orig_cut_w), int(orig_cut_h), degrees, clip=True)
+        return np.array([x0 + startX, y0 + startY, x1 + startX, y1 + startY], dtype=np.float32)
+
+    @staticmethod
+    def _match_rotated_face(target_face, rotfaces, rotation_action, orig_cut_w, orig_cut_h,
+                            startX, startY):
+        if not rotfaces or target_face is None or getattr(target_face, 'bbox', None) is None:
+            return None
+        target_box = [float(v) for v in target_face.bbox[:4]]
+        best_face = None
+        best_iou = ProcessMgr._ROTATED_MATCH_MIN_IOU
+        for cand in rotfaces:
+            cb = getattr(cand, 'bbox', None)
+            if cb is None or len(cb) < 4:
+                continue
+            try:
+                mapped = ProcessMgr._unrotated_bbox(cb, rotation_action, orig_cut_w, orig_cut_h,
+                                                    startX, startY)
+            except Exception as _degrade_error:
+                _swallowed("roop/ProcessMgr.py:_match_rotated_face", _degrade_error, "skip invalid box")
+                continue
+            iou = ProcessMgr._bbox_iou(target_box, mapped)
+            if iou >= ProcessMgr._ROTATED_MATCH_MIN_IOU and (best_face is None or iou > best_iou):
+                best_iou = iou
+                best_face = cand
+        return best_face
+
+    @staticmethod
+    def _unrotate_face_to_parent(target_face, rotface, rotation_action, orig_cut_w, orig_cut_h,
+                                 startX, startY):
+        # Compute every mapped field before mutating target_face so a ValueError
+        # cannot leave it half-updated.
+        updates = {}
+        kps = getattr(rotface, 'kps', None)
+        if kps is not None:
+            updates['kps'] = ProcessMgr._unrotate_points(
+                kps, rotation_action, orig_cut_w, orig_cut_h, startX, startY)
+        bbox = getattr(rotface, 'bbox', None)
+        if bbox is not None:
+            updates['bbox'] = ProcessMgr._unrotated_bbox(
+                bbox, rotation_action, orig_cut_w, orig_cut_h, startX, startY)
+        lm106 = getattr(rotface, 'landmark_2d_106', None)
+        if lm106 is not None:
+            updates['landmark_2d_106'] = ProcessMgr._unrotate_points(
+                lm106, rotation_action, orig_cut_w, orig_cut_h, startX, startY)
+        lm68 = getattr(rotface, 'landmark_3d_68', None)
+        if lm68 is not None:
+            updates['landmark_3d_68'] = ProcessMgr._unrotate_points(
+                lm68, rotation_action, orig_cut_w, orig_cut_h, startX, startY)
+        for emb_key in ('embedding', 'normed_embedding'):
+            emb = getattr(rotface, emb_key, None)
+            if emb is not None:
+                updates[emb_key] = emb
+        for key, value in updates.items():
+            if isinstance(target_face, dict):
+                target_face[key] = value
+            else:
+                setattr(target_face, key, value)
+
+    @staticmethod
+    def _verify_before(frame, target_face):
+        try:
+            kps = getattr(target_face, 'kps', None)
+            bbox = getattr(target_face, 'bbox', None)
+            if frame is None or kps is None or bbox is None or len(bbox) < 4:
+                return None
+            x0, y0, x1, y1 = [float(v) for v in bbox[:4]]
+            pad = 0.6 * max(x1 - x0, y1 - y0)
+            fh, fw = frame.shape[:2]
+            rx0 = max(0, int(np.floor(x0 - pad)))
+            ry0 = max(0, int(np.floor(y0 - pad)))
+            rx1 = min(fw, int(np.ceil(x1 + pad)))
+            ry1 = min(fh, int(np.ceil(y1 + pad)))
+            if rx1 - rx0 < 2 or ry1 - ry0 < 2:
+                return None
+            return (np.asarray(kps).copy(), np.asarray(bbox).copy(),
+                    (rx0, ry0, rx1, ry1), frame[ry0:ry1, rx0:rx1].copy())
+        except Exception as _degrade_error:
+            _swallowed("roop/ProcessMgr.py:_verify_before", _degrade_error, "fallback continued")
+            return None
+
+    def _verify_worth_it(self, rotation_action, head_angles, target_face=None, region=None):
+        if not VERIFY_SWAP:
+            return False
+        if region is not None:
+            return False
+        if target_face is not None:
+            _occ = (target_face.get('occlusion_state') if isinstance(target_face, dict)
+                    else getattr(target_face, 'occlusion_state', None))
+            if _occ == 'partial' or _face_occluded_frac(target_face) > 0.05:
+                return False
+            if (getattr(target_face, '_is_interacting', False)
+                    or (isinstance(target_face, dict) and target_face.get('_is_interacting', False))):
+                return False
+            try:
+                if face_contact.unreliable(target_face):
+                    return False
+            except Exception as _fc_err:
+                _swallowed("ProcessMgr._verify_worth_it:face_contact", _fc_err)
+        if rotation_action is not None:
+            return True
+        try:
+            yaw, pitch = head_angles()
+            return (abs(float(yaw)) >= VERIFY_MIN_OFFAXIS
+                    or abs(float(pitch)) >= VERIFY_MIN_OFFAXIS)
+        except Exception as _degrade_error:
+            _swallowed("roop/ProcessMgr.py:_verify_worth_it", _degrade_error, "fallback continued")
+            return True
+
+    @staticmethod
+    def _verify_after(result, snap, tol=None, rotation_action=None, shape_tol=None):
+        kps, bbox, (rx0, ry0, rx1, ry1), patch = snap
+        if result is None or not swap_moved_the_face(result, kps, bbox, tol=tol,
+                                                     rotation_action=rotation_action,
+                                                     shape_tol=shape_tol):
+            return result
+        if result[ry0:ry1, rx0:rx1].shape != patch.shape or result.dtype != patch.dtype:
+            _swallowed("roop/ProcessMgr.py:_verify_after", ValueError("result/patch mismatch"),
+                       "skipping restore")
+            return result
+        _audit_hit(AUDIT_SWAP_MOVED)
+        result[ry0:ry1, rx0:rx1] = patch
+        return result
+
     def _stabilize_enhanced(self, enhanced_frame, target_face, rotation_action=None):
-        return enhanced_frame, False
+        """Blend the enhanced aligned crop with this block's EnhancerStabilizer."""
+        _es = self._cur_enh_stab()
+        if not (self._stab_active and _es is not None and enhanced_frame is not None
+                and rotation_action is None):
+            return enhanced_frame, False
+        with _prof('stabilize'):
+            return _es.apply(
+                enhanced_frame, target_face.kps, self._cur_stab_t(),
+                track_id=self._temporal_track_id(target_face)), True
 
     def process_face(self, face_index, target_face:Face, frame:Frame, plate:Frame=None, region=None):
         """Swap one face and composite it into `frame`.
@@ -4253,6 +5914,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         competing with another face for pixels; None when it has the frame to
         itself.
         """
+        permission = get_track_permission(target_face)
+        if permission is not None and not permission.allows_identity(
+                run_generation=getattr(self, '_dispatch_epoch', None),
+                frame_index=getattr(self._tls, 'frame_idx', None),
+                source_index=face_index):
+            return frame
+
         # Gap-filled (`_interpolated`) and coasted (`_coasted`) faces ARE swap
         # candidates. They exist to hold the swap across the frames the detector
         # misses -- a hand or a microphone crossing the face, motion blur, a
@@ -4289,10 +5957,70 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 self._tls.roto_faces.append((face_index, _anc))
 
         # Capture full-frame dimensions before any rotation rebind.
-        # 'frame' may be reassigned to a smaller rotcutframe below when
-        # autorotate_faces is active.  mask_ref_kps are always in the
-        # original full-frame coordinate space, so the warp path needs these.
+        # Keep frame/plate in full-frame coordinates for align_crop, masks,
+        # ownership, and paste; any rotated detection is mapped back first.
         orig_fh, orig_fw = frame.shape[:2]
+
+        _vs = self._verify_before(plate, target_face) if VERIFY_SWAP else None
+        rotation_action = None
+        applied_rotation_action = None
+        remeasured_rotation = False
+        if getattr(roop.globals, 'autorotate_faces', False) and getattr(target_face, 'bbox', None) is not None:
+            _cand_action = self.rotation_action(target_face, plate)
+            _already_upright = (target_face.get('_upright_rotation') if isinstance(target_face, dict)
+                                else getattr(target_face, '_upright_rotation', None))
+            if _cand_action is not None and _already_upright == _cand_action:
+                # Already re-measured upright; keep the action for post-swap verification.
+                applied_rotation_action = _already_upright
+            elif _cand_action is not None:
+                rotation_action = _cand_action
+                x0, y0, x1, y1 = [float(v) for v in target_face.bbox[:4]]
+                offs = int(max(x1 - x0, y1 - y0) * 0.45)
+                startX = max(0, int(np.floor(x0 - offs)))
+                startY = max(0, int(np.floor(y0 - offs)))
+                endX = min(orig_fw, int(np.ceil(x1 + offs)))
+                endY = min(orig_fh, int(np.ceil(y1 + offs)))
+                if endX - startX >= 2 and endY - startY >= 2:
+                    rotcut = self.apply_rotation(plate[startY:endY, startX:endX], rotation_action)
+                    with _gpu_guard(pooled=analysis_pooled(), owner='analysis'):
+                        rotfaces = get_all_faces(rotcut, rescue=False) or []
+                    rotface = self._match_rotated_face(
+                        target_face, rotfaces, rotation_action,
+                        endX - startX, endY - startY, startX, startY)
+                    if rotface is None or not rotation_improves_upright(target_face, rotface):
+                        rotation_action = None
+                    else:
+                        self._unrotate_face_to_parent(
+                            target_face, rotface, rotation_action,
+                            endX - startX, endY - startY, startX, startY)
+                        remeasured_rotation = True
+                        applied_rotation_action = rotation_action
+                        rotation_action = None
+                        if _vs is not None:
+                            _vs = self._verify_before(plate, target_face)
+                else:
+                    rotation_action = None
+
+        tgt_yaw_deg = 0.0
+        tgt_pitch_deg = 0.0
+        _pose5 = (target_face.get('_stabilized_pose')
+                  if not remeasured_rotation and isinstance(target_face, dict) else None)
+        if _pose5 is None:
+            _pose5 = solve_pose_5pt(getattr(target_face, 'kps', None))
+        if _pose5 is not None:
+            tgt_yaw_deg, tgt_pitch_deg = float(_pose5[0]), float(_pose5[1])
+
+        _jaw_pose, _jaw_done = None, False
+
+        def _head_angles():
+            """(yaw, pitch) of the head itself, jaw excluded; falls back to jaw-blind pair."""
+            nonlocal _jaw_pose, _jaw_done
+            if not _jaw_done:
+                _jaw_done = True
+                _jaw_pose = solve_pose_jaw_5pt(getattr(target_face, 'kps', None))
+            if _jaw_pose is None:
+                return tgt_yaw_deg, tgt_pitch_deg
+            return float(_jaw_pose[0]), float(_jaw_pose[1])
 
         enhanced_frame = None
         # Set once the enhancer stabiliser has blended this face's crop (at the
@@ -4336,12 +6064,39 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         with _prof('alignment'):
             from roop.buffer_pool import get_crop_buffer
             crop_dst = get_crop_buffer(subsample_size)
-            aligned_img, M = align_crop(plate, target_face.kps, subsample_size,
-                                        mode=swap_template, dst=crop_dst)
+            stable_matrix = None
+            if not remeasured_rotation and isinstance(target_face, dict):
+                template = target_face.get('_stabilized_template')
+                if isinstance(template, (list, tuple)) and tuple(template) == (swap_template, subsample_size):
+                    stable_matrix = target_face.get('_stabilized_affine')
+            aligned_img, M, _alignment = canonicalize_face_alignment(
+                plate, target_face, subsample_size, swap_template,
+                dst=crop_dst, matrix=stable_matrix)
         fake_frame = aligned_img
         target_face.matrix = M
         _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
         _temporal_mgr = None
+        engine = getattr(self._tls, 'stage2_stabilizer', None)
+        if (engine is not None and isinstance(target_face, dict) and target_face.get('bbox') is not None
+                and target_face.get('_stage2_track') is None and self._temporal_track_id(target_face) is None):
+            tid = engine.associate(target_face['bbox'])
+            if engine.observe_face(tid, target_face) is not None:
+                target_face['_stage2_track'] = tid
+        if isinstance(target_face, dict) and target_face.get('_stage2_reset'):
+            tid = self._temporal_track_id(target_face)
+            if tid is None:
+                tid = target_face.get('_stage2_track')
+            engine = getattr(self._tls, 'stage2_stabilizer', None)
+            if engine is not None and target_face.get('_stage2_geometry'):
+                engine.tracks.pop(tid, None)
+            mask = self._cur_mask_stab()
+            if tid is not None and getattr(mask, 'confidence_flow', False):
+                mask.expire(self._cur_stab_t(), tid)
+            hf = self._temporal_engine('hf_stabilizer')
+            idx = getattr(self._tls, 'frame_idx', None)
+            if tid is not None and idx is not None and hf is not None and hf.enabled:
+                hf.expire(idx, tid)
+
         _temporal_tid = self._temporal_track_id(target_face)
         _quality_mgr = None
         _quality_tid = None
@@ -4365,19 +6120,95 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # precomputed full-frame mask into this exact crop space (see process_mask).
         self._tls.cur_M = M
 
+        import math as _math
+        tgt_lm68_crop = None
+        bank_yaw_deg = 0.0
+        bank_pitch_deg = 0.0
+        try:
+            if (hasattr(target_face, 'landmark_3d_68')
+                    and target_face.landmark_3d_68 is not None):
+                from roop.face_3d_recon import (
+                    landmarks_to_crop_space, estimate_pose, decompose_yaw_pitch,
+                )
+                tgt_lm68_crop = landmarks_to_crop_space(target_face.landmark_3d_68, M)
+                rvec, _ = estimate_pose(tgt_lm68_crop, subsample_size)
+                ty, tp = decompose_yaw_pitch(rvec)
+                bank_yaw_deg = _math.degrees(ty)
+                bank_pitch_deg = _math.degrees(tp)
+        except Exception as _degrade_error:
+            _swallowed("roop/ProcessMgr.py:bank_pose", _degrade_error, "fallback continued")
+
+        if nonfrontal_routing_enabled() and getattr(self, '_nonfrontal_router', None) is not None:
+            try:
+                self._nonfrontal_router.observe(
+                    getattr(target_face, 'kps', None), tgt_pitch_deg,
+                    getattr(self._tls, 'frame_idx', None))
+            except Exception as _degrade_error:
+                _swallowed("roop/ProcessMgr.py:nonfrontal_observe", _degrade_error, "fallback continued")
+
         # ── Source selection ─────────────────────────────────────────────────
         selected_src_idx = 0
+        _v5_chose_source = False
         source_faceset = None
         if 0 <= face_index < len(self.input_face_datas):
             fs = self.input_face_datas[face_index]
             source_faceset = fs
             if len(fs.faces) > 0:
                 inputface = fs.faces[0]
+                if len(fs.faces) > 1 and hasattr(fs, 'select_reference_index'):
+                    try:
+                        previous_src_idx = None
+                        try:
+                            previous_src_idx = target_face.get('_pose_v5_source_index')
+                        except (AttributeError, KeyError, TypeError):
+                            pass
+                        with _prof('faceset_lookup'):
+                            best_idx = fs.select_reference_index(
+                                pose=(bank_yaw_deg, bank_pitch_deg),
+                                previous_index=previous_src_idx)
+                        if best_idx is not None and 0 <= int(best_idx) < len(fs.faces):
+                            selected_src_idx = int(best_idx)
+                            _v5_chose_source = True
+                            inputface = fs.faces[selected_src_idx]
+                    except Exception as _degrade_error:
+                        _swallowed("roop/ProcessMgr.py:select_reference", _degrade_error, "fallback continued")
 
         if inputface is None:
             return frame
 
         _swap_is_image = (getattr(swap_p, 'embedding_mode', 'normed_emap') == 'image')
+
+        _src_mode = getattr(swap_p, 'embedding_mode', '')
+        _vector_swap = not _swap_is_image and _src_mode not in ('cscs_dual', 'none')
+        _far_eye = None
+        _portfolio = getattr(source_faceset, 'angle_portfolio', None)
+        if _portfolio is not None and inputface is not None and _vector_swap:
+            # Pose-adaptive source (roop/source_portfolio.py): the target's head pose picks the vector.
+            try:
+                _routed = self._route_source(_portfolio, target_face)
+                if _routed is not None:
+                    inputface = _with_unit_embedding(inputface, _routed.embedding)
+                    _far_eye = _routed.far_eye
+                    _rs = getattr(self, '_route_stats', None)
+                    if _rs is None:
+                        _rs = self._route_stats = _source_portfolio.RouteStats()
+                    _rs.add('routed')
+                    _rs.add(_routed.kind)
+            except Exception as e:
+                bar_write(f"[ProcessMgr] source routing failed: {e}")
+        elif (not _v5_chose_source and inputface is not None and _vector_swap
+                and source_faceset is not None and tgt_lm68_crop is not None):
+            # V2 pose cell / folder-upload bank (Stage 0 step 1), for sets the V5 per-face reference
+            # selection above did not answer for. The cell is read from the target's measured 3D pose.
+            try:
+                for _name, _val in (('_adaptive_yaw', bank_yaw_deg), ('_adaptive_pitch', bank_pitch_deg)):
+                    if isinstance(target_face, dict):
+                        target_face.setdefault(_name, _val)
+                    elif getattr(target_face, _name, None) is None:
+                        setattr(target_face, _name, _val)
+                inputface = _stage0.pose_conditioned_input(inputface, source_faceset, target_face)
+            except Exception as e:
+                bar_write(f"[ProcessMgr] pose-conditioned source failed: {e}")
 
         # Identity Blender: latent blend + attribute offsets on the unit ArcFace vector.
         _blend = getattr(self, '_identity_blend', None)
@@ -4385,15 +6216,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 and getattr(swap_p, 'embedding_mode', '') != 'cscs_dual'):
             try:
                 _ui_frame = self._roto_frame_ui(getattr(self._tls, 'frame_idx', None))
-                _raw = getattr(inputface, 'normed_embedding', None)
-                if _raw is None:
-                    _raw = getattr(inputface, 'embedding', None)
-                if _raw is not None:
-                    _new = _blend.transform(
-                        _raw, target_face, source_faceset,
-                        frame_index=None if _ui_frame is None else int(_ui_frame) - 1)
-                    if _new is not None:
-                        inputface = _with_unit_embedding(inputface, _new)
+                inputface = _stage0.blended_input(
+                    inputface, _blend, source_faceset, target_face,
+                    frame_index=None if _ui_frame is None else int(_ui_frame) - 1)
             except Exception as e:
                 bar_write(f"[ProcessMgr] identity blend failed: {e}")
 
@@ -4413,6 +6238,22 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             except Exception as e:
                 bar_write(f"[ProcessMgr] identity strength failed: {e}")
 
+        # ── Option 2: Target frontalization ───────────────────────────────────
+        M_frontal = None
+        if (getattr(self.options, 'use_frontalization', False)
+                and tgt_lm68_crop is not None
+                and inputface is not None):
+            try:
+                ft_threshold = getattr(self.options, 'frontalization_threshold', 25.0)
+                if abs(tgt_yaw_deg) > ft_threshold or abs(tgt_pitch_deg) > ft_threshold:
+                    from roop.face_frontalize import frontalize_crop
+                    frontalized, M_frontal = frontalize_crop(aligned_img, tgt_lm68_crop)
+                    if M_frontal is not None:
+                        aligned_img = frontalized
+                        fake_frame = frontalized
+            except Exception as e:
+                bar_write(f"[ProcessMgr] Frontalization failed: {e}")
+
         fake_frame = aligned_img
 
         # ── Warm-up dedup (roop.stab_dedup, docs/perf/stab_warmup.md) ─────────
@@ -4427,7 +6268,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         _raw_slot = None
         _raw_cache = self._stab_raw
         if (_raw_cache is not None and getattr(self._tls, 'temporal_block', False)
-                and not (_quality_mgr is not None and _quality_mgr.enabled)):
+                and not (_quality_mgr is not None and _quality_mgr.enabled)
+                and applied_rotation_action is None and rotation_action is None and M_frontal is None):
             _raw_gi = getattr(self._tls, 'frame_idx', None)
             if _raw_gi is not None and _raw_cache.in_zone(int(_raw_gi)):
                 _raw_state, _raw_obj = _raw_cache.acquire((
@@ -4687,7 +6529,42 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 fake_frame, aligned_img, appearance=_target_appearance)
                     except Exception as e:
                         bar_write(f"[ProcessMgr] Face color transfer failed: {e}")
-                
+
+                # The swap ran on a frontalized crop: turn it (and the model's own mask) back before the paste.
+                if M_frontal is not None:
+                    try:
+                        from roop.face_frontalize import defrontalize_crop
+                        fake_frame = defrontalize_crop(fake_frame, M_frontal)
+                        _mm = getattr(self._tls, 'swap_model_mask', None)
+                        if _mm is not None:
+                            self._tls.swap_model_mask = defrontalize_crop(np.ascontiguousarray(_mm), M_frontal)
+                    except Exception as e:
+                        bar_write(f"[ProcessMgr] Defrontalization failed: {e}")
+
+                # Optional (off by default): move the swap crop's 68 landmarks onto the target's; the
+                # model's own mask follows the same warp. See roop/dense_warp.py.
+                if getattr(self, 'dense_piecewise_warp', False) and target_face is not None and fake_frame is not None:
+                    try:
+                        from roop import dense_warp as _dw
+                        from roop.face_analyser import face_yaw_pitch
+                        from roop.face_util import lease_face_analyser
+                        _dw_yaw, _ = face_yaw_pitch(target_face)
+                        with lease_face_analyser() as _dw_fa:
+                            _dw_model = (getattr(_dw_fa, 'lm68_model', None)
+                                         or getattr(_dw_fa, 'models', {}).get('landmark_3d_68'))
+                            _dw_res = (_dw.warp_swap_crop(fake_frame, aligned_img, target_face, M, _dw_model,
+                                                          _dw_yaw, getattr(self, 'swap_contour_morph', 1.0))
+                                       if _dw_model is not None else None)
+                        if _dw_res is not None and _dw_res.applied:
+                            fake_frame = _dw_res.image
+                            _mm = getattr(self._tls, 'swap_model_mask', None)
+                            if _mm is not None and _mm.shape[:2] == fake_frame.shape[:2]:
+                                self._tls.swap_model_mask = cv2.remap(
+                                    np.ascontiguousarray(_mm), _dw_res.maps[0], _dw_res.maps[1],
+                                    cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                    except Exception as e:
+                        bar_write(f"[ProcessMgr] dense piecewise warp failed: {e}")
+
                 scale_factor = 0.0
             elif p.type == 'mask':
                 if _raw_slot is not None:
@@ -4719,15 +6596,38 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     self._tls._last_rux_occ = (id(target_face), getattr(self._tls, 'frame_idx', None),
                                                xseg_keep)
                     _stamp_occlusion_state(target_face, xseg_keep, matrix)
+                    refreshed_permission = self._refresh_track_permission_visibility(
+                        target_face, face_index)
+                    if (refreshed_permission is not None
+                            and not self._track_permission_allows(
+                                target_face, face_index,
+                                getattr(self._tls, 'frame_idx', None))):
+                        return frame
+                    mask_stab = self._cur_mask_stab()
+                    track = _temporal_tid
+                    if track is None:
+                        track = target_face.get('_stage2_track')
+                    stabilize = None
+                    if track is not None and self._stab_active and mask_stab is not None:
+                        # A distinct layer key retains separate histories. The
+                        # stabilizer shares photometric flow for this guide.
+                        def stabilize(layer, keep):
+                            key = ('stage4_' + layer, track)
+                            return mask_stab.apply(keep, target_face.kps, self._cur_stab_t(),
+                                                   guide=aligned_img, track_id=key)
                     with _prof('stage4_mask'):
                         stage4_bundle = build_mask(
                             1.0 - xseg_keep, labels, boundary, taper=taper,
                             preserve=stage4.preserve, erode_dilate=stage4.erode_dilate,
                             border_fade=stage4.border_fade, gaussian_blur=stage4.gaussian_blur,
-                            occluder_size=stage4.occluder_size, stabilize=None)
+                            occluder_size=stage4.occluder_size, stabilize=stabilize)
                     _img_mask = 1.0 - stage4_bundle.final_alpha
                     continue
 
+                if (not _enh_stab_done and enhanced_frame is not None
+                        and os.environ.get('ROOP_ENH_STAB_PREMASK', '1') != '0'):
+                    enhanced_frame, _enh_stab_done = self._stabilize_enhanced(
+                        enhanced_frame, target_face, rotation_action=rotation_action)
                 _pre_mask_fake = fake_frame
                 _pre_mask_enhanced = enhanced_frame
                 self._tls.stage2_mask_done = False
@@ -4739,6 +6639,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         defer_composite=True)
                     if enhanced_frame is not None:
                         enhanced_frame, _ = self.process_mask(p, aligned_img, enhanced_frame, orig_frame=plate, target_face=target_face, M=M, tgt_pitch_deg=0.0, reuse_mask=_img_mask, region=region, defer_composite=True)
+                refreshed_permission = self._refresh_track_permission_visibility(
+                    target_face, face_index)
+                if (refreshed_permission is not None
+                        and not self._track_permission_allows(
+                            target_face, face_index,
+                            getattr(self._tls, 'frame_idx', None))):
+                    return frame
                 # Stage 11 inclusion zones: where the user has drawn "swap here", the occluder mask
                 # (1 = restore the plate) is cancelled before it is composited. Frame-space geometry
                 # warped into this crop by the same affine the swap used.
@@ -5022,6 +6929,15 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     enhanced_frame = self._restore_ultra_recombine(
                         enhanced_frame, fake_frame if _swap_ref is None else _swap_ref, target_face, M,
                         scale_factor)
+                if _far_eye is not None and enhanced_frame is not None and fake_frame is not None:
+                    # Profile: the foreshortened eye is a few pixels, and the restorer invents detail there.
+                    try:
+                        _fe_k = self._kps_in_crop(target_face, M, enhanced_frame, fake_frame)
+                        if _fe_k is not None:
+                            enhanced_frame = _source_portfolio.damp_far_eye(
+                                enhanced_frame, fake_frame if _swap_ref is None else _swap_ref, _fe_k, _far_eye)
+                    except Exception as e:
+                        bar_write(f"[ProcessMgr] far-eye damping failed: {e}")
                 # Stage 5 per-region restorer weights: swap + W * (restored - swap), W = eyes / mouth /
                 # skin from the crop's own keypoints (roop/restore_regions.py). All three at 1.0 (the
                 # default) is a no-op that computes nothing. Before the temporal stabilisers, so they
@@ -5044,11 +6960,45 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 'swap_model_mask': getattr(self._tls, 'swap_model_mask', None)})
             _raw_slot = None
 
+        # A prediction may retain identity continuity, but pixels need current visibility.
+        _render_frame_idx = getattr(self._tls, 'frame_idx', None)
+        _render_permission = get_track_permission(target_face)
+        if (type(getattr(self, '_dispatch_epoch', None)) is int
+                and _render_permission is None):
+            return frame
+        if (_render_permission is not None
+                and not self._track_permission_allows_render(
+                    target_face, face_index, _render_frame_idx,
+                    mask_available=_img_mask is not None)):
+            return frame
+
         # ── Anti-flicker: temporally smooth the enhanced aligned crop ─────────
         # enhanced_frame is registered to the canonical face template, so a
         # motion-adaptive blend across frames removes enhancer texture shimmer
         # without ghosting on movement. Skipped when autorotate rebound the face
         # (rotated crop space is inconsistent frame-to-frame).
+        if not _enh_stab_done and enhanced_frame is not None and applied_rotation_action is None and rotation_action is None:
+            enhanced_frame, _enh_stab_done = self._stabilize_enhanced(
+                enhanced_frame, target_face, rotation_action=rotation_action)
+        _hf = self._temporal_engine('hf_stabilizer')
+        if (_hf is not None and _hf.enabled
+                and (enhanced_frame is not None
+                     or (getattr(self._tls, 'stage2_stabilizer', None) is not None
+                         and fake_frame is not None))):
+            with _prof('stabilize'):
+                _hf_tid = self._temporal_track_id(target_face)
+                if _hf_tid is None and isinstance(target_face, dict):
+                    _hf_tid = target_face.get('_stage2_track')
+                _hf_crop = _hf.stabilize(
+                    enhanced_frame if enhanced_frame is not None else fake_frame,
+                    track_id=(_hf_tid, enhanced_frame is not None) if _hf_tid is not None else None,
+                    frame_index=getattr(self._tls, 'frame_idx', None),
+                    base=((fake_frame if _swap_ref is None else _swap_ref)
+                          if (enhanced_frame is not None and _hf_band_residual()) else None))
+                if enhanced_frame is None:
+                    fake_frame = _hf_crop
+                else:
+                    enhanced_frame = _hf_crop
         # ── Expression restore ────────────────────────────────────────────────
         # Put the target's own expression back on the swapped face. Runs AFTER
         # the enhancer and its flicker stabiliser deliberately: the stabiliser
@@ -5362,7 +7312,25 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         if model_mask_weight <= 0.0:
             model_mask = None
 
-        _compositor = None
+        # Temporal identity (default off, ROOP_TEMPORAL_IDENTITY=1): record this frame's alignment and damp the
+        # low-frequency colour/identity field of the finished crop against the track's ordered output history.
+        # Detail (eyes, mouth, pores) is taken from the current crop unchanged. The tracking pre-pass stamped
+        # the source-switch alpha on the face. Through _temporal_engine so a parallel block uses its own clone.
+        _tid_engine = self._temporal_engine('temporal_identity')
+        if _tid_engine is not None and _tid_engine.enabled and _temporal_tid is not None:
+            try:
+                _tid_engine.update_alignment(_temporal_tid, M)
+                _tid_alpha = float(target_face.get('_temporal_source_transition_alpha', 1.0))
+                if enhanced_frame is not None:
+                    enhanced_frame = _tid_engine.blend_output(
+                        _temporal_tid, enhanced_frame, transition_alpha=_tid_alpha)
+                elif fake_frame is not None:
+                    fake_frame = _tid_engine.blend_output(
+                        _temporal_tid, fake_frame, transition_alpha=_tid_alpha)
+            except Exception as e:
+                bar_write(f"[ProcessMgr] temporal identity blend failed: {e}")
+
+        _compositor = self._temporal_engine('temporal_compositing')
         _composite_frame_idx = getattr(self._tls, 'frame_idx', None)
         try:
             _composite_occlusion = float(np.asarray(_img_mask).mean()) if _img_mask is not None else 0.0
@@ -5412,9 +7380,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 # M maps the frame onto the crop at orig_width; a crop that was
                 # not resized above pastes at scale 1.
                 scale_factor = 1 if _single_resample else int(upscale / orig_width)
-                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer)
+                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer, original_plate=plate)
             else:
-                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer)
+                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer, original_plate=plate)
         # Stage 6 Diagnostic View: None except inside a `/api/preview` asked for
         # diagnostics (roop/preview_diagnostics.py), so a render pays one read.
         _diag_sink = getattr(roop.globals, 'preview_diagnostics', None)
@@ -5506,7 +7474,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             _mar = compute_mar(_lm)
             if _mar >= _thresh:
                 mouth_cutout, mouth_bb, mouth_polygon = self.create_mouth_mask(target_face, plate, mask_offsets)
-                result = self.apply_mouth_area(result, mouth_cutout, mouth_bb, mouth_polygon, mask_offsets[5], yaw=0.0, pitch=0.0, region=region)
+                _hy, _hp = _head_angles()
+                result = self.apply_mouth_area(result, mouth_cutout, mouth_bb, mouth_polygon, mask_offsets[5], yaw=_hy, pitch=_hp, region=region)
 
         # Eye restore. Read off globals rather than threaded through
         # ProcessOptions like restore_original_mouth is: that parameter is
@@ -5514,6 +7483,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # tab, so adding six more would mean editing app/ui/. Every setting
         # added since the React UI took over uses this path.
         if getattr(roop.globals, 'restore_original_eyes', False):
+            _hy, _hp = _head_angles()
             result = self.apply_eyes_area(
                 result, plate, target_face,
                 strength=float(getattr(roop.globals, 'eyes_blend_amount', 1.0) or 0.0),
@@ -5521,7 +7491,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 size=float(getattr(roop.globals, 'eyes_size_factor', 1.0) or 1.0),
                 rx=float(getattr(roop.globals, 'eyes_radius_x', 1.0) or 1.0),
                 ry=float(getattr(roop.globals, 'eyes_radius_y', 1.0) or 1.0),
-                yaw=0.0, pitch=0.0, region=region)
+                yaw=_hy, pitch=_hp, region=region)
 
         # Phase 8: restore only the target regions during an expression event.
         # This is intentionally separate from whole-face temporal blending:
@@ -5534,22 +7504,24 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             if (not getattr(roop.globals, 'restore_original_eyes', False)
                     and _eye_strengths is not None
                     and max(_eye_strengths) > 0.0):
+                _hy, _hp = _head_angles()
                 result = self.apply_eyes_area(
                     result, plate, target_face, strength=1.0,
                     feather=float(getattr(roop.globals, 'eyes_feather_blend', 25.0) or 0.0),
                     size=float(getattr(roop.globals, 'eyes_size_factor', 1.0) or 1.0),
                     rx=float(getattr(roop.globals, 'eyes_radius_x', 1.0) or 1.0),
                     ry=float(getattr(roop.globals, 'eyes_radius_y', 1.0) or 1.0),
-                    yaw=0.0, pitch=0.0, region=region,
+                    yaw=_hy, pitch=_hp, region=region,
                     eye_strengths=_eye_strengths)
             _mouth_strength = float(_expression_plan.get('mouth_strength', 0.0) or 0.0)
-            if (not self.options.restore_original_mouth and not lipsync_wins and not _mouth_fallback
+            if (not _restore_mouth and not lipsync_wins and not _mouth_fallback
                     and _mouth_strength > 0.0):
                 mouth_cutout, mouth_bb, mouth_polygon = self.create_mouth_mask(
                     target_face, plate, mask_offsets)
+                _hy, _hp = _head_angles()
                 result = self.apply_mouth_area(
                     result, mouth_cutout, mouth_bb, mouth_polygon,
-                    mask_offsets[5], yaw=0.0, pitch=0.0, region=region,
+                    mask_offsets[5], yaw=_hy, pitch=_hp, region=region,
                     strength=_mouth_strength)
 
         # Stage 11 Expression & Gaze Fidelity (roop/expression_fidelity.py). Both are bit-exact no-ops at 0.
@@ -5559,10 +7531,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             try:
                 from roop import expression_fidelity as _ef
                 _kps = getattr(target_face, 'kps', None)
+                _hy, _hp = _head_angles()
                 if _pgr > 0.0:
-                    result = _ef.retain_iris_pupil(result, plate, _kps, _pgr, yaw=0.0, pitch=0.0, region=region)
+                    result = _ef.retain_iris_pupil(result, plate, _kps, _pgr, yaw=_hy, pitch=_hp, region=region)
                 if _mer > 0.0:
-                    result = _ef.restore_micro_expression(result, plate, _kps, _mer, yaw=0.0, pitch=0.0, region=region)
+                    result = _ef.restore_micro_expression(result, plate, _kps, _mer, yaw=_hy, pitch=_hp, region=region)
             except Exception as e:
                 bar_write(f"[ProcessMgr] expression fidelity failed: {e}")
 
@@ -5600,8 +7573,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 # Slice mouth-region sub-crop so apply_mouth_area fits the mouth box.
                                 crop_box = prepared.get('crop_box') if prepared else None
                                 lipsync_cutout = restorer.finish(raw, crop_box, mouth_bb)
+                            _hy, _hp = _head_angles()
                             result = self.apply_mouth_area(result, lipsync_cutout, mouth_bb, mouth_polygon,
-                                                           mask_offsets[5], yaw=0.0, pitch=0.0,
+                                                           mask_offsets[5], yaw=_hy, pitch=_hp,
                                                            region=region)
                             result = self._finish_lipsync_coart(result, plate, target_face, audio_cache, t_s, coart_mode, region)
 
@@ -5620,7 +7594,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         _expression_mouth_active = bool(
             _expression_plan is not None
             and float(_expression_plan.get('mouth_strength', 0.0) or 0.0) > 0.0)
-        if (not self.options.restore_original_mouth and not lipsync_wins and not _mouth_fallback
+        if (not _restore_mouth and not lipsync_wins and not _mouth_fallback
                 and not _expression_mouth_active):
             _oral = bool(getattr(roop.globals, 'oral_cavity_restore', True))
             _force_mouth = bool(getattr(roop.globals, 'inner_mouth_preserve', False))
@@ -5648,7 +7622,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # (result lives in rotated-crop space, so frame-space landmarks would be
         # inconsistent).
         if (getattr(roop.globals, 'jaw_reshape', False)
-                and inputface is not None):
+                and inputface is not None
+                and rotation_action is None):
             result = reshape_jaw_frame(
                 result,
                 getattr(target_face, 'landmark_2d_106', None),
@@ -5694,6 +7669,24 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         )
         if _is_partly_occluded:
             _audit_hit('  of those, partly behind an object (masked, still swapped)')
+
+        verify_rotation = applied_rotation_action or rotation_action
+        if _vs is not None and self._verify_worth_it(verify_rotation, _head_angles, target_face=target_face, region=region):
+            _verify_tol = _swap_verify_tol_for(swap_p)
+            _verify_shape_tol = None
+            if VERIFY_AWAY_YAW > 0:
+                try:
+                    if abs(float(_head_angles()[0])) >= VERIFY_AWAY_YAW:
+                        _verify_tol = min(float(_verify_tol if _verify_tol is not None
+                                                else SWAP_MOVED_TOL),
+                                          VERIFY_AWAY_MOVED_TOL)
+                        _verify_shape_tol = VERIFY_AWAY_SHAPE_TOL
+                except Exception as _degrade_error:
+                    _swallowed("roop/ProcessMgr.py:verify-away", _degrade_error, "fallback continued")
+            with _prof('verify'), _gpu_guard(pooled=analysis_pooled(), owner='analysis'):
+                result = self._verify_after(
+                    result, _vs, tol=_verify_tol,
+                    rotation_action=verify_rotation, shape_tol=_verify_shape_tol)
 
         return result
 
@@ -5751,10 +7744,16 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self.stage2_frame_plan = {}
         self._stage0 = None
         self._reset_dispatch_tracker()
+        if getattr(self, '_temporal_occlusion', None) is not None:
+            self._temporal_occlusion.reset()
         if getattr(self, '_temporal_expression', None) is not None:
             self._temporal_expression.reset()
         if getattr(self, '_target_appearance', None) is not None:
             self._target_appearance.reset()
+        if getattr(self, '_landmark_smoother', None) is not None:
+            self._landmark_smoother.reset()
+        if getattr(self, '_hf_stabilizer', None) is not None:
+            self._hf_stabilizer.reset()
         self._track_assignments = None
         self._track_source_map = None
         self._over_gate_tracks = None

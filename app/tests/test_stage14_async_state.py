@@ -224,6 +224,7 @@ class Stage14Base(unittest.TestCase):
             "target_media_id": selection["target_media_id"],
             "frame": frame, "fake_preview": fake,
             "processing_selection": selection,
+            "consent_attested": True,
             # Deliberately STALE flat fields: the canonical object must win.
             "detection": "All faces",
             "selection_state": {"selection_mode": "none"},
@@ -353,7 +354,9 @@ class PreviewResponses(Stage14Base):
 
         import roop.core as core
         with mock.patch.object(core, "live_swap", fake_live_swap), \
-                mock.patch.object(core, "get_processing_plugins", lambda *_a, **_k: []):
+                mock.patch.object(core, "get_processing_plugins", lambda *_a, **_k: []), \
+                mock.patch.object(api, "_check_preview_consent", return_value=(True, "ok")), \
+                mock.patch.object(api, "_remember_preview_output", return_value=True):
             res = self._preview(self._selection(self.a, a1, "source-c", 7), fake=True)
         self.assertEqual(res["request_id"], "req-7")
         self.assertIn("request", seen, "live_swap never ran")
@@ -426,7 +429,9 @@ class DirectRender(Stage14Base):
         b1, b2 = self.b_people
         captured = {}
 
-        def fake_start(project_id, payload):
+        def fake_start(project_id, payload, runtime_lease=None):
+            if runtime_lease is not None:
+                runtime_lease.release()
             captured["payload"] = payload
             return {"status": "started", "project_id": project_id}
 
@@ -436,6 +441,7 @@ class DirectRender(Stage14Base):
                 mock.patch.object(api, "_start_existing_project", fake_start):
             res = api.trigger_swap({
                 "target_media_id": self.b,
+                "consent_attested": True,
                 "processing_selection": self._selection(self.b, b2, "source-c", 70),
             })
         self.assertEqual(res["status"], "started")
@@ -525,7 +531,7 @@ class QueueSelection(Stage14Base):
     def _drain(self, timeout=5.0):
         import time
         roop_globals.processing = True
-        q.queue_start()
+        q.queue_start({"consent_attested": True})
         deadline = time.time() + timeout
         while q._queue["running"] and time.time() < deadline:
             time.sleep(0.01)

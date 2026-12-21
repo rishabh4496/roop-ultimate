@@ -1,0 +1,1395 @@
+{
+  "id": "P0D",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P0A",
+    "P0B",
+    "P0C"
+  ],
+  "changed_paths": [
+    "app/update_manager.py",
+    "docs/audits/2027-v5/2026-12-19_DRIFT_REPORT.md",
+    "docs/audits/2027-v5/evidence/P0D-api-access-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-api-mock-parity.log",
+    "docs/audits/2027-v5/evidence/P0D-api-schema-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-capability-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-access-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-mock-parity.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-schema-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.capability-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.legacy-import-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.safe-path-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.settings-generated.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-access-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-mock-parity.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-schema-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.capability-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.legacy-import-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.safe-path-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.settings-generated.log",
+    "docs/audits/2027-v5/evidence/P0D-environment-probe.log",
+    "docs/audits/2027-v5/evidence/P0D-ledger-validation.log",
+    "docs/audits/2027-v5/evidence/P0D-legacy-import-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-root-typecheck.log",
+    "docs/audits/2027-v5/evidence/P0D-safe-path-tests.log",
+    "docs/audits/2027-v5/evidence/P0D-settings-generated-check.log",
+    "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.json",
+    "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md",
+    "docs/audits/2027-v5/P0D.json",
+    "docs/audits/2027-v5/P0D.md",
+    "docs/audits/2027-v5/RESUME.md",
+    "docs/development/ENVIRONMENT_CONTRACT.md",
+    "docs/development/UPDATE_CONTRACT.md",
+    "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T014812Z.log",
+    "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+    "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T013935Z.log",
+    "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+    "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T013935Z.log",
+    "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+    "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T013935Z.log",
+    "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+    "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T014812Z.log",
+    "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+    "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T014745Z.log",
+    "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+    "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T013935Z.log",
+    "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+    "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T013935Z.log",
+    "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T014104Z.log",
+    "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T014442Z.log",
+    "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+    "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+    "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+    "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+    "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+    "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+    "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+    "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+    "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/stage-ledger.json",
+    "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.md",
+    "docs/audits/2027-v5/evidence/P0D-prefix-validation-current-20261220T021139Z.log"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P0DRecon",
+      "role": "P0D host, launch, update, and test-lane reconnaissance",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "result": "completed_read_only; host and integration boundaries recorded",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": []
+    },
+    {
+      "id": "P0DPackageOrchestrator_20261220",
+      "role": "P0D integration/environment owner",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "result": "P0D report/check records and canonical command evidence reconciled; fresh independent review remains pending",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/update_manager.py",
+        "docs/audits/2027-v5/2026-12-19_DRIFT_REPORT.md",
+        "docs/audits/2027-v5/evidence/P0D-api-access-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-api-mock-parity.log",
+        "docs/audits/2027-v5/evidence/P0D-api-schema-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-capability-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-access-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-mock-parity.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-schema-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.capability-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.legacy-import-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.safe-path-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.settings-generated.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-access-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-mock-parity.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-schema-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.capability-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.legacy-import-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.safe-path-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.settings-generated.log",
+        "docs/audits/2027-v5/evidence/P0D-environment-probe.log",
+        "docs/audits/2027-v5/evidence/P0D-ledger-validation.log",
+        "docs/audits/2027-v5/evidence/P0D-legacy-import-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-root-typecheck.log",
+        "docs/audits/2027-v5/evidence/P0D-safe-path-tests.log",
+        "docs/audits/2027-v5/evidence/P0D-settings-generated-check.log",
+        "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.json",
+        "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md",
+        "docs/audits/2027-v5/P0D.json",
+        "docs/audits/2027-v5/P0D.md",
+        "docs/audits/2027-v5/RESUME.md",
+        "docs/development/ENVIRONMENT_CONTRACT.md",
+        "docs/development/UPDATE_CONTRACT.md",
+        "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T014812Z.log",
+        "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+        "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T013935Z.log",
+        "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+        "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T013935Z.log",
+        "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+        "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T013935Z.log",
+        "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+        "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T014812Z.log",
+        "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+        "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T014745Z.log",
+        "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+        "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T013935Z.log",
+        "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+        "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T013935Z.log",
+        "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T014104Z.log",
+        "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T014442Z.log",
+        "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+        "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+        "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+        "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+        "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+        "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+        "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+        "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+        "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/P0D-prefix-validation-current-20261220T021139Z.log"
+      ]
+    },
+    {
+      "id": "P0DIndependentReviewer_20261220T015400Z",
+      "role": "P0DIndependentReviewer_20261220T015400Z",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "result": "completed_read_only; conditional PASS_WITH_LIMITS recommendation for sequential progression",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.md"
+      ]
+    }
+  ],
+  "evidence_artifacts": [
+    {
+      "path": "docs/audits/2027-v5/P0D.md",
+      "sha256": "1f735d83b604db7684535fcaf88cdb0e561bc59f1164b051c986a48c330f923e",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "app/update_manager.py",
+      "sha256": "a3ded69215a7ac5fe63ad516ca1e5e3bce07c0c24e24d5bab9d437fb1543c566",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/development/ENVIRONMENT_CONTRACT.md",
+      "sha256": "2a84e20c2964bf6440da6d8b205a07b48c61f7f980e82266bf5f3c7a65bbe8fb",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/development/UPDATE_CONTRACT.md",
+      "sha256": "90d315236bc0e63d64f22d5eabbd15fbb30455b17495a6c0561f40d07bdcf293",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-environment-probe.log",
+      "sha256": "6703419f74d88fc3295f026579863b8db7374483d988ba77461fa461d412258f",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+      "sha256": "b9fa53a415726b602b1ef45b6ff31de6e9637edd45299431249617f7588966dc",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+      "sha256": "40d1fc6986d2caf0094f45fc1af50d18a462eb6e6ee994e436a5beedd98c1f80",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+      "sha256": "1be202a9fa45b4b58085252b0c10792abfd8ba3cba45f2b05cdc82c48a9fec7b",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+      "sha256": "27fb83c93f47844d30079d7752fcc6753a72abc185f0ee07b32ffbc4cd298f91",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+      "sha256": "987f68e3b0372705214c4d25bef2584dee25681f8400bebf145cd5bc9b24b408",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+      "sha256": "0c63c5f89fafdb3d4c16a25946927c53dffd6329b881858b640d1bb163da1486",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+      "sha256": "0eae10b028f2525aa692ee510d172777963b9b65bea28581bd6825b8cc606fd2",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+      "sha256": "f7e7bb6c6ace6a001cf7ff8cc7c5b045b9d47b28d77a87505eff242ff742ef58",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+      "sha256": "8bc14fb96cd2d26f36f4deea5810d3d29fa88d0253f1eecc23496bc069456c93",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+      "sha256": "4b89ef357d9d84d86c7d8699b3cf397320bbb00e12e686fcc5e9f54d2f72ee91",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+      "sha256": "71eb7a1b453075a83cd377df6efc2e70c005b1d8eb2b0ac1d54f608da35f5da0",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+      "sha256": "53c99624776c3afcdefcdfb9b844ff03e4757dd0d91e2929c78dd69525dac1ed",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+      "sha256": "28de9ee76faf8f6bd4aa469f8effe07323e78935cf4c48a7dcebb60bdbf2785c",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+      "sha256": "30fb2e46da2eaf53b6fd893d4e8b35ccbdde89aa24bdc027f8d8a23c234a5091",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+      "sha256": "915f7c48fc8318769c0684210cfd59f89b52660d9536c6a6be14368b97a1c740",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json",
+      "sha256": "93d1a290153e575149caefc23e65ef42870b20866c112df930a3b3e661edc7fd",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.json",
+      "sha256": "738da264f1696cc872da6134e537181189b93f4006541384a3413cfa023bd8fe",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md",
+      "sha256": "851a8360f9dd336155ab562a393f7d7b35c5ba6a2aa01517286bdf2b2c876032",
+      "kind": "stage_evidence"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "shared_contract",
+      "mutable": true
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+      "sha256": "cc71a9a17d50a14da91fdf3be9cd6d63d56f5c2f9d22daea14b785cc0de9da34",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.md",
+      "sha256": "9773ba2b13ba1410726da13bca35f7ded08d58c697eebac28f60969d05771a83",
+      "kind": "independent_review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-prefix-validation-current-20261220T021139Z.log",
+      "sha256": "17f4f9157878a3d34aa166b11c58144d66bc45c87cf1daf1450ea5ccfb1fd3dc",
+      "kind": "final_prefix_validation"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P0D.md records every manifest check, the independent review recommendation, and the successful final whole-prefix validation.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P0D.md"
+        ],
+        "command_ids": [
+          "P0D.capability-tests",
+          "P0D.safe-path-tests",
+          "P0D.api-schema-tests",
+          "P0D.api-mock-parity",
+          "P0D.settings-generated"
+        ],
+        "check_ids": [
+          "P0D.API-SCHEMA",
+          "P0D.API-MOCK-PARITY",
+          "P0D.SETTINGS-GENERATOR",
+          "P0D.LIFECYCLE-CAPABILITY",
+          "P0D.API-ACCESS",
+          "P0D.LEGACY-IMPORT",
+          "P0D.UI-BUILD",
+          "P0D.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "All eight manifest checks have canonical typed records; only manifest-permitted API, legacy import, and UI build limits remain unverified.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [],
+        "check_ids": [
+          "P0D.API-SCHEMA",
+          "P0D.API-MOCK-PARITY",
+          "P0D.SETTINGS-GENERATOR",
+          "P0D.LIFECYCLE-CAPABILITY",
+          "P0D.API-ACCESS",
+          "P0D.LEGACY-IMPORT",
+          "P0D.UI-BUILD",
+          "P0D.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All declared immutable P0D evidence artifacts are present and hash-bound; the shared contract limitation is path-specific.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P0D.md",
+          "app/update_manager.py",
+          "docs/development/ENVIRONMENT_CONTRACT.md",
+          "docs/development/UPDATE_CONTRACT.md",
+          "docs/audits/2027-v5/evidence/P0D-environment-probe.log",
+          "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+          "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+          "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+          "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+          "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+          "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+          "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+          "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+          "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+          "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.json",
+          "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md",
+          "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.md",
+          "docs/audits/2027-v5/evidence/P0D-prefix-validation-current-20261220T021139Z.log"
+        ],
+        "command_ids": [],
+        "check_ids": [],
+        "required": true
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "The PASS_WITH_LIMITS independent review was hash-bound and its final-prefix condition passed.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.md",
+          "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [],
+        "check_ids": [
+          "P0D.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      }
+    ],
+    "required_tiers": [
+      "L1",
+      "L2"
+    ],
+    "tier_evidence": [
+      {
+        "tier": "L1",
+        "status": "PASS"
+      },
+      {
+        "tier": "L2",
+        "status": "UNVERIFIED"
+      }
+    ],
+    "required_commands": [
+      {
+        "requirement_id": "P0D.capability-tests",
+        "command": "pytest.exe app/tests/test_default_client_capability.py app/tests/test_capability_memo.py -q",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 17,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+        "log_sha256": "b9fa53a415726b602b1ef45b6ff31de6e9637edd45299431249617f7588966dc",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0D.safe-path-tests",
+        "command": "pytest.exe app/tests/test_safe_paths.py -k 'not Endpoints' -q",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 1,
+        "passed": 12,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+        "log_sha256": "40d1fc6986d2caf0094f45fc1af50d18a462eb6e6ee994e436a5beedd98c1f80",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0D.api-schema-tests",
+        "command": "pytest.exe app/tests/test_api_schema_parity.py -q",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 9,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+        "log_sha256": "1be202a9fa45b4b58085252b0c10792abfd8ba3cba45f2b05cdc82c48a9fec7b",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0D.api-mock-parity",
+        "command": "python scripts/verification/check_api_mock_parity.py",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 1,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+        "log_sha256": "27fb83c93f47844d30079d7752fcc6753a72abc185f0ee07b32ffbc4cd298f91",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0D.settings-generated",
+        "command": "python tools/gen_settings.py --check",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 1,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+        "log_sha256": "987f68e3b0372705214c4d25bef2584dee25681f8400bebf145cd5bc9b24b408",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0D.api-access-tests",
+        "command": "pytest.exe app/tests/test_api_access.py -q",
+        "complete": true,
+        "exit_code": 2,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 0,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+        "log_sha256": "0c63c5f89fafdb3d4c16a25946927c53dffd6329b881858b640d1bb163da1486",
+        "mandatory": false,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0D.legacy-import-tests",
+        "command": "pytest.exe tests/test_core_import_surface.py -q",
+        "complete": true,
+        "exit_code": 1,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 0,
+        "failed": 3,
+        "log_path": "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+        "log_sha256": "0eae10b028f2525aa692ee510d172777963b9b65bea28581bd6825b8cc606fd2",
+        "mandatory": false,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0D.root-typecheck",
+        "command": "npm run typecheck",
+        "complete": true,
+        "exit_code": 1,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 1,
+        "log_path": "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+        "log_sha256": "f7e7bb6c6ace6a001cf7ff8cc7c5b045b9d47b28d77a87505eff242ff742ef58",
+        "mandatory": false,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0D.v2-lint",
+        "command": "npm --prefix react-ui-v2 run lint",
+        "complete": false,
+        "exit_code": null,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": null,
+        "log_path": null,
+        "log_sha256": null,
+        "mandatory": false,
+        "cwd": "repo root",
+        "not_run_reason": "NOT_RUN: react-ui-v2/node_modules is absent; the manifest permits carry-forward and no package install was run."
+      },
+      {
+        "requirement_id": "P0D.v2-build",
+        "command": "npm --prefix react-ui-v2 run build",
+        "complete": false,
+        "exit_code": null,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": null,
+        "log_path": null,
+        "log_sha256": null,
+        "mandatory": false,
+        "cwd": "repo root",
+        "not_run_reason": "NOT_RUN: react-ui-v2/node_modules is absent; the manifest permits carry-forward and no package install was run."
+      },
+      {
+        "requirement_id": "P0D.v2-offline",
+        "command": "npm --prefix react-ui-v2 run verify:offline",
+        "complete": false,
+        "exit_code": null,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": null,
+        "log_path": null,
+        "log_sha256": null,
+        "mandatory": false,
+        "cwd": "repo root",
+        "not_run_reason": "NOT_RUN: react-ui-v2/node_modules is absent; the manifest permits carry-forward and no package install was run."
+      },
+      {
+        "requirement_id": "P0D.clean-install",
+        "command": "npm ci --no-audit --no-fund",
+        "complete": false,
+        "exit_code": null,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": null,
+        "log_path": null,
+        "log_sha256": null,
+        "mandatory": false,
+        "cwd": "repo root",
+        "not_run_reason": "NOT_RUN: P1A rights admission precedes package acquisition; no packages were fetched or installed."
+      }
+    ],
+    "reviewer": {
+      "id": "P0DIndependentReviewer_20261220T015400Z",
+      "writer": "P0DPackageOrchestrator_20261220",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+      "evidence_sha256": "cc71a9a17d50a14da91fdf3be9cd6d63d56f5c2f9d22daea14b785cc0de9da34",
+      "reviewed_receipt_sha256": "d7abff656b2e8799f6457af3a8a5ff021b2fe068337c30f3d611511980abcb67",
+      "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222"
+    },
+    "ownership": [
+      {
+        "path": "app/update_manager.py",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/2026-12-19_DRIFT_REPORT.md",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-api-access-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-api-mock-parity.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-api-schema-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-capability-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-access-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-mock-parity.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-schema-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.capability-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.legacy-import-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.safe-path-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.settings-generated.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-access-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-mock-parity.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-schema-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.capability-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.legacy-import-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.safe-path-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.settings-generated.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-environment-probe.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-ledger-validation.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-legacy-import-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-root-typecheck.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-safe-path-tests.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-settings-generated-check.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/P0D.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/P0D.md",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/RESUME.md",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/development/ENVIRONMENT_CONTRACT.md",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/development/UPDATE_CONTRACT.md",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T014812Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T013935Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T013935Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T013935Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T014812Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T014745Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T013935Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T013935Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T014104Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T014442Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json",
+        "owner": "P0D integration/environment owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/stage-ledger.json",
+        "owner": "shared-ledger"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+        "owner": "P0DIndependentReviewer_20261220T015400Z"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.md",
+        "owner": "P0DIndependentReviewer_20261220T015400Z"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0D-prefix-validation-current-20261220T021139Z.log",
+        "owner": "P0D integration/environment owner"
+      }
+    ],
+    "blockers": [],
+    "limitations": [
+      "UNVERIFIED P0D.API-ACCESS: the app environment is missing dependency uvicorn, so API access tests stop during collection. Required tier L2 is UNVERIFIED because runtime dependencies are unavailable; unmodeled pytest outcomes errors=1. Owner P0D integration/environment owner; target P1B; evidence: docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log.",
+      "UNVERIFIED P0D.LEGACY-IMPORT: the app environment is missing dependency torch, so the legacy import suite cannot import roop.core. Required tier L2 remains UNVERIFIED; unmodeled pytest outcomes errors=3 (alongside 3 failed imports). Owner P0D integration/environment owner; target P1B; evidence: docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log.",
+      "UNVERIFIED P0D.UI-BUILD: tsc and the react-ui-v2 node_modules tree are unavailable; v2 lint/build/offline commands were NOT_RUN and clean install was deferred until P1A rights admission. Owner P0D integration/environment owner; target P1B; evidence: docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log.",
+      "The safe-path test command skipped one case; its quiet log does not identify the skip reason. Eleven endpoint tests were intentionally deselected by the manifest command.",
+      "The shared mutable artifact docs/audits/UPGRADE_CONTRACT.md historical digest is not verifiable after later stage updates.",
+      "No application startup, model inference, media quality, provider behavior, RTX 3060 qualification, install, or release approval is claimed.",
+      "The safe-path and API-schema test processes emitted ignored pyreadline3 teardown OSError messages after successful summaries; both recorded command exit codes were zero.",
+      "The earlier blocked P0D review remains preserved as historical evidence; the current independent review recommends PASS_WITH_LIMITS, and final prefix validation is still pending."
+    ],
+    "claims": [],
+    "dependency_receipt_hashes": {
+      "P0A": "79816890613cc96412661ff008edd1216e1979f4dc2fa46f3c8ed74fe849171d",
+      "P0B": "2c0a13290c432d135de44fcfcebbd6c23f144a32c05e9cdad8bc66ee18f20f28",
+      "P0C": "339a74c3e2209739a4df6cbfd203a063a41e6efe6172b75bd0fa1e7ad940ec25"
+    },
+    "acceptance_evidence": [
+      {
+        "id": "P0D.API-SCHEMA",
+        "status": "PASS",
+        "evidence": "The current API schema parity command passed all nine tests.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json"
+        ],
+        "command_ids": [
+          "P0D.api-schema-tests"
+        ]
+      },
+      {
+        "id": "P0D.API-MOCK-PARITY",
+        "status": "PASS",
+        "evidence": "The current allowlisted API/mock route and frame-key parity command exited successfully.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json"
+        ],
+        "command_ids": [
+          "P0D.api-mock-parity"
+        ]
+      },
+      {
+        "id": "P0D.SETTINGS-GENERATOR",
+        "status": "PASS",
+        "evidence": "The generated settings check passed using the existing Python 3.10 app environment; no dependency was installed.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json"
+        ],
+        "command_ids": [
+          "P0D.settings-generated"
+        ]
+      },
+      {
+        "id": "P0D.LIFECYCLE-CAPABILITY",
+        "status": "PASS",
+        "evidence": "The current default-client capability and lifecycle memoization suite passed all 17 tests.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json"
+        ],
+        "command_ids": [
+          "P0D.capability-tests"
+        ]
+      },
+      {
+        "id": "P0D.API-ACCESS",
+        "status": "UNVERIFIED",
+        "evidence": "Safe-path checks passed, but the API access suite stopped during collection because uvicorn is unavailable; endpoint behavior remains unverified.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json"
+        ],
+        "command_ids": [
+          "P0D.safe-path-tests",
+          "P0D.api-access-tests"
+        ],
+        "owner": "P0D integration/environment owner",
+        "target_stage": "P1B"
+      },
+      {
+        "id": "P0D.LEGACY-IMPORT",
+        "status": "UNVERIFIED",
+        "evidence": "The legacy core import suite stopped at missing torch with three failures and three errors; this does not establish a source regression.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json"
+        ],
+        "command_ids": [
+          "P0D.legacy-import-tests"
+        ],
+        "owner": "P0D integration/environment owner",
+        "target_stage": "P1B"
+      },
+      {
+        "id": "P0D.UI-BUILD",
+        "status": "UNVERIFIED",
+        "evidence": "Root typecheck could not run because tsc is unavailable. React UI 2 lint, build, offline verification, and clean install were not run; dependencies were not acquired.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json"
+        ],
+        "command_ids": [
+          "P0D.root-typecheck",
+          "P0D.v2-lint",
+          "P0D.v2-build",
+          "P0D.v2-offline",
+          "P0D.clean-install"
+        ],
+        "owner": "P0D integration/environment owner",
+        "target_stage": "P1B"
+      },
+      {
+        "id": "P0D.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Fresh independent review recommends PASS_WITH_LIMITS for sequential progression; the final integrated prefix validator passed with valid=true and next_stage=P1A.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ]
+  },
+  "current_callsite_consumer": [
+    "app/api.py and route modules; Pinokio launch/update scripts; verification and test lanes"
+  ],
+  "fixture_sha256": null,
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows x64 (10.0.26300.10253); Intel Core i9-14900K; RTX 4070 inventory only",
+    "python_runner": "Global Python 3.10 pytest.exe; existing parent-install app/env Python 3.10.20 used for settings check; worktree app/env absent",
+    "node": "v26.13.0; npm 11.20.0; root and react-ui-v2 node_modules absent",
+    "gpu_inventory": "RTX 4070 visible; RTX 3060 Laptop not available for this session",
+    "active_provider": "NOT_RUN; no model session or render initialized",
+    "config": "app/config.yaml was not read",
+    "provider": "NOT_RUN; no provider/session qualification"
+  },
+  "baseline": {
+    "source_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+    "status": "Existing source/integration baseline recorded; no production media or model run."
+  },
+  "candidate": {
+    "changed_paths": [
+      "app/update_manager.py",
+      "docs/audits/2027-v5/2026-12-19_DRIFT_REPORT.md",
+      "docs/audits/2027-v5/evidence/P0D-api-access-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-api-mock-parity.log",
+      "docs/audits/2027-v5/evidence/P0D-api-schema-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-capability-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-access-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-mock-parity.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-schema-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.capability-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.legacy-import-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.safe-path-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.settings-generated.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-access-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-mock-parity.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-schema-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.capability-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.legacy-import-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.safe-path-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.settings-generated.log",
+      "docs/audits/2027-v5/evidence/P0D-environment-probe.log",
+      "docs/audits/2027-v5/evidence/P0D-ledger-validation.log",
+      "docs/audits/2027-v5/evidence/P0D-legacy-import-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-root-typecheck.log",
+      "docs/audits/2027-v5/evidence/P0D-safe-path-tests.log",
+      "docs/audits/2027-v5/evidence/P0D-settings-generated-check.log",
+      "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.json",
+      "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md",
+      "docs/audits/2027-v5/P0D.json",
+      "docs/audits/2027-v5/P0D.md",
+      "docs/audits/2027-v5/RESUME.md",
+      "docs/development/ENVIRONMENT_CONTRACT.md",
+      "docs/development/UPDATE_CONTRACT.md",
+      "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T014812Z.log",
+      "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+      "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T013935Z.log",
+      "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+      "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T013935Z.log",
+      "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+      "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T013935Z.log",
+      "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+      "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T014812Z.log",
+      "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+      "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T014745Z.log",
+      "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+      "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T013935Z.log",
+      "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+      "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T013935Z.log",
+      "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T014104Z.log",
+      "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T014442Z.log",
+      "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+      "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+      "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+      "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+      "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+      "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+      "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+      "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+      "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json",
+      "docs/audits/2027-v5/stage-ledger.json",
+      "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+      "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.md",
+      "docs/audits/2027-v5/evidence/P0D-prefix-validation-current-20261220T021139Z.log"
+    ],
+    "status": "P0D environment, integration and evidence reconciliation; no model/media change."
+  },
+  "optional_blockers": [],
+  "fallback": "Keep unavailable app/API/UI and hardware evidence explicitly unverified; proceed only with manifest-allowed carry-forward and no release claim.",
+  "rollback": "Revert only P0D-owned report, receipt, environment/update documentation and evidence edits after review; do not alter user data or future-stage code.",
+  "reviewer": {
+    "id": "P0DIndependentReviewer_20261220T015400Z",
+    "writer": "P0DPackageOrchestrator_20261220",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+    "evidence_sha256": "cc71a9a17d50a14da91fdf3be9cd6d63d56f5c2f9d22daea14b785cc0de9da34",
+    "reviewed_receipt_sha256": "d7abff656b2e8799f6457af3a8a5ff021b2fe068337c30f3d611511980abcb67",
+    "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222"
+  },
+  "chief_approval": "NOT_RECORDED; user authorized continuation, not product release approval.",
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "pytest.exe app/tests/test_default_client_capability.py app/tests/test_capability_memo.py -q",
+      "level": "L1 pytest/test",
+      "exit": 0,
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+      "log_sha256": "b9fa53a415726b602b1ef45b6ff31de6e9637edd45299431249617f7588966dc",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0D.capability-tests"
+    },
+    {
+      "cwd": "repo root",
+      "command": "pytest.exe app/tests/test_safe_paths.py -k 'not Endpoints' -q",
+      "level": "L1 pytest/test",
+      "exit": 0,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 1,
+      "log_path": "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+      "log_sha256": "40d1fc6986d2caf0094f45fc1af50d18a462eb6e6ee994e436a5beedd98c1f80",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0D.safe-path-tests"
+    },
+    {
+      "cwd": "repo root",
+      "command": "pytest.exe app/tests/test_api_schema_parity.py -q",
+      "level": "L1 pytest/test",
+      "exit": 0,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+      "log_sha256": "1be202a9fa45b4b58085252b0c10792abfd8ba3cba45f2b05cdc82c48a9fec7b",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0D.api-schema-tests"
+    },
+    {
+      "cwd": "repo root",
+      "command": "python scripts/verification/check_api_mock_parity.py",
+      "level": "L1 verification script",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+      "log_sha256": "27fb83c93f47844d30079d7752fcc6753a72abc185f0ee07b32ffbc4cd298f91",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0D.api-mock-parity"
+    },
+    {
+      "cwd": "repo root",
+      "command": "python tools/gen_settings.py --check",
+      "level": "L1 verification script",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+      "log_sha256": "987f68e3b0372705214c4d25bef2584dee25681f8400bebf145cd5bc9b24b408",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0D.settings-generated"
+    },
+    {
+      "cwd": "repo root",
+      "command": "pytest.exe app/tests/test_api_access.py -q",
+      "level": "L1 pytest/test",
+      "exit": 2,
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+      "log_sha256": "0c63c5f89fafdb3d4c16a25946927c53dffd6329b881858b640d1bb163da1486",
+      "complete": true,
+      "mandatory": false,
+      "requirement_id": "P0D.api-access-tests"
+    },
+    {
+      "cwd": "repo root",
+      "command": "pytest.exe tests/test_core_import_surface.py -q",
+      "level": "L1 pytest/test",
+      "exit": 1,
+      "passed": 0,
+      "failed": 3,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+      "log_sha256": "0eae10b028f2525aa692ee510d172777963b9b65bea28581bd6825b8cc606fd2",
+      "complete": true,
+      "mandatory": false,
+      "requirement_id": "P0D.legacy-import-tests"
+    },
+    {
+      "cwd": "repo root",
+      "command": "npm run typecheck",
+      "level": "L1 npm check",
+      "exit": 1,
+      "passed": null,
+      "failed": 1,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+      "log_sha256": "f7e7bb6c6ace6a001cf7ff8cc7c5b045b9d47b28d77a87505eff242ff742ef58",
+      "complete": true,
+      "mandatory": false,
+      "requirement_id": "P0D.root-typecheck"
+    },
+    {
+      "cwd": "repo root",
+      "command": "npm --prefix react-ui-v2 run lint",
+      "level": "L1 npm check",
+      "exit": null,
+      "passed": null,
+      "failed": null,
+      "skipped": 0,
+      "log_path": null,
+      "log_sha256": null,
+      "complete": false,
+      "mandatory": false,
+      "requirement_id": "P0D.v2-lint",
+      "not_run_reason": "NOT_RUN: react-ui-v2/node_modules is absent; the manifest permits carry-forward and no package install was run."
+    },
+    {
+      "cwd": "repo root",
+      "command": "npm --prefix react-ui-v2 run build",
+      "level": "L1 npm check",
+      "exit": null,
+      "passed": null,
+      "failed": null,
+      "skipped": 0,
+      "log_path": null,
+      "log_sha256": null,
+      "complete": false,
+      "mandatory": false,
+      "requirement_id": "P0D.v2-build",
+      "not_run_reason": "NOT_RUN: react-ui-v2/node_modules is absent; the manifest permits carry-forward and no package install was run."
+    },
+    {
+      "cwd": "repo root",
+      "command": "npm --prefix react-ui-v2 run verify:offline",
+      "level": "L1 npm check",
+      "exit": null,
+      "passed": null,
+      "failed": null,
+      "skipped": 0,
+      "log_path": null,
+      "log_sha256": null,
+      "complete": false,
+      "mandatory": false,
+      "requirement_id": "P0D.v2-offline",
+      "not_run_reason": "NOT_RUN: react-ui-v2/node_modules is absent; the manifest permits carry-forward and no package install was run."
+    },
+    {
+      "cwd": "repo root",
+      "command": "npm ci --no-audit --no-fund",
+      "level": "L1 npm check",
+      "exit": null,
+      "passed": null,
+      "failed": null,
+      "skipped": 0,
+      "log_path": null,
+      "log_sha256": null,
+      "complete": false,
+      "mandatory": false,
+      "requirement_id": "P0D.clean-install",
+      "not_run_reason": "NOT_RUN: P1A rights admission precedes package acquisition; no packages were fetched or installed."
+    }
+  ],
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P0D.md records current check evidence and the passing final prefix validation."
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "All eight manifest checks are recorded; manifest-permitted API, legacy import and UI build gaps remain explicitly unverified."
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "All declared immutable P0D artifacts, including the final prefix log, are hash-bound; the shared contract is explicitly mutable."
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "The independent PASS_WITH_LIMITS recommendation is hash-bound and the final prefix condition passed."
+    }
+  ],
+  "artifact_sha256": [
+    {
+      "path": "docs/audits/2027-v5/P0D.md",
+      "sha256": "1f735d83b604db7684535fcaf88cdb0e561bc59f1164b051c986a48c330f923e"
+    },
+    {
+      "path": "app/update_manager.py",
+      "sha256": "a3ded69215a7ac5fe63ad516ca1e5e3bce07c0c24e24d5bab9d437fb1543c566"
+    },
+    {
+      "path": "docs/development/ENVIRONMENT_CONTRACT.md",
+      "sha256": "2a84e20c2964bf6440da6d8b205a07b48c61f7f980e82266bf5f3c7a65bbe8fb"
+    },
+    {
+      "path": "docs/development/UPDATE_CONTRACT.md",
+      "sha256": "90d315236bc0e63d64f22d5eabbd15fbb30455b17495a6c0561f40d07bdcf293"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-environment-probe.log",
+      "sha256": "6703419f74d88fc3295f026579863b8db7374483d988ba77461fa461d412258f"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log",
+      "sha256": "b9fa53a415726b602b1ef45b6ff31de6e9637edd45299431249617f7588966dc"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+      "sha256": "40d1fc6986d2caf0094f45fc1af50d18a462eb6e6ee994e436a5beedd98c1f80"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.api-schema-tests-current-20261220T014104Z.log",
+      "sha256": "1be202a9fa45b4b58085252b0c10792abfd8ba3cba45f2b05cdc82c48a9fec7b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log",
+      "sha256": "27fb83c93f47844d30079d7752fcc6753a72abc185f0ee07b32ffbc4cd298f91"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log",
+      "sha256": "987f68e3b0372705214c4d25bef2584dee25681f8400bebf145cd5bc9b24b408"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log",
+      "sha256": "0c63c5f89fafdb3d4c16a25946927c53dffd6329b881858b640d1bb163da1486"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log",
+      "sha256": "0eae10b028f2525aa692ee510d172777963b9b65bea28581bd6825b8cc606fd2"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log",
+      "sha256": "f7e7bb6c6ace6a001cf7ff8cc7c5b045b9d47b28d77a87505eff242ff742ef58"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+      "sha256": "8bc14fb96cd2d26f36f4deea5810d3d29fa88d0253f1eecc23496bc069456c93"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+      "sha256": "4b89ef357d9d84d86c7d8699b3cf397320bbb00e12e686fcc5e9f54d2f72ee91"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+      "sha256": "71eb7a1b453075a83cd377df6efc2e70c005b1d8eb2b0ac1d54f608da35f5da0"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+      "sha256": "53c99624776c3afcdefcdfb9b844ff03e4757dd0d91e2929c78dd69525dac1ed"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+      "sha256": "28de9ee76faf8f6bd4aa469f8effe07323e78935cf4c48a7dcebb60bdbf2785c"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+      "sha256": "30fb2e46da2eaf53b6fd893d4e8b35ccbdde89aa24bdc027f8d8a23c234a5091"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+      "sha256": "915f7c48fc8318769c0684210cfd59f89b52660d9536c6a6be14368b97a1c740"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json",
+      "sha256": "93d1a290153e575149caefc23e65ef42870b20866c112df930a3b3e661edc7fd"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.json",
+      "sha256": "738da264f1696cc872da6134e537181189b93f4006541384a3413cfa023bd8fe"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md",
+      "sha256": "851a8360f9dd336155ab562a393f7d7b35c5ba6a2aa01517286bdf2b2c876032"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.json",
+      "sha256": "cc71a9a17d50a14da91fdf3be9cd6d63d56f5c2f9d22daea14b785cc0de9da34"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-current-20261220T015400Z.md",
+      "sha256": "9773ba2b13ba1410726da13bca35f7ded08d58c697eebac28f60969d05771a83"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-prefix-validation-current-20261220T021139Z.log",
+      "sha256": "17f4f9157878a3d34aa166b11c58144d66bc45c87cf1daf1450ea5ccfb1fd3dc"
+    }
+  ]
+}

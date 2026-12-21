@@ -95,22 +95,21 @@ def test_eye_normalisation_caps_open_eyes_and_passes_blinks():
     np.testing.assert_allclose(plan.target_ratio([0.6, 0.1]), [0.45, 0.1], atol=1e-6)
 
 
-def test_the_smoother_damps_jitter_passes_a_blink_and_resets_on_a_gap():
+def test_the_smoother_is_an_exact_passthrough_since_one_euro_was_removed():
+    """DeltaSmoother is documented as a no-op (One-Euro smoothing removed): deltas, blinks and
+    track gaps must pass through bit-identical, and no state may be seeded."""
     sm = er.DeltaSmoother()
     rng = np.random.default_rng(0)
     base = np.zeros((1, N, 3), np.float32)
-    outs = [sm('t', i, base + rng.normal(0, 0.004, base.shape)) for i in range(40)]
-    raw_jit = 0.004 * np.sqrt(2)
-    out_jit = np.mean([np.abs(outs[i] - outs[i - 1]).mean() for i in range(10, 40)]) / np.sqrt(2 / np.pi)
-    assert out_jit < 0.7 * raw_jit
+    for i in range(40):
+        d = base + rng.normal(0, 0.004, base.shape).astype(np.float32)
+        np.testing.assert_array_equal(sm('t', i, d), d)
     blink = base.copy()
-    blink[0, 11, 1] = 0.08                                       # a lid closing: a large, fast move
-    got = [sm('t', 40 + k, blink)[0, 11, 1] for k in range(3)]
-    assert got[0] > 0.6 * 0.08 and got[2] > 0.95 * 0.08
-    assert sm.stats['seeded'] == 1
-    np.testing.assert_allclose(sm('t', 60, base), base)          # gap: re-seeded, no blend with frame 42
-    assert sm.stats['seeded'] == 2
-    np.testing.assert_allclose(sm(None, 61, blink), blink)       # no track: unfiltered (preview)
+    blink[0, 11, 1] = 0.08
+    np.testing.assert_array_equal(sm('t', 40, blink), blink)
+    np.testing.assert_array_equal(sm('t', 60, base), base)
+    np.testing.assert_array_equal(sm(None, 61, blink), blink)
+    assert sm.stats == {'filtered': 0, 'seeded': 0}
 
 
 def test_chain_slot_places_the_step_or_defers_it_past_the_stabilisers():

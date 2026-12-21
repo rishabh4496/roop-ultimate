@@ -1,0 +1,9 @@
+COMMAND: py -3.10 scripts/verification/check_api_mock_parity.py
+CWD: repo root
+EXIT=103
+Python 3.10 not found!
+
+ -3.15-64
+Installed Pythons found by py Launcher for Windows *
+
+Requested Python version (3.10) not installed, use -0 for available pythons

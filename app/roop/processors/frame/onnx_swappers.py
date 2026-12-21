@@ -11,8 +11,9 @@ embedding: `normed` (hyperswap), `normed_emap` (inswapper family) and
 `converted_*` (hififace, ghost, simswap). Image-source models (blendswap,
 uniface) and cscs need a source IMAGE and are refused at construction.
 
-Identity prep matches FaceSwapInsightFace._compute_latent exactly; the test
-suite checks it against that method on the same vector.
+Identity prep matches FaceSwapInsightFace._compute_latent exactly. The runtime
+pre_process boundary accepts a producer-tagged Face, so an unlabelled raw vector
+cannot enter a frame swapper even when its width happens to match.
 """
 from __future__ import annotations
 
@@ -26,7 +27,6 @@ import numpy as np
 from .swapper_base import (BaseFaceSwapper, TensorSpec, inspect_onnx_topology,
                            resolve_providers, validate_tensor, validate_tensor_torch)
 
-EMBEDDING_DIM = 512
 _EMBEDDING_MODES = ("normed", "normed_emap", "converted_raw", "converted_norm")
 
 
@@ -43,6 +43,20 @@ def models_dir() -> str:
 
 def _is_torch(x) -> bool:
     return type(x).__module__.startswith("torch")
+
+
+def _validate_output_tensor(value, spec: TensorSpec, batch: int, model_key: str):
+    """Check a runtime output against the inspected graph before any paste can use it."""
+    if _is_torch(value):
+        checked = validate_tensor_torch(value, spec, batch=batch)
+        import torch
+        finite = bool(torch.isfinite(checked).all().item())
+    else:
+        checked = validate_tensor(value, spec, batch=batch)
+        finite = bool(np.isfinite(checked).all())
+    if not finite:
+        raise ValueError(f"{model_key}: output {spec.name!r} contains NaN or Inf; refusing paste")
+    return checked
 
 
 # ── torch warps, for frames already in VRAM ─────────────────────────────────────
@@ -91,7 +105,13 @@ def to_crop_torch(swap_crop, denormalize: bool, device):
     import torch
     t = torch.as_tensor(swap_crop, device=device, dtype=torch.float32)
     if t.dim() == 4:
+        if t.shape[0] != 1:
+            raise ValueError(f"post_process takes one crop, got batch {t.shape[0]}")
         t = t[0]
+    if t.dim() != 3 or t.shape[0] != 3 or t.shape[1] != t.shape[2]:
+        raise ValueError(f"swap_crop must be [3,S,S] or [1,3,S,S], got {tuple(t.shape)}")
+    if not bool(torch.isfinite(t).all().item()):
+        raise ValueError("swap_crop contains NaN or Inf; refusing to create paste pixels")
     t = t.permute(1, 2, 0)
     if denormalize:
         t = (t + 1.0) / 2.0
@@ -102,17 +122,38 @@ def paste_back_torch(crop, M, target_frame, mask):
     """BaseFaceSwapper.paste_back on tensors (the frame stays on its device)."""
     import torch
     from .swapper_base import paste_roi
+    if crop.dim() != 3 or crop.shape[2] != 3 or crop.dtype != torch.uint8:
+        raise ValueError(f"crop must be uint8 (S,S,3), got {tuple(crop.shape)} {crop.dtype}")
+    matrix = M.detach().cpu().numpy() if _is_torch(M) else np.asarray(M)
+    matrix = np.asarray(matrix, dtype=np.float64)
+    if matrix.shape != (2, 3) or not np.isfinite(matrix).all():
+        raise ValueError("affine_matrix must be a finite 2x3 matrix")
+    determinant = float(np.linalg.det(matrix[:, :2]))
+    if not np.isfinite(determinant) or abs(determinant) <= 1e-12:
+        raise ValueError("affine_matrix must be invertible")
+    if target_frame.dim() != 3 or target_frame.shape[2] != 3 or target_frame.dtype != torch.uint8:
+        raise ValueError(f"target_frame must be uint8 (H,W,3), got {tuple(target_frame.shape)} {target_frame.dtype}")
+    mask_t = (torch.ones(crop.shape[:2], device=target_frame.device, dtype=torch.float32)
+              if mask is None else torch.as_tensor(mask, device=target_frame.device, dtype=torch.float32))
+    if mask_t.ndim == 4 and tuple(mask_t.shape[:2]) == (1, 1):
+        mask_t = mask_t[0, 0]
+    elif mask_t.ndim == 3 and mask_t.shape[0] == 1:
+        mask_t = mask_t[0]
+    if mask_t.ndim != 2 or tuple(mask_t.shape) != tuple(crop.shape[:2]):
+        raise ValueError(f"mask must match crop size {tuple(crop.shape[:2])}, got {tuple(mask_t.shape)}")
+    if not bool(torch.isfinite(mask_t).all().item()):
+        raise ValueError("mask contains NaN or Inf; refusing paste")
+    mask_t = mask_t.clamp(0.0, 1.0)
     out = target_frame.clone()
     roi = paste_roi(M, int(crop.shape[0]), target_frame.shape[:2])
     if roi is None:
         return out
     x0, y0, x1, y1 = roi
-    inv = np.linalg.inv(np.vstack([np.asarray(M, np.float64).reshape(2, 3), [0, 0, 1]]))[:2]
+    inv = np.linalg.inv(np.vstack([matrix, [0, 0, 1]]))[:2]
     inv[:, 2] -= (x0, y0)            # the footprint only, as BaseFaceSwapper.paste_back
     hw = (y1 - y0, x1 - x0)
     pasted = warp_affine_torch(crop.to(torch.float32), inv, hw, border="replicate")
-    alpha = warp_affine_torch(torch.as_tensor(mask, device=target_frame.device,
-                                              dtype=torch.float32), inv, hw, border="zeros")[..., None]
+    alpha = warp_affine_torch(mask_t, inv, hw, border="zeros")[..., None]
     region = target_frame[y0:y1, x0:x1].to(torch.float32)
     out[y0:y1, x0:x1] = (alpha * pasted + (1.0 - alpha) * region).round().clamp(0, 255).to(torch.uint8)
     return out
@@ -148,6 +189,10 @@ class OnnxSpecSwapper(BaseFaceSwapper):
         self.model_standard_deviation = tuple(spec["standard_deviation"])
         self.model_denormalize = bool(spec["denormalize"])
         self.model_template = spec.get("template", "arcface")
+        from roop.recognition_registry import get_model_spec
+        source_spec = get_model_spec("default")
+        self.source_embedding_dim = int(source_spec.output_dim)
+        self.embedding_space_id = source_spec.embedding_space_id
         self.image_input_name = "target"
         self.embed_input_name = "source"
         self.emap: Optional[np.ndarray] = None
@@ -202,6 +247,14 @@ class OnnxSpecSwapper(BaseFaceSwapper):
             conditional_download(os.path.dirname(model_path), urls)
         if not os.path.isfile(model_path):
             raise FileNotFoundError(f"{self.spec_key}: model not found at {model_path}")
+        from roop.model_integrity import require_admitted_model_file
+        model_path = require_admitted_model_file(model_path)
+
+        if self.embedding_mode.startswith("converted_"):
+            if not converter_path or not os.path.isfile(converter_path):
+                raise FileNotFoundError(f"{self.spec_key}: crossface converter not found "
+                                        f"at {converter_path}")
+            converter_path = require_admitted_model_file(converter_path)
 
         inputs, outputs = inspect_onnx_topology(model_path)
         self._check_topology(inputs, outputs)
@@ -234,13 +287,12 @@ class OnnxSpecSwapper(BaseFaceSwapper):
             from roop.processors.FaceSwapInsightFace import FaceSwapInsightFace
             self.emap = FaceSwapInsightFace._find_emap(onnx.load(model_path).graph)
         if self.embedding_mode.startswith("converted_"):
-            if not converter_path or not os.path.isfile(converter_path):
-                raise FileNotFoundError(f"{self.spec_key}: crossface converter not found "
-                                        f"at {converter_path}")
             c_in, c_out = inspect_onnx_topology(converter_path)
-            if (len(c_in) != 1 or c_in[0].rank != 2 or c_in[0].shape[1] != EMBEDDING_DIM
-                    or not c_out or c_out[0].rank != 2 or c_out[0].shape[1] != EMBEDDING_DIM):
-                raise ValueError(f"{self.spec_key}: converter must map [?,512] -> [?,512], "
+            if (len(c_in) != 1 or c_in[0].rank != 2
+                    or c_in[0].shape[1] != self.source_embedding_dim
+                    or not c_out or c_out[0].rank != 2 or c_out[0].shape[1] != self.source_embedding_dim):
+                raise ValueError(f"{self.spec_key}: converter must map "
+                                 f"[?,{self.source_embedding_dim}] -> [?,{self.source_embedding_dim}], "
                                  f"got {[s.shape for s in c_in]} -> {[s.shape for s in c_out]}")
             # CPU on purpose, as in production: once per identity, not per frame.
             self.converter = onnxruntime.InferenceSession(
@@ -262,10 +314,10 @@ class OnnxSpecSwapper(BaseFaceSwapper):
         vectors = [s for s in inputs if s.rank == 2]
         if len(images) != 1 or len(vectors) != 1 or len(inputs) != 2:
             raise ValueError(f"{self.spec_key}: expected one [B,3,{size},{size}] image and one "
-                             f"[B,{EMBEDDING_DIM}] input, got {[(s.name, s.shape) for s in inputs]}")
+                             f"[B,{self.source_embedding_dim}] input, got {[(s.name, s.shape) for s in inputs]}")
         target, source = images[0], vectors[0]
         for spec, axes, want in ((target, (1, 2, 3), (3, size, size)),
-                                 (source, (1,), (EMBEDDING_DIM,))):
+                                 (source, (1,), (self.source_embedding_dim,))):
             if np.dtype(spec.dtype) != np.float32:
                 raise ValueError(f"{self.spec_key}: input {spec.name} is {np.dtype(spec.dtype)}, "
                                  "expected float32")
@@ -276,6 +328,18 @@ class OnnxSpecSwapper(BaseFaceSwapper):
         if not outputs or outputs[0].rank != 4 or tuple(outputs[0].shape[1:]) != (3, size, size):
             raise ValueError(f"{self.spec_key}: output[0] must be [B,3,{size},{size}], "
                              f"got {[(s.name, s.shape) for s in outputs]}")
+        if len(outputs) > 2:
+            raise ValueError(f"{self.spec_key}: expected one image output and at most one mask, "
+                             f"got {[(s.name, s.shape) for s in outputs]}")
+        if np.dtype(outputs[0].dtype) != np.float32:
+            raise ValueError(f"{self.spec_key}: image output must be float32, got {np.dtype(outputs[0].dtype)}")
+        if len(outputs) == 2:
+            mask = outputs[1]
+            if mask.rank != 4 or tuple(mask.shape[1:]) != (1, size, size):
+                raise ValueError(f"{self.spec_key}: output[1] must be a [B,1,{size},{size}] mask, "
+                                 f"got {mask.shape}")
+            if np.dtype(mask.dtype) != np.float32:
+                raise ValueError(f"{self.spec_key}: mask output must be float32, got {np.dtype(mask.dtype)}")
         self.image_input_name = target.name
         self.embed_input_name = source.name
         self.input_specs = {target.name: target, source.name: source}
@@ -283,11 +347,12 @@ class OnnxSpecSwapper(BaseFaceSwapper):
 
     # -- 2. pre_process --------------------------------------------------------
 
-    def pre_process(self, target_crop: np.ndarray, source_embedding: np.ndarray) -> Dict[str, Any]:
-        """(S,S,3) BGR uint8 aligned crop + RAW 512-d ArcFace embedding -> feed.
+    def pre_process(self, target_crop: np.ndarray, source_embedding: Any) -> Dict[str, Any]:
+        """Aligned BGR crop plus a producer-tagged buffalo_l Face -> model feed.
 
-        Pass `face.embedding`, not `face.normed_embedding`: the crossface
-        converters are fed the raw vector, and the normed modes normalize here.
+        Pass the Face object produced by the admitted face analyser, not a naked
+        ndarray. A vector has no trustworthy namespace metadata, even when its
+        width and values happen to look valid.
         """
         self._require_session()
         size = self.model_output_size
@@ -297,7 +362,17 @@ class OnnxSpecSwapper(BaseFaceSwapper):
                              f"aligned on '{self.model_template}', got {crop.dtype} {crop.shape}")
         from roop.procmgr_tiling import to_blob
         blob = to_blob(crop, self.model_mean, self.model_standard_deviation)
-        latent = self.prepare_latent(source_embedding)
+        if isinstance(source_embedding, dict):
+            embedding = source_embedding.get("embedding")
+            embedding_space_id = source_embedding.get("embedding_space_id")
+        else:
+            embedding = getattr(source_embedding, "embedding", None)
+            embedding_space_id = getattr(source_embedding, "embedding_space_id", None)
+        from roop.swapper_contract import validate_embedding_provenance
+        checked_embedding = validate_embedding_provenance(
+            embedding, embedding_space_id, self.embedding_space_id,
+            self.source_embedding_dim, source=f"{self.spec_key} frame swap source")
+        latent = self.prepare_latent(checked_embedding)
         return {
             self.image_input_name: validate_tensor(
                 blob, self.input_specs[self.image_input_name], batch=1),
@@ -306,12 +381,12 @@ class OnnxSpecSwapper(BaseFaceSwapper):
         }
 
     def prepare_latent(self, source_embedding: np.ndarray) -> np.ndarray:
-        """Raw embedding -> the (1,512) float32 identity this model consumes."""
+        """Raw embedding -> the registered-width float32 identity this model consumes."""
         emb = np.asarray(source_embedding)
-        if not np.issubdtype(emb.dtype, np.floating) or emb.size != EMBEDDING_DIM:
-            raise ValueError(f"{self.spec_key}: source_embedding must be {EMBEDDING_DIM} floats, "
+        if not np.issubdtype(emb.dtype, np.floating) or emb.size != self.source_embedding_dim:
+            raise ValueError(f"{self.spec_key}: source_embedding must be {self.source_embedding_dim} floats, "
                              f"got {emb.dtype} {emb.shape}")
-        emb = emb.reshape(1, EMBEDDING_DIM).astype(np.float32)
+        emb = emb.reshape(1, self.source_embedding_dim).astype(np.float32)
         if not np.isfinite(emb).all():
             raise ValueError(f"{self.spec_key}: source_embedding is not finite")
         mode = self.embedding_mode
@@ -322,10 +397,17 @@ class OnnxSpecSwapper(BaseFaceSwapper):
             return cached
 
         if mode.startswith("converted_"):
-            converted = self.converter.run(None, {self.converter_input: emb})[0].ravel()
+            converted = np.asarray(self.converter.run(None, {self.converter_input: emb})[0])
+            if (not np.issubdtype(converted.dtype, np.floating)
+                    or converted.size != self.source_embedding_dim or not np.isfinite(converted).all()):
+                raise ValueError(f"{self.spec_key}: converter output must be {self.source_embedding_dim} finite floats")
+            converted = converted.reshape(-1).astype(np.float32)
+            converted_norm = float(np.linalg.norm(converted))
+            if not np.isfinite(converted_norm) or converted_norm <= 1e-12:
+                raise ValueError(f"{self.spec_key}: converter output has no usable norm")
             if mode == "converted_norm":
-                converted = converted / np.linalg.norm(converted)
-            latent = np.ascontiguousarray(converted.reshape(1, -1).astype(np.float32))
+                converted = converted / converted_norm
+            latent = np.ascontiguousarray(converted.reshape(1, self.source_embedding_dim), dtype=np.float32)
             with self._latent_lock:
                 self._latent_cache[key] = latent
                 while len(self._latent_cache) > 64:
@@ -334,13 +416,18 @@ class OnnxSpecSwapper(BaseFaceSwapper):
         # A float32 norm, as insightface's normed_embedding computes it, so the
         # hyperswap latent is bit-identical to the production one.
         norm = np.linalg.norm(emb)
-        if float(norm) <= 1e-12:
-            raise ValueError(f"{self.spec_key}: source_embedding has zero norm")
+        if not np.isfinite(norm) or float(norm) <= 1e-12:
+            raise ValueError(f"{self.spec_key}: source_embedding has no usable norm")
         latent = emb / norm
         if mode == "normed_emap" and self.emap is not None:
             latent = np.dot(latent, self.emap)
-            latent /= np.linalg.norm(latent)
+            projected_norm = float(np.linalg.norm(latent))
+            if not np.isfinite(projected_norm) or projected_norm <= 1e-12:
+                raise ValueError(f"{self.spec_key}: projected identity has no usable norm")
+            latent /= projected_norm
         latent_final = np.ascontiguousarray(latent.astype(np.float32))
+        if not np.isfinite(latent_final).all():
+            raise ValueError(f"{self.spec_key}: prepared identity contains NaN or Inf")
         with self._latent_lock:
             self._latent_cache[key] = latent_final
             while len(self._latent_cache) > 64:
@@ -351,6 +438,7 @@ class OnnxSpecSwapper(BaseFaceSwapper):
 
     def infer(self, inputs: Dict[str, Any]) -> np.ndarray:
         self._require_session()
+        self._mask_tls.mask = None
         missing = set(self.input_specs) - set(inputs)
         if missing:
             raise ValueError(f"{self.spec_key}: feed is missing {sorted(missing)}")
@@ -368,10 +456,15 @@ class OnnxSpecSwapper(BaseFaceSwapper):
             feed = {name: validate_tensor(inputs[name], spec, batch=batch)
                     for name, spec in self.input_specs.items()}
             outs = self.session.run(None, feed)
-        image = outs[0]
+        if len(outs) != len(self.output_specs):
+            raise ValueError(f"{self.spec_key}: graph returned {len(outs)} outputs; "
+                             f"inspected contract has {len(self.output_specs)}")
+        checked = [_validate_output_tensor(value, spec, batch, self.spec_key)
+                   for value, spec in zip(outs, self.output_specs)]
+        image = checked[0]
         mask = None
-        if len(outs) > 1:
-            m = outs[1]
+        if len(checked) > 1:
+            m = checked[1]
             if m.ndim == 4 and m.shape[1] == 1 and m.shape[-2:] == image.shape[-2:]:
                 mask = m
         self._mask_tls.mask = mask
@@ -381,6 +474,14 @@ class OnnxSpecSwapper(BaseFaceSwapper):
 
     def post_process(self, swap_crop: np.ndarray, affine_matrix: np.ndarray,
                      target_frame: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        if _is_torch(swap_crop) and not _is_torch(target_frame):
+            raise ValueError("CUDA swap output requires a tensor target frame")
+        if _is_torch(target_frame):
+            import torch
+            crop = to_crop_torch(swap_crop, self.model_denormalize, target_frame.device)
+            if mask is None:
+                mask = torch.ones(crop.shape[:2], dtype=torch.float32, device=target_frame.device)
+            return paste_back_torch(crop, affine_matrix, target_frame, mask)
         crop = self.to_crop(swap_crop)
         if mask is not None:
             mask = np.asarray(mask, dtype=np.float32)
@@ -459,14 +560,20 @@ class HiFiFaceSwapper(OnnxSpecSwapper):
             stabilize       True, or a smoothing factor, attaches a
                             TemporalMatrixStabilizer sized to this crop
         """
-        super().initialize_session(model_path, execution_provider, **kwargs)
-        import onnxruntime
-        providers = resolve_providers(kwargs.get("mask_provider", execution_provider))
-        for attr, key in (("occluder_session", "occluder_path"), ("parser_session", "parser_path")):
+        from roop.model_integrity import require_admitted_model_file
+        admitted_masks = {}
+        for key in ("occluder_path", "parser_path"):
             path = kwargs.get(key)
             if path:
                 if not os.path.isfile(path):
                     raise FileNotFoundError(f"{key}: {path}")
+                admitted_masks[key] = require_admitted_model_file(path)
+        super().initialize_session(model_path, execution_provider, **kwargs)
+        import onnxruntime
+        providers = resolve_providers(kwargs.get("mask_provider", execution_provider))
+        for attr, key in (("occluder_session", "occluder_path"), ("parser_session", "parser_path")):
+            path = admitted_masks.get(key)
+            if path:
                 from roop.strict_session import create_strictly_accelerated_session
                 setattr(self, attr, create_strictly_accelerated_session(
                     path, providers=providers, sess_options=onnxruntime.SessionOptions(),
@@ -486,6 +593,8 @@ class HiFiFaceSwapper(OnnxSpecSwapper):
         do_color = self.color_match if color_match is None else bool(color_match)
         size = self.model_output_size
         torch_mode = _is_torch(target_frame)
+        if _is_torch(swap_crop) and not torch_mode:
+            raise ValueError("CUDA swap output requires a tensor target frame")
         M = affine_matrix.detach().cpu().numpy() if _is_torch(affine_matrix) else affine_matrix
         M = np.asarray(M, dtype=np.float32).reshape(2, 3)
 

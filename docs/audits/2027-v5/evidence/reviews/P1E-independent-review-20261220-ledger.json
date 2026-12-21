@@ -1,0 +1,31 @@
+{
+  "reviewer_id": "P1DEReviewer_20261220_final",
+  "writer_id": "claude-p1e-writer",
+  "stage": "P1E",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Ledger-shape restatement of the P1E final re-check (P1E-independent-review-20261220-final.json, PASS_WITH_LIMITS). The original FAIL record (P1E-independent-review-20261220.json) and the -fixed and -final records are kept unchanged. Judgements are copied from the -final record; this file adds no new finding. Branch feat/roop-ultimate-2027. SHA-256 (sha256sum) re-checked against the working tree for this ledger: scripts/migrate_facesets_to_fsz3d.py e2752ae57f88985161516f27f23a681dd32eb04352c6f63621c7af2e7f359e79; app/tests/test_p1e_migrate_facesets.py b5c3c21db630f4d18304e80ac21b9df1f914078e262d07780f02340acb570c22. Required command P1E.migration-tests (repo root): 18 passed, exit 0.",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "P1E-R1 (must-fix): a plain --apply re-run overwrote a CONVERTED_2D journal entry with SKIPPED, and the same overwrite hit a BACKED_UP entry left by a crash (P1E-R1b). Fixed: the SKIPPED branch writes the journal only when the prior entry has no backup_path (not entries.get(rel, {}).get(\"backup_path\")), which covers CONVERTED_2D, BACKED_UP and any other entry carrying a backup. Covered by test_a_plain_second_apply_keeps_the_converted_journal_entry and test_a_plain_apply_keeps_the_backed_up_entry_left_by_a_crash, which asserts the entry is unchanged after a plain re-run.",
+      "paths": ["scripts/migrate_facesets_to_fsz3d.py:1090", "app/tests/test_p1e_migrate_facesets.py:550", "app/tests/test_p1e_migrate_facesets.py:570"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1E independent review",
+      "target_stage": "P1F",
+      "summary": "P1E-R2 (should-fix, open): the 2D wrapper drops non-root legacy members and the report neither counts nor lists them. Report completeness only; not destructive, since the verbatim source remains in the backup.",
+      "paths": ["scripts/migrate_facesets_to_fsz3d.py:679-681"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1E independent review",
+      "target_stage": "P1F",
+      "summary": "P1E report residual (should-fix, open): on a plain re-run the actions list still records an item whose journal entry is CONVERTED_2D or BACKED_UP as status SKIPPED (reason destination_exists_conflict). The journal is correct; only the report misstates the outcome, and the backup is retained.",
+      "paths": ["scripts/migrate_facesets_to_fsz3d.py:1104"]
+    }
+  ],
+  "must_fix_count": 0,
+  "should_fix_count": 2,
+  "carried_count": 2
+}

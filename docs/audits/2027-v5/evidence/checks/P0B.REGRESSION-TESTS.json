@@ -1,0 +1,18 @@
+{
+  "stage_id": "P0B",
+  "check_id": "P0B.REGRESSION-TESTS",
+  "status": "UNVERIFIED",
+  "evidence_kind": "command",
+  "summary": "UNVERIFIED P0B.REGRESSION-TESTS: full app collection exited 3 with missing CUDA PyTorch; optional frontend tools were unavailable; same-fixture baseline is NOT_RUN because no authorized fixture/config was supplied. These non-mandatory rows are not P0B blockers under the manifest.",
+  "command_ids": [
+    "P0B.root-typecheck",
+    "P0B.v2-lint",
+    "P0B.v2-build",
+    "P0B.v2-offline",
+    "P0B.same-fixture-baseline",
+    "P0B.app-collection"
+  ],
+  "supporting_artifact_paths": [],
+  "owner": "P0B evidence package refresh",
+  "target_stage": "P0D"
+}

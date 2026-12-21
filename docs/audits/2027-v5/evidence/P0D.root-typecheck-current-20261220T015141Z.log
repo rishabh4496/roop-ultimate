@@ -1,0 +1,10 @@
+COMMAND: npm run typecheck
+CWD: repo root
+EXIT=1
+
+
+> typecheck
+> tsc --noEmit -p tsconfig.json
+
+'tsc' is not recognized as an internal or external command,
+operable program or batch file.

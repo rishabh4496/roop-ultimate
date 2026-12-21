@@ -1,0 +1,16 @@
+{
+  "stage_id": "P1F",
+  "check_id": "P1F-ASSET-RIGHTS-CALIBRATION",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "policy",
+  "summary": "Rights and calibration need sha256-verified JSON records that match asset, licence, shot and intrinsics. Integrity is not authority: the digest, record path and verifier string are caller supplied.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "app/roop/engine3d/contracts.py",
+    "app/roop/engine3d/pipeline_3dmm.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json"
+  ],
+  "evidence": "Rights and calibration need sha256-verified JSON records that match asset, licence, shot and intrinsics. Integrity is not authority: the digest, record path and verifier string are caller supplied."
+}

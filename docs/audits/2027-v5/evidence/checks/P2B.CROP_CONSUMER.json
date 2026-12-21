@@ -1,0 +1,19 @@
+{
+  "stage_id": "P2B",
+  "check_id": "P2B.CROP_CONSUMER",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "estimate_norm, align_crop, and canonicalize_face_alignment accept and forward sar=/weights=/predicted= with float64 SAR display-space conversion and abstention logging via roop.degrade.swallowed. ProcessMgr.py:5878 aligns before process_mask at 6400.",
+  "command_ids": [
+    "P2B.alignment-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/face_util.py",
+    "app/roop/face_analyser.py",
+    "app/tests/test_p2b_crop_consumer.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json"
+  ],
+  "evidence": "estimate_norm, align_crop, and canonicalize_face_alignment accept and forward sar=/weights=/predicted= with float64 SAR display-space conversion and abstention logging via roop.degrade.swallowed. ProcessMgr.py:5878 aligns before process_mask at 6400."
+}

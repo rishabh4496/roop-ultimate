@@ -24,6 +24,10 @@ from roop import linear_blend
 from roop.typing import Frame, Face
 from roop.face_util import clamp_cut_values
 from roop.procmgr_runtime import _prof
+from roop.nonfrontal import nonfrontal_score
+from roop.temporal_compositing import (boundary_contrast, composite_multiband,
+                                       refine_alpha,
+                                       warn_compositing_fallback)
 
 try:
     import torch
@@ -109,11 +113,13 @@ def reset_mask_warnings():
 
 
 def nonfrontal_mask_mode():
-    return '0'
+    """Routing mode for the unwarped-crop mask path: '0' (default), 'auto', or '1'."""
+    return os.environ.get('ROOP_NONFRONTAL_MASK', '0').strip().lower()
 
 
 def nonfrontal_routing_enabled():
-    return False
+    """Whether the pose router's verdict can change anything."""
+    return nonfrontal_mask_mode() == 'auto'
 
 
 def _region_owner_in_crop(region, orig_frame, matrix, shape, src_shape=None):
@@ -378,7 +384,7 @@ def _stamp_occlusion_state(target_face, occluder_mask, M):
 
     Stamps three fields on the face and returns nothing:
 
-        occlusion_state          'visible' | 'partial'   (see roop.tracker)
+        occlusion_state          'visible' | 'partial' | 'occluded' (see roop.tracker)
         _occluded_landmark_frac  share of landmarks behind the occluder
         _landmarks_symmetric     landmarks repaired by bilateral symmetry, or
                                  absent when the repair was refused
@@ -416,9 +422,10 @@ def _stamp_occlusion_state(target_face, occluder_mask, M):
                                                threshold=0.5)
         if visible.size != len(points):
             return
-        coasted = bool(target_face.get('_coasted')
-                       if isinstance(target_face, dict) else False)
-        state = _tracker.occlusion_state_for(visible, coasted=coasted)
+        state = _tracker.occlusion_state_for(visible)
+        gated_visible = _tracker.occlusion_gate_population(visible)
+        if gated_visible.size and not gated_visible.any():
+            state = 'occluded'
         target_face['occlusion_state'] = state
         # The same population the gate reads (interior landmarks on 2d106).
         target_face['_occluded_landmark_frac'] = _tracker.occlusion_hidden_fraction(visible)
@@ -663,11 +670,33 @@ class MaskingMixin:
             size = int(max(crop.shape[0], crop.shape[1]))
             scale = estimate_target_face_px(cv2.invertAffineTransform(
                 np.asarray(IM, np.float64)), size) / float(size)
-        except (cv2.error, TypeError, ValueError):
+        except (cv2.error, TypeError, ValueError) as _scale_err:
+            _swallowed('roop/procmgr_masking.py:target_scale', _scale_err, 'scale gate skipped')
             return None
         return scale if scale < 0.92 else None
 
-    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None):
+    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None, original_plate=None):
+        # The production caller passes the immutable full-frame source. Confirm
+        # it occupies the same coordinate space as the destination before using
+        # it for any fail-closed pixel restoration. Direct callers may omit it.
+        if original_plate is not None:
+            try:
+                original_plate = np.asarray(original_plate)
+                if (original_plate.shape != target_img.shape
+                        or original_plate.dtype != target_img.dtype):
+                    raise ValueError('original plate and composite destination are not shape/dtype aligned')
+                # Some direct callers can alias source and destination. Freeze
+                # that source before any in-place composite writes.
+                if np.may_share_memory(original_plate, target_img):
+                    original_plate = original_plate.copy()
+            except Exception as _plate_err:
+                _swallowed('roop/procmgr_masking.py:original_plate', _plate_err,
+                           'face composite skipped')
+                return target_img
+
+        def _restore_original_plate():
+            return original_plate.copy() if original_plate is not None else target_img
+
         M_scale = M * scale_factor
         IM = cv2.invertAffineTransform(M_scale)
 
@@ -753,6 +782,31 @@ class MaskingMixin:
                 img_matte = self.blur_area(img_matte, mask_offsets[4])
                 img_matte = img_matte.astype(np.float32) / 255
 
+            # Stage 3 far-cheek feather (roop/profile_feather.py): past 55 deg of yaw
+            # the far-side hull edge is the silhouette against the background; ramp to 0
+            # before `extend` unions the swap's own nose / lips back in below.
+            if target_face is not None and face_landmarks is not None and face_kps is not None:
+                try:
+                    from roop import profile_feather as _pf
+                    _pf_scale = _pf.strength()
+                    if _pf_scale > 0.0:
+                        from roop.face_analyser import face_yaw_pitch
+                        _pf_yaw, _ = face_yaw_pitch(target_face)
+                        if _pf.yaw_gain(_pf_yaw) > 0.0:
+                            _pf_w = _pf.far_cheek_weight(face_landmarks, face_kps, cv2.invertAffineTransform(IM),
+                                                         upsk_face.shape[:2], _pf_yaw, _pf_scale)
+                            if _pf_w is not None:
+                                img_matte = _pf.apply_to_canvas(img_matte, _pf_w, IM, (mox, moy))
+                                _pf.APPLIED[0] += 1
+                except Exception as _pf_err:
+                    _swallowed("roop/procmgr_masking.py:far_cheek", _pf_err, "far-cheek feather skipped")
+
+            # roop.face_matte: the matte above is the TARGET's hull, feathered. On a
+            # turned face the swap owns pixels beyond it (its own nose and lips) and
+            # the feather runs across the features; `extend` (crop space, 0..1) is
+            # what the swap must at least get there. Unioned AFTER the feather, so it
+            # adds coverage and never sharpens the existing ramp; BEFORE the
+            # neighbour/ownership trims below, so those still win.
             if extend is not None:
                 img_matte = self._union_crop_matte(img_matte, extend, upsk_face.shape, IM, mox, moy)
 
@@ -774,6 +828,7 @@ class MaskingMixin:
                 _frame_faces = getattr(self._tls, 'frame_faces', None)
                 if _frame_faces and len(_frame_faces) > 1 and target_face is not None:
                     from roop.pipeline_manager import PipelineManager
+                    _mask_shape_before_protection = img_matte.shape
                     img_matte, _ = PipelineManager.get_instance().protect_frame_non_targets(
                         frame_shape=target_img.shape,
                         detected_faces=_frame_faces,
@@ -782,8 +837,13 @@ class MaskingMixin:
                         window=(None if _canvas is None else
                                 (mox, moy, mox + img_matte.shape[1], moy + img_matte.shape[0])),
                     )
+                    if img_matte is None or img_matte.shape != _mask_shape_before_protection:
+                        raise ValueError('non-target protection returned a misaligned matte')
+                    if not np.isfinite(img_matte).all():
+                        raise ValueError('non-target protection returned a non-finite matte')
             except Exception as _pnt_err:
-                _swallowed("roop/procmgr_masking.py:non_target_protect", _pnt_err, "protection fallback")
+                _swallowed("roop/procmgr_masking.py:non_target_protect", _pnt_err, "original plate restored")
+                return _restore_original_plate()
 
 
         # Same position, same reason, for the pose visibility trim: the feather is
@@ -804,6 +864,25 @@ class MaskingMixin:
             img_matte *= mm_matte
 
         _composite_plan = None
+        _compositor = temporal_compositor
+        if _compositor is None and stage4 is None and mox == 0 and moy == 0:
+            _te = getattr(self, '_temporal_engine', None)
+            _compositor = _te('temporal_compositing') if callable(_te) else None
+        if _compositor is not None and getattr(_compositor, 'enabled', False) and mox == 0 and moy == 0:
+            try:
+                _local_contrast = boundary_contrast(target_img, img_matte)
+                _composite_plan = _compositor.plan(
+                    target_face=target_face,
+                    local_contrast=_local_contrast)
+                _lm = (target_face.get('landmark_2d_106')
+                       if isinstance(target_face, dict)
+                       else getattr(target_face, 'landmark_2d_106', None))
+                img_matte = refine_alpha(
+                    img_matte, _composite_plan, target=target_img, landmarks=_lm)
+            except Exception as exc:
+                _swallowed("roop/procmgr_masking.py:alpha_refinement", exc, "unrefined matte used")
+                warn_compositing_fallback('alpha refinement', exc)
+                _composite_plan = None
 
         # Save 2D mask before reshape — used by show_face_area_overlay
         if isinstance(target_face, dict) and target_face.get('swap_weight') is not None:
@@ -955,6 +1034,10 @@ class MaskingMixin:
                 blended_roi = (laplacian_blend(roi_paste, roi_target, roi_matte, stage4.settings.levels)
                                if stage4.settings.mode == 'multiband' else
                                linear_blend.blend(roi_paste, roi_target, roi_matte))
+        elif _composite_plan is not None:
+            blended_roi = composite_multiband(
+                roi_paste.astype(np.uint8), roi_target.astype(np.uint8),
+                roi_matte[:, :, 0], _composite_plan).astype(np.float32)
         elif _compositing_engine:
             try:
                 from roop.compositing_engine import COMPOSITING_ENGINE
@@ -976,6 +1059,33 @@ class MaskingMixin:
             # occluder, and the truncating cast below took another 0.5 level off the same
             # band. Exact wherever the matte is 0 or 1.
             blended_roi = linear_blend.blend(roi_paste, roi_target, roi_matte)
+
+        # A non-finite blend is a failed composite, not a pixel value. Restore
+        # each affected pixel from the immutable plate at the same full-frame
+        # coordinates; if no aligned plate was supplied, skip the face paste.
+        try:
+            _finite_composite = np.isfinite(blended_roi)
+        except (TypeError, ValueError) as _finite_err:
+            _swallowed('roop/procmgr_masking.py:composite_finite', _finite_err,
+                       'original plate restored')
+            return _restore_original_plate()
+        if not _finite_composite.all():
+            if original_plate is None:
+                _swallowed('roop/procmgr_masking.py:composite_finite',
+                           ValueError('non-finite composite pixels and no original plate'),
+                           'face composite skipped')
+                return target_img
+            _plate_roi = original_plate[y0:y1, x0:x1]
+            if _plate_roi.shape != blended_roi.shape:
+                _swallowed('roop/procmgr_masking.py:composite_finite',
+                           ValueError('composite ROI and original plate ROI are not aligned'),
+                           'original plate restored')
+                return _restore_original_plate()
+            _invalid_pixels = ~_finite_composite
+            if _invalid_pixels.ndim > 2:
+                _invalid_pixels = np.any(_invalid_pixels, axis=tuple(range(2, _invalid_pixels.ndim)))
+            blended_roi = blended_roi.copy()
+            blended_roi[_invalid_pixels] = _plate_roi[_invalid_pixels]
 
         # ProcessMgr supplies an accumulating destination that is already
         # private from the original plate.  Re-copying that entire frame here
@@ -1158,6 +1268,40 @@ class MaskingMixin:
         kill a halo), so switching the ramp shape under every existing config
         would silently re-tune a setting several sessions have measured.
         """
+        mode = str(getattr(roop.globals, 'mask_edge_mode', 'gaussian') or 'gaussian').lower()
+        if mode == 'distance' and face_mask_blend > 0:
+            try:
+                from roop.temporal_smoother import soft_distance_matte
+                # Same extent metric the Gaussian path sizes its feather from,
+                # so a face reads as the same size to both ramps.
+                from roop.temporal_smoother import adaptive_margin_px
+                # cv2.boundingRect, not np.where: same box, and np.where over a
+                # 4K frame costs 14.6 ms against boundingRect's 0.5 -- more
+                # than the distance transform it is only there to size.
+                bx, by, bw, bh = cv2.boundingRect(
+                    (img_matte > 127).astype(np.uint8))
+                if bw > 0 and bh > 0:
+                    # `face_mask_blend` keeps its meaning as a relative width:
+                    # scale the adaptive 8..18 px margin by it against the 12.0
+                    # shipped default, so the existing slider still widens and
+                    # narrows the seam monotonically.
+                    margin = (adaptive_margin_px(float(np.sqrt(bw * bh)))
+                              * (float(face_mask_blend) / 12.0))
+                    # as_uint8: returning float32 would cost a full-frame
+                    # clip+scale+convert (20.7 ms at 4K) purely to undo itself.
+                    return soft_distance_matte(img_matte, margin_px=margin,
+                                               as_uint8=True)
+            except Exception as exc:
+                # A quality layer must not cost the frame. Announce once --
+                # falling back silently is indistinguishable from the mode
+                # having no effect, which is this project's most expensive
+                # class of confusion.
+                _swallowed("roop/procmgr_masking.py:blur_area_distance", exc, "fallback continued")
+                _warn_once('mask_edge_mode=distance',
+                           '[Mask] distance-transform edge failed; this face '
+                           'used the Gaussian feather: %s: %s'
+                           % (type(exc).__name__, str(exc)[:160]))
+
         # Apply minimal anti-aliasing after the affine warp.
         # `mask_roi` runs the cv2 calls on the matte's support only.
         img_matte = mask_roi.gaussian_blur(img_matte, (3, 3))
@@ -1387,6 +1531,69 @@ class MaskingMixin:
                              if isinstance(target_face, dict)
                              else getattr(target_face, 'track_id', None))
 
+        _te = getattr(self, '_temporal_engine', None)
+        _occlusion_mgr = _te('temporal_occlusion') if callable(_te) else None
+        _occlusion_enabled = _occlusion_mgr is not None and _occlusion_mgr.enabled
+        _is_final_mask = True
+        if _occlusion_enabled:
+            _mask_chain = [p for p in getattr(self, 'processors', ())
+                           if getattr(p, 'type', None) == 'mask']
+            _is_final_mask = not _mask_chain or _mask_chain[-1] is processor
+        _occlusion_tid = _track_id
+        _occlusion_decision = None
+        _occlusion_support = None
+        _occlusion_propagated_mask = None
+        _occlusion_frame_index = None
+        _occlusion_confidence = 0.0
+        _occlusion_motion = 0.0
+        _occlusion_interaction = 0.0
+        _occlusion_others = []
+        if (_is_final_mask and _occlusion_enabled
+                and target_face is not None and M is not None
+                and rotation_action is None):
+            try:
+                from roop.temporal_occlusion import build_face_support
+                _lm106 = getattr(target_face, 'landmark_2d_106', None)
+                _occlusion_support = build_face_support(
+                    landmarks=_lm106,
+                    kps=kps,
+                    matrix=M,
+                    shape=frame.shape)
+                if _occlusion_tid is not None and _occlusion_support is not None:
+                    _face_conf = (target_face.get('_temporal_confidence',
+                                                  target_face.get('det_score', 0.0))
+                                  if isinstance(target_face, dict)
+                                  else getattr(target_face, '_temporal_confidence',
+                                               getattr(target_face, 'det_score', 0.0)))
+                    _motion = (target_face.get('_temporal_motion', 0.0)
+                               if isinstance(target_face, dict)
+                               else getattr(target_face, '_temporal_motion', 0.0))
+                    _interaction = (target_face.get('_temporal_interaction_score', 0.0)
+                                    if isinstance(target_face, dict)
+                                    else getattr(target_face, '_temporal_interaction_score', 0.0))
+                    _others = (target_face.get('_temporal_other_track_ids', [])
+                               if isinstance(target_face, dict)
+                               else getattr(target_face, '_temporal_other_track_ids', []))
+                    _frame_index = getattr(self._tls, 'frame_idx', 0)
+                    _occlusion_frame_index = 0 if _frame_index is None else _frame_index
+                    _occlusion_confidence = _face_conf
+                    _occlusion_motion = _motion
+                    _occlusion_interaction = _interaction
+                    _occlusion_others = _others
+                    _occlusion_decision = _occlusion_mgr.prepare(
+                        _occlusion_tid, _occlusion_frame_index,
+                        _occlusion_support, observation=frame,
+                        confidence=_face_conf, motion=_motion,
+                        interaction_score=_interaction, other_track_ids=_others)
+                    if _occlusion_decision.mode == 'propagate':
+                        _occlusion_propagated_mask = _occlusion_mgr.propagate(
+                            _occlusion_tid, _occlusion_frame_index,
+                            _occlusion_decision, confidence=_face_conf)
+            except Exception as _degrade_error:
+                _swallowed("roop/procmgr_masking.py:temporal_occlusion", _degrade_error, "fallback continued")
+                warn_compositing_fallback('temporal occlusion', _degrade_error)
+                _occlusion_decision = None
+
         # ── Should this face be masked on an UNWARPED crop instead? ───────────
         # Default: no. This used to route by pose, and the reason it gave was
         # that "the standard affine-aligned crop is too distorted for a
@@ -1422,7 +1629,21 @@ class MaskingMixin:
         #
         # ROOP_NONFRONTAL_MASK: 0 (default) never take it; `auto` restore the
         # pose routing; 1 always take it for a dense masker.
-        # Canonical crop masking path (non-frontal pose routing removed)
+        # ROOP_NONFRONTAL_MASK: 0 (default) never take it; `auto` restore the
+        # pose routing; 1 always take it for a dense masker.
+        _nf_mode = nonfrontal_mask_mode()
+        if _nf_mode == '1':
+            is_non_frontal = True
+        elif _nf_mode == 'auto':
+            router = getattr(self, '_nonfrontal_router', None)
+            if router is not None and not _NO_HYST:
+                is_non_frontal = router.verdict(
+                    kps, tgt_pitch_deg, getattr(self._tls, 'frame_idx', None))
+            else:
+                is_non_frontal = nonfrontal_score(kps, tgt_pitch_deg) > 1.0
+        else:
+            is_non_frontal = False
+
         crop_box = None
         if crop_box is not None:
             # Run mask on the unwarped bounding-box crop so the face appears in its
@@ -1582,8 +1803,48 @@ class MaskingMixin:
                 except Exception as _e_xseg3:
                     _swallowed("roop/procmgr_masking.py:xseg3_refine", _e_xseg3, "xseg3 refinement fallback")
 
-        if p_name in dense_maskers and kps is not None and M is not None:
+        if (p_name in dense_maskers and p_name not in ('mask_occluder', 'mask_xseg3')
+                and kps is not None and M is not None):
             img_mask = _recover_undersized_mask(img_mask, kps, M)
+
+        # Anti-flicker: smooth the mask edge over time, before anything reads it. sam2 tracks its own mask and
+        # a rotated crop space is not comparable frame to frame.
+        _ms = self._cur_mask_stab() if p_name in dense_maskers and self._stab_active else None
+        if _ms is not None and kps is not None and rotation_action is None:
+            try:
+                with _prof('stabilize'):
+                    if getattr(_ms, 'flow_warp', False):
+                        flow_args = {}
+                        if getattr(_ms, 'confidence_flow', False):
+                            tid = self._temporal_track_id(target_face)
+                            if tid is None and isinstance(target_face, dict):
+                                tid = target_face.get('_stage2_track')
+                            flow_args['track_id'] = (p_name, tid) if tid is not None else None
+                        img_mask = _ms.apply(img_mask, kps, self._cur_stab_t(), guide=frame, **flow_args)
+                    else:
+                        img_mask = _ms.apply(img_mask, kps, self._cur_stab_t())
+            except Exception as exc:
+                _swallowed("roop/procmgr_masking.py:mask_stabilisation", exc, "unsmoothed mask used")
+                warn_compositing_fallback('mask stabilisation', exc)
+
+        if (_occlusion_mgr is not None and _occlusion_decision is not None
+                and _occlusion_frame_index is not None):
+            try:
+                if _occlusion_decision.mode == 'propagate':
+                    if _occlusion_propagated_mask is not None:
+                        img_mask = _occlusion_propagated_mask
+                elif _occlusion_decision.mode == 'analyze':
+                    img_mask = _occlusion_mgr.observe(
+                        _occlusion_tid, _occlusion_frame_index, _occlusion_support,
+                        img_mask, confidence=_occlusion_confidence,
+                        motion=_occlusion_motion,
+                        interaction_score=_occlusion_interaction,
+                        other_track_ids=_occlusion_others,
+                        analysis_mode=_occlusion_decision.reason)
+            except Exception as _degrade_error:
+                _swallowed("roop/procmgr_masking.py:temporal_occlusion_apply",
+                           _degrade_error, "current mask used")
+                warn_compositing_fallback('temporal occlusion apply', _degrade_error)
 
         if p_name in ('mask_occluder', 'mask_xseg3'):
             _stamp_occlusion_state(target_face, img_mask, M)
@@ -1714,10 +1975,10 @@ class MaskingMixin:
             if landmarks is None:
                 return frame
             points = np.asarray(landmarks, dtype=np.float32).reshape(-1, 2)
-            if points.shape[0] < 71 or not np.isfinite(points[52:71]).all():
+            if points.shape[0] < 72 or not np.isfinite(points[52:72]).all():
                 return frame
 
-            mouth_points = points[52:71]
+            mouth_points = points[52:72]
             min_x, min_y = np.floor(np.min(mouth_points, axis=0)).astype(int)
             max_x, max_y = np.ceil(np.max(mouth_points, axis=0)).astype(int)
             mouth_w = int(max_x - min_x)
@@ -1785,7 +2046,9 @@ class MaskingMixin:
             a = alpha[:, :, None]
             out = out * (1.0 - a) + source * a
             return np.clip(out, 0.0, 255.0).astype(np.uint8)
-        except (cv2.error, TypeError, ValueError, FloatingPointError):
+        except (cv2.error, TypeError, ValueError, FloatingPointError) as _teeth_err:
+            _swallowed('roop/procmgr_masking.py:preserve_visible_teeth', _teeth_err,
+                       'visible teeth not restored')
             return frame
 
     def apply_eyes_area(self, frame, original, face, strength=1.0, feather=25.0,
@@ -1815,6 +2078,14 @@ class MaskingMixin:
         """
         kps = getattr(face, 'kps', None)
         if kps is None or len(kps) < 2 or strength <= 0:
+            return frame
+        # Off-axis stand-down: taper smoothly to 0 so a turned/pitched head never gets a doubled socket.
+        _ay = abs(float(yaw or 0.0))
+        _ap = abs(float(pitch or 0.0))
+        _fy = 1.0 if _ay <= 18.0 else max(0.0, 1.0 - (_ay - 18.0) / (38.0 - 18.0))
+        _fp = 1.0 if _ap <= 30.0 else max(0.0, 1.0 - (_ap - 30.0) / (50.0 - 30.0))
+        strength = float(strength) * _fy * _fp
+        if strength <= 0.0:
             return frame
         try:
             eyes = np.asarray(kps, dtype=np.float32)[:2]
@@ -1896,7 +2167,7 @@ class MaskingMixin:
                 frame[min_y:max_y, min_x:max_x] = cv2.addWeighted(
                     frame[min_y:max_y, min_x:max_x], 0.5, blue, 0.5, 0)
         except Exception as e:
-            print(f'Error in apply_eyes_area: {e}')
+            _swallowed('roop/procmgr_masking.py:apply_eyes_area', e, 'eye overlay skipped')
         return frame
 
     def create_feathered_mask(self, shape, feather_amount=30):
@@ -1976,5 +2247,5 @@ class MaskingMixin:
                 frame[min_y:max_y, min_x:max_x] = cv2.addWeighted(
                     frame[min_y:max_y, min_x:max_x], 0.5, red_overlay, 0.5, 0)
         except Exception as e:
-            print(f'Error in apply_mouth_area: {e}')
+            _swallowed('roop/procmgr_masking.py:apply_mouth_area', e, 'mouth overlay skipped')
         return frame

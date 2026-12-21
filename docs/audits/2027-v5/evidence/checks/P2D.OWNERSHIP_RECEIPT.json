@@ -1,0 +1,18 @@
+{
+  "stage_id": "P2D",
+  "check_id": "P2D.OWNERSHIP_RECEIPT",
+  "status": "UNVERIFIED",
+  "evidence_kind": "artifact",
+  "summary": "The required P2D suite passed (146 passed, 8 skipped), but the product has no OwnershipReceipt contract that supplies confidence/provenance and immutable original-frame masks with transform and generation. No executable evidence establishes generation matching, observed/protected/uncertain tri-state semantics, or exact protected-output expectation for P3. The P2C independent review also leaves qualified ownership and mask provenance with P2D; its dependency is still the ledger's next stage.",
+  "command_ids": [
+    "P2D.ownership-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/tests/test_occlusion_mask.py",
+    "app/tests/test_masking_pipeline.py",
+    "docs/audits/2027-v5/evidence/reviews/P2C-independent-review-20261220-final.md",
+    "docs/audits/2027-v5/evidence/logs/P2D-ownership-tests-20261220T215321Z.log"
+  ],
+  "owner": "P2D evidence audit",
+  "target_stage": "P2D"
+}

@@ -148,9 +148,11 @@ def _resolve_model():
         return str(build_default_registry().ensure(_ZOO_MODEL)), True
     except Exception as exc:
         _swallowed("roop/retinaface_gpu_engine.py:resolve_model", exc,
-                   "registry copy unavailable; using app/models (ONNX Runtime only)")
-        return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            'models', 'retinaface_r50.onnx'), False
+                   "registry copy unavailable; checking the app model (ONNX Runtime only)")
+        from roop.model_integrity import require_admitted_model_file
+        fallback = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                'models', 'retinaface_r50.onnx')
+        return require_admitted_model_file(fallback), False
 
 
 class _Instance:

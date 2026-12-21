@@ -1,0 +1,35 @@
+{
+ "stage": "P8C",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "P8C.prescan-tests": {
+   "decision": "PASS",
+   "command": "python -m pytest app/tests/test_prepass_interval_pipeline.py app/tests/test_prepass_stage11_policy.py app/tests/test_stage2_plan.py app/tests/test_stage2_range_tracking.py app/tests/test_stage_cache.py app/tests/test_stage1_swap_continuity.py app/tests/test_scene_cut_keyframe_stats.py app/tests/test_target_in_out_frames.py -q",
+   "exit": 0,
+   "passed": 167,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P8C.prescan-tests.log"
+  },
+  "new-contract-tests": {
+   "decision": "PASS",
+   "command": "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)",
+   "exit": 0,
+   "passed": 129,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P8.new-contract.log"
+  },
+  "real-media-prescan": {
+   "decision": "UNVERIFIED",
+   "reason": "no authorized media prescan run"
+  }
+ },
+ "carried_forward_unverified": [
+  "interval_algebra.py (half-open merge, coverage_gate E subset of A) has no production caller",
+  "S1 scan/decode/seek counters and the eligible-coverage report on real clips not produced"
+ ],
+ "note": "Exact manifest suite plus the P8 bundle."
+}

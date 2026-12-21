@@ -1,0 +1,325 @@
+# Generated from app/settings.schema.json; static schema inventory, not a runtime-consumer proof.
+key	type	default	derived	ui_label	ui_section
+adaptive_enhancer_profile	str	"BALANCED"	false		
+ambient_shadow_match	float	0.0	false	Ambient shadow & SH match	Lighting & Harmonization
+audio_offset_ms	int	0	false		
+auto_bypass_restorer_native_swap	bool	false	false	Auto-Bypass Restorer on >=256px Native Swap	3-stage pipeline
+auto_thread_selection	bool	true	false	Auto thread selection	Performance
+autorotate_faces	bool	true	false		
+benchmark_results	dict	{}	false		
+blend_ratio	float	1.0	false		
+boundary_illumination_strength	float	0.0	false		
+clear_output	bool	true	false	Clear output folder before each run	Server
+codeformer_fidelity	float	0.55	false		
+color_match_after_enhance	bool	true	false		
+color_skin_protect	float	1.0	false		
+color_temperature	float	0.0	false		
+color_tint	float	0.0	false		
+color_transfer_mode	str	"lct"	false		
+color_vibrance	float	0.0	false		
+compositing_mode	str	"multiband"	false		
+cpu_ffmpeg_threads	str	"auto"	false	FFmpeg encoder threads	Advanced performance
+cpu_opencv_threads	str	"auto"	false	CPU OpenCV kernel threads	Advanced performance
+cpu_ort_inter_threads	str	"auto"	false	ONNX inter-op threads	Advanced performance
+cpu_ort_intra_threads	str	"auto"	false	ONNX intra-op threads	Advanced performance
+custom_themes	list	[]	false		
+default_det_size	bool	true	false		
+degradation_reason	null	null	false		
+degradation_stage	null	null	false		
+dense_piecewise_warp	bool	false	false		
+detail_transfer_strength	float	0.4	false		
+detector_engine	str	"retinaface_r50"	false		
+detector_scale_pyramid	str	"auto"	false	Detector scale pyramid	Performance
+distributed_halo_frames	int	12	false	Distributed render: overlap frames per chunk	Advanced performance
+dynamic_detail_strength	float	0.35	false		
+embed_provenance_watermark	bool	false	false	Imperceptible frequency-domain watermark	Output
+enable_provenance_signer	bool	true	false	Local cryptographic provenance signer	Output
+enable_xseg_occlusion	bool	false	false	DFL XSeg occlusion governance	Surgical mouth & occlusion
+enhance_min_face_px	int	0	false	Skip restorer below face size (px)	Advanced performance
+enhancer_align	bool	false	false		
+expression_blink_sync	bool	false	false		
+expression_brows_factor	float	0.75	false		
+expression_eyes_factor	float	1.0	false		
+expression_eyes_threshold	float	0.4	false		
+expression_gaze_follow	float	0.0	false		
+expression_lips_factor	float	1.0	false		
+expression_max_open_ratio	float	0.45	false		
+expression_neutral_factor	float	1.1	false		
+expression_normalize_eyes	bool	false	false		
+expression_pipeline_position	str	"beginning"	false		
+expression_relative_brows	bool	false	false		
+expression_relative_eyes	bool	false	false		
+expression_relative_lips	bool	false	false		
+expression_restore_region	str	"all"	false		
+expression_restore_strength	float	0.0	false		
+expression_restorer	bool	false	false		
+expression_retarget_eyes	bool	false	false		
+expression_smooth_keypoints	bool	true	false		
+eyes_blend_amount	float	1.0	false		
+eyes_feather_blend	float	25.0	false		
+eyes_radius_x	float	1.0	false		
+eyes_radius_y	float	1.0	false		
+eyes_size_factor	float	1.0	false		
+face_demarcate	str	"auto"	false	Interacting-face demarcation	Identity & tracking
+face_detection_mode	str	"Selected face"	false		
+face_detector_nms	float	0.3	false	Overlap NMS threshold	Performance
+face_detector_size	str	"640"	false		
+face_detector_threshold	float	0.5	false	Face detection threshold	Performance
+face_mask_blend	float	12.0	false		
+faceset_library_path	str	""	false	Faceset library folder	Server
+far_cheek_feather	float	1.0	false		
+force_cpu	bool	false	false	Force CPU for face analyser	Performance
+frontalization_threshold	float	15.0	false		
+gain_m	float	1.0	false		
+gamma_m	float	1.0	false		
+glasses_frame_protect	bool	true	false		
+grade_eyebrows_blue	float	0.0	false		
+grade_eyebrows_exposure	float	0.0	false		
+grade_eyebrows_green	float	0.0	false		
+grade_eyebrows_red	float	0.0	false		
+grade_eyebrows_saturation	float	0.0	false		
+grade_hair_blue	float	0.0	false		
+grade_hair_exposure	float	0.0	false		
+grade_hair_green	float	0.0	false		
+grade_hair_red	float	0.0	false		
+grade_hair_saturation	float	0.0	false		
+grade_lips_blue	float	0.0	false		
+grade_lips_exposure	float	0.0	false		
+grade_lips_green	float	0.0	false		
+grade_lips_red	float	0.0	false		
+grade_lips_saturation	float	0.0	false		
+grade_skin_blue	float	0.0	false		
+grade_skin_exposure	float	0.0	false		
+grade_skin_green	float	0.0	false		
+grade_skin_red	float	0.0	false		
+grade_skin_saturation	float	0.0	false		
+hardware	dict		true		
+hardware_signature	str		true		
+hdr_output_codec	str	"auto"	false	HDR output codec	Output
+hdr_pipeline	str	"auto"	false	HDR / high-bit-depth colour path	Output
+hdr_source_primaries	str	"auto"	false	Source colour primaries (HDR)	Output
+hdr_source_transfer	str	"auto"	false	Source transfer curve (HDR)	Output
+hf_flow_backend	str	"auto"	false		
+hf_flow_bilateral_sigma	float	10.0	false		
+hf_flow_cycle_sigma	float	1.5	false		
+hf_flow_vram	str	"auto"	false		
+hf_flow_weights	str	""	false		
+identity_confidence_threshold	float	0.0	false	Identity confidence threshold	Identity & tracking
+identity_detail_strength	float	0.0	false		
+identity_lock	bool	false	false		
+identity_lock_hold	int	3	false		
+identity_lock_margin	float	0.08	false		
+inner_mouth_preserve	bool	false	false		
+intended_use_acknowledged	str	""	false		
+interp_after_swap	str	"off"	false		
+jaw_coarticulation_strength	float	0.6	false		
+jaw_reshape	bool	false	false		
+jaw_reshape_strength	float	0.5	false		
+launch_browser	bool	false	false		
+lift_m	float	0.0	false		
+light_harmonizer	bool	false	false	Light Harmonizer	Lighting & Harmonization
+light_harmonizer_ambient_bias	float	0.0	false	Ambient light bias	Lighting & Harmonization
+light_harmonizer_eye_specular	float	0.8	false	Eye specular catchlight restoration	Lighting & Harmonization
+light_harmonizer_key_intensity	float	1.0	false	Key light intensity	Lighting & Harmonization
+light_harmonizer_shadow_occlusion	float	0.6	false	Dynamic shadow casting	Lighting & Harmonization
+lipsync_audio_source	str	"original"	false		
+lipsync_coarticulation_mode	str	"keep_target_lips"	false		
+lipsync_enabled	bool	false	false		
+lipsync_model	str	"wav2lip"	false		
+lut_bake	bool	false	false		
+lut_opacity	float	1.0	false		
+lut_path	str	""	false		
+mask_bottom	float	0.0	false		
+mask_clip_text	str	"cup,hands,hair,banana"	false		
+mask_edge_mode	str	"gaussian"	false		
+mask_engine	str	"RealityUX"	false		
+mask_engine_2	str	"None"	false		
+mask_erode_dilate	int	0	false		
+mask_erode_dilate_radius	int	0	false		
+mask_fade_bottom	int	0	false		
+mask_fade_left	int	0	false		
+mask_fade_right	int	0	false		
+mask_fade_top	int	0	false		
+mask_flow_warp	bool	true	false		
+mask_gaussian_blur	float	2.0	false		
+mask_guided_filter	bool	false	false		
+mask_left	float	0.0	false		
+mask_right	float	0.0	false		
+mask_top	float	0.0	false		
+max_face_distance	float	0.75	false		
+max_threads	int		true	Max threads	Performance
+memory_limit	int	0	false	Max memory (GB)	Performance
+merger_clarity	float	1.0	false		
+merger_degrade	float	0.0	false		
+merger_grain_match	float	0.45	false		
+merger_hist_match	float	0.4	false		
+merger_match_sharpness	bool	true	false		
+merger_motion_blur	float	0.0	false		
+merger_sharpen	float	0.35	false		
+merger_sharpness_headroom	float	0.7	false		
+micro_expression_restore	float	0.0	false		
+mouth_bottom_scale	float	1.0	false		
+mouth_left_scale	float	1.0	false		
+mouth_mask_blend	float	10.0	false		
+mouth_open_threshold	float	0.18	false	Mouth open MAR threshold	Surgical mouth & occlusion
+mouth_right_scale	float	1.0	false		
+mouth_top_scale	float	1.0	false		
+multiband_laplacian_levels	int	4	false		
+no_face_action	str	"Use untouched original frame"	false		
+num_swap_steps	int	1	false		
+occluder_size	int	0	false		
+occlusion_erosion	int	3	false	Occlusion erosion kernel size	Surgical mouth & occlusion
+occlusion_grace_frames	int	15	false		
+oral_cavity_restore	bool	true	false		
+output_face_scale	float	0.0	false		
+output_image_format	str	"png"	false	Image format	Output
+output_method	str	"File"	false		
+output_show_video	bool	true	false	Show video in browser (re-encodes)	Output
+output_template	str	"{file}_{time}"	false	Filename output template	Server
+output_video_codec	str	"libx264"	false	Video codec	Output
+output_video_format	str	"mp4"	false	Video format	Output
+parser_region_grow	dict	{}	false		
+parser_regions	list	["skin","brows","eyes","nose","mouth"]	false		
+perf_batch_max	str	"auto"	false	Cross-frame swap batch	Advanced performance
+perf_batch_swap	str	"auto"	false	Batched swap	Advanced performance
+perf_cudnn_conv_algo	str	"auto"	false	cuDNN conv algorithm search	Advanced performance
+perf_detector_pool	str	"auto"	false	Detector pool	Advanced performance
+perf_detmask_pool	str	"auto"	false	Detect/Mask pool	Advanced performance
+perf_encoder_preset	str	"auto"	false	Encoder preset	Advanced performance
+perf_expr_pool	str	"auto"	false	Expression pool	Advanced performance
+perf_gpu_affine	str	"auto"	false	CUDA affine warp	Advanced performance
+perf_gpu_mem_limit	str	"auto"	false	Provider memory limit (MiB)	Advanced performance
+perf_nvdec	str	"auto"	false	GPU video decode (NVDEC)	Advanced performance
+perf_nvenc_preset	str	"auto"	false	NVENC preset	Advanced performance
+perf_ort_arena_strategy	str	"auto"	false	ONNX memory arena	Advanced performance
+perf_pinned_buffers	str	"auto"	false	Pinned host buffers (zero-copy)	Advanced performance
+perf_profile	str	"auto"	false	Stage profiling (terminal)	Advanced performance
+perf_stab_chunk_mb	unknown		false		
+perf_stab_streaming	unknown		false		
+perf_trt_pool	str	"auto"	false	Swapper TRT pool	Advanced performance
+prepass_detect_interval	int	1	false	Pre-pass optical-flow stride (K)	3-stage pipeline
+prepass_landmark_filter	str	"adaptive"	false	Pre-pass landmark filter	Identity & tracking
+preserve_eyebrows	bool	false	false		
+preserve_eyes	bool	false	false		
+preserve_glasses	bool	true	false		
+preserve_hair	bool	true	false		
+preserve_inner_mouth	bool	true	false		
+preserve_lower_lip	bool	false	false		
+preserve_neck	bool	true	false		
+preserve_nose	bool	false	false		
+preserve_skin	bool	false	false		
+preserve_upper_lip	bool	false	false		
+process_priority	str	"auto"	false	Process priority	Identity & tracking
+provenance_disclosure	str	"AI-generated synthetic media produced with Roop Ultimate."	false	Synthetic media disclosure text	Output
+provider	str		true	Provider	Performance
+provider_active	str		true		
+provider_admitted	str		true		
+provider_requested	str		true		
+pupil_gaze_retention	float	0.0	false		
+recognition_model	str	"default"	false		
+recognition_provider	str	"app"	false		
+recognizer	str	"default"	false	Recognition model	Identity & tracking
+refine_landmarks	bool	true	false		
+rescue_small_faces	bool	true	false		
+restoration_mode	str	"balanced"	false		
+restore_eye_weight	float	1.0	false		
+restore_mouth_weight	float	1.0	false		
+restore_original_eyes	bool	false	false		
+restore_original_mouth	bool	false	false	Restore dynamic original mouth	Surgical mouth & occlusion
+restore_skin_weight	float	1.0	false		
+restore_ultra_adaptive_strength	bool	true	false		
+restore_ultra_detail_weight	float	0.75	false		
+restore_ultra_frequency_blend	bool	true	false		
+restore_ultra_identity_guard	bool	true	false		
+restore_ultra_inner_only	bool	false	false		
+restore_ultra_profile	str	"QUALITY"	false		
+restorer_2	str	"None"	false		
+sam2_model_size	str	"tiny"	false		
+saturation_match	float	0.0	false		
+selected_enhancer	str	"UltraMax"	false	Restorer mode	3-stage pipeline
+selected_theme	str	"Default"	false		
+server_name	str	""	false	Server name	Server
+server_port	int	0	false	Server port	Server
+server_share	bool	false	false	Public server (share)	Server
+show_mask_offsets	bool	false	false		
+skin_tone_warmth	float	0.0	false		
+specular_highlight_recovery	float	0.0	false	Specular highlight recovery	Lighting & Harmonization
+stabilize_beta	float	0.1	false		
+stabilize_enhancer	bool	true	false		
+stabilize_enhancer_strength	float	0.25	false		
+stabilize_face	bool	true	false		
+stabilize_hf_texture	bool	true	false		
+stabilize_hf_texture_weight	float	0.15	false		
+stabilize_landmarks	bool	true	false		
+stabilize_mask	bool	true	false		
+stabilize_mask_strength	float	0.5	false		
+stabilize_method	str	"one_euro"	false		
+stabilize_min_cutoff	float	0.1	false		
+stage4_acuity_strength	float	0.65	false		
+stage4_color_mode	str	"DFL_MKL"	false		
+stage4_grain_strength	float	1.0	false		
+stage4_lighting_strength	float	0.6	false		
+stereo_mode	str	"MONO_2D"	false		
+subdermal_warmth_match	float	0.0	false	Sub-dermal warmth & halation	Lighting & Harmonization
+subsample_upscale	str	"256px"	false		
+swap_contour_morph	float	1.0	false		
+swap_identity_strength	float	1.0	false		
+swap_model	str	"realswap"	false	Swapper model	3-stage pipeline
+swap_model_mask_strength	float	0.0	false		
+swap_quantization	str	"off"	false	Swap model quantization (INT8/FP8)	Performance
+synthetic_label	bool	true	false	Label output as synthetic media (metadata tag)	Output
+synthetic_label_text	str	"AI-generated synthetic media: face swap (Roop Ultimate). Not a real recording."	false		
+synthetic_watermark	bool	false	false	Visible watermark on output	Output
+synthetic_watermark_text	str	"AI face swap"	false	Watermark text	Output
+target_conditioned_appearance	bool	false	false		
+target_conditioned_appearance_cache_size	int	256	false		
+target_conditioned_appearance_strength	float	0.75	false		
+target_conditioned_appearance_temporal_alpha	float	0.3	false		
+temporal_compositing	bool	false	false		
+temporal_compositing_cache_size	int	256	false		
+temporal_compositing_color_strength	float	0.55	false		
+temporal_compositing_detail_weight	float	0.86	false		
+temporal_compositing_mask_alpha	float	0.3	false		
+temporal_compositing_max_feather	int	8	false		
+temporal_compositing_strength	float	0.65	false		
+temporal_detection	bool	true	false		
+temporal_quality_cache_size	int	256	false		
+temporal_quality_control	bool	false	false		
+temporal_quality_history	int	4	false		
+temporal_quality_logging	bool	false	false		
+temporal_smart_skip	bool	false	false	Temporal Smart-Skip (Lossless Static Reuse)	3-stage pipeline
+temporal_step	int	1	false	Face tracking interval (frames)	Advanced performance
+theme_dark	str	"Default"	false		
+theme_follow_system	bool	false	false		
+theme_light	str	"Glass Light"	false		
+tile_diffusion_overlap	int	64	false		
+tile_diffusion_steps	int	2	false		
+tile_diffusion_strength	float	0.65	false		
+tile_diffusion_tile_size	int	512	false		
+track_hold_distance	float	0.95	false		
+track_identities	bool	true	false		
+track_stitch	str	"auto"	false	Track stitching	Identity & tracking
+trt_auxiliary_streams	int	-1	false	TensorRT auxiliary streams	Advanced performance
+trt_builder_optimization_level	int	3	false	TensorRT builder optimization	Advanced performance
+trt_cuda_graph	bool	false	false	TensorRT CUDA graphs (experimental)	Advanced performance
+trt_precision	str	"mixed"	false	Precision mode (TensorRT)	Performance
+ultramax_detail_weight	float	0.75	false		
+ultramax_eye_protect	float	0.65	false		
+ultramax_grain_match	float	0.3	false		
+ultramax_local_color	bool	true	false		
+ultramax_swap_lowband	bool	true	false		
+ultramax_texture_detail	float	0.42	false		
+upright_remeasure	str	"auto"	false	Upright re-measure (rolled faces)	Identity & tracking
+upscale_after_swap	bool	false	false		
+upscale_model_after	str	"fsr_x2"	false		
+use_3d_recon	bool	false	false		
+use_frontalization	bool	false	false		
+use_os_temp_folder	bool	false	false	Use OS temp folder	Output
+use_source_bank	bool	false	false		
+verify_swap	str	"auto"	false	Swap outcome guard	Identity & tracking
+vfx_export_crops	bool	true	false		
+vfx_export_matte	bool	true	false		
+vfx_multi_pass	bool	false	false		
+video_quality	int	14	false	Video quality	Output
+vr_mode	bool	false	false		
+vram_safety_margin_gb	float	1.5	false	VRAM safety margin (GB)	Advanced performance

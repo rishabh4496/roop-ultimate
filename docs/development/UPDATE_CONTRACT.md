@@ -119,8 +119,9 @@ drivers, models, or other critical components are safe to upgrade.
 > **Current wiring (2026-10-12):** `update.js` runs
 > `python update_manager.py sync`, then the dependency reinstall. `sync`
 > widens the clone's fetch refspec to every branch, fetches, and fast-forwards
-> the branch the checkout is ON (falling back to `main` only when detached or
-> when the branch is not on origin); a diverged checkout fails instead of
+> the branch the checkout is ON (falling back to `main` when detached, when the
+> branch is absent on origin, or when the origin branch is behind `main` and
+> `origin/main` contains all of it); a diverged checkout fails instead of
 > merging. Before this it ran `git checkout main && git pull origin main`, which
 > pinned every device to `main` (18 commits behind the working branch) and
 > switched devices on the working branch back to it. Commit `66d9e6d`
@@ -129,14 +130,13 @@ drivers, models, or other critical components are safe to upgrade.
 > but is not on the Pinokio Update button's path until `update.js` calls
 > `python update_manager.py apply` again.
 
-`update.js` invokes `app/update_manager.py apply` in the existing Pinokio
-`app/env` environment. The command performs the compatibility check first and
-then requires the current installation to pass the read-only checks in
-`app/update_health.py`: Python and both React generation dependency trees,
-configuration, provider
-resolution, GPU availability when the selected provider needs it, configured
-local model session initialization, finite inference, and the real `run.py`
-launch with a loopback `/api/meta` probe.
+`update.js` currently runs `python update_manager.py sync`, then performs
+Python/runtime/React dependency installation and builds both React clients. It
+does not invoke `update_manager.py apply`; the manifest-gated compatibility and
+health checks below are not on the Pinokio Update button path. The following
+paragraphs describe the separate `apply` transaction only. Do not attribute
+its checks, staging, or rollback to the current button unless its wiring changes
+and is verified.
 
 For an eligible candidate, the updater creates a timestamped
 `.update-snapshots/` record containing the current identity, a Git backup ref,

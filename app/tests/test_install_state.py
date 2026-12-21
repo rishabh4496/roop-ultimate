@@ -1,6 +1,7 @@
 """Transactional installation-state tests."""
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ import install_state
 
 class TestInstallState(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.TemporaryDirectory()
+        self.tempdir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         root = Path(self.tempdir.name)
         self.paths = {
             "ROOT": root,
@@ -86,6 +87,30 @@ class TestInstallState(unittest.TestCase):
         self.assertEqual(ready["state"], "ready")
         self.assertFalse(self.paths["INCOMPLETE"].exists())
         self.assertFalse(manifest_path.exists())
+
+    def test_commit_records_runtime_profile_digest_and_survives_probe_failure(self):
+        install_state.begin("runtime_verification")
+        manifest_path = Path(self.tempdir.name) / ".runtime-verification.json"
+        manifest_path.write_text(json.dumps(self.manifest()), encoding="utf-8")
+        install_state.commit(str(manifest_path))
+        text = self.paths["COMPLETE"].read_text(encoding="utf-8")
+        profile = json.loads(text)["runtime_profile"]
+        self.assertEqual(profile["distributions"], sorted(profile["distributions"]))
+        self.assertEqual(
+            profile["distributions_sha256"],
+            hashlib.sha256("\n".join(profile["distributions"]).encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(profile["gpu_name"], "RTX test")
+        self.assertEqual(profile["execution_providers"], ["TensorrtExecutionProvider"])
+        self.assertNotIn(json.dumps(str(Path.home()))[1:-1], text)
+        # A probe that fails is recorded, and the install still commits.
+        install_state.begin("runtime_verification")
+        manifest_path.write_text(json.dumps(self.manifest()), encoding="utf-8")
+        with patch.object(install_state, "_distribution_lines", side_effect=OSError("boom")):
+            install_state.commit(str(manifest_path))
+        complete = json.loads(self.paths["COMPLETE"].read_text(encoding="utf-8"))
+        self.assertEqual(complete["runtime_profile"], {"error": "OSError"})
+        self.assertEqual(complete["state"], "complete")
 
     def test_invalid_commit_keeps_installation_incomplete(self):
         install_state.begin("runtime_verification")

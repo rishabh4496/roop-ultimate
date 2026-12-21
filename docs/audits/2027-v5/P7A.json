@@ -1,0 +1,83 @@
+{
+  "id": "P7A",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/api.py",
+    "app/api_access.py",
+    "app/roop/consent_record.py",
+    "app/roop/project_io.py",
+    "app/roop/project_render.py",
+    "app/routes_facemgr.py",
+    "app/routes_livecam.py",
+    "app/routes_projects.py",
+    "app/routes_queue.py",
+    "app/run.py",
+    "app/tests/test_api_access.py",
+    "app/tests/test_p7a_animated_target_limits.py",
+    "app/tests/test_p7a_consent_revocation.py",
+    "app/tests/test_p7a_decode_limit_wiring.py",
+    "app/tests/test_p7a_facemgr_upload_limits.py",
+    "app/tests/test_p7a_livecam_consent.py",
+    "app/tests/test_p7a_preview_consent.py",
+    "app/tests/test_p7a_project_consent.py",
+    "app/tests/test_p7a_project_restore_decode_limits.py",
+    "app/tests/test_preview_render_lockout.py",
+    "app/tests/test_project_io_nle.py",
+    "app/tests/test_queue.py",
+    "app/tests/test_queue_consent_attestation.py",
+    "app/tests/test_stage19_desktop_capture.py",
+    "app/tests/test_upload_body_limits.py",
+    "docs/audits/2027-v5/P7A.md",
+    "docs/audits/2027-v5/evidence/checks/P7A.backend-threat-cases.json",
+    "docs/audits/2027-v5/evidence/checks/P7A.security-regressions.json",
+    "docs/audits/2027-v5/evidence/checks/P7A.threat-review.json",
+    "docs/audits/2027-v5/evidence/reviews/P7A-independent-review-20261221.json",
+    "docs/audits/2027-v5/evidence/reviews/P7A-independent-review-20261221.md"
+  ],
+  "gates": {
+    "P7A.security-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_api_routes.py app/tests/test_ui_api_surface.py app/tests/test_offline_operation.py app/tests/test_ui_job_recovery.py -q",
+      "exit": 0,
+      "passed": 35,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P7A-P7A.security-tests.log",
+      "log_sha256": "1fe2dead4a2c3acdffdc3b9e2c19d355e78959cabb34731f7e1a59c187c36037"
+    },
+    "P7A.backend-threat-cases": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "pytest app/tests/test_project_io_nle.py app/tests/test_p7a_animated_target_limits.py app/tests/test_p7a_consent_revocation.py app/tests/test_p7a_decode_limit_wiring.py app/tests/test_p7a_facemgr_upload_limits.py app/tests/test_p7a_livecam_consent.py app/tests/test_p7a_preview_consent.py app/tests/test_p7a_project_consent.py app/tests/test_p7a_project_restore_decode_limits.py app/tests/test_api_access.py app/tests/test_upload_body_limits.py app/tests/test_queue_consent_attestation.py app/tests/test_preview_render_lockout.py app/tests/test_project_checkpoint.py -q -p no:cacheprovider",
+      "exit": 0,
+      "passed": 147,
+      "failed": 0,
+      "skipped": 1,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P7A-P7A.backend-threat-cases.log",
+      "log_sha256": "8bf0c195ed3dea728ed08c4759e9860f05efe6e531e1e3496b695ac3d282ee4b"
+    },
+    "P7A.independent-review": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Read-only review of P7A consent, preview response revocation, decode-limit wiring, project preflight and API trust paths; evidence in docs/audits/2027-v5/evidence/reviews/P7A-independent-review-20261221.md",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    }
+  },
+  "carried_forward_unverified": [
+    "OS-wide egress denial and OS-level decoder sandboxing were not available or demonstrated.",
+    "Real remote HTTPS proxy/TLS deployment, Secure-cookie behavior and real-media/GPU checks were not run.",
+    "Path-based input/decode checks and decoder opens are separate operations; same-user concurrent replacement in the check-to-open interval remains a local TOCTOU risk for P8G.",
+    "A preview response already past its final synchronous authorization check may still be in flight when a concurrent revocation call completes.",
+    "Multi-file upload rollback and abandoned temporary-file cleanup are not fully transactional; referenced source files must remain available for project reload.",
+    "User attestation records scope but cannot independently prove the subject's real-world identity, age or consent."
+  ],
+  "reverified_from_prior_run": false,
+  "note": "P7A current lenient closeout. Final manifest suite and expanded backend suite were rerun after preview consent response and decode-limit fixes; unavailable OS/GPU/real-proxy evidence and local race limits remain explicit.",
+  "unowned_changes_claimed_at_bind": 0,
+  "recorded_utc": "2026-12-21T05:06:43Z"
+}

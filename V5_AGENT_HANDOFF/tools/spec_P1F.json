@@ -1,0 +1,19 @@
+{
+ "stage": "P1F",
+ "summary": "Geometry/UV research bridge. The first review failed because free text passed the rights and calibration gate; it now needs hash-verified records and fails closed, and geometry/UV flags come from topology analysis. No model is installed and no real shot is qualified, so the 3D path stays disabled.",
+ "owner": "P1F geometry owner",
+ "tiers": {"L0": "PASS", "L2": "PASS"},
+ "changed_paths": ["app/roop/engine3d/capabilities.py", "app/roop/engine3d/contracts.py", "app/roop/engine3d/pipeline_3dmm.py", "app/tests/test_3dmm_e2e_pipeline.py", "app/tests/test_engine3d_contracts.py"],
+ "consumers": ["app/roop/engine3d/pipeline_3dmm.py"],
+ "checks": {
+  "P1F-ASSET-RIGHTS-CALIBRATION": {"status": "PASS_WITH_LIMITS", "summary": "Rights and calibration need sha256-verified JSON records that match asset, licence, shot and intrinsics. Integrity is not authority: the digest, record path and verifier string are caller supplied.", "paths": ["app/roop/engine3d/contracts.py", "app/roop/engine3d/pipeline_3dmm.py"]},
+  "P1F-MATH-REFERENCE": {"status": "PASS", "summary": "Projection, pose, rasterizer, UV baker, relight and end-to-end synthetic tests pass (87).", "paths": []},
+  "P1F-DISABLED-PATH-PARITY": {"status": "PASS_WITH_LIMITS", "summary": "Unqualified assets leave the 3D path disabled; no real footage parity run.", "paths": ["app/tests/test_3dmm_e2e_pipeline.py"]},
+  "P1F-HELDOUT-QUALIFICATION": {"status": "UNVERIFIED", "summary": "No real calibrated shot or held-out set exists.", "paths": []},
+  "P1F.INDEPENDENT-REVIEW": {"status": "PASS_WITH_LIMITS", "summary": "First review failed; the re-review of the fixes passed with limits.", "paths": []}
+ },
+ "review": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+ "limitations": ["P1F ran on synthetic geometry only; L3 and L4 are not run.", "Carried to P8G without owner acceptance: record hash-then-reopen race and caller-set provenance, support and metric quality."],
+ "fallback": "An asset without verified rights and calibration records keeps the 3D path disabled; the 2D path is used.",
+ "rollback": "All changes are uncommitted in the feature worktree."
+}

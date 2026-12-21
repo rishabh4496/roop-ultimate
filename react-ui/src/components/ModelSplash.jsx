@@ -3,9 +3,9 @@ import { useApi } from '../useApi';
 
 // Startup model check (app/roop/model_integrity.py via GET /api/models/integrity).
 //
-// While the backend is hashing or downloading the manifest models this covers
-// the app with per-file progress, because nothing behind it can work until the
-// swapper, detector and restorers exist. When the check ends it gets out of the
+// While the backend is verifying the manifest models this covers the app with
+// per-file progress, because nothing behind it can work until required models
+// are ready. When the check ends it gets out of the
 // way: 'ready' hides it, 'degraded' leaves a dismissible notice naming what is
 // missing so a model failure is not discovered later as a cryptic ONNX error.
 // A backend without the route (404) or an unreachable one hides it for good.
@@ -53,7 +53,7 @@ export default function ModelSplash() {
            className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[1000] max-w-xl w-[calc(100%-2rem)] rounded-xl border border-[var(--warn)]/40 bg-black/85 backdrop-blur px-4 py-3 text-sm text-white/90 shadow-lg flex gap-3 items-start">
         <div className="flex-1">
           <div className="font-semibold text-[var(--warn)]">Model check found problems</div>
-          <div className="text-white/70 mt-0.5">{state.message}. Features that use these models will fail until they are downloaded; restart with a connection to retry.</div>
+          <div className="text-white/70 mt-0.5">{state.message}. Features that require these models remain unavailable until the files are installed and verified. Startup and rendering do not download models automatically.</div>
         </div>
         <button type="button" onClick={() => setDismissed(true)}
                 className="text-white/60 hover:text-white px-2" aria-label="Dismiss">✕</button>

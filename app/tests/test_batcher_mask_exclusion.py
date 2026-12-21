@@ -131,9 +131,10 @@ class BatcherYieldsToTheMask(unittest.TestCase):
         source = inspect.getsource(ProcessMgr._run_batch_inmem)
         build = 'self._swap_batcher = self._make_swap_batcher(threads)'
         self.assertEqual(source.count(build), 1)
-        self.assertLess(source.index(build), source.index('elif use_parallel_stab:'))
+        dispatch = source.index('if use_parallel_stab:', source.index(build))
+        self.assertLess(source.index(build), dispatch)
         cleanup = source.rfind('if self._swap_batcher is not None:')
-        self.assertGreater(cleanup, source.index('elif use_parallel_stab:'))
+        self.assertGreater(cleanup, dispatch)
 
 
 if __name__ == '__main__':

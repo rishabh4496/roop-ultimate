@@ -45,8 +45,15 @@ def dfm_dir(model_dir: str) -> str:
     return os.path.join(model_dir, DFM_SUBDIR)
 
 
+def rights_qualified() -> bool:
+    from roop.artifact_registry import is_admitted
+    return is_admitted("user-dfm")
+
+
 def discover(model_dir: str) -> List[str]:
-    """``dfm:<stem>`` for every ``.dfm`` under models/dfm, sorted."""
+    """List only DFM models whose exact rights are admitted."""
+    if not rights_qualified():
+        return []
     d = dfm_dir(model_dir)
     if not os.path.isdir(d):
         return []
@@ -98,22 +105,30 @@ def inspect(inputs: Sequence[Any], outputs: Sequence[Any]) -> DFMSignature:
         raise ValueError(f"a DFM has one rank-4 image input; this graph has {len(imgs)}")
     img = imgs[0]
     d = _dims(img.shape)
+    if d[0] not in (None, 1):
+        raise ValueError(f"DFM image input must accept batch 1, got {img.shape}")
+    if str(getattr(img, "type", "tensor(float)")) != "tensor(float)":
+        raise ValueError(f"DFM image input must be float32, got {getattr(img, 'type', None)}")
     if d[3] == 3:
         layout, hw = "NHWC", d[1:3]
     elif d[1] == 3:
         layout, hw = "NCHW", d[2:4]
     else:
         raise ValueError(f"image input {img.name} {img.shape}: no 3-channel axis")
-    sizes = [x for x in hw if x]
-    if not sizes or len(set(sizes)) != 1:
+    if len(hw) != 2 or any(x is None for x in hw) or hw[0] != hw[1]:
         raise ValueError(f"image input {img.name} {img.shape}: square fixed size required")
-    size = sizes[0]
+    size = hw[0]
     morph = [i for i in inputs if i is not img]
     if len(morph) > 1:
         raise ValueError(f"unexpected inputs {[m.name for m in morph]}")
     morph_in = morph[0] if morph else None
     if morph_in is not None and len(morph_in.shape) > 1:
         raise ValueError(f"morph input {morph_in.name} must be a scalar or [1]")
+    if morph_in is not None and len(morph_in.shape) == 1 and morph_in.shape[0] not in (None, 1):
+        raise ValueError(f"morph input {morph_in.name} must have one value, got {morph_in.shape}")
+    if morph_in is not None and str(getattr(morph_in, "type", "tensor(float)")) not in (
+            "tensor(float)", "tensor(float16)"):
+        raise ValueError(f"morph input {morph_in.name} must be float32 or float16")
 
     def channels(o):
         od = _dims(o.shape)
@@ -138,6 +153,29 @@ def inspect(inputs: Sequence[Any], outputs: Sequence[Any]) -> DFMSignature:
             face_mask = ones[0]
     if channels(outputs[face]) not in (3, None):
         raise ValueError(f"output {outputs[face].name} is not a 3-channel image")
+    face_dims = _dims(outputs[face].shape)
+    if len(face_dims) != 4:
+        raise ValueError(f"DFM image output must be rank 4, got {outputs[face].shape}")
+    face_channel = face_dims[3] if layout == "NHWC" else face_dims[1]
+    face_hw = face_dims[1:3] if layout == "NHWC" else face_dims[2:4]
+    if face_channel != 3 or face_hw != [size, size] or face_dims[0] not in (None, 1):
+        raise ValueError(f"DFM image output must match batch-1 {layout} input size {size}, "
+                         f"got {outputs[face].shape}")
+    if str(getattr(outputs[face], "type", "tensor(float)")) != "tensor(float)":
+        raise ValueError(f"DFM image output must be float32, got {getattr(outputs[face], 'type', None)}")
+    for mask_index in (celeb_mask, face_mask):
+        if mask_index is None:
+            continue
+        mask = outputs[mask_index]
+        mask_dims = _dims(mask.shape)
+        mask_channel = mask_dims[3] if layout == "NHWC" and len(mask_dims) == 4 else (
+            mask_dims[1] if layout == "NCHW" and len(mask_dims) == 4 else None)
+        mask_hw = mask_dims[1:3] if layout == "NHWC" else mask_dims[2:4]
+        if len(mask_dims) != 4 or mask_channel != 1 or mask_hw != [size, size] or mask_dims[0] not in (None, 1):
+            raise ValueError(f"DFM mask output must match batch-1 {layout} input size {size}, "
+                             f"got {mask.shape}")
+        if str(getattr(mask, "type", "tensor(float)")) != "tensor(float)":
+            raise ValueError(f"DFM mask output must be float32, got {getattr(mask, 'type', None)}")
     mdtype = np.float32
     if morph_in is not None and "float16" in str(getattr(morph_in, "type", "")):
         mdtype = np.float16
@@ -172,12 +210,21 @@ class DFMSwapper:
         self.session = session
         self.signature = inspect(session.get_inputs(), session.get_outputs())
         sidecar = sidecar or {}
-        self.morph_factor = float(np.clip(float(sidecar.get("morph_factor", DEFAULT_MORPH)), 0.0, 1.0))
+        morph_factor = float(sidecar.get("morph_factor", DEFAULT_MORPH))
+        if not np.isfinite(morph_factor):
+            raise ValueError("DFM morph_factor must be finite")
+        self.morph_factor = float(np.clip(morph_factor, 0.0, 1.0))
         self._names = [o.name for o in session.get_outputs()]
 
     def feed(self, blob: np.ndarray) -> Dict[str, np.ndarray]:
         """blob: [1,3,H,W] float RGB [0,1] (the pipeline's) -> the DFM's feed."""
-        x = np.asarray(blob, dtype=np.float32)[:, ::-1]              # RGB -> BGR
+        x = np.asarray(blob)
+        expected = (1, 3, self.signature.size, self.signature.size)
+        if x.dtype != np.float32 or x.shape != expected:
+            raise ValueError(f"DFM blob must be float32 {expected}, got {x.dtype} {x.shape}")
+        if not np.isfinite(x).all() or np.any((x < 0.0) | (x > 1.0)):
+            raise ValueError("DFM blob must contain finite RGB values in [0,1]")
+        x = x[:, ::-1]                                                # RGB -> BGR
         if self.signature.layout == "NHWC":
             x = x.transpose(0, 2, 3, 1)
         feed = {self.signature.image_input: np.ascontiguousarray(x)}
@@ -198,12 +245,30 @@ class DFMSwapper:
 
     def run(self, blob: np.ndarray):
         outs = self.session.run(None, self.feed(blob))
-        face = self._as_chw(outs[self.signature.face_output], 3)[::-1]   # BGR -> RGB
+        if len(outs) != len(self._names):
+            raise ValueError(f"DFM returned {len(outs)} outputs; session exposes {len(self._names)}")
+        raw_face = np.asarray(outs[self.signature.face_output])
+        expected_face = ((1, self.signature.size, self.signature.size, 3)
+                         if self.signature.layout == "NHWC"
+                         else (1, 3, self.signature.size, self.signature.size))
+        if raw_face.dtype != np.float32 or raw_face.shape != expected_face:
+            raise ValueError(f"DFM face output must be float32 {expected_face}, got {raw_face.dtype} {raw_face.shape}")
+        if not np.isfinite(raw_face).all():
+            raise ValueError("DFM face output contains NaN or Inf; refusing paste")
+        face = self._as_chw(raw_face, 3)[::-1]                           # BGR -> RGB
         face = np.clip(face, 0.0, 1.0)
         mask = None
         parts = [outs[i] for i in (self.signature.celeb_mask_output, self.signature.face_mask_output)
                  if i is not None]
         for m in parts:
+            m = np.asarray(m)
+            expected_mask = ((1, self.signature.size, self.signature.size, 1)
+                             if self.signature.layout == "NHWC"
+                             else (1, 1, self.signature.size, self.signature.size))
+            if m.dtype != np.float32 or m.shape != expected_mask:
+                raise ValueError(f"DFM mask output must be float32 {expected_mask}, got {m.dtype} {m.shape}")
+            if not np.isfinite(m).all():
+                raise ValueError("DFM mask output contains NaN or Inf; refusing paste")
             m = np.clip(self._as_chw(m, 1)[0], 0.0, 1.0)
             mask = m if mask is None else mask * m
         return np.ascontiguousarray(face, dtype=np.float32), mask

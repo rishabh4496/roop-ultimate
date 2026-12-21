@@ -5,7 +5,7 @@ Validates that:
    with provider: tensorrt and trt_precision: mixed.
 2. Even in the absence of any config file, NVIDIA hardware profiles resolve
    provider to 'tensorrt' by default.
-3. Sub-7GB devices permit TensorRT without stripping it from provider resolution.
+3. Sub-7GB devices are denied TensorRT admission (CUDA is used instead).
 4. The /api/meta endpoint publishes 'tensorrt' in providers and all precision modes.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from roop import degrade
 from roop.backend_manager import (
@@ -76,10 +76,14 @@ class TestFreshInstallTensorRT(unittest.TestCase):
                 self.assertEqual(cfg.provider, "tensorrt")
                 self.assertEqual(cfg.trt_precision, "mixed")
 
-    def test_sub_7gb_gpu_admits_tensorrt(self):
-        """A secondary device or laptop card (< 7GB) admits TensorRT without opt-in."""
-        adm = provider_admission("tensorrt", device_id=0)
-        self.assertTrue(adm["admitted"])
+    def test_sub_7gb_gpu_does_not_admit_tensorrt(self):
+        """A secondary device or laptop card (< 7GB) is denied TensorRT admission."""
+        with patch("torch.cuda.is_available", return_value=True), \
+             patch("torch.cuda.device_count", return_value=1), \
+             patch("torch.cuda.get_device_properties", return_value=MagicMock(total_memory=6 * 1024 ** 3)):
+            adm = provider_admission("tensorrt", device_id=0)
+        self.assertFalse(adm["admitted"])
+        self.assertFalse(adm["tensorrt_allowed"])
 
     def test_resolve_provider_names_includes_tensorrt(self):
         """resolve_provider_names must retain TensorrtExecutionProvider for tensorrt and auto."""

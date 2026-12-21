@@ -1,0 +1,69 @@
+{
+  "stage": "P1G",
+  "summary": "Asset management, privacy DTOs, hash-verified project media resolution, and explicit source lifecycle actions (revoke, rebake, relink, memory-only cache remove, cancel). First independent lifecycle review failed on P1G-F1..P1G-F7; all seven were fixed and verified by independent re-review (PASS_WITH_LIMITS). Carried limits include memory-only cache (no disk tier), cancel/revoke not interrupting in-flight swaps, image/folder sources unsupported for archive lifecycle ops, P1G-R3 abspath source_id, no UI for new routes, and minor P1G-NEW-1..4 findings targeting P7A/P8G.",
+  "owner": "P1G asset owner",
+  "tiers": {},
+  "changed_paths": [
+    "app/source_gallery.py",
+    "app/api.py",
+    "app/roop/faceset_v2.py",
+    "app/roop/project_io.py",
+    "app/roop/distributed_render.py",
+    "app/roop/nle_interchange.py",
+    "app/tests/test_p1g_asset_lifecycle.py",
+    "app/tests/test_p1g_asset_privacy.py",
+    "app/tests/test_source_identity_pose.py",
+    "app/tests/test_project_media_hash.py"
+  ],
+  "consumers": [
+    "app/api.py:/api/source/revoke",
+    "app/api.py:/api/source/rebake",
+    "app/api.py:/api/source/relink",
+    "app/api.py:/api/source/cache/remove",
+    "app/api.py:/api/source/cancel",
+    "app/roop/project_io.py:resolve_media"
+  ],
+  "checks": {
+    "P1G-PRIVATE-ASSET-DTO": {
+      "status": "PASS_WITH_LIMITS",
+      "summary": "Lifecycle responses omit paths and vectors; pose labels derive from detector yaw ('unknown' when absent). P1G-R3 abspath source_id carried to P8G pending saved-queue migration decision.",
+      "paths": ["app/tests/test_p1g_asset_privacy.py", "app/tests/test_source_identity_pose.py"]
+    },
+    "P1G-EXPLICIT-ASSET-LIFECYCLE": {
+      "status": "PASS_WITH_LIMITS",
+      "summary": "Explicit revoke, rebake, relink, cache/remove, and cancel routes exist and preserve archives on disk; P1G-F1..P1G-F7 resolved and verified (23 lifecycle tests passed). Minor P1G-NEW-1..4 and no-UI/in-flight-cancel limits carried.",
+      "paths": ["app/source_gallery.py", "app/tests/test_p1g_asset_lifecycle.py"]
+    },
+    "P1G-CACHE-AND-PORTABILITY": {
+      "status": "PASS_WITH_LIMITS",
+      "summary": "faceset_manager._cache is memory-only and evicted strictly after successful non-cancelled hash-verified ingest (disk_cache_present: False reported truthfully). Portable .roop media refs hash-checked by resolve_media.",
+      "paths": ["app/roop/project_io.py", "app/tests/test_project_media_hash.py"]
+    },
+    "P1G-PROJECT-AND-RELINK-TESTS": {
+      "status": "PASS",
+      "summary": "Required P1G command tests (source mapping, provider identity, target faces serialization) pass; lifecycle and hash-verified relink unit tests pass.",
+      "paths": ["app/roop/distributed_render.py", "app/roop/nle_interchange.py"]
+    },
+    "P1G-AUTHORIZED-ACTIVE-SELECTION": {
+      "status": "UNVERIFIED",
+      "summary": "No authorized L3 archive-load and active target selection run with owner media was executed.",
+      "paths": []
+    },
+    "P1G.INDEPENDENT-REVIEW": {
+      "status": "PASS_WITH_LIMITS",
+      "summary": "Independent read-only re-review P1G_ReReviewer_20261220_lifecycle verified P1G-F1..P1G-F7 resolved with 0 must-fix findings.",
+      "paths": []
+    }
+  },
+  "review": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+  "limitations": [
+    "No authorized L3 real-media archive-load test was run; P1G-AUTHORIZED-ACTIVE-SELECTION remains UNVERIFIED.",
+    "P1G-NEW-1 (should_fix -> P7A): source_revoke selection index shift when revoking index < selected_input_face_index and empty source id '' vs None.",
+    "P1G-NEW-2 (should_fix -> P7A): NUL byte ValueError in os.lstat when share_mode=False and unstripped leading-whitespace UNC check.",
+    "P1G-NEW-4 (low -> P7A): no FastAPI HTTP-level route tests for the five /api/source/* lifecycle endpoints or direct symlink refusal test."
+  ],
+  "fallback": "Unsafe/mismatched/unreadable relink and rebake requests return refused status without modifying the existing gallery entry or evicting its cache; archives on disk are never deleted.",
+  "rollback": "All changes are uncommitted in the feature worktree .worktrees/feat-roop-ultimate-2027.",
+  "writer_model": "Antigravity (main agent)",
+  "reviewer_model": "research subagent (read-only)"
+}

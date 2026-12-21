@@ -14,17 +14,20 @@ import io
 import copy
 import collections
 import hashlib
+import math
 from collections import OrderedDict
 from collections.abc import Mapping
 import sys
 import json
 import shutil
+import secrets
 import subprocess
 import asyncio
 import contextlib
 import threading
 import time
 import traceback
+from datetime import datetime, timedelta, timezone
 
 import cv2
 import numpy as np
@@ -44,12 +47,19 @@ from source_gallery import (
     _get_source_faces_info,
     _source_faces_payload,
     _ingest_faceset,
+    face_pose_label,
     add_reference_folder,
+    revoke_source,
+    rebake_source,
+    relink_source,
+    remove_source_cache,
+    cancel_source_job,
 )
 from api_media import (_save_upload, _rgb_to_dataurl, _bgr_to_dataurl,
                        _bgr_to_preview_dataurl, _dataurl_to_bgr)
 import roop.globals as roop_globals
 from roop import utilities as util
+from roop import face_contact
 from roop.face_util import extract_face_images, get_all_faces
 from roop.FaceSet import FaceSet
 from roop.capturer import get_video_frame, get_video_frame_total, get_image_frame, FrameSuperseded
@@ -115,6 +125,8 @@ app.add_middleware(
     allow_headers=["*", "Range", "range", "Accept-Ranges", "Content-Range", "Content-Length"],
     expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "Content-Type"],
 )
+# Cap multipart bodies before Starlette spools their file parts to temporary disk.
+app.add_middleware(_api_access.UploadBodyLimitMiddleware)
 # Outermost: a foreign Origin is refused (403) before any handler runs, and in
 # share mode a non-loopback caller without the launch token gets 401. Covers
 # every /api and /ws route, the telemetry WebSocket included. See api_access.
@@ -131,6 +143,8 @@ async def _upload_rejected(request, exc):
 # changes controls quickly, so keep those requests from interleaving and
 # restoring one another's state out of order.
 _preview_request_lock = threading.Lock()
+_preview_consent_lock = threading.RLock()
+_preview_consent_sessions = {}
 # Target-face globals are retained for the legacy processing core, but they
 # are only the active target context.  This lock makes the save/load transition
 # atomic and is held for a final render so selecting another target cannot
@@ -765,6 +779,7 @@ def _push_log(msg, force=False, part=None):
 # pass know the run was aborted (so it doesn't start a long upscale on a
 # deliberately-stopped output).
 _stop_requested = {"flag": False}
+_run_control_lock = threading.Lock()
 _PROJECT_ID_KEY = "_project_id"
 
 
@@ -772,7 +787,7 @@ def _checkpoint_payload(payload):
     """Remove dispatch-only fields before binding settings to a project."""
     from roop import render_policy
     cleaned = {key: value for key, value in (payload or {}).items()
-               if not str(key).startswith("_") and key != "target_index"}
+               if not str(key).startswith("_") and key not in ("target_index", "consent_attested")}
     # cfg= as `_apply_enhancer_settings` does: a payload without the keys renders at
     # the config.yaml values, so the checkpoint must record those, not the hard-coded ones.
     defaults = render_policy.ultramax_realism_settings(cleaned, cfg=roop_globals.CFG)
@@ -800,10 +815,333 @@ def _project_sources():
     return sources
 
 
+def _consent_source_key(source_id):
+    """Hash source IDs before storing them in a consent record; IDs may contain local paths."""
+    return hashlib.sha256(str(source_id).encode("utf-8")).hexdigest()[:32]
+
+
+def _project_consent_scopes(record):
+    """Resolve exact selected person/source pairs and finalized content digests from a checkpoint."""
+    from roop import consent_record
+
+    inputs = record.get("inputs") or {}
+    target = inputs.get("target") or {}
+    target_id = str(target.get("target_media_id") or "")
+    target_digest = target.get("sha256")
+    context = inputs.get("target_context") or {}
+    payload = (record.get("settings") or {}).get("payload") or {}
+    selection = payload.get("processing_selection")
+    selection = selection if isinstance(selection, Mapping) else {}
+    selected_state = selection.get("selection_state")
+    selected_state = selected_state if isinstance(selected_state, Mapping) else {}
+    mapping = (selection.get("target_person_source_mapping")
+               or context.get("target_person_source_mapping") or {})
+    if not isinstance(mapping, Mapping):
+        return [], "project source mapping is malformed"
+    mapping = {str(person): str(source) for person, source in mapping.items()
+               if person not in (None, "") and source not in (None, "", "-1")}
+    people = selection.get("target_person_ids") or selected_state.get("person_ids") or []
+    selected = selection.get("target_person_id") or selected_state.get("person_id")
+    if selected:
+        people = [selected]
+    elif not people:
+        people = list(mapping)
+    people = list(dict.fromkeys(str(person) for person in people if person))
+    if len(people) == 1 and not mapping.get(people[0]) and selection.get("source_identity_id"):
+        mapping[people[0]] = str(selection["source_identity_id"])
+
+    source_records = {str(item.get("source_id") or ""): item
+                      for item in inputs.get("sources") or [] if item.get("source_id")}
+    if not target_id or not people or not isinstance(target_digest, str):
+        return [], "project target identity or finalized digest is missing"
+    scopes = []
+    for person in people:
+        source_id = mapping.get(person)
+        source = source_records.get(source_id or "")
+        if not source_id or not source:
+            return [], f"target person {person} has no approved source mapping"
+        source_digest = source.get("sha256")
+        source_key = _consent_source_key(source_id)
+        source_mapping = {person: source_key}
+        try:
+            digest = consent_record.input_set_sha256(
+                target_sha256=target_digest,
+                source_sha256_by_id={source_key: source_digest})
+            # Reuse the record validator so identifiers and scope cannot drift at the API edge.
+            consent_record.create_record(
+                project_id=str(record.get("id") or ""), subject_id=person,
+                target_ids=[target_id], source_mapping=source_mapping,
+                input_sha256=digest, operations=["render"],
+                terms_version=_intended_use.terms_version(),
+                granted_at=datetime.now(timezone.utc).isoformat(),
+                expires_at=(datetime.now(timezone.utc) + timedelta(days=30)).isoformat())
+        except (TypeError, ValueError) as exc:
+            return [], f"consent scope is incomplete: {exc}"
+        scopes.append({"subject_id": person, "target_id": target_id,
+                       "source_mapping": source_mapping, "input_sha256": digest})
+    return scopes, ""
+
+
+def _authorize_project_consent(project_id, payload, operation="render"):
+    """Persist explicit per-job self-attestation or validate an existing immutable scope."""
+    from roop import consent_record
+
+    with _project_checkpoint._RECORD_LOCK:
+        try:
+            record = _project_checkpoint.load(project_id)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            return False, f"project consent record is unavailable: {exc}"
+        scopes, reason = _project_consent_scopes(record)
+        if reason or not scopes:
+            return False, reason or "project has no mapped target people"
+        now = datetime.now(timezone.utc).isoformat()
+        records = [item for item in (record.get("consent_records") or []) if isinstance(item, dict)]
+        if payload.get("consent_attested") is True:
+            for scope in scopes:
+                already_granted = any(consent_record.check_job_start(
+                    candidate, project_id=str(project_id), target_id=scope["target_id"],
+                    subject_id=scope["subject_id"], source_mapping=scope["source_mapping"],
+                    operation=operation, terms_version=_intended_use.terms_version(),
+                    input_sha256=scope["input_sha256"], now=now)[0]
+                    for candidate in records)
+                if not already_granted:
+                    operations = ["export"] if operation == "export" else ["render", "resume"]
+                    records.append(consent_record.create_record(
+                        project_id=str(project_id), subject_id=scope["subject_id"],
+                        target_ids=[scope["target_id"]], source_mapping=scope["source_mapping"],
+                        input_sha256=scope["input_sha256"], operations=operations,
+                        terms_version=_intended_use.terms_version(), granted_at=now,
+                        expires_at=(datetime.now(timezone.utc) + timedelta(days=30)).isoformat()))
+            record["consent_records"] = records
+            _project_checkpoint.save(record)
+        for scope in scopes:
+            allowed, why = False, "no consent record"
+            for candidate in reversed(records):
+                if candidate.get("subject_id") != scope["subject_id"]:
+                    continue
+                allowed, why = consent_record.check_job_start(
+                    candidate, project_id=str(project_id), target_id=scope["target_id"],
+                    subject_id=scope["subject_id"], source_mapping=scope["source_mapping"],
+                    operation=operation, terms_version=_intended_use.terms_version(),
+                    input_sha256=scope["input_sha256"], now=now)
+                if allowed:
+                    break
+            if not allowed:
+                return False, f"target person {scope['subject_id']}: {why}"
+        return True, "ok"
+
+
+def _preview_request_binding(processing_request):
+    """Return the exact target-person/source mapping used by a swapped preview."""
+    target_id = str(processing_request.get("target_media_id") or "")
+    all_people = list(processing_request.get("target_person_ids") or [])
+    selection = processing_request.get("selection_state") or {}
+    mode = processing_request.get("swap_mode")
+    if mode == "selected":
+        people = [selection.get("person_id")] if selection.get("person_id") else []
+    elif mode == "selected_multi":
+        people = list(selection.get("person_ids") or [])
+    else:
+        people = all_people
+    people = list(dict.fromkeys(str(person) for person in people if person))
+    explicit = processing_request.get("target_person_source_mapping") or {}
+    resolved = processing_request.get("source_mapping_ids") or []
+    mapping = {}
+    for person in people:
+        source_id = explicit.get(person) if isinstance(explicit, Mapping) else None
+        if not source_id and person in all_people:
+            rank = all_people.index(person)
+            if rank < len(resolved):
+                source_id = resolved[rank]
+        if not source_id and len(people) == 1:
+            source_id = (processing_request.get("processing_selection") or {}).get("source_identity_id")
+        if not source_id:
+            return None, "every previewed target person needs an exact source mapping"
+        mapping[person] = str(source_id)
+    if not target_id or not mapping:
+        return None, "preview target or person selection is unavailable"
+    return {"target_id": target_id, "mapping": mapping}, ""
+
+
+def _create_preview_consent_session(processing_request, target_path):
+    """Create a short-lived, revocable in-memory grant for one exact preview scope."""
+    from roop import consent_record
+
+    binding, reason = _preview_request_binding(processing_request)
+    if reason:
+        return None, reason
+    source_files = {item["source_id"]: item for item in _project_sources()
+                    if item.get("source_id")}
+    target = _project_checkpoint.file_identity(target_path)
+    token = secrets.token_hex(32)
+    project_id = "preview-" + token[:48]
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    expires = (now_dt + timedelta(minutes=30)).isoformat()
+    scopes = []
+    file_stats = {}
+    file_digests = {}
+    target_stat = os.stat(target_path)
+    if (int(target_stat.st_size), int(target_stat.st_mtime_ns)) != (
+            int(target["size"]), int(target["mtime_ns"])):
+        return None, "preview target changed while it was being authorized"
+    file_stats[target_path] = (int(target_stat.st_size), int(target_stat.st_mtime_ns))
+    file_digests[target_path] = target["sha256"]
+    for person, source_id in binding["mapping"].items():
+        source = source_files.get(source_id)
+        if not source:
+            return None, "mapped preview source is unavailable"
+        source_path = str(source.get("path") or "")
+        identity = _project_checkpoint.file_identity(source_path)
+        source_key = _consent_source_key(source_id)
+        digest = consent_record.input_set_sha256(
+            target_sha256=target["sha256"],
+            source_sha256_by_id={source_key: identity["sha256"]})
+        record = consent_record.create_record(
+            project_id=project_id, subject_id=person,
+            target_ids=[binding["target_id"]],
+            source_mapping={person: source_key}, input_sha256=digest,
+            operations=["preview"], terms_version=_intended_use.terms_version(),
+            granted_at=now, expires_at=expires)
+        stat = os.stat(source_path)
+        if (int(stat.st_size), int(stat.st_mtime_ns)) != (
+                int(identity["size"]), int(identity["mtime_ns"])):
+            return None, "preview source changed while it was being authorized"
+        file_stats[source_path] = (int(stat.st_size), int(stat.st_mtime_ns))
+        file_digests[source_path] = identity["sha256"]
+        scopes.append({"record": record, "subject_id": person,
+                       "target_id": binding["target_id"],
+                       "source_mapping": {person: source_key},
+                       "input_sha256": digest})
+    session = {"project_id": project_id, "binding": binding, "scopes": scopes,
+               "file_stats": file_stats, "file_digests": file_digests,
+               "preview_output_digests": [], "expires_at": expires, "revoked_at": None}
+    with _preview_consent_lock:
+        current = datetime.now(timezone.utc)
+        for key, saved in list(_preview_consent_sessions.items()):
+            try:
+                expired = current >= datetime.fromisoformat(saved["expires_at"])
+            except (KeyError, TypeError, ValueError):
+                expired = True
+            if expired or saved.get("revoked_at"):
+                _preview_consent_sessions.pop(key, None)
+        if len(_preview_consent_sessions) >= 128:
+            return None, "too many active preview authorizations; revoke an old one and retry"
+        _preview_consent_sessions[token] = session
+    return {"preview_consent_id": token, "expires_at": expires}, ""
+
+
+def _check_preview_consent(token, processing_request=None, *, preview_image=None,
+                           verify_inputs=True):
+    from roop import consent_record
+
+    if not isinstance(token, str) or len(token) != 64:
+        return False, "preview authorization is required"
+    now = datetime.now(timezone.utc).isoformat()
+    with _preview_consent_lock:
+        session = _preview_consent_sessions.get(token)
+        if not isinstance(session, dict) or session.get("revoked_at"):
+            return False, "preview authorization is unavailable or revoked"
+        if processing_request is not None:
+            binding, reason = _preview_request_binding(processing_request)
+            if reason or binding != session.get("binding"):
+                return False, reason or "preview target or source mapping changed"
+        if verify_inputs:
+            for path, expected in session.get("file_stats", {}).items():
+                try:
+                    before = os.stat(path)
+                    digest = _project_checkpoint.file_sha256(path)
+                    after = os.stat(path)
+                except OSError:
+                    return False, "preview input is no longer available"
+                if ((int(before.st_size), int(before.st_mtime_ns)) != tuple(expected)
+                        or (int(after.st_size), int(after.st_mtime_ns)) != tuple(expected)
+                        or digest != session.get("file_digests", {}).get(path)):
+                    return False, "preview input changed after authorization"
+        if preview_image is not None:
+            if not isinstance(preview_image, str):
+                return False, "preview output is not authorized"
+            image_digest = hashlib.sha256(preview_image.encode("utf-8")).hexdigest()
+            if image_digest not in session.get("preview_output_digests", []):
+                return False, "preview output was not produced under this authorization"
+        for scope in session.get("scopes", []):
+            allowed, reason = consent_record.check_job_start(
+                scope["record"], project_id=session["project_id"],
+                target_id=scope["target_id"], subject_id=scope["subject_id"],
+                source_mapping=scope["source_mapping"], operation="preview",
+                terms_version=_intended_use.terms_version(),
+                input_sha256=scope["input_sha256"], now=now)
+            if not allowed:
+                return False, reason
+    return True, "ok"
+
+
+def _preview_consent_error(token, processing_request):
+    allowed, reason = _check_preview_consent(token, processing_request)
+    return None if allowed else JSONResponse(status_code=403, content={
+        "message": reason, "consent_required": True})
+
+
+def _remember_preview_output(token, image):
+    if not isinstance(token, str) or len(token) != 64 or not isinstance(image, str):
+        return False
+    digest = hashlib.sha256(image.encode("utf-8")).hexdigest()
+    with _preview_consent_lock:
+        session = _preview_consent_sessions.get(token)
+        if not isinstance(session, dict) or session.get("revoked_at"):
+            return False
+        outputs = session.setdefault("preview_output_digests", [])
+        if digest not in outputs:
+            outputs.append(digest)
+        del outputs[:-32]
+    return True
+
+
+def _revoke_preview_consent(token):
+    from roop import consent_record
+
+    if not isinstance(token, str) or len(token) != 64:
+        return False
+    with _preview_consent_lock:
+        session = _preview_consent_sessions.get(token)
+        if not isinstance(session, dict):
+            return False
+        at = datetime.now(timezone.utc).isoformat()
+        session["revoked_at"] = at
+        for scope in session.get("scopes", []):
+            scope["record"] = consent_record.revoke(scope["record"], at)
+        return True
+
+
+def _revoke_preview_consents_for_project_records(project_records):
+    """Revoke active preview grants with the exact scope of a revoked project grant."""
+    records = [record for record in project_records if isinstance(record, dict)]
+    if not records:
+        return 0
+
+    def matches(scope, record):
+        return (scope.get("subject_id") == record.get("subject_id")
+                and scope.get("target_id") in (record.get("target_ids") or [])
+                and scope.get("source_mapping") == record.get("source_mapping")
+                and scope.get("input_sha256") == record.get("input_sha256"))
+
+    revoked = 0
+    with _preview_consent_lock:
+        for token, session in list(_preview_consent_sessions.items()):
+            if (isinstance(session, dict)
+                    and any(matches(scope, record)
+                            for scope in session.get("scopes", [])
+                            if isinstance(scope, dict)
+                            for record in records)):
+                if _revoke_preview_consent(token):
+                    revoked += 1
+    return revoked
+
+
 def _project_target_faces():
     """Serialize the detector facts needed to restore target-face selection."""
-    fields = ("bbox", "kps", "embedding", "landmark_2d_106", "landmark_3d_68",
-              "gender", "age")
+    fields = ("bbox", "kps", "embedding", "embedding_space_id", "landmark_2d_106",
+              "landmark_3d_68", "gender", "age")
     result = []
     thumbnails = list(getattr(ui_globals, "ui_target_thumbs", []) or [])
     groups = list(getattr(roop_globals, "TARGET_FACE_GROUP", []) or [])
@@ -1099,8 +1437,11 @@ def _set_processing_project_state(project_id, state_value, error=""):
                   force=True)
 
 
-def _start_existing_project(project_id, payload, *, output_directory=None):
+def _start_existing_project(project_id, payload, *, output_directory=None, runtime_lease=None):
     """Start a validated project using its existing durable identity."""
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
     if _progress["processing"]:
         return JSONResponse(status_code=409, content={"message": "already processing"})
     import routes_autotune
@@ -1111,17 +1452,68 @@ def _start_existing_project(project_id, payload, *, output_directory=None):
         return JSONResponse(status_code=409, content={
             "message": "The hardware benchmark is running — cancel it first, or wait for it to finish."})
     resumed = dict(payload or {})
+    if resumed.get("consent_attested") is not True:
+        operation = str(resumed.get("_consent_operation") or "resume")
+        if operation not in ("render", "resume"):
+            operation = "resume"
+        allowed, reason = _authorize_project_consent(str(project_id), {}, operation)
+        if not allowed:
+            return JSONResponse(status_code=403, content={
+                "message": "project-specific authorization required: " + reason,
+                "consent_required": True})
+        resumed["_consent_operation"] = operation
     _mouth_error = _normalize_mouth_custody(resumed)         # before any state is touched: a bad request starts nothing
     if _mouth_error is not None:
         return _mouth_error
-    _procmgr_runtime.pause_controller.start()
-    _progress.update({"processing": True, "paused": False, "pause_requested": False,
-                      "progress": 0.0, "desc": "Starting…", "error": ""})
-    resumed["_project_id"] = str(project_id)
-    threading.Thread(target=_run_swap, args=(resumed,),
-                     kwargs={'output_directory': output_directory} if output_directory else {},
-                     daemon=True).start()
-    return {"status": "started", "project_id": str(project_id)}
+    owns_runtime_lease = runtime_lease is None
+    if owns_runtime_lease:
+        from update_lock import try_acquire_runtime_lease
+        try:
+            runtime_lease = try_acquire_runtime_lease()
+        except Exception as exc:
+            _swallowed("api.py:_start_existing_project.runtime_lease", exc, "returning 503", strict=False)
+            return JSONResponse(status_code=503, content={
+                "message": f"render admission could not verify updater state: {exc}"})
+        if runtime_lease is None:
+            return JSONResponse(status_code=409, content={
+                "message": "an update transaction is active or awaiting recovery; retry rendering after it finishes"})
+    transferred = False
+    claimed = False
+    try:
+        with _run_control_lock:
+            # Recheck under the same short lock used by stop_swap: concurrent
+            # callers must not both claim the single process-wide render slot.
+            if _progress["processing"]:
+                return JSONResponse(status_code=409, content={"message": "already processing"})
+            _procmgr_runtime.pause_controller.start()
+            # A prior stopped run may leave the worker flag set until its finally
+            # block. Reset it only while atomically claiming a fresh run. A stop
+            # after this point wins and is never cleared by the worker preamble.
+            _stop_requested["flag"] = False
+            _progress.update({"processing": True, "paused": False, "pause_requested": False,
+                              "stop_requested": False, "progress": 0.0,
+                              "desc": "Starting…", "error": ""})
+            claimed = True
+        resumed["_project_id"] = str(project_id)
+        kwargs = {"runtime_lease": runtime_lease}
+        if output_directory:
+            kwargs["output_directory"] = output_directory
+        worker = threading.Thread(target=_run_swap, args=(resumed,), kwargs=kwargs, daemon=True)
+        worker.start()
+        transferred = True
+        return {"status": "started", "project_id": str(project_id)}
+    except Exception as exc:
+        _swallowed("api.py:_start_existing_project.worker_start", exc, "returning 500", strict=False)
+        if claimed:
+            with _run_control_lock:
+                _progress.update({"processing": False, "progress": 0.0,
+                                  "error": f"render worker could not start: {exc}",
+                                  "desc": "Render start failed"})
+            roop_globals.processing = False
+        return JSONResponse(status_code=500, content={"message": f"render worker could not start: {exc}"})
+    finally:
+        if owns_runtime_lease and not transferred:
+            runtime_lease.release()
 
 no_face_choices = ["Use untouched original frame", "Retry rotated", "Skip Frame",
                    "Skip Frame if no similar face", "Use last swapped"]
@@ -1594,8 +1986,9 @@ def save_settings(settings: dict = Body(...)):
                 continue
             if k == 'server_share' and bool(v) and not bool(getattr(roop_globals.CFG, k, False)):
                 print("[Backend] server_share ENABLED in settings: on the next launch the API"
-                      " binds to all interfaces and requires the per-launch token printed"
-                      " at startup. It is not active until then.", flush=True)
+                      " binds to all interfaces, requires the per-launch token, and refuses"
+                      " direct remote HTTP. Remote access needs a same-host HTTPS reverse"
+                      " proxy. It is not active until then.", flush=True)
             setattr(roop_globals.CFG, k, v)
             if hasattr(roop_globals, k):
                 setattr(roop_globals, k, v)
@@ -1683,7 +2076,7 @@ def _bench_report(**kw):
 _benchmark_started_at = [0.0]
 
 
-def _run_benchmark_worker(profile: str, faces: float):
+def _run_benchmark_worker(profile: str, faces: float, runtime_lease=None):
     from roop import bench
     try:
         result = bench.run_benchmark(
@@ -1713,6 +2106,8 @@ def _run_benchmark_worker(profile: str, faces: float):
         with _benchmark_lock:
             _benchmark_state["running"] = False
             _benchmark_state["elapsed_sec"] = int(time.time() - _benchmark_started_at[0])
+        if runtime_lease is not None:
+            runtime_lease.release()
 
 
 @app.get("/api/settings/benchmark_status")
@@ -1754,8 +2149,20 @@ def benchmark_threads(payload: dict = Body(default=None)):
             "message": "No CUDA device. The benchmark measures GPU stage cost, "
                        "pool scaling and VRAM headroom, none of which exist on CPU."})
 
+    from update_lock import try_acquire_runtime_lease
+    try:
+        runtime_lease = try_acquire_runtime_lease()
+    except Exception as exc:
+        _swallowed("api.py:benchmark_threads.runtime_lease", exc, "returning 503", strict=False)
+        return JSONResponse(status_code=503, content={
+            "message": f"benchmark admission could not verify updater state: {exc}"})
+    if runtime_lease is None:
+        return JSONResponse(status_code=409, content={
+            "message": "An update transaction is active or awaiting recovery."})
+
     with _benchmark_lock:
         if _benchmark_state["running"]:
+            runtime_lease.release()
             return {"status": "running", "message": "Benchmark already in progress."}
         _benchmark_cancel_requested = False
         _benchmark_started_at[0] = time.time()
@@ -1773,8 +2180,14 @@ def benchmark_threads(payload: dict = Body(default=None)):
         "faces_per_frame", bench.PROFILES[profile].get('default_faces', 1.0))
         or 1.0)
     faces = max(requested_faces, float(bench.PROFILES[profile].get('min_faces', 0.1)))
-    threading.Thread(target=_run_benchmark_worker, args=(profile, faces),
-                     daemon=True).start()
+    try:
+        threading.Thread(target=_run_benchmark_worker, args=(profile, faces, runtime_lease),
+                         daemon=True).start()
+    except Exception:
+        with _benchmark_lock:
+            _benchmark_state["running"] = False
+        runtime_lease.release()
+        raise
     return {"status": "started", "profile": profile,
             "est_sec": bench.PROFILES[profile]["est_sec"]}
 
@@ -1823,7 +2236,9 @@ def _get_provider_meta():
     from roop.core import suggest_execution_providers
     try:
         providers = suggest_execution_providers()
-    except Exception:
+    except Exception as exc:
+        # Reported, not silent: a broken GPU probe must not look like a CPU-only machine.
+        _swallowed("api.py:_get_provider_meta", exc, "cpu provider reported")
         providers = ["cpu"]
 
     cfg = getattr(roop_globals, "CFG", None)
@@ -2076,7 +2491,7 @@ def _target_faces_info():
     info = []
     for face in roop_globals.TARGET_FACES:
         raw_b = face.get("bbox") if isinstance(face, dict) else getattr(face, "bbox", None)
-        item = {"pose": "Front"}
+        item = {"pose": face_pose_label(face)}
         if raw_b is not None:
             try:
                 b = [float(v) for v in raw_b[:4]]
@@ -2154,6 +2569,16 @@ def source_add(files: list[UploadFile] = File(...)):
                                    "error": "invalid_faceset", "message": str(exc)})
                     continue
             elif util.has_image_extension(path):
+                try:
+                    _check_decode_limits_for_image(path)
+                except _safe_paths.UploadRejected as exc:
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+                    errors.append({"file": os.path.basename(path), "error": "rejected",
+                                   "message": exc.detail})
+                    continue
                 roop_globals.source_path = path
                 faces_data = extract_face_images(path, (False, 0))
                 for face_index, fd in enumerate(faces_data):
@@ -2189,6 +2614,14 @@ def source_add_folder(files: list[UploadFile] = File(...)):
     for file in files:
         path = _save_upload(file, kinds=("image",))
         if util.has_image_extension(path):
+            try:
+                _check_decode_limits_for_image(path)
+            except _safe_paths.UploadRejected:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                raise
             paths.append(path)
     try:
         add_reference_folder(paths)
@@ -2241,6 +2674,51 @@ def source_select(payload: dict = Body(...)):
     with _target_context_lock:
         _save_active_target_context_locked()
     return {"selected": state.selected_input_face_index}
+
+
+@app.post("/api/source/revoke")
+def source_revoke(payload: dict = Body(...)):
+    revoked_index = payload.get("index")
+    result = revoke_source(revoked_index)
+    if result.get("status") == "ok":
+        remaining = len(roop_globals.INPUT_FACESETS)
+        if remaining == 0:
+            state.selected_input_face_index = 0
+            state.active_target_selected_source_id = None
+        else:
+            if (not isinstance(revoked_index, bool) and isinstance(revoked_index, int)
+                    and revoked_index < state.selected_input_face_index):
+                state.selected_input_face_index -= 1
+            if state.selected_input_face_index >= remaining:
+                state.selected_input_face_index = remaining - 1
+            state.active_target_selected_source_id = _selected_source_identity()
+        with _target_context_lock:
+            _save_active_target_context_locked()
+    return result
+
+
+@app.post("/api/source/rebake")
+def source_rebake(payload: dict = Body(...)):
+    return rebake_source(payload.get("index"))
+
+
+@app.post("/api/source/relink")
+def source_relink(payload: dict = Body(...)):
+    return relink_source(
+        payload.get("index"),
+        payload.get("path"),
+        share_mode=bool(_api_access.get_policy().share),
+    )
+
+
+@app.post("/api/source/cache/remove")
+def source_cache_remove(payload: dict = Body(...)):
+    return remove_source_cache(payload.get("index"))
+
+
+@app.post("/api/source/cancel")
+def source_cancel():
+    return cancel_source_job()
 
 
 @app.post("/api/source/refresh_thumbs")
@@ -2370,6 +2848,84 @@ def _resolve_user_path(raw):
     return os.path.abspath(text)
 
 
+def _check_decode_limits_for_image(path: str) -> None:
+    """Check image headers and animation cost before decoding or frame extraction."""
+    from roop import consent_record
+    from PIL import Image
+
+    try:
+        file_bytes = os.path.getsize(path)
+    except OSError:
+        file_bytes = None
+    if (file_bytes is not None
+            and file_bytes > consent_record.DECODE_LIMITS["max_file_bytes"]):
+        raise _safe_paths.UploadRejected(f"{os.path.basename(path)!r}: file size exceeds limit")
+
+    try:
+        with Image.open(path) as image:
+            w, h = image.size
+            frames = image.n_frames
+            duration_s = 1.0
+            if isinstance(frames, bool) or not isinstance(frames, int) or frames <= 0:
+                raise ValueError("invalid frame count")
+            if frames > 1:
+                if frames > consent_record.DECODE_LIMITS["max_frames"]:
+                    raise _safe_paths.UploadRejected(
+                        f"{os.path.basename(path)!r}: frame count exceeds limit")
+                duration_ms = 0.0
+                for index in range(frames):
+                    image.seek(index)
+                    raw_duration = image.info.get("duration")
+                    if raw_duration is None:
+                        frame_duration_ms = 100.0  # match animated WebP playback fallback
+                    else:
+                        frame_duration_ms = float(raw_duration)
+                        if not math.isfinite(frame_duration_ms) or frame_duration_ms < 0:
+                            raise ValueError("invalid frame duration")
+                        if frame_duration_ms == 0:
+                            frame_duration_ms = 100.0
+                    duration_ms += frame_duration_ms
+                duration_s = duration_ms / 1000.0
+    except _safe_paths.UploadRejected:
+        raise
+    except Exception as exc:
+        raise _safe_paths.UploadRejected(
+            f"{os.path.basename(path)!r}: image metadata missing or invalid") from exc
+    reason = consent_record.check_decode_limits(
+        width=w, height=h, frames=frames, duration_s=duration_s, file_bytes=file_bytes)
+    if reason is None and frames > 1 and path.lower().endswith(".webp"):
+        reason = consent_record.check_animated_webp_bgr_peak(
+            width=w, height=h, frames=frames)
+    if reason:
+        raise _safe_paths.UploadRejected(f"{os.path.basename(path)!r}: {reason}")
+
+
+def _check_decode_limits_for_target(path: str) -> None:
+    """Refuse image/animation/video metadata above the shared decode ceilings."""
+    if not util.is_video(path):
+        # Pillow handles static and animated GIF/WebP, while is_image() deliberately
+        # returns False for animations. Check the file once through the shared helper.
+        if (path.lower().endswith((".gif", ".webp")) or util.is_image(path)):
+            _check_decode_limits_for_image(path)
+        return
+    from roop import consent_record
+    from roop.capturer import _probe_video
+    info = _probe_video(path) or {}
+    w, h, fps, frames = info.get("w"), info.get("h"), info.get("fps"), info.get("frames")
+    try:
+        duration_s = float(frames) / float(fps)
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        duration_s = None
+    try:
+        file_bytes = os.path.getsize(path)
+    except OSError:
+        file_bytes = None
+    reason = consent_record.check_decode_limits(
+        width=w, height=h, frames=frames, duration_s=duration_s, file_bytes=file_bytes)
+    if reason:
+        raise _safe_paths.UploadRejected(f"{os.path.basename(path)!r}: {reason}")
+
+
 @app.post("/api/target/add_path")
 def target_add_path(payload: dict = Body(...)):
     """Add targets that are ALREADY on this machine, by path — no upload.
@@ -2422,6 +2978,11 @@ def target_add_path(payload: dict = Body(...)):
         if not _is_usable_target(path) or not _safe_paths.check_magic(path):
             rejected.append({"path": p, "why": "not a supported image or video"})
             continue
+        try:
+            _check_decode_limits_for_target(path)
+        except _safe_paths.UploadRejected:
+            del list_files_process[first_new:]  # drop this request's earlier entries too
+            raise
         entry = ProcessEntry(path, 0, 0, 0)
         _ensure_target_media_id(entry)
         list_files_process.append(entry)
@@ -2456,6 +3017,14 @@ def target_add(files: list[UploadFile] = File(...)):
     _safe_paths.check_count(files, ("image", "video"))
     for f in files:
         path = _save_upload(f, kinds=("image", "video"))
+        try:
+            _check_decode_limits_for_target(path)
+        except _safe_paths.UploadRejected:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            raise
         entry = ProcessEntry(path, 0, 0, 0)
         _ensure_target_media_id(entry)
         list_files_process.append(entry)
@@ -3280,7 +3849,7 @@ def _target_faces_info():
     can show what angle each captured face is and compute pose coverage."""
     info = []
     for face in roop_globals.TARGET_FACES:
-        pose = "Front"
+        pose = face_pose_label(face)
         raw_b = face.get("bbox") if isinstance(face, dict) else getattr(face, "bbox", None)
         item = {"pose": pose}
         if raw_b is not None:
@@ -3831,8 +4400,181 @@ def target_add_angle(payload: dict = Body(...)):
 
 @app.post("/api/target/auto_angles")
 def target_auto_angles(payload: dict = Body(...)):
-    """Angle-harvesting endpoint stub (angle math removed)."""
-    return _target_faces_payload({"count": 0, "message": "angle capture removed"})
+    """Scan the active video target and harvest diverse pose angles of a person."""
+    from roop.face_quality import image_quality, blur_outlier
+    from roop.head_pose import head_pose_from_kps
+
+    payload = payload if isinstance(payload, dict) else {}
+    idx, _media_id, error = _activate_target_from_payload(
+        payload, index=payload.get("index", state.selected_target_index))
+    if error:
+        return error
+    if idx < 0 or idx >= len(list_files_process):
+        return _target_faces_payload({"count": 0})
+    target_path = list_files_process[idx].filename
+    if not util.is_video(target_path):
+        return _target_faces_payload({"count": 0, "message": "auto-angles needs a video target"})
+    person_id = _target_person_id_for_payload(payload)
+    if person_id is None:
+        return JSONResponse(status_code=422, content={
+            "error": "invalid_target_person_id",
+            "message": "target_person_id is not present in the active target context",
+            "target_media_id": _media_id,
+        })
+    person_indices = _target_face_indices_for_person(person_id)
+    raw_group = (roop_globals.TARGET_FACE_GROUP[person_indices[0]]
+                 if person_indices else None)
+    if raw_group is None:
+        return _target_faces_payload({"count": 0, "message": "no such person"})
+    seed_embs = [np.asarray(roop_globals.TARGET_FACES[i].embedding, dtype=np.float32)
+                 for i in person_indices
+                 if getattr(roop_globals.TARGET_FACES[i], 'embedding', None) is not None]
+    if not seed_embs:
+        return _target_faces_payload({"count": 0, "message": "no valid embeddings for this person"})
+    existing_embs = list(seed_embs)
+    other_embeddings = [np.asarray(roop_globals.TARGET_FACES[i].embedding, dtype=np.float32)
+                        for i, g in enumerate(roop_globals.TARGET_FACE_GROUP)
+                        if g != raw_group and getattr(roop_globals.TARGET_FACES[i], 'embedding', None) is not None]
+
+    BLUR_FRAC = payload.get("blur_frac")
+    ACCEPT = float(payload.get("accept", _ANGLE_ACCEPT))
+    SEED_MAX = float(payload.get("seed_max", _ANGLE_SEED_MAX))
+    LONE_ACCEPT = float(payload.get("lone_accept", _ANGLE_LONE_ACCEPT))
+    MIN_QUALITY = float(payload.get("min_quality", _ANGLE_MIN_QUALITY))
+    MIN_PX = float(payload.get("min_px", _ANGLE_MIN_PX))
+    NOVELTY = float(payload.get("novelty", 0.12))
+    PER_BIN_CAP = int(payload.get("per_bin_cap", 2))
+    max_frames = max(1, int(payload.get("max_frames", 120)))
+    time_budget = float(payload.get("time_budget", 45.0))
+
+    total = int(get_video_frame_total(target_path) or 0)
+    if total <= 0:
+        return _target_faces_payload({"count": 0, "message": "video has no readable frames"})
+    step = max(1, total // max_frames)
+    frame_indices = list(range(0, total, step))[:max_frames]
+
+    t0 = time.monotonic()
+    scanned = 0
+    added = 0
+    bin_counts = {}
+    sharp_samples = []
+    rejected = collections.Counter()
+    review = []
+    accepted_items = []
+
+    def _pose_bin(face):
+        pose = getattr(face, "pose", None)
+        if pose is not None and len(pose) >= 2:
+            pitch, yaw = float(pose[0]), float(pose[1])
+        else:
+            kps = getattr(face, "kps", None)
+            if kps is not None and len(kps) >= 5:
+                hp = head_pose_from_kps(kps)
+                yaw, pitch = (float(hp[0]), float(hp[1])) if hp is not None else (0.0, 0.0)
+            else:
+                yaw, pitch = 0.0, 0.0
+        yb = -1 if yaw < -20.0 else (1 if yaw > 20.0 else 0)
+        pb = -1 if pitch < -15.0 else (1 if pitch > 15.0 else 0)
+        return (yb, pb)
+
+    for fi in frame_indices:
+        if time.monotonic() - t0 > time_budget:
+            break
+        frame = get_video_frame(target_path, fi)
+        if frame is None:
+            continue
+        scanned += 1
+        faces = get_all_faces(frame) or []
+        # Same verdict every other consumer reads: junction detections dropped, each remaining
+        # face stamped with how much of its recognition crop belongs to somebody else.
+        faces, _merged = face_contact.annotate(faces)
+        scored = []
+        for f in faces:
+            emb = getattr(f, 'embedding', None)
+            if emb is None:
+                continue
+            d = min(float(util.compute_cosine_distance(ee, emb)) for ee in existing_embs)
+            scored.append((d, f))
+        if not scored:
+            continue
+        scored.sort(key=lambda item: item[0])
+        best_d, best_f = scored[0]
+        # A crop shared with the face beside it (kissing, overlap) carries the other person's
+        # features, so its embedding must not be banked as another angle of this person.
+        if face_contact.unreliable(best_f):
+            rejected['contact crop'] += 1
+            continue
+        if best_d > ACCEPT:
+            rejected['far'] += 1
+            continue
+        if len(scored) > 1 and (scored[1][0] - best_d) < 0.05:
+            rejected['ambiguous'] += 1
+            continue
+        seed_d = min(float(util.compute_cosine_distance(se, best_f.embedding)) for se in seed_embs)
+        if seed_d > SEED_MAX:
+            rejected['drift'] += 1
+            continue
+        if other_embeddings:
+            other_d = min(float(util.compute_cosine_distance(oe, best_f.embedding)) for oe in other_embeddings)
+            if other_d < best_d:
+                rejected['other_person'] += 1
+                continue
+        h, w = frame.shape[:2]
+        x1, y1, x2, y2 = [int(round(float(v))) for v in best_f.bbox]
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w, max(x1 + 1, x2)), min(h, max(y1 + 1, y2))
+        crop = frame[y1:y2, x1:x2]
+        if crop.size == 0:
+            rejected['empty_crop'] += 1
+            continue
+        qual, qbits = image_quality(best_f, crop)
+        sharp = float(qbits.get('sharpness', 0.0))
+        sharp_samples.append(sharp)
+        if blur_outlier(sharp, sharp_samples, frac=BLUR_FRAC):
+            rejected['blurred'] += 1
+            continue
+        if float(qbits.get('face_px', 0)) < MIN_PX:
+            rejected['small'] += 1
+            continue
+        if qual < MIN_QUALITY:
+            rejected['quality'] += 1
+            continue
+        if len(scored) == 1 and not other_embeddings and best_d > LONE_ACCEPT:
+            rejected['lone_far'] += 1
+            continue
+        pose_bin = _pose_bin(best_f)
+        if best_d < NOVELTY and bin_counts.get(pose_bin, 0) > 0:
+            rejected['duplicate'] += 1
+            continue
+        if bin_counts.get(pose_bin, 0) >= PER_BIN_CAP:
+            rejected['bin_full'] += 1
+            continue
+        bin_counts[pose_bin] = bin_counts.get(pose_bin, 0) + 1
+        existing_embs.append(np.asarray(best_f.embedding, dtype=np.float32))
+        accepted_items.append((best_f, crop.copy(), fi, best_d, seed_d, pose_bin))
+        if seed_d >= _ANGLE_REVIEW:
+            review.append({"frame": fi, "distance": round(seed_d, 3), "pose_bin": list(pose_bin)})
+
+    if accepted_items:
+        _normalize_target_identity_locked()
+        for best_f, crop_bgr, _fi, _bd, _sd, _pb in accepted_items:
+            roop_globals.TARGET_FACES.append(best_f)
+            roop_globals.TARGET_FACE_GROUP.append(raw_group)
+            roop_globals.TARGET_FACE_PERSON_IDS.append(person_id)
+            reference_id = new_target_reference_face_id()
+            roop_globals.TARGET_REFERENCE_FACE_IDS.append(reference_id)
+            ui_globals.ui_target_thumbs.append(util.convert_to_gradio(cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB)))
+            added += 1
+        _save_active_target_context_locked()
+
+    return _target_faces_payload({
+        "count": added,
+        "scanned": scanned,
+        "bins": len(bin_counts),
+        "seconds": round(time.monotonic() - t0, 2),
+        "review": review,
+        "rejected": dict(rejected),
+    })
 
 
 @app.post("/api/target/auto_capture")
@@ -4209,13 +4951,33 @@ def target_autocluster(payload: dict = Body(...)):
     if not faces:
         return _target_faces_payload({"people": 0, "mappings_invalidated": False})
 
-    from roop.face_clustering import cluster_face_embeddings
+    from roop.face_clustering import cluster_face_embeddings, normalize_embedding
+    from roop.recognition_registry import RECOGNITION_REGISTRY
     embeddings = []
+    spaces = set()
+    known_spaces = {spec.embedding_space_id: spec for spec in RECOGNITION_REGISTRY.values()}
     for face in faces:
         emb = getattr(face, 'embedding', None)
         if emb is None and isinstance(face, dict):
             emb = face.get('embedding')
-        embeddings.append(emb if emb is not None else np.zeros(512, dtype=np.float32))
+        space_values = []
+        for key in ('embedding_space_id', '_normed_embedding_space_id'):
+            value = face.get(key) if isinstance(face, dict) else getattr(face, key, None)
+            if value is not None:
+                space_values.append(value)
+        if (not space_values or any(value != space_values[0] for value in space_values)
+                or space_values[0] not in known_spaces):
+            return JSONResponse(status_code=400, content={
+                "message": "target faces need one registered, full recognition namespace before clustering"})
+        vector = normalize_embedding(emb)
+        if vector is None or vector.size != known_spaces[space_values[0]].output_dim:
+            return JSONResponse(status_code=400, content={
+                "message": "target face has no usable embedding in its registered recognition namespace"})
+        spaces.add(space_values[0])
+        embeddings.append(vector)
+    if len(spaces) != 1:
+        return JSONResponse(status_code=400, content={
+            "message": "target faces use mixed recognition namespaces and cannot be clustered together"})
 
     method = payload.get("method", payload.get("clustering_method", "dbscan"))
     eps = float(payload.get("eps", threshold))
@@ -4802,11 +5564,56 @@ def _missing_model_reason(exc: BaseException):
     return None
 
 
+@app.post("/api/preview/authorize")
+def preview_authorize(payload: dict = Body(...)):
+    if not _configuration_ready():
+        return _configuration_initializing()
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    if not isinstance(payload, dict) or payload.get("consent_attested") is not True:
+        return JSONResponse(status_code=403, content={
+            "message": "Confirm project-specific rights and subject consent before swapped previews.",
+            "consent_required": True})
+    if _render_active():
+        return _render_active_response()
+    payload = dict(payload)
+    with _target_context_lock:
+        idx, media_id, target_error = _activate_target_from_payload(
+            payload, index=payload.get("index", state.selected_target_index), refresh=False)
+        if target_error:
+            return target_error
+        request = _canonical_processing_request(
+            payload, target_media_index=idx, target_media_id=media_id)
+        if idx >= len(list_files_process):
+            return JSONResponse(status_code=404, content={"message": "no target"})
+        try:
+            granted, reason = _create_preview_consent_session(
+                request, list_files_process[idx].filename)
+        except (OSError, TypeError, ValueError) as exc:
+            granted, reason = None, f"preview inputs could not be scoped: {exc}"
+    if not granted:
+        return JSONResponse(status_code=403, content={
+            "message": reason, "consent_required": True})
+    return granted
+
+
+@app.post("/api/preview/consent/revoke")
+def preview_consent_revoke(payload: dict = Body(default={})):
+    token = payload.get("preview_consent_id") if isinstance(payload, dict) else None
+    if not _revoke_preview_consent(token):
+        return JSONResponse(status_code=404, content={"message": "preview authorization not found"})
+    return {"status": "revoked"}
+
+
 @app.post("/api/preview")
 def preview(payload: dict = Body(...)):
     """Render the selected target frame, optionally with a live face swap."""
     if not _configuration_ready():
         return _configuration_initializing()
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
     # Refused BEFORE any state is touched. Past this point a preview sets the
     # process-global `is_preview` (which narrows the pooled sessions' width for
     # every thread, the render's workers included), runs a swap on the shared
@@ -4816,6 +5623,12 @@ def preview(payload: dict = Body(...)):
     # API client do not.
     if _render_active():
         return _render_active_response()
+    if bool((payload or {}).get("fake_preview")):
+        allowed, reason = _check_preview_consent(
+            (payload or {}).get("preview_consent_id"), verify_inputs=False)
+        if not allowed:
+            return JSONResponse(status_code=403, content={
+                "message": reason, "consent_required": True})
     _mouth_error = _normalize_mouth_custody(payload)
     if _mouth_error is not None:
         return _mouth_error
@@ -4828,11 +5641,7 @@ def preview(payload: dict = Body(...)):
         _target_context_lock.acquire()
         target_context_lock_held = True
         payload = dict(payload or {})
-        roop_globals.is_preview = True
         solo_stage = payload.get("solo_stage")
-        roop_globals.solo_stage = solo_stage
-        _update_mask_offsets_from_payload(payload)
-        _routes_identity.apply_identity_blend_from_payload(payload)
         idx, media_id, target_error = _activate_target_from_payload(
             payload, index=payload.get("index", state.selected_target_index), refresh=False)
         if target_error:
@@ -4840,11 +5649,26 @@ def preview(payload: dict = Body(...)):
         payload["index"] = idx
         payload["target_index"] = idx
         payload["target_media_id"] = media_id
-        _save_target_mapping_from_payload(payload)
         frame = int(payload.get("frame", 1))
         fake = bool(payload.get("fake_preview", False))
         processing_request = _canonical_processing_request(
             payload, target_media_index=idx, target_media_id=media_id)
+        if fake:
+            allowed, reason = _check_preview_consent(
+                payload.get("preview_consent_id"), processing_request)
+            if not allowed:
+                return JSONResponse(status_code=403, content={
+                    "message": reason, "consent_required": True})
+
+        def revoked_preview_response():
+            return (_preview_consent_error(payload.get("preview_consent_id"), processing_request)
+                    if fake else None)
+
+        roop_globals.is_preview = True
+        roop_globals.solo_stage = solo_stage
+        _update_mask_offsets_from_payload(payload)
+        _routes_identity.apply_identity_blend_from_payload(payload)
+        _save_target_mapping_from_payload(payload)
         # Echoed on EVERY response below (including the diagnostic and error
         # ones) so the client can tell a response for the selection it still
         # wants from one for a selection it has since left.
@@ -4855,6 +5679,7 @@ def preview(payload: dict = Body(...)):
             return JSONResponse(status_code=404, content={"message": "no target", **echo})
 
         filename = list_files_process[idx].filename
+        _check_decode_limits_for_target(filename)
         target_info = None
         if util.is_video(filename) or filename.lower().endswith("gif") or util.is_animated_webp(filename):
             from roop.capturer import _probe_video
@@ -4964,9 +5789,10 @@ def preview(payload: dict = Body(...)):
         # Pre-align analysis modules so get_all_faces and live_swap build the exact same FaceAnalysis set
         pose_features_need_68 = bool(getattr(roop_globals, 'refine_landmarks', False))
         modules = ["landmark_2d_106", "detection", "recognition"]
-        if pose_features_need_68:
+        autorotate = bool(getattr(roop_globals, 'autorotate_faces', False))
+        if pose_features_need_68 or autorotate:
             modules.insert(0, "landmark_3d_68")
-        roop_globals.lm68_lazy = False
+        roop_globals.lm68_lazy = (not pose_features_need_68 and autorotate)
         if roop_globals.face_swap_mode in ("all_female", "all_male"):
             modules.append("genderage")
         roop_globals.g_desired_face_analysis = modules
@@ -5001,8 +5827,12 @@ def preview(payload: dict = Body(...)):
         selection_diagnostic = _selection_diagnostic_for_mode(
             roop_globals.face_swap_mode, selection_state)
         if selection_diagnostic:
+            image = _bgr_to_preview_dataurl(current_frame)
+            denied = revoked_preview_response()
+            if denied is not None:
+                return denied
             return {
-                "image": _bgr_to_preview_dataurl(current_frame),
+                "image": image,
                 "faces": faces_list,
                 "person_ids": person_ids,
                 "kps": kps_list, "anchors": anchors_list,
@@ -5021,7 +5851,11 @@ def preview(payload: dict = Body(...)):
             }
 
         if not fake or len(roop_globals.INPUT_FACESETS) < 1:
-            return {"image": _bgr_to_preview_dataurl(current_frame), "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, **echo, **sar_fields, "target_index": idx, "target_media_id": media_id}
+            image = _bgr_to_preview_dataurl(current_frame)
+            denied = revoked_preview_response()
+            if denied is not None:
+                return denied
+            return {"image": image, "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, **echo, **sar_fields, "target_index": idx, "target_media_id": media_id}
 
         try:
             from roop.core import live_swap, get_processing_plugins
@@ -5075,7 +5909,11 @@ def preview(payload: dict = Body(...)):
                             cv2.circle(solo_frame, (int(pt[0]), int(pt[1])), 4, (0, 255, 255), -1)
                     cv2.putText(solo_frame, "STAGE 1 SOLO: DETECT & ALIGN", (bbox[0], max(24, bbox[1] - 8)),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 128), 2)
-                return {"image": _bgr_to_preview_dataurl(solo_frame), "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "target_index": idx, "target_media_id": media_id}
+                image = _bgr_to_preview_dataurl(solo_frame)
+                denied = revoked_preview_response()
+                if denied is not None:
+                    return denied
+                return {"image": image, "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "target_index": idx, "target_media_id": media_id}
 
             if solo_stage in ('mask', 'xseg_roto', '4') and faces:
                 try:
@@ -5098,7 +5936,11 @@ def preview(payload: dict = Body(...)):
                             inv_M = cv2.invertAffineTransform(M)
                             h_f, w_f = current_frame.shape[:2]
                             full_matte = cv2.warpAffine(m_bgr, inv_M, (w_f, h_f), flags=cv2.INTER_LINEAR)
-                            return {"image": _bgr_to_preview_dataurl(full_matte), "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "target_index": idx, "target_media_id": media_id}
+                            image = _bgr_to_preview_dataurl(full_matte)
+                            denied = revoked_preview_response()
+                            if denied is not None:
+                                return denied
+                            return {"image": image, "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "target_index": idx, "target_media_id": media_id}
                 except Exception as _mask_err:
                     _swallowed("api:solo_mask", _mask_err)
 
@@ -5147,13 +5989,32 @@ def preview(payload: dict = Body(...)):
                           if audit_after[key] - audit_before.get(key, 0)}
             print(f"[Preview] request={processing_request['request_id']} swap_audit={swap_audit}", flush=True)
             if swapped is None:
-                return {"image": _bgr_to_preview_dataurl(current_frame), "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "preview_diagnostics": diagnostics, "target_index": idx, "target_media_id": media_id}
+                image = _bgr_to_preview_dataurl(current_frame)
+                allowed, reason = _check_preview_consent(
+                    payload.get("preview_consent_id"), processing_request)
+                if not allowed or not _remember_preview_output(
+                        payload.get("preview_consent_id"), image):
+                    return JSONResponse(status_code=403, content={
+                        "message": reason or "preview authorization was revoked during processing",
+                        "consent_required": True})
+                return {"image": image, "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "preview_diagnostics": diagnostics, "target_index": idx, "target_media_id": media_id}
             from roop import color_grade as _color_grade
             swapped = _color_grade.apply_bgr(swapped, roop_globals.lut_path)
-            return {"image": _bgr_to_preview_dataurl(swapped),
+            image = _bgr_to_preview_dataurl(swapped)
+            allowed, reason = _check_preview_consent(
+                payload.get("preview_consent_id"), processing_request)
+            if not allowed or not _remember_preview_output(
+                    payload.get("preview_consent_id"), image):
+                return JSONResponse(status_code=403, content={
+                    "message": reason or "preview authorization was revoked during processing",
+                    "consent_required": True})
+            return {"image": image, "snapshot_seq": _next_snapshot_seq(),
                     # Not "diagnostics": the selection echo (**echo) already owns that key.
                     "preview_diagnostics": diagnostics, "faces": faces_list, "person_ids": person_ids, "kps": kps_list, "anchors": anchors_list, "pose": pose_list, "face_index_order": _TARGET_FACE_INDEX_ORDER, "solo_stage": solo_stage, **echo, **sar_fields, "swap_audit": swap_audit, "target_index": idx, "target_media_id": media_id}
         except Exception as exc:
+            denied = revoked_preview_response()
+            if denied is not None:
+                return denied
             traceback.print_exc()
             missing = _missing_model_reason(exc)
             return JSONResponse(status_code=500, content={
@@ -5190,17 +6051,22 @@ def preview_sweep(payload: dict = Body(...)):
     """Evaluate a 3x3 parameter sweep grid on the current frame.
     Reuses face detection and canonical alignment crop once across all 9 tiles.
     """
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
     if _render_active():
         return _render_active_response()
+    allowed, reason = _check_preview_consent(
+        (payload or {}).get("preview_consent_id"), verify_inputs=False)
+    if not allowed:
+        return JSONResponse(status_code=403, content={
+            "message": reason, "consent_required": True})
     _preview_request_lock.acquire()
     target_context_lock_held = False
     try:
         _target_context_lock.acquire()
         target_context_lock_held = True
         payload = dict(payload or {})
-        roop_globals.is_preview = True
-        _update_mask_offsets_from_payload(payload)
-        _routes_identity.apply_identity_blend_from_payload(payload)
         idx, media_id, target_error = _activate_target_from_payload(
             payload, index=payload.get("index", state.selected_target_index), refresh=False)
         if target_error:
@@ -5209,6 +6075,16 @@ def preview_sweep(payload: dict = Body(...)):
         payload["target_index"] = idx
         payload["target_media_id"] = media_id
         frame = int(payload.get("frame", 1))
+        processing_request = _canonical_processing_request(
+            payload, target_media_index=idx, target_media_id=media_id)
+        allowed, reason = _check_preview_consent(
+            payload.get("preview_consent_id"), processing_request)
+        if not allowed:
+            return JSONResponse(status_code=403, content={
+                "message": reason, "consent_required": True})
+        roop_globals.is_preview = True
+        _update_mask_offsets_from_payload(payload)
+        _routes_identity.apply_identity_blend_from_payload(payload)
 
         x_param = str(payload.get("x_param") or "restore_ultra_detail_weight")
         x_values = payload.get("x_values") or [0.25, 0.65, 1.0]
@@ -5224,6 +6100,7 @@ def preview_sweep(payload: dict = Body(...)):
             return JSONResponse(status_code=404, content={"message": "no target"})
 
         filename = list_files_process[idx].filename
+        _check_decode_limits_for_target(filename)
         if util.is_video(filename) or filename.lower().endswith("gif") or util.is_animated_webp(filename):
             try:
                 current_frame = _preview_frames.get_frame(filename, frame)
@@ -5252,6 +6129,10 @@ def preview_sweep(payload: dict = Body(...)):
                         "image": img_data,
                         "recipe": {x_param: xv, y_param: yv},
                     })
+            denied = _preview_consent_error(
+                payload.get("preview_consent_id"), processing_request)
+            if denied is not None:
+                return denied
             return {
                 "x_param": x_param,
                 "x_values": x_values,
@@ -5301,8 +6182,6 @@ def preview_sweep(payload: dict = Body(...)):
         from roop.core import live_swap, get_processing_plugins
         from roop.ProcessOptions import ProcessOptions
 
-        processing_request = _canonical_processing_request(
-            payload, target_media_index=idx, target_media_id=media_id)
         mapped = mapped_facesets(
             processing_request["source_index_mapping"],
             processing_request["swap_mode"],
@@ -5363,6 +6242,11 @@ def preview_sweep(payload: dict = Body(...)):
                     "recipe": {x_param: x_val, y_param: y_val},
                 })
 
+        allowed, reason = _check_preview_consent(
+            payload.get("preview_consent_id"), processing_request)
+        if not allowed:
+            return JSONResponse(status_code=403, content={
+                "message": reason, "consent_required": True})
         return {
             "x_param": x_param,
             "x_values": x_values,
@@ -5372,6 +6256,8 @@ def preview_sweep(payload: dict = Body(...)):
             "face_coordinates": face_coords,
             "count": len(tiles),
         }
+    except _safe_paths.UploadRejected as exc:
+        return JSONResponse(status_code=400, content={"detail": exc.detail})
     except Exception as exc:
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"message": f"Sweep failed: {str(exc)}"})
@@ -5391,6 +6277,15 @@ def preview_upscale(payload: dict = Body(...)):
     pipeline, so it can't race the live preview's GPU sessions."""
     if not _configuration_ready():
         return _configuration_initializing()
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    allowed, reason = _check_preview_consent(
+        payload.get("preview_consent_id"), preview_image=payload.get("image", ""),
+        verify_inputs=False)
+    if not allowed:
+        return JSONResponse(status_code=403, content={
+            "message": reason, "consent_required": True})
     img = _dataurl_to_bgr(payload.get("image", ""))
     if img is None:
         return JSONResponse(status_code=400, content={"message": "no image to upscale"})
@@ -5404,7 +6299,14 @@ def preview_upscale(payload: dict = Body(...)):
         mode, scale = spec
         out = _classical_image_apply(img, mode, scale)
         oh, ow = out.shape[:2]
-        return {"image": _bgr_to_dataurl(out), "width": int(ow), "height": int(oh)}
+        image = _bgr_to_dataurl(out)
+        allowed, reason = _check_preview_consent(
+            payload.get("preview_consent_id"), preview_image=payload.get("image", ""),
+            verify_inputs=False)
+        if not allowed:
+            return JSONResponse(status_code=403, content={
+                "message": reason, "consent_required": True})
+        return {"image": image, "width": int(ow), "height": int(oh)}
 
     if subtype not in _FRAME_UPSCALERS:
         subtype = "esrganx2"
@@ -5429,7 +6331,14 @@ def preview_upscale(payload: dict = Body(...)):
             pass
 
     h, w = out.shape[:2]
-    return {"image": _bgr_to_dataurl(out), "width": int(w), "height": int(h)}
+    image = _bgr_to_dataurl(out)
+    allowed, reason = _check_preview_consent(
+        payload.get("preview_consent_id"), preview_image=payload.get("image", ""),
+        verify_inputs=False)
+    if not allowed:
+        return JSONResponse(status_code=403, content={
+            "message": reason, "consent_required": True})
+    return {"image": image, "width": int(w), "height": int(h)}
 
 
 # ── Run the swap ─────────────────────────────────────────────────────────────
@@ -5440,6 +6349,10 @@ def trigger_swap(payload: dict = Body(...)):
     _refused = _terms_refusal()
     if _refused is not None:
         return _refused
+    if not isinstance(payload, dict) or payload.get("consent_attested") is not True:
+        return JSONResponse(status_code=403, content={
+            "message": "Confirm project-specific rights and subject consent before rendering.",
+            "consent_required": True})
     if _progress["processing"]:
         return JSONResponse(status_code=409, content={"message": "already processing"})
     # The benchmark holds several pools of TensorRT contexts and is timing them.
@@ -5490,22 +6403,45 @@ def trigger_swap(payload: dict = Body(...)):
             "targets": unavailable,
         })
 
-    # Persist the complete input/settings identity before starting the worker.
-    # A process exit immediately after this response still leaves a project the
-    # next application instance can validate instead of guessing from a frame.
+    # Hold the same process-safe lease as updater activation BEFORE creating a
+    # durable project. This prevents an update that won the race from leaving
+    # behind a PROCESSING checkpoint for a render that never got admitted.
+    from update_lock import try_acquire_runtime_lease
     try:
+        runtime_lease = try_acquire_runtime_lease()
+    except Exception as exc:
+        _swallowed("api.py:trigger_swap.runtime_lease", exc, "returning 503", strict=False)
+        return JSONResponse(status_code=503, content={
+            "message": f"render admission could not verify updater state: {exc}"})
+    if runtime_lease is None:
+        return JSONResponse(status_code=409, content={
+            "message": "an update transaction is active or awaiting recovery; retry rendering after it finishes"})
+    transferred = False
+    project = None
+    try:
+        # Persist the complete input/settings identity while the admission lease
+        # is held, so the updater cannot start before the worker claims it.
         project = _create_processing_project(payload)
         payload["_project_id"] = project["id"]
+
+        # Claim the processing flag synchronously — the worker thread also sets
+        # it, but only after it starts, so two rapid POSTs cannot both run.
+        response = _start_existing_project(project["id"], payload,
+                                           runtime_lease=runtime_lease)
+        if isinstance(response, dict) and response.get("status") == "started":
+            transferred = True
     except Exception as exc:
         _swallowed("api.py:2958", exc, "fallback continued")
         return JSONResponse(status_code=409, content={
-            "message": "cannot create a recoverable project: " + str(exc),
+            "message": "cannot create or start a recoverable project: " + str(exc),
             "recoverability_error": True})
-
-    # Claim the processing flag synchronously — the worker thread also sets it,
-    # but only after it starts, so two rapid POSTs could otherwise both pass
-    # the guard above and run concurrently.
-    response = _start_existing_project(project["id"], payload)
+    finally:
+        if not transferred:
+            if project is not None:
+                _set_processing_project_state(
+                    str(project.get("id") or ""), "INTERRUPTED",
+                    "render worker did not start after project checkpoint creation")
+            runtime_lease.release()
     if isinstance(response, dict):
         # Auto-tune replays exactly this normalized request on a short stretch.
         import routes_autotune
@@ -5516,9 +6452,71 @@ def trigger_swap(payload: dict = Body(...)):
     return response
 
 
-def _run_swap(payload, *, output_directory=None):
-    from ui.main import prepare_environment
-    from roop.core import batch_process_regular
+def _commit_output_provenance(paths, payload):
+    from roop import provenance
+    from roop.provenance_v2 import publish_local_transaction
+
+    if not provenance.is_provenance_enabled():
+        raise RuntimeError("Verified output publication requires provenance signing to be enabled.")
+    model = str(payload.get("swap_model", getattr(roop_globals.CFG, "swap_model", "unknown")))
+    for path in paths:
+        if not os.path.isfile(path):
+            raise RuntimeError(f"Final output disappeared before provenance commit: {path}")
+    results = publish_local_transaction(
+        paths,
+        disclosure=provenance.get_provenance_disclosure(),
+        generator_version="roop-ultimate-v5",
+        settings={"swap_model": model},
+        hardware="UNKNOWN",
+    )
+    if len(results) != len(paths):
+        raise RuntimeError("Final output provenance transaction returned an incomplete result set.")
+    for path, result in zip(paths, results):
+        if result.get("status") != "VERIFIED_TRUSTED_KEY_AND_CONTENT":
+            raise RuntimeError(f"Final output provenance verification failed: {path}: {result.get('status')}")
+    return list(paths)
+
+
+def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_runtime_lease=True):
+    refused = _terms_refusal()
+    if refused is not None:
+        # This is the shared execution seam for the queue worker and autotune,
+        # in addition to the HTTP/CLI admission checks above. A refusal must not
+        # leave their synchronous busy flag set or look like a completed run.
+        roop_globals.processing = False
+        _progress.update({
+            "processing": False,
+            "progress": 0.0,
+            "error": "Accept the current intended-use terms before processing.",
+            "desc": "Terms required",
+        })
+        if runtime_lease is not None and release_runtime_lease:
+            runtime_lease.release()
+        return refused
+    if runtime_lease is None:
+        from update_lock import try_acquire_runtime_lease
+        try:
+            runtime_lease = try_acquire_runtime_lease()
+        except Exception as exc:
+            _swallowed("api.py:_run_swap.runtime_lease", exc, "admission refused", strict=False)
+            runtime_lease = None
+            admission_error = f"render admission could not verify updater state: {exc}"
+        else:
+            admission_error = "an update transaction is active or awaiting recovery"
+    else:
+        admission_error = "an update transaction is active or awaiting recovery"
+    if runtime_lease is None:
+        roop_globals.processing = False
+        _progress.update({"processing": False, "progress": 0.0,
+                          "error": admission_error, "desc": "Update transaction active"})
+        return JSONResponse(status_code=409, content={"message": admission_error})
+    try:
+        from ui.main import prepare_environment
+        from roop.core import batch_process_regular
+    except Exception:
+        if runtime_lease is not None and release_runtime_lease:
+            runtime_lease.release()
+        raise
 
     # THE TRY OPENS HERE, not below the preamble.  _start_existing_project
     # sets _progress["processing"] SYNCHRONOUSLY before spawning this thread,
@@ -5537,6 +6535,13 @@ def _run_swap(payload, *, output_directory=None):
     pause_state = {"requested": False, "acknowledged": False}
     target_context_lock_held = False
     try:
+        # Queue workers enter here directly, without _start_existing_project.
+        # Clear only a stale flag from the previous finished run. stop_swap
+        # sets the progress marker and flag together under this same short lock,
+        # so a cancellation delivered before this preamble cannot be erased.
+        with _run_control_lock:
+            if not _progress.get("stop_requested", False):
+                _stop_requested["flag"] = False
         # The render owns an immutable target context for its whole lifetime.
         # UI target switches wait until this finally block releases the lock;
         # they cannot replace TARGET_FACES while ProcessMgr is reading them.
@@ -5545,7 +6550,6 @@ def _run_swap(payload, *, output_directory=None):
         _procmgr_runtime.pause_controller.start()
         pause_state = _procmgr_runtime.pause_controller.snapshot()
         roop_globals.pause = bool(pause_state["requested"])
-        _stop_requested["flag"] = False
         # Queue and autotune start a render here directly, past the request handlers above: idempotent there, the only
         # normalisation for them. A bad field is raised as this render's error, inside the processing-flag guard.
         from roop import mouth_custody as _mouth_custody
@@ -5574,10 +6578,17 @@ def _run_swap(payload, *, output_directory=None):
             try:
                 changed = _project_checkpoint.finalize_inputs(project_id)
             except Exception as exc:
-                _swallowed("api.py:finalize_inputs", exc, "project keeps size+mtime identity")
-                changed = []
+                _swallowed("api.py:finalize_inputs", exc, "render refused")
+                changed = [f"project input digests could not be finalized: {exc}"]
             if changed:
                 raise ValueError("project inputs changed since the checkpoint: " + "; ".join(changed))
+            operation = str(payload.get("_consent_operation") or
+                            ("render" if payload.get("consent_attested") is True else "resume"))
+            allowed, consent_reason = _authorize_project_consent(project_id, payload, operation)
+            if not allowed:
+                raise PermissionError("project-specific authorization required: " + consent_reason)
+        else:
+            raise PermissionError("a durable project is required for scoped render authorization")
         if project_id:
             roop_globals._checkpoint_segment_callback = (
                 lambda writer, frame_idx=None, manager=None: _checkpoint_segment(
@@ -5650,7 +6661,6 @@ def _run_swap(payload, *, output_directory=None):
         _progress.update({"processing": True,
                           "paused": bool(pause_state["acknowledged"]),
                           "pause_requested": bool(pause_state["requested"]),
-                          "stop_requested": False,
                           "progress": _resume_context["base"], "desc": ("Paused" if pause_state["acknowledged"] else "Starting…"),
                           "error": ""})
         _run_stats.update({"start": time.time(), "frames_done": 0, "frames_total": 0, "duration_s": 0.0})
@@ -5803,7 +6813,14 @@ def _run_swap(payload, *, output_directory=None):
             })
             return
 
-        roop_globals.processing = True
+        # Serialize this last start transition with stop_swap. If stop wins,
+        # leave processing false; if start wins, stop immediately flips it back
+        # before the pipeline's cooperative frame boundary.
+        with _run_control_lock:
+            if _stop_requested["flag"]:
+                _progress["desc"] = "Stopping…"
+                return
+            roop_globals.processing = True
         target_idx = payload.get("target_index")
         if target_idx is not None:
             try:
@@ -5872,6 +6889,8 @@ def _run_swap(payload, *, output_directory=None):
             processing_request["swap_mode"],
         )
         roop_globals.is_preview = False
+        from roop.face_util import detector_failure_signatures, reset_detector_failures
+        reset_detector_failures()      # per job: the console warning prints once per process
         batch_process_regular(
             output_method, files_to_process, mask_engine, clip_text,
             render_flags["use_new_method"],
@@ -5901,7 +6920,24 @@ def _run_swap(payload, *, output_directory=None):
             stabilize_hf_texture_weight=float(payload.get("stabilize_hf_texture_weight", roop_globals.CFG.stabilize_hf_texture_weight)),
             input_facesets=run_facesets,
             selection_state=selection_state,
-            processing_request=processing_request)
+            processing_request=processing_request,
+            # API outputs can be modified by the optional post-swap passes. The final
+            # detached receipt is committed only after those passes finish.
+            defer_provenance=True,
+            cancelled=lambda: bool(_stop_requested["flag"]))
+
+        # batch_process_regular can return at its cancellation guard before
+        # core.batch_process resets the per-run finalization list. Handle the
+        # stop first so a previous run's stale finalization result is never
+        # allowed to turn this canceled start into a failure.
+        if _stop_requested["flag"]:
+            _progress["desc"] = "Stopped"
+            _push_log("⏹ Stopped — partial output was not recorded as completed", force=True)
+            return
+
+        # A swallowed detector exception writes frames through unswapped; say so in the job log, not only the console.
+        for _kind, _detail in detector_failure_signatures():
+            _push_log(f"DETECTOR FAILED on at least one frame, which was left unswapped: {_kind}: {_detail}", force=True)
 
         # Stage 4 (roop/finalize_output.py): a render whose output failed verification is a FAILED job, not a
         # COMPLETED one. The intermediate video was kept; the post-passes below would run on a missing file.
@@ -5912,18 +6948,6 @@ def _run_swap(payload, *, output_directory=None):
             raise RuntimeError("Output verification failed: " + "; ".join(_failed_finalize[0].get("problems") or ["unknown"])
                                + (f" (the intermediate video is kept at {_failed_finalize[0]['kept_intermediate']})"
                                   if _failed_finalize[0].get("kept_intermediate") else ""))
-
-        # batch_process_regular returns normally after a deliberate stop so it
-        # can finalize any partial output safely.  Do not treat that return as
-        # a successful run: post-passes, the Done state, and completed-history
-        # telemetry must never be applied to a truncated render.
-        if _stop_requested["flag"]:
-            _progress["desc"] = "Stopped"
-            # A user cancellation is not a render error. Keep it visually
-            # distinct from the warning/error glyphs so React does not put a
-            # deliberate stop in its Errors filter or red terminal styling.
-            _push_log("⏹ Stopped — partial output was not recorded as completed", force=True)
-            return
 
         # The 3-stage pipeline and its Stage 4 finalization are done: build the per-job report now so
         # /ws/telemetry and the history entry carry it (the upscale / interpolation passes below are not part
@@ -5986,10 +7010,15 @@ def _run_swap(payload, *, output_directory=None):
             except Exception:
                 traceback.print_exc()
 
-        _progress["progress"] = 1.0
-        _progress["desc"] = "Done"
-        _push_log("✓ Done", force=True)
         produced = _outputs_since(_pre_swap_outputs)
+        media_outputs = [path for path in produced if util.is_image(path) or util.is_video(path)]
+        if not media_outputs:
+            raise RuntimeError("No final media output was produced; the job cannot be published.")
+        _commit_output_provenance(media_outputs, payload)
+
+        _progress["progress"] = 1.0
+        _progress["desc"] = "Done with detector failures" if detector_failure_signatures() else "Done"
+        _push_log(f"✓ {_progress['desc']}", force=True)
         if project_id:
             inputs = _project_checkpoint.load(project_id).get("inputs") or {}
             _project_checkpoint.update_checkpoint(
@@ -6065,6 +7094,8 @@ def _run_swap(payload, *, output_directory=None):
         _active_project_id = ""
         if target_context_lock_held:
             _target_context_lock.release()
+        if runtime_lease is not None and release_runtime_lease:
+            runtime_lease.release()
 
 
 def _sync_pause_progress():
@@ -6147,8 +7178,18 @@ def _record_last_output(source_entry=None):
 
 @app.post("/api/stop")
 def stop_swap():
-    if not _progress["processing"]:
-        return {"status": "idle"}
+    with _run_control_lock:
+        if not _progress["processing"]:
+            return {"status": "idle"}
+        # Publish cancellation and clear the worker's shared processing bit
+        # atomically with respect to the API's final pipeline-start transition.
+        _stop_requested["flag"] = True
+        roop_globals.processing = False
+        _progress["paused"] = False
+        _progress["pause_requested"] = False
+        _progress["stop_requested"] = True
+        _progress["desc"] = "Stopping…"
+        active_project_id = _active_project_id
     # Clear pause too so a stop while paused fully aborts (wait loop checks both).
     _procmgr_runtime.pause_controller.cancel()
     roop_globals.pause = False
@@ -6156,14 +7197,8 @@ def stop_swap():
     # cancellation predicate. Keep the API progress flag true until the worker
     # reaches its finally block, so the UI can show "Stopping…" while the
     # partial output is finalized safely.
-    roop_globals.processing = False
-    _stop_requested["flag"] = True
-    _progress["paused"] = False
-    _progress["pause_requested"] = False
-    _progress["stop_requested"] = True
-    _progress["desc"] = "Stopping…"
-    if _active_project_id:
-        _set_processing_project_state(_active_project_id, "INTERRUPTED", "stopped by user")
+    if active_project_id:
+        _set_processing_project_state(active_project_id, "INTERRUPTED", "stopped by user")
     return {"status": "stopping", "stop_requested": True}
 
 
@@ -6187,13 +7222,49 @@ def pause_swap():
 
 
 @app.post("/api/resume")
-def resume_swap():
+def resume_swap(payload: dict = Body(default={})):
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    project_id = str(_active_project_id or "")
+    if not project_id:
+        return JSONResponse(status_code=403, content={
+            "message": "a project-scoped authorization is required to resume",
+            "consent_required": True})
+    try:
+        changed = _project_checkpoint.finalize_inputs(project_id)
+    except Exception as exc:
+        _swallowed("api.py:resume_swap.finalize_inputs", exc, "returning 409", strict=False)
+        changed = [f"project inputs could not be verified: {exc}"]
+    if changed:
+        return JSONResponse(status_code=409, content={
+            "message": "project inputs changed or could not be verified",
+            "reasons": changed})
+    allowed, reason = _authorize_project_consent(
+        project_id, payload if isinstance(payload, dict) else {}, "resume")
+    if not allowed:
+        return JSONResponse(status_code=403, content={
+            "message": "project-specific authorization required: " + reason,
+            "consent_required": True})
     state = _procmgr_runtime.pause_controller.resume()
     roop_globals.pause = False
     _progress["pause_requested"] = False
     _progress["paused"] = False
     _progress["desc"] = "Resuming…"
     return {"status": "resumed", "pause": state}
+
+
+# P5A: one process-wide counter stamps every status and preview response. The UI keeps the
+# highest seq it has accepted and drops older ones (transactions.js acceptSnapshot). The epoch
+# changes on every backend start, so a restart is never mistaken for a stale snapshot.
+_snapshot_lock = threading.Lock()
+_snapshot_seq = 0
+_SNAPSHOT_EPOCH = time.time_ns()
+def _next_snapshot_seq():
+    global _snapshot_seq
+    with _snapshot_lock:
+        _snapshot_seq += 1
+        return _snapshot_seq
 
 
 @app.get("/api/progress")
@@ -6277,6 +7348,7 @@ def get_progress():
     else:
         dur_s = float(_run_stats.get("duration_s") or 0.0)
     return {**_progress, "output": _last_output, "live_frame": "",
+            "snapshot_seq": _next_snapshot_seq(), "snapshot_epoch": _SNAPSHOT_EPOCH,
             "live_seq": runtime["frame_progress"]["live_seq"],
             # Seconds remaining as the TERMINAL's progress bar is showing them.
             # UNKNOWN between stages (nothing is counting frames during
@@ -6648,6 +7720,8 @@ import source_gallery as _source_gallery
 import routes_faceset as _routes_faceset
 import routes_facemgr as _routes_facemgr
 import routes_output as _routes_output
+import routes_angle_scan as _routes_angle_scan
+app.include_router(_routes_angle_scan.router)
 app.include_router(_routes_faceset.router)
 app.include_router(_routes_facemgr.router)
 import routes_identity_lab as _routes_identity_lab
@@ -6704,6 +7778,126 @@ app.include_router(_routes_frames.router)
 app.include_router(_routes_models.router)
 app.include_router(_routes_model_catalog.router)
 app.include_router(_enhancer_routes.router)
+
+
+# ── /ws/angle-scan hooks (routes_angle_scan.py) ──────────────────────────────
+def _angle_scan_resolve(payload):
+    """The target clip and person an angle scan runs on, and the person's
+    captured angle bank as the reference. Same activation and person lookup as
+    /api/target/auto_angles. ValueError carries the message the UI shows."""
+    payload = payload if isinstance(payload, dict) else {}
+    idx, media_id, error = _activate_target_from_payload(
+        payload, index=payload.get("index", state.selected_target_index))
+    if error is not None:
+        try:
+            message = json.loads(error.body).get("message")
+        except Exception as exc:  # noqa: BLE001 - only the message is wanted
+            _swallowed("api.py:_angle_scan_resolve", exc, "generic message used")
+            message = None
+        raise ValueError(message or "target media is not available")
+    if idx < 0 or idx >= len(list_files_process):
+        raise ValueError("no target selected")
+    target_path = list_files_process[idx].filename
+    if util.is_image(target_path) and not target_path.lower().endswith("gif"):
+        raise ValueError("angle capture needs a video target")
+    person_id = _target_person_id_for_payload(payload)
+    if person_id is None:
+        raise ValueError("select a target person first")
+    bank = []
+    for i in _target_face_indices_for_person(person_id):
+        emb = getattr(roop_globals.TARGET_FACES[i], "embedding", None)
+        if emb is not None:
+            bank.append(np.asarray(emb, dtype=np.float32).reshape(-1))
+    if not bank:
+        raise ValueError("capture this person once first - the scan matches against their captured face")
+    return {"media_path": target_path, "media_id": media_id, "person_id": person_id,
+            "references": np.stack(bank)}
+
+
+def _angle_scan_busy():
+    return bool(_progress.get("processing"))
+
+
+def _angle_scan_apply(person_id, media_id, media_path, picks):
+    """Append the portfolio's frames to the person's angle bank, exactly as
+    auto_angles banks a harvested angle (same five parallel lists, then the
+    context save). Each pick is re-detected at its frame so the banked Face is
+    a full detector+recogniser Face; a pick whose face is not found again
+    (IoU < 0.3) or that is a near-duplicate of a banked angle is skipped."""
+    from roop.face_util import get_all_faces, _attach_source_crops, clamp_cut_values
+    added, skipped = [], []
+    with _target_context_lock:
+        active = getattr(state, "active_target_media_id", None)
+        if media_id is not None and active is not None and active != media_id:
+            raise ValueError("the active target changed since the scan; scan again")
+        person_indices = _target_face_indices_for_person(person_id)
+        if not person_indices:
+            raise ValueError("that person no longer exists")
+        raw_group = roop_globals.TARGET_FACE_GROUP[person_indices[0]]
+
+        def _unit(v):
+            v = np.asarray(v, dtype=np.float32).reshape(-1)
+            n = float(np.linalg.norm(v))
+            return v / n if n > 1e-9 else None
+
+        bank = [u for u in (_unit(getattr(roop_globals.TARGET_FACES[i], "embedding", None))
+                            for i in person_indices
+                            if getattr(roop_globals.TARGET_FACES[i], "embedding", None) is not None)
+                if u is not None]
+        for pick in picks:
+            img = get_video_frame(media_path, int(pick["frame_idx"]) + 1)
+            if img is None:
+                skipped.append({"bin": pick["bin"], "reason": "unreadable frame"})
+                continue
+            want = [float(v) for v in pick["bbox"]]
+            best, best_iou = None, 0.0
+            for f in get_all_faces(img) or []:
+                box = [float(v) for v in f.bbox]
+                ix = max(0.0, min(want[2], box[2]) - max(want[0], box[0]))
+                iy = max(0.0, min(want[3], box[3]) - max(want[1], box[1]))
+                inter = ix * iy
+                union = ((want[2] - want[0]) * (want[3] - want[1])
+                         + (box[2] - box[0]) * (box[3] - box[1]) - inter)
+                iou = inter / union if union > 0 else 0.0
+                if iou > best_iou:
+                    best, best_iou = f, iou
+            if best is None or best_iou < 0.3:
+                skipped.append({"bin": pick["bin"], "reason": "face not found again at that frame"})
+                continue
+            e = _unit(getattr(best, "embedding", None)) if getattr(best, "embedding", None) is not None else None
+            if e is None:
+                skipped.append({"bin": pick["bin"], "reason": "no embedding"})
+                continue
+            if bank and max(float(b @ e) for b in bank if b.shape == e.shape) > 0.97:
+                skipped.append({"bin": pick["bin"], "reason": "already in the angle bank"})
+                continue
+            (sx, sy, ex, ey) = best["bbox"].astype("int")
+            sx, ex, sy, ey = clamp_cut_values(sx, ex, sy, ey, img)
+            crop = img[sy:ey, sx:ex]
+            if crop.size < 1:
+                skipped.append({"bin": pick["bin"], "reason": "empty crop"})
+                continue
+            _attach_source_crops(best, img)
+            roop_globals.TARGET_FACES.append(best)
+            roop_globals.TARGET_FACE_GROUP.append(raw_group)
+            roop_globals.TARGET_FACE_PERSON_IDS.append(person_id)
+            roop_globals.TARGET_REFERENCE_FACE_IDS.append(new_target_reference_face_id())
+            ui_globals.ui_target_thumbs.append(util.convert_to_gradio(crop))
+            bank.append(e)
+            added.append({"bin": pick["bin"], "frame_idx": int(pick["frame_idx"]),
+                          "index": len(roop_globals.TARGET_FACES) - 1})
+        if added:
+            print(f"[AngleScan] +{len(added)} angle(s) for {person_id}: "
+                  + ", ".join(a["bin"] for a in added)
+                  + (f"; skipped {len(skipped)}" if skipped else ""), flush=True)
+        _save_active_target_context_locked()
+        return _target_faces_payload({"added": len(added), "added_bins": added, "skipped": skipped})
+
+
+_routes_angle_scan.resolve_target = _angle_scan_resolve
+_routes_angle_scan.is_busy = _angle_scan_busy
+_routes_angle_scan.apply_to_person = _angle_scan_apply
+_routes_angle_scan.get_source_faceset = lambda index: roop_globals.INPUT_FACESETS[index]
 
 
 def _ws_frame_source(index: int, frame: int, width: int, quality: int):
@@ -7218,21 +8412,48 @@ async def timeline_import_otio(request: Request):
 
 @app.post("/api/provenance/verify")
 async def provenance_verify(request: Request):
-    from roop import provenance
     data = await request.json() if request.headers.get("content-type") == "application/json" else {}
     file_path = str(data.get("file_path") or "")
 
-    valid, manifest, reason = provenance.extract_and_verify_file(file_path)
-    return {"status": "ok" if valid else "error", "verified": valid, "manifest": manifest, "reason": reason}
+    # A request must not turn this local endpoint into a file-reading oracle.
+    # Provenance checks are limited to app-generated outputs; uploads, facesets
+    # and arbitrary local paths are not verification targets here.
+    output_root = getattr(roop_globals, "output_path", None)
+    confined_path = (
+        _safe_paths.confine_file(file_path, roots=[output_root])
+        if output_root and os.path.isdir(output_root) else None
+    )
+    if not confined_path:
+        return JSONResponse(status_code=403, content={
+            "status": "error",
+            "verified": False,
+            "manifest": None,
+            "reason": "provenance verification is limited to the configured output folder",
+        })
+
+    result = _routes_output.verify_output_provenance(confined_path)
+    status = result.get("status", "INVALID_SIGNATURE")
+    content_verified = status in {"VERIFIED_TRUSTED_KEY_AND_CONTENT", "VERIFIED_UNTRUSTED_KEY_CONTENT"}
+    return {
+        "status": status,
+        "verified": status == "VERIFIED_TRUSTED_KEY_AND_CONTENT",
+        "content_verified": content_verified,
+        "trusted": status == "VERIFIED_TRUSTED_KEY_AND_CONTENT",
+        "manifest": result.get("manifest"),
+        "reason": result.get("reason", ""),
+        "origin_claim": result.get("origin_claim", ""),
+    }
 
 
 @app.get("/api/provenance/receipt")
 def provenance_receipt():
     from roop import provenance
+    from roop import provenance_v2
     return {
         "status": "ok",
-        "schema": provenance.PROVENANCE_SCHEMA,
-        "receipt_hash": provenance.get_stage14_hardware_receipt_hash(),
+        "schema": provenance_v2.RECEIPT_SCHEMA,
+        "algorithm": provenance_v2.ALG,
+        "legacy_schema": provenance.PROVENANCE_SCHEMA,
         "disclosure": provenance.get_provenance_disclosure(),
         "enabled": provenance.is_provenance_enabled(),
         "watermark_enabled": provenance.is_watermark_enabled(),
@@ -7308,8 +8529,10 @@ def run_api():
     except ValueError:
         port = 8001
     # Loopback unless share mode was asked for explicitly; then every
-    # interface, announced, with the per-launch token. See api_access.
+    # interface, announced, with the per-launch token and HTTPS-only remote
+    # access. Trust forwarded HTTPS only from the same-host loopback proxy.
     policy = _api_access.get_policy()
     if policy.share:
         print(policy.banner(port), flush=True)
-    uvicorn.run(app, host=policy.host, port=port, log_level="error")
+    uvicorn.run(app, host=policy.host, port=port, log_level="error", proxy_headers=True,
+                forwarded_allow_ips="127.0.0.1,::1")

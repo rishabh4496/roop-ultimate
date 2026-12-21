@@ -113,3 +113,12 @@ def test_sampler_rejects_malformed_shapes_and_out_of_range_inputs():
         sample_oral_layer(image, grid, _OffsetWarp(), alpha, np.ones((3, 2)))
     with pytest.raises(ValueError):
         sample_oral_layer(np.full((2, 2, 3), -0.1), grid, _OffsetWarp(), alpha)
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

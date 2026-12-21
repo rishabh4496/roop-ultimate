@@ -46,6 +46,8 @@ export const DEFAULT_FX = {
   palette: 'magenta',     // accent family: magenta, cyan, ember, aurora, mono
   boot: true,             // the boot sequence on the first load of a session
   sunray: true,           // the light sweep across titles
+  motionMode: 'signature', // signature, quiet or instant (see motionGovernor.js)
+  detentAudio: false,     // a muted-by-default click on style and action buttons
 };
 
 function load() {

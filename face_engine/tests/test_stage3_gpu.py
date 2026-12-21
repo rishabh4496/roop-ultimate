@@ -8,6 +8,7 @@ do not wait on TensorRT engine builds; precision is exercised by
 """
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ pytest.importorskip("kornia")
 
 from face_engine.core.config import EngineConfig, Provider
 from face_engine.core.execution import ExecutionEngine
+from face_engine.core.registry import ModelUnavailableError
 from face_engine.models.zoo import build_default_registry
 from face_engine.pipeline.aligner import warp_face_inverse_cuda
 from face_engine.pipeline.detector import GPUDetections, SCRFDDetector
@@ -60,7 +62,18 @@ def _to_uint8(t: torch.Tensor) -> np.ndarray:
 
 @pytest.fixture(scope="module")
 def registry():  # type: ignore[no-untyped-def]
-    return build_default_registry()
+    result = build_default_registry()
+    required = (
+        "scrfd_10g_bnkps", "arcface_w600k_r50", "hyperswap_1a_256", "inswapper_128",
+        "restoreformer_plus_plus", "liveportrait_motion", "liveportrait_appearance",
+        "liveportrait_stitching", "liveportrait_eye", "gpen_bfr_512", "liveportrait_landmark",
+    )
+    try:
+        for name in required:
+            result.ensure(name, show_progress=False)
+    except ModelUnavailableError as exc:
+        pytest.skip(f"GPU stage tests require admitted local model artifacts: {exc}")
+    return result
 
 
 @pytest.fixture(scope="module")
@@ -145,6 +158,9 @@ def test_verifier_catches_instance_norm_cross_talk(registry, tmp_path: Path) -> 
     onnx_batch.make_batch_dynamic(model)  # no decompose_instance_norm
     broken = tmp_path / "hyperswap_broken.onnx"
     onnx.save(model, str(broken))
+    onnx_batch._remember_derived(
+        source, broken, hashlib.sha256(source.read_bytes()).hexdigest(),
+        {"kind": "test-candidate", "rule": onnx_batch._RULE}, verified=False)
     with pytest.raises(ValueError, match="differ from the reference"):
         onnx_batch.verify_batch_equivalence(source, broken)
 

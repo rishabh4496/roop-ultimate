@@ -1,0 +1,53 @@
+{
+  "reviewer_id": "P2ABReviewer_20261220",
+  "writer_id": "claude-p2b-writer",
+  "decision": "FAIL",
+  "scope": "Independent read-only review of V5 stage P2B (visibility-qualified alignment, observed-versus-predicted geometry) against playbook section P2B and the check_contracts in docs/audits/2027-v5/evidence/v5-stage-manifest.json. SHA-256 of reviewed files: app/roop/visibility_alignment.py 10f565c0a42b177ed506d0535803464459395874105187861f5ba90fecf972a4; app/tests/test_visibility_alignment.py f0985ca41316eb3c681cd11b267fb4775fb3c733b91f135c3a6248d5a3abc7b3; app/roop/face_util.py e43a1fe6c3fd238c9279e91974036b2f54eab4f5ebb9bf282742ea6a5c1e45a0; app/roop/orientation.py 0282383d14bcf1c12fd917aea29b153e9b0d7a25b35fcbc75d7f8670f0d65476; docs/audits/2027-v5/evidence/v5-stage-manifest.json ca7aa91b1e696c0179643c0e308f1c3baaa7ea9fa597431d82dd21096e679a39. Required command (P2B.alignment-tests), run_pytest.py from worktree root with app venv: 162 passed, 265 subtests passed, exit 0. Probe (scratchpad p2b_probe.py, read-only, loads visibility_alignment.py by file path): five collinear source points returned a 2x3 matrix; two-point fit returned a matrix; collinear reversed target returned scale c=-2 (negative c). Production import check: grep of app and face_engine for visibility_alignment returns only test and probe files.",
+  "findings": [
+    {
+      "status": "blocked",
+      "summary": "visibility_alignment.py is not wired into production. No module under app/roop or face_engine imports it; only app/tests (test_visibility_alignment.py and probes) do. The production crop is face_util.estimate_norm (unweighted SimilarityTransform, face_util.py:3264-3300) called by align_crop (face_util.py:3303-3305). The playbook requires a single owner for correction in visibility_alignment.py and a mapped callsite list before editing face_analyser.py and face_util.align_crop. That callsite mapping is absent.",
+      "paths": ["app/roop/visibility_alignment.py:1-30", "app/roop/face_util.py:3264-3305", "app/tests/test_visibility_alignment.py:16-19"]
+    },
+    {
+      "status": "blocked",
+      "summary": "P2B.ALIGNMENT_QUALIFICATION: no AlignmentQualification record exists (grep of app/roop returns nothing). weighted_similarity (visibility_alignment.py:66-93) gates only on total weight and on var < 1e-9 (lines 77 and 82-84). It does not check rank, collinearity or condition, and it does not check sparse visible support. Probe: five collinear points returned a matrix; a two-point fit returned a matrix. The playbook says to fall back or abstain on sparse or collinear support (P2B bullet 2).",
+      "paths": ["app/roop/visibility_alignment.py:66-93", "app/roop/visibility_alignment.py:208-211"]
+    },
+    {
+      "status": "blocked",
+      "summary": "Positive scale is not enforced. weighted_similarity returns c*R with c = sum(D*diag(S))/var (visibility_alignment.py:91-93) and never checks c > 0. Probe: the reversed collinear target returned c = -2, a 180-degree rotation written with a negative scale. The playbook requires a positive similarity scale (P2B bullet 2, and the s>0 constraint in the fit formula). decompose (line 101-105) gives a positive scale only by accident of the hypot.",
+      "paths": ["app/roop/visibility_alignment.py:91-93", "app/roop/visibility_alignment.py:101-105"]
+    },
+    {
+      "status": "blocked",
+      "summary": "P2B.VISIBLE_SUPPORT: imputed keypoints carry no provenance. reconstruct_keypoints rebuilds occluded primary keypoints from the prior observation and sets their weight to 0.6 (visibility_alignment.py:200-205). It returns (kps, weights, count) and no predicted/imputed flag, so a caller cannot tell a rebuilt point from a measured one. The playbook says imputed points keep predicted=true and must never boost measured coverage. No test checks this (test_visibility_alignment.py has no provenance assertion). The coverage count used at line 195 counts raw weights, so it does not mix in rebuilt points, but that is not the same as provenance.",
+      "paths": ["app/roop/visibility_alignment.py:174-205", "app/tests/test_visibility_alignment.py:129"]
+    },
+    {
+      "status": "blocked",
+      "summary": "P2B.VISIBLE_SUPPORT and P2B.CROP_CONSUMER evidence artifacts are absent. docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json, P2B.CROP_CONSUMER.json and P2B.ALIGNMENT_QUALIFICATION.json do not exist (allow_unverified false). The check contracts fail on evidence before any code question.",
+      "paths": ["docs/audits/2027-v5/evidence/v5-stage-manifest.json (P2B check_contracts)", "docs/audits/2027-v5/evidence/checks/"]
+    },
+    {
+      "status": "blocked",
+      "summary": "P2B.CROP_CONSUMER: crop assembly is not tested against rendered landmarks. align_crop (face_util.py:3303-3320) uses the unweighted estimate_norm and replicates frame edges. The P2B test anchors (test_stage3_single_resample_paste, test_nonfrontal_mask_path, test_pose_quality and others) pass, but the playbook asks for tests of crop assembly and actual rendered landmarks, not only solver output. No such test was found among the P2B anchors. The 3D pose, 6D orthogonalization and quaternion geodesic rules (playbook P2B bullets 3 and 4) were not reviewed in this pass and are UNVERIFIED.",
+      "paths": ["app/roop/face_util.py:3303-3320", "app/roop/face_util.py:3264-3300"]
+    },
+    {
+      "status": "resolved",
+      "summary": "Weighted Umeyama core is correct for the stated objective. weighted_similarity normalises weights (visibility_alignment.py:75-79), centres both sets (:80-84), excludes reflection by flipping the last singular direction when det(U)det(Vt) < 0 (:87-90), and returns the closed-form scale and translation (:91-93). The test file checks exact round trip, a degenerate case, and the weighted-versus-unweighted corrupted-landmark case (test_visibility_alignment.py:64-89).",
+      "paths": ["app/roop/visibility_alignment.py:66-93", "app/tests/test_visibility_alignment.py:64-89"]
+    },
+    {
+      "status": "resolved",
+      "summary": "Visibility weights and bilinear sampling are bounded and finite. visibility_weights clamps to [floor, 1] (visibility_alignment.py:61-63). sample_probability returns zero off-map and clips the output (:45-58). Robust IRLS in consensus_transform uses a declared residual unit (pixels, scale = 1.4826 * median * keep at :156) with a deterministic LMedS seed (:124).",
+      "paths": ["app/roop/visibility_alignment.py:45-63", "app/roop/visibility_alignment.py:114-164"]
+    },
+    {
+      "status": "blocked",
+      "summary": "P2B.INDEPENDENT-REVIEW (this record): performed with the required runner and command. Must-fix blockers above keep this stage at FAIL. Not reviewed in this pass and therefore UNVERIFIED: 6D pose orthogonalization (engine3d/kinematics.py:299-409), quaternion geodesic, dt and time-base reset rules, and the real authorized partial-profile clip evidence the exit requires.",
+      "paths": ["docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220.md"]
+    }
+  ]
+}

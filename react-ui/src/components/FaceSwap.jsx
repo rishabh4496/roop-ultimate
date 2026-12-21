@@ -1773,7 +1773,7 @@ export default function FaceSwap({
     
     previewBusyRef.current = true;
     setPreviewing(true);
-    // Safety net: the first run of a new model downloads it and builds a
+    // Safety net: the first run can build a
     // TensorRT/CUDA engine (minutes). Abort after 15 min so a genuine hang can
     // never wedge the single-flight guard permanently.
     const ctrl = new AbortController();
@@ -2003,7 +2003,7 @@ export default function FaceSwap({
           delete upscaleIntervalsRef.current[label];
         }
         setUpscaleRenderTimers((prev) => ({ ...prev, [label]: null }));
-        // Fail silently (a model may fail to download or init on a single frame)
+        // Fail silently when an optional model is unavailable or fails to init on a single frame
       }
     }
   };
@@ -3588,7 +3588,7 @@ export default function FaceSwap({
           <Select label="Face selection" value={p.face_detection_mode} onChange={(v) => set('face_detection_mode', v)} options={meta.face_detection_modes} />
           <Select
             label="Detector engine"
-            info="RetinaFace R50 is the safest pick: it was the only engine that held full recall as a face grew to fill the frame, where SCRFD (the stock default) and RetinaFace 10g both dropped to zero. Prefer it unless you need the speed. YOLOFace is often better on steep profiles and partially occluded faces. YuNet is the lightest. SCRFD is fast and accurate on frontal faces but the weakest on close-ups. All engines reuse the same identity/landmark models; alternates download a small model on first use."
+            info="RetinaFace R50 is the safest pick: it was the only engine that held full recall as a face grew to fill the frame, where SCRFD (the stock default) and RetinaFace 10g both dropped to zero. Prefer it unless you need the speed. YOLOFace is often better on steep profiles and partially occluded faces. YuNet is the lightest. SCRFD is fast and accurate on frontal faces but the weakest on close-ups. All engines reuse the same identity/landmark models; alternates require their verified model files to be installed before use. Startup and rendering do not fetch them automatically."
             value={p.detector_engine || 'scrfd'}
             onChange={(v) => set('detector_engine', v)}
             options={meta.detector_engines || ['scrfd', 'yoloface', 'retinaface', 'retinaface_r50', 'retinaface_r50_gpu', 'yunet']}
@@ -3987,11 +3987,11 @@ export default function FaceSwap({
               <Slider label="Eyes height" info="Stretches the region vertically only. Raise it to include the brow line and lower lid; keep it low to avoid pulling the target's eyebrows back in." min={0.3} max={2} step={0.05} value={num(p.eyes_radius_y, 1)} onChange={(v) => set('eyes_radius_y', v)} defaultValue={FACESWAP_DEFAULTS.eyes_radius_y} />
             </>
           )}
-          <Slider label="Expression transfer strength" info="Puts the TARGET's own expression (mouth, brows, jaw) back onto the swapped face using LivePortrait. Swappers pull faces toward the average expression of their training data, so laughing, crying and grimacing come out flattened — this reads the expression off the original frame and re-applies it. 0 = off (bit-exact no-op); 1 adopts the target's expression; above 1 exaggerates past it. Head pose cannot drift by construction. The eyes are NOT moved by this slider — see Eye-gaze follow and Blink sync. Cost, measured 2026-09-25 on hyperswap + Restore Ultra over 1014 frames: identity to the source 0.596 → 0.512 at 1.0, because LivePortrait re-renders the whole face; ~34 ms per face on TensorRT. Downloads ~537MB on first use; needs TensorRT (the CPU fallback is ~1.9s per face)." min={0} max={2} step={0.05} value={num(p.expression_restore_strength, 0)} onChange={(v) => set('expression_restore_strength', v)} defaultValue={FACESWAP_DEFAULTS.expression_restore_strength} />
+          <Slider label="Expression transfer strength" info="Puts the TARGET's own expression (mouth, brows, jaw) back onto the swapped face using LivePortrait. Swappers pull faces toward the average expression of their training data, so laughing, crying and grimacing come out flattened — this reads the expression off the original frame and re-applies it. 0 = off (bit-exact no-op); 1 adopts the target's expression; above 1 exaggerates past it. Head pose cannot drift by construction. The eyes are NOT moved by this slider — see Eye-gaze follow and Blink sync. Cost, measured 2026-09-25 on hyperswap + Restore Ultra over 1014 frames: identity to the source 0.596 → 0.512 at 1.0, because LivePortrait re-renders the whole face; ~34 ms per face on TensorRT. Requires ~537MB of installed model files and TensorRT before use; normal startup and rendering do not fetch them (the CPU fallback is ~1.9s per face)." min={0} max={2} step={0.05} value={num(p.expression_restore_strength, 0)} onChange={(v) => set('expression_restore_strength', v)} defaultValue={FACESWAP_DEFAULTS.expression_restore_strength} />
           {num(p.expression_restore_strength, 0) > 0 && (
             <Select label="Expression region" info="Which part of the face the expression strength applies to: 'all' (mouth, brows, jaw), 'lips' only, or 'eyes' (nothing — the eyes have their own controls below)." value={p.expression_restore_region || 'all'} onChange={(v) => set('expression_restore_region', v)} options={['all', 'lips', 'eyes']} />
           )}
-          <Toggle label="Blink sync" info="Makes the swapped face blink when the target does, with LivePortrait's own eyelid-retargeting network: the lid opening is measured on the target and on the swapped face (LivePortrait's 203-point landmarker) and the lids are driven to the target's. Measured 2026-09-25 over 1014 frames with 66 closed-eye frames: the plain swap kept the eyes OPEN on 67% of the target's blinks; blink sync closes them on 97%, cuts lid error 0.044 → 0.019, closes eyes that should be open on 0.1% of frames, and costs identity 0.596 → 0.590. The best eye setting measured — use it without Eye-gaze follow. Works at Expression strength 0. Downloads ~115MB on first use." checked={!!p.expression_blink_sync} onChange={(v) => set('expression_blink_sync', v)} />
+          <Toggle label="Blink sync" info="Makes the swapped face blink when the target does, with LivePortrait's own eyelid-retargeting network: the lid opening is measured on the target and on the swapped face (LivePortrait's 203-point landmarker) and the lids are driven to the target's. Measured 2026-09-25 over 1014 frames with 66 closed-eye frames: the plain swap kept the eyes OPEN on 67% of the target's blinks; blink sync closes them on 97%, cuts lid error 0.044 → 0.019, closes eyes that should be open on 0.1% of frames, and costs identity 0.596 → 0.590. The best eye setting measured — use it without Eye-gaze follow. Works at Expression strength 0. Requires ~115MB of installed model files; normal startup and rendering do not fetch them." checked={!!p.expression_blink_sync} onChange={(v) => set('expression_blink_sync', v)} />
           <Slider label="Eye-gaze follow" info="Weight on LivePortrait's eye keypoints, which carry both where the eye looks and how open the lids are. 0 = the swap's own eyes. MEASURED 2026-09-25, 1014 frames: at 1.0 the eye-direction error got WORSE, not better (0.043 → 0.055, dark-iris position on wide-open eyes) — the swap already keeps the target's eye direction and re-rendering the eyes adds error. It does catch blinks (100%) but less precisely than Blink sync, and together with Blink sync the lids are worse than Blink sync alone (lid error 0.040 vs 0.019). Kept for footage where the swap's eye direction is visibly wrong; check the result." min={0} max={1} step={0.05} value={num(p.expression_gaze_follow, 0)} onChange={(v) => set('expression_gaze_follow', v)} defaultValue={FACESWAP_DEFAULTS.expression_gaze_follow} />
         </InspectorGroup>
 

@@ -1,0 +1,63 @@
+{
+  "reviewer_id": "P1CReviewer_20261220_fixed",
+  "writer_id": "claude-p1c-writer",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent re-review of V5 stage P1C after the writer's fixes, read-only on source. The earlier FAIL record (P1C-independent-review-20261220.json/.md) is kept unchanged. SHA-256 (sha256sum) of the files reviewed: portable/bootstrap.py 12af1c895b86e99e4d50d98766e83b24dfb31018a1418991fbccf9a6f47f823a; portable/run.bat 032611b2db8365a55e7327df3c417b2deaa8be6d35c7ef363da917badeca0936; portable/run.sh 331835b19e81dee84c5dfe39748dd36c24f592ad26321ded6f1c3db35fafcf6b; app/install_state.py ec76d266527b8c71e6c950d5187d870d3297508ee7f8f66578898e3e6aeb3c88; start_react.js 79b9d490bd56653bbe14cb1c02444f2bcdedbfb8c1dfbc8ffc5b515f8b86025f; install.js 420b7e819aa59b17914843ca264443e1e085256debf2672e625601d4922480ad; update.js 4b140ba15de27448f94501d13b3eb24c056434d9038b8568b319a814e25b24b2; app/verify_ort.py d31603feb2eea5eb70ac4b2ea75ef08f232ad7408243f378a75b76b16ce14dca; app/tests/test_p1c_review_fixes.py a49f2b80316a2f637bcf00bbeef11f9a3fd1e9acbaa1c553efe1940858cace76; app/tests/test_p1c_offline_bootstrap.py d803ca14f1b10d3d82dc20f0204ddbefcba2c48ce84d3d6ca32797ecb741437d; portable/wheels/bundle.json 2f1c59f0261aba648d11d1ef12b658ec44f09ebd1678153129238d200857902b; docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180052Z.log 2f7f0c2d08e306340407c04852f858e1d72f0e06aafd937f341d2b775982b279. Commands: run_pytest.py (app venv) on app/tests/test_p1c_review_fixes.py, test_p1c_offline_bootstrap.py, test_install_state.py, test_golden_clean_install.py, test_fresh_install_tensorrt.py, test_standalone_install.py -> 39 passed, 2 skipped, exit 0. python -m compileall -q app/roop face_engine -> exit 0. bundle.json inventories 185 files (140 wheels/, 2 vendor/, 43 ui/). No download, bundle build or run.bat was performed by the reviewer.",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "FFmpeg early return fixed. ensure_ffmpeg now returns only when both ffmpeg and ffprobe pass _tool_starts (ffmpeg -version and ffprobe -version, return code 0). A broken or missing ffprobe is no longer accepted. The start check is a version call, not a codec encode/decode smoke test; that smaller smoke check is a limit, not a blocker.",
+      "paths": ["portable/bootstrap.py:452-458", "portable/bootstrap.py:461-469", "portable/bootstrap.py:493-495"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1C independent review",
+      "target_stage": "P8G",
+      "summary": "Limit: the floating-download and unverified-download gaps are closed. A ROOP_FFMPEG_URL override now requires ROOP_FFMPEG_SHA256 (refused online and offline), a 'latest' URL with a digest is refused, and every built-in pin has a digest that _verify_sha256 checks. Carried: the two macOS evermeet.cx pins (bootstrap.py:74-77) have no published checksum and remain trust-on-first-download; the pins are recorded in the code comment at :60-66. Needs a re-pin from a source that publishes a digest, or an owner acceptance.",
+      "paths": ["portable/bootstrap.py:169-172", "portable/bootstrap.py:339-341", "portable/bootstrap.py:464-465", "portable/bootstrap.py:474-478", "portable/bootstrap.py:74-77", "portable/bootstrap.py:581-584"]
+    },
+    {
+      "status": "resolved",
+      "summary": "The launchers now honour the bundle's offline default. run.bat:36-40 and run.sh:59-67 set offline when portable/wheels/bundle.json exists, --online overrides, and --offline forces it, matching bootstrap.py main (:713). Offline with no bundled uv archive stops before any GitHub fetch (run.bat:49-52, run.sh:76-79); uv venv runs with --offline --no-python-downloads (run.bat:67-68, run.sh:90-91).",
+      "paths": ["portable/run.bat:36-40", "portable/run.bat:49-52", "portable/run.bat:67-68", "portable/run.sh:59-67", "portable/run.sh:76-79", "portable/run.sh:90-91", "portable/bootstrap.py:712-716"]
+    },
+    {
+      "status": "resolved",
+      "summary": "The V2 UI build is now in the offline inventory. _bundle_files_sha256 digests react-ui-v2/dist as ui/<relpath> (bootstrap.py:193-197). ensure_ui offline refuses a bundle without ui/ entries and verifies them before accepting dist/index.html (:504-512). Checked: bundle.json lists 43 ui/ entries and a test (test_an_altered_ui_build_is_rejected_offline) rejects an altered build. Note: the normal (online) install does not hash the locally built dist; that is expected because it is built on this machine.",
+      "paths": ["portable/bootstrap.py:181-198", "portable/bootstrap.py:504-512", "portable/wheels/bundle.json", "app/tests/test_p1c_review_fixes.py:34"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1C independent review",
+      "target_stage": "P8G",
+      "summary": "Limit: normal Start still has two network-capable or unguarded steps. The npm ci repair (start_react.js:43-46 and :83-86) now breaks on the [build-verify] FAIL marker (:47-50 and :89-92), which resolves the skipped-break part. Still open: the npm ci repair runs whenever vite is missing and is not offline-guarded, and the unconditional uv pip install numpy==1.26.4 (:111-117) has no break. The numpy step is a no-op when the pin is satisfied, so it is a limit, not a blocker. Target: make Start offline-only and gate repairs behind the offline flag.",
+      "paths": ["start_react.js:43-53", "start_react.js:80-90", "start_react.js:110-119"]
+    },
+    {
+      "status": "resolved",
+      "summary": "The completion manifest no longer records local absolute paths. commit() rewrites python_executable and onnxruntime_path through _portable_path (install_state.py:276-281 and :314-316): inside the project the path becomes relative, outside it only the file name is kept. The intermediate runtime/runtime-verification.json written by verify_ort.py (verify_ort.py:341, :350) still holds absolute paths, but it stays under runtime/ and is not the completion marker. A test (test_paths_outside_the_project_keep_only_the_file_name) covers the rule.",
+      "paths": ["app/install_state.py:276-281", "app/install_state.py:314-316", "app/verify_ort.py:341", "app/verify_ort.py:350", "app/tests/test_p1c_review_fixes.py:53"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1C independent review",
+      "target_stage": "P8G",
+      "summary": "Limit (not fixed): the bundle build still mixes indexes. bootstrap.py:605-607 passes --index-url <group index> together with --extra-index-url https://pypi.org/simple for each provisioning group, and the constraints file (:619-622) covers only exact == pins. A same-named PyPI package can still compete with the intended wheel for the non-pinned requirements. The constrained-lock fix is still needed before the bundle is treated as a reproducible closure.",
+      "paths": ["portable/bootstrap.py:603-607", "portable/bootstrap.py:619-624"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1C independent review",
+      "target_stage": "P8G",
+      "summary": "Limit (not fixed): no hash-locked closure and no SBOM. app/requirements.txt still has no --hash entries and install_dependencies still runs an unlocked uv pip install -r (bootstrap.py:306). The per-profile lock digest, wheel-hash inventory and native-binary SBOM the playbook asks for are not generated. The bundle inventory (files_sha256 in bundle.json) hashes the wheels that were built, which is an integrity record for the bundle, not a lock.",
+      "paths": ["app/requirements.txt", "portable/bootstrap.py:296-306", "portable/wheels/bundle.json"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1C independent review",
+      "target_stage": "P8G",
+      "summary": "Partly resolved, limit remains: _manifest_valid now requires installer_version == INSTALLER_VERSION (install_state.py:157-158), so a manifest from an older installer is rejected and the message at :199 is accurate. Carried: repository_commit in the manifest is not compared with the current HEAD, so a manifest from a different commit of the same installer passes. Target: compare repository_commit on check_ready and update.",
+      "paths": ["app/install_state.py:146-158", "app/install_state.py:191-205", "app/install_state.py:208-215"]
+    }
+  ]
+}

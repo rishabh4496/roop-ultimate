@@ -321,6 +321,17 @@ class TestConfidenceAwareInterpolation(unittest.TestCase):
         self.assertTrue(is_disc)
         self.assertIn("identity_drift", reason)
 
+    def test_malformed_or_nonfinite_bounding_boxes_are_discontinuous(self):
+        for bbox in ([0.0, 0.0, 10.0], [0.0, 0.0, float("nan"), 10.0],
+                     [0.0, 0.0, 0.0, 10.0]):
+            face_a = _mock_face(100.0)
+            face_b = _mock_face(110.0)
+            face_b["bbox"] = np.asarray(bbox, dtype=np.float64)
+            is_disc, reason = ConfidenceAwareInterpolator.check_discontinuity(
+                face_a, face_b, span_frames=3)
+            self.assertTrue(is_disc, bbox)
+            self.assertEqual(reason, "invalid_bounding_box")
+
     def test_cubic_hermite_endpoint_velocity_matching(self):
         """Cubic Hermite interpolation produces continuous velocities at endpoints."""
         f_a = _mock_face(100.0)

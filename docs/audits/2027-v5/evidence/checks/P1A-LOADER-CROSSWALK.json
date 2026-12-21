@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1A",
+  "check_id": "P1A-LOADER-CROSSWALK",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "The required P1A loader census completed with 324 matches across 96 raw unique paths (95 after excluding the generated app/--help false positive). P1A records the source-level crosswalk and explicit blocked/unresolved dispositions; the later P1B loader census adds admission tests for direct public loader surfaces discovered during implementation.",
+  "command_ids": ["P1A.loader-census"],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+    "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md",
+    "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md"
+  ],
+  "artifact_paths": ["docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json"],
+  "evidence": "This is a source-level P1A census, not proof that routes execute safely. P1B has since added a fail-closed recognition admission candidate, but P1B has no receipt and has not passed the current prefix validator. No runtime acquisition or model loading was performed."
+}

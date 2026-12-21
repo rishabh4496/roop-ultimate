@@ -1,0 +1,18 @@
+{
+  "stage_id": "P1E",
+  "check_id": "P1E-DRY-RUN-ALLOWLIST",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "Dry run is the default and writes nothing; only allowlisted files under the chosen root are considered.",
+  "command_ids": [
+    "P1E.migration-tests"
+  ],
+  "supporting_artifact_paths": [
+    "scripts/migrate_facesets_to_fsz3d.py",
+    "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json"
+  ],
+  "evidence": "Dry run is the default and writes nothing; only allowlisted files under the chosen root are considered."
+}

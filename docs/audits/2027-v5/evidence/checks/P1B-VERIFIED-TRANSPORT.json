@@ -1,0 +1,18 @@
+{
+  "stage_id": "P1B",
+  "check_id": "P1B-VERIFIED-TRANSPORT",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Pinned HTTPS transport rejects TLS downgrade, unexpected redirects, bad Content-Range/Content-Length, oversized bodies, symlinks/reparse points, and hardlinked .part/.lock files without insecure retries. Windows symlink creation test skips with WinError 1314.",
+  "command_ids": [
+    "P1B.safe-acquisition-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/model_integrity.py",
+    "app/tests/test_model_integrity.py",
+    "app/tests/test_model_caller_urls.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json"
+  ]
+}

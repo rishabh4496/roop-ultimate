@@ -9,6 +9,8 @@ import { create } from 'zustand';
 import { getJSON, postJSON, postFiles } from '@engine/api';
 import { nextSelectionVersion } from '@engine/components/faceswap/processingSelection.js';
 import { buildPreviewPayload, clipKeyOf, inOutOf, engineFrameFor, maskKeyOf, maskOf, automaticJobFor, buildQueueJob, readiness } from './payload';
+import { authorizePreview, revokePreviewAuthorization } from './consent';
+import { previewKey, previewIsCurrent } from './transactions';
 import { normalizeBlend, EMPTY_BLEND } from '@engine/components/faceswap/identityBlend.js';
 import { remapSourceMappingAfterMove, remapSourceMappingAfterRemoval } from '@engine/components/faceswap/faceMapping.js';
 import { recordChange, stepBack, stepForward, EMPTY_HISTORY, snapshotOf, otherSlot, isHistoryKey, pick } from './presets';
@@ -620,7 +622,13 @@ export const useStudio = create((set, get) => ({
     const max = Math.max(1, t?.frames || 1);
     set({ frame: Math.min(max, Math.max(1, Math.round(frame))) });
   },
-  setPreviewMode: (previewMode) => set({ previewMode }),
+  setPreviewMode: (previewMode) => {
+    set({ previewMode });
+    if (previewMode === 'original') {
+      return revokePreviewAuthorization().catch((e) => notify(`Could not revoke preview authorization: ${e.message}`, 'warn'));
+    }
+    return undefined;
+  },
   setDiagView: (diagView) => set({ diagView: ['mask', 'hud'].includes(diagView) ? diagView : 'none' }),
   cancelPreview: () => {
     const ctrl = previewCtrl;
@@ -635,14 +643,30 @@ export const useStudio = create((set, get) => ({
     const ctrl = new AbortController();
     previewCtrl = ctrl;
     const frame = s.frame;
+    const asked = previewKey(s);
     const swap = s.previewMode !== 'original' && s.sources.length > 0;
     set((x) => ({ preview: { ...x.preview, loading: true, error: null } }));
     try {
       const body = buildPreviewPayload(s, { frame, swap });
+      let previewConsentId = null;
+      if (swap) {
+        previewConsentId = await authorizePreview(body, s);
+        if (!previewConsentId) {
+          if (previewCtrl === ctrl && previewIsCurrent(asked, previewKey(get()))) {
+            set((x) => ({ preview: { ...x.preview, loading: false, error: null, message: 'Preview authorization cancelled' } }));
+          }
+          return;
+        }
+        if (previewCtrl !== ctrl || !previewIsCurrent(asked, previewKey(get()))) return;
+        body.preview_consent_id = previewConsentId;
+      } else {
+        await revokePreviewAuthorization();
+        if (previewCtrl !== ctrl || !previewIsCurrent(asked, previewKey(get()))) return;
+      }
       // The engine records the mattes / identity decision only when asked (roop/preview_diagnostics.py).
       if (swap && s.diagView !== 'none') body.diagnostics = true;
       const res = await postJSON('/api/preview', body, { timeout: 0, signal: ctrl.signal });
-      if (previewCtrl !== ctrl || get().previewRevision !== s.previewRevision) return;
+      if (previewCtrl !== ctrl || !previewIsCurrent(asked, previewKey(get()))) return;
       lastModelToast = '';
       set({
         preview: {
@@ -653,7 +677,7 @@ export const useStudio = create((set, get) => ({
         },
       });
     } catch (e) {
-      if (e?.name === 'AbortError' || previewCtrl !== ctrl || get().previewRevision !== s.previewRevision) return;
+      if (e?.name === 'AbortError' || previewCtrl !== ctrl || !previewIsCurrent(asked, previewKey(get()))) return;
       // 409 render_active: the engine refuses a preview beside a running render (it would share the GPU).
       if (e?.status === 409 && e?.body?.render_active) {
         set((x) => ({ preview: { ...x.preview, loading: false, error: null, message: 'Render in progress - the swap preview resumes when it ends' } }));
@@ -680,6 +704,26 @@ let defaultsPending = false;
 let settingsVersion = 0;
 const optimisticVersions = new Map();
 let settingsWrites = Promise.resolve();
+
+const previewIdentityScopeKey = (s) => JSON.stringify({
+  target_media_id: s.targetMediaId || null,
+  target_index: s.targetMediaId ? null : (s.selectedTarget ?? 0),
+  target_person_ids: s.targetPersonIds || [],
+  target_groups: s.targetGroups || [],
+  selected_target_person_id: s.selectedTargetPersonId || null,
+  selected_reference_face_id: s.selectedReferenceFaceId || null,
+  target_person_source_mapping: Object.fromEntries(Object.entries(s.faceMapping || {}).sort(([a], [b]) => a.localeCompare(b))),
+  selected_source_id: s.sourcesInfo?.[s.selectedSource || 0]?.id || `memory-slot-${s.selectedSource || 0}`,
+  source_ids: (s.sourcesInfo || []).map((item) => item.id || null),
+  face_detection_mode: s.settings?.face_detection_mode || null,
+});
+let lastPreviewIdentityScope = previewIdentityScopeKey(useStudio.getState());
+useStudio.subscribe((state) => {
+  const next = previewIdentityScopeKey(state);
+  if (next === lastPreviewIdentityScope) return;
+  lastPreviewIdentityScope = next;
+  revokePreviewAuthorization().catch((e) => notify(`Could not revoke preview authorization: ${e.message}`, 'warn'));
+});
 
 function writeSettings(patch) {
   const write = settingsWrites.then(async () => {

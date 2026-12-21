@@ -148,7 +148,9 @@ def test_history_and_project_reload_markers_facesets_and_restorers(
 
     target_entry = ProcessEntry(str(clip), start=0, end=30, fps=10, media_id=payload["target_media_id"])
     api.list_files_process.append(target_entry)
-    g.TARGET_FACES[:] = [Face(**face) for face in archive_faces[:2]]
+    from roop.recognition_registry import get_model_spec
+    space_id = get_model_spec("default").embedding_space_id  # a saved target vector must name its ArcFace contract
+    g.TARGET_FACES[:] = [Face(**face, embedding_space_id=space_id) for face in archive_faces[:2]]
     g.TARGET_FACE_GROUP[:] = [0, 1]
     g.TARGET_FACE_PERSON_IDS[:] = list(pairs)
     api.state.active_target_person_source_mapping = {"tp_person_a": "bank-a"}
@@ -189,10 +191,12 @@ def test_batch_http_keeps_all_ui_segments_and_joins_audio(client, ui_payloads):
         runner.setUp()
         try:
             runner.entries[0].media_id = "media-contract"
-            jobs = ui_payloads["jobs"]
+            jobs = [{**job, "payload": {**job["payload"], "consent_attested": True}}
+                    for job in ui_payloads["jobs"]]
             assert [(job["frame_start"], job["frame_end"]) for job in jobs] == [(1, 10), (11, 20), (21, 30)]
+            assert all(job["payload"]["consent_attested"] is True for job in jobs)
             body(client.post("/api/queue/add_batch", json={"jobs": jobs}))
-            body(client.post("/api/queue/start"))
+            body(client.post("/api/queue/start", json={"consent_attested": True}))
             routes_queue._runner.join(60)
             assert not routes_queue._runner.is_alive(), "queue did not drain"
             group, = body(client.get("/api/queue/segments"))["groups"]
@@ -228,10 +232,20 @@ def test_preview_serves_mask_overlay_and_tracker_pose(client, tmp_path, monkeypa
     assert cv2.imwrite(str(target), image)
     api.list_files_process.append(SimpleNamespace(filename=str(target)))
     g = api.roop_globals
-    g.INPUT_FACESETS = [FaceSet()]
     face = Face(bbox=np.array([15, 18, 82, 91]),
                 kps=np.array([[29, 42], [65, 42], [48, 56], [34, 71], [63, 71]], dtype=float),
                 embedding=np.array([1, 0], dtype=float), _track_id=7)
+    source = tmp_path / "source.png"
+    assert cv2.imwrite(str(source), np.full((32, 32, 3), 80, dtype=np.uint8))
+    source_set = FaceSet()
+    source_set._source_path = str(source)
+    source_set._source_id = "source-1"
+    g.INPUT_FACESETS = [source_set]
+    g.TARGET_FACES = [face]
+    g.TARGET_FACE_GROUP = [0]
+    g.TARGET_FACE_PERSON_IDS = ["person-1"]
+    g.TARGET_REFERENCE_FACE_IDS = []
+    monkeypatch.setattr(api, "_terms_refusal", lambda: None)
     monkeypatch.setattr(api, "_activate_target_from_payload", lambda *_a, **_kw: (0, "diagnostic", None))
     monkeypatch.setattr(api, "_faces_in_target_selection_order", lambda _frame: [face])
     monkeypatch.setattr(core, "get_processing_plugins", lambda *_a, **_kw: [])
@@ -247,9 +261,24 @@ def test_preview_serves_mask_overlay_and_tracker_pose(client, tmp_path, monkeypa
         return frame
 
     monkeypatch.setattr(core, "live_swap", swap)
-    request = {"fake_preview": True, "detection": "All faces"}
-    assert body(client.post("/api/preview", json=request))["preview_diagnostics"] is None
-    diag = body(client.post("/api/preview", json={**request, "diagnostics": True}))["preview_diagnostics"]
+    request = {
+        "fake_preview": True,
+        "detection": "All faces",
+        "target_person_ids": ["person-1"],
+        "target_person_source_mapping": {"person-1": "source-1"},
+        "source_mapping_ids": ["source-1"],
+        "selection_state": {"selection_mode": "all"},
+    }
+    authorization = body(client.post(
+        "/api/preview/authorize", json={**request, "consent_attested": True}))
+    preview_request = {**request, "preview_consent_id": authorization["preview_consent_id"]}
+    try:
+        assert body(client.post("/api/preview", json=preview_request))["preview_diagnostics"] is None
+        diag = body(client.post("/api/preview", json={
+            **preview_request, "diagnostics": True}))['preview_diagnostics']
+    finally:
+        client.post("/api/preview/consent/revoke", json={
+            "preview_consent_id": authorization["preview_consent_id"]})
     row, = diag["faces"]
     assert row["track_id"] == 7 and row["lock"] == "UNGATED"
     assert len(row["pose"]) == 3 and all(math.isfinite(value) for value in row["pose"])

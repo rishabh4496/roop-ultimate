@@ -45,6 +45,31 @@ MIN_DET = 1e-12
 MIN_SPREAD_PX = 0.5
 #: The alignment-point policy (:func:`choose_alignment_points`).
 DENSE_MIN_CONFIDENCE = 0.35
+# Dense alignment falls back to detector landmarks beyond this geometry-only yaw estimate.
+DENSE_MAX_YAW_DEG = 75.0
+
+
+def estimate_yaw_5pt(kps5: np.ndarray) -> np.ndarray:
+    """Estimate signed yaw from nose displacement along the five-point eye line."""
+    points = np.asarray(kps5, dtype=np.float64)
+    if points.shape[-2:] != (5, 2):
+        raise ValueError("five-point landmarks must have shape (..., 5, 2)")
+    points = points.reshape(-1, 5, 2)
+    yaw = np.full(len(points), np.nan, dtype=np.float64)
+    finite = np.isfinite(points).all(axis=(1, 2))
+    if not finite.any():
+        return yaw
+
+    eyes = points[finite, 1] - points[finite, 0]
+    eye_distance = np.linalg.norm(eyes, axis=1)
+    usable = eye_distance > np.finfo(np.float64).eps
+    if usable.any():
+        midpoint = (points[finite, 0] + points[finite, 1]) * 0.5
+        nose_offset = points[finite, 2] - midpoint
+        along_eyes = np.einsum("ij,ij->i", nose_offset[usable], eyes[usable]) / eye_distance[usable]
+        yaw[finite.nonzero()[0][usable]] = np.degrees(
+            np.arctan2(2.0 * along_eyes, eye_distance[usable]))
+    return yaw
 
 
 # ---------------------------------------------------------------------------- geometry
@@ -96,7 +121,8 @@ class AlignmentChoice:
 
 
 def choose_alignment_points(kps5: np.ndarray, dense: np.ndarray | None = None,
-                            dense_confidence: float | None = None) -> AlignmentChoice:
+                            dense_confidence: float | None = None,
+                            *, yaw_deg: float | None = None) -> AlignmentChoice:
     """Dense landmarks when they are trustworthy, else the detector's 5 points."""
     kps5 = np.asarray(kps5, np.float64).reshape(5, 2)
     if dense is None:
@@ -105,6 +131,13 @@ def choose_alignment_points(kps5: np.ndarray, dense: np.ndarray | None = None,
     if dense_confidence is None or not dense_confidence >= DENSE_MIN_CONFIDENCE:
         return AlignmentChoice(kps5, "5-point",
                                f"dense confidence {dense_confidence} < {DENSE_MIN_CONFIDENCE}")
+    try:
+        yaw = float(yaw_deg)
+    except (TypeError, ValueError):
+        yaw = float("nan")
+    if not np.isfinite(yaw) or abs(yaw) > DENSE_MAX_YAW_DEG:
+        return AlignmentChoice(kps5, "5-point",
+                               f"yaw {yaw_deg} is unknown or exceeds {DENSE_MAX_YAW_DEG} degrees")
     if not bool(valid_landmarks(dense[None])[0]):
         return AlignmentChoice(kps5, "5-point", "dense landmarks degenerate")
     return AlignmentChoice(dense, "dense", "confident and valid")

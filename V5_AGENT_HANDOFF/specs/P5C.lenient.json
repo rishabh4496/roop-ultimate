@@ -1,0 +1,52 @@
+{
+ "stage": "P5C",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "lint": {
+   "decision": "PASS",
+   "command": "npm run lint (react-ui-v2)",
+   "exit": 0,
+   "failed": 0,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/p5/lint.log"
+  },
+  "render-checks": {
+   "decision": "PASS",
+   "command": "npm run test:render-checks (react-ui-v2)",
+   "exit": 0,
+   "failed": 0,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/p5/test_render-checks.log"
+  },
+  "build": {
+   "decision": "PASS",
+   "command": "npm run build (react-ui-v2)",
+   "exit": 0,
+   "failed": 0,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/p5/build.log"
+  },
+  "verify-offline": {
+   "decision": "PASS",
+   "command": "npm run verify:offline (react-ui-v2)",
+   "exit": 0,
+   "failed": 0,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/p5/verify_offline.log"
+  },
+  "typecheck": {
+   "decision": "NOT_RUN",
+   "reason": "npm run typecheck cannot start: TypeScript is not installed in this worktree (installing is not authorized)"
+  },
+  "playwright-e2e": {
+   "decision": "NOT_RUN",
+   "reason": "Playwright e2e / live browser not run"
+  }
+ },
+ "carried_forward_unverified": [
+  "12 workstation styles exist as token tiers (colours, radii, type, motion durations, a few panel rules) with a deck, Alt+[ / Alt+], persistence and a 320 ms curtain; they are NOT layout-topology adapters (no rails/islands/transport restructuring)",
+  "Only Georgia is used as the serif fallback; Instrument Serif / Space Grotesk / Plex are not bundled; style 01 keeps the current look rather than the playbook's #0D0E11",
+  "120-cell screenshot tour, human visual review, forced-colours, 200% zoom and touch cells NOT_RUN"
+ ],
+ "note": "StyleDeck is mounted in App.jsx header and exercised by build/lint only; no unit test covers workstations.js stepping yet."
+}

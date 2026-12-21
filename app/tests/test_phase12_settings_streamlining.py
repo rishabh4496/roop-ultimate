@@ -144,8 +144,26 @@ class RunSwapExecutesTheFixedFlags(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             g.CFG = Settings(os.path.join(d, 'config.yaml'))
             try:
-                with mock.patch.object(api, '_target_index_for_ref', lambda p, index=None: (0, 'm1')),                         mock.patch.object(api, '_activate_target_media', lambda **k: None),                         mock.patch.object(api, '_update_mask_offsets_from_payload', lambda p: None),                         mock.patch.object(api._routes_identity, 'apply_identity_blend_from_payload', lambda p: None),                         mock.patch.object(api, '_log_normalized_selection', lambda *a, **k: None),                         mock.patch.object(api, '_clear_output_folder', lambda *a, **k: None),                         mock.patch('ui.main.prepare_environment', lambda: None),                         mock.patch('roop.core.batch_process_regular', render):
-                    api._run_swap(dict(payload, normalized_request=request))
+                with mock.patch.object(api, '_terms_refusal', return_value=None), \
+                        mock.patch.object(api, '_authorize_project_consent', return_value=(True, 'ok')), \
+                        mock.patch.object(api._project_checkpoint, 'finalize_inputs', return_value=[]), \
+                        mock.patch.object(api._project_checkpoint, 'load', return_value={
+                            'id': 'p12-test', 'state': 'PROCESSING',
+                            'inputs': {'frame_start': 0, 'frame_end': 1},
+                            'checkpoint': {'segments': []},
+                        }), \
+                        mock.patch.object(api._project_checkpoint, 'update_state', return_value={}), \
+                        mock.patch.object(api._project_checkpoint, 'update_runtime', return_value=None), \
+                        mock.patch.object(api, '_set_processing_project_state'), \
+                        mock.patch.object(api, '_target_index_for_ref', lambda p, index=None: (0, 'm1')), \
+                        mock.patch.object(api, '_activate_target_media', lambda **k: None), \
+                        mock.patch.object(api, '_update_mask_offsets_from_payload', lambda p: None), \
+                        mock.patch.object(api._routes_identity, 'apply_identity_blend_from_payload', lambda p: None), \
+                        mock.patch.object(api, '_log_normalized_selection', lambda *a, **k: None), \
+                        mock.patch.object(api, '_clear_output_folder', lambda *a, **k: None), \
+                        mock.patch('ui.main.prepare_environment', lambda: None), \
+                        mock.patch('roop.core.batch_process_regular', render):
+                    api._run_swap(dict(payload, _project_id='p12-test', consent_attested=True, normalized_request=request))
             finally:
                 for n in [n for n in vars(g) if n not in keep]:
                     delattr(g, n)

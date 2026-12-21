@@ -426,7 +426,11 @@ class TestInferenceRuntimeBenchmarker(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake_model = Path(tmp) / "fake_swapper.onnx"
             fake_model.write_bytes(b"FAKE MODEL BYTES FOR AUDIT")
-            report = self.benchmarker.audit_and_benchmark(fake_model)
+            # This test covers report shape only; admission enforcement is
+            # covered by the P1B loader tests with a denied path.
+            with patch("roop.model_integrity.require_admitted_model_file",
+                       side_effect=lambda path: str(path)):
+                report = self.benchmarker.audit_and_benchmark(fake_model)
             self.assertIsInstance(report, InferenceAuditReport)
             self.assertEqual(len(report.results), 5)
             self.assertIn(report.recommended_mode, list(ExecutionMode))

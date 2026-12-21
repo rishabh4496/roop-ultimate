@@ -1,0 +1,39 @@
+P7D React V2 existing-tree smoke. NOT a clean npm ci validation.
+UTC start: 20261221T080631Z
+Working directory: G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\react-ui-v2
+Dependency PATH/NODE_PATH: G:\pinokio\api\roop-ultimate\react-ui-v2\node_modules
+npm ci remains failed due registry DNS ENOTFOUND; this reuses the parent checkout installed tree via temporary PATH/NODE_PATH only.
+
+===== npm run lint =====
+
+> react-ui-v2@0.0.0 lint
+> oxlint src .render-check e2e
+
+
+EXIT=0
+
+===== npm run typecheck =====
+
+> react-ui-v2@0.0.0 typecheck
+> node ../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+
+node:internal/modules/cjs/loader:1607
+  throw err;
+  ^
+
+Error: Cannot find module 'G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\node_modules\typescript\bin\tsc'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
+    at Module._load (node:internal/modules/cjs/loader:1370:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v26.13.0
+
+EXIT=1

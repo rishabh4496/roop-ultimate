@@ -1,0 +1,17 @@
+{
+  "stage_id": "P0D",
+  "check_id": "P0D.API-MOCK-PARITY",
+  "status": "PASS",
+  "evidence_kind": "command",
+  "summary": "The current allowlisted API/mock route and frame-key parity command exited successfully.",
+  "command_ids": [
+    "P0D.api-mock-parity"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0D.api-mock-parity-current-20261220T014104Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json"
+  ],
+  "evidence": "The current allowlisted API/mock route and frame-key parity command exited successfully."
+}

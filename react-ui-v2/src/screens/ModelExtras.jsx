@@ -90,7 +90,7 @@ export function HelperStatusCards() {
             </div>
             {missing.length > 0 && (
               <p className="mt-1 break-words font-mono text-[10.5px] text-[var(--fg-faint)]">
-                Not on disk: {missing.map((f) => f.file).join(', ')}. {h.ready ? 'These are optional.' : 'The engine downloads them on first use.'}
+                Not on disk: {missing.map((f) => f.file).join(', ')}. {h.ready ? 'These are optional.' : 'They must be installed and verified before use; startup and rendering do not fetch them.'}
               </p>
             )}
           </Panel>

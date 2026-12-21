@@ -709,16 +709,19 @@ def _build_session(stage, providers=None):
     means this hits the engine the app already built instead of provoking a
     fresh multi-minute build for a benchmark.
     """
+    from roop.model_integrity import require_admitted_model_file
+
+    model_path = require_admitted_model_file(stage.path)
     providers = providers if providers is not None else stage.providers
     opts = onnxruntime.SessionOptions()
     opts.enable_cpu_mem_arena = False
-    model_arg = stage.path
+    model_arg = model_path
     if stage.batch_relax:
         try:
             import onnx
             from roop.processors.FaceSwapInsightFace import (
                 _freeze_convtranspose_reshape, _relax_batch_dim, _BATCH_SWAP)
-            m = onnx.load(stage.path)
+            m = onnx.load(model_path)
             changed = _freeze_convtranspose_reshape(m)
             if _BATCH_SWAP:
                 _relax_batch_dim(m)
@@ -727,7 +730,7 @@ def _build_session(stage, providers=None):
                 model_arg = m.SerializeToString()
         except Exception as _degrade_error:
             _swallowed("roop/bench.py:687", _degrade_error, "fallback continued")
-            model_arg = stage.path
+            model_arg = model_path
     return onnxruntime.InferenceSession(model_arg, opts, providers=providers)
 
 

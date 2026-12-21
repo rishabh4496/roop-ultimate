@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from roop.degrade import swallowed as _swallowed
-from roop.recognition_registry import RECOGNITION_REGISTRY, get_model_spec
+from roop.recognition_registry import RECOGNITION_REGISTRY, get_model_spec, model_status
 
 TIER_ENTHUSIAST_ADA = "TIER_ENTHUSIAST_ADA"
 TIER_MID_AMPERE = "TIER_MID_AMPERE"
@@ -183,14 +183,14 @@ def hardware_advice(device_id: int = 0) -> HardwareAdvice:
 # --------------------------------------------------------------- catalogue / options
 
 def model_catalog(models_dir: str) -> List[Dict[str, Any]]:
-    """One row per registered recogniser, with the specs worth showing and whether the
-    file is already on disk (existence only; the hash is checked when it is loaded)."""
+    """One row per recogniser, with rights-aware local readiness and its reason."""
     by_file: Dict[str, List[str]] = {}
     for spec in RECOGNITION_REGISTRY.values():
         by_file.setdefault(spec.filename, []).append(spec.name)
     rows = []
     for spec in RECOGNITION_REGISTRY.values():
         twins = [n for n in by_file[spec.filename] if n != spec.name]
+        availability = model_status(spec.name, models_dir)
         rows.append({
             "key": spec.name,
             "display_name": spec.display_name,
@@ -199,7 +199,12 @@ def model_catalog(models_dir: str) -> List[Dict[str, Any]]:
             "input": "%dx%d" % tuple(spec.input_size),
             "color_space": spec.color_space,
             "quality_score": spec.extract_quality_score,
-            "downloaded": os.path.isfile(os.path.join(models_dir, spec.filename)),
+            "downloaded": availability["status"] == "ready",
+            "status": availability["status"],
+            "status_reason": availability["reason"],
+            "rights_profile": availability["rights_profile"],
+            "expected_size_bytes": availability["expected_size_bytes"],
+            "installed_size_bytes": availability["installed_size_bytes"],
             "same_file_as": twins,
         })
     return rows
@@ -255,15 +260,14 @@ def apply_selection(model: Any, provider: Any, models_dir: str,
                     gpu_id: Optional[int] = None) -> Dict[str, Any]:
     """Validate, (re)build the engine, and return the signals the UI shows.
 
-    May download the model on first use (up to ~260 MB) and may spend minutes building a
-    TensorRT engine on a cold cache. A failed build raises and leaves the previous engine
-    serving (face_analyser.set_recognition_model builds before it publishes).
+    The resolver is local-only and requires an admitted exact artifact. A successful
+    build may spend minutes compiling a cold TensorRT engine. A failed build raises and
+    leaves the previous engine serving (set_recognition_model builds before publishing).
     """
     from roop import face_analyser
     model, provider = normalise_selection(model, provider)
     previous = (face_analyser.recognition_model_name(),
                 (active_engine_info() or {}).get("requested_device"))
-    downloaded_before = {r["key"]: r["downloaded"] for r in model_catalog(models_dir)}[model]
     engine = face_analyser.set_recognition_model(
         model, None if provider == FOLLOW_APP else provider, gpu_id, models_dir)
     info = engine.describe()
@@ -276,7 +280,7 @@ def apply_selection(model: Any, provider: Any, models_dir: str,
         "provider": provider,
         "changed": previous != (model, info["requested_device"]),
         "reinitialized": True,
-        "downloaded": not downloaded_before,
+        "downloaded": False,
         "degraded": info["degraded"],
         "active": info,
         "message": note,

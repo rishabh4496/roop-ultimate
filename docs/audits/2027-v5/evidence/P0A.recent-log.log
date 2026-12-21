@@ -1,0 +1,8 @@
+COMMAND: git log -5 --oneline
+CWD: repo root
+EXIT=0
+0a15811 docs(3dmm): specify K5 asset contract gaps
+e561534 docs(3dmm): record Chehra qualification gate
+a9892c3 fix(3dmm): weight SH fit by observed albedo
+47ad3d5 feat(3dmm): add staged reference pipeline
+5db20d9 feat(engine3d): implement identity baking and target pose fitting

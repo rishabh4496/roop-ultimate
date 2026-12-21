@@ -347,6 +347,9 @@ def _runtime_hardware(hardware=None):
 
 def _hardware_allows(precision: str, hardware) -> bool:
     if hardware is None:
+        # Fail closed for fp8: require explicit hardware proof of support.
+        if precision == "fp8":
+            return False
         # Compatibility for direct unit/integration callers that do not own a
         # profiler. RuntimeOptimizer and production startup perform the gate.
         return True
@@ -527,7 +530,8 @@ def _announce_precision(stem, requested, glob):
         precision_log.append({"stem": stem, "precision": requested, "global": glob})
 
 
-def bundle_member_providers(model_key, providers, model_path):
+def bundle_member_providers(model_key, providers, model_path,
+                            device_id=None, hardware=None):
     """Providers for ONE file of a multi-model bundle (buffalo_l), with ONLY its precision override applied.
 
     insightface builds every file of a bundle from one provider chain, so this is the seam that lets w600k_r50 stay mixed
@@ -544,7 +548,9 @@ def bundle_member_providers(model_key, providers, model_path):
     glob = _global_precision()
     if requested == glob:
         return None
-    decision = resolve(model_key, requested, providers, model_path)
+    decision = resolve(model_key, requested, providers, model_path,
+                       device_id=0 if device_id is None else device_id,
+                       hardware=hardware)
     if glob == "fp32" or not decision.trt_enabled or decision.policy.trt_supported == "no":
         if decision.trt_enabled:
             print("[TRT] precision for %s: %s ignored inside a bundle while the global setting is fp32" % (
@@ -575,7 +581,7 @@ def providers_for(model_key: str, providers, model_path: str | None = None,
             _announce_precision(_stem(model_path), requested, glob)
     decision = resolve(model_key, requested, providers, model_path, device_id,
                        hardware=hardware)
-    if model_path:
+    if model_path and os.path.isfile(model_path):
         # Persist the resolved decision at session-construction time.  The key
         # contains the model digest and backend_manager's GPU/runtime
         # fingerprint, so this record cannot be reused across GPUs or model

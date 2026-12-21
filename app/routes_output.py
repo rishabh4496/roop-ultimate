@@ -7,8 +7,12 @@ Windows share-delete semantics for active browser players.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import mimetypes
+import json
 import os
+import re
 import subprocess
 import sys
 from email.utils import formatdate
@@ -38,11 +42,160 @@ _output_source = {"path": "", "url": ""}
 # Home and in Outputs, with a Delete button that would have thrown away the resume point.
 _INTERNAL_OUTPUT_FILES = frozenset({"journal.json", "journal.json.tmp"})
 _INTERNAL_OUTPUT_SUFFIXES = (".tmp", ".part")
+_VERIFIABLE_OUTPUT_STATUSES = frozenset({
+    "VERIFIED_TRUSTED_KEY_AND_CONTENT", "VERIFIED_UNTRUSTED_KEY_CONTENT", "LEGACY_METADATA_ONLY",
+})
+_CONTENT_VERIFIED_STATUSES = frozenset({
+    "VERIFIED_TRUSTED_KEY_AND_CONTENT", "VERIFIED_UNTRUSTED_KEY_CONTENT",
+})
+_MAX_PROVENANCE_BYTES = 16 << 20
 
 
 def _is_internal_output(name: str) -> bool:
     low = name.lower()
-    return low in _INTERNAL_OUTPUT_FILES or low.endswith(_INTERNAL_OUTPUT_SUFFIXES)
+    return (low in _INTERNAL_OUTPUT_FILES or low.endswith(_INTERNAL_OUTPUT_SUFFIXES)
+            or low.endswith(".provenance.json"))
+
+
+def verify_output_provenance(path: str) -> dict:
+    """Check a detached receipt against this exact output file before publication."""
+    receipt_path = path + ".provenance.json"
+    receipt = safe_paths.confine_file(receipt_path, roots=[os.path.dirname(path)])
+    if not receipt:
+        recovered = _restore_transaction_receipt(path)
+        if recovered is not None and recovered.get("status") not in _CONTENT_VERIFIED_STATUSES:
+            return recovered
+        receipt = safe_paths.confine_file(receipt_path, roots=[os.path.dirname(path)])
+        if not receipt:
+            return {"status": "MISSING", "reason": "detached receipt not found"}
+    try:
+        with open(receipt, "rb") as fh:
+            raw = fh.read(_MAX_PROVENANCE_BYTES + 1)
+        if len(raw) > _MAX_PROVENANCE_BYTES:
+            return {"status": "INVALID_SIGNATURE", "reason": "receipt exceeds the 16 MiB size limit"}
+        doc = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, UnicodeError) as exc:
+        result = {"status": "INVALID_SIGNATURE", "reason": f"receipt could not be read: {exc}"}
+    else:
+        if isinstance(doc, dict) and doc.get("schema") == "roop.provenance.v1":
+            recovered = _restore_transaction_receipt(path)
+            if recovered is not None:
+                if recovered.get("status") in _CONTENT_VERIFIED_STATUSES:
+                    return verify_output_provenance(path)
+                return recovered
+            result = {"status": "LEGACY_METADATA_ONLY", "reason": "v1 receipt does not bind trusted final bytes"}
+        else:
+            try:
+                from roop import provenance_v2
+                private, trusted = _local_provenance_keys(provenance_v2)
+                result = provenance_v2.verify_receipt(path, receipt, trusted)
+                if result.get("status") in _VERIFIABLE_OUTPUT_STATUSES and isinstance(doc, dict):
+                    result["manifest"] = doc.get("manifest")
+                if result.get("status") in _CONTENT_VERIFIED_STATUSES:
+                    manifest = doc.get("manifest") if isinstance(doc, dict) else None
+                    settings = manifest.get("settings") if isinstance(manifest, dict) else None
+                    transaction_id = settings.get("job_transaction_id") if isinstance(settings, dict) else None
+                    if transaction_id:
+                        if not isinstance(transaction_id, str) or not re.fullmatch(r"[0-9a-f]{32}", transaction_id):
+                            result = {"status": "INVALID_TRANSACTION", "reason": "receipt transaction ID is malformed"}
+                        else:
+                            ledger_path = os.path.join(os.path.dirname(path),
+                                                       f".roop-provenance-transaction-{transaction_id}.json")
+                            ledger_path = safe_paths.confine_file(
+                                ledger_path, roots=[os.path.dirname(path)])
+                            if not ledger_path:
+                                result = {"status": "INVALID_TRANSACTION", "reason": "transaction ledger is outside the output folder"}
+                                return result
+                            ledger = provenance_v2.verify_transaction_ledger(ledger_path, trusted)
+                            record = ledger.get("record")
+                            name = os.path.basename(path)
+                            if (not isinstance(record, dict) or name not in record.get("output_names", [])
+                                    or record.get("receipts", {}).get(name) != doc):
+                                result = {"status": "INCOMPLETE_TRANSACTION",
+                                          "reason": ledger.get("reason", "signed job receipt set is incomplete")}
+                            elif record.get("state") == "PREPARED":
+                                if private is None:
+                                    result = {"status": "INCOMPLETE_TRANSACTION",
+                                              "reason": "local signing key is unavailable for transaction recovery"}
+                                else:
+                                    result = provenance_v2.recover_transaction_ledger(ledger_path, private)
+            except (ImportError, OSError, ValueError, TypeError) as exc:
+                result = {"status": "VERIFIER_UNAVAILABLE", "reason": f"v2 verifier unavailable: {exc}"}
+    if result.get("status") in {"CONTENT_MISMATCH", "INVALID_SIGNATURE"}:
+        recovered = _restore_transaction_receipt(path)
+        if recovered is not None and recovered.get("status") in _CONTENT_VERIFIED_STATUSES:
+            return verify_output_provenance(path)
+    return dict(result)
+
+
+def _provenance_response(response, status: str):
+    response.headers["X-Roop-Provenance"] = status
+    return response
+
+
+def _refuse_unverified_output(status: str, reason: str):
+    code = 503 if status == "VERIFIER_UNAVAILABLE" else 409
+    return JSONResponse(status_code=code, content={
+        "message": "output is not published with a valid content receipt",
+        "provenance_status": status,
+        "reason": reason,
+    })
+
+
+def _local_provenance_keys(provenance_v2):
+    private = None
+    trusted = {}
+    key_path = provenance_v2.local_signing_key_path()
+    if key_path.is_file():
+        private = provenance_v2.load_or_create_local_key(key_path)
+        public = provenance_v2.public_key_bytes(private)
+        trusted[provenance_v2.key_id_for_public_key(public)] = public
+    return private, trusted
+
+
+def _restore_transaction_receipt(path: str) -> dict | None:
+    """Recover a missing sidecar from a signed job record after an interrupted publish."""
+    try:
+        from roop import provenance_v2
+        private, trusted = _local_provenance_keys(provenance_v2)
+        root = os.path.dirname(path)
+        candidates = [safe_paths.confine_file(os.path.join(root, name), roots=[root])
+                      for name in os.listdir(root)
+                      if name.startswith(".roop-provenance-transaction-") and name.endswith(".json")]
+        name = os.path.basename(path)
+        last_failure = None
+        for ledger_path in candidates:
+            if not ledger_path:
+                continue
+            transaction = provenance_v2.verify_transaction_ledger(ledger_path, trusted)
+            record = transaction.get("record")
+            if not isinstance(record, dict) or name not in record.get("output_names", []):
+                continue
+            if record.get("state") == "PREPARED":
+                if private is None:
+                    last_failure = {"status": "INCOMPLETE_TRANSACTION", "reason": "local signing key is unavailable for recovery"}
+                    continue
+                recovered = provenance_v2.recover_transaction_ledger(ledger_path, private)
+                if recovered.get("status") == "VERIFIED_TRUSTED_KEY_AND_CONTENT":
+                    return recovered
+                last_failure = recovered
+                continue
+            sidecar = path + ".provenance.json"
+            provenance_v2.write_receipt(record["receipts"][name], sidecar)
+            result = provenance_v2.verify_receipt(path, sidecar, trusted)
+            if result.get("status") not in _CONTENT_VERIFIED_STATUSES:
+                try:
+                    os.remove(sidecar)
+                except OSError:
+                    pass
+                last_failure = result
+                continue
+            return result
+        if last_failure is not None:
+            return last_failure
+    except (ImportError, OSError, ValueError, TypeError) as exc:
+        return {"status": "VERIFIER_UNAVAILABLE", "reason": f"transaction recovery unavailable: {exc}"}
+    return None
 
 
 @router.get("/api/output")
@@ -53,10 +206,17 @@ def list_output():
         for f in sorted(os.listdir(out), reverse=True):
             full = os.path.join(out, f)
             if os.path.isfile(full) and not f.startswith(".") and not _is_internal_output(f):
+                confined = safe_paths.confine_file(full, roots=[out])
+                if not confined:
+                    continue
                 kind = "video" if util.is_video(full) else ("image" if util.is_image(full) else "file")
+                provenance = verify_output_provenance(confined)
                 items.append({"name": f, "kind": kind, "url": f"/outputs/{f}",
                               "path": f"/outputs/{f}", "absolute_path": full,
-                              "mtime": os.path.getmtime(full), "size": os.path.getsize(full)})
+                              "mtime": os.path.getmtime(full), "size": os.path.getsize(full),
+                              "provenance_status": provenance.get("status", "MISSING"),
+                              "content_verified": provenance.get("status") in _CONTENT_VERIFIED_STATUSES,
+                               "publishable": provenance.get("status") == "VERIFIED_TRUSTED_KEY_AND_CONTENT"})
     return {"output_path": out, "files": items[:50]}
 
 
@@ -69,7 +229,8 @@ def delete_output(payload: dict = Body(...)):
     root = safe_paths.confine(out, roots=[out])
     if not root or not os.path.isdir(root):
         return JSONResponse(status_code=400, content={"message": "invalid parameters"})
-    if filename in {".", ".."} or any(c in filename for c in ("/", "\\", "\x00")):
+    if (filename in {".", ".."} or filename.startswith(".") or _is_internal_output(filename)
+            or any(c in filename for c in ("/", "\\", "\x00"))):
         return JSONResponse(status_code=404, content={"message": "file not found"})
     try:
         # Unlike an upload, this name identifies an existing directory entry.
@@ -79,6 +240,9 @@ def delete_output(payload: dict = Body(...)):
         if entry is None:
             return JSONResponse(status_code=404, content={"message": "file not found"})
         os.remove(entry.path)
+        sidecar = entry.path + ".provenance.json"
+        if os.path.isfile(sidecar) and safe_paths.confine_file(sidecar, roots=[root]):
+            os.remove(sidecar)
         latest = _last_output.get("absolute_path")
         if latest and safe_paths.canonical(latest) == os.path.normcase(entry.path):
             _last_output.clear()
@@ -235,7 +399,56 @@ def parse_byte_range(header, size: int):
     return (start, size - 1 if end is None else min(end, size - 1))
 
 
-def _stream_file_response(ap: str, request: Request):
+def _handle_is_receipt_bytes(fh, path: str, provenance: dict) -> bool:
+    """True while the open handle is still the verified file.
+
+    The path must still name the handle's inode. When the receipt is signed and
+    binds a digest, the handle's bytes must also hash to it, so an in-place
+    rewrite after verification is refused rather than streamed.
+    shortcut: without a signed manifest digest only the inode check applies;
+    production content-verified statuses always carry one.
+    """
+    if not os.path.samestat(os.fstat(fh.fileno()), os.stat(path)):
+        return False
+    manifest = provenance.get("manifest")
+    if (provenance.get("status") not in _CONTENT_VERIFIED_STATUSES
+            or not isinstance(manifest, dict) or "sha256" not in manifest):
+        return True
+    digest, size = hashlib.sha256(), 0
+    fh.seek(0)
+    for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+        digest.update(chunk)
+        size += len(chunk)
+    return size == manifest.get("size_bytes") and hmac.compare_digest(digest.hexdigest(), manifest["sha256"])
+
+
+def _stream_verified_output(path: str, request: Request):
+    """Verify the receipt and stream from ONE open handle.
+
+    Reopening the path after verification let the file be swapped in between;
+    the bytes checked here are the bytes sent. Refusals keep their old shape.
+    """
+    try:
+        fh = _open_shared(path)
+    except OSError:
+        return JSONResponse(status_code=404, content={"message": "file not found"})
+    try:
+        provenance = verify_output_provenance(path)
+        if provenance.get("status") not in _VERIFIABLE_OUTPUT_STATUSES:
+            response = _refuse_unverified_output(provenance.get("status", "MISSING"), provenance.get("reason", ""))
+        elif not _handle_is_receipt_bytes(fh, path, provenance):
+            response = _refuse_unverified_output("CONTENT_MISMATCH", "output changed during verification")
+        else:
+            response = _provenance_response(_stream_file_response(path, request, handle=fh), provenance["status"])
+    except BaseException:
+        fh.close()
+        raise
+    if not isinstance(response, StreamingResponse):
+        fh.close()
+    return response
+
+
+def _stream_file_response(ap: str, request: Request, handle=None):
     """Serve a file with HTTP 206 byte ranges, validators and a share-delete handle.
 
     Validators matter for the output player: its URL is versioned by the file's
@@ -249,10 +462,10 @@ def _stream_file_response(ap: str, request: Request):
     the header only ever misdescribed the policy).
     """
     try:
-        st = os.stat(ap)
+        st = os.fstat(handle.fileno()) if handle is not None else os.stat(ap)
     except OSError:
         return JSONResponse(status_code=404, content={"message": "file not found"})
-    if not os.path.isfile(ap):
+    if handle is None and not os.path.isfile(ap):
         return JSONResponse(status_code=404, content={"message": "file not found"})
 
     file_size = int(st.st_size)
@@ -288,7 +501,7 @@ def _stream_file_response(ap: str, request: Request):
 
     def _iter(start: int, length: int, chunk: int = 1024 * 1024):
         remaining = length
-        f = _open_shared(ap)
+        f = handle if handle is not None else _open_shared(ap)
         try:
             f.seek(start)
             while remaining > 0:
@@ -329,7 +542,7 @@ def get_output_file(filename: str, request: Request):
     full_path = safe_paths.confine_file(os.path.join(out_dir, filename), roots=[out_dir])
     if not full_path:
         return JSONResponse(status_code=404, content={"message": "file not found"})
-    return _stream_file_response(full_path, request)
+    return _stream_verified_output(full_path, request)
 
 
 @router.api_route("/api/output/source", methods=["GET", "HEAD"])
@@ -374,9 +587,15 @@ def get_file(path: str, request: Request):
     if out_dir and os.path.isdir(out_dir) and not os.path.isabs(clean_path):
         cand = safe_paths.confine_file(os.path.join(out_dir, clean_path), roots=[out_dir])
         if cand:
-            return _stream_file_response(cand, request)
+            return _stream_verified_output(cand, request)
     ap = safe_paths.confine_file(clean_path)
     if not ap:
         return JSONResponse(status_code=403, content={"message": "forbidden"})
+    # Absolute paths are accepted for a few local compatibility callers. Once
+    # one resolves inside output_path it must cross the same receipt gate.
+    output_file = (safe_paths.confine_file(ap, roots=[out_dir])
+                   if out_dir and os.path.isdir(out_dir) else None)
+    if output_file:
+        return _stream_verified_output(output_file, request)
     return _stream_file_response(ap, request)
 

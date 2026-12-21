@@ -505,6 +505,8 @@ def verdict_key(stem: str, session, model_file: str, store: dict) -> Optional[Tu
 
 # ── the check ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def _reference_session(model_file: str, cpu: bool = False, extended: bool = False):
+    from roop.model_integrity import require_admitted_model_file
+    model_file = require_admitted_model_file(model_file)
     import onnxruntime
     from roop.utilities import get_onnx_session_options
     if cpu:         # the CUDA EP cannot create this graph's session (it silently lands on the CPU anyway): go there directly

@@ -1,0 +1,16 @@
+{
+  "stage_id": "P0A",
+  "check_id": "P0A.GENERATED-SETTINGS-MANIFEST",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "The settings generator and update-manifest re-verification logs both exited 0. Settings schema, consumer and defaults-diff inventories are attached; active/effective behavior and semantic consumer closure remain unverified.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0A-reverify-settings-generated.log",
+    "docs/audits/2027-v5/evidence/P0A-reverify-update-manifest.log",
+    "docs/audits/2027-v5/evidence/P0A-settings-schema.tsv",
+    "docs/audits/2027-v5/evidence/P0A-settings-consumer-sites.tsv",
+    "docs/audits/2027-v5/evidence/P0A-settings-text-references.tsv",
+    "docs/audits/2027-v5/evidence/P0A-default-settings-diff.tsv"
+  ]
+}

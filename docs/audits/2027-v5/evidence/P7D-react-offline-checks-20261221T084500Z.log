@@ -1,0 +1,698 @@
+
+>>> npm run lint
+
+> react-ui-v2@0.0.0 lint
+> oxlint src .render-check e2e
+
+EXIT=0
+
+>>> npm run typecheck
+
+> react-ui-v2@0.0.0 typecheck
+> node ../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit
+
+node:internal/modules/cjs/loader:1607
+  throw err;
+  ^
+
+Error: Cannot find module 'G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\node_modules\typescript\bin\tsc'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
+    at Module._load (node:internal/modules/cjs/loader:1370:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v26.13.0
+EXIT=1
+
+>>> npm run types:check
+
+> react-ui-v2@0.0.0 types:check
+> node scripts/types-export.mjs --check
+
+types.generated.ts is current.
+EXIT=0
+
+>>> npm run atier:check
+
+> react-ui-v2@0.0.0 atier:check
+> node scripts/atier-export.mjs --check
+
+node:internal/modules/cjs/loader:1603
+  const err = new Error(message);
+              ^
+
+Error: Cannot find module 'typescript'
+Require stack:
+- G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\package.json
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
+    at Module._load (node:internal/modules/cjs/loader:1370:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.require (node:internal/modules/cjs/loader:1713:12)
+    at require (node:internal/modules/helpers:318:16)
+    at loadRegistry (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/scripts/atier-export.mjs:22:14)
+    at file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/scripts/atier-export.mjs:50:32 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    'G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\package.json'
+  ]
+}
+
+Node.js v26.13.0
+EXIT=1
+
+>>> npm run verify:atier
+
+> react-ui-v2@0.0.0 verify:atier
+> node scripts/verify-atier-roundtrip.mjs
+
+node:internal/modules/cjs/loader:1603
+  const err = new Error(message);
+              ^
+
+Error: Cannot find module 'typescript'
+Require stack:
+- G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\package.json
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
+    at Module._load (node:internal/modules/cjs/loader:1370:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.require (node:internal/modules/cjs/loader:1713:12)
+    at require (node:internal/modules/helpers:318:16)
+    at loadRegistry (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/scripts/atier-export.mjs:22:14)
+    at file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/scripts/verify-atier-roundtrip.mjs:43:19 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    'G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\package.json'
+  ]
+}
+
+Node.js v26.13.0
+EXIT=1
+
+>>> npm run build
+
+> react-ui-v2@0.0.0 build
+> vite build
+
+vite v8.1.0 building client environment for production...
+[2K
+Browserslist: browsers data (caniuse-lite) is 6 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+transforming...✓ 679 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                     1.51 kB │ gzip:   0.56 kB
+dist/assets/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2           7.42 kB
+dist/assets/jetbrains-mono-vietnamese-wght-normal-Bt-aOZkq.woff2    7.50 kB
+dist/assets/geist-vietnamese-wght-normal-6IgcOCM7.woff2             8.00 kB
+dist/assets/jetbrains-mono-greek-wght-normal-Bw9x6K1M.woff2         9.00 kB
+dist/assets/jetbrains-mono-cyrillic-wght-normal-D73BlboJ.woff2     12.10 kB
+dist/assets/geist-cyrillic-wght-normal-BEAKL7Jp.woff2              15.08 kB
+dist/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2    15.19 kB
+dist/assets/geist-latin-ext-wght-normal-DC-KSUi6.woff2             16.51 kB
+dist/assets/geist-latin-wght-normal-BgDaEnEv.woff2                 29.40 kB
+dist/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2        40.40 kB
+dist/assets/vendor-Cmr9_-Xs.css                                     6.04 kB │ gzip:   2.78 kB
+dist/assets/index-7hHN0iBR.css                                    155.53 kB │ gzip:  30.16 kB
+dist/assets/RunTelemetry-BXPy8wCE.js                                0.82 kB │ gzip:   0.50 kB
+dist/assets/rolldown-runtime-CNC7AqOf.js                            0.87 kB │ gzip:   0.50 kB
+dist/assets/selection-ggGLNF5C.js                                   0.96 kB │ gzip:   0.50 kB
+dist/assets/format-CHZq4oaD.js                                      1.22 kB │ gzip:   0.68 kB
+dist/assets/outputActions-BscVtrtW.js                               1.70 kB │ gzip:   0.80 kB
+dist/assets/Chart-Ceug_eht.js                                       3.40 kB │ gzip:   1.58 kB
+dist/assets/Splitter-CD4bha7l.js                                    3.66 kB │ gzip:   1.61 kB
+dist/assets/ClipFrame-DgkGqQB0.js                                   4.05 kB │ gzip:   1.78 kB
+dist/assets/Segments-h2_UpYBg.js                                    4.65 kB │ gzip:   1.91 kB
+dist/assets/historyModel-C53Dl3AM.js                                4.70 kB │ gzip:   2.05 kB
+dist/assets/ModelCenter-1Kk9cGzc.js                                 5.03 kB │ gzip:   1.95 kB
+dist/assets/SplitPane-BfOhuT6m.js                                   5.04 kB │ gzip:   1.99 kB
+dist/assets/Editor-DcULXkTW.js                                     16.65 kB │ gzip:   5.59 kB
+dist/assets/Live-BLc9P7Uk.js                                       19.51 kB │ gzip:   7.06 kB
+dist/assets/Models-BsdW7NT7.js                                     20.06 kB │ gzip:   6.43 kB
+dist/assets/Library-y3yVV4wS.js                                    22.02 kB │ gzip:   6.86 kB
+dist/assets/Tuning-DwNoXwcx.js                                     23.73 kB │ gzip:   6.81 kB
+dist/assets/FaceManager-BjQh_wbI.js                                25.35 kB │ gzip:   8.22 kB
+dist/assets/Batch-C8kO1mgm.js                                      26.66 kB │ gzip:   8.61 kB
+dist/assets/System-BlB349Qv.js                                     26.76 kB │ gzip:   8.69 kB
+dist/assets/Settings-C2xEi3pF.js                                   27.54 kB │ gzip:   9.33 kB
+dist/assets/schema-We6aqBOZ.js                                     28.12 kB │ gzip:   6.00 kB
+dist/assets/History-BdxA5Upn.js                                    35.49 kB │ gzip:  11.21 kB
+dist/assets/Outputs-Buzr3l8p.js                                    47.86 kB │ gzip:  15.07 kB
+dist/assets/vendor-BOA3PaDo.js                                     66.48 kB │ gzip:  20.55 kB
+dist/assets/engine-teRU8Qgo.js                                     67.96 kB │ gzip:  24.04 kB
+dist/assets/motion-DRYdl1xU.js                                    133.08 kB │ gzip:  43.55 kB
+dist/assets/react-CfC_Wxp6.js                                     183.17 kB │ gzip:  57.73 kB
+dist/assets/index-Be4a6DO-.js                                     508.92 kB │ gzip: 159.84 kB
+
+✓ built in 632ms
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+EXIT=0
+
+>>> npm run verify:offline
+
+> react-ui-v2@0.0.0 verify:offline
+> node scripts/verify-offline.mjs
+
+verify:offline scanned 214 files, including 34 in dist/.
+No external URL is referenced: the UI loads only from its own origin.
+EXIT=0
+
+>>> npm run test:render-checks
+
+> react-ui-v2@0.0.0 test:render-checks
+> npm run test:v2fx && npm run test:studio && npm run test:stage6 && npm run test:model-center && npm run test:transactions && npm run test:twostep && npm run test:review-desk && npm run test:authorization && npm run test:consent && npm run test:live-consent
+
+
+> react-ui-v2@0.0.0 test:v2fx
+> node .render-check/run-module.mjs render-v2fx.mjs
+
+── engine feed ─────────────────────────────────────────────
+  PASS  a first poll adds every line
+  PASS  the same tail again adds nothing
+  PASS  an overlapping tail adds only the new lines
+  PASS  past the cap the OLDEST lines go
+  PASS  an empty / missing tail is a no-op
+  PASS  a null entry is skipped, not thrown on
+  PASS  lines without seq dedupe by time + text
+  PASS  ERROR level -> error
+  PASS  a failure message -> error
+  PASS  WARNING -> warn
+  PASS  a throughput line -> perf
+  PASS  a plain line -> info
+  PASS  the category becomes the source column
+  PASS  engine lines are marked engine
+  PASS  ALL shows everything
+  PASS  ENGINE / UI partition by origin
+  PASS  WARN / ERROR / PERF pick their level
+  PASS  the chips are the six filters
+── ui feed ─────────────────────────────────────────────────
+  PASS  lines are kept in order
+  PASS  listeners are told each line
+  PASS  ui lines carry time, level, source
+  PASS  the buffer is bounded (400)
+  PASS  an unsubscribed listener is not called
+  PASS  clear empties it
+  PASS  toast types map to levels
+── transitions end at the identity ─────────────────────────
+  PASS  depth: a moving style resets its transform when it lands
+  PASS  depth: a clipping style removes its clip-path when it lands
+  PASS  depth: lands fully opaque
+  PASS  flip: a moving style resets its transform when it lands
+  PASS  flip: a clipping style removes its clip-path when it lands
+  PASS  flip: lands fully opaque
+  PASS  portal: a moving style resets its transform when it lands
+  PASS  portal: a clipping style removes its clip-path when it lands
+  PASS  portal: lands fully opaque
+  PASS  glitch: a moving style resets its transform when it lands
+  PASS  glitch: a clipping style removes its clip-path when it lands
+  PASS  glitch: lands fully opaque
+  PASS  warp: a moving style resets its transform when it lands
+  PASS  warp: a clipping style removes its clip-path when it lands
+  PASS  warp: lands fully opaque
+  PASS  an unknown style falls back to depth
+── FX preferences ──────────────────────────────────────────
+  PASS  a corrupt stored value falls back to the defaults
+  PASS  a change is persisted
+  PASS  only known keys are persisted (no functions)
+  PASS  toggle flips and persists
+  PASS  reset restores the defaults
+  PASS  the ambient render-hold is ON by default (the engine is GPU-bound)
+v2fx: all checks passed
+
+> react-ui-v2@0.0.0 test:studio
+> node .render-check/run-module.mjs render-studio.mjs
+
+── selected face ───────────────────────────────────────────
+  PASS  the selected person gets the selected source, the other is skipped
+  PASS  selection_state says "selected" and names the person
+  PASS  processing_selection targets that person
+  PASS  processing_selection carries the source identity id
+  PASS  the stable mapping maps the person to the source id
+  PASS  names and ids follow the mapping
+  PASS  selected source name/id
+  PASS  selection version travels
+── renamed keys (what the engine reads) ────────────────────
+  PASS  enhancer <- selected_enhancer
+  PASS  face_distance <- max_face_distance
+  PASS  upscale <- subsample_upscale
+  PASS  clip_text <- mask_clip_text
+  PASS  autorotate <- autorotate_faces
+  PASS  detection mirrors face_detection_mode
+  PASS  every other setting rides along untouched
+  PASS  mouth-custody request fields are present
+  PASS  target media id
+── explicit mapping, several people ────────────────────────
+  PASS  an explicit choice wins: A -> Anna, B untouched
+  PASS  multi_person selection lists only the mapped person
+  PASS  a person with NO key (automatic) is not forced to skip
+── preview + queue bodies ──────────────────────────────────
+  PASS  preview carries index, frame and fake_preview
+  PASS  preview has the same selection as the swap
+  PASS  an original-frame preview asks for no swap
+  PASS  a queue job freezes the swap body
+  PASS  the job carries names for the queue list
+  PASS  the job carries the frozen selection + its request id
+  PASS  automatic jobs resolve by media ID, freeze each trim range and clear captured-person selection
+── readiness (refuse a render that would swap nobody) ──────
+  PASS  no source
+  PASS  no target
+  PASS  Selected face with no person picked
+  PASS  every person set to skip
+  PASS  a complete setup is ready
+  PASS  "All faces" needs no picking
+  PASS  a source without an id still has a stable slot id
+── tools in the render ─────────────────────────────────────
+  PASS  imagemask is {"<selected source>": {exclude, canonical:false, ref_kps}}
+  PASS  no mask -> empty imagemask
+  PASS  a mask is scoped to the clip and source
+  PASS  the audio track and slip are scoped to the clip
+  PASS  roto zones belong to this clip only
+  PASS  an open zone is not sent
+  PASS  pins serialize with frame, bbox and source
+  PASS  the identity blend is normalised into the payload
+  PASS  a different clip carries none of it
+── scene overrides + curves ────────────────────────────────
+  PASS  inside the override the preview reads its value
+  PASS  outside it, the clip settings
+  PASS  an override cuts the range into 3 pieces
+  PASS  each piece is a job with its own range and patched payload
+  PASS  pieces share a segment group so the queue can join them
+  PASS  no override, no curve -> one plain render
+  PASS  a curve changes the preview along the clip
+  PASS  a curve renders as stepped pieces
+  PASS  bypass outside the targeted modes is refused
+── In/Out frames (1-based inclusive at the API) ─────────────
+  PASS  In at frame 300 is sent as 300
+  PASS  Out at frame 329 is sent as 329
+  PASS  the full-clip default reads as 1..frames
+  PASS  In 300 / Out 329 counts 30 frames
+  PASS  end_frame 0 (unset) means the whole clip
+  PASS  the render plan covers 100..200
+studio: all checks passed
+
+> react-ui-v2@0.0.0 test:stage6
+> node .render-check/run-module.mjs render-stage6.mjs
+
+── A-tier registry ─────────────────────────────────────────
+  PASS  hybrid gate needs RealityUX and a non-legacy compositor
+  PASS  not_hybrid is the complement
+  PASS  restorer gate closes on None
+  PASS  detector fallback maps auto/none
+  PASS  extreme-yaw safeguard maps 1/0
+  PASS  raising acquire past the hold drags the hold up
+  PASS  lowering the hold under acquire is repaired
+  PASS  hold 0 (off) is left alone
+  PASS  every preset keeps hold >= acquire
+  PASS  four presets, cinema the default
+  PASS  preset keys include every registry key a preset touches
+── scene keyframe markers ──────────────────────────────────
+  PASS  cuts become tiling scenes (frame 1 and out-of-range cuts dropped)
+  PASS  no cut = one scene
+  PASS  the four parameters are the brief's
+  PASS  colour mode has no curve (an enum is lock-only)
+  PASS  two locks share ONE scene override over the scene
+  PASS  paramState reads a lock
+  PASS  lock -> interp moves the value to a key at the scene start
+  PASS  the other locked parameter is untouched
+  PASS  clearing the last lock removes the scene override
+  PASS  clip clears the key
+  PASS  interp eases from scene to scene
+  PASS  a similarity curve writes the payload's face_distance too
+  PASS  a similarity lock writes face_distance + max_face_distance
+  PASS  colour / expression locks write their settings keys
+  PASS  bypass still wins over a similarity lock
+  PASS  an unknown colour mode is dropped, a factor is clamped
+  PASS  the colour modes are the engine's CHOICES
+── inspector modes ─────────────────────────────────────────
+  PASS  four inspector modes
+  PASS  compare lights wipe
+  PASS  swap + mask lights mask, swap + hud lights the HUD
+  PASS  swap with no overlay is the final output
+  PASS  other preview modes light nothing
+
+all passed
+
+> react-ui-v2@0.0.0 test:model-center
+> node .render-check/run-module.mjs render-model-center.mjs
+
+── capability join ─────────────────────────────────────────
+  PASS  only families the engine lists appear
+  PASS  the selected option is the setting
+  PASS  a required corrupt file blocks readiness
+  PASS  a blocked file carries its reason
+  PASS  an optional missing file does not block
+  PASS  a provider is active only when the engine says so
+  PASS  the selected provider is the setting
+  PASS  helpers carry readiness
+  PASS  all required files verified => ready
+  PASS  no selection shows null, not a guess
+  PASS  an unanswered engine is unchecked, never ready
+  PASS  no integrity at all is unchecked
+── render observatory ──────────────────────────────────────
+  PASS  a ratio from valid counters
+  PASS  a zero total is unknown
+  PASS  done above total is unknown
+  PASS  a fractional count is unknown
+  PASS  a missing counter is unknown
+  PASS  ETA from a positive rate
+  PASS  ETA without a rate is unknown
+  PASS  elapsed from the backend start epoch
+  PASS  elapsed without a start is unknown
+
+all passed
+(!) Failed to run dependency scan. Skipping dependency pre-bundling. Error:   Failed to scan for dependencies from entries:
+  G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/index.html
+G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/e2e/playwright-report/index.html
+
+  Build failed with 38 errors:
+
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async ResolveIdContext.resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29844:13)
+    at async ResolveIdContext.viteAliasCustomResolver (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29408:9)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async ResolveIdContext.resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29844:13)
+    at async ResolveIdContext.viteAliasCustomResolver (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29408:9)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async ResolveIdContext.resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29844:13)
+    at async ResolveIdContext.viteAliasCustomResolver (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29408:9)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async ResolveIdContext.resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29844:13)
+    at async ResolveIdContext.viteAliasCustomResolver (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29408:9)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async ResolveIdContext.resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29844:13)
+    at async ResolveIdContext.viteAliasCustomResolver (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29408:9)
+...
+    at aggregateBindingErrorsIntoJsError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/error-B68YLzl3.mjs:48:18)
+    at unwrapBindingResult (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/error-B68YLzl3.mjs:18:128)
+    at scan (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/experimental-index.mjs:186:3)
+    at async Object.build (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30255:3)
+    at async scan (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30199:4)
+    at async file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:33217:15
+
+> react-ui-v2@0.0.0 test:transactions
+> node .render-check/run-module.mjs render-transactions.mjs
+
+  PASS  PROCESSING is executing
+  PASS  COMPLETED is never claimed verified
+  PASS  RECOVERABLE waits in the queue
+  PASS  an unknown state is null, not "complete"
+  PASS  the first snapshot is accepted
+  PASS  a newer snapshot of the same generation is accepted
+  PASS  a stale or repeated snapshot is dropped
+  PASS  another generation is dropped
+  PASS  a snapshot without an integer seq is dropped
+  PASS  an unchanged state keeps the preview current
+  PASS  a changed target drops the preview
+  PASS  a changed frame drops the preview
+  PASS  a changed selection drops the preview
+  PASS  a changed generation drops the preview
+
+all passed
+(!) Failed to run dependency scan. Skipping dependency pre-bundling. Error:   Failed to scan for dependencies from entries:
+  G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/index.html
+G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/e2e/playwright-report/index.html
+
+  Build failed with 1 error:
+
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:16)
+    at async PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:22)
+    at async plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:16)
+    at async plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:12)
+    at aggregateBindingErrorsIntoJsError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/error-B68YLzl3.mjs:48:18)
+    at unwrapBindingResult (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/error-B68YLzl3.mjs:18:128)
+    at scan (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/experimental-index.mjs:186:3)
+    at async Object.build (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30255:3)
+    at async scan (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30199:4)
+    at async file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:33217:15
+
+> react-ui-v2@0.0.0 test:twostep
+> node .render-check/run-module.mjs render-twostep.mjs
+
+  PASS  arming moves IDLE to ARMED with the digest
+  PASS  a confirm with the armed digest in time commits to SUBMITTING
+  PASS  a confirm after the selection changed is stale: IDLE, nothing committed
+  PASS  a confirm after the timeout is stale: IDLE
+  PASS  a confirm without an arm does nothing
+  PASS  cancel clears an arm
+  PASS  tick clears an arm only after the timeout
+  PASS  cancel cannot abort a submitting commit
+  PASS  arm is ignored while submitting
+  PASS  ack only lands from SUBMITTING
+  PASS  fail records the error from SUBMITTING
+  PASS  cancel clears an error
+  PASS  the top-left corner of the image is inside
+  PASS  the centre maps to the image centre
+  PASS  the far edge (x = W) is rejected, not clamped
+  PASS  a point left of the image is rejected
+  PASS  a non-finite point is rejected
+  PASS  a zero-size box is rejected
+  PASS  rot 90: the screen top-right pixel is the original top-left pixel
+  PASS  rot 90: the screen top-left pixel is the original bottom-left pixel
+  PASS  rot 0: image -> screen -> image round-trips
+  PASS  rot 90: image -> screen -> image round-trips
+  PASS  rot 180: image -> screen -> image round-trips
+  PASS  rot 270: image -> screen -> image round-trips
+  PASS  fit keeps aspect and centres
+  PASS  fit swaps dimensions for a quarter turn
+  PASS  fit rejects a zero box
+  PASS  crop: the visible left-middle maps to the image centre-height
+  PASS  crop: the part of the image outside the crop is rejected
+  PASS  DPR scales a CSS point exactly once
+  PASS  DPR of 1 is the identity
+  PASS  a bad DPR is rejected
+
+all passed
+(!) Failed to run dependency scan. Skipping dependency pre-bundling. Error:   Failed to scan for dependencies from entries:
+  G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/index.html
+G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/e2e/playwright-report/index.html
+
+  Build failed with 22 errors:
+
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:16)
+    at async PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:22)
+    at async plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:16)
+    at async plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:12)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:16)
+    at async PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:22)
+    at async plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:16)
+    at async plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:12)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:16)
+    at async PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:22)
+    at async plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:16)
+    at async plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:12)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:16)
+    at async PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:22)
+    at async plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:16)
+    at async plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:12)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at async resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:16)
+    at async PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:22)
+    at async plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:16)
+    at async plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:12)
+...
+    at aggregateBindingErrorsIntoJsError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/error-B68YLzl3.mjs:48:18)
+    at unwrapBindingResult (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/error-B68YLzl3.mjs:18:128)
+    at scan (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/experimental-index.mjs:186:3)
+    at async Object.build (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30255:3)
+    at async scan (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30199:4)
+    at async file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:33217:15
+
+> react-ui-v2@0.0.0 test:review-desk
+> node .render-check/run-module.mjs render-review-desk.mjs
+
+  PASS  a clean finalize yields no items
+  PASS  a bad finalize yields failure, frame mismatch, orphans, colour and no-face items
+  PASS  the output name comes from the finalize record
+  PASS  frame is always unknown (null)
+  PASS  the finalize detail carries the engine problem text
+  PASS  a run without a finalize report is unverified, not clean
+  PASS  identical runs are deduped
+  PASS  newest first
+  PASS  same time: higher severity first
+  PASS  missing entries give an empty, honest result
+  PASS  malformed rows are skipped without throwing
+
+all passed
+(!) Failed to run dependency scan. Skipping dependency pre-bundling. Error:   Failed to scan for dependencies from entries:
+  G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/index.html
+G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/e2e/playwright-report/index.html
+
+  Build failed with 35 errors:
+
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30295:38)
+    at resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:22)
+    at PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:28)
+    at plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:30)
+    at plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:18)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30295:38)
+    at resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:22)
+    at PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:28)
+    at plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:30)
+    at plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:18)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30295:38)
+    at resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:22)
+    at PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:28)
+    at plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:30)
+    at plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:18)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30295:38)
+    at resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:22)
+    at PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:28)
+    at plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:30)
+    at plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:18)
+[plugin vite:dep-scan:resolve]
+Error: The server is being restarted or closed. Request is outdated
+    at throwClosedServerError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29453:30)
+    at EnvironmentPluginContainer.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:29588:65)
+    at resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30295:38)
+    at resolve (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30307:22)
+    at PluginContextImpl.resolveId (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30455:28)
+    at plugin (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1420:30)
+    at plugin.<computed> (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/bindingify-input-options-CzVhGygm.mjs:1961:18)
+...
+    at aggregateBindingErrorsIntoJsError (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/error-B68YLzl3.mjs:48:18)
+    at unwrapBindingResult (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/shared/error-B68YLzl3.mjs:18:128)
+    at scan (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/rolldown/dist/experimental-index.mjs:186:3)
+    at async Object.build (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30255:3)
+    at async scan (file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:30199:4)
+    at async file:///G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027/react-ui-v2/node_modules/vite/dist/node/chunks/node.js:33217:15
+
+> react-ui-v2@0.0.0 test:authorization
+> node .render-check/run-module.mjs render-authorization.mjs
+
+(node:19348) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  PASS  scope names target, person, and mapped source
+  PASS  authorization confirmation returns affirmative choice
+  PASS  prompt describes self-attestation limits
+  PASS  cancel prevents authorization
+
+all passed
+
+> react-ui-v2@0.0.0 test:consent
+> node .render-check/run-module.mjs render-preview-consent.mjs
+
+(node:41528) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  PASS  cancel sends no authorization or preview request
+  PASS  prompt names the target, selected person and source mapping
+  PASS  repeated preview reuses one in-memory authorization
+  PASS  swapped preview carries the returned authorization token
+  PASS  source mapping change revokes the prior scope and authorizes again
+  PASS  selecting Original revokes the current authorization
+  PASS  grid swap and upscale payloads carry the current token
+  PASS  sweep payload carries the current token
+  PASS  cancelled resume sends no request
+  PASS  confirmed resume sends consent_attested true
+
+all passed
+
+> react-ui-v2@0.0.0 test:live-consent
+> node .render-check/run-module.mjs render-live-consent.mjs
+
+(node:47972) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  PASS  rendered Live start button is wired to the tested hook handler
+  PASS  cancel prevents the live camera API request
+  PASS  confirmation names live target, person, source and self-attestation
+  PASS  confirmed start sends explicit consent_attested true
+
+all passed
+EXIT=0
+
+>>> npm run test:e2e
+
+> react-ui-v2@0.0.0 test:e2e
+> playwright test -c e2e/playwright.config.js
+
+[WebServer] node:internal/modules/cjs/loader:1607
+[WebServer]   throw err;
+[WebServer]   ^
+[WebServer] 
+[WebServer] Error: Cannot find module 'G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\node_modules\tsx\dist\cli.mjs'
+[WebServer]     at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
+[WebServer]     at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
+[WebServer]     at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
+[WebServer]     at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
+[WebServer]     at Module._load (node:internal/modules/cjs/loader:1370:5)
+[WebServer]     at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+[WebServer]     at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+[WebServer]     at node:internal/main/run_main_module:33:47 {
+[WebServer]   code: 'MODULE_NOT_FOUND',
+[WebServer]   requireStack: []
+[WebServer] }
+[WebServer] 
+[WebServer] Node.js v26.13.0
+Error: Process from config.webServer was not able to start. Exit code: 1
+
+EXIT=1

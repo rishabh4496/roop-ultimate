@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "corpus_kind": "synthetic_geometry_scenario_matrix",
+  "media_assets": [],
+  "real_media_authorized": false,
+  "real_media_note": "No consented/licensed adult fixtures were available or accessed. This manifest contains scenario metadata only; it does not claim real-media qualification.",
+  "split_unit": "whole clip/subject/scene group; every frame in a group remains in one split",
+  "holdout_policy": "Scenario labels and expected controls are frozen here. No application output or holdout metric was evaluated during P0C.",
+  "policy_revision": {
+    "revision": 2,
+    "changed_before_evaluation": true,
+    "reason": "P0C review found the prior equal-weight-per-cluster wording inconsistent with pooled opportunity rates; the estimator was clarified before any application output or held-out metric was evaluated."
+  },
+  "groups": [
+    {
+      "group_id": "syn-cal-a-frontal-static",
+      "split": "calibration",
+      "clip_id": "syn-clip-cal-a",
+      "subject_id": "syn-subject-cal-a",
+      "scene_id": "syn-scene-cal-a",
+      "strata": ["frontal", "roll-0-20", "yaw-visible-0-20", "pitch-neutral", "fully-visible", "large-face", "sharp", "normal-light", "single-subject", "no-overlap", "continuous-shot", "static-mouth", "positive-control", "positive-control-known-edit"],
+      "expected_control": "Eligible selected target; geometry oracle only. No app output assumed."
+    },
+    {
+      "group_id": "syn-cal-b-roll-profile-partial",
+      "split": "calibration",
+      "clip_id": "syn-clip-cal-b",
+      "subject_id": "syn-subject-cal-b",
+      "scene_id": "syn-scene-cal-b",
+      "strata": ["roll-20-45", "yaw-visible-45-75", "pitch-down", "partially-visible", "small-face", "blur", "normal-light", "object-overlap", "multiple-subjects", "continuous-shot", "lip-movement", "positive-control"],
+      "expected_control": "Eligible selected target with separately annotated occluder; no app output assumed."
+    },
+    {
+      "group_id": "syn-cal-c-lowlight-cut-vfr",
+      "split": "calibration",
+      "clip_id": "syn-clip-cal-c",
+      "subject_id": "syn-subject-cal-c",
+      "scene_id": "syn-scene-cal-c",
+      "strata": ["roll-45-75", "yaw-profile", "pitch-up", "partially-visible", "low-light", "object-overlap", "multiple-subjects", "shot-cut", "variable-frame-rate", "lip-movement", "positive-control"],
+      "expected_control": "Eligible selected target with shot/PTS boundary labels; no app output assumed."
+    },
+    {
+      "group_id": "syn-cal-d-negative-absent",
+      "split": "calibration",
+      "clip_id": "syn-clip-cal-d",
+      "subject_id": "syn-subject-cal-d",
+      "scene_id": "syn-scene-cal-d",
+      "strata": ["target-absent", "non-face-negative", "bystander-negative", "null-control", "null-control-same-config-repeat", "failure-control", "failure-disabled-branch", "failure-wrong-target", "failure-no-swap", "failure-stale-event", "failure-wrong-model", "failure-oom", "failure-corrupt-output"],
+      "expected_control": "No eligible selected target; abstain. Same-config repetition is the null control; any edit is false-positive. Failure controls remain failures."
+    },
+    {
+      "group_id": "syn-held-e-small-face-roll",
+      "split": "held_out",
+      "clip_id": "syn-clip-held-e",
+      "subject_id": "syn-subject-held-e",
+      "scene_id": "syn-scene-held-e",
+      "strata": ["roll-75-plus", "yaw-visible-20-45", "pitch-neutral", "fully-visible", "small-face", "blur", "normal-light", "multiple-subjects", "continuous-shot", "lip-movement", "positive-control"],
+      "expected_control": "Held-out eligible target; score only against frozen annotation and pre-registered synthetic oracle."
+    },
+    {
+      "group_id": "syn-held-f-lowlight-occluded",
+      "split": "held_out",
+      "clip_id": "syn-clip-held-f",
+      "subject_id": "syn-subject-held-f",
+      "scene_id": "syn-scene-held-f",
+      "strata": ["roll-0-20", "yaw-visible-75-plus", "pitch-down", "partially-visible", "low-light", "object-overlap", "multiple-subjects", "shot-cut", "positive-control"],
+      "expected_control": "Held-out visible/eligible labels remain separate from occluded/unknown regions; no app output assumed."
+    },
+    {
+      "group_id": "syn-held-g-vfr-lip-motion",
+      "split": "held_out",
+      "clip_id": "syn-clip-held-g",
+      "subject_id": "syn-subject-held-g",
+      "scene_id": "syn-scene-held-g",
+      "strata": ["roll-20-45", "yaw-profile", "pitch-up", "fully-visible", "sharp", "normal-light", "shot-cut", "variable-frame-rate", "lip-movement", "positive-control"],
+      "expected_control": "Held-out target motion and rational PTS labels; no app output assumed."
+    },
+    {
+      "group_id": "syn-held-h-absent-bystander-nonface",
+      "split": "held_out",
+      "clip_id": "syn-clip-held-h",
+      "subject_id": "syn-subject-held-h",
+      "scene_id": "syn-scene-held-h",
+      "strata": ["target-absent", "non-face-negative", "bystander-negative", "object-overlap", "multiple-subjects", "null-control", "failure-control", "failure-disabled-branch", "failure-wrong-target", "failure-no-swap", "failure-stale-event", "failure-wrong-model", "failure-oom", "failure-corrupt-output"],
+      "expected_control": "No eligible selected target; abstain from bystander, occluder and non-face regions."
+    }
+  ],
+  "pre_registered_policy": {
+    "eligible_target_denominator": "visible AND independently annotated eligible AND user-selected/requested; visibility alone never implies eligibility",
+    "missed_target": "eligible_target_denominator records not detected/locked by the system",
+    "swap_intent": "visible face/opportunity records with explicit user selection; report count and divide by visible opportunities",
+    "actual_target_edit": "eligible_target_denominator records whose output was actually edited",
+    "correct_abstention": "visible, annotated-ineligible records with no output edit; denominator is all visible ineligible records",
+    "false_positive_non_target_edit": "visible, eligibility-known records outside the eligible selected target denominator that were edited; denominator is all such known non-target opportunities",
+    "unknown_coverage": "records with unknown visibility or visible unknown eligibility divided by visible plus unknown-visibility opportunities; also report unknown eligibility separately; known not-visible rows are outside this denominator and unknown labels are excluded from success denominators",
+    "zero_denominator": "unmeasured/null, never a zero-error or perfect score",
+    "confidence_intervals": "95% nonparametric percentile bootstrap, sampling whole clip/subject/scene clusters and recomputing the pooled numerator/denominator per resample. The estimand is the opportunity-weighted pooled rate; clusters are the resampling unit, not equally weighted rate contributions; never resample frames.",
+    "bootstrap_seed": 0,
+    "bootstrap_resamples": 2000,
+    "synthetic_acceptance": "known-answer positive controls must match exactly, protected pixels must remain exact before lossy encoding, and null/failure controls must not be converted to success",
+    "pre_registered_synthetic_targets": {
+      "known_answer_positive_exact_match_rate": 1.0,
+      "absent_target_edit_rate_max": 0.0,
+      "failure_control_false_success_rate_max": 0.0,
+      "protected_pixel_pre_lossy_mismatch_rate_max": 0.0,
+      "hard_invariant_noninferiority_margin": 0.0,
+      "scope": "Authored synthetic hard invariants only; no application visual-quality threshold or real-media noninferiority claim."
+    },
+    "quality_population": "Report coverage and failure counts over all visible eligible selected targets; report visual quality only over actual target edits and always name that successful-edit denominator.",
+    "matched_render_axes": ["configuration_sha256", "provider", "precision", "stabilizer_chunk", "codec", "source_sha256"],
+    "reference_model_hashes": {"status": "UNVERIFIED", "reason": "No authorized model artifact was loaded or hashed."},
+    "protected_pixel_rule": "Exact equality before lossy encoding; codec spill is separately measured after encoding.",
+    "lossy_codec_spill": {"status": "UNVERIFIED", "reason": "No authorized real-media render was run."},
+    "failure_controls": ["disabled-branch", "wrong-target", "no-swap", "stale-event", "wrong-model", "oom", "corrupt-output"],
+    "real_media_margin": "UNVERIFIED: no authorized calibration media exists; do not open/evaluate a real held-out set or claim a real-media noninferiority margin until an authorized calibration set is available and the margin is frozen before held-out access"
+  }
+}

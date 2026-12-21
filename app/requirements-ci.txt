@@ -9,11 +9,14 @@ starlette>=0.36
 httpx>=0.27            # fastapi.testclient
 python-multipart>=0.0.9
 pydantic==2.10.6
+# P7B provenance receipt tests exercise the production cryptographic primitives.
+cryptography==51.0.1
+rfc8785==0.1.4
 PyYAML>=6.0
 psutil==5.9.6
 tqdm==4.66.4
 rich>=13
-omegaconf>=2.3
+omegaconf==2.3.0
 hydra-core>=1.3
 orjson>=3.9
 requests>=2.31         # roop/recognition_registry.py and its test import it at module top

@@ -1,0 +1,4018 @@
+{
+  "schema_version": 1,
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "stage_order": [
+    "P0A",
+    "P0B",
+    "P0C",
+    "P0D",
+    "P1A",
+    "P1B",
+    "P1C",
+    "P1D",
+    "P1E",
+    "P1F",
+    "P1G",
+    "P2A",
+    "P2B",
+    "P2C",
+    "P2D",
+    "P3A",
+    "P3B",
+    "P3C",
+    "P4A",
+    "P4B",
+    "P4C",
+    "P5A",
+    "P5B",
+    "P5C",
+    "P5D",
+    "P5E",
+    "P5F",
+    "P6A",
+    "P6B",
+    "P6C",
+    "P6D",
+    "P7A",
+    "P7B",
+    "P7C",
+    "P7D",
+    "P8A",
+    "P8B",
+    "P8C",
+    "P8D",
+    "P8E",
+    "P8F",
+    "P8G"
+  ],
+  "stages": [
+    {
+      "id": "P0A",
+      "title": "Read-only complete repository and behavior audit",
+      "depends_on": [],
+      "required_tiers": [
+        "L0",
+        "L1"
+      ],
+      "notes": [],
+      "conditional_tiers": [
+        "L3",
+        "L4",
+        "L5"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P0A.REPO-INVENTORY",
+        "P0A.RUNTIME-ENTRYPOINTS",
+        "P0A.API-MOCK-PARITY",
+        "P0A.GENERATED-SETTINGS-MANIFEST",
+        "P0A.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P0A.git-head",
+          "allowed_commands": [
+            "git rev-parse HEAD"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.git-status",
+          "allowed_commands": [
+            "git status --short --branch"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.git-files",
+          "allowed_commands": [
+            "git ls-files"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.submodules",
+          "allowed_commands": [
+            "git submodule status"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.recent-log",
+          "allowed_commands": [
+            "git log -5 --oneline"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.python-version",
+          "allowed_commands": [
+            "python --version"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.node-version",
+          "allowed_commands": [
+            "node --version"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.npm-version",
+          "allowed_commands": [
+            "npm --version"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.runtime-stage-grep",
+          "allowed_commands": [
+            "git grep -n \"S1\\|S2\\|S3\\|S4\" -- app/roop app/tests"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.launcher-grep",
+          "allowed_commands": [
+            "git grep -n \"react-ui-v2\\|start_react\\|start_legacy\" -- \\'*.js\\' \\'*.py\\' \\'*.md\\'"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0A.gitlink-inventory",
+          "allowed_commands": [
+            "git ls-files --stage"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P0A.REPO-INVENTORY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:191-209 (P0A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json",
+          "required_command_ids": [
+            "P0A.git-head",
+            "P0A.git-status",
+            "P0A.git-files",
+            "P0A.submodules",
+            "P0A.gitlink-inventory",
+            "P0A.recent-log",
+            "P0A.python-version",
+            "P0A.node-version",
+            "P0A.npm-version"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0A.RUNTIME-ENTRYPOINTS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:191-209 (P0A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json",
+          "required_command_ids": [
+            "P0A.runtime-stage-grep",
+            "P0A.launcher-grep"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0A.API-MOCK-PARITY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:191-209 (P0A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0A.GENERATED-SETTINGS-MANIFEST",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:191-209 (P0A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0A.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:191-209 (P0A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P0B",
+      "title": "Baseline capture, conservative hygiene and cleanup",
+      "depends_on": [
+        "P0A"
+      ],
+      "required_tiers": [
+        "L1",
+        "L2"
+      ],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P0B.TRACKED-OWNERSHIP",
+        "P0B.CLEANUP-SAFETY",
+        "P0B.REGRESSION-TESTS",
+        "P0B.LINK-PRIVILEGE-BOUNDARY",
+        "P0B.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P0B.cleanup-tests",
+          "allowed_commands": [
+            "pytest.exe tests/test_cleanup_script.py tests/test_ui_api_surface.py tests/test_api_schema_parity.py -q -rs"
+          ],
+          "mandatory": true,
+          "cwd": "app"
+        },
+        {
+          "id": "P0B.cleanup-help",
+          "allowed_commands": [
+            "python ../scripts/cleanup.py --help"
+          ],
+          "mandatory": true,
+          "cwd": "app"
+        },
+        {
+          "id": "P0B.pytest-markers",
+          "allowed_commands": [
+            "pytest.exe --markers"
+          ],
+          "mandatory": true,
+          "cwd": "app"
+        },
+        {
+          "id": "P0B.app-collection",
+          "allowed_commands": [
+            "pytest.exe --collect-only -q"
+          ],
+          "mandatory": false,
+          "cwd": "app"
+        },
+        {
+          "id": "P0B.root-typecheck",
+          "allowed_commands": [
+            "npm run typecheck"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0B.v2-lint",
+          "allowed_commands": [
+            "npm --prefix react-ui-v2 run lint"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0B.v2-build",
+          "allowed_commands": [
+            "npm --prefix react-ui-v2 run build"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0B.v2-offline",
+          "allowed_commands": [
+            "npm --prefix react-ui-v2 run verify:offline"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0B.same-fixture-baseline",
+          "allowed_commands": [
+            "python run.py --benchmark --benchmark-mode regression"
+          ],
+          "mandatory": false,
+          "cwd": "app"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P0B.TRACKED-OWNERSHIP",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:211-215 (P0B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0B.TRACKED-OWNERSHIP.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0B.CLEANUP-SAFETY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:211-215 (P0B)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0B.CLEANUP-SAFETY.json",
+          "required_command_ids": [
+            "P0B.cleanup-tests",
+            "P0B.cleanup-help"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0B.REGRESSION-TESTS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:211-215 (P0B)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0B.REGRESSION-TESTS.json",
+          "required_command_ids": [
+            "P0B.root-typecheck",
+            "P0B.v2-lint",
+            "P0B.v2-build",
+            "P0B.v2-offline",
+            "P0B.same-fixture-baseline",
+            "P0B.app-collection"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0B.LINK-PRIVILEGE-BOUNDARY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:211-215 (P0B)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0B.LINK-PRIVILEGE-BOUNDARY.json",
+          "required_command_ids": [
+            "P0B.cleanup-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0B.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:211-215 (P0B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0B.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P0C",
+      "title": "Frozen quality/evidence corpus, numerical oracles, stage ledger and independent review",
+      "depends_on": [
+        "P0A",
+        "P0B"
+      ],
+      "required_tiers": [
+        "L0",
+        "L1"
+      ],
+      "notes": [],
+      "conditional_tiers": [
+        "L3",
+        "L4"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P0C.ORACLE-REFERENCE",
+        "P0C.QUALITY-METRICS",
+        "P0C.LEDGER-TRUST",
+        "P0C.SYNTHETIC-CORPUS",
+        "P0C.RUNTIME-LIMITATIONS",
+        "P0C.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P0C.reference-oracles",
+          "allowed_commands": [
+            "py -3.15 docs/audits/2027-v5/evidence/P0C-reference-runner.py ../../roop_ultimate_2027_master_upgrade_playbook_v5.md"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0C.focused-tests",
+          "allowed_commands": [
+            "pytest.exe tests/test_v5_reference_math.py tests/test_v5_reference_ledger.py tests/test_v5_reference_license.py tests/test_v5_reference_quality.py tests/test_v5_reference_ui.py tests/test_v5_reference_performance.py tests/test_v5_stage_ledger.py tests/test_p0c_synthetic_corpus.py app/tests/test_p0c_quality_metrics.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0C.ledger-tests",
+          "allowed_commands": [
+            "pytest.exe tests/test_v5_stage_ledger.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0C.app-collect",
+          "allowed_commands": [
+            "pytest.exe --collect-only -q"
+          ],
+          "mandatory": false,
+          "cwd": "app"
+        },
+        {
+          "id": "P0C.markers",
+          "allowed_commands": [
+            "pytest.exe --markers"
+          ],
+          "mandatory": true,
+          "cwd": "app"
+        },
+        {
+          "id": "P0C.prefix-validation",
+          "allowed_commands": [
+            "py -3.15 scripts/verification/validate_v5_stage_ledger.py docs/audits/2027-v5/stage-ledger.json --root ."
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0C.regression-benchmark",
+          "allowed_commands": [
+            "python run.py --benchmark --benchmark-mode regression"
+          ],
+          "mandatory": false,
+          "cwd": "app"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P0C.ORACLE-REFERENCE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:216-220 (P0C)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json",
+          "required_command_ids": [
+            "P0C.reference-oracles"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0C.QUALITY-METRICS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:216-220 (P0C)",
+          "evidence_kind": "media",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json",
+          "required_command_ids": [
+            "P0C.focused-tests",
+            "P0C.regression-benchmark"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0C.LEDGER-TRUST",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:216-220 (P0C)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json",
+          "required_command_ids": [
+            "P0C.ledger-tests",
+            "P0C.prefix-validation"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0C.SYNTHETIC-CORPUS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:216-220 (P0C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json",
+          "required_command_ids": [
+            "P0C.focused-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0C.RUNTIME-LIMITATIONS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:216-220 (P0C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json",
+          "required_command_ids": [
+            "P0C.app-collect",
+            "P0C.regression-benchmark"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0C.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:216-220 (P0C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P0D",
+      "title": "Reproducible environment, integration contracts, test lanes and release discipline",
+      "depends_on": [
+        "P0A",
+        "P0B",
+        "P0C"
+      ],
+      "required_tiers": [
+        "L1",
+        "L2"
+      ],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P0D.API-SCHEMA",
+        "P0D.API-MOCK-PARITY",
+        "P0D.SETTINGS-GENERATOR",
+        "P0D.LIFECYCLE-CAPABILITY",
+        "P0D.API-ACCESS",
+        "P0D.LEGACY-IMPORT",
+        "P0D.UI-BUILD",
+        "P0D.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P0D.capability-tests",
+          "allowed_commands": [
+            "pytest.exe app/tests/test_default_client_capability.py app/tests/test_capability_memo.py -q",
+            "py -3.10 -m pytest app/tests/test_default_client_capability.py app/tests/test_capability_memo.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.safe-path-tests",
+          "allowed_commands": [
+            "pytest.exe app/tests/test_safe_paths.py -k 'not Endpoints' -q",
+            "py -3.10 -m pytest app/tests/test_safe_paths.py -k 'not Endpoints' -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.api-schema-tests",
+          "allowed_commands": [
+            "pytest.exe app/tests/test_api_schema_parity.py -q",
+            "py -3.10 -m pytest app/tests/test_api_schema_parity.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.api-mock-parity",
+          "allowed_commands": [
+            "python scripts/verification/check_api_mock_parity.py",
+            "py -3.10 scripts/verification/check_api_mock_parity.py"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.settings-generated",
+          "allowed_commands": [
+            "python tools/gen_settings.py --check",
+            "py -3.10 tools/gen_settings.py --check"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.api-access-tests",
+          "allowed_commands": [
+            "pytest.exe app/tests/test_api_access.py -q",
+            "py -3.10 -m pytest app/tests/test_api_access.py -q"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.legacy-import-tests",
+          "allowed_commands": [
+            "pytest.exe tests/test_core_import_surface.py -q",
+            "py -3.10 -m pytest tests/test_core_import_surface.py -q"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.root-typecheck",
+          "allowed_commands": [
+            "npm run typecheck"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.v2-lint",
+          "allowed_commands": [
+            "npm --prefix react-ui-v2 run lint"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.v2-build",
+          "allowed_commands": [
+            "npm --prefix react-ui-v2 run build"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.v2-offline",
+          "allowed_commands": [
+            "npm --prefix react-ui-v2 run verify:offline"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P0D.clean-install",
+          "allowed_commands": [
+            "npm ci --no-audit --no-fund"
+          ],
+          "mandatory": false,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P0D.API-SCHEMA",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:222-225 (P0D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0D.API-SCHEMA.json",
+          "required_command_ids": [
+            "P0D.api-schema-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0D.API-MOCK-PARITY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:222-225 (P0D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0D.API-MOCK-PARITY.json",
+          "required_command_ids": [
+            "P0D.api-mock-parity"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0D.SETTINGS-GENERATOR",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:222-225 (P0D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json",
+          "required_command_ids": [
+            "P0D.settings-generated"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P0D.LIFECYCLE-CAPABILITY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:222-225 (P0D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json",
+          "required_command_ids": [
+            "P0D.capability-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0D.API-ACCESS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:222-225 (P0D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json",
+          "required_command_ids": [
+            "P0D.safe-path-tests",
+            "P0D.api-access-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0D.LEGACY-IMPORT",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:222-225 (P0D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json",
+          "required_command_ids": [
+            "P0D.legacy-import-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0D.UI-BUILD",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:222-225 (P0D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0D.UI-BUILD.json",
+          "required_command_ids": [
+            "P0D.root-typecheck",
+            "P0D.v2-lint",
+            "P0D.v2-build",
+            "P0D.v2-offline",
+            "P0D.clean-install"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P0D.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:222-225 (P0D)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P0D.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P1A",
+      "title": "Rights-first supply-chain inventory and Zero-Paid-Dependency policy",
+      "depends_on": [
+        "P0D"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P1A-ARTIFACT-RECORDS",
+        "P1A-DEPENDENCY-CLOSURE",
+        "P1A-LOADER-CROSSWALK",
+        "P1A-STRICT-ADMISSION-NEGATIVES",
+        "P1A-RIGHTS-EVIDENCE-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P1A.model-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_model_integrity.py app/tests/test_model_registry_precision.py app/tests/test_new_swap_models.py tests/test_stage2_model_lifecycle.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P1A.loader-census",
+          "allowed_commands": [
+            "git grep -n -E \"https?://|conditional_download|hf_hub_download|snapshot_download|torch\\.hub|load_state_dict_from_url|from_pretrained|urlretrieve|trust_remote_code|requests\\.\" -- app face_engine portable scripts tools install.js start*.js"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P1A-ARTIFACT-RECORDS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:229-273 (P1A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json",
+          "required_command_ids": [
+            "P1A.model-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1A-DEPENDENCY-CLOSURE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:229-273 (P1A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json",
+          "required_command_ids": [
+            "P1A.model-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1A-LOADER-CROSSWALK",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:229-273 (P1A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json",
+          "required_command_ids": [
+            "P1A.loader-census"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1A-STRICT-ADMISSION-NEGATIVES",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:229-273 (P1A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json",
+          "required_command_ids": [
+            "P1A.model-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1A-RIGHTS-EVIDENCE-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:229-273 (P1A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P1B",
+      "title": "Content-addressed safe model and dependency acquisition (no secret keys or hidden downloads)",
+      "depends_on": [
+        "P1A"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P1B-ALL-LOADER-ADMISSION",
+        "P1B-VERIFIED-TRANSPORT",
+        "P1B-SAFE-MODEL-ADOPTION",
+        "P1B-OFFLINE-FAIL-CLOSED",
+        "P1B-PINNED-ARTIFACT-SMOKE",
+        "P1B.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P1B.safe-acquisition-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_model_integrity.py app/tests/test_offline_operation.py app/tests/test_new_swap_models.py app/tests/test_model_registry_precision.py tests/test_stage2_model_lifecycle.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P1B.compileall",
+          "allowed_commands": [
+            "python -m compileall -q app/roop face_engine"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P1B-ALL-LOADER-ADMISSION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:275-299 (P1B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+          "required_command_ids": [
+            "P1B.safe-acquisition-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1B-VERIFIED-TRANSPORT",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:275-299 (P1B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+          "required_command_ids": [
+            "P1B.safe-acquisition-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1B-SAFE-MODEL-ADOPTION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:275-299 (P1B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+          "required_command_ids": [
+            "P1B.safe-acquisition-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1B-OFFLINE-FAIL-CLOSED",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:275-299 (P1B)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+          "required_command_ids": [
+            "P1B.safe-acquisition-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P1B-PINNED-ARTIFACT-SMOKE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:275-299 (P1B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+          "required_command_ids": [],
+          "allow_unverified": true
+        },
+        {
+          "id": "P1B.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:275-299 (P1B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P1C",
+      "title": "Reproducible GitHub-first installer, profile lock, offline bundle and lawful no-fee defaults",
+      "depends_on": [
+        "P1B"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L3"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P1C-PROFILE-LOCK-SBOM",
+        "P1C-CLEAN-INSTALL",
+        "P1C-V2-BUILD-AND-LAUNCH",
+        "P1C-OFFLINE-BUNDLE-EGRESS",
+        "P1C-PLATFORM-QUALIFICATION",
+        "P1C.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P1C.install-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_install_state.py app/tests/test_golden_clean_install.py app/tests/test_fresh_install_tensorrt.py app/tests/test_standalone_install.py app/tests/test_model_integrity.py app/tests/test_offline_operation.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P1C.pip-check",
+          "allowed_commands": [
+            "python -m pip check"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P1C.v2-ci",
+          "allowed_commands": [
+            "npm ci && npm run lint && npm run build && npm run verify:offline"
+          ],
+          "mandatory": true,
+          "cwd": "react-ui-v2"
+        },
+        {
+          "id": "P1C.portable-windows",
+          "allowed_commands": [
+            "portable/run.bat --setup-only --offline",
+            "portable/run.bat --setup-only"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P1C-PROFILE-LOCK-SBOM",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:301-329 (P1C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+          "required_command_ids": [
+            "P1C.install-tests",
+            "P1C.pip-check"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1C-CLEAN-INSTALL",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:301-329 (P1C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+          "required_command_ids": [
+            "P1C.install-tests",
+            "P1C.pip-check",
+            "P1C.portable-windows"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1C-V2-BUILD-AND-LAUNCH",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:301-329 (P1C)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+          "required_command_ids": [
+            "P1C.v2-ci",
+            "P1C.portable-windows"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1C-OFFLINE-BUNDLE-EGRESS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:301-329 (P1C)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+          "required_command_ids": [
+            "P1C.v2-ci",
+            "P1C.portable-windows"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1C-PLATFORM-QUALIFICATION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:301-329 (P1C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+          "required_command_ids": [
+            "P1C.portable-windows"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P1C.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:301-329 (P1C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P1D",
+      "title": "Versioned source archive and multi-view evidence, without identity-space corruption",
+      "depends_on": [
+        "P1C",
+        "P1A",
+        "P1B",
+        "P0C"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L3"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P1D-V3-MANIFEST-INTEGRITY",
+        "P1D-LEGACY-READ-ONLY",
+        "P1D-NAMESPACE-REJECTION",
+        "P1D-ARCHIVE-ADVERSARIAL",
+        "P1D-AUTHORIZED-ACTIVE-LOAD",
+        "P1D.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P1D.archive-tests",
+          "allowed_commands": [
+            "python -m pytest tests/test_faceset_v2.py tests/test_faceset_manager.py tests/test_faceset_mean_format_neutral.py tests/test_faceset_names.py tests/test_build_faceset_v2.py tests/test_source_faceset_mapping.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "app"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P1D-V3-MANIFEST-INTEGRITY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:331-336 (P1D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1D-V3-MANIFEST-INTEGRITY.json",
+          "required_command_ids": [
+            "P1D.archive-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1D-LEGACY-READ-ONLY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:331-336 (P1D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1D-LEGACY-READ-ONLY.json",
+          "required_command_ids": [
+            "P1D.archive-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1D-NAMESPACE-REJECTION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:331-336 (P1D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1D-NAMESPACE-REJECTION.json",
+          "required_command_ids": [
+            "P1D.archive-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1D-ARCHIVE-ADVERSARIAL",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:331-336 (P1D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1D-ARCHIVE-ADVERSARIAL.json",
+          "required_command_ids": [
+            "P1D.archive-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1D-AUTHORIZED-ACTIVE-LOAD",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:331-336 (P1D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1D-AUTHORIZED-ACTIVE-LOAD.json",
+          "required_command_ids": [],
+          "allow_unverified": true
+        },
+        {
+          "id": "P1D.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:331-336 (P1D)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1D.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P1E",
+      "title": "Non-destructive local migration with audit and recovery",
+      "depends_on": [
+        "P1D"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L3"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P1E-DRY-RUN-ALLOWLIST",
+        "P1E-BACKUP-ATOMIC-PUBLISH",
+        "P1E-RECOVERY-IDEMPOTENCY",
+        "P1E-2D-UNQUALIFIED-FALLBACK",
+        "P1E-OWNER-MIGRATION-RECEIPT",
+        "P1E.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P1E.migration-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_p1e_migrate_facesets.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P1E-DRY-RUN-ALLOWLIST",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:338-348 (P1E)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+          "required_command_ids": [
+            "P1E.migration-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1E-BACKUP-ATOMIC-PUBLISH",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:338-348 (P1E)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+          "required_command_ids": [
+            "P1E.migration-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1E-RECOVERY-IDEMPOTENCY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:338-348 (P1E)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+          "required_command_ids": [
+            "P1E.migration-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1E-2D-UNQUALIFIED-FALLBACK",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:338-348 (P1E)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+          "required_command_ids": [
+            "P1E.migration-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1E-OWNER-MIGRATION-RECEIPT",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:338-348 (P1E)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+          "required_command_ids": [],
+          "allow_unverified": true
+        },
+        {
+          "id": "P1E.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:338-348 (P1E)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P1F",
+      "title": "Geometry/UV research bridge: qualification first, not mandatory model installation",
+      "depends_on": [
+        "P1E",
+        "P1B",
+        "P1C"
+      ],
+      "required_tiers": [
+        "L0",
+        "L2"
+      ],
+      "conditional_tiers": [
+        "L3",
+        "L4"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "notes": [],
+      "required_check_ids": [
+        "P1F-ASSET-RIGHTS-CALIBRATION",
+        "P1F-MATH-REFERENCE",
+        "P1F-DISABLED-PATH-PARITY",
+        "P1F-HELDOUT-QUALIFICATION",
+        "P1F.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P1F.geometry-tests",
+          "allowed_commands": [
+            "python -m pytest tests/test_engine3d_projection.py tests/test_3dmm_pose_solver.py tests/test_3dmm_rasterizer.py tests/test_3dmm_uv_baker.py tests/test_3dmm_surface_relight.py tests/test_3dmm_e2e_pipeline.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "app"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P1F-ASSET-RIGHTS-CALIBRATION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:350-355 (P1F)",
+          "evidence_kind": "policy",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1F-MATH-REFERENCE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:350-355 (P1F)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+          "required_command_ids": [
+            "P1F.geometry-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1F-DISABLED-PATH-PARITY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:350-355 (P1F)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+          "required_command_ids": [
+            "P1F.geometry-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1F-HELDOUT-QUALIFICATION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:350-355 (P1F)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+          "required_command_ids": [],
+          "allow_unverified": true
+        },
+        {
+          "id": "P1F.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:350-355 (P1F)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P1G",
+      "title": "New asset management, review and offline portability handoff",
+      "depends_on": [
+        "P1F"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L3"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P1G-PRIVATE-ASSET-DTO",
+        "P1G-EXPLICIT-ASSET-LIFECYCLE",
+        "P1G-CACHE-AND-PORTABILITY",
+        "P1G-PROJECT-AND-RELINK-TESTS",
+        "P1G-AUTHORIZED-ACTIVE-SELECTION",
+        "P1G.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P1G.asset-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_source_faceset_mapping.py app/tests/test_project_provider_identity.py app/tests/test_project_target_faces_serialization.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P1G-PRIVATE-ASSET-DTO",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:357-360 (P1G)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+          "required_command_ids": [
+            "P1G.asset-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1G-EXPLICIT-ASSET-LIFECYCLE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:357-360 (P1G)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+          "required_command_ids": [
+            "P1G.asset-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1G-CACHE-AND-PORTABILITY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:357-360 (P1G)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+          "required_command_ids": [
+            "P1G.asset-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1G-PROJECT-AND-RELINK-TESTS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:357-360 (P1G)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+          "required_command_ids": [
+            "P1G.asset-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P1G-AUTHORIZED-ACTIVE-SELECTION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:357-360 (P1G)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+          "required_command_ids": [],
+          "allow_unverified": true
+        },
+        {
+          "id": "P1G.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:357-360 (P1G)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P2A",
+      "title": "Observation protocol, forensic detector baseline, and safe rotation / scale rescue",
+      "depends_on": [
+        "P1G"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P2A.OBSERVATION_BASELINE",
+        "P2A.ROTATION_COORDINATES",
+        "P2A.RESCUE_HOLDOUT",
+        "P2A.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P2A.detection-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_detection_interaction_improvements.py app/tests/test_detector_fixed_size.py app/tests/test_detector_failure_visibility.py app/tests/test_detector_resolution_options.py app/tests/test_stage8_border_and_roll_geometry.py app/tests/test_stage8_roi_derotation.py app/tests/test_nms.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P2A.OBSERVATION_BASELINE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:383-395 (P2A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json",
+          "required_command_ids": [
+            "P2A.detection-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2A.ROTATION_COORDINATES",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:383-395 (P2A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2A.ROTATION_COORDINATES.json",
+          "required_command_ids": [
+            "P2A.detection-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2A.RESCUE_HOLDOUT",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:383-395 (P2A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json",
+          "required_command_ids": [
+            "P2A.detection-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2A.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:383-395 (P2A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2A.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P2B",
+      "title": "Visibility-qualified alignment and observed-versus-predicted facial geometry",
+      "depends_on": [
+        "P2A"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P2B.VISIBLE_SUPPORT",
+        "P2B.CROP_CONSUMER",
+        "P2B.ALIGNMENT_QUALIFICATION",
+        "P2B.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P2B.alignment-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_head_pose.py app/tests/test_pose_canonicalization.py app/tests/test_pose_quality.py app/tests/test_pose_shape.py app/tests/test_stage3_single_resample_paste.py app/tests/test_nonfrontal_mask_path.py app/tests/test_face_pose_source.py app/tests/test_engine3d_projection.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P2B.VISIBLE_SUPPORT",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:396-407 (P2B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json",
+          "required_command_ids": [
+            "P2B.alignment-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2B.CROP_CONSUMER",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:396-407 (P2B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2B.CROP_CONSUMER.json",
+          "required_command_ids": [
+            "P2B.alignment-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2B.ALIGNMENT_QUALIFICATION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:396-407 (P2B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json",
+          "required_command_ids": [
+            "P2B.alignment-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2B.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:396-407 (P2B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P2C",
+      "title": "Recognition namespaces, target lock, user intent and reacquisition",
+      "depends_on": [
+        "P2B"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P2C.NAMESPACE_TENSOR",
+        "P2C.ASSOCIATION_NEGATIVES",
+        "P2C.SWAP_DECISION_MATRIX",
+        "P2C.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P2C.identity-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_face_analyser_recognition.py app/tests/test_recognition_registry.py app/tests/test_recognition_engine.py app/tests/test_stage3_swapper_contract.py app/tests/test_identity_lock.py app/tests/test_identity_pins.py app/tests/test_multi_identity_assignment.py app/tests/test_stage1_swap_continuity.py app/tests/test_target_person_identity.py app/tests/test_swap_identity_isolation.py app/tests/test_temporal_faces_replay.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P2C.NAMESPACE_TENSOR",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:408-420 (P2C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2C.NAMESPACE_TENSOR.json",
+          "required_command_ids": [
+            "P2C.identity-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2C.ASSOCIATION_NEGATIVES",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:408-420 (P2C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2C.ASSOCIATION_NEGATIVES.json",
+          "required_command_ids": [
+            "P2C.identity-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2C.SWAP_DECISION_MATRIX",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:408-420 (P2C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2C.SWAP_DECISION_MATRIX.json",
+          "required_command_ids": [
+            "P2C.identity-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2C.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:408-420 (P2C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2C.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P2D",
+      "title": "Multi-person, object occlusion, and certified pixel ownership",
+      "depends_on": [
+        "P2C"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P2D.CONTACT_MASK_ADVERSE",
+        "P2D.HARD_PROTECTION",
+        "P2D.OWNERSHIP_RECEIPT",
+        "P2D.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P2D.ownership-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_face_contact.py app/tests/test_face_overlap.py app/tests/test_mask_occlusion.py app/tests/test_occlusion_mask.py app/tests/test_mask_fusion.py app/tests/test_stage13_noface_passthrough.py app/tests/test_nonfrontal_mask_path.py app/tests/test_masking_pipeline.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P2D.CONTACT_MASK_ADVERSE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:421-435 (P2D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2D.CONTACT_MASK_ADVERSE.json",
+          "required_command_ids": [
+            "P2D.ownership-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2D.HARD_PROTECTION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:421-435 (P2D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2D.HARD_PROTECTION.json",
+          "required_command_ids": [
+            "P2D.ownership-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2D.OWNERSHIP_RECEIPT",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:421-435 (P2D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2D.OWNERSHIP_RECEIPT.json",
+          "required_command_ids": [
+            "P2D.ownership-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P2D.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:421-435 (P2D)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P2D.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P3A",
+      "title": "Swapper adapter contract and pose/appearance isolation across all actual models",
+      "depends_on": [
+        "P2D"
+      ],
+      "required_tiers": [
+        "L0",
+        "L1"
+      ],
+      "notes": [],
+      "conditional_tiers": [
+        "L3",
+        "L4"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P3A.MODEL_CONTRACT_MATRIX",
+        "P3A.APPLIED_FACE_CONTRACT",
+        "P3A.ACTUAL_SOURCE_PROOF",
+        "P3A.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P3A.swapper-contract-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_swapper_abstraction.py app/tests/test_new_swap_models.py app/tests/test_swap_batch_equivalence.py app/tests/test_stage3_swapper_nan_replay.py app/tests/test_stage3_retry_skip.py app/tests/test_stage3_identity_strength.py app/tests/test_swap_identity_isolation.py app/tests/test_face_pose_source.py app/tests/test_stage3_profile_feather.py app/tests/test_identity_slerp_keyframes.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P3A.MODEL_CONTRACT_MATRIX",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:436-447 (P3A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3A.MODEL_CONTRACT_MATRIX.json",
+          "required_command_ids": [
+            "P3A.swapper-contract-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P3A.APPLIED_FACE_CONTRACT",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:436-447 (P3A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3A.APPLIED_FACE_CONTRACT.json",
+          "required_command_ids": [
+            "P3A.swapper-contract-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P3A.ACTUAL_SOURCE_PROOF",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:436-447 (P3A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3A.ACTUAL_SOURCE_PROOF.json",
+          "required_command_ids": [
+            "P3A.swapper-contract-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P3A.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:436-447 (P3A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3A.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P3B",
+      "title": "Anti-halo, anti-double-edge and mouth/occluder-safe compositing",
+      "depends_on": [
+        "P3A"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P3B.PROTECTED_PIXEL_INVARIANT",
+        "P3B.EDGE_REFERENCE_REVIEW",
+        "P3B.PARTIAL_NONINFERIORITY"
+      ],
+      "required_commands": [
+        {
+          "id": "P3B.compositor-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_face_overlap.py app/tests/test_mask_engine_pair.py app/tests/test_mask_fusion.py app/tests/test_mask_occlusion.py app/tests/test_realswap_lip_colour.py app/tests/test_eye_mouth_passthrough.py app/tests/test_mouth_custody.py app/tests/test_mouth_custody_accounting.py app/tests/test_oral_cavity_landmarks.py app/tests/test_stage5_restore_regions.py app/tests/test_stage5_restore_order.py app/tests/test_stage3_single_resample_paste.py app/tests/test_3dmm_surface_relight.py app/tests/test_3dmm_guided_compositor.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P3B.PROTECTED_PIXEL_INVARIANT",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:448-462 (P3B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3B.PROTECTED_PIXEL_INVARIANT.json",
+          "required_command_ids": [
+            "P3B.compositor-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P3B.EDGE_REFERENCE_REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:448-462 (P3B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3B.EDGE_REFERENCE_REVIEW.json",
+          "required_command_ids": [
+            "P3B.compositor-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P3B.PARTIAL_NONINFERIORITY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:448-462 (P3B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3B.PARTIAL_NONINFERIORITY.json",
+          "required_command_ids": [
+            "P3B.compositor-tests"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P3C",
+      "title": "Qualified engine capability routing and optional cinema / 3D slots",
+      "depends_on": [
+        "P3B"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P3C.CAPABILITY_TRUTH",
+        "P3C.FALLBACK_ADVERSE",
+        "P3C.PROVIDER_ROUTE",
+        "P3C.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P3C.route-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_default_client_capability.py app/tests/test_capability_memo.py app/tests/test_model_integrity.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P3C.CAPABILITY_TRUTH",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:463-477 (P3C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3C.CAPABILITY_TRUTH.json",
+          "required_command_ids": [
+            "P3C.route-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P3C.FALLBACK_ADVERSE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:463-477 (P3C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3C.FALLBACK_ADVERSE.json",
+          "required_command_ids": [
+            "P3C.route-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P3C.PROVIDER_ROUTE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:463-477 (P3C)",
+          "evidence_kind": "browser",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3C.PROVIDER_ROUTE.json",
+          "required_command_ids": [
+            "P3C.route-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P3C.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:463-477 (P3C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P3C.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P4A",
+      "title": "Temporal fidelity, shot-aware resets and real target-motion preservation",
+      "depends_on": [
+        "P3C"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P4A.PTS_GENERATION_RESETS",
+        "P4A.CONTIGUITY_PROTECTION",
+        "P4A.REAL_CLIP_POLICY",
+        "P4A.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P4A.temporal-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_temporal_quality.py app/tests/test_temporal_tracker.py app/tests/test_temporal_smoother.py app/tests/test_temporal_smoother_wiring.py app/tests/test_temporal_expression.py app/tests/test_temporal_occlusion.py app/tests/test_temporal_compositing.py app/tests/test_temporal_color.py app/tests/test_flow_coast.py app/tests/test_flow_gapfill.py app/tests/test_mask_flow_warp.py app/tests/test_stage1_swap_continuity.py app/tests/test_dispatch_tracker_ordering.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P4A.PTS_GENERATION_RESETS",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:478-490 (P4A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4A.PTS_GENERATION_RESETS.json",
+          "required_command_ids": [
+            "P4A.temporal-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P4A.CONTIGUITY_PROTECTION",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:478-490 (P4A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4A.CONTIGUITY_PROTECTION.json",
+          "required_command_ids": [
+            "P4A.temporal-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P4A.REAL_CLIP_POLICY",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:478-490 (P4A)",
+          "evidence_kind": "media",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4A.REAL_CLIP_POLICY.json",
+          "required_command_ids": [
+            "P4A.temporal-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P4A.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:478-490 (P4A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4A.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P4B",
+      "title": "New: Applied-source proof, manual review and failure-aware editorial controls",
+      "depends_on": [
+        "P4A"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L4",
+        "L5"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P4B.EVENT_CONSUMER",
+        "P4B.SELECTION_CLIP_MATRIX",
+        "P4B.ARTIFACT_READBACK",
+        "P4B.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P4B.source-proof-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_swap_faces_detected_list.py app/tests/test_target_selection_contract.py app/tests/test_stage1_swap_continuity.py app/tests/test_swap_audit.py app/tests/test_swap_audit_distributions.py app/tests/test_swap_canary.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P4B.EVENT_CONSUMER",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:491-502 (P4B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4B.EVENT_CONSUMER.json",
+          "required_command_ids": [
+            "P4B.source-proof-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P4B.SELECTION_CLIP_MATRIX",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:491-502 (P4B)",
+          "evidence_kind": "media",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4B.SELECTION_CLIP_MATRIX.json",
+          "required_command_ids": [
+            "P4B.source-proof-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P4B.ARTIFACT_READBACK",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:491-502 (P4B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4B.ARTIFACT_READBACK.json",
+          "required_command_ids": [
+            "P4B.source-proof-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P4B.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:491-502 (P4B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4B.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P4C",
+      "title": "Frozen cross-pillar challenge matrix and evidence lock before acceleration",
+      "depends_on": [
+        "P4B"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L3",
+        "L4"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P4C.CHALLENGE_STRATA",
+        "P4C.P2_REGRESSION_BUNDLE",
+        "P4C.P3_P4_REGRESSION_BUNDLE",
+        "P4C.QUALITY_LOCK",
+        "P4C.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P4C.p2-regression",
+          "allowed_commands": [
+            "python -m pytest -q app/tests/test_detection_interaction_improvements.py app/tests/test_stage8_border_and_roll_geometry.py app/tests/test_nms.py app/tests/test_face_contact.py app/tests/test_face_overlap.py app/tests/test_identity_lock.py app/tests/test_stage1_swap_continuity.py app/tests/test_recognition_engine.py app/tests/test_stage3_swapper_contract.py"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P4C.p3-regression",
+          "allowed_commands": [
+            "python -m pytest -q app/tests/test_nonfrontal_mask_path.py app/tests/test_mask_occlusion.py app/tests/test_mouth_custody.py app/tests/test_eye_mouth_passthrough.py app/tests/test_stage3_single_resample_paste.py app/tests/test_compositing_fallback_visibility.py app/tests/test_stage3_swapper_nan_replay.py app/tests/test_3dmm_surface_relight.py"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P4C.p4-regression",
+          "allowed_commands": [
+            "python -m pytest -q app/tests/test_temporal_quality.py app/tests/test_temporal_tracker.py app/tests/test_temporal_occlusion.py app/tests/test_temporal_compositing.py app/tests/test_flow_coast.py app/tests/test_target_person_identity.py app/tests/test_swap_identity_isolation.py app/tests/test_stage13_noface_passthrough.py"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P4C.full-tests",
+          "allowed_commands": [
+            "python -m pytest -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P4C.CHALLENGE_STRATA",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:503-730 (P4C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4C.CHALLENGE_STRATA.json",
+          "required_command_ids": [
+            "P4C.full-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P4C.P2_REGRESSION_BUNDLE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:503-730 (P4C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4C.P2_REGRESSION_BUNDLE.json",
+          "required_command_ids": [
+            "P4C.p2-regression"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P4C.P3_P4_REGRESSION_BUNDLE",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:503-730 (P4C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4C.P3_P4_REGRESSION_BUNDLE.json",
+          "required_command_ids": [
+            "P4C.p3-regression",
+            "P4C.p4-regression"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P4C.QUALITY_LOCK",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:503-730 (P4C)",
+          "evidence_kind": "media",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4C.QUALITY_LOCK.json",
+          "required_command_ids": [
+            "P4C.full-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P4C.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:503-730 (P4C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P4C.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P5A",
+      "title": "Canonical project/job/selection transactions, truthful state, reliable previews",
+      "depends_on": [
+        "P4C"
+      ],
+      "required_tiers": [
+        "L0",
+        "L1"
+      ],
+      "notes": [],
+      "conditional_tiers": [
+        "L2",
+        "L3",
+        "L4"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P5A.contract-regressions",
+        "P5A.adversarial-state",
+        "P5A.live-preview-start"
+      ],
+      "required_commands": [
+        {
+          "id": "P5A.render-e2e",
+          "allowed_commands": [
+            "npm run test:render-checks && npm run test:e2e"
+          ],
+          "mandatory": true,
+          "cwd": "react-ui-v2"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P5A.contract-regressions",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:731-744 (P5A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5A.contract-regressions.json",
+          "required_command_ids": [
+            "P5A.render-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5A.adversarial-state",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:731-744 (P5A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5A.adversarial-state.json",
+          "required_command_ids": [
+            "P5A.render-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5A.live-preview-start",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:731-744 (P5A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5A.live-preview-start.json",
+          "required_command_ids": [
+            "P5A.render-e2e"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P5B",
+      "title": "Original offline shell, accessible docking, route completeness and visual foundation",
+      "depends_on": [
+        "P5A"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P5B.route-capability",
+        "P5B.cold-start-flow",
+        "P5B.offline-boundary",
+        "P5B.accessibility-review"
+      ],
+      "required_commands": [
+        {
+          "id": "P5B.capability-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_default_client_capability.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P5B.ui-e2e",
+          "allowed_commands": [
+            "npm run test:e2e"
+          ],
+          "mandatory": true,
+          "cwd": "react-ui-v2"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P5B.route-capability",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:745-757 (P5B)",
+          "evidence_kind": "browser",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5B.route-capability.json",
+          "required_command_ids": [
+            "P5B.capability-tests",
+            "P5B.ui-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5B.cold-start-flow",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:745-757 (P5B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5B.cold-start-flow.json",
+          "required_command_ids": [
+            "P5B.ui-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5B.offline-boundary",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:745-757 (P5B)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5B.offline-boundary.json",
+          "required_command_ids": [
+            "P5B.ui-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5B.accessibility-review",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:745-757 (P5B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5B.accessibility-review.json",
+          "required_command_ids": [
+            "P5B.ui-e2e"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P5C",
+      "title": "All 12 structural workstations and deterministic style deck",
+      "depends_on": [
+        "P5B"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P5C.style-route-grid",
+        "P5C.style-state-and-wrap",
+        "P5C.font-and-adapter-rights",
+        "P5C.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P5C.style-e2e",
+          "allowed_commands": [
+            "npm run test:e2e"
+          ],
+          "mandatory": true,
+          "cwd": "react-ui-v2"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P5C.style-route-grid",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:758-784 (P5C)",
+          "evidence_kind": "browser",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5C.style-route-grid.json",
+          "required_command_ids": [
+            "P5C.style-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5C.style-state-and-wrap",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:758-784 (P5C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5C.style-state-and-wrap.json",
+          "required_command_ids": [
+            "P5C.style-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5C.font-and-adapter-rights",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:758-784 (P5C)",
+          "evidence_kind": "policy",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5C.font-and-adapter-rights.json",
+          "required_command_ids": [
+            "P5C.style-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5C.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:758-784 (P5C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5C.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P5D",
+      "title": "Kinetic instrumentation, diagnostic sweep, two-step actions and safe motion governor",
+      "depends_on": [
+        "P5C"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P5D.geometry-oracle",
+        "P5D.action-and-motion-safety",
+        "P5D.governor-overhead",
+        "P5D.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P5D.geometry-e2e",
+          "allowed_commands": [
+            "npm run test:e2e"
+          ],
+          "mandatory": true,
+          "cwd": "react-ui-v2"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P5D.geometry-oracle",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:785-798 (P5D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5D.geometry-oracle.json",
+          "required_command_ids": [
+            "P5D.geometry-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5D.action-and-motion-safety",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:785-798 (P5D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5D.action-and-motion-safety.json",
+          "required_command_ids": [
+            "P5D.geometry-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5D.governor-overhead",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:785-798 (P5D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5D.governor-overhead.json",
+          "required_command_ids": [
+            "P5D.geometry-e2e"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5D.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:785-798 (P5D)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5D.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P5E",
+      "title": "New essential workflow tools: Model Center, Render Observatory, recovery and review desk",
+      "depends_on": [
+        "P5D"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P5E.model-capability-join",
+        "P5E.truthful-terminal",
+        "P5E.recovery-review-workflow"
+      ],
+      "required_commands": [
+        {
+          "id": "P5E.capability-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_default_client_capability.py app/tests/test_model_integrity.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P5E.model-capability-join",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:799-822 (P5E)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5E.model-capability-join.json",
+          "required_command_ids": [
+            "P5E.capability-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5E.truthful-terminal",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:799-822 (P5E)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5E.truthful-terminal.json",
+          "required_command_ids": [
+            "P5E.capability-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5E.recovery-review-workflow",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:799-822 (P5E)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5E.recovery-review-workflow.json",
+          "required_command_ids": [
+            "P5E.capability-tests"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P5F",
+      "title": "Independent UI verification, numerical oracles and release handoff",
+      "depends_on": [
+        "P5E"
+      ],
+      "required_tiers": [
+        "L0"
+      ],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P5F.repo-gates",
+        "P5F.ui-matrix",
+        "P5F.live-cold-start",
+        "P5F.oracle-port",
+        "P5F.independent-handoff"
+      ],
+      "required_commands": [
+        {
+          "id": "P5F.react-gates",
+          "allowed_commands": [
+            "npm ci && npm run lint && npm run typecheck && npm run types:check && npm run atier:check && npm run verify:atier && npm run test:render-checks && npm run build && npm run verify:offline && npm run test:e2e"
+          ],
+          "mandatory": true,
+          "cwd": "react-ui-v2"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P5F.repo-gates",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:823-935 (P5F)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5F.repo-gates.json",
+          "required_command_ids": [
+            "P5F.react-gates"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5F.ui-matrix",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:823-935 (P5F)",
+          "evidence_kind": "browser",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5F.ui-matrix.json",
+          "required_command_ids": [
+            "P5F.react-gates"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5F.live-cold-start",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:823-935 (P5F)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5F.live-cold-start.json",
+          "required_command_ids": [
+            "P5F.react-gates"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5F.oracle-port",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:823-935 (P5F)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5F.oracle-port.json",
+          "required_command_ids": [
+            "P5F.react-gates"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P5F.independent-handoff",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:823-935 (P5F)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P5F.independent-handoff.json",
+          "required_command_ids": [
+            "P5F.react-gates"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P6A",
+      "title": "Portable project schema, deterministic editor state and headless parity",
+      "depends_on": [
+        "P5F",
+        "P1D",
+        "P5A"
+      ],
+      "required_tiers": [
+        "L2"
+      ],
+      "notes": [],
+      "conditional_tiers": [
+        "L3"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P6A.project-contract-tests",
+        "P6A.migration-and-path-adversaries",
+        "P6A.headless-ui-parity",
+        "P6A.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P6A.project-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_project_io_nle.py app/tests/test_project_checkpoint.py app/tests/test_project_provider_identity.py app/tests/test_project_target_faces_serialization.py app/tests/test_source_faceset_mapping.py app/tests/test_batch_isolation.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P6A.project-contract-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:936-941 (P6A)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6A.project-contract-tests.json",
+          "required_command_ids": [
+            "P6A.project-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6A.migration-and-path-adversaries",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:936-941 (P6A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6A.migration-and-path-adversaries.json",
+          "required_command_ids": [
+            "P6A.project-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6A.headless-ui-parity",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:936-941 (P6A)",
+          "evidence_kind": "browser",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6A.headless-ui-parity.json",
+          "required_command_ids": [
+            "P6A.project-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6A.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:936-941 (P6A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6A.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P6B",
+      "title": "Reliable queue, per-job lifecycle, partial results and recovery ownership",
+      "depends_on": [
+        "P6A"
+      ],
+      "required_tiers": [
+        "L2"
+      ],
+      "notes": [],
+      "conditional_tiers": [
+        "L3"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P6B.queue-recovery-tests",
+        "P6B.commit-boundary-faults",
+        "P6B.live-resume-output",
+        "P6B.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P6B.queue-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_queue.py app/tests/test_queue_segments.py app/tests/test_jobs_active.py app/tests/test_batch_matrix_queue.py app/tests/test_checkpoint_resilience.py app/tests/test_checkpoint_segment_commit.py app/tests/test_segment_custody.py app/tests/test_segment_concat_disk_full.py app/tests/test_segment_output.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P6B.queue-recovery-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:942-947 (P6B)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6B.queue-recovery-tests.json",
+          "required_command_ids": [
+            "P6B.queue-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6B.commit-boundary-faults",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:942-947 (P6B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6B.commit-boundary-faults.json",
+          "required_command_ids": [
+            "P6B.queue-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6B.live-resume-output",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:942-947 (P6B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6B.live-resume-output.json",
+          "required_command_ids": [
+            "P6B.queue-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6B.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:942-947 (P6B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6B.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P6C",
+      "title": "New studio review/QC workbench and private human correction workflow",
+      "depends_on": [
+        "P6B"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L3",
+        "L4"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P6C.review-event-regressions",
+        "P6C.review-route-consumption",
+        "P6C.human-outcome-qc"
+      ],
+      "required_commands": [
+        {
+          "id": "P6C.review-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_ui_preview_pipeline.py app/tests/test_project_target_faces_serialization.py app/tests/test_api_schema_parity.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P6C.review-event-regressions",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:948-953 (P6C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6C.review-event-regressions.json",
+          "required_command_ids": [
+            "P6C.review-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6C.review-route-consumption",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:948-953 (P6C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6C.review-route-consumption.json",
+          "required_command_ids": [
+            "P6C.review-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6C.human-outcome-qc",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:948-953 (P6C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6C.human-outcome-qc.json",
+          "required_command_ids": [
+            "P6C.review-tests"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P6D",
+      "title": "Final media semantics before optimization: frame-exact export, audio, color, disclosed provenance",
+      "depends_on": [
+        "P6C"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L3",
+        "L4"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P6D.media-provenance-tests",
+        "P6D.final-file-verification",
+        "P6D.held-out-output-review",
+        "P6D.provenance-status"
+      ],
+      "required_commands": [
+        {
+          "id": "P6D.media-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_segment_output.py app/tests/test_segment_parts.py app/tests/test_timeline_tracks.py app/tests/test_project_io_nle.py app/tests/test_checkpoint_segment_commit.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P6D.media-provenance-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:954-971 (P6D)",
+          "evidence_kind": "media",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6D.media-provenance-tests.json",
+          "required_command_ids": [
+            "P6D.media-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P6D.final-file-verification",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:954-971 (P6D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6D.final-file-verification.json",
+          "required_command_ids": [
+            "P6D.media-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6D.held-out-output-review",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:954-971 (P6D)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6D.held-out-output-review.json",
+          "required_command_ids": [
+            "P6D.media-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P6D.provenance-status",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:954-971 (P6D)",
+          "evidence_kind": "policy",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P6D.provenance-status.json",
+          "required_command_ids": [
+            "P6D.media-tests"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P7A",
+      "title": "Consent scope, data privacy, process isolation and API trust",
+      "depends_on": [
+        "P6D"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P7A.security-regressions",
+        "P7A.backend-threat-cases",
+        "P7A.threat-review"
+      ],
+      "required_commands": [
+        {
+          "id": "P7A.security-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_api_routes.py app/tests/test_ui_api_surface.py app/tests/test_offline_operation.py app/tests/test_ui_job_recovery.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P7A.security-regressions",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:972-983 (P7A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7A.security-regressions.json",
+          "required_command_ids": [
+            "P7A.security-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7A.backend-threat-cases",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:972-983 (P7A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7A.backend-threat-cases.json",
+          "required_command_ids": [
+            "P7A.security-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7A.threat-review",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:972-983 (P7A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7A.threat-review.json",
+          "required_command_ids": [
+            "P7A.security-tests"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P7B",
+      "title": "Verifiable synthetic-media disclosure and content binding",
+      "depends_on": [
+        "P7A"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P7B.provenance-regressions",
+        "P7B.signed-final-bytes",
+        "P7B.independent-crypto-review"
+      ],
+      "required_commands": [
+        {
+          "id": "P7B.provenance-tests",
+          "allowed_commands": [
+            "python -m pytest tests/test_stage22_nle_vfx_provenance.py app/tests/test_output_route_layout.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P7B.provenance-regressions",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:984-995 (P7B)",
+          "evidence_kind": "policy",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7B.provenance-regressions.json",
+          "required_command_ids": [
+            "P7B.provenance-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7B.signed-final-bytes",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:984-995 (P7B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7B.signed-final-bytes.json",
+          "required_command_ids": [
+            "P7B.provenance-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7B.independent-crypto-review",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:984-995 (P7B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7B.independent-crypto-review.json",
+          "required_command_ids": [
+            "P7B.provenance-tests"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P7C",
+      "title": "Transactional update, rollback, SBOM, release manifest and change detection",
+      "depends_on": [
+        "P7B"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P7C.update-tests",
+        "P7C.clean-install-rollback",
+        "P7C.release-integrity",
+        "P7C.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P7C.update-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_update_manager.py app/tests/test_update_health.py app/tests/test_update_manifest_head.py app/tests/test_update_check_route.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P7C.manifest-check",
+          "allowed_commands": [
+            "python tools/gen_update_manifest.py --check"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P7C.update-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:996-1004 (P7C)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7C.update-tests.json",
+          "required_command_ids": [
+            "P7C.update-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7C.clean-install-rollback",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:996-1004 (P7C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7C.clean-install-rollback.json",
+          "required_command_ids": [
+            "P7C.update-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7C.release-integrity",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:996-1004 (P7C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7C.release-integrity.json",
+          "required_command_ids": [
+            "P7C.manifest-check"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7C.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:996-1004 (P7C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7C.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P7D",
+      "title": "Release-candidate assurance, CI, benchmark provenance and explicit support matrix",
+      "depends_on": [
+        "P7C"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P7D.ci-python-backend",
+        "P7D.ci-ui",
+        "P7D.device-support-matrix",
+        "P7D.readiness-receipt",
+        "P7D.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P7D.python-tests",
+          "allowed_commands": [
+            "python -m pytest -m \"not gpu\" -q -p no:cacheprovider -rfE"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P7D.integration-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_backend_serves_ui_v2.py app/tests/test_ui2_integration.py app/tests/test_ui2_readiness_glue.py tests/test_ui_v2_api_contract.py app/tests/test_update_manager.py app/tests/test_update_health.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P7D.react-gates",
+          "allowed_commands": [
+            "npm ci && npm run lint && npm run typecheck && npm run types:check && npm run atier:check && npm run verify:atier && npm run build && npm run verify:offline && npm run test:render-checks && npm run test:e2e"
+          ],
+          "mandatory": true,
+          "cwd": "react-ui-v2"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P7D.ci-python-backend",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1005-1151 (P7D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7D.ci-python-backend.json",
+          "required_command_ids": [
+            "P7D.python-tests",
+            "P7D.integration-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7D.ci-ui",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1005-1151 (P7D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7D.ci-ui.json",
+          "required_command_ids": [
+            "P7D.react-gates"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7D.device-support-matrix",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1005-1151 (P7D)",
+          "evidence_kind": "hardware",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7D.device-support-matrix.json",
+          "required_command_ids": [
+            "P7D.python-tests",
+            "P7D.integration-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P7D.readiness-receipt",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1005-1151 (P7D)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7D.readiness-receipt.json",
+          "required_command_ids": [
+            "P7D.integration-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P7D.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1005-1151 (P7D)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P7D.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P8A",
+      "title": "Hardware capability fingerprint, provider/precision admission, automatic install and pinned profiles",
+      "depends_on": [
+        "P7D"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L3"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P8A.portability-tests",
+        "P8A.provider-admission",
+        "P8A.profile-and-cache",
+        "P8A.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P8A.portability-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_hardware_portability.py app/tests/test_hardware_signature_migration.py app/tests/test_gpu_preflight.py app/tests/test_gpu_identity.py app/tests/test_canonical_provider_decision.py app/tests/test_provider_matrix.py app/tests/test_provider_fallback_is_loud.py app/tests/test_no_unmanaged_gpu_sessions.py app/tests/test_stage2_precision_profiles.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P8A.portability-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1152-1183 (P8A)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8A.portability-tests.json",
+          "required_command_ids": [
+            "P8A.portability-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8A.provider-admission",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1152-1183 (P8A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8A.provider-admission.json",
+          "required_command_ids": [
+            "P8A.portability-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8A.profile-and-cache",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1152-1183 (P8A)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8A.profile-and-cache.json",
+          "required_command_ids": [
+            "P8A.portability-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8A.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1152-1183 (P8A)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8A.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P8B",
+      "title": "Unified byte-budget admission, CPU/GPU overlap and memory-safe resource planner",
+      "depends_on": [
+        "P8A"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P8B.resource-tests",
+        "P8B.lease-fault-matrix",
+        "P8B.device-traces",
+        "P8B.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P8B.resource-tests",
+          "allowed_commands": [
+            "python -m pytest tests/test_stage11_vram_ram_management.py tests/test_stage15_runtime_scheduler.py app/tests/test_stage14_trt_vram_queues.py app/tests/test_hardware_streamer.py app/tests/test_gpu_stage_locks.py app/tests/test_gpu_recovery.py app/tests/test_performance_optimizations.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P8B.resource-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1184-1208 (P8B)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8B.resource-tests.json",
+          "required_command_ids": [
+            "P8B.resource-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8B.lease-fault-matrix",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1184-1208 (P8B)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8B.lease-fault-matrix.json",
+          "required_command_ids": [
+            "P8B.resource-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8B.device-traces",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1184-1208 (P8B)",
+          "evidence_kind": "hardware",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8B.device-traces.json",
+          "required_command_ids": [
+            "P8B.resource-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P8B.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1184-1208 (P8B)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8B.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P8C",
+      "title": "Terminal S1 and S2: lossless-in-decision prescan, active-range scheduling, bounded trajectory prepass",
+      "depends_on": [
+        "P8B"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P8C.prescan-tests",
+        "P8C.frozen-coverage",
+        "P8C.stage-handoff",
+        "P8C.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P8C.prescan-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_prepass_interval_pipeline.py app/tests/test_prepass_stage11_policy.py app/tests/test_stage2_plan.py app/tests/test_stage2_range_tracking.py app/tests/test_stage_cache.py app/tests/test_stage1_swap_continuity.py app/tests/test_scene_cut_keyframe_stats.py app/tests/test_target_in_out_frames.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P8C.prescan-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1209-1227 (P8C)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8C.prescan-tests.json",
+          "required_command_ids": [
+            "P8C.prescan-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8C.frozen-coverage",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1209-1227 (P8C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8C.frozen-coverage.json",
+          "required_command_ids": [
+            "P8C.prescan-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8C.stage-handoff",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1209-1227 (P8C)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8C.stage-handoff.json",
+          "required_command_ids": [
+            "P8C.prescan-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8C.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1209-1227 (P8C)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8C.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P8D",
+      "title": "Terminal S3: device-resident minimum-copy swap/composite pipeline, parity-locked kernels",
+      "depends_on": [
+        "P8C"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P8D.pipeline-tests",
+        "P8D.gpu-residency",
+        "P8D.output-parity",
+        "P8D.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P8D.pipeline-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_video_io_hw.py app/tests/test_video_stream_drain.py app/tests/test_frame_rate_and_early_close.py app/tests/test_stage3_single_resample_paste.py app/tests/test_stage3_fp32_islands.py app/tests/test_stage3_swapper_nan_replay.py app/tests/test_stage3_retry_skip.py app/tests/test_gpu_event_timer.py app/tests/test_gpu_recovery.py app/tests/test_enhance_common_gpu.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P8D.gpu-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_pipeline_3stage_sync_and_fps.py -m gpu -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P8D.pipeline-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1228-1248 (P8D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8D.pipeline-tests.json",
+          "required_command_ids": [
+            "P8D.pipeline-tests",
+            "P8D.gpu-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8D.gpu-residency",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1228-1248 (P8D)",
+          "evidence_kind": "hardware",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8D.gpu-residency.json",
+          "required_command_ids": [
+            "P8D.gpu-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P8D.output-parity",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1228-1248 (P8D)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8D.output-parity.json",
+          "required_command_ids": [
+            "P8D.pipeline-tests",
+            "P8D.gpu-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8D.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1228-1248 (P8D)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8D.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P8E",
+      "title": "Sustained performance governor, bottleneck detection, automatic tuning without manual changes",
+      "depends_on": [
+        "P8D"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P8E.governor-tests",
+        "P8E.counterbalanced-performance",
+        "P8E.pressure-soak-review"
+      ],
+      "required_commands": [
+        {
+          "id": "P8E.governor-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_benchmark_optimizer.py app/tests/test_full_benchmark_e2e.py app/tests/test_stage_profiler.py app/tests/test_pipeline_monitor.py app/tests/test_pipeline_status.py app/tests/test_stage_telemetry_and_busy.py app/tests/test_live_perf_settings.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P8E.performance-regression",
+          "allowed_commands": [
+            "python -m pytest tests/test_performance_regression.py -m perf -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P8E.regression-benchmark",
+          "allowed_commands": [
+            "python run.py --benchmark --benchmark-mode regression --benchmark-frames 600 --benchmark-threads 20"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P8E.governor-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1249-1272 (P8E)",
+          "evidence_kind": "command",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8E.governor-tests.json",
+          "required_command_ids": [
+            "P8E.governor-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8E.counterbalanced-performance",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1249-1272 (P8E)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8E.counterbalanced-performance.json",
+          "required_command_ids": [
+            "P8E.performance-regression",
+            "P8E.regression-benchmark"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8E.pressure-soak-review",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1249-1272 (P8E)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8E.pressure-soak-review.json",
+          "required_command_ids": [
+            "P8E.performance-regression",
+            "P8E.regression-benchmark"
+          ],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P8F",
+      "title": "Terminal S4: durable segment recovery, heterogeneous dispatch, frame-exact media and final verification",
+      "depends_on": [
+        "P8E"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P8F.writer-media-tests",
+        "P8F.crash-soak-recovery",
+        "P8F.final-artifact",
+        "P8F.INDEPENDENT-REVIEW"
+      ],
+      "required_commands": [
+        {
+          "id": "P8F.writer-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_stage4_mux_fastpath.py app/tests/test_restore_audio_frame_count.py app/tests/test_ffmpeg_writer_colour.py app/tests/test_ffmpeg_writer_lifecycle.py app/tests/test_distributed_render.py app/tests/test_stage_cache.py app/tests/test_ui_job_recovery.py app/tests/test_frame_rate_and_early_close.py -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P8F.gpu-tests",
+          "allowed_commands": [
+            "python -m pytest app/tests/test_pipeline_3stage_sync_and_fps.py -m gpu -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P8F.writer-media-tests",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1273-1295 (P8F)",
+          "evidence_kind": "media",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8F.writer-media-tests.json",
+          "required_command_ids": [
+            "P8F.writer-tests",
+            "P8F.gpu-tests"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P8F.crash-soak-recovery",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1273-1295 (P8F)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8F.crash-soak-recovery.json",
+          "required_command_ids": [
+            "P8F.writer-tests",
+            "P8F.gpu-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8F.final-artifact",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1273-1295 (P8F)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8F.final-artifact.json",
+          "required_command_ids": [
+            "P8F.writer-tests",
+            "P8F.gpu-tests"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8F.INDEPENDENT-REVIEW",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1273-1295 (P8F)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8F.INDEPENDENT-REVIEW.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    },
+    {
+      "id": "P8G",
+      "title": "Final optimization integration, physical validation and release decision (last stage / no subsequent pillar)",
+      "depends_on": [
+        "P0A",
+        "P0B",
+        "P0C",
+        "P0D",
+        "P1A",
+        "P1B",
+        "P1C",
+        "P1D",
+        "P1E",
+        "P1F",
+        "P1G",
+        "P2A",
+        "P2B",
+        "P2C",
+        "P2D",
+        "P3A",
+        "P3B",
+        "P3C",
+        "P4A",
+        "P4B",
+        "P4C",
+        "P5A",
+        "P5B",
+        "P5C",
+        "P5D",
+        "P5E",
+        "P5F",
+        "P6A",
+        "P6B",
+        "P6C",
+        "P6D",
+        "P7A",
+        "P7B",
+        "P7C",
+        "P7D",
+        "P8A",
+        "P8B",
+        "P8C",
+        "P8D",
+        "P8E",
+        "P8F"
+      ],
+      "required_tiers": [],
+      "notes": [],
+      "conditional_tiers": [
+        "L5"
+      ],
+      "shared_paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "docs/audits/2027-v5/stage-ledger.json"
+      ],
+      "required_gates": [
+        "stage_prompt_acceptance",
+        "required_checks",
+        "evidence_hashes",
+        "independent_review"
+      ],
+      "required_check_ids": [
+        "P8G.production-gates",
+        "P8G.physical-release-matrix",
+        "P8G.release-bundle",
+        "P8G.independent-release-decision"
+      ],
+      "required_commands": [
+        {
+          "id": "P8G.full-suite",
+          "allowed_commands": [
+            "python -m pytest"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P8G.performance-regression",
+          "allowed_commands": [
+            "python -m pytest tests/test_performance_regression.py -m perf -q"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        },
+        {
+          "id": "P8G.regression-benchmark",
+          "allowed_commands": [
+            "python run.py --benchmark --benchmark-mode regression --benchmark-frames 600 --benchmark-threads 20"
+          ],
+          "mandatory": true,
+          "cwd": "repo root"
+        }
+      ],
+      "check_contracts": [
+        {
+          "id": "P8G.production-gates",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1296-1319 (P8G)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8G.production-gates.json",
+          "required_command_ids": [
+            "P8G.full-suite",
+            "P8G.performance-regression",
+            "P8G.regression-benchmark"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8G.physical-release-matrix",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1296-1319 (P8G)",
+          "evidence_kind": "hardware",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8G.physical-release-matrix.json",
+          "required_command_ids": [
+            "P8G.performance-regression",
+            "P8G.regression-benchmark"
+          ],
+          "allow_unverified": true
+        },
+        {
+          "id": "P8G.release-bundle",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1296-1319 (P8G)",
+          "evidence_kind": "artifact",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8G.release-bundle.json",
+          "required_command_ids": [
+            "P8G.full-suite"
+          ],
+          "allow_unverified": false
+        },
+        {
+          "id": "P8G.independent-release-decision",
+          "playbook_anchor": "roop_ultimate_2027_master_upgrade_playbook_v5.md:1296-1319 (P8G)",
+          "evidence_kind": "review",
+          "evidence_path": "docs/audits/2027-v5/evidence/checks/P8G.independent-release-decision.json",
+          "required_command_ids": [],
+          "allow_unverified": false
+        }
+      ]
+    }
+  ],
+  "reference_notes": [
+    "V4-only or ambiguous references are retained as notes; no V5 stage ID is inferred from them.",
+    "Only explicitly named stage evidence-tier requirements are encoded; absent runtime and hardware evidence may remain UNVERIFIED and be carried with disclosure."
+  ]
+}

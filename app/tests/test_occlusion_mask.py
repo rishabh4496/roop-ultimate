@@ -18,7 +18,8 @@ for p in (str(REPO_ROOT), str(APP_DIR)):
 
 import roop.globals
 from roop.processors.frame import face_swapper
-from roop.procmgr_masking import MaskingMixin
+from roop.procmgr_masking import MaskingMixin, _stamp_occlusion_state
+from roop.ProcessMgr import ProcessMgr
 
 
 class OcclusionMaskTest(unittest.TestCase):
@@ -102,10 +103,14 @@ class OcclusionMaskTest(unittest.TestCase):
 
             def Run(self, _frame, _keywords):
                 self.calls += 1
-                # First frame: every interior landmark is behind the object.
-                # Second frame: the raw detector says the object disappeared.
-                return np.ones((32, 32), dtype=np.float32) if self.calls == 1 \
-                    else np.zeros((32, 32), dtype=np.float32)
+                # First frame: a band hides part of the interior landmarks.
+                # Second frame: raw detection says it disappeared, while the
+                # stabilizer retains that partial occlusion. Keep this case
+                # distinct from a fully hidden face, which must be occluded.
+                mask = np.zeros((32, 32), dtype=np.float32)
+                if self.calls == 1:
+                    mask[:, :18] = 1.0
+                return mask
 
         class Harness(MaskingMixin):
             def __init__(self):
@@ -133,6 +138,36 @@ class OcclusionMaskTest(unittest.TestCase):
                 harness.process_mask(processor, frame, frame.copy(),
                                      target_face=face, M=identity)
                 self.assertEqual(face.get('occlusion_state'), 'partial')
+
+    def test_coasted_track_needs_current_visible_support_before_render(self):
+        class Face(dict):
+            def __getattr__(self, name):
+                try:
+                    return self[name]
+                except KeyError:
+                    raise AttributeError(name)
+
+        face = Face(
+            _track_id=9, _coasted=True, occlusion_state='coasted',
+            kps=np.asarray(((8, 8), (24, 8), (16, 16), (10, 24), (22, 24)), np.float32),
+            landmark_2d_106=np.tile(np.asarray(((16, 16),), np.float32), (106, 1)),
+        )
+        matrix = np.asarray(((1, 0, 0), (0, 1, 0)), np.float32)
+        manager = object.__new__(ProcessMgr)
+        manager._dispatch_epoch = 3
+        manager._tls = SimpleNamespace(frame_idx=7)
+
+        _stamp_occlusion_state(face, np.ones((32, 32), np.float32), matrix)
+        hidden = manager._stamp_track_permission(face, 0, 7)
+        self.assertEqual(hidden.visibility_state, 'occluded')
+        self.assertTrue(hidden.identity_authorized)
+        self.assertFalse(manager._track_permission_allows_render(
+            face, 0, 7, mask_available=True))
+
+        _stamp_occlusion_state(face, np.zeros((32, 32), np.float32), matrix)
+        visible = manager._stamp_track_permission(face, 0, 7)
+        self.assertEqual(visible.visibility_state, 'visible')
+        self.assertTrue(manager._track_permission_allows_render(face, 0, 7))
 
     def test_occlusion_parsing_detects_foreground_black_bar(self):
         """Confirm the occlusion parsing pipeline identifies the artificial black bar as occlusion."""

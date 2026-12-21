@@ -232,9 +232,9 @@ class EyeMouthPassthroughTest(unittest.TestCase):
             [90, 178], [100, 170], [112, 166], [128, 165], [144, 166],
             [156, 170], [166, 178], [156, 190], [144, 196], [128, 198],
             [112, 196], [100, 190], [94, 184], [105, 178], [118, 173],
-            [128, 172], [138, 173], [151, 178], [138, 188],
+            [128, 172], [138, 173], [151, 178], [138, 188], [128, 186],
         ], dtype=np.float32)
-        face['landmark_2d_106'][52:71] = mouth
+        face['landmark_2d_106'][52:72] = mouth
         original = np.full((256, 256, 3), 100, dtype=np.uint8)
         swapped = np.full((256, 256, 3), (40, 210, 40), dtype=np.uint8)
         # Bright, low-chroma teeth inside the target mouth.  The surrounding
@@ -254,11 +254,29 @@ class EyeMouthPassthroughTest(unittest.TestCase):
             [100, 178], [110, 176], [128, 175], [146, 176], [156, 178],
             [146, 181], [128, 182], [110, 181], [105, 179], [115, 178],
             [128, 177], [141, 178], [146, 179], [128, 180], [115, 179],
-            [110, 179], [128, 179], [146, 179], [128, 180],
+            [110, 179], [128, 179], [146, 179], [128, 180], [128, 178],
         ], dtype=np.float32)
-        face['landmark_2d_106'][52:71] = mouth
+        face['landmark_2d_106'][52:72] = mouth
         original = np.full((256, 256, 3), 220, dtype=np.uint8)
         swapped = np.full((256, 256, 3), (40, 210, 40), dtype=np.uint8)
+        result = MaskingMixin().preserve_visible_teeth(swapped, original, face)
+        np.testing.assert_array_equal(result, swapped)
+
+    def test_mouth_block_includes_last_106_point(self):
+        """Point 71 belongs to the 106-point mouth block (52..71), so the teeth gate reads it."""
+        mouth = np.array([
+            [90, 178], [100, 170], [112, 166], [128, 165], [144, 166],
+            [156, 170], [166, 178], [156, 190], [144, 196], [128, 198],
+            [112, 196], [100, 190], [94, 184], [105, 178], [118, 173],
+            [128, 172], [138, 173], [151, 178], [138, 188], [128, 186],
+        ], dtype=np.float32)
+        original = np.full((256, 256, 3), 100, dtype=np.uint8)
+        original[174:184, 112:145] = (220, 220, 220)
+        swapped = np.full((256, 256, 3), (40, 210, 40), dtype=np.uint8)
+        face = {'landmark_2d_106': np.zeros((106, 2), dtype=np.float32)}
+        face['landmark_2d_106'][52:72] = mouth
+        face['landmark_2d_106'][71] = np.nan
+        # A non-finite point in the block disables the gate: the swap is untouched.
         result = MaskingMixin().preserve_visible_teeth(swapped, original, face)
         np.testing.assert_array_equal(result, swapped)
 

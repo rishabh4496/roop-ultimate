@@ -1,0 +1,14 @@
+{
+  "stage_id": "P1A",
+  "check_id": "P1A-ARTIFACT-RECORDS",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "The rights overlay contains 126 exact-path artifact records: 103 BLOCKED_UNKNOWN, 15 BLOCKED_INCOMPATIBLE, 8 CANDIDATE, and zero STRICT_FREE or acquisition URLs. The required model suite checks FaceEngine aliases and every generic CLIP and TensorRT-builder download target against the inventory.",
+  "command_ids": ["P1A.model-tests"],
+  "supporting_artifact_paths": [
+    "app/artifact_registry.json",
+    "app/tests/test_model_registry_precision.py"
+  ],
+  "artifact_paths": ["docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json"],
+  "evidence": "Record presence establishes inventory coverage only. Candidate and blocked rows are not licensed or platform-qualified artifacts, and the empty STRICT_FREE/acquisition set does not provide a functioning strict-free swap chain."
+}

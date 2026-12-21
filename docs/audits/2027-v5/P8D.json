@@ -1,0 +1,51 @@
+{
+  "id": "P8D",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/roop/processors/graph_tune.py",
+    "app/roop/procmgr_batch.py",
+    "docs/audits/2027-v5/evidence/P8D-pipeline-tests-20261221-p8-final.log"
+  ],
+  "gates": {
+    "P8D.pipeline-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_video_io_hw.py app/tests/test_video_stream_drain.py app/tests/test_frame_rate_and_early_close.py app/tests/test_stage3_single_resample_paste.py app/tests/test_stage3_fp32_islands.py app/tests/test_stage3_swapper_nan_replay.py app/tests/test_stage3_retry_skip.py app/tests/test_gpu_event_timer.py app/tests/test_gpu_recovery.py app/tests/test_enhance_common_gpu.py app/tests/test_graph_tune.py app/tests/test_p8_transfer_telemetry.py -m \"not gpu\" -q -p no:cacheprovider -rs",
+      "exit": 0,
+      "passed": 170,
+      "failed": 0,
+      "skipped": 7,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P8D-P8D.pipeline-tests.log",
+      "log_sha256": "f4315c091291cb2c4a19fbe54c2d433080b0f90ceddd65f2f12cd82f5fb63454"
+    },
+    "P8D.gpu-residency": {
+      "decision": "UNVERIFIED",
+      "reason": "GPU-marked test_pipeline_3stage_sync_and_fps.py and live DLPack/VRAM residency tests were not executed."
+    },
+    "P8D.output-parity": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Replaced bare assert with RuntimeError in procmgr_batch.py; hardened graph_tune.py _identity/attach/_copier; GPU parity UNVERIFIED.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8D.INDEPENDENT-REVIEW": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Read-only review docs/audits/2027-v5/evidence/reviews/P8-independent-review-20261221.md",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    }
+  },
+  "carried_forward_unverified": [
+    "app/tests/test_pipeline_3stage_sync_and_fps.py (-m gpu), DLPack/device residency, multi-GPU _copier timing, and 600-frame A/B remain UNVERIFIED.",
+    "graph_tune.attach_model() empty-list guard and procmgr_batch minor logging/None-guard items carried forward."
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Hardened Stage 3 parity check against python -O and precision/digest/shape-keyed CUDA graph cache isolation.",
+  "unowned_changes_claimed_at_bind": 0,
+  "recorded_utc": "2026-12-21T10:20:35Z"
+}

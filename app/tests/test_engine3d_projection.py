@@ -182,3 +182,12 @@ def test_invalid_zero_length_vectors_and_smoothstep_bounds():
         normalize_vectors(np.zeros(3))
     values = smoothstep(0.0, 1.0, np.array((-1.0, 0.5, 2.0)))
     np.testing.assert_allclose(values, (0.0, 0.5, 1.0))
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

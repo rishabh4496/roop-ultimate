@@ -8,10 +8,14 @@ process interruption cannot publish a partially written JSON document.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import platform
+import re
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -150,7 +154,8 @@ def _manifest_valid(value: dict[str, Any] | None) -> bool:
         "dependency_verification_status", "runtime_verification_status",
         "binary_runtime_compatibility_status", "binary_runtime_compatibility",
     )
-    return all(key in value for key in required) and value.get("verification_passed") is True
+    return (all(key in value for key in required) and value.get("verification_passed") is True
+            and value.get("installer_version") == INSTALLER_VERSION)
 
 
 def recover() -> None:
@@ -213,6 +218,71 @@ def check_ready() -> None:
         )
 
 
+def _total_ram_mb() -> int | None:
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                            ("total", ctypes.c_ulonglong), ("rest", ctypes.c_ulonglong * 6)]
+
+            status = MemoryStatus()
+            status.length = ctypes.sizeof(MemoryStatus)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return None
+            return int(status.total) // (1024 * 1024)
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // (1024 * 1024)
+    except Exception as exc:
+        print(f"[install_state] total RAM unavailable: {exc}", file=sys.stderr)
+        return None
+
+
+def _distribution_lines() -> list[str]:
+    from importlib import metadata
+
+    lines = []
+    for distribution in metadata.distributions():
+        name = distribution.metadata.get("Name")
+        if name:
+            lines.append(f"{re.sub(r'[-_.]+', '-', name).lower()}=={distribution.version}")
+    return sorted(lines)
+
+
+def _runtime_profile(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Describe this install so two installs can be compared; no user or machine identifiers.
+
+    Standard library only, no GPU allocation. A failing probe is recorded and never fails the install.
+    """
+    try:
+        distributions = _distribution_lines()
+        return {
+            "os": platform.system(),
+            "os_release": platform.release(),
+            "architecture": platform.machine(),
+            "python_version": platform.python_version(),
+            # SOABI is None on Windows; cache_tag ("cpython-310") is the portable fallback.
+            "python_abi": sysconfig.get_config_var("SOABI") or sys.implementation.cache_tag,
+            "execution_providers": manifest.get("ort_provider_list", []),
+            "gpu_name": manifest.get("gpu_name"),
+            "gpu_vram_mb": manifest.get("gpu_vram_mb"),
+            "total_ram_mb": _total_ram_mb(),
+            "distributions": distributions,
+            "distributions_sha256": hashlib.sha256("\n".join(distributions).encode("utf-8")).hexdigest(),
+        }
+    except Exception as exc:
+        print(f"[install_state] runtime profile not recorded: {exc}", file=sys.stderr)
+        return {"error": type(exc).__name__}
+
+
+def _portable_path(value: str) -> str:
+    """A path inside the project becomes relative; outside it only the file name is kept (no user names)."""
+    try:
+        return Path(value).resolve().relative_to(Path(ROOT).resolve()).as_posix()
+    except (OSError, ValueError):
+        return re.split(r"[\\/]", value)[-1]
+
+
 def commit(manifest_path: str, require_react_build: bool = False) -> None:
     manifest_file = Path(manifest_path)
     if not manifest_file.is_absolute():
@@ -241,7 +311,11 @@ def commit(manifest_path: str, require_react_build: bool = False) -> None:
         "python_environment": "app/env",
         "repository_commit": manifest.get("repository_commit") or state.get("repository_commit") or repository_commit(),
         "committed_at": now(),
+        "runtime_profile": _runtime_profile(manifest),
     })
+    for key in ("python_executable", "onnxruntime_path"):
+        if manifest.get(key):
+            manifest[key] = _portable_path(str(manifest[key]))
     state.update({
         "schema": SCHEMA,
         "state": "committing",

@@ -40,6 +40,7 @@ def _envf(name, default):
 W_DET = _envf("ROOP_FIQA_W_DET", 0.25)
 W_SHARP = _envf("ROOP_FIQA_W_SHARP", 0.30)
 W_RES = _envf("ROOP_FIQA_W_RES", 0.20)
+W_POSE = _envf("ROOP_FIQA_W_POSE", 0.15)
 W_NORM = _envf("ROOP_FIQA_W_NORM", 0.10)
 
 
@@ -70,6 +71,28 @@ def _resolution_score(face):
         return 0.5, 0.0
     # <64px is too small to contribute detail; >=192px is plenty.
     return _clamp01((side - 64.0) / (192.0 - 64.0)), side
+
+
+def _pose_score(face):
+    """Frontality in [0,1]. Uses the real 3D pose when the landmark_3d_68 model
+    ran, otherwise a 5-point-keypoint symmetry proxy (always available)."""
+    pose = getattr(face, "pose", None)
+    if pose is not None and len(pose) >= 3:
+        pitch, yaw = abs(float(pose[0])), abs(float(pose[1]))
+        # frontal (0°) -> 1, at/beyond 45° off-axis -> 0.
+        return _clamp01(1.0 - max(yaw, pitch) / 45.0)
+    kps = getattr(face, "kps", None)
+    if kps is not None and len(kps) >= 3:
+        try:
+            le, re, no = np.asarray(kps[0]), np.asarray(kps[1]), np.asarray(kps[2])
+            eye_mid = (le + re) / 2.0
+            iod = float(np.linalg.norm(re - le)) + 1e-6
+            off = abs(float(no[0]) - float(eye_mid[0])) / iod  # 0 frontal, grows toward profile
+            return _clamp01(1.0 - off / 0.5)
+        except Exception as _degrade_error:
+            _swallowed("roop/face_quality.py:89", _degrade_error, "fallback continued")
+            pass
+    return 0.6  # unknown — neutral-ish, never a hard reject on its own
 
 
 def _norm_score(face):
@@ -156,6 +179,9 @@ def score_face(face, crop_bgr):
     r, side = _resolution_score(face)
     comps["resolution"] = r
     weights["resolution"] = W_RES
+
+    comps["frontality"] = _pose_score(face)
+    weights["frontality"] = W_POSE
 
     ns = _norm_score(face)
     if ns is not None:

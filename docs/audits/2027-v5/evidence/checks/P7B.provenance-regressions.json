@@ -1,0 +1,9 @@
+{
+  "stage_id": "P7B",
+  "check_id": "P7B.provenance-regressions",
+  "status": "PASS",
+  "evidence_kind": "policy",
+  "summary": "The exact manifest-required provenance regression command passed with 21 tests, no skips and no failures.",
+  "command_ids": ["P7B.provenance-tests"],
+  "supporting_artifact_paths": ["docs/audits/2027-v5/evidence/logs/P7B-P7B.provenance-tests.log"]
+}

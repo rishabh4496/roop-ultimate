@@ -1,0 +1,44 @@
+{
+  "updated_utc": "2026-12-20T21:39:39Z",
+  "worktree": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+  "branch": "feat/roop-ultimate-2027",
+  "head": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "ledger_sha256": "7954a00a0e6c01d7777680f3a96d9540fe661fa6b72cb623f532bab61bf20b90",
+  "command": "app/env/Scripts/python.exe scripts/verification/validate_v5_stage_ledger.py docs/audits/2027-v5/stage-ledger.json --root .",
+  "current_result": {
+    "exit": 0,
+    "valid": true,
+    "next_stage": "P2C",
+    "errors_count": 0,
+    "warnings_count": 203,
+    "accepted_count": 13,
+    "warning_classes": [
+      "accepted receipt and evidence hashes no longer match paths changed later in the shared worktree",
+      "deferred worktree ownership snapshots differ from current status",
+      "later-stage reports, reviews, logs, and matrices are not listed under accepted ownership or deferred work"
+    ],
+    "warning_examples": [
+      "P1A: top-level artifact SHA mismatch: app/roop/processors/FaceSwapInsightFace.py",
+      "P1A: evidence SHA mismatch: app/tests/test_model_integrity.py",
+      "P1B: top-level artifact SHA mismatch: .github/workflows/ci.yml",
+      "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/matrices/P2C.association-matrix.synthetic.json"
+    ],
+    "interpretation": "The validator accepts the 13-stage contiguous ledger prefix with zero errors. The 203 warnings are recorded, not waived: they show evidence-hash and ownership drift and must be reconciled before final release validation. P2C is not accepted."
+  },
+  "stale": true,
+  "revalidation_pending": true,
+  "stale_reason": "The P2C review, selected-route and interrupted association edits, P2D/P3B evidence checks, and other worktree changes occurred after the 21:39Z run. The owner-amended handoff playbook is also newer than the root playbook hash currently bound by the manifest/receipts. Revalidate only after the worktree diff is reconciled and any policy-aligned validator/manifest hash-chain amendment is reviewed and tested.",
+  "playbook_policy_amendment": {
+    "handoff_copy_sha256": "205bf42b842aff7183c217cdd64e8510877b05d297539e65d14b48e9d9f08614",
+    "root_original_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+    "executable_validator_updated": false
+  },
+  "previous_checkpoint_result": {
+    "exit": 0,
+    "valid": true,
+    "next_stage": "P2C",
+    "errors": 0,
+    "warnings_count": 145,
+    "note": "Historical result from 2026-12-20T20:22Z; superseded by current_result above."
+  }
+}

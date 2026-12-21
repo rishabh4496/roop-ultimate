@@ -121,7 +121,7 @@ export default function useGridPreviewLoader({
           stopTimer();
           setTimers((prev) => ({ ...prev, [value]: null }));
           // Fail silently, per cell. One variant failing is normal and must not
-          // take the grid down: a swapper model can fail to download on first
+          // take the grid down: a swapper model may be unavailable on first
           // use, and SAM2-tracked masking needs a video pre-pass so it may skip
           // a single frame.
         }

@@ -101,21 +101,45 @@ def _available_frames(entry) -> int:
     return max(0, end - start)
 
 
-def _admitted_providers():
-    """(runnable providers, why each other one is not)."""
-    notes, providers = {}, ["cuda"]
+def _cuda_admitted() -> bool:
+    """True only when canonical admission resolves CUDA and ORT exposes it."""
     try:
         from roop.backend_manager import canonical_provider_decision
-        decision = canonical_provider_decision("tensorrt")
-        active = str(decision.active).replace("ExecutionProvider", "").lower()
-        if active == "tensorrt":
+        from roop.ort_support import available_providers
+        decision = canonical_provider_decision("cuda")
+        active = str(getattr(decision, "active", "") or "").replace("ExecutionProvider", "").lower()
+        return active == "cuda" and "CUDAExecutionProvider" in available_providers()
+    except Exception as exc:
+        _swallowed("routes_autotune.py:cuda_admission", exc, "CUDA not admitted")
+        return False
+
+
+def _admitted_providers():
+    """(runnable providers, why each other one is not)."""
+    notes, providers = {}, []
+    try:
+        from roop.backend_manager import canonical_provider_decision
+        from roop.ort_support import available_providers
+        avail = available_providers()
+        cuda_decision = canonical_provider_decision("cuda")
+        cuda_active = str(getattr(cuda_decision, "active", "") or "").replace("ExecutionProvider", "").lower()
+        if cuda_active == "cuda" and "CUDAExecutionProvider" in avail:
+            providers.append("cuda")
+        else:
+            notes["cuda"] = (getattr(cuda_decision, "degradation_reason", "") or
+                             f"not admitted on this machine (resolves to {cuda_active or 'none'})")
+        trt_decision = canonical_provider_decision("tensorrt")
+        trt_active = str(getattr(trt_decision, "active", "") or "").replace("ExecutionProvider", "").lower()
+        if trt_active == "tensorrt":
             providers.append("tensorrt")
         else:
-            notes["tensorrt"] = (getattr(decision, "degradation_reason", "") or
-                                 f"not admitted on this machine (resolves to {active})")
+            notes["tensorrt"] = (getattr(trt_decision, "degradation_reason", "") or
+                                 f"not admitted on this machine (resolves to {trt_active or 'none'})")
     except Exception as exc:
-        _swallowed("routes_autotune.py:admission", exc, "measuring CUDA only")
-        notes["tensorrt"] = f"admission check failed: {exc}"
+        _swallowed("routes_autotune.py:admission", exc, "provider admission check failed")
+        if "cuda" not in providers:
+            notes.setdefault("cuda", f"admission check failed: {exc}")
+        notes.setdefault("tensorrt", f"admission check failed: {exc}")
     return providers, notes
 
 
@@ -149,7 +173,7 @@ def _render_threads(payload) -> int:
 
 # ── one arm ────────────────────────────────────────────────────────────────
 
-def _measure(payload, entry, arm, frames, phase):
+def _measure(payload, entry, arm, frames, phase, runtime_lease=None):
     from roop.core import decode_execution_providers
     api = _api()
     tag = f"{phase}_{arm.provider}_b{arm.batch}_{int(time.time())}"
@@ -165,7 +189,12 @@ def _measure(payload, entry, arm, frames, phase):
     arm_payload.update({"_autotune": True, "upscale_after_swap": False,
                         "interp_after_swap": "off"})
     try:
-        entry.endframe = int(entry.startframe or 0) + int(frames)
+        target_end = int(entry.startframe or 0) + int(frames)
+        saved_start = int(saved["start"] or 0)
+        saved_end = int(saved["end"] or 0)
+        if saved_end > saved_start:
+            target_end = min(target_end, saved_end)
+        entry.endframe = target_end
         if arm.batch:
             os.environ["ROOP_BATCH_SWAP_MAX"] = str(arm.batch)
         roop_globals.execution_providers = decode_execution_providers([arm.provider])
@@ -174,16 +203,36 @@ def _measure(payload, entry, arm, frames, phase):
         roop_globals.last_swap_batch_max = 1
         api._stop_requested["flag"] = False
         _progress.update({"processing": True, "error": "", "desc": f"Auto-tune {phase} {arm.key}"})
-        _run_swap(arm_payload)
+        if runtime_lease is None:
+            _run_swap(arm_payload)
+        else:
+            _run_swap(arm_payload, runtime_lease=runtime_lease,
+                      release_runtime_lease=False)
         error = _progress.get("error") or None
         timing = getattr(roop_globals, "last_render_timing", None) or {}
         if not error and not timing:
             error = "the render produced no timing (stopped, or no video output)"
+        effective_provider = None
+        if not error:
+            raw_ep = (timing.get("effective_provider")
+                      or timing.get("provider")
+                      or timing.get("active_provider"))
+            if raw_ep:
+                effective_provider = str(raw_ep).replace("ExecutionProvider", "").lower() or "unknown"
+            else:
+                try:
+                    from roop.backend_manager import canonical_provider_decision
+                    decision = canonical_provider_decision(arm.provider)
+                    active = str(getattr(decision, "active", "") or "").replace("ExecutionProvider", "").lower()
+                    effective_provider = active if active and active != "none" else "unknown"
+                except Exception as exc:
+                    _swallowed("routes_autotune.py:effective_provider", exc, "bound provider unknown")
+                    effective_provider = "unknown"
         return _tune.ArmRun(
             arm=arm, phase=phase, frames=int(timing.get("frames", frames) or frames),
             fps=float(timing.get("fps", 0.0) or 0.0), swaps=int(timing.get("swaps", 0) or 0),
             effective_batch=int(getattr(roop_globals, "last_swap_batch_max", 1) or 1),
-            effective_provider=arm.provider if not error else None, error=error)
+            effective_provider=effective_provider, error=error)
     finally:
         entry.startframe, entry.endframe = saved["start"], saved["end"]
         if saved["batch_env"] is None:
@@ -217,10 +266,12 @@ def _encode_bench(entry, frames, presets):
     flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
     os.makedirs(_SCRATCH, exist_ok=True)
 
+    hwaccel = ["-hwaccel", "cuda"] if _cuda_admitted() else []
+
     def timed(args):
         t0 = time.perf_counter()
         proc = subprocess.run([FFMPEG_BINARY, "-hide_banner", "-loglevel", "error", "-y",
-                               "-hwaccel", "cuda", *seek, "-i", entry.filename,
+                               *hwaccel, *seek, "-i", entry.filename,
                                "-frames:v", str(frames), "-an", *args],
                               capture_output=True, timeout=600, **flags)
         return proc, time.perf_counter() - t0
@@ -320,16 +371,32 @@ def autotune_start(body: dict = Body(default=None)):
         providers, notes = _admitted_providers()
         provider, batch = _current_arm()
         if provider not in providers:
-            providers.insert(0, provider)
+            notes[provider] = notes.get(provider) or "not admitted; falling back to first admitted provider"
+            provider = providers[0]
         threads = _render_threads(payload)
         baseline = _tune.Arm(provider, batch if batch <= 1 else min(batch, threads))
         encode = None
         if "nvenc" in " ".join(getattr(_api(), "_available_video_codecs", lambda: [])()):
             encode = lambda presets: _encode_bench(entry, min(300, available), presets)
-        _session = _tune.AutoTuneSession(
-            measure=lambda arm, frames, phase: _measure(payload, entry, arm, frames, phase),
-            encode=encode, providers=providers, threads=threads, baseline=baseline,
-            available_frames=available, provider_notes=notes)
+        from update_lock import try_acquire_runtime_lease
+        try:
+            runtime_lease = try_acquire_runtime_lease()
+        except Exception as exc:
+            _swallowed("routes_autotune.py:autotune_start.runtime_lease", exc, "returning 503", strict=False)
+            return JSONResponse(status_code=503, content={
+                "message": f"Auto-tune admission could not verify updater state: {exc}"})
+        if runtime_lease is None:
+            return JSONResponse(status_code=409, content={
+                "message": "An update transaction is active or awaiting recovery."})
+        try:
+            _session = _tune.AutoTuneSession(
+                measure=lambda arm, frames, phase: _measure(payload, entry, arm, frames, phase,
+                                                             runtime_lease=runtime_lease),
+                encode=encode, providers=providers, threads=threads, baseline=baseline,
+                available_frames=available, provider_notes=notes)
+        except Exception:
+            runtime_lease.release()
+            raise
         _progress.update({"processing": True, "error": "", "desc": "Auto-tune"})
 
         def worker():
@@ -343,9 +410,15 @@ def autotune_start(body: dict = Body(default=None)):
             finally:
                 _progress.update({"processing": False, "desc": "Idle"})
                 shutil.rmtree(_SCRATCH, ignore_errors=True)
+                runtime_lease.release()
 
         _session_thread = threading.Thread(target=worker, name="roop-autotune", daemon=True)
-        _session_thread.start()
+        try:
+            _session_thread.start()
+        except Exception:
+            runtime_lease.release()
+            _progress.update({"processing": False, "desc": "Idle"})
+            raise
     return {"status": "started", "baseline": baseline.key, "providers": providers,
             "threads": threads, "available_frames": available}
 
@@ -361,21 +434,22 @@ def autotune_cancel():
 
 @router.post("/revert")
 def autotune_revert():
-    if is_running():
-        return JSONResponse(status_code=409, content={"message": "Auto-tune is running."})
-    result = _tune.load_result() or {}
-    previous = result.get("previous") or {}
-    applied = result.get("applied") or {}
-    if not applied:
-        return {"status": "nothing_to_revert"}
-    cfg = roop_globals.CFG
-    for key in applied:
-        if key in previous:
-            setattr(cfg, key, previous[key])
-    cfg.save()
-    import settings as _settings_mod
-    _settings_mod.apply_live_env({k: getattr(cfg, k, None) for k in _settings_mod.LIVE_ENV_SETTINGS})
-    result["reverted"] = {k: previous.get(k) for k in applied}
-    result["applied"] = {}
-    _tune.save_result(result)
-    return {"status": "reverted", "restored": result["reverted"]}
+    with _state_lock:
+        if is_running():
+            return JSONResponse(status_code=409, content={"message": "Auto-tune is running."})
+        result = _tune.load_result() or {}
+        previous = result.get("previous") or {}
+        applied = result.get("applied") or {}
+        if not applied:
+            return {"status": "nothing_to_revert"}
+        cfg = roop_globals.CFG
+        for key in applied:
+            if key in previous:
+                setattr(cfg, key, previous[key])
+        cfg.save()
+        import settings as _settings_mod
+        _settings_mod.apply_live_env({k: getattr(cfg, k, None) for k in _settings_mod.LIVE_ENV_SETTINGS})
+        result["reverted"] = {k: previous.get(k) for k in applied}
+        result["applied"] = {}
+        _tune.save_result(result)
+        return {"status": "reverted", "restored": result["reverted"]}

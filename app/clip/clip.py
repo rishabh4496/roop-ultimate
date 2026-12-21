@@ -1,18 +1,15 @@
-import hashlib
 import os
-import urllib
 import warnings
-from urllib.parse import urlparse
+from pathlib import Path
 from typing import Any, Union, List
 
 import torch
 from PIL import Image
 from torchvision.transforms import Compose, Resize, CenterCrop, ToTensor, Normalize
-from tqdm import tqdm
 
 from .model import build_model
 from .simple_tokenizer import SimpleTokenizer as _Tokenizer
-from roop.utilities import is_online
+from roop.artifact_registry import is_admitted, is_admitted_path, load_registry
 
 try:
     from torchvision.transforms import InterpolationMode
@@ -36,61 +33,86 @@ _MODELS = {
     "ViT-L/14": "https://openaipublic.azureedge.net/clip/models/b8cca3fd41ae0c99ba7e8951adf17d267cdb84cd88be6f7c2e0eca1737a03836/ViT-L-14.pt",
     "ViT-L/14@336px": "https://openaipublic.azureedge.net/clip/models/3035c92b350959924f9f00213499208652fc7ea050643e8b385c2dac08641f02/ViT-L-14-336px.pt",
 }
+_ARTIFACT_IDS = {
+    "RN50": "clip-rn50",
+    "RN101": "clip-rn101",
+    "RN50x4": "clip-rn50x4",
+    "RN50x16": "clip-rn50x16",
+    "RN50x64": "clip-rn50x64",
+    "ViT-B/32": "clip-vit-b-32",
+    "ViT-B/16": "clip-vit-b-16",
+    "ViT-L/14": "clip-vit-l-14",
+    "ViT-L/14@336px": "clip-vit-l-14-336px",
+}
 
 
-def _download(url: str, root: str):
-    os.makedirs(root, exist_ok=True)
-    filename = os.path.basename(url)
+def _record_for_id(artifact_id: str):
+    records = load_registry()
+    record = records.get(artifact_id)
+    if (record is None or not is_admitted(artifact_id)
+            or not isinstance(record.get("path"), str)
+            or type(record.get("expected_size_bytes")) is not int
+            or record["expected_size_bytes"] <= 0
+            or not isinstance(record.get("sha256"), str)):
+        raise RuntimeError(f"CLIP artifact {artifact_id!r} lacks exact admitted path, size, and digest")
+    return record
 
-    expected_sha256 = url.split("/")[-2]
-    download_target = os.path.join(root, filename)
 
-    if os.path.exists(download_target) and not os.path.isfile(download_target):
-        raise RuntimeError(f"{download_target} exists and is not a regular file")
-
-    if os.path.isfile(download_target):
-        if hashlib.sha256(open(download_target, "rb").read()).hexdigest() == expected_sha256:
-            return download_target
-        else:
-            warnings.warn(f"{download_target} exists, but the SHA256 checksum does not match; re-downloading the file")
-
-    host = urlparse(url).hostname
-    if not host:
-        raise RuntimeError(f"CLIP model URL has no host: {url}")
-    if not is_online(hosts=(host,)):
-        raise RuntimeError(
-            f"CLIP model {filename} is not available locally and the model host "
-            "cannot be reached. Connect once to download it, or place the "
-            f"verified file in {root}.")
-
-    partial_path = download_target + ".part"
+def _record_for_path(path: str):
+    if not is_admitted_path(path):
+        raise RuntimeError("Local CLIP checkpoint is not admitted for strict-free use")
+    candidate = Path(path).resolve(strict=False)
+    repo_root = Path(__file__).resolve().parents[2]
     try:
-        with urllib.request.urlopen(url, timeout=15) as source, open(partial_path, "wb") as output:
-            length = source.info().get("Content-Length")
-            total = int(length) if length else None
-            with tqdm(total=total, ncols=80, unit='iB', unit_scale=True, unit_divisor=1024) as loop:
-                while True:
-                    buffer = source.read(8192)
-                    if not buffer:
-                        break
+        relative = candidate.relative_to(repo_root).as_posix()
+    except ValueError as exc:
+        raise RuntimeError("Local CLIP checkpoint is outside the admitted repository path") from exc
+    matches = [record for record in load_registry().values() if record.get("path") == relative]
+    if len(matches) != 1:
+        raise RuntimeError("Local CLIP checkpoint has no unique admitted artifact record")
+    return matches[0]
 
-                    output.write(buffer)
-                    loop.update(len(buffer))
 
-        with open(partial_path, "rb") as downloaded:
-            digest = hashlib.sha256(downloaded.read()).hexdigest()
-        if digest != expected_sha256:
-            raise RuntimeError("Model has been downloaded but the SHA256 checksum does not match")
-        os.replace(partial_path, download_target)
-    except Exception:
-        try:
-            if os.path.exists(partial_path):
-                os.remove(partial_path)
-        except OSError:
-            pass
-        raise
+def verify_admitted_file(path: str, artifact_id: str | None = None):
+    """Require an exact STRICT_FREE path and verify the bytes before any load."""
+    record = _record_for_id(artifact_id) if artifact_id is not None else _record_for_path(path)
+    if artifact_id is not None:
+        expected = (Path(__file__).resolve().parents[2] / record["path"]).resolve(strict=False)
+        if Path(path).resolve(strict=False) != expected:
+            raise RuntimeError("CLIP checkpoint is not at its exact admitted repository path")
+        if not is_admitted_path(path):
+            raise RuntimeError("CLIP checkpoint path is not admitted for strict-free use")
+    from roop.model_integrity import require_admitted_model_file
+    return require_admitted_model_file(path)
 
-    return download_target
+
+def _download(url: str, root: str | None = None, *, allow_network: bool = False):
+    """Verify a cached CLIP file or acquire it only through explicit shared transport."""
+    model_name = next((name for name, known_url in _MODELS.items() if known_url == url), None)
+    if model_name is None:
+        raise RuntimeError("CLIP download URL is not in the model registry")
+    record = _record_for_id(_ARTIFACT_IDS[model_name])
+    if url not in record["acquisition_urls"]:
+        raise RuntimeError("CLIP URL is not an admitted acquisition source")
+    destination = Path(__file__).resolve().parents[2] / record["path"]
+    if not is_admitted_path(destination):
+        raise RuntimeError("CLIP checkpoint path is not admitted for strict-free use")
+    if root is not None:
+        requested = (Path(root).expanduser().resolve(strict=False) / os.path.basename(url))
+        if requested != destination.resolve(strict=False):
+            raise RuntimeError("CLIP download root differs from the exact admitted artifact path")
+    from roop.model_integrity import download_resumable, require_admitted_model_file
+    if destination.exists():
+        return require_admitted_model_file(str(destination))
+    if not allow_network:
+        raise RuntimeError(
+            "CLIP checkpoint is missing from the admitted local path; runtime network acquisition is disabled")
+    return download_resumable(
+        url,
+        str(destination),
+        expected_size=record["expected_size_bytes"],
+        expected_sha256=record["sha256"],
+    )
 
 
 def _convert_image_to_rgb(image):
@@ -127,7 +149,8 @@ def load(name: str, device: Union[str, torch.device] = "cuda" if torch.cuda.is_a
         Whether to load the optimized JIT model or more hackable non-JIT model (default).
 
     download_root: str
-        path to download the model files; by default, it uses "~/.cache/clip"
+        optional directory, accepted only when it resolves to the exact
+        admitted repository model path. Runtime acquisition is disabled by default.
 
     Returns
     -------
@@ -138,12 +161,15 @@ def load(name: str, device: Union[str, torch.device] = "cuda" if torch.cuda.is_a
         A torchvision transform that converts a PIL image into a tensor that the returned model can take as its input
     """
     if name in _MODELS:
-        model_path = _download(_MODELS[name], download_root or os.path.expanduser("~/.cache/clip"))
+        record = _record_for_id(_ARTIFACT_IDS[name])
+        model_path = _download(_MODELS[name], download_root)
     elif os.path.isfile(name):
+        record = _record_for_path(name)
         model_path = name
     else:
         raise RuntimeError(f"Model {name} not found; available models = {available_models()}")
 
+    verify_admitted_file(model_path, record["id"])
     with open(model_path, 'rb') as opened_file:
         try:
             # loading JIT archive
@@ -151,10 +177,11 @@ def load(name: str, device: Union[str, torch.device] = "cuda" if torch.cuda.is_a
             state_dict = None
         except RuntimeError:
             # loading saved state dict
+            opened_file.seek(0)
             if jit:
                 warnings.warn(f"File {model_path} is not a JIT archive. Loading as a state dict instead")
                 jit = False
-            state_dict = torch.load(opened_file, map_location="cpu")
+            state_dict = torch.load(opened_file, map_location="cpu", weights_only=True)
 
     if not jit:
         model = build_model(state_dict or model.state_dict()).to(device)

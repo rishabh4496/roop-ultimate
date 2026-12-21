@@ -1,0 +1,93 @@
+{
+  "reviewer_id": "P1AIndependentReviewer_20261220T0630Z",
+  "writer_id": "/root/p1a_registry_reverify",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent revalidation of the P1A inventory and policy conclusion against the current P1A report, five receipt-bound source/test files changed during P1B work, the pinned manifest, and the final required P1A model-test log. This is not legal advice, model-byte qualification, runtime qualification, or release certification.",
+  "reviewed_snapshot": {
+    "manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+    "report": {
+      "path": "docs/audits/2027-v5/P1A.md",
+      "sha256": "6da1c7201a19cc9eb18974b59c8f7c27ede47a17a8707620e1b318fd968caa38"
+    },
+    "required_command_log": {
+      "requirement_id": "P1A.model-tests",
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+      "sha256": "02d5207567337ead7e9b540b485dd78c87a73ac7bf1e887ca4def1899e7e838e",
+      "exit": 0,
+      "passed": 105,
+      "failed": 0,
+      "skipped": 1,
+      "subtests": 13
+    },
+    "registry_counts": {
+      "total": 126,
+      "BLOCKED_UNKNOWN": 103,
+      "BLOCKED_INCOMPATIBLE": 15,
+      "CANDIDATE": 8,
+      "STRICT_FREE": 0,
+      "acquisition_urls": 0
+    },
+    "reviewed_artifacts": {
+      "app/artifact_registry.json": "89b568d0b14c210c44250734decc0f85ff3d7f6724223c9862f67b466c38136c",
+      "app/roop/processors/FaceSwapInsightFace.py": "ea5d212916588a6020d62d7ee36a7532c371bb3ed3b4fecbe6767dea3a1ac3da",
+      "app/tests/test_artifact_registry.py": "80fa41de9a21e38ca836bd69c6d446bfffb21331e45327a3319c414b700e488d",
+      "app/tests/test_model_integrity.py": "00cb6dc8f8023a4ff881aa77ecdaff3fa0b9347626478dc0dcf10f45701249f2",
+      "app/tests/test_new_swap_models.py": "e1387692fabdae2df1ea2e524397fdad99fed3d22abf1218a6866d075d7567f5"
+    }
+  },
+  "findings": [
+    {
+      "status": "resolved",
+      "owner": "P1A rights registry writer",
+      "target_stage": "P1B",
+      "summary": "The KEEP checkpoint record now names app/sidecar_keep/weights/KEEP-b76feb75.pth, matching setup_sidecar.WEIGHTS and the installer’s repository-root path resolution. A regression test compares the resolved registry path with the runtime destination. The registry counts and blocked disposition are unchanged; this correction does not admit KEEP.",
+      "evidence": [
+        "app/artifact_registry.json:3790-3797",
+        "app/sidecar_keep/setup_sidecar.py:26,55-64",
+        "app/tests/test_artifact_registry.py:67-75"
+      ],
+      "supplemental_test_observation": "A prior isolated pytest run returned exit 0 with 20 passed. No separate persistent log for that supplemental run was supplied with this review."
+    },
+    {
+      "status": "resolved",
+      "owner": "P1A orchestrator",
+      "target_stage": "P1B",
+      "summary": "The exact P1A model-test command was rerun on the changed test/source candidate and exited 0 with 105 passed, 1 skipped, 13 subtests, and one deprecation warning. This supersedes the older 67-passed result for current evidence; it does not turn the skipped case into a pass.",
+      "evidence": [
+        "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1B safe-acquisition owner",
+      "target_stage": "P1B",
+      "summary": "The P1A report still presents the older 67-passed model-test run and describes the direct recognition requests.get path as current. The latter is absent from the current recognition_registry.py implementation after P1B edits. Refresh the P1A narrative or label those statements as the P1A-time snapshot when integrating the updated P1A receipt and review. P1A inventory scope remains valid, but the report must not be read as a current P1B runtime audit.",
+      "evidence": [
+        "docs/audits/2027-v5/P1A.md:30,38",
+        "app/roop/recognition_registry.py:243 onward",
+        "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1B rights and model-adoption owner",
+      "target_stage": "P1B",
+      "summary": "Zero records are STRICT_FREE and zero acquisition URLs are exposed. No admitted swapper/recognizer chain or real model smoke has been established. This is compatible with P1A’s inventory/policy PASS_WITH_LIMITS only; it prevents any claim of a usable strict-free model chain or release qualification.",
+      "evidence": [
+        "app/artifact_registry.json",
+        "docs/audits/2027-v5/P1A.md:20-22"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1C installer and runtime-closure owner",
+      "target_stage": "P1C",
+      "summary": "KEEP and MuseTalk source/package closure, arbitrary Tile Diffusion bundles, and per-platform runtime/FFmpeg closure remain unresolved or blocked. They are explicitly outside the P1A positive-qualification claim and still require later evidence before install or release claims.",
+      "evidence": [
+        "docs/audits/2027-v5/P1A.md:35-37",
+        "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md:23,43"
+      ]
+    }
+  ],
+  "recommendation": "PASS_WITH_LIMITS remains justified for P1A as an inventory and policy stage: the counts are consistent, the corrected KEEP record matches its real destination, and the final exact model-test command passed with one documented skip. This review does not validate the current stage ledger, whose P1A receipt hashes and review binding must be refreshed before the validator can accept the prefix. No strict-free model chain, model inference, hardware validation, or release status is established."
+}

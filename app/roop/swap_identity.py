@@ -15,9 +15,11 @@ in a different embedding space. What this module can and does reject:
   * a zero vector -- which used to become a zero latent that the cache then kept, a swap
     toward nobody that reported success.
 
-The 512-d-but-wrong-model case is closed STRUCTURALLY instead: the recognition API is not
-imported by any swap or production path, and tests/test_swap_identity_isolation.py fails if
-that changes. Wiring it in must be a decision, not an import.
+This shape-only function cannot detect a 512-d vector from the wrong model. Production swapper
+callers must validate the source face's registered `embedding_space_id` through the swapper
+contract before any cached latent lookup; a model registry metadata read is not a model fallback
+or evidence that restricted weights were authorized. Do not treat this function alone as proof of
+embedding identity.
 """
 
 import numpy as np
@@ -44,7 +46,12 @@ def validate_identity_embedding(embedding, source: str = "source face") -> np.nd
             % (source, arr.size, SWAP_EMBEDDING_DIM))
     if not np.isfinite(arr).all():
         raise ValueError("%s: identity embedding contains NaN/Inf" % source)
-    if float(np.linalg.norm(arr)) <= _MIN_NORM:
+    _norm = float(np.linalg.norm(arr.astype(np.float64)))
+    if not np.isfinite(_norm):
+        raise ValueError(
+            "%s: identity embedding has a non-finite norm; swapping toward it would swap toward nobody "
+            "while reporting success" % source)
+    if _norm <= _MIN_NORM:
         raise ValueError(
             "%s: identity embedding is a zero vector; swapping toward it would swap toward nobody "
             "while reporting success" % source)

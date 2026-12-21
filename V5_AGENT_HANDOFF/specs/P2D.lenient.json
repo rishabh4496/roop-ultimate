@@ -1,0 +1,41 @@
+{
+ "stage": "P2D",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "P2D.ownership-tests": {
+   "decision": "PASS",
+   "command": "python -m pytest app/tests/test_face_contact.py app/tests/test_face_overlap.py app/tests/test_mask_occlusion.py app/tests/test_occlusion_mask.py app/tests/test_mask_fusion.py app/tests/test_stage13_noface_passthrough.py app/tests/test_nonfrontal_mask_path.py app/tests/test_masking_pipeline.py -q",
+   "exit": 0,
+   "passed": 146,
+   "failed": 0,
+   "skipped": 8,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P2D.ownership-tests.log"
+  },
+  "new-contract-tests": {
+   "decision": "PASS",
+   "command": "pytest app/tests/test_p2d_ownership_receipt.py",
+   "exit": 0,
+   "passed": 17,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P2D.new-contract.log"
+  },
+  "hard-protection-on-final-output": {
+   "decision": "UNVERIFIED",
+   "reason": "no production-path fixture feeds hard-protected pixels through the composed output"
+  },
+  "adverse-fixtures-and-review": {
+   "decision": "UNVERIFIED",
+   "reason": "phantom-junction/partial-occluder/small-face fixtures and independent review not run (L2-L4)"
+  }
+ },
+ "carried_forward_unverified": [
+  "OwnershipReceipt, classify_ownership/allowed_edit_mask and ContactHysteresis are tested contracts with no ProcessMgr caller yet; runtime behaviour is unchanged",
+  "Hard protection on the actual composed output (P2D.HARD_PROTECTION) stays UNVERIFIED",
+  "Optional SAM2/depth support, cross-resolution resample and performance measurement not built",
+  "occlusion masking default-ON is pre-existing behaviour, unchanged"
+ ],
+ "note": "Exact manifest suite (146 passed, 8 skipped) plus 17 new contract tests, run after the last edit."
+}

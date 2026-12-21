@@ -18,7 +18,10 @@ These run without the model file present.
 
 import os
 import sys
+import tempfile
 import unittest
+from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 
@@ -173,6 +176,147 @@ class TestContract(unittest.TestCase):
         self.assertIn("ROOP_ADAFACE_DIST", src)
         self.assertNotIn("CFG.max_face_distance", src)
         self.assertNotIn("face_distance_threshold", src)
+
+
+class TestModelAdmission(unittest.TestCase):
+    def test_blocked_rights_status_prevents_model_download(self):
+        from roop import recognition_registry
+
+        with mock.patch.object(ada, "_model_path", return_value=os.path.join(
+                tempfile.gettempdir(), "missing-adaface.onnx")), \
+                mock.patch.object(recognition_registry, "model_status",
+                                  return_value={"status": "blocked", "reason": "rights blocked"}), \
+                mock.patch.object(ada, "conditional_download") as fetch:
+            with self.assertRaisesRegex(RuntimeError, "rights blocked"):
+                ada.download()
+        fetch.assert_not_called()
+
+    def test_existing_unadmitted_model_is_rejected_before_session_creation(self):
+        from roop import model_integrity, recognition_registry, strict_session
+
+        with tempfile.TemporaryDirectory() as directory:
+            model = os.path.join(directory, "adaface.onnx")
+            with open(model, "wb") as handle:
+                handle.write(b"synthetic unadmitted model")
+            previous = ada._session
+            ada._session = None
+            try:
+                with mock.patch.object(ada, "_model_path", return_value=model), \
+                        mock.patch.object(recognition_registry, "model_status",
+                                          return_value={"status": "ready", "reason": "ready"}), \
+                        mock.patch.object(recognition_registry, "resolve_model_path",
+                                          return_value=model) as resolve, \
+                        mock.patch.object(ada, "download") as download, \
+                        mock.patch.object(model_integrity, "require_admitted_model_file",
+                                          side_effect=RuntimeError("not admitted")) as require, \
+                        mock.patch.object(strict_session, "create_strictly_accelerated_session") as create:
+                    with self.assertRaisesRegex(RuntimeError, "not admitted"):
+                        ada._get_session()
+                download.assert_not_called()
+                resolve.assert_called_once_with("adaface", os.path.dirname(model))
+                require.assert_called_once_with(model)
+                create.assert_not_called()
+            finally:
+                ada._session = previous
+
+    def test_blocked_rights_status_prevents_download_and_session_creation(self):
+        from roop import recognition_registry, strict_session
+
+        previous = ada._session
+        ada._session = None
+        try:
+            with mock.patch.object(ada, "_model_path", return_value=os.path.join(
+                    tempfile.gettempdir(), "missing-adaface.onnx")), \
+                    mock.patch.object(recognition_registry, "model_status",
+                                      return_value={"status": "blocked", "reason": "rights blocked"}), \
+                    mock.patch.object(ada, "download") as download, \
+                    mock.patch.object(strict_session, "create_strictly_accelerated_session") as create:
+                with self.assertRaisesRegex(RuntimeError, "rights blocked"):
+                    ada._get_session()
+            download.assert_not_called()
+            create.assert_not_called()
+        finally:
+            ada._session = previous
+
+    def test_spec_hash_mismatch_refuses_before_session_creation(self):
+        from roop import recognition_registry, strict_session
+
+        with tempfile.TemporaryDirectory() as directory:
+            model = os.path.join(directory, "adaface.onnx")
+            with open(model, "wb") as handle:
+                handle.write(b"synthetic bytes with a mismatched spec hash")
+            previous = ada._session
+            ada._session = None
+            try:
+                with mock.patch.object(ada, "_model_path", return_value=model), \
+                        mock.patch.object(recognition_registry, "model_status",
+                                          return_value={"status": "ready", "reason": "ready"}), \
+                        mock.patch.object(recognition_registry, "resolve_model_path",
+                                          side_effect=RuntimeError("hash does not match recognition spec")) as resolve, \
+                        mock.patch.object(strict_session, "create_strictly_accelerated_session") as create:
+                    with self.assertRaisesRegex(RuntimeError, "hash does not match recognition spec"):
+                        ada._get_session()
+                resolve.assert_called_once_with("adaface", directory)
+                create.assert_not_called()
+            finally:
+                ada._session = previous
+
+    def test_registered_tensor_contract_mismatch_refuses_before_session_creation(self):
+        from roop import recognition_registry, strict_session
+
+        wrong_spec = replace(recognition_registry.get_model_spec("adaface"), output_dim=256)
+        previous = ada._session
+        ada._session = None
+        try:
+            with mock.patch.object(recognition_registry, "get_model_spec", return_value=wrong_spec), \
+                    mock.patch.object(strict_session, "create_strictly_accelerated_session") as create:
+                with self.assertRaisesRegex(RuntimeError, "does not match its registered model contract"):
+                    ada._get_session()
+            create.assert_not_called()
+        finally:
+            ada._session = previous
+
+    def test_admitted_synthetic_model_is_resolved_before_session_creation(self):
+        from roop import model_integrity, recognition_registry, strict_session
+
+        with tempfile.TemporaryDirectory() as directory:
+            model = os.path.join(directory, "adaface.onnx")
+            with open(model, "wb") as handle:
+                handle.write(b"synthetic admitted AdaFace bytes")
+            sentinel = object()
+            previous = ada._session
+            ada._session = None
+            try:
+                with mock.patch.object(ada, "_model_path", return_value=model), \
+                        mock.patch.object(recognition_registry, "model_status",
+                                          return_value={"status": "ready", "reason": "ready"}), \
+                        mock.patch.object(recognition_registry, "resolve_model_path",
+                                          return_value=model) as resolve, \
+                        mock.patch.object(model_integrity, "require_admitted_model_file",
+                                          return_value=model) as require, \
+                        mock.patch.object(ada, "providers_for", return_value=([], "fp32")), \
+                        mock.patch.object(strict_session, "create_strictly_accelerated_session",
+                                          return_value=sentinel) as create:
+                    self.assertIs(ada._get_session(), sentinel)
+                resolve.assert_called_once_with("adaface", directory)
+                require.assert_called_once_with(model)
+                create.assert_called_once_with(model, providers=[], tag="recognition:adaface")
+            finally:
+                ada._session = previous
+
+    def test_embedding_output_must_match_declared_width(self):
+        class _Session:
+            @staticmethod
+            def get_inputs():
+                return [type("Input", (), {"name": "input"})()]
+
+            @staticmethod
+            def run(_outputs, _feeds):
+                return [np.zeros((1, ada.OUTPUT_DIM - 1), dtype=np.float32)]
+
+        with mock.patch.object(ada, "_get_session", return_value=_Session()):
+            with self.assertRaisesRegex(RuntimeError, "AdaFace output must have shape"):
+                ada.embed_crop(np.zeros((112, 112, 3), dtype=np.uint8))
 
 
 if __name__ == '__main__':

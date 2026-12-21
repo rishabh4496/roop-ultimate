@@ -79,8 +79,9 @@ def provider_usable(name: str, device_id: int = 0,
             try:
                 from roop.gpu_preflight import get_preflight_result
                 ok = bool(get_preflight_result().get("tensorrt_session_usable", False))
-            except Exception:
-                pass
+            except Exception as _degrade_error:
+                _swallowed("roop/backend_manager.py:83", _degrade_error, "tensorrt preflight failed closed")
+                ok = False
         elif ok and canonical.lower().startswith("cuda"):
             try:
                 from roop.gpu_preflight import get_preflight_result
@@ -115,25 +116,29 @@ def is_sub_7gb_gpu(device_id: int = 0) -> bool:
 
 
 def allow_small_gpu_trt() -> bool:
-    """Return whether small RTX cards are eligible for TensorRT.
-
-    All CUDA-capable RTX devices are TensorRT candidates now.  This helper is
-    retained as a compatibility field for older clients, but it no longer reads
-    an opt-in environment variable.  Low-VRAM limits remain enforced by the
-    runtime optimizer and session pools rather than by provider admission.
-    """
-    return True
+    """Compatibility field: TensorRT is disabled for the sub-7-GiB profile."""
+    return False
 
 
 def is_trt_allowed_for_device(device_id: int = 0) -> bool:
-    """Return whether this device may attempt TensorRT after runtime preflight.
+    """Return whether a qualified CUDA device meets the TensorRT VRAM floor.
 
-    VRAM size is a tuning input, not a qualification rule.  A tiny RTX card may
-    still use TensorRT with one context, no pools, bounded workspace, and the
-    global GPU guard.  The actual provider/session preflight remains the
-    authoritative check for whether TensorRT can run on the installed driver.
+    TensorRT is not admitted below 7 GiB. Unknown or unavailable CUDA device
+    capacity fails closed; the provider preflight separately verifies that an
+    admitted TensorRT runtime can actually construct a session.
     """
-    return True
+    try:
+        import torch
+        device_id = int(device_id)
+        if (device_id < 0 or not torch.cuda.is_available()
+                or device_id >= int(torch.cuda.device_count())):
+            return False
+        total_gb = torch.cuda.get_device_properties(device_id).total_memory / (1024 ** 3)
+        return total_gb >= 7.0
+    except Exception as _degrade_error:
+        _swallowed("roop/backend_manager.py:is_trt_allowed_for_device",
+                   _degrade_error, "TensorRT admission denied")
+        return False
 
 
 def _small_gpu(device_id: int = 0) -> bool:
@@ -230,10 +235,19 @@ def canonical_provider_decision(requested: Optional[str] = None, device_id: int 
     degradation_stage = None
 
     if req in ("auto", "tensorrt"):
-        # Hardware tiering controls workspace, precision, pools, and
-        # concurrency. It must not reject a qualified TensorRT provider merely
-        # because the card has less than 7 GB of VRAM.
-        admitted = "tensorrt"
+        # TensorRT admission has a 7 GiB floor. Below that, use the CUDA EP
+        # chain and keep the requested/active downgrade visible to callers.
+        if is_trt_allowed_for_device(device_id):
+            admitted = "tensorrt"
+        else:
+            admitted = "cuda"
+            if preflight.get("cuda_available", False):
+                # Without CUDA the step-3 preflight reason is the true cause; don't mask it.
+                degradation_reason = (
+                    "TensorRT requires a qualified CUDA device with at least 7 GiB VRAM; "
+                    "using CUDA where available"
+                )
+                degradation_stage = "hardware_policy" if req == "auto" else "admission_rejected"
     elif req == "cuda":
         if not preflight.get("cuda_available", False):
             admitted = "cpu"
@@ -342,16 +356,18 @@ def provider_admission(requested: str | None = None, device_id: int = 0) -> dict
 
     This is deliberately separate from provider resolution so diagnostics can
     distinguish "TensorRT is not installed" from a runtime/provider failure.
-    VRAM tiering only selects conservative resource defaults.  It does not
-    reject TensorRT on a sub-7GB RTX device.
+    TensorRT is rejected below 7 GiB or when CUDA capacity cannot be verified.
     """
     configured = requested or os.environ.get("ROOP_EXECUTION_PROVIDER", "auto")
     decision = canonical_provider_decision(configured, device_id)
     normalized = _name(configured).lower().replace("executionprovider", "")
     normalized = {"directml": "dml"}.get(normalized, normalized)
-    admitted = decision.degradation_stage != "admission_rejected"
     small = is_sub_7gb_gpu(device_id)
     allowed = is_trt_allowed_for_device(device_id)
+    admitted = (
+        decision.degradation_stage != "admission_rejected"
+        and not (normalized == "tensorrt" and not allowed)
+    )
     return {
         "requested": configured,
         "admitted": admitted,
@@ -361,10 +377,9 @@ def provider_admission(requested: str | None = None, device_id: int = 0) -> dict
         "reason": decision.degradation_reason or (
             "hardware tier permits requested backend; availability is checked separately"
         ),
-        # Kept for clients that rendered the old opt-in badge.  It now means
-        # that the small-card safety profile is active, not that admission was
-        # obtained through a hidden environment override.
-        "override": bool(normalized in ("auto", "tensorrt") and small),
+        # Kept for clients that rendered the old opt-in badge. Small-card
+        # policy no longer admits TensorRT, so this remains off on that tier.
+        "override": bool(normalized in ("auto", "tensorrt") and small and allowed),
     }
 
 
@@ -408,6 +423,7 @@ def clear_probe_cache() -> None:
         _probe_cache.clear()
         _CANONICAL_STATE_CACHE.clear()
         _PROVIDER_DEGRADATIONS.clear()
+        _DRIVER_SMI_CACHE.clear()
     try:
         from roop.gpu_preflight import clear_preflight_cache
         clear_preflight_cache()
@@ -431,8 +447,9 @@ def _driver_from_smi(device_id: int = 0) -> str:
     degrades to "" so the caller records "unknown" rather than raising during
     startup.
     """
-    if device_id in _DRIVER_SMI_CACHE:
-        return _DRIVER_SMI_CACHE[device_id]
+    with _lock:
+        if device_id in _DRIVER_SMI_CACHE:
+            return _DRIVER_SMI_CACHE[device_id]
     value = ""
     try:
         import subprocess
@@ -444,7 +461,8 @@ def _driver_from_smi(device_id: int = 0) -> str:
     except Exception as _degrade_error:
         _swallowed("roop/backend_manager.py:215", _degrade_error, "fallback continued")
         value = ""
-    _DRIVER_SMI_CACHE[device_id] = value
+    with _lock:
+        _DRIVER_SMI_CACHE[device_id] = value
     return value
 
 
@@ -469,7 +487,7 @@ def cache_namespace(precision: str, device_id: int = 0) -> str:
     sm = "na"
     try:
         import torch
-        if torch.cuda.is_available():
+        if torch.cuda.is_available() and 0 <= int(device_id) < int(torch.cuda.device_count()):
             gpu = torch.cuda.get_device_name(device_id)
             sm = "sm%02d%02d" % tuple(torch.cuda.get_device_capability(device_id))
             cuda_ver = str(getattr(torch.version, "cuda", "unknown") or "unknown")

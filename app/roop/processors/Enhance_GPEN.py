@@ -56,7 +56,7 @@ GPEN_MODELS = {
     },
     512: {
         "file": "GPEN-BFR-512.onnx",
-        "url": "https://huggingface.co/countfloyd/deepfake/resolve/main/GPEN-BFR-512.onnx",
+        "url": "https://huggingface.co/CountFloyd/deepfake/resolve/main/GPEN-BFR-512.onnx",
     },
     1024: {
         "file": "gpen_bfr_1024.onnx",

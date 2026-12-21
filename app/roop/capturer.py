@@ -169,19 +169,32 @@ def _pipe_walk_max() -> int:
 def _load_animated_webp(video_path: str):
     """Load all frames of an animated WebP into memory as BGR arrays.
 
-    Must be called while holding _capture_lock."""
+    Must be called while holding _capture_lock. The all-frame cache and two
+    full-frame scratch/return buffers share the P7A decoded-memory ceiling."""
     global _awebp_path, _awebp_frames
     if _awebp_path == video_path and _awebp_frames is not None:
-        return
+        return bool(_awebp_frames)
     from PIL import Image
+    from roop import consent_record
+
+    # Drop the old animation before allocating another one; otherwise switching
+    # between two large WebPs can temporarily retain both decoded frame lists.
+    _awebp_path, _awebp_frames = video_path, None
     frames = []
     with Image.open(video_path) as img:
-        for i in range(getattr(img, "n_frames", 1)):
+        width, height = img.size
+        n_frames = getattr(img, "n_frames", 1)
+        if n_frames > 1 and consent_record.check_animated_webp_bgr_peak(
+                width=width, height=height, frames=n_frames):
+            _awebp_path, _awebp_frames = None, None
+            return False
+        for i in range(n_frames):
             img.seek(i)
             frame_rgb = np.array(img.convert("RGB"))
             frames.append(cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR))
     _awebp_path = video_path
     _awebp_frames = frames
+    return True
 
 
 def _popen_kwargs():

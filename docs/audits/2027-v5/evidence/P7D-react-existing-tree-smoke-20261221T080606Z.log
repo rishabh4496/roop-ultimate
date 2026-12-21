@@ -1,0 +1,7 @@
+P7D React V2 existing-tree smoke. NOT a clean npm ci validation.
+UTC start: 20261221T080606Z
+Working directory: G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\react-ui-v2
+Dependency PATH/NODE_PATH: G:\pinokio\api\roop-ultimate\react-ui-v2\node_modules
+npm ci remains failed due registry DNS ENOTFOUND; this reuses the parent checkout installed tree via temporary PATH/NODE_PATH only.
+
+===== npm run lint =====

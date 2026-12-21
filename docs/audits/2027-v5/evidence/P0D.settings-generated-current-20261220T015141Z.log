@@ -1,0 +1,5 @@
+COMMAND: python tools/gen_settings.py --check
+CWD: repo root
+EXIT=0
+
+generated settings files are up to date

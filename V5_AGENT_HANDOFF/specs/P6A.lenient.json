@@ -1,0 +1,35 @@
+{
+ "stage": "P6A",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "P6A.project-tests": {
+   "decision": "PASS",
+   "command": "python -m pytest app/tests/test_project_io_nle.py app/tests/test_project_checkpoint.py app/tests/test_project_provider_identity.py app/tests/test_project_target_faces_serialization.py app/tests/test_source_faceset_mapping.py app/tests/test_batch_isolation.py -q",
+   "exit": 0,
+   "passed": 52,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P6A.project-tests.log"
+  },
+  "new-contract-tests": {
+   "decision": "PASS",
+   "command": "pytest app/tests/test_p6_render_plan.py app/tests/test_p6_queue_transitions.py app/tests/test_p6_review_events.py app/tests/test_p6_pts_rescale.py",
+   "exit": 0,
+   "passed": 43,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P6.new-contract.log"
+  },
+  "real-project-roundtrip": {
+   "decision": "UNVERIFIED",
+   "reason": "no authorized sample project rendered through the UI and headless runner (plan_hash equality)"
+  }
+ },
+ "carried_forward_unverified": [
+  "render_plan.py (RenderPlan, snapshot hash, migrate_project, command_key/decide_command) is tested but has no caller: wiring migrate_project into project_io.load_project would reject today's project_version 0 files, so it was left out",
+  "No path allowlist/relink, fast-fingerprint vs full-digest split, journal bounding or autosave restore work"
+ ],
+ "note": "Exact manifest suite plus 43 new P6 contract tests."
+}

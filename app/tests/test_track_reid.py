@@ -134,13 +134,21 @@ class NewcomerAbsorptionTest(unittest.TestCase):
     """A face that is not the target must not inherit the target's source."""
 
     def test_stranger_does_not_join_the_targets_track(self):
-        """0.65 clears the primary gate (0.7) but not the fallback's (0.5).
-        With one bar for both, this stranger became part of the target's track
-        and every frame of theirs was swapped."""
+        """Separate tracks do not get source assignments without a calibrated
+        global margin when both are plausible for the one selected identity."""
         mgr, tracks = _run_scan(_newcomer_script(0.65))
         self.assertEqual(len(tracks), 2, 'the stranger must be their own track')
-        self.assertEqual(_src_at(mgr, 10), 0, 'the target still locks')
+        self.assertIsNone(_src_at(mgr, 10), 'uncalibrated global ambiguity abstains')
         self.assertIsNone(_src_at(mgr, 60), 'the stranger must not be swapped')
+        diagnostics = mgr._track_assignment_diagnostics
+        self.assertEqual(
+            set(diagnostics['ambiguous_tracks']), {track['id'] for track in tracks})
+        evidence = diagnostics['global_assignment_evidence']
+        self.assertEqual(len(evidence), 1)
+        self.assertFalse(evidence[0]['margin_calibrated'])
+        self.assertEqual(
+            evidence[0]['margin_status'],
+            'non-unique-alternative-abstained; no margin threshold applied')
 
     def test_stranger_is_refused_by_the_assignment_too(self):
         """Belt and braces: even once they are their own track, their mean is

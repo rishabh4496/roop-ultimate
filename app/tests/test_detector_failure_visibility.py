@@ -20,7 +20,10 @@ These contracts pin both halves: the empty-list contract, and the visibility.
 import io
 import os
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)
@@ -112,6 +115,110 @@ class DetectorFailureVisibilityTest(unittest.TestCase):
             self.assertEqual(fu.get_all_faces(None), [])
         self.assertNotIn("DETECTOR FAILED", cap.text)
         self.assertEqual(fu.detector_failure_signatures(), [])
+
+    def test_api_does_not_report_done_when_detector_admission_failure_is_swallowed(self):
+        """A detector denial must reach the job API, not end as an ordinary Done run."""
+        import api
+        import roop.globals as g
+        from roop.model_integrity import DownloadError
+        from settings import Settings
+
+        request = {
+            "swap_mode": "all",
+            "source_index": 0,
+            "source_index_mapping": [],
+            "selection_state": {},
+            "processing_selection": {},
+        }
+        globals_before = dict(vars(g))
+        progress_before = dict(api._progress)
+        logs_before = list(api._log_lines)
+        log_state_before = dict(api._log_state)
+        stats_before = dict(api._run_stats)
+        active_project_before = api._active_project_id
+        stop_before = api._stop_requested["flag"]
+        render_entered = False
+
+        def failed_render(*_args, **_kwargs):
+            nonlocal render_entered
+            render_entered = True
+            self._raise(DownloadError("synthetic detector admission denial"))
+            self.assertEqual(fu.get_all_faces(None), [])
+
+        from contextlib import ExitStack
+        try:
+            with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                g.CFG = Settings(os.path.join(directory, "config.yaml"))
+                for patcher in (
+                    mock.patch.object(api, "_terms_refusal", return_value=None),
+                    mock.patch.object(api, "_authorize_project_consent", return_value=(True, "ok")),
+                    mock.patch.object(api._project_checkpoint, "finalize_inputs", return_value=[]),
+                    mock.patch.object(api._project_checkpoint, "load", return_value={
+                        "id": "det-vis-test", "state": "PROCESSING",
+                        "inputs": {"frame_start": 0, "frame_end": 1},
+                        "checkpoint": {"segments": []},
+                    }),
+                    mock.patch.object(api._project_checkpoint, "update_state", return_value={}),
+                    mock.patch.object(api._project_checkpoint, "update_runtime", return_value=None),
+                    mock.patch.object(api, "_set_processing_project_state"),
+                    mock.patch.object(api, "_target_index_for_ref", return_value=(0, "test-media")),
+                    mock.patch.object(api, "_activate_target_media"),
+                    mock.patch.object(api, "_update_mask_offsets_from_payload"),
+                    mock.patch.object(api._routes_identity, "apply_identity_blend_from_payload"),
+                    mock.patch.object(api, "_log_normalized_selection"),
+                    mock.patch.object(api, "_clear_output_folder"),
+                    mock.patch.object(api, "_snapshot_output_mtimes", return_value={}),
+                    mock.patch.object(api, "_outputs_since", return_value=[]),
+                    mock.patch.object(api, "_record_run_history"),
+                    mock.patch.object(api, "_record_last_output"),
+                    mock.patch("ui.main.prepare_environment"),
+                    mock.patch("roop.core.batch_process_regular", side_effect=failed_render),
+                    mock.patch("roop.core.release_resources"),
+                ):
+                    stack.enter_context(patcher)
+                with redirect_stdout(io.StringIO()):
+                    api._run_swap(dict(
+                        _project_id="det-vis-test",
+                        consent_attested=True,
+                        upscale_after_swap=False,
+                        interp_after_swap="off",
+                        normalized_request=request,
+                    ), output_directory=directory)
+
+                progress = api.get_progress()
+                api_log = "\n".join(line.get("msg", "") for line in progress.get("log", []))
+                error_text = str(progress.get("error") or "").lower()
+                surfaced = any(marker in error_text for marker in ("detector", "analyzer admission")) or any(
+                    marker in api_log for marker in ("DETECTOR FAILED", "Zero-swap detected")
+                )
+                self.assertTrue(render_entered, "the stubbed render did not reach the detector failure")
+                self.assertTrue(
+                    surfaced,
+                    "the detector failure was swallowed before the API log/error; "
+                    f"progress={progress!r}",
+                )
+                self.assertNotEqual(
+                    progress.get("desc"), "Done",
+                    "a job whose analyzer admission failed must not be reported as Done",
+                )
+        finally:
+            for name in list(vars(g)):
+                if name not in globals_before:
+                    delattr(g, name)
+            for name, value in globals_before.items():
+                setattr(g, name, value)
+            api._progress.clear()
+            api._progress.update(progress_before)
+            api._log_lines.clear()
+            api._log_lines.extend(logs_before)
+            api._log_state.clear()
+            api._log_state.update(log_state_before)
+            api._run_stats.clear()
+            api._run_stats.update(stats_before)
+            api._active_project_id = active_project_before
+            api._stop_requested["flag"] = stop_before
+            fu._detect_faces = self._real
+            fu.reset_detector_failures()
 
 
 if __name__ == "__main__":

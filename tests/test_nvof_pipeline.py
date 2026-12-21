@@ -20,14 +20,13 @@ for path in (str(REPO_ROOT), str(APP_DIR)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from roop.processors.frame import face_swapper
+from roop.temporal_smart_skip import DenseFlowWarper
 
 
 class NvofPipelineTest(unittest.TestCase):
     """Three simulated frames must produce valid vectors in each flow tier."""
 
     FRAME_SIZE = 96
-    FLOW_SIZE = face_swapper.TemporalMaskSmoother.FLOW_SIZE
 
     def setUp(self):
         base = np.zeros((self.FRAME_SIZE, self.FRAME_SIZE, 3), dtype=np.uint8)
@@ -56,62 +55,48 @@ class NvofPipelineTest(unittest.TestCase):
         }
         for tier, method in tiers.items():
             with self.subTest(tier=tier):
-                smoother = face_swapper.TemporalMaskSmoother(
-                    alpha=0.85, flow_tier=tier)
+                warper = DenseFlowWarper(flow_tier=tier)
                 if tier == 'dis':
                     fake_engine = type('FakeDIS', (), {
                         'calc': lambda _, current, previous, output:
                         self._backward_motion(current, previous),
                     })()
-                    patched = patch.object(smoother, method,
-                                           return_value=fake_engine)
+                    patched = patch.object(warper, method, return_value=fake_engine)
                 else:
-                    patched = patch.object(smoother, method,
-                                           side_effect=self._backward_motion)
+                    patched = patch.object(warper, method, side_effect=self._backward_motion)
 
                 with patched:
-                    outputs = [smoother.smooth(self.masks[0], self.frames[0], 7)]
-                    vectors_1 = smoother.calculate_motion_vectors(
-                        self.frames[1], self.frames[0])
-                    outputs.append(smoother.smooth(self.masks[1], self.frames[1], 7))
-                    vectors_2 = smoother.calculate_motion_vectors(
-                        self.frames[2], self.frames[1])
-                    outputs.append(smoother.smooth(self.masks[2], self.frames[2], 7))
+                    vectors_1 = warper.compute_dense_flow(self.frames[1], self.frames[0])
+                    vectors_2 = warper.compute_dense_flow(self.frames[2], self.frames[1])
 
                 for vectors in (vectors_1, vectors_2):
-                    self.assertEqual(vectors.shape, (self.FLOW_SIZE, self.FLOW_SIZE, 2))
+                    self.assertEqual(vectors.shape, (self.FRAME_SIZE, self.FRAME_SIZE, 2))
                     self.assertEqual(vectors.dtype, np.float32)
                     self.assertFalse(np.isnan(vectors).any())
-                for output in outputs:
-                    self.assertEqual(output.shape, (self.FRAME_SIZE, self.FRAME_SIZE))
-                    self.assertFalse(np.isnan(output).any())
-                seam = smoother._states[7]['seam']
-                self.assertEqual(seam.shape, (self.FRAME_SIZE, self.FRAME_SIZE))
-                self.assertFalse(np.isnan(seam).any())
-                self.assertEqual(smoother.last_flow_tier, tier)
+                self.assertEqual(warper.last_flow_tier, tier)
 
     def test_auto_tier_prefers_nvof_then_cuda_then_dis(self):
-        smoother = face_swapper.TemporalMaskSmoother(flow_tier='auto')
+        warper = DenseFlowWarper(flow_tier='auto')
         flow = self._backward_motion(self.frames[1], self.frames[0])
-        with patch.object(smoother, '_flow_nvof', return_value=flow), \
-             patch.object(smoother, '_flow_cuda_farneback', return_value=None):
-            smoother.calculate_motion_vectors(self.frames[1], self.frames[0])
-        self.assertEqual(smoother.last_flow_tier, 'nvof')
+        with patch.object(warper, '_flow_nvof', return_value=flow), \
+             patch.object(warper, '_flow_cuda_farneback', return_value=None):
+            warper.compute_dense_flow(self.frames[1], self.frames[0])
+        self.assertEqual(warper.last_flow_tier, 'nvof')
 
-        with patch.object(smoother, '_flow_nvof', return_value=None), \
-             patch.object(smoother, '_flow_cuda_farneback', return_value=flow):
-            smoother.calculate_motion_vectors(self.frames[1], self.frames[0])
-        self.assertEqual(smoother.last_flow_tier, 'cuda_farneback')
+        with patch.object(warper, '_flow_nvof', return_value=None), \
+             patch.object(warper, '_flow_cuda_farneback', return_value=flow):
+            warper.compute_dense_flow(self.frames[1], self.frames[0])
+        self.assertEqual(warper.last_flow_tier, 'cuda_farneback')
 
         fake_engine = type('FakeDIS', (), {
             'calc': lambda _, current, previous, output:
             self._backward_motion(current, previous),
         })()
-        with patch.object(smoother, '_flow_nvof', return_value=None), \
-             patch.object(smoother, '_flow_cuda_farneback', return_value=None), \
-             patch.object(smoother, '_flow_dis_engine', return_value=fake_engine):
-            smoother.calculate_motion_vectors(self.frames[1], self.frames[0])
-        self.assertEqual(smoother.last_flow_tier, 'dis')
+        with patch.object(warper, '_flow_nvof', return_value=None), \
+             patch.object(warper, '_flow_cuda_farneback', return_value=None), \
+             patch.object(warper, '_flow_dis_engine', return_value=fake_engine):
+            warper.compute_dense_flow(self.frames[1], self.frames[0])
+        self.assertEqual(warper.last_flow_tier, 'dis')
 
 
 if __name__ == '__main__':

@@ -25,6 +25,9 @@ from roop.precision_policy import providers_for, bundle_member_providers
 from roop.backend_manager import build_session_with_fallback
 from roop import baseline_probe as _bp
 from roop import face_detector as _fd
+from roop import orientation as _orientation
+from roop.observation_geometry import inverse_rotate_box, rotated_dimensions
+from roop.rescue_budget import RescueBudget
 
 # Pool of independent insightface FaceAnalysis instances (opt-in, ROOP_DETMASK_POOL).
 #
@@ -173,9 +176,11 @@ def _per_model_precision(chains):
     Callers hold THREAD_LOCK_ANALYSER, so the swap is never observed by a second builder.
     """
     from insightface.model_zoo import model_zoo as _mz
+    from roop.model_integrity import require_admitted_model_file
     original = _mz.get_model
 
     def get_model(name, **kwargs):
+        name = require_admitted_model_file(name)
         chain = kwargs.get('providers')
         if chain:
             member = bundle_member_providers('recognition:buffalo_l', chain, name)
@@ -214,7 +219,8 @@ def _guard_aux_models(fa, chains):
                 continue
 
             def _build(c, _f=model_file):
-                return onnxruntime.InferenceSession(_f, get_onnx_session_options(), providers=c)
+                from roop.model_integrity import require_admitted_model_file
+                return onnxruntime.InferenceSession(require_admitted_model_file(_f), get_onnx_session_options(), providers=c)
             session, _used, _verdict = aux_canary.guard(stem, model.session, model_file, chain, _build)
             if session is not model.session:
                 model.session = session
@@ -270,8 +276,51 @@ def _offload_aux_models(fa):
         _swallowed("roop/face_util.py:_offload_aux_models", _degrade_error, "aux models stay on the primary provider")
 
 
+def _admit_buffalo_l_embedding_namespace(model_path, bundle_files):
+    """Return the default ArcFace namespace only after bundle admission and byte match.
+
+    `require_admitted_model_file` is the existing STRICT_FREE boundary.  The
+    additional hash comparison binds the returned Face objects to the exact
+    recognition spec used by swapper contracts; no model ID is asserted for a
+    merely present, blocked, or differently-hashed file.
+    """
+    from roop.model_integrity import require_admitted_model_file
+    from roop.recognition_registry import compute_file_sha256, get_model_spec
+
+    spec = get_model_spec("default")
+    expected_path = os.path.normcase(os.path.abspath(
+        os.path.join(model_path, "models", spec.filename)))
+    normalized_bundle = {os.path.normcase(os.path.abspath(path)): path for path in bundle_files}
+    admitted_paths = {}
+    for path in bundle_files:
+        admitted = require_admitted_model_file(path)
+        admitted_paths[os.path.normcase(os.path.abspath(path))] = admitted
+
+    if expected_path not in normalized_bundle:
+        raise RuntimeError(
+            "FaceAnalysis buffalo_l bundle does not contain the registered default recognition file")
+
+    admitted_recognition_path = admitted_paths[expected_path]
+    actual_sha256 = compute_file_sha256(admitted_recognition_path)
+    if actual_sha256.lower() != spec.sha256.lower():
+        raise RuntimeError(
+            "FaceAnalysis buffalo_l recognition bytes do not match the registered default model spec")
+    return spec.embedding_space_id
+
+
 def _build_face_analyser():
     model_path = resolve_relative_path('..')
+    bundle_dir = os.path.join(model_path, 'models', 'buffalo_l')
+    bundle_files = sorted(
+        os.path.join(bundle_dir, name)
+        for name in os.listdir(bundle_dir)
+        if name.lower().endswith('.onnx')
+    ) if os.path.isdir(bundle_dir) else []
+    if not bundle_files:
+        raise RuntimeError("FaceAnalysis buffalo_l has no local ONNX bundle to admit")
+    def _require_bundle():
+        return _admit_buffalo_l_embedding_namespace(model_path, bundle_files)
+
     allowed_modules = roop.globals.g_desired_face_analysis
     providers = _face_analysis_providers()
     providers, _precision = providers_for('recognition:buffalo_l', providers)
@@ -279,11 +328,16 @@ def _build_face_analyser():
     _bundle_chains = {}                         # file -> the chain it was built with (per-model precision, canary)
 
     def _construct(chain):
+        embedding_space_id = _require_bundle()
         with _per_model_precision(_bundle_chains):
-            return insightface.app.FaceAnalysis(
+            fa = insightface.app.FaceAnalysis(
                 name="buffalo_l", root=model_path, providers=chain,
                 allowed_modules=allowed_modules,
                 sess_options=get_onnx_session_options())
+        # This marker is written only after every bundle file was strictly
+        # admitted and the exact w600k bytes matched RecognitionModelSpec.
+        fa._roop_admitted_embedding_space_id = embedding_space_id
+        return fa
     # buffalo_l builds several sessions at once, so a TensorRT engine failure
     # here used to take the whole application down at startup on a machine
     # where CUDA would have run every one of them. Step down instead, loudly.
@@ -810,7 +864,7 @@ def _offset_face_coords(face, ox: float, oy: float) -> None:
         except Exception as _degrade_error:
             _swallowed("roop/face_util.py:447", _degrade_error, "fallback continued")
             pass
-    for attr in ('kps', 'landmark_2d_106'):
+    for attr in ('kps', 'landmark_2d_106', 'landmark_2d_68'):
         v = getattr(face, attr, None)
         if v is not None:
             try:
@@ -831,6 +885,122 @@ def _offset_face_coords(face, ox: float, oy: float) -> None:
         except Exception as _degrade_error:
             _swallowed("roop/face_util.py:466", _degrade_error, "fallback continued")
             pass
+
+
+def rotate_clockwise(frame):
+    """Rotate an image 90 degrees clockwise using exact pixel-center geometry."""
+    return cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+
+
+def rotate_anticlockwise(frame):
+    """Rotate an image 90 degrees counter-clockwise."""
+    return cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
+
+
+def rotate_image_180(frame):
+    """Rotate an image 180 degrees."""
+    return cv2.rotate(frame, cv2.ROTATE_180)
+
+
+def _inverse_rotate_point_array(points, width, height, degrees_clockwise):
+    """Map pixel-center coordinates from a rotated crop to the source crop.
+
+    This is the continuous-coordinate form of ``observation_geometry.rotate_point``;
+    landmarks are fractional floats, while the public helper intentionally accepts
+    integer pixel indices only. Bounding boxes use ``inverse_rotate_box`` below,
+    which follows half-open pixel-edge coordinates instead.
+    """
+    values = np.asarray(points, dtype=np.float32)
+    if values.ndim < 2 or values.shape[-1] < 2 or not np.isfinite(values[..., :2]).all():
+        raise ValueError("landmarks must be finite points with x/y coordinates")
+    width, height = int(width), int(height)
+    turned_width, turned_height = rotated_dimensions(width, height, degrees_clockwise)
+    out = values.copy()
+    x = values[..., 0].copy()
+    y = values[..., 1].copy()
+    if degrees_clockwise == 90:
+        out[..., 0], out[..., 1] = y, float(turned_width - 1) - x
+    elif degrees_clockwise == 180:
+        out[..., 0], out[..., 1] = float(turned_width - 1) - x, float(turned_height - 1) - y
+    else:  # 270 degrees clockwise
+        out[..., 0], out[..., 1] = float(turned_height - 1) - y, x
+    return out
+
+
+def _set_face_value(face, name, value):
+    if isinstance(face, dict):
+        face[name] = value
+    else:
+        setattr(face, name, value)
+
+
+def _face_value(face, name):
+    return face.get(name) if isinstance(face, dict) else getattr(face, name, None)
+
+
+def _map_derotated_face(face, width, height, degrees_clockwise):
+    """Return one detector result in the original crop's coordinate system."""
+    bbox = _face_value(face, "bbox")
+    if bbox is None:
+        return False
+    try:
+        mapped_box = inverse_rotate_box(
+            np.asarray(bbox, dtype=np.float64).reshape(4), width, height,
+            degrees_clockwise, clip=True)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    _set_face_value(face, "bbox", np.asarray(mapped_box, dtype=np.float32))
+
+    has_roll_landmarks = False
+    for name in ("kps", "landmark_2d_106", "landmark_2d_68", "landmark_3d_68"):
+        points = _face_value(face, name)
+        if points is None:
+            continue
+        try:
+            mapped = _inverse_rotate_point_array(points, width, height, degrees_clockwise)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        _set_face_value(face, name, mapped)
+        has_roll_landmarks = has_roll_landmarks or name in ("kps", "landmark_2d_68", "landmark_3d_68")
+
+    return has_roll_landmarks
+
+
+def _roi_faces_derotated(crop, rotation_action, detector=None):
+    """Run one hinted quarter-turn detector pass and return checked crop-space faces.
+
+    A candidate is admitted only when its mapped-back roll still selects the same
+    quarter turn. This rejects detector results with genuine sideways geometry on
+    the turned crop. It cannot prove that the detector did not hallucinate an upright
+    face layout; that limitation is covered by the named Stage 8 test.
+    """
+    degrees = _orientation.rotation_degrees(rotation_action)
+    if degrees is None or crop is None or not isinstance(crop, np.ndarray) or crop.ndim < 2:
+        return []
+    rotate = {
+        90: rotate_clockwise,
+        180: rotate_image_180,
+        270: rotate_anticlockwise,
+    }[degrees]
+    height, width = crop.shape[:2]
+    try:
+        turned = rotate(crop)
+        faces = (get_all_faces(turned, rescue=False) if detector is None
+                 else detector(turned)) or []
+    except Exception as exc:
+        _swallowed("roop/face_util.py:roi-derotate", exc, "fallback continued")
+        if _is_fatal_cuda_error(exc):
+            raise
+        return []
+
+    accepted = []
+    for face in faces:
+        if not _map_derotated_face(face, width, height, degrees):
+            continue
+        roll = _orientation.roll_from_face(face)
+        if _orientation.action_for_roll(roll) == rotation_action:
+            accepted.append(face)
+    return accepted
 
 
 def _roi_window(frame, bbox, pad_ratio=1.0, min_crop=160):
@@ -870,7 +1040,10 @@ def get_all_faces_in_roi(frame, bbox, pad_ratio=1.0, min_crop=160, rescue=True,
     if win is None:
         return []
     crop, cx1, cy1 = win
-    faces = (get_all_faces(crop, expected_count=1) if rescue else get_all_faces(crop, rescue=False)) or []
+    faces = _roi_faces_derotated(crop, rotation_action) if rotation_action else []
+    if not faces:
+        faces = (get_all_faces(crop, expected_count=1) if rescue
+                 else get_all_faces(crop, rescue=False)) or []
     for face in faces:
         _offset_face_coords(face, cx1, cy1)
     return faces
@@ -883,7 +1056,10 @@ def detect_boxes_in_roi(frame, bbox, pad_ratio=1.0, min_crop=160, rotation_actio
         return []
     crop, cx1, cy1 = win
     try:
-        faces = _detect_faces_raw(crop, aux=False) or []
+        faces = (_roi_faces_derotated(
+            crop, rotation_action,
+            detector=lambda image: _detect_faces_raw(image, aux=False))
+                 if rotation_action else _detect_faces_raw(crop, aux=False)) or []
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:551", _degrade_error, "fallback continued")
         if _is_fatal_cuda_error(_degrade_error):
@@ -995,6 +1171,23 @@ def _faces_like_insightface(bboxes, kpss):
     return faces
 
 
+def _stamp_admitted_embedding_namespace(fa, faces, aux=True):
+    """Tag only actual aux embeddings from an admitted analyser instance."""
+    producer_space_id = getattr(fa, '_roop_admitted_embedding_space_id', None)
+    if not aux or not producer_space_id:
+        return faces
+    for face in faces or []:
+        embedding = _face_value(face, 'embedding')
+        if embedding is None:
+            continue
+        existing_space_id = _face_value(face, 'embedding_space_id')
+        if existing_space_id not in (None, producer_space_id):
+            raise RuntimeError(
+                "FaceAnalysis embedding namespace conflicts with its admitted buffalo_l source")
+        _set_face_value(face, 'embedding_space_id', producer_space_id)
+    return faces
+
+
 def _detect_faces_raw(frame, det_size=None, det_thresh=None, aux=True, unclamped=False, fa=None):
     """Run the selected detector engine and return raw Face objects (unsorted) without rescues.
 
@@ -1082,6 +1275,12 @@ def _detect_faces_raw(frame, det_size=None, det_thresh=None, aux=True, unclamped
                 fa.det_model.input_size = orig_input_size
             if det_thresh is not None and orig_det_thresh is not None:
                 fa.det_model.det_thresh = orig_det_thresh
+
+    # All aux embeddings from this analyser come from the admitted buffalo_l
+    # bundle checked in _build_face_analyser. Attach the spec-derived namespace
+    # to the Face itself so downstream consumers can reject equal-width vectors
+    # from any other recogniser. Detector-only calls have no embedding to tag.
+    _stamp_admitted_embedding_namespace(fa, faces, aux=aux)
 
     _bp.count('raw.faces_out', len(faces or []))
     return faces or []
@@ -1219,6 +1418,7 @@ def _rescue_clahe(frame: Frame):
                                 _swallowed("roop/face_util.py:clahe_aux", _aux_err, "fallback continued")
                                 if _is_fatal_cuda_error(_aux_err):
                                     raise
+                _stamp_admitted_embedding_namespace(fa, faces, aux=True)
             return faces
     except Exception as _degrade_error:
         _swallowed("roop/face_util.py:790", _degrade_error, "fallback continued")
@@ -1275,6 +1475,26 @@ def _enrich_detected_faces(frame, faces):
         if _merged:
             _bp.count('aux.contact.merged_dropped', int(_merged))
             _note_merged(_merged)
+
+    # The orientation axis, before anything reads it - including _upright_remeasure below,
+    # whose whole gate is that axis.
+    if faces and _lm68_should_measure(faces):
+        _bp.count('aux.lm68.measure_requested')
+        ensure_landmark_3d_68(frame, faces)
+        # A probe that lands on a head the keypoints read wrongly proves they cannot be trusted
+        # here, so it arms the latch rather than being spent on a single frame.
+        for f in faces:
+            a68 = _tilt_from_axis(_axis_from_68(f))
+            akp = _tilt_from_axis(_axis_from_kps(f))
+            if a68 is not None and akp is not None:
+                if abs((a68 - akp + 180.0) % 360.0 - 180.0) >= LM68_DISAGREE_DEG:
+                    _lm68_arm()
+                    break
+
+    # Before anything downstream reads the keypoints or the embedding.
+    if faces and UPRIGHT_REMEASURE:
+        _bp.count('aux.upright_remeasure.calls')
+        faces = _upright_remeasure(frame, faces)
 
     if faces:
         face_contact.stamp_contamination(faces)
@@ -1464,6 +1684,970 @@ class RescueBackoff:
             self.skipped += 1
 
 
+# -- Cardinal-turn rescue: detect on a turned frame, map back to the plate ---------------
+# Turn name -> clockwise degrees the frame was turned by before detection.
+_TURN_DEGREES = {"clockwise": 90, "anticlockwise": 270, "180": 180}
+_POINT_FIELDS = ("kps", "landmark_2d_106", "landmark_2d_68", "landmark_3d_68")
+
+
+def _unrotate_face_coords(face, orig_w, orig_h, angle):
+    """Map a face found on a turned frame back to the plate, in place.
+
+    ``orig_w``/``orig_h`` are the PLATE's size; ``angle`` is the turn applied before detection.
+    Points use integer pixel-centre coordinates (``W-1``/``H-1``); the box is half-open pixel-edge
+    (``W``/``H``) and all four corners are mapped, then clipped to the plate (V5 P2A rotation
+    contract). Strict on purpose: a face left half in turned space would land in the wrong place,
+    so an unknown turn, a missing box or a non-finite coordinate raises instead of passing through.
+    """
+    try:
+        degrees = _TURN_DEGREES[angle]
+    except KeyError:
+        raise ValueError(f"unknown turn {angle!r}; expected one of {sorted(_TURN_DEGREES)}") from None
+    bbox = _face_value(face, "bbox")
+    if bbox is None:
+        raise ValueError("face has no bbox to map back")
+    mapped_box = inverse_rotate_box(np.asarray(bbox, dtype=np.float64).reshape(4),
+                                    orig_w, orig_h, degrees, clip=True)
+    _set_face_value(face, "bbox", np.asarray(mapped_box, dtype=np.float32))
+    for name in _POINT_FIELDS:
+        points = _face_value(face, name)
+        if points is not None:
+            _set_face_value(face, name, _inverse_rotate_point_array(points, orig_w, orig_h, degrees))
+
+
+class _Geometry:
+    """bbox + kps only: what ``_is_face_duplicate`` reads. A throw-away copy of a face's
+    coordinates that can be un-rotated without touching the face itself."""
+    __slots__ = ("bbox", "kps")
+
+    def __init__(self, face):
+        self.bbox = np.array(_face_value(face, "bbox"), dtype=np.float32)
+        kps = _face_value(face, "kps")
+        self.kps = None if kps is None else np.array(kps, dtype=np.float32)
+
+
+def _rotated_pass(frame, angle, rotate, known, w, h):
+    """One cardinal-turn detection pass of a rescue: the NEW faces, in plate coordinates.
+
+    Detection runs without the aux models; duplicates of ``known`` (and of this pass's earlier
+    survivors) are rejected on an un-rotated COPY of each candidate's geometry; only survivors
+    get the aux models (recognition, 106/68-point landmarks), run on the TURNED frame from their
+    TURNED-space keypoints, where the face is upright. Survivors are then un-rotated in place.
+    A failing aux step drops the whole pass. Never nests leases.
+    """
+    rframe = rotate(frame)
+    cands = _detect_faces_raw(rframe, aux=False, unclamped=True) or []
+    hybrid = _hybrid_engine_active()
+    seen = list(known)
+    survivors = []
+    for rf in cands:
+        if hybrid:
+            # The hybrid aux path skips a face without a 5-point fit before the duplicate test.
+            kps = _face_value(rf, "kps")
+            if kps is None or np.asarray(kps).shape != (5, 2):
+                continue
+        geo = _Geometry(rf)
+        try:
+            _unrotate_face_coords(geo, w, h, angle)
+        except ValueError:
+            _bp.count("rescue.rotated_pass.unmappable_skipped")   # off-plate / non-finite candidate
+            continue
+        if _is_face_duplicate(geo, seen):
+            _bp.count("rescue.rotated_pass.duplicates_aux_skipped")
+            continue
+        seen.append(geo)
+        survivors.append(rf)
+    _bp.count("rescue.rotated_pass.detected", len(cands))
+    _bp.count("rescue.rotated_pass.survivors", len(survivors))
+    if survivors:
+        with lease_face_analyser() as fa:
+            for face in survivors:
+                for taskname, model in fa.models.items():
+                    if taskname != "detection":
+                        model.get(rframe, face)
+            _stamp_admitted_embedding_namespace(fa, survivors, aux=True)
+        for face in survivors:
+            _unrotate_face_coords(face, w, h, angle)
+    return survivors
+
+
+def _rescue_rotated(frame: Frame, expected_count=None, completed_turns=None, budget=None,
+                    reason="no_detection"):
+    """Retry detection on the three cardinal turns (clockwise, anticlockwise, 180).
+
+    Faces accumulate across turns in plate coordinates (one tilted clockwise and another inverted
+    are both kept); a turn that raises does not stop the others. ``completed_turns`` (a set)
+    records turns that ran to the end so the partial-miss retry only repeats the ones that failed.
+    """
+    try:
+        h, w = frame.shape[:2]
+        accumulated = []
+        for angle, rotated in (("clockwise", rotate_clockwise),
+                               ("anticlockwise", rotate_anticlockwise),
+                               ("180", rotate_image_180)):
+            if budget is not None and not budget.request(reason):
+                continue          # denied turns are recorded as needs_review by the budget
+            try:
+                accumulated.extend(_rotated_pass(frame, angle, rotated, accumulated, w, h))
+                if completed_turns is not None:
+                    completed_turns.add(angle)
+                if expected_count and len(accumulated) >= expected_count:
+                    break
+            except Exception as _rot_err:
+                _swallowed("roop/face_util.py:_rescue_rotated turn", _rot_err, "next turn tried")
+                if _is_fatal_cuda_error(_rot_err):
+                    raise
+                if budget is not None:
+                    budget.refund(reason)   # the turn did no work; the partial-miss retry may repeat it
+        if accumulated:
+            return accumulated
+    except Exception as _degrade_error:
+        _swallowed("roop/face_util.py:_rescue_rotated", _degrade_error, "no rotated faces")
+        if _is_fatal_cuda_error(_degrade_error):
+            raise
+    return None
+
+
+# -- 5-keypoint head pose ---------------------------------------------------------------
+# Project convention: (yaw, pitch, roll) degrees; +yaw = head turned toward the viewer's right,
+# +pitch = tilted down, +roll = counter-clockwise in the image. Restored from the angle-maths
+# archive (angle_maths.md section 1.1): weak-perspective least squares against a fixed reference.
+def kps_pose_ratios(kps):
+    """(yaw_ratio, pitch_ratio) from the 5 arcface keypoints, or (None, None) when unusable.
+
+    yaw_ratio = |eye_L - eye_R| / |eye_mid - mouth_mid|; pitch_ratio = where the nose tip sits
+    along the eye_mid -> mouth_mid axis as a fraction of it. Both are roll-invariant."""
+    try:
+        if kps is None:
+            return None, None
+        pts = np.asarray(kps, dtype=np.float32)
+        if pts.shape[0] != 5:
+            return None, None
+        eye_mid = (pts[0] + pts[1]) / 2.0
+        mouth_mid = (pts[3] + pts[4]) / 2.0
+        axis = mouth_mid - eye_mid
+        vert = float(np.linalg.norm(axis))
+        if vert < 1e-6:
+            return None, None
+        return (float(np.linalg.norm(pts[1] - pts[0])) / vert,
+                float(np.dot(pts[2] - eye_mid, axis / vert) / vert))
+    except Exception as _degrade_error:
+        _swallowed("roop/face_util.py:kps_pose_ratios", _degrade_error, "ratios unavailable")
+        return None, None
+
+
+# Reference head (68-point 3D mean shape, ~unit scale, OpenCV axes): only the rows the 5-point
+# fit reads. Values are verbatim from the archived table.
+_REF3D_ROWS = {
+    30: (0.000, -0.098, 0.547),                                              # nose tip
+    36: (-0.547, 0.390, 0.063), 37: (-0.406, 0.478, 0.185), 38: (-0.252, 0.473, 0.239),
+    39: (-0.134, 0.367, 0.230), 40: (-0.257, 0.282, 0.183), 41: (-0.411, 0.282, 0.120),
+    42: (0.134, 0.367, 0.230), 43: (0.252, 0.473, 0.239), 44: (0.406, 0.478, 0.185),
+    45: (0.547, 0.390, 0.063), 46: (0.411, 0.282, 0.120), 47: (0.257, 0.282, 0.183),
+    48: (-0.368, -0.547, 0.299), 54: (0.368, -0.547, 0.299),                 # mouth corners
+}
+
+
+def _reference_5pt():
+    """The 5 reference points (eyes, nose tip, mouth corners), centred, OpenCV axes (+y up)."""
+    rows = lambda lo, hi: np.mean([_REF3D_ROWS[i] for i in range(lo, hi)], axis=0)  # noqa: E731
+    ref = np.vstack([rows(36, 42), rows(42, 48), _REF3D_ROWS[30], _REF3D_ROWS[48], _REF3D_ROWS[54]])
+    return ref - ref.mean(axis=0)
+
+
+def _project_reference(yaw_deg, pitch_deg=0.0, jaw=0.0):
+    """Orthographic projection of the reference head at yaw/pitch (+optional jaw drop) into image axes."""
+    y, p = np.radians(yaw_deg), np.radians(pitch_deg)
+    ry = np.array([[np.cos(y), 0.0, np.sin(y)],
+                   [0.0, 1.0, 0.0],
+                   [-np.sin(y), 0.0, np.cos(y)]])
+    rx = np.array([[1.0, 0.0, 0.0],
+                   [0.0, np.cos(p), -np.sin(p)],
+                   [0.0, np.sin(p), np.cos(p)]])
+    ref = _reference_5pt()
+    if jaw:
+        ref = np.asarray(ref, dtype=np.float64).copy()
+        drop = float(jaw) * ((ref[3] + ref[4]) / 2.0 - (ref[0] + ref[1]) / 2.0)
+        ref[3] = ref[3] + drop
+        ref[4] = ref[4] + drop
+    pts = ref @ (rx @ ry).T
+    return np.column_stack([pts[:, 0], -pts[:, 1]])
+
+
+def _reference_5pt_image():
+    """The 5 reference points (eyes, nose tip, mouth corners), centred, in image axes (+y down)."""
+    return _reference_5pt() * np.array([1.0, -1.0, 1.0])
+
+
+_REF5_IMAGE = _reference_5pt_image()
+
+# The reference head is CONSTANT, so the least-squares solve against it reduces
+# to one precomputed pseudo-inverse and a 3x5 @ 5x2 matmul: 0.79 us against
+# 6.49 us for np.linalg.lstsq, which redoes a full SVD on every call.
+_REF5_PINV = np.linalg.pinv(_REF5_IMAGE)
+
+
+# ── The jaw axis, and the normal equations as polynomials in it ──────────────
+# The mouth corners are two of the five keypoints and the jaw is a moving part,
+# so the observed points are a SIX degree-of-freedom family, not five: yaw,
+# pitch, roll, scale and translation, plus how far the mouth has opened. This is
+# that sixth direction — both mouth corners sliding down the head's own
+# eye->mouth axis — expressed in the same centred image-axis frame as
+# _REF5_IMAGE, so a head with the jaw at `j` is _REF5_IMAGE + j * _JAW5.
+def _jaw_axis_5pt():
+    ref = np.asarray(_REF5_IMAGE, dtype=np.float64)
+    drop = (ref[3] + ref[4]) / 2.0 - (ref[0] + ref[1]) / 2.0
+    axis = np.zeros((5, 3), dtype=np.float64)
+    axis[3] = drop
+    axis[4] = drop
+    return axis
+
+
+_JAW5 = _jaw_axis_5pt()
+# Centred, because a pose solve removes translation before it does anything else.
+_JAW5C = _JAW5 - _JAW5.mean(axis=0)
+
+# X(j) = _REF5_IMAGE + j*_JAW5C, so the normal-equation matrix X(j)^T X(j) is a
+# QUADRATIC in j and the right-hand side X(j)^T x is LINEAR in it. Precomputing
+# the coefficients turns each Newton step below into 3x3 arithmetic on constants
+# instead of re-forming and re-factorising a least-squares problem.
+_JQ0 = _REF5_IMAGE.T @ _REF5_IMAGE
+_JQ1 = _REF5_IMAGE.T @ _JAW5C + _JAW5C.T @ _REF5_IMAGE
+_JQ2 = _JAW5C.T @ _JAW5C
+
+# Unpacked into plain floats for the hot loop, for the same reason the tail of
+# solve_pose_5pt is: on 3x3 data every numpy call costs more in dispatch than in
+# arithmetic.
+_JQ0F = tuple(float(v) for v in (_JQ0[0, 0], _JQ0[0, 1], _JQ0[0, 2],
+                                 _JQ0[1, 1], _JQ0[1, 2], _JQ0[2, 2]))
+_JQ1F = tuple(float(v) for v in (_JQ1[0, 0], _JQ1[0, 1], _JQ1[0, 2],
+                                 _JQ1[1, 1], _JQ1[1, 2], _JQ1[2, 2]))
+_JQ2F = tuple(float(v) for v in (_JQ2[0, 0], _JQ2[0, 1], _JQ2[0, 2],
+                                 _JQ2[1, 1], _JQ2[1, 2], _JQ2[2, 2]))
+
+# How far the mouth is allowed to travel, as a fraction of the eye->mouth
+# distance. Negative because the parameter also absorbs a real difference in
+# eye-to-mouth PROPORTION between the reference head and the person in frame —
+# which is welcome, it is exactly the "one head's proportions forced onto
+# everybody" cost the pose template otherwise pays — but only within the range
+# real anatomy spans. Outside it the solve has gone somewhere the model does not
+# describe, and clamping keeps a bad frame merely uncorrected instead of wrong.
+JAW_SOLVE_MIN = -0.35
+JAW_SOLVE_MAX = 0.90
+
+
+def _decompose_projection(A):
+    """(yaw, pitch, roll, scale) from a 3x2 weak-perspective matrix, or None.
+
+    Orthonormalise the two row directions (Gram-Schmidt), complete the frame with their cross
+    product, then read the angles out. Plain floats: on 3-vectors numpy dispatch costs more than
+    the arithmetic."""
+    a0x, a0y, a0z = float(A[0][0]), float(A[1][0]), float(A[2][0])
+    a1x, a1y, a1z = float(A[0][1]), float(A[1][1]), float(A[2][1])
+    n1 = math.sqrt(a0x * a0x + a0y * a0y + a0z * a0z)
+    if not (n1 > 1e-9):
+        return None
+    r1x, r1y, r1z = a0x / n1, a0y / n1, a0z / n1
+    dot = a1x * r1x + a1y * r1y + a1z * r1z
+    r2x, r2y, r2z = a1x - dot * r1x, a1y - dot * r1y, a1z - dot * r1z
+    n2 = math.sqrt(r2x * r2x + r2y * r2y + r2z * r2z)
+    if not (n2 > 1e-9):
+        return None
+    r2x, r2y, r2z = r2x / n2, r2y / n2, r2z / n2
+    r3x = r1y * r2z - r1z * r2y
+    r3y = r1z * r2x - r1x * r2z
+    r3z = r1x * r2y - r1y * r2x
+    pitch = math.degrees(math.asin(max(-1.0, min(1.0, -r3y))))
+    yaw = -math.degrees(math.atan2(r3x, r3z))
+    # +roll tilts the head counter-clockwise on screen (right eye ABOVE the left): the convention
+    # pinned by tests/facegeom.py and test_alignment. face_analyser.face_roll_degrees is the
+    # opposite sign (+ = right eye lower); consumers must not mix the two.
+    roll = math.degrees(math.atan2(r1y, r2y))
+    if not (math.isfinite(yaw) and math.isfinite(pitch) and math.isfinite(roll)):
+        return None
+    return yaw, pitch, roll, 0.5 * (n1 + n2)
+
+
+def solve_pose_5pt(kps):
+    """(yaw, pitch, roll) in degrees from the 5 arcface keypoints, or None.
+
+    Solves yaw and pitch jointly by weak perspective (scaled orthographic): observed points are
+    x = s*R(2x3)*X for the reference head X, so least squares gives the 2x3 matrix directly and
+    orthonormalising its rows recovers R. Well posed because the nose tip stands proud of the
+    eye/mouth plane; the ratio proxies in ``kps_pose_ratios`` cannot separate the two angles."""
+    try:
+        if kps is None:
+            return None
+        x = np.asarray(kps, dtype=np.float64)
+        if x.shape != (5, 2) or not np.isfinite(x).all():
+            return None
+        x = x - x.mean(axis=0)
+        if float((x ** 2).sum()) < 1e-9:
+            return None                       # all five points coincide
+        out = _decompose_projection(_REF5_PINV @ x)
+        return None if out is None else out[:3]
+    except Exception as _degrade_error:
+        _swallowed("roop/face_util.py:solve_pose_5pt", _degrade_error, "pose unavailable")
+        return None
+
+
+# ── In-plane roll: orientation axis, turn choice, 68-point latch, upright re-measure ──
+# Restored from angle_maths.md ("Unrotation, rotated passes, 68pt orientation latch,
+# upright remeasure"). The axis is eye-mid -> mouth-mid; its tilt is 0 upright, +-180 inverted.
+FACE_ROLL_LOWER = 54.5          # vs the 9.1 deg worst-case keypoint axis error
+FACE_ROLL_UPPER = 135.0         # above this a quarter turn stops helping and a half turn starts
+PRESCAN_TURNS = ("clockwise", "anticlockwise", "180")
+# How far the 68-point axis may disagree with the keypoint one on a probe before the keypoints
+# are treated as compromised (their worst honest error is 9.1 deg, their failure 172 deg).
+LM68_DISAGREE_DEG = 45.0
+
+
+def _env_number(name, default, cast=float):
+    try:
+        return cast(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return cast(default)
+
+
+LM68_ARM_DEG = _env_number('ROOP_LM68_ARM_DEG', 20.0)    # keypoint tilt that arms the 68-point model
+LM68_PROBE = _env_number('ROOP_LM68_PROBE', 12, int)     # measure every Nth detection; 0 = ramp only
+LM68_HOLD = _env_number('ROOP_LM68_HOLD', 90, int)       # detections the model stays armed for
+UPRIGHT_REMEASURE = os.environ.get('ROOP_UPRIGHT_REMEASURE', '1') != '0'
+
+_LM68_LOCK = threading.Lock()
+_LM68_N = 0                     # detections seen this run
+_LM68_UNTIL = 0                 # armed while _LM68_N is below this
+
+
+def reset_lm68_state():
+    """Forget the latch; called when a run starts so one clip's arming never leaks into the next."""
+    global _LM68_N, _LM68_UNTIL
+    with _LM68_LOCK:
+        _LM68_N = 0
+        _LM68_UNTIL = 0
+
+
+_JAW_NEWTON_STEPS = 5
+
+# The rotation-consistency error is NOT unimodal in the jaw. Besides the true
+# minimum there is a second, shallower one 0.4 to 0.8 higher, which reads as a
+# head tilted ~35 deg further back with the mouth open wider. Two facts about it
+# set the search below, and both were measured rather than assumed:
+#
+#   * Its floor (error ~1e-4) is well BELOW the true basin's shoulders (~5e-3 a
+#     tenth of a jaw away from the true minimum, whose floor is ~1e-31). So
+#     ranking sampled points does not work — a grid that misses the true
+#     minimum by a little ranks the decoy first. Only floors may be compared
+#     with floors, which means refining before choosing.
+#   * Gauss-Newton settles into whichever basin it starts in, and no small fixed
+#     set of starting points covers both for every pose. Starting only at 0
+#     misreads every yaw-0 head tilted UP (over a 9360-pose grid, 104 misreads,
+#     all at pitch +40, worst 8.6 deg); adding a second and a third fixed start
+#     moved the failures around rather than removing them.
+#
+# So: sample the range on a grid comfortably finer than the basin spacing, take
+# the best sample AND the best sample from the other basin, refine both, and
+# choose on the error each one actually reaches.
+_JAW_SCAN_STEP = 0.1
+_JAW_BASIN_SEP = 0.25
+
+# And when refinement finds that both basins fit EXACTLY, which happens.
+#
+# At yaw 0 the ambiguity is not numerical, it is real. A frontal head projects
+# its eyes to one height, its mouth to another and its nose in between, and the
+# nose's sideways offset — the thing that separates a tilt from a jaw once the
+# head has turned — is zero. Two unknowns, two informative heights, a quadratic
+# system, two roots. Measured on an exact projection of a head at pitch +10 with
+# the mouth 5% closed: jaw -0.05 gives error 1.1e-31, and jaw +0.83 with pitch
+# +66.7 gives 2.1e-31. Both are the truth as far as five points can tell.
+#
+# So the choice is a prior, and there is an obvious one. The decoy is ALWAYS the
+# root with the WIDER mouth — it sits 0.4 to 0.8 above the true jaw at every
+# pose sampled — and the two readings are not equally costly to get wrong:
+# taking the more closed mouth on a head that really is tilted back merely
+# leaves the alignment uncorrected, while taking the wider one on an ordinary
+# face swings the template through 57 degrees of pitch that is not there. So
+# prefer the most closed reading, and let a rival overturn it only by fitting
+# distinctly better. (Ordered on the signed jaw, not its magnitude: when the
+# true jaw is negative — a face whose mouth simply sits higher than the
+# reference head's — the decoy is the one NEARER zero, and ranking by magnitude
+# picks it.)
+_JAW_TIE_RATIO = 0.5
+# The floor exists so that two roots which BOTH fit exactly are not ranked on
+# the ratio of two numbers that are pure rounding noise — at that point the
+# comparison is meaningless and the prior should simply win.
+#
+# It has to sit near the true floor of an exact fit (~1e-30), NOT at some
+# generously small number. 1e-8 was tried and is a bug: a candidate that has
+# converged to within 0.06 of the right jaw scores ~1e-9, which is twenty-one
+# orders of magnitude WORSE than the exact root sitting next to it and is in no
+# sense a tie — but the floor called it perfect, stopped the comparison, and
+# kept it. That cost 14 misreads of up to 5.9 deg on the pose grid, every one of
+# them a case where the right answer had already been computed and was thrown
+# away. On real footage the error never approaches either number (it runs 1e-2
+# to 1e-1, dominated by how far a real face is from the reference head), so the
+# floor is inert there and the ratio does all the work.
+_JAW_TIE_FLOOR = 1e-20
+
+
+def _jaw_fit_at(j, b, q, want_step=True):
+    """Fit the reference head with its jaw at `j`, and say how far the result is
+    from being a rigid pose.
+
+    Returns `(A, err, step)`: the 3x2 weak-perspective matrix, the squared
+    rotation-consistency error (scale-free, so it is comparable across
+    candidates), and the Gauss-Newton step that would reduce it — or None if the
+    normal equations are singular. `want_step=False` skips the derivative, which
+    is about 40% of the work and is not needed while merely scoring candidates.
+
+    `b` is the right-hand side split into its constant and jaw-linear parts, `q`
+    the three quadratic coefficients of X(j)^T X(j). Both are precomputed by the
+    caller because they do not depend on j.
+    """
+    (b0_00, b0_01, b0_10, b0_11, b0_20, b0_21,
+     b1_00, b1_01, b1_10, b1_11, b1_20, b1_21) = b
+    q0, q1, q2 = q
+
+    jj = j * j
+    g11 = q0[0] + j * q1[0] + jj * q2[0]
+    g12 = q0[1] + j * q1[1] + jj * q2[1]
+    g13 = q0[2] + j * q1[2] + jj * q2[2]
+    g22 = q0[3] + j * q1[3] + jj * q2[3]
+    g23 = q0[4] + j * q1[4] + jj * q2[4]
+    g33 = q0[5] + j * q1[5] + jj * q2[5]
+
+    # Adjugate of the symmetric 3x3, then Cramer.
+    c11 = g22 * g33 - g23 * g23
+    c12 = g13 * g23 - g12 * g33
+    c13 = g12 * g23 - g13 * g22
+    det = g11 * c11 + g12 * c12 + g13 * c13
+    if not (abs(det) > 1e-12):
+        return None
+    c22 = g11 * g33 - g13 * g13
+    c23 = g13 * g12 - g11 * g23
+    c33 = g11 * g22 - g12 * g12
+    inv = 1.0 / det
+
+    # A = G^-1 B, columns a0 (image x) and a1 (image y).
+    a00 = (c11 * b0_00 + c12 * b0_10 + c13 * b0_20 + j * (c11 * b1_00 + c12 * b1_10 + c13 * b1_20)) * inv
+    a10 = (c12 * b0_00 + c22 * b0_10 + c23 * b0_20 + j * (c12 * b1_00 + c22 * b1_10 + c23 * b1_20)) * inv
+    a20 = (c13 * b0_00 + c23 * b0_10 + c33 * b0_20 + j * (c13 * b1_00 + c23 * b1_10 + c33 * b1_20)) * inv
+    a01 = (c11 * b0_01 + c12 * b0_11 + c13 * b0_21 + j * (c11 * b1_01 + c12 * b1_11 + c13 * b1_21)) * inv
+    a11 = (c12 * b0_01 + c22 * b0_11 + c23 * b0_21 + j * (c12 * b1_01 + c22 * b1_11 + c23 * b1_21)) * inv
+    a21 = (c13 * b0_01 + c23 * b0_11 + c33 * b0_21 + j * (c13 * b1_01 + c23 * b1_11 + c33 * b1_21)) * inv
+
+    # The fit is a scaled rotation exactly when its two rows have equal norm AND
+    # are orthogonal, so the residual is the PAIR
+    #
+    #     u = |a0|^2 - |a1|^2        v = 2 (a0 . a1)
+    #
+    # and the jaw is the j that drives both to zero. Both terms are needed: an
+    # in-plane roll of theta turns (u, v) through 2*theta, so u alone is
+    # identically zero at 45 degrees of roll, and a root find on it wanders off
+    # to the clamp. u^2 + v^2 is roll-invariant, which a head lying on its side
+    # in shot makes a requirement rather than a nicety.
+    n0 = a00 * a00 + a10 * a10 + a20 * a20
+    n1 = a01 * a01 + a11 * a11 + a21 * a21
+    u = n0 - n1
+    v = 2.0 * (a00 * a01 + a10 * a11 + a20 * a21)
+    s2 = 0.5 * (n0 + n1)
+    if not (s2 > 1e-12):
+        return None
+    # Divided by the scale so the error means the same thing on a face 40 px
+    # across and one 400 px across — otherwise the scan below would compare
+    # candidates by how big the face is.
+    err = (u * u + v * v) / (s2 * s2)
+    if not want_step:
+        return ((a00, a01), (a10, a11), (a20, a21)), err, 0.0
+
+    # dA/dj = G^-1 (B' - G' A) reuses the same inverse, so the exact derivative
+    # costs one more application rather than a second solve.
+    p11 = q1[0] + 2.0 * j * q2[0]
+    p12 = q1[1] + 2.0 * j * q2[1]
+    p13 = q1[2] + 2.0 * j * q2[2]
+    p22 = q1[3] + 2.0 * j * q2[3]
+    p23 = q1[4] + 2.0 * j * q2[4]
+    p33 = q1[5] + 2.0 * j * q2[5]
+
+    r00 = b1_00 - (p11 * a00 + p12 * a10 + p13 * a20)
+    r10 = b1_10 - (p12 * a00 + p22 * a10 + p23 * a20)
+    r20 = b1_20 - (p13 * a00 + p23 * a10 + p33 * a20)
+    r01 = b1_01 - (p11 * a01 + p12 * a11 + p13 * a21)
+    r11 = b1_11 - (p12 * a01 + p22 * a11 + p23 * a21)
+    r21 = b1_21 - (p13 * a01 + p23 * a11 + p33 * a21)
+
+    d00 = (c11 * r00 + c12 * r10 + c13 * r20) * inv
+    d10 = (c12 * r00 + c22 * r10 + c23 * r20) * inv
+    d20 = (c13 * r00 + c23 * r10 + c33 * r20) * inv
+    d01 = (c11 * r01 + c12 * r11 + c13 * r21) * inv
+    d11 = (c12 * r01 + c22 * r11 + c23 * r21) * inv
+    d21 = (c13 * r01 + c23 * r11 + c33 * r21) * inv
+
+    du = 2.0 * ((a00 * d00 + a10 * d10 + a20 * d20)
+                - (a01 * d01 + a11 * d11 + a21 * d21))
+    dv = 2.0 * ((d00 * a01 + d10 * a11 + d20 * a21)
+                + (a00 * d01 + a10 * d11 + a20 * d21))
+    # Gauss-Newton on (u, v) jointly — a plain Newton on either one alone
+    # inherits that term's blind roll angle.
+    den = du * du + dv * dv
+    step = 0.0 if not (den > 1e-12) else -(u * du + v * dv) / den
+    if not math.isfinite(step):
+        step = 0.0
+    return ((a00, a01), (a10, a11), (a20, a21)), err, step
+
+
+def solve_pose_jaw_5pt(kps):
+    """(yaw, pitch, roll, jaw) in degrees + jaw fraction, or None.
+
+    Same weak-perspective model as solve_pose_5pt, with the mouth allowed to
+    open. That matters because it is not a small correction:
+
+        frontal head, jaw dropping, NOTHING else moving
+        jaw drop        0%     15%     30%     45%     60%
+        solve_pose_5pt  0.0   -11.0   -18.7   -24.1   -28.0 deg of "pitch"
+
+    A talking head reports up to 28 degrees of pitch that is not there, and
+    The projection then places the reference head in a position the person
+    is not in — which is worse than not correcting at all. Two consequences, both
+    measured on REAL detected keypoints (seven faces from this project's test
+    clip, mouth opened synthetically so nothing else changes):
+
+      * The crop breathes. Opening the mouth 45% of the eye-to-mouth distance
+        moves the reported pitch by up to 17 deg and swings the crop scale
+        1.36x on average, 1.46x worst. With the jaw solved out, the reported
+        pitch is constant to 0.1 deg and the swing is 1.03x / 1.06x.
+      * The correction fires on faces that have not moved. A frontal head with
+        the mouth 45% open reported 24 deg of pitch, which is most of the way
+        through the 15->40 deg engagement band, so the template was being
+        swapped in on the strength of an expression. It now scores 0 and the
+        alignment is bit-identical to leaving the mode off.
+
+    Note what this does NOT claim: on turned heads the correction was mostly
+    engaging for real reasons. Across 18 high-angle frames sampled from that
+    clip the engagement verdict does not change on any of them, and the pitch
+    moves by only a few degrees — those heads really are tilted. The win is
+    steadiness across an expression, not a different set of frames.
+
+    WHY A LINEAR SOLVE CANNOT DO THIS, and this one can. After centring, the
+    jaw displacement lies EXACTLY in the span of the reference head's own
+    coordinates (least-squares residual 4e-16 — see tests/test_open_mouth_pose),
+    so adding a jaw column to the linear system changes nothing: both eyes sit
+    at one y and both mouth corners at another, and dropping the jaw is a
+    reweighting of that axis, which is what pitch is. What breaks the tie is the
+    ROTATION CONSTRAINT — a jaw drop leaves a residual no rigid rotation can
+    produce. The unconstrained fit answers a jaw drop by stretching the y axis,
+    so its two projection rows come out unequal and non-orthogonal; driving that
+    inconsistency to zero is a one-dimensional problem in the jaw. Not a convex
+    one, though — see _JAW_SCAN_STEP and _JAW_TIE_RATIO for the two basins and
+    the genuine yaw-0 ambiguity, which is most of what the code below is doing.
+
+    ACCURACY, and where it is worst. Exact to 0.0000 deg over |yaw| 5-90 x
+    pitch +/-40 x roll +/-90 x jaw -0.21..0.74. At |yaw| BELOW about 5 it can be
+    wrong by up to 36 deg, because that is where the two readings described under
+    _JAW_TIE_RATIO stop being distinguishable — 28 of 9576 grid poses, every one
+    of them at yaw 0, half over-reading the pitch and half under-reading it.
+    That sounds bad until it is compared with the alternative, which is what
+    matters here. Under 0.5 px of keypoint noise on a 180 px face:
+
+        pitch error, mean / p95 / sd across draws
+        yaw pitch   solve_pose_5pt          this
+          0     0   16.5 / 28.2 / 10.0      0.5 /  1.1 / 0.6
+          0    20   22.3 / 39.1 / 13.9      3.3 / 34.6 / 9.0   <- the bad case
+          0    40   25.1 / 46.3 / 16.4      6.2 / 12.9 / 5.8
+         15    40   24.5 / 45.3 / 16.0      1.5 /  3.9 / 1.8
+         60    40   16.5 / 31.1 / 10.9      0.4 /  0.9 / 0.5
+
+    It is better on the mean and on the spread in every condition, including the
+    bad one. The spread is the part that shows on video: what reaches the render
+    is the engagement weight, and on a STILL head at yaw 15 / pitch 40 (true
+    weight 1.0) the jaw-blind pose delivers 0.341 +/- 0.404 — the correction
+    fading in and out on a face that is not moving — against 1.000 +/- 0.001
+    here. At yaw 0 / pitch 0 (true weight 0.0) it is 0.178 +/- 0.210 against
+    0.000 +/- 0.000. Most of what looked like pose-mode flicker was this.
+
+    Costs ~9x solve_pose_5pt (112 us against 13), so it is used only where it
+    changes an outcome: the 'pose' and 'stabilize' alignment templates, both
+    opt-in. solve_pose_5pt stays the answer everywhere else — the mask router,
+    the mouth and eye restore fades, the tracking gates — unchanged and
+    bit-exact. Those read pose to decide how far a head has TURNED, where a few
+    degrees of jaw-borrowed pitch changes no verdict; the templates are the one
+    consumer that projects a head at the angle it is handed.
+    """
+    try:
+        if kps is None:
+            return None
+        x = np.asarray(kps, dtype=np.float64)
+        if x.shape != (5, 2) or not np.isfinite(x).all():
+            return None
+        x = x - x.mean(axis=0)
+        if float((x ** 2).sum()) < 1e-9:
+            return None
+
+        # Right-hand side, also linear in j: X(j)^T x = B0 + j*B1.
+        B0 = _REF5_IMAGE.T @ x
+        B1 = _JAW5C.T @ x
+        b0_00, b0_01 = float(B0[0][0]), float(B0[0][1])
+        b0_10, b0_11 = float(B0[1][0]), float(B0[1][1])
+        b0_20, b0_21 = float(B0[2][0]), float(B0[2][1])
+        b1_00, b1_01 = float(B1[0][0]), float(B1[0][1])
+        b1_10, b1_11 = float(B1[1][0]), float(B1[1][1])
+        b1_20, b1_21 = float(B1[2][0]), float(B1[2][1])
+
+        b = (b0_00, b0_01, b0_10, b0_11, b0_20, b0_21,
+             b1_00, b1_01, b1_10, b1_11, b1_20, b1_21)
+        q = (_JQ0F, _JQ1F, _JQ2F)
+
+        # 1. Score the whole range cheaply, and pick one candidate per basin.
+        scored = []
+        jc = JAW_SOLVE_MIN
+        while jc <= JAW_SOLVE_MAX + 1e-9:
+            got = _jaw_fit_at(jc, b, q, False)
+            if got is not None:
+                scored.append((got[1], jc))
+            jc += _JAW_SCAN_STEP
+        if not scored:
+            return None
+        scored.sort()
+        starts = [scored[0][1]]
+        for _err, cand in scored[1:]:
+            if abs(cand - starts[0]) >= _JAW_BASIN_SEP:
+                starts.append(cand)
+                break
+
+        # 2. Refine each, and let them compete on the error they reach.
+        refined = []
+        for start in starts:
+            j = start
+            for _step in range(_JAW_NEWTON_STEPS):
+                got = _jaw_fit_at(j, b, q)
+                if got is None:
+                    break
+                # A trust region, because Gauss-Newton on a near-flat error can
+                # throw the jaw across the whole range in one step and not come
+                # back.
+                step = max(-0.4, min(0.4, got[2]))
+                j_new = max(JAW_SOLVE_MIN, min(JAW_SOLVE_MAX, j + step))
+                settled = abs(j_new - j) < 1e-5
+                j = j_new
+                if settled:
+                    break
+            # Re-fit at the jaw this start settled on — both to score it and so
+            # the pose returned and the jaw returned describe the same head
+            # rather than being one Gauss-Newton step apart.
+            got = _jaw_fit_at(j, b, q)
+            if got is not None:
+                refined.append((got[1], j, got[0]))
+
+        if not refined:
+            return None
+        # 3. The most closed mouth wins unless another fits distinctly better —
+        #    see _JAW_TIE_RATIO for why that is the safe way round.
+        refined.sort(key=lambda c: c[1])
+        best_err, best_j, best_A = refined[0]
+        for err, j, A in refined[1:]:
+            if best_err <= _JAW_TIE_FLOOR:
+                break
+            if err < best_err * _JAW_TIE_RATIO:
+                best_err, best_j, best_A = err, j, A
+
+        out = _decompose_projection(best_A)
+        if out is None:
+            return None
+        return out[0], out[1], out[2], best_j
+    except Exception as _degrade_error:
+        _swallowed("roop/face_util.py:2364", _degrade_error, "fallback continued")
+        return None
+
+def offaxis_deg(yaw_deg, pitch_deg):
+    """Angle between the face's forward axis and the view axis, combining yaw and pitch.
+
+    yaw 75 / pitch 40 is 79 deg off-axis, not 75, so a turned-AND-tilted head ranks as the
+    extreme pose it is."""
+    c = np.cos(np.radians(yaw_deg)) * np.cos(np.radians(pitch_deg))
+    return float(np.degrees(np.arccos(np.clip(c, -1.0, 1.0))))
+
+
+def _axis_from_68(face):
+    """Eye-mid -> mouth-mid from the 68-point landmarks, or None.
+
+    Load-bearing on an inverted face: between roll 140 and 210 the detector reports ~0.98
+    confidence and hallucinates an UPRIGHT face, so the 5-point axis reads +7.6 deg on a head
+    that is at 180. Over a full turn the worst axis error is 172 deg for the 5 keypoints and
+    5.4 deg for this one."""
+    lm = getattr(face, 'landmark_3d_68', None)
+    if lm is None:
+        return None
+    try:
+        pts = np.asarray(lm, dtype=np.float64)[:, :2]
+    except Exception as _degrade_error:
+        _swallowed("roop/face_util.py:_axis_from_68", _degrade_error, "axis unavailable")
+        return None
+    if pts.shape[0] < 68 or not np.isfinite(pts).all():
+        return None
+    eye_mid = (pts[36:42].mean(axis=0) + pts[42:48].mean(axis=0)) / 2.0
+    axis = (pts[48] + pts[54]) / 2.0 - eye_mid
+    if float(np.hypot(axis[0], axis[1])) < 1e-3:
+        return None
+    return float(axis[0]), float(axis[1])
+
+
+def _axis_from_kps(face):
+    """Eye-mid -> mouth-mid from the 5 detector keypoints, or None. Accurate to 9.1 deg worst case
+    under any POSE, but see _axis_from_68 for the roll band where it is wrong by up to 172 deg."""
+    kps = getattr(face, 'kps', None)
+    if kps is None or len(kps) < 5:
+        return None
+    kps = np.asarray(kps, dtype=np.float32)
+    axis = (kps[3] + kps[4]) / 2.0 - (kps[0] + kps[1]) / 2.0
+    if not np.isfinite(axis).all() or float(np.hypot(axis[0], axis[1])) < 1e-3:
+        return None
+    return float(axis[0]), float(axis[1])
+
+
+def _tilt_from_axis(axis):
+    """(dx, dy) -> degrees, 0 upright, +-180 inverted. None passes through."""
+    if axis is None:
+        return None
+    return float(np.degrees(np.arctan2(axis[0], axis[1])))
+
+
+def face_down_axis(face):
+    """The face's chin direction as (dx, dy) in image space, or None.
+
+    The 68-point midline when the landmark model supplied one, otherwise the 5 keypoints. When
+    the two disagree by more than a quarter turn, the one that reads the face as rolled wins."""
+    axis_68 = _axis_from_68(face)
+    axis_kps = _axis_from_kps(face)
+    if axis_kps is not None and axis_68 is not None:
+        tilt_kps = _tilt_from_axis(axis_kps)
+        tilt_68 = _tilt_from_axis(axis_68)
+        # kps says inverted while 68 says upright: 68 hallucinated upright landmarks on an
+        # inverted crop, trust kps. The mirrored case trusts 68.
+        if abs(tilt_kps) > 90.0 and abs(tilt_68) < 50.0:
+            return axis_kps
+        if abs(tilt_68) > 90.0 and abs(tilt_kps) < 50.0:
+            return axis_68
+        if abs((tilt_kps - tilt_68 + 180.0) % 360.0 - 180.0) > 90.0:
+            return axis_kps if abs(tilt_kps) > 90.0 else axis_68
+    if axis_68 is not None:
+        return axis_68
+    return axis_kps
+
+
+def face_roll_tilt(face):
+    """In-plane tilt of *face* in degrees, or None. 0 = upright, +-180 = upside down."""
+    return _tilt_from_axis(face_down_axis(face))
+
+
+def _action_for_down_axis(dx, dy):
+    """Which way to turn the FRAME so a face whose chin points (dx, dy) stands up.
+
+    np.rot90 sends a direction (dx, dy) to (dy, -dx): a chin pointing image-left is stood up by
+    rotate_anticlockwise, image-right by rotate_clockwise, and a chin pointing back UP the frame
+    (an inverted face) only by a half turn."""
+    tilt = float(np.degrees(np.arctan2(dx, dy)))
+    if abs(tilt) < FACE_ROLL_LOWER:
+        return None
+    if abs(tilt) > FACE_ROLL_UPPER:
+        return "rotate_180"
+    return "rotate_anticlockwise" if tilt < 0 else "rotate_clockwise"
+
+
+def face_rotation_action(face, frame_shape=None):
+    """'rotate_clockwise' / 'rotate_anticlockwise' / 'rotate_180' / None.
+
+    Single source of truth for render and the Frame Editor crop preview, so the two cannot
+    disagree about orientation."""
+    axis = face_down_axis(face)
+    if axis is not None:
+        return _action_for_down_axis(*axis)     # a trustworthy axis that says "upright" is final
+    lm106 = getattr(face, 'landmark_2d_106', None)
+    if lm106 is not None and len(lm106) > 72:   # forehead[72] -> chin[0], same midline
+        return _action_for_down_axis(float(lm106[0][0]) - float(lm106[72][0]),
+                                     float(lm106[0][1]) - float(lm106[72][1]))
+    if frame_shape is not None:                 # last resort: a wide box means a face on its side
+        bbox_w = float(face.bbox[2]) - float(face.bbox[0])
+        bbox_h = float(face.bbox[3]) - float(face.bbox[1])
+        if bbox_w > 1.1 * bbox_h:
+            bbox_cx = float(face.bbox[0]) + bbox_w / 2.0
+            return "rotate_anticlockwise" if bbox_cx >= frame_shape[1] / 2.0 else "rotate_clockwise"
+    return None
+
+
+def rotation_improves_upright(before_face, after_face):
+    """True when re-detecting on the rotated frame actually stood the face up.
+
+    The orientation call is a heuristic on noisy landmarks; this is the check that makes acting
+    on it safe. A bad call then costs an unrotated swap instead of a corrupted one."""
+    if before_face is None or after_face is None:
+        return False
+    try:
+        kps_b = getattr(before_face, 'kps', None)
+        kps_a = getattr(after_face, 'kps', None)
+        if kps_b is not None and kps_a is not None and len(kps_b) >= 5 and len(kps_a) >= 5:
+            pose_b, pose_a = solve_pose_5pt(kps_b), solve_pose_5pt(kps_a)
+            if (pose_b is not None and pose_a is not None
+                    and abs(pose_b[2]) > 110.0 and abs(pose_a[2]) < 80.0):
+                return True
+        before = face_roll_tilt(before_face)
+        after = face_roll_tilt(after_face)
+    except Exception as _degrade_error:
+        _swallowed("roop/face_util.py:rotation_improves_upright", _degrade_error,
+                   "rejecting rotation")
+        return False
+    if before is None or after is None:
+        return False    # accept a turn only when the re-detection proves it helped
+    # A safety gate, not an identity vote: embedding magnitude is not comparable between
+    # detections of one face. Keep a rotated detection only when measurably more upright.
+    return abs(after) < abs(before) - 5.0
+
+
+def _lm68_arm():
+    global _LM68_UNTIL
+    with _LM68_LOCK:
+        _LM68_UNTIL = max(_LM68_UNTIL, _LM68_N + LM68_HOLD)
+
+
+def _lm68_should_measure(faces):
+    """Does this detection need the 68-point axis? (hold / probe / ramp)
+
+    The cheap keypoint axis may decide WHEN to ask, never what the answer is."""
+    global _LM68_N
+    if not getattr(roop.globals, 'lm68_lazy', False):
+        return False            # already in the pipeline, or not wanted at all
+    with _LM68_LOCK:
+        _LM68_N += 1
+        n = _LM68_N
+        if n < _LM68_UNTIL:
+            return True
+    if LM68_PROBE and n % LM68_PROBE == 0:
+        return True
+    for f in faces:
+        tilt = _tilt_from_axis(_axis_from_kps(f))
+        if tilt is not None and abs(tilt) >= LM68_ARM_DEG:
+            _lm68_arm()
+            return True
+    return False
+
+
+def ensure_landmark_3d_68(frame, faces):
+    """Run the lazily-held 68-point model on the faces that lack landmarks. Returns `faces`.
+
+    A no-op unless the model was taken out of the per-face loop (roop.globals.lm68_lazy): when it
+    is in the pipeline the faces already carry the landmarks, and when nobody asked there is no
+    model. A face without 5 keypoints, or one the model fails on, is left as it was."""
+    if not faces or not getattr(roop.globals, 'lm68_lazy', False):
+        return faces
+    todo = [f for f in faces
+            if getattr(f, 'landmark_3d_68', None) is None and getattr(f, 'kps', None) is not None]
+    if not todo:
+        return faces
+    with lease_face_analyser() as fa:
+        model = getattr(fa, 'lm68_model', None)
+        if model is None:
+            return faces
+        for face in todo:
+            try:
+                model.get(frame, face)
+            except Exception as _degrade_error:
+                _swallowed("roop/face_util.py:ensure_landmark_3d_68", _degrade_error, "landmarks skipped")
+                if _is_fatal_cuda_error(_degrade_error):
+                    raise
+    _bp.count('aux.lm68.measured', len(todo))
+    return faces
+
+
+def _upright_remeasure(frame, faces):
+    """Re-measure heavily ROLLED faces on an uprighted frame, in place.
+
+    `_rescue_rotated` turns the frame when the upright pass finds NOTHING. This is the other half,
+    and the one that matters on an inverted face: the detector does not fail there, it succeeds
+    badly (0.98 confidence, keypoints crushed: interocular 177 -> 136 px, eye->mouth 202 -> 134 px).
+    Recognition then scores ~0.0 cosine against the SAME person upright and alignment is mis-scaled.
+    Re-detected on an uprighted frame the face scores 1.000 against its upright self at every roll,
+    and the embedding survives the coordinate mapping because it is not a coordinate.
+
+    Guarded by the same outcome test autorotate uses, measured BEFORE the coordinates are mapped
+    back. A turn that did not stand the face up is discarded, so a bad call costs the old reading
+    rather than a worse one.
+    """
+    turns = {"rotate_clockwise": ("clockwise", rotate_clockwise),
+             "rotate_anticlockwise": ("anticlockwise", rotate_anticlockwise),
+             "rotate_180": ("180", rotate_image_180)}
+    # One detection pass per DISTINCT turn (at most three), not one per face.
+    wanted = {}
+    for i, f in enumerate(faces):
+        axis = face_down_axis(f)
+        if axis is None:
+            continue
+        action = _action_for_down_axis(*axis)
+        if action in turns:
+            wanted.setdefault(action, []).append(i)
+    if not wanted:
+        return faces
+
+    _bp.count('aux.upright_remeasure.rolled_calls')
+    _bp.count('aux.upright_remeasure.rolled_faces', sum(len(v) for v in wanted.values()))
+    h, w = frame.shape[:2]
+    # The outcome test compares a candidate's tilt with the original's, and a 68-point reading
+    # against a keypoint reading is not a comparison (they differ by up to 172 deg on these faces).
+    used_68 = any(_axis_from_68(faces[i]) is not None for idxs in wanted.values() for i in idxs)
+    for action, idxs in wanted.items():
+        angle, rotate = turns[action]
+        rframe = rotate(frame)
+        try:
+            cands = _detect_faces_raw(rframe)
+        except Exception as _degrade_error:
+            _swallowed("roop/face_util.py:_upright_remeasure", _degrade_error, "fallback continued")
+            if _is_fatal_cuda_error(_degrade_error):
+                raise
+            continue
+        if not cands:
+            continue
+        if used_68:
+            ensure_landmark_3d_68(rframe, cands)
+        # Uprightness is read here, in rotated space, while the turn is still in the coordinates.
+        scored = []
+        for c in cands:
+            tilt = face_roll_tilt(c)
+            try:
+                _unrotate_face_coords(c, w, h, angle)
+            except ValueError as _bad:
+                _swallowed("roop/face_util.py:_upright_remeasure.unrotate", _bad, "candidate dropped")
+                continue
+            scored.append((c, tilt))
+
+        for i in idxs:
+            orig = faces[i]
+            ox = (float(orig.bbox[0]) + float(orig.bbox[2])) / 2.0
+            oy = (float(orig.bbox[1]) + float(orig.bbox[3])) / 2.0
+            osize = max(float(orig.bbox[2] - orig.bbox[0]), float(orig.bbox[3] - orig.bbox[1]))
+            otilt = face_roll_tilt(orig)
+            best, best_d = None, None
+            for c, tilt in scored:
+                cx = (float(c.bbox[0]) + float(c.bbox[2])) / 2.0
+                cy = (float(c.bbox[1]) + float(c.bbox[3])) / 2.0
+                d = float(np.hypot(cx - ox, cy - oy))
+                if d > 0.5 * osize:         # same face, not the neighbour
+                    continue
+                if best_d is None or d < best_d:
+                    best, best_d = (c, tilt), d
+            if best is None:
+                continue
+            cand, tilt = best
+            if tilt is None or otilt is None:
+                continue
+            emb_c = getattr(cand, 'embedding', None)
+            emb_o = getattr(orig, 'embedding', None)
+            nc = float(np.linalg.norm(emb_c)) if emb_c is not None else 0.0
+            no = float(np.linalg.norm(emb_o)) if emb_o is not None else 0.0
+            if nc > no + 2.0 or abs(tilt) < abs(otilt) - 5.0 or (abs(tilt) < 65.0 and nc >= no - 0.5):
+                _bp.count('aux.upright_remeasure.replaced')
+                setattr(cand, '_upright_rotation', action)
+                faces[i] = cand
+    return faces
+
+
 def _detect_faces(frame, expected_count=None, rescue=True):
     """Run the selected detector engine and return raw Face objects (unsorted).
     Applies small-face (upscale), close-up scale (downscale), clipped boundary
@@ -1528,10 +2712,55 @@ def _detect_faces(frame, expected_count=None, rescue=True):
             _bp.rescue('padded', faces)
         elif not faces:
             _bp.rescue_skipped('padded', engine)
-        # 4. Lighting rescue (dark/backlit footage; CLAHE contrast normalization)
+        # 4. Rotated face rescue (tilted / inverted / lying faces)
+        _frame_budget = RescueBudget(per_frame=3)
+        if not faces:
+            completed_turns = set() if expected_count else None
+            faces = _rescue_rotated(frame, expected_count=expected_count,
+                                    completed_turns=completed_turns, budget=_frame_budget) or []
+            if _frame_budget.needs_review:
+                _bp.count('rescue.budget_denied', len(_frame_budget.needs_review))
+            _bp.rescue('rotated', faces)
+        # 5. Lighting rescue (dark/backlit footage; CLAHE contrast normalization)
         if not faces:
             faces = _rescue_clahe(frame) or []
             _bp.rescue('clahe', faces)
+    else:
+        _frame_budget = RescueBudget(per_frame=3)
+
+    # Partial miss: several people expected and one or more is turned, so try the turns that have
+    # not already run to completion and add only faces that do not duplicate what we have.
+    if expected_count and len(faces) < expected_count:
+        attempted = True
+        _bp.count('rescue.partial_miss.entered')
+        try:
+            h, w = frame.shape[:2]
+            new_faces = []
+            for angle, rot in (("180", rotate_image_180), ("clockwise", rotate_clockwise),
+                               ("anticlockwise", rotate_anticlockwise)):
+                if completed_turns is not None and angle in completed_turns:
+                    _bp.count('rescue.partial_turn_already_completed')
+                    continue
+                if not _frame_budget.request("partial_miss"):
+                    _bp.count('rescue.budget_denied')
+                    continue
+                try:
+                    _bp.count('rescue.partial_%s.attempted' % angle)
+                    gained = _rotated_pass(frame, angle, rot, list(faces) + new_faces, w, h)
+                    new_faces.extend(gained)
+                    _bp.count('rescue.partial_%s.gained' % angle, len(gained))
+                    if len(faces) + len(new_faces) >= expected_count:
+                        break
+                except Exception as _rot_err:
+                    _swallowed("roop/face_util.py:partial-miss turn", _rot_err, "next turn tried")
+                    if _is_fatal_cuda_error(_rot_err):
+                        raise
+            if new_faces:
+                faces = list(faces) + new_faces
+        except Exception as _degrade_error:
+            _swallowed("roop/face_util.py:partial-miss", _degrade_error, "kept first-pass faces")
+            if _is_fatal_cuda_error(_degrade_error):
+                raise
 
     _RESCUE_TL.outcome = (attempted, max(0, len(faces) - raw_n))
     return _enrich_detected_faces(frame, faces)
@@ -1690,14 +2919,57 @@ def _prescan_embed(rec, image, faces):
 
 def detect_faces_for_prescan(frame: Frame, det_thresh: float, embed: bool = False,
                              turn: Optional[str] = None) -> Any:
-    """Stage 1 sparse pre-scan detection: detector (+ recognition when `embed`) only."""
+    """Stage 1 sparse pre-scan detection: detector (+ recognition when `embed`) only.
+
+    One call is ONE pass: the frame as it is (`turn` None) or turned by one of PRESCAN_TURNS, with
+    the face upright in the turned frame so its embedding is the right one. The CALLER decides
+    whether to try the turns: "the first pass found nothing" is the wrong trigger, because at the
+    relaxed pre-scan threshold a junk detection makes the frame non-empty and would switch the
+    rescue off exactly when it is needed.
+
+    With `embed`, a face of the un-turned pass whose keypoint roll is past FACE_ROLL_LOWER is
+    embedded on the frame turned to stand it up, as `_upright_remeasure` does (on the raw crop an
+    inverted face scores ~0.02 cosine against itself upright). One lease covers every pass, so a
+    pool of N cannot be deadlocked by N workers each waiting for a second instance. Geometry is in
+    the coordinates of whichever (possibly turned) image it was measured on; nothing here reads it.
+    """
+    rotators = {"clockwise": rotate_clockwise, "anticlockwise": rotate_anticlockwise,
+                "180": rotate_image_180}
+    action_turns = {"rotate_clockwise": rotate_clockwise,
+                    "rotate_anticlockwise": rotate_anticlockwise,
+                    "rotate_180": rotate_image_180}
+    if turn is not None and turn not in rotators:
+        raise ValueError(f"unknown prescan turn {turn!r}; expected one of {PRESCAN_TURNS}")
     with lease_face_analyser() as fa:
         rec = fa.models.get('recognition') if embed else None
-        faces = list(_detect_faces_raw(frame, det_thresh=det_thresh, aux=False, fa=fa) or [])
+        image = frame if turn is None else rotators[turn](frame)
+        faces = list(_detect_faces_raw(image, det_thresh=det_thresh, aux=False, fa=fa) or [])
         if rec is None or not faces:
             return faces
-        _prescan_embed(rec, frame, faces)
-        return faces
+        if turn is not None:
+            _prescan_embed(rec, image, faces)           # upright in this frame
+            return faces
+
+        upright, rolled = [], {}
+        for f in faces:
+            axis = face_down_axis(f)
+            action = _action_for_down_axis(*axis) if axis is not None else None
+            if action in action_turns:
+                rolled.setdefault(action, []).append(f)
+            else:
+                upright.append(f)
+        _prescan_embed(rec, frame, upright)
+        out = list(upright)
+        for action, group in rolled.items():
+            rframe = action_turns[action](frame)
+            found = list(_detect_faces_raw(rframe, det_thresh=det_thresh, aux=False, fa=fa) or [])
+            if found:
+                _prescan_embed(rec, rframe, found)
+                out.extend(found)
+            else:                       # the turn found nothing: keep the raw reading
+                _prescan_embed(rec, frame, group)
+                out.extend(group)
+        return out
 
 
 def get_all_faces_hires(frame: Frame, det_size: int) -> Any:
@@ -2061,7 +3333,9 @@ def swap_template_points(image_size, mode="arcface"):
     return dst
 
 
-def estimate_norm(lmk, image_size=112, mode="arcface", sar=None):
+def estimate_norm(lmk, image_size=112, mode="arcface", sar=None, weights=None, predicted=None):
+    """Similarity crop matrix. ``weights`` (per-keypoint visibility) opts into the qualified
+    visibility-weighted fit; a fit that abstains falls back to the unweighted solve below."""
     assert lmk.shape == (5, 2)
 
     # Force SimilarityTransform (use_affine = False) for all faces.
@@ -2075,18 +3349,38 @@ def estimate_norm(lmk, image_size=112, mode="arcface", sar=None):
         sar = getattr(roop.globals, "video_sar", 1.0)
     try:
         sar_val = float(sar)
+        if not math.isfinite(sar_val) or sar_val <= 0.0:
+            sar_val = 1.0
     except (TypeError, ValueError):
         sar_val = 1.0
 
     dst = swap_template_points(image_size, mode)
     tform = trans.AffineTransform() if use_affine else trans.SimilarityTransform()
 
+    if weights is not None and abs(sar_val - 1.0) <= 0.005:
+        from roop.visibility_alignment import qualify_alignment
+        qualified = qualify_alignment(lmk, weights, dst, predicted=predicted)
+        if qualified.matrix is not None:
+            return qualified.matrix
+        from roop.degrade import swallowed as _swallowed
+        _swallowed("roop/face_util.py:estimate_norm", RuntimeError(qualified.reason),
+                   "visibility-weighted fit abstained; fell back to unweighted SimilarityTransform")
     if abs(sar_val - 1.0) > 0.005:
         # Non-square pixel video (e.g. 720x576 PAL SAR 16:15 or 64:45, NTSC):
         # Physical display space has x_display = x_pixel * sar_val.
         # Fit similarity transform in display space to match the square ArcFace template:
-        lmk_display = lmk.copy()
+        lmk_display = np.asarray(lmk, dtype=np.float64).copy()
         lmk_display[:, 0] *= sar_val
+        if weights is not None:
+            from roop.visibility_alignment import qualify_alignment
+            qualified = qualify_alignment(lmk_display, weights, dst, predicted=predicted)
+            if qualified.matrix is not None:
+                M_pixel = qualified.matrix.copy()
+                M_pixel[:, 0] *= sar_val
+                return M_pixel
+            from roop.degrade import swallowed as _swallowed
+            _swallowed("roop/face_util.py:estimate_norm", RuntimeError(qualified.reason),
+                       "visibility-weighted SAR fit abstained; fell back to unweighted SimilarityTransform")
         tform.estimate(lmk_display, dst)
         M_display = tform.params[0:2, :]
         # Map back to pixel raster space so warpAffine can sample directly from the raster:
@@ -2100,8 +3394,9 @@ def estimate_norm(lmk, image_size=112, mode="arcface", sar=None):
 
 
 # aligned, M = norm_crop2(f[1], face.kps, 512)
-def align_crop(img, landmark, image_size=112, mode="arcface", dst=None):
-    M = estimate_norm(landmark, image_size, mode)
+def align_crop(img, landmark, image_size=112, mode="arcface", dst=None,
+               sar=None, weights=None, predicted=None):
+    M = estimate_norm(landmark, image_size, mode, sar=sar, weights=weights, predicted=predicted)
     # Replicate the frame edge instead of filling with BLACK.
     #
     # This crop is the swap model's input. When a face runs off the edge of the
@@ -2355,10 +3650,11 @@ def swap_moved_the_face(result, plate_kps, bbox, tol=None, rotation_action=None,
         extent = float(np.linalg.norm(kps - kps.mean(axis=0), axis=1).mean())
         # On profile faces, the interocular distance collapses along the line of sight.
         # When shape checking is enabled, floor scale by physical extent to prevent false unswaps.
-        scale = interocular if (SWAP_SHAPE_TOL <= 0) else max(interocular, extent * 0.70)
+        scale = interocular if (_shape_tol <= 0) else max(interocular, extent * 0.70)
         if not (scale > 1e-6):
             return False
-        found = detect_boxes_in_roi(result, bbox, pad_ratio=0.6)
+        found = detect_boxes_in_roi(result, bbox, pad_ratio=0.6,
+                                    rotation_action=rotation_action)
         if not found:
             return False
         # WHICH detection in the window. The padding is 0.6 of the box, so with

@@ -91,3 +91,12 @@ def test_uv_shadow_neutral_fallback_and_bounded_transfer():
 @pytest.mark.parametrize("normal,view,light",[([0,0,1],[0,0,1],[0,0,1]),([0,0,1],[1,0,0],[0,0,1]),([0,0,1],[0,0,1],[0,0,-1]),([0,0,1],[0,0,1],[0,0,0])])
 def test_ggx_specular_branches_are_finite(normal,view,light):
     result=ggx_specular(np.asarray(normal),np.asarray(view),np.asarray(light)); assert np.isfinite(result) and result>=0.
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from insightface.app.common import Face                                   # noqa: E402
 import roop.globals                                                       # noqa: E402
 from roop import face_util, orientation, temporal_tracker                 # noqa: E402
+from roop.observation_geometry import rotate_box                           # noqa: E402
 from roop.procmgr_tracking import TrackingMixin                           # noqa: E402
 from roop.temporal_tracker import TemporalFaceTracker                     # noqa: E402
 
@@ -181,6 +182,47 @@ class DerotatedRoi(unittest.TestCase):
                             "un-rotated back to the roll the frame shows")
             want = _kps(roll, self.cw / 2.0, self.ch / 2.0).mean(axis=0) + [self.cx1, self.cy1]
             np.testing.assert_allclose(faces[0].kps.mean(axis=0), want, atol=1.5)   # frame, not crop, coordinates
+
+    def test_non_square_roi_maps_boxes_and_landmarks_back_exactly(self):
+        frame = np.zeros((141, 181, 3), np.uint8)
+        bbox = (60, 55, 110, 95)
+        crop, x0, y0 = face_util._roi_window(frame, bbox, pad_ratio=0.4, min_crop=32)
+        height, width = crop.shape[:2]
+        self.assertEqual((width, height), (90, 72))
+
+        world_kps = _kps(90.0, cx=45.0, cy=36.0)
+        world_lm106 = np.array([[13, 10], [74, 12], [43, 35], [22, 62]], np.float32)
+
+        def turn_points(points):
+            out = np.asarray(points, dtype=np.float32).copy()
+            x, y = out[..., 0].copy(), out[..., 1].copy()
+            out[..., 0], out[..., 1] = height - 1 - y, x
+            return out
+
+        turned_box = rotate_box((10, 2, 80, 70), width, height, 90)
+        detected = Face(bbox=np.asarray(turned_box, np.float32),
+                        kps=turn_points(world_kps), det_score=0.97,
+                        embedding=np.ones(512, np.float32) / 22.6)
+        detected.landmark_2d_106 = turn_points(world_lm106)
+        seen_shapes = []
+
+        def detect(rotated, rescue=False):
+            seen_shapes.append(rotated.shape[:2])
+            self.assertFalse(rescue)
+            return [detected]
+
+        with mock.patch("roop.face_util.get_all_faces", side_effect=detect):
+            faces = face_util.get_all_faces_in_roi(
+                frame, bbox, pad_ratio=0.4, min_crop=32,
+                rescue=False, rotation_action=CW)
+
+        self.assertEqual(seen_shapes, [(width, height)])
+        self.assertEqual(len(faces), 1)
+        np.testing.assert_allclose(
+            faces[0].bbox, np.array([10, 2, 80, 70]) + [x0, y0, x0, y0])
+        np.testing.assert_allclose(faces[0].kps, world_kps + [x0, y0], atol=1e-5)
+        np.testing.assert_allclose(faces[0].landmark_2d_106,
+                                   world_lm106 + [x0, y0], atol=1e-5)
 
     def test_a_wrong_hint_on_a_normal_detector_falls_back_to_the_upright_roi(self):
         # the head is upright, the track said CW: the turned crop shows it sideways -> missed

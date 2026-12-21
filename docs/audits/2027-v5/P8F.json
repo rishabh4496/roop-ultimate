@@ -1,0 +1,59 @@
+{
+  "id": "P8F",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/project_checkpoint.py",
+    "app/roop/distributed_render.py",
+    "app/roop/journal.py",
+    "docs/audits/2027-v5/evidence/P8F-writer-tests-20261221-p8-final.log"
+  ],
+  "gates": {
+    "P8F.writer-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_stage4_mux_fastpath.py app/tests/test_restore_audio_frame_count.py app/tests/test_ffmpeg_writer_colour.py app/tests/test_ffmpeg_writer_lifecycle.py app/tests/test_distributed_render.py app/tests/test_stage_cache.py app/tests/test_ui_job_recovery.py app/tests/test_frame_rate_and_early_close.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py app/tests/test_checkpoint_segment_commit.py app/tests/test_checkpoint_resilience.py app/tests/test_project_checkpoint.py app/tests/test_interactive_console_and_journal.py -m \"not gpu\" -q -p no:cacheprovider -rs",
+      "exit": 0,
+      "passed": 257,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P8F-P8F.writer-tests.log",
+      "log_sha256": "0d473238680aa2f7250d9ed4a5ba17af29d3687ed8459015c87f081f99a2c3e4"
+    },
+    "P8F.writer-media-tests": {
+      "decision": "UNVERIFIED",
+      "reason": "No GPU-marked test_pipeline_3stage_sync_and_fps.py or real multi-GPU/HDR media soak executed."
+    },
+    "P8F.crash-soak-recovery": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Atomic temp-sibling promotion, disk check, unknown-sensor auto clamp, journal realpath/frame-count/hash checks, and lock-free checkpoint hash reuse verified by L1 unit suites.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8F.final-artifact": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Synthetic final-artifact unit checks passed; real media finalization remains UNVERIFIED.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8F.INDEPENDENT-REVIEW": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Read-only review docs/audits/2027-v5/evidence/reviews/P8-independent-review-20261221.md",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    }
+  },
+  "carried_forward_unverified": [
+    "100k-frame / 30-job soaks, real multi-GPU chunk seams, HDR/PQ/HLG/BT.2020 hardware encode/decode, and OS power-loss durability remain UNVERIFIED.",
+    "distributed_render direct-caller conservative_on_unknown=False default retained for existing test_distributed_render.py contract; auto mode passes True."
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Hardened distributed_render atomic output promotion/disk check/None formatting, journal path confinement/ffprobe/resume checks, and eliminated multi-GB SHA-256 hashing under _RECORD_LOCK.",
+  "unowned_changes_claimed_at_bind": 0,
+  "recorded_utc": "2026-12-21T10:20:37Z"
+}

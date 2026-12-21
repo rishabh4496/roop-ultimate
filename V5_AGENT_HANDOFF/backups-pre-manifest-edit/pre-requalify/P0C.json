@@ -1,0 +1,1164 @@
+{
+  "id": "P0C",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P0A",
+    "P0B"
+  ],
+  "changed_paths": [
+    "app/tests/test_p0c_quality_metrics.py",
+    "docs/audits/2027-v5/P0C.json",
+    "docs/audits/2027-v5/P0C.md",
+    "docs/audits/2027-v5/evidence/P0C-app-collect.log",
+    "docs/audits/2027-v5/evidence/P0C-current-ledger-validation.log",
+    "docs/audits/2027-v5/evidence/P0C-focused-tests-current-20261220T025420483.log",
+    "docs/audits/2027-v5/evidence/P0C-focused-tests-current-20261220T030944662.log",
+    "docs/audits/2027-v5/evidence/P0C-focused-tests-current-refresh.log",
+    "docs/audits/2027-v5/evidence/P0C-focused-tests.log",
+    "docs/audits/2027-v5/evidence/P0C-initial-combined-attempt.log",
+    "docs/audits/2027-v5/evidence/P0C-ledger-prefix-validation.log",
+    "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-20261220T025420483.log",
+    "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-20261220T031005933.log",
+    "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-refresh.log",
+    "docs/audits/2027-v5/evidence/P0C-ledger-tests.log",
+    "docs/audits/2027-v5/evidence/P0C-ledger-validation-current-20261220T025420483.log",
+    "docs/audits/2027-v5/evidence/P0C-ledger-validation-current-20261220T031033309.log",
+    "docs/audits/2027-v5/evidence/P0C-markers-current-refresh.log",
+    "docs/audits/2027-v5/evidence/P0C-prefix-validation-current.log",
+    "docs/audits/2027-v5/evidence/P0C-pytest-markers.log",
+    "docs/audits/2027-v5/evidence/P0C-reference-oracles-current-refresh.log",
+    "docs/audits/2027-v5/evidence/P0C-reference-oracles-python315.log",
+    "docs/audits/2027-v5/evidence/P0C-reference-oracles-reverify.log",
+    "docs/audits/2027-v5/evidence/P0C-reference-oracles.log",
+    "docs/audits/2027-v5/evidence/P0C-reference-runner.py",
+    "docs/audits/2027-v5/evidence/P0C-synthetic-corpus.json",
+    "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json",
+    "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json",
+    "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json",
+    "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json",
+    "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json",
+    "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-validator-addendum-20261220.md",
+    "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.md",
+    "docs/audits/2027-v5/evidence/unassigned-path-ownership-candidates.json",
+    "docs/audits/2027-v5/evidence/v5-stage-ledger.schema.json",
+    "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+    "docs/audits/2027-v5/stage-ledger.json",
+    "scripts/verification/validate_v5_stage_ledger.py",
+    "tests/test_p0c_synthetic_corpus.py",
+    "tests/test_v5_reference_ledger.py",
+    "tests/test_v5_reference_license.py",
+    "tests/test_v5_reference_math.py",
+    "tests/test_v5_reference_performance.py",
+    "tests/test_v5_reference_quality.py",
+    "tests/test_v5_reference_ui.py",
+    "tests/test_v5_stage_ledger.py",
+    "tests/test_v5_stage_manifest_contract.py",
+    "tools/p0c_quality_metrics.py"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P0CCodeReview",
+      "role": "P0C implementation review",
+      "model": "openai-codex/gpt-6-luna:high",
+      "effort": "NOT_RECORDED",
+      "result": "completed_read_only; mutable-claim evidence bypass was fixed and covered by regression tests",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": []
+    },
+    {
+      "id": "P0CEvidenceReview",
+      "role": "P0C evidence and gate readiness review",
+      "model": "openai-codex/gpt-6-luna:high",
+      "effort": "NOT_RECORDED",
+      "result": "completed_read_only; recommended PASS_WITH_LIMITS for sequential progression; no local acceptance blocker",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": []
+    },
+    {
+      "id": "P0CFinalReview",
+      "role": "Independent P0C stage review and closure",
+      "model": "openai-codex/gpt-6-luna:xhigh",
+      "effort": "NOT_RECORDED",
+      "result": "completed_read_only; final PASS_WITH_LIMITS disposition, no actionable blocker; did not run checks",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": []
+    },
+    {
+      "id": "P0CRefreshOrchestrator",
+      "role": "P0C evidence package refresh",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/tests/test_p0c_quality_metrics.py",
+        "docs/audits/2027-v5/P0C.json",
+        "docs/audits/2027-v5/P0C.md",
+        "docs/audits/2027-v5/evidence/P0C-app-collect.log",
+        "docs/audits/2027-v5/evidence/P0C-current-ledger-validation.log",
+        "docs/audits/2027-v5/evidence/P0C-focused-tests-current-20261220T025420483.log",
+        "docs/audits/2027-v5/evidence/P0C-focused-tests-current-20261220T030944662.log",
+        "docs/audits/2027-v5/evidence/P0C-focused-tests-current-refresh.log",
+        "docs/audits/2027-v5/evidence/P0C-focused-tests.log",
+        "docs/audits/2027-v5/evidence/P0C-initial-combined-attempt.log",
+        "docs/audits/2027-v5/evidence/P0C-ledger-prefix-validation.log",
+        "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-20261220T025420483.log",
+        "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-20261220T031005933.log",
+        "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-refresh.log",
+        "docs/audits/2027-v5/evidence/P0C-ledger-tests.log",
+        "docs/audits/2027-v5/evidence/P0C-ledger-validation-current-20261220T025420483.log",
+        "docs/audits/2027-v5/evidence/P0C-ledger-validation-current-20261220T031033309.log",
+        "docs/audits/2027-v5/evidence/P0C-markers-current-refresh.log",
+        "docs/audits/2027-v5/evidence/P0C-prefix-validation-current.log",
+        "docs/audits/2027-v5/evidence/P0C-pytest-markers.log",
+        "docs/audits/2027-v5/evidence/P0C-reference-oracles-current-refresh.log",
+        "docs/audits/2027-v5/evidence/P0C-reference-oracles-python315.log",
+        "docs/audits/2027-v5/evidence/P0C-reference-oracles-reverify.log",
+        "docs/audits/2027-v5/evidence/P0C-reference-oracles.log",
+        "docs/audits/2027-v5/evidence/P0C-reference-runner.py",
+        "docs/audits/2027-v5/evidence/P0C-synthetic-corpus.json",
+        "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json",
+        "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json",
+        "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json",
+        "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json",
+        "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json",
+        "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-validator-addendum-20261220.md",
+        "docs/audits/2027-v5/evidence/unassigned-path-ownership-candidates.json",
+        "docs/audits/2027-v5/evidence/v5-stage-ledger.schema.json",
+        "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+        "docs/audits/2027-v5/stage-ledger.json",
+        "scripts/verification/validate_v5_stage_ledger.py",
+        "tests/test_p0c_synthetic_corpus.py",
+        "tests/test_v5_reference_ledger.py",
+        "tests/test_v5_reference_license.py",
+        "tests/test_v5_reference_math.py",
+        "tests/test_v5_reference_performance.py",
+        "tests/test_v5_reference_quality.py",
+        "tests/test_v5_reference_ui.py",
+        "tests/test_v5_stage_ledger.py",
+        "tests/test_v5_stage_manifest_contract.py",
+        "tools/p0c_quality_metrics.py"
+      ],
+      "result": "current receipt/ledger reconciliation in progress"
+    },
+    {
+      "id": "P0CIndependentReviewer_20261220T012206Z",
+      "role": "P0CIndependentReviewer_20261220T012206Z",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "result": "completed_read_only; conditional PASS_WITH_LIMITS review bound to pre-integration P0C receipt; final prefix validation required",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.md"
+      ]
+    }
+  ],
+  "evidence_artifacts": [
+    {
+      "path": "app/tests/test_p0c_quality_metrics.py",
+      "sha256": "8793f9323c0c84441d9d3d26db0589130aa2c71bbfeea27b58ed58028cd4ad7b",
+      "kind": "test"
+    },
+    {
+      "path": "docs/audits/2027-v5/P0C.md",
+      "sha256": "e934012b92e10a7cd779265796cad6c522041a5a5d5f682cba47831d4166fa3d",
+      "kind": "stage_report"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-refresh.log",
+      "sha256": "adce78804f99aacfae4170f9e69786a8dd8389bbbb612f49b12e2fbef15ca879",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-refresh.log",
+      "sha256": "65ce71a24fe061dd45f5e456406bb02d1fa7334e57a2f392be3703d38e93ccdd",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-markers-current-refresh.log",
+      "sha256": "25443e1d4653eb22d5fd31c6726b54b5cddb35de5d97b284ea1278bd7ed98066",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-prefix-validation-current.log",
+      "sha256": "b14b78a5535593eb0676993926fb1c35e1bcfd6a9a45a096648e85cdd3a1fe3a",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-current-refresh.log",
+      "sha256": "f180d69dcd378ed5e6b86e4abd9fe56fa1527a5edc6457a28065e28077b7bf59",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-reference-runner.py",
+      "sha256": "9c087b8f3c914325875fbc8b63027fe6433c92081e106c1c740ee5bb181a60f3",
+      "kind": "reference_runner"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-synthetic-corpus.json",
+      "sha256": "395d97e8dc2b5e1a4f8ed77656391cfec5879d066a0b93cb9437d56169921054",
+      "kind": "synthetic_metadata"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json",
+      "sha256": "25838f49603476788354c719970d8d208efe65a0ae2695f2706cf853135e7782",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json",
+      "sha256": "4989f970498da8ae2f38003812039b6227fbcf94d8711a42c8148932126c7e68",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json",
+      "sha256": "f32424359858e32afd6951ead8dbcc182b770cc954d9b0367f79e3f20892c1ad",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json",
+      "sha256": "2aee595a44e29c6702dd72d374f17eaccd7bf5a9d97ab4d1c838e207ba05cce5",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json",
+      "sha256": "2c06600056d507fb9965b8d83317d24d7ce8ab6e7ce71af30187f2c10d8a3943",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json",
+      "sha256": "9390e9252fcc33ec0ec78faf2661d071a515c90735292bb1c0080e6712ca8337",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-validator-addendum-20261220.md",
+      "sha256": "212932095122544fa07899192ed9b95005c640c585b30cde7e14702390631834",
+      "kind": "historical_finding"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+      "sha256": "68c3026032a84707ac95a7f66696bd0a09c2eea5f18fd4fd8495d9c9f161c2b4",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.md",
+      "sha256": "3d880ac549569725587d501af03a03848bcb5b3dfd3c2e451251a138049f1413",
+      "kind": "review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-ledger.schema.json",
+      "sha256": "884ca17bfec126c4d7b3d445771e1faace17d385b0c7547cdec353a2a555d022",
+      "kind": "schema"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+      "sha256": "ca7aa91b1e696c0179643c0e308f1c3baaa7ea9fa597431d82dd21096e679a39",
+      "kind": "stage_manifest"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "policy",
+      "mutable": true
+    },
+    {
+      "path": "scripts/verification/validate_v5_stage_ledger.py",
+      "sha256": "5783aeefeb9f3839cc9857240844d79342820a919665dd773cd88e1173245d8e",
+      "kind": "source"
+    },
+    {
+      "path": "tests/test_p0c_synthetic_corpus.py",
+      "sha256": "9d792028b0a904c0476e3b5e297403b551237735c7fd1219e8398e9e085a9a0d",
+      "kind": "test"
+    },
+    {
+      "path": "tests/test_v5_reference_ledger.py",
+      "sha256": "85d1ccbd27b8404a9bb77937de6a004c26697f3d19e8528229cfe9c65d5ef4f4",
+      "kind": "reference_test"
+    },
+    {
+      "path": "tests/test_v5_reference_license.py",
+      "sha256": "73422b60e9fa200b2f21accb26cbc50bebb34a7e1149095b535c657323b357f0",
+      "kind": "reference_test"
+    },
+    {
+      "path": "tests/test_v5_reference_math.py",
+      "sha256": "eb594f0e980aa8a96da56f0909a6d40b0943ba3078cbfbc7f00d82e12e7bbfbd",
+      "kind": "reference_test"
+    },
+    {
+      "path": "tests/test_v5_reference_performance.py",
+      "sha256": "63266b9523fdb9b8e14b347f1963e294a965c8e7b8506f153b66d71d996fa2fd",
+      "kind": "reference_test"
+    },
+    {
+      "path": "tests/test_v5_reference_quality.py",
+      "sha256": "6adbeec06df25e3d39189b157db9d62310bf470323a800a6a35c8fbf1ff85d2a",
+      "kind": "reference_test"
+    },
+    {
+      "path": "tests/test_v5_reference_ui.py",
+      "sha256": "7ed7784f31c541e10e7ab304281914b91793a0d0f219bd2f261f32f31c62655c",
+      "kind": "reference_test"
+    },
+    {
+      "path": "tests/test_v5_stage_ledger.py",
+      "sha256": "e888f388ba06e5ae1ee36c24c1f1d59b05274aef28d4a6eaebf679a1c736625a",
+      "kind": "test"
+    },
+    {
+      "path": "tests/test_v5_stage_manifest_contract.py",
+      "sha256": "dab2f8bbecae3fc5b41c1c90a1ec13e8adc62ef98b676af310d146ea9ff38227",
+      "kind": "test"
+    },
+    {
+      "path": "tools/p0c_quality_metrics.py",
+      "sha256": "3bb47c27c293fb2ad2ba57fd8ea30427b910fb1d4a300762142800b388494935",
+      "kind": "source"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P0C.md records the scoped reference/synthetic evidence, current independent-review recommendation, exact final prefix-validator output, and explicit carry-forward limitations.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P0C.md"
+        ],
+        "command_ids": [
+          "P0C.reference-oracles",
+          "P0C.focused-tests",
+          "P0C.ledger-tests",
+          "P0C.markers",
+          "P0C.prefix-validation"
+        ],
+        "check_ids": [
+          "P0C.ORACLE-REFERENCE",
+          "P0C.QUALITY-METRICS",
+          "P0C.LEDGER-TRUST",
+          "P0C.SYNTHETIC-CORPUS",
+          "P0C.RUNTIME-LIMITATIONS",
+          "P0C.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "All six manifest checks have canonical typed evidence; only manifest-permitted real-media quality and app-runtime/hardware limitations remain UNVERIFIED.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [
+          "P0C.reference-oracles",
+          "P0C.focused-tests",
+          "P0C.ledger-tests",
+          "P0C.markers",
+          "P0C.prefix-validation"
+        ],
+        "check_ids": [
+          "P0C.ORACLE-REFERENCE",
+          "P0C.QUALITY-METRICS",
+          "P0C.LEDGER-TRUST",
+          "P0C.SYNTHETIC-CORPUS",
+          "P0C.RUNTIME-LIMITATIONS",
+          "P0C.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All immutable P0C evidence artifacts, canonical checks, review files and command logs are hash-bound; the mutable shared contract has an exact path-specific limitation.",
+        "artifact_paths": [
+          "app/tests/test_p0c_quality_metrics.py",
+          "docs/audits/2027-v5/P0C.md",
+          "docs/audits/2027-v5/evidence/P0C-focused-tests-current-refresh.log",
+          "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-refresh.log",
+          "docs/audits/2027-v5/evidence/P0C-markers-current-refresh.log",
+          "docs/audits/2027-v5/evidence/P0C-prefix-validation-current.log",
+          "docs/audits/2027-v5/evidence/P0C-reference-oracles-current-refresh.log",
+          "docs/audits/2027-v5/evidence/P0C-reference-runner.py",
+          "docs/audits/2027-v5/evidence/P0C-synthetic-corpus.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json",
+          "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json",
+          "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-validator-addendum-20261220.md",
+          "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.md",
+          "docs/audits/2027-v5/evidence/v5-stage-ledger.schema.json",
+          "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+          "scripts/verification/validate_v5_stage_ledger.py",
+          "tests/test_p0c_synthetic_corpus.py",
+          "tests/test_v5_reference_ledger.py",
+          "tests/test_v5_reference_license.py",
+          "tests/test_v5_reference_math.py",
+          "tests/test_v5_reference_performance.py",
+          "tests/test_v5_reference_quality.py",
+          "tests/test_v5_reference_ui.py",
+          "tests/test_v5_stage_ledger.py",
+          "tests/test_v5_stage_manifest_contract.py",
+          "tools/p0c_quality_metrics.py"
+        ],
+        "command_ids": [],
+        "check_ids": [],
+        "required": true
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P0CIndependentReviewer_20261220T012206Z returned PASS_WITH_LIMITS for the frozen candidate; its final-prefix condition passed. Review JSON SHA-256 68c3026032a84707ac95a7f66696bd0a09c2eea5f18fd4fd8495d9c9f161c2b4.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.md",
+          "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [],
+        "check_ids": [
+          "P0C.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      }
+    ],
+    "required_tiers": [
+      "L0",
+      "L1"
+    ],
+    "tier_evidence": [
+      {
+        "tier": "L0",
+        "status": "PASS"
+      },
+      {
+        "tier": "L1",
+        "status": "PASS"
+      },
+      {
+        "tier": "L3",
+        "status": "UNVERIFIED"
+      },
+      {
+        "tier": "L4",
+        "status": "UNVERIFIED"
+      }
+    ],
+    "required_commands": [
+      {
+        "requirement_id": "P0C.reference-oracles",
+        "command": "py -3.15 docs/audits/2027-v5/evidence/P0C-reference-runner.py ../../roop_ultimate_2027_master_upgrade_playbook_v5.md",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 105,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-current-refresh.log",
+        "log_sha256": "f180d69dcd378ed5e6b86e4abd9fe56fa1527a5edc6457a28065e28077b7bf59",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0C.focused-tests",
+        "command": "pytest.exe tests/test_v5_reference_math.py tests/test_v5_reference_ledger.py tests/test_v5_reference_license.py tests/test_v5_reference_quality.py tests/test_v5_reference_ui.py tests/test_v5_reference_performance.py tests/test_v5_stage_ledger.py tests/test_p0c_synthetic_corpus.py app/tests/test_p0c_quality_metrics.py -q",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 1,
+        "passed": 291,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-refresh.log",
+        "log_sha256": "adce78804f99aacfae4170f9e69786a8dd8389bbbb612f49b12e2fbef15ca879",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0C.ledger-tests",
+        "command": "pytest.exe tests/test_v5_stage_ledger.py -q",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 1,
+        "passed": 83,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-refresh.log",
+        "log_sha256": "65ce71a24fe061dd45f5e456406bb02d1fa7334e57a2f392be3703d38e93ccdd",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0C.app-collect",
+        "command": "pytest.exe --collect-only -q",
+        "complete": false,
+        "exit_code": null,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": null,
+        "log_path": null,
+        "log_sha256": null,
+        "mandatory": false,
+        "cwd": "app",
+        "not_run_reason": "Optional app collection is not rerun because the app CUDA/PyTorch environment is absent; a prior failure is retained as historical evidence."
+      },
+      {
+        "requirement_id": "P0C.markers",
+        "command": "pytest.exe --markers",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0C-markers-current-refresh.log",
+        "log_sha256": "25443e1d4653eb22d5fd31c6726b54b5cddb35de5d97b284ea1278bd7ed98066",
+        "mandatory": true,
+        "cwd": "app"
+      },
+      {
+        "requirement_id": "P0C.prefix-validation",
+        "command": "py -3.15 scripts/verification/validate_v5_stage_ledger.py docs/audits/2027-v5/stage-ledger.json --root .",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0C-prefix-validation-current.log",
+        "log_sha256": "b14b78a5535593eb0676993926fb1c35e1bcfd6a9a45a096648e85cdd3a1fe3a",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0C.regression-benchmark",
+        "command": "python run.py --benchmark --benchmark-mode regression",
+        "complete": false,
+        "exit_code": null,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": null,
+        "log_path": null,
+        "log_sha256": null,
+        "mandatory": false,
+        "cwd": "app",
+        "not_run_reason": "No authorized fixture, model setup or hardware profile is available; the manifest permits this optional benchmark to remain unrun."
+      }
+    ],
+    "reviewer": {
+      "id": "P0CIndependentReviewer_20261220T012206Z",
+      "writer": "P0C evidence package refresh",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+      "evidence_sha256": "68c3026032a84707ac95a7f66696bd0a09c2eea5f18fd4fd8495d9c9f161c2b4",
+      "reviewed_receipt_sha256": "3ab779a551913dcc7ed6013febb862270a77453bfa48021d679a91ce08d605c8",
+      "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222"
+    },
+    "ownership": [
+      {
+        "path": "app/tests/test_p0c_quality_metrics.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/P0C.json",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/P0C.md",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-app-collect.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-current-ledger-validation.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-20261220T025420483.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-20261220T030944662.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-refresh.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-focused-tests.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-initial-combined-attempt.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-ledger-prefix-validation.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-20261220T025420483.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-20261220T031005933.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-refresh.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-ledger-tests.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-ledger-validation-current-20261220T025420483.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-ledger-validation-current-20261220T031033309.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-markers-current-refresh.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-pytest-markers.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-current-refresh.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-python315.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-reverify.log",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-reference-oracles.log",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-reference-runner.py",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-synthetic-corpus.json",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-validator-addendum-20261220.md",
+        "owner": "P0C ledger schema/validator owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/unassigned-path-ownership-candidates.json",
+        "owner": "P0C ledger/path-inventory owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/v5-stage-ledger.schema.json",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/stage-ledger.json",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "scripts/verification/validate_v5_stage_ledger.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_p0c_synthetic_corpus.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_v5_reference_ledger.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_v5_reference_license.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_v5_reference_math.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_v5_reference_performance.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_v5_reference_quality.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_v5_reference_ui.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_v5_stage_ledger.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "tests/test_v5_stage_manifest_contract.py",
+        "owner": "P0C quality, ledger, and oracle evidence owner"
+      },
+      {
+        "path": "tools/p0c_quality_metrics.py",
+        "owner": "P0C evidence and ledger package owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json",
+        "owner": "P0C evidence package refresh"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json",
+        "owner": "P0C evidence package refresh"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json",
+        "owner": "P0C evidence package refresh"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json",
+        "owner": "P0C evidence package refresh"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json",
+        "owner": "P0C evidence package refresh"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json",
+        "owner": "P0C evidence package refresh"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+        "owner": "P0CIndependentReviewer_20261220T012206Z"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.md",
+        "owner": "P0CIndependentReviewer_20261220T012206Z"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0C-prefix-validation-current.log",
+        "owner": "P0C evidence package refresh"
+      }
+    ],
+    "blockers": [],
+    "limitations": [
+      "UNVERIFIED P0C.QUALITY-METRICS: no authorized real-media benchmark or held-out comparison was run; synthetic tests do not establish app output quality. Owner P0C evidence package refresh; target P8G.",
+      "UNVERIFIED P0C.RUNTIME-LIMITATIONS: app runtime and hardware collection were not requalified; optional collection and benchmark are not current checks. Owner P0C evidence package refresh; target P0D.",
+      "Mutable docs/audits/UPGRADE_CONTRACT.md historical digest is not verifiable after later shared-contract updates.",
+      "One Windows symlink-dependent case was skipped in the focused suite and ledger suite; Windows link-boundary behavior remains unverified.",
+      "The ledger test process printed an ignored pyreadline3 teardown OSError after its successful 83-pass summary; its recorded exit code remained zero.",
+      "No user media, app config, model files, GPU render, installation or owner data was accessed; no L3/L4 production or release claim is made. Carry the real-media quality and production/runtime qualification to their manifest owners."
+    ],
+    "claims": [],
+    "dependency_receipt_hashes": {
+      "P0A": "79816890613cc96412661ff008edd1216e1979f4dc2fa46f3c8ed74fe849171d",
+      "P0B": "2c0a13290c432d135de44fcfcebbd6c23f144a32c05e9cdad8bc66ee18f20f28"
+    },
+    "acceptance_evidence": [
+      {
+        "id": "P0C.ORACLE-REFERENCE",
+        "status": "PASS",
+        "evidence": "Independent V5 reference runner completed: 51 math, 15 ledger, 9 license, 13 quality, 6 UI and 11 performance cases. Reference-level evidence only.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json"
+        ],
+        "command_ids": [
+          "P0C.reference-oracles"
+        ]
+      },
+      {
+        "id": "P0C.QUALITY-METRICS",
+        "status": "UNVERIFIED",
+        "evidence": "Synthetic metric tests pass, but no authorized real-media regression benchmark or held-out comparison was run.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json"
+        ],
+        "command_ids": [
+          "P0C.focused-tests",
+          "P0C.regression-benchmark"
+        ],
+        "owner": "P0C evidence package refresh",
+        "target_stage": "P8G"
+      },
+      {
+        "id": "P0C.LEDGER-TRUST",
+        "status": "PASS",
+        "evidence": "Schema and ledger tests pass; the final manifest prefix command records exit 0 and a valid P0A–P0C prefix with next_stage P0D.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json"
+        ],
+        "command_ids": [
+          "P0C.ledger-tests",
+          "P0C.prefix-validation"
+        ]
+      },
+      {
+        "id": "P0C.SYNTHETIC-CORPUS",
+        "status": "PASS",
+        "evidence": "Frozen synthetic scenario metadata and deterministic tests are present; no application output or real media is represented.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json"
+        ],
+        "command_ids": [
+          "P0C.focused-tests"
+        ]
+      },
+      {
+        "id": "P0C.RUNTIME-LIMITATIONS",
+        "status": "UNVERIFIED",
+        "evidence": "Application collection and GPU/media runtime evidence are not current; optional app collection and benchmark remain unrun in this refresh.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json"
+        ],
+        "command_ids": [
+          "P0C.app-collect",
+          "P0C.regression-benchmark"
+        ],
+        "owner": "P0C evidence package refresh",
+        "target_stage": "P0D"
+      },
+      {
+        "id": "P0C.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review is hash-bound to the frozen candidate and returned conditional PASS_WITH_LIMITS; the required final prefix-validation condition passed after integration.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ]
+  },
+  "current_callsite_consumer": [
+    "P0C reference runner",
+    "P0C quality-metrics tests",
+    "V5 stage-ledger validator and canonical check records"
+  ],
+  "fixture_sha256": null,
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows",
+    "provider": "not exercised",
+    "python_runner": "py -3.15 reference runner; pytest.exe tests"
+  },
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+    "source": "Pinned V5 baseline; current P0A/P0B receipts."
+  },
+  "candidate": {
+    "scope": "Synthetic/reference evidence and schema-v2 stage-ledger trust only.",
+    "real_media": "NOT_RUN",
+    "hardware": "NOT_RUN",
+    "review": "PENDING"
+  },
+  "optional_blockers": [],
+  "fallback": "Carry unrun real-media, model, GPU and hardware qualification to manifest-permitted later stages; do not infer a pass.",
+  "rollback": "Revert only P0C-owned changes after verifying dependency hashes; preserve all other dirty worktree paths.",
+  "reviewer": {
+    "id": "P0CIndependentReviewer_20261220T012206Z",
+    "writer": "P0C evidence package refresh",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+    "evidence_sha256": "68c3026032a84707ac95a7f66696bd0a09c2eea5f18fd4fd8495d9c9f161c2b4",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.md",
+    "companion_sha256": "3d880ac549569725587d501af03a03848bcb5b3dfd3c2e451251a138049f1413",
+    "reviewed_receipt_sha256": "3ab779a551913dcc7ed6013febb862270a77453bfa48021d679a91ce08d605c8",
+    "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+    "reviewed_revision_note": "The independent reviewer examined the frozen pre-integration candidate. Final integration links the immutable review, records the actual prefix-validator output, and refreshes receipt/ledger hashes; the review explicitly requires that final command to pass."
+  },
+  "chief_approval": "P0C acceptance is not asserted before independent review and successful full-prefix validation.",
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "py -3.15 docs/audits/2027-v5/evidence/P0C-reference-runner.py ../../roop_ultimate_2027_master_upgrade_playbook_v5.md",
+      "level": "L1 reference verification",
+      "exit": 0,
+      "passed": 105,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-current-refresh.log",
+      "log_sha256": "f180d69dcd378ed5e6b86e4abd9fe56fa1527a5edc6457a28065e28077b7bf59",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0C.reference-oracles",
+      "result": "exit 0; passed=105; failed=0; skipped=0"
+    },
+    {
+      "cwd": "repo root",
+      "command": "pytest.exe tests/test_v5_reference_math.py tests/test_v5_reference_ledger.py tests/test_v5_reference_license.py tests/test_v5_reference_quality.py tests/test_v5_reference_ui.py tests/test_v5_reference_performance.py tests/test_v5_stage_ledger.py tests/test_p0c_synthetic_corpus.py app/tests/test_p0c_quality_metrics.py -q",
+      "level": "L1 pytest",
+      "exit": 0,
+      "passed": 291,
+      "failed": 0,
+      "skipped": 1,
+      "log_path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-refresh.log",
+      "log_sha256": "adce78804f99aacfae4170f9e69786a8dd8389bbbb612f49b12e2fbef15ca879",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0C.focused-tests",
+      "result": "exit 0; passed=291; failed=0; skipped=1"
+    },
+    {
+      "cwd": "repo root",
+      "command": "pytest.exe tests/test_v5_stage_ledger.py -q",
+      "level": "L1 pytest",
+      "exit": 0,
+      "passed": 83,
+      "failed": 0,
+      "skipped": 1,
+      "log_path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-refresh.log",
+      "log_sha256": "65ce71a24fe061dd45f5e456406bb02d1fa7334e57a2f392be3703d38e93ccdd",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0C.ledger-tests",
+      "result": "exit 0; passed=83; failed=0; skipped=1"
+    },
+    {
+      "cwd": "app",
+      "command": "pytest.exe --collect-only -q",
+      "level": "L1 pytest inspection",
+      "exit": null,
+      "passed": null,
+      "failed": null,
+      "skipped": 0,
+      "log_path": null,
+      "log_sha256": null,
+      "complete": false,
+      "mandatory": false,
+      "requirement_id": "P0C.app-collect",
+      "not_run_reason": "Optional app collection is not rerun because the app CUDA/PyTorch environment is absent; a prior failure is retained as historical evidence.",
+      "result": "NOT_RUN: Optional app collection is not rerun because the app CUDA/PyTorch environment is absent; a prior failure is retained as historical evidence."
+    },
+    {
+      "cwd": "app",
+      "command": "pytest.exe --markers",
+      "level": "L1 pytest inspection",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0C-markers-current-refresh.log",
+      "log_sha256": "25443e1d4653eb22d5fd31c6726b54b5cddb35de5d97b284ea1278bd7ed98066",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0C.markers",
+      "result": "exit 0; passed=None; failed=0; skipped=0"
+    },
+    {
+      "cwd": "repo root",
+      "command": "py -3.15 scripts/verification/validate_v5_stage_ledger.py docs/audits/2027-v5/stage-ledger.json --root .",
+      "level": "L1 ledger verification",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0C-prefix-validation-current.log",
+      "log_sha256": "b14b78a5535593eb0676993926fb1c35e1bcfd6a9a45a096648e85cdd3a1fe3a",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0C.prefix-validation",
+      "result": "exit 0; validator output valid=true; next_stage=P0D"
+    },
+    {
+      "cwd": "app",
+      "command": "python run.py --benchmark --benchmark-mode regression",
+      "level": "L3 media benchmark",
+      "exit": null,
+      "passed": null,
+      "failed": null,
+      "skipped": 0,
+      "log_path": null,
+      "log_sha256": null,
+      "complete": false,
+      "mandatory": false,
+      "requirement_id": "P0C.regression-benchmark",
+      "not_run_reason": "No authorized fixture, model setup or hardware profile is available; the manifest permits this optional benchmark to remain unrun.",
+      "result": "NOT_RUN: No authorized fixture, model setup or hardware profile is available; the manifest permits this optional benchmark to remain unrun."
+    }
+  ],
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P0C.md records the scoped reference/synthetic evidence, current independent-review recommendation, exact final prefix-validator output, and explicit carry-forward limitations."
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "All six manifest checks have canonical typed evidence; only manifest-permitted real-media quality and app-runtime/hardware limitations remain UNVERIFIED."
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "All immutable P0C evidence artifacts, canonical checks, review files and command logs are hash-bound; the mutable shared contract has an exact path-specific limitation."
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P0CIndependentReviewer_20261220T012206Z returned PASS_WITH_LIMITS for the frozen candidate; its final-prefix condition passed. Review JSON SHA-256 68c3026032a84707ac95a7f66696bd0a09c2eea5f18fd4fd8495d9c9f161c2b4."
+    }
+  ],
+  "artifact_sha256": [
+    {
+      "path": "app/tests/test_p0c_quality_metrics.py",
+      "sha256": "8793f9323c0c84441d9d3d26db0589130aa2c71bbfeea27b58ed58028cd4ad7b"
+    },
+    {
+      "path": "docs/audits/2027-v5/P0C.md",
+      "sha256": "e934012b92e10a7cd779265796cad6c522041a5a5d5f682cba47831d4166fa3d"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-refresh.log",
+      "sha256": "adce78804f99aacfae4170f9e69786a8dd8389bbbb612f49b12e2fbef15ca879"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-refresh.log",
+      "sha256": "65ce71a24fe061dd45f5e456406bb02d1fa7334e57a2f392be3703d38e93ccdd"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-markers-current-refresh.log",
+      "sha256": "25443e1d4653eb22d5fd31c6726b54b5cddb35de5d97b284ea1278bd7ed98066"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-prefix-validation-current.log",
+      "sha256": "b14b78a5535593eb0676993926fb1c35e1bcfd6a9a45a096648e85cdd3a1fe3a"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-current-refresh.log",
+      "sha256": "f180d69dcd378ed5e6b86e4abd9fe56fa1527a5edc6457a28065e28077b7bf59"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-reference-runner.py",
+      "sha256": "9c087b8f3c914325875fbc8b63027fe6433c92081e106c1c740ee5bb181a60f3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-synthetic-corpus.json",
+      "sha256": "395d97e8dc2b5e1a4f8ed77656391cfec5879d066a0b93cb9437d56169921054"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.INDEPENDENT-REVIEW.json",
+      "sha256": "25838f49603476788354c719970d8d208efe65a0ae2695f2706cf853135e7782"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.LEDGER-TRUST.json",
+      "sha256": "4989f970498da8ae2f38003812039b6227fbcf94d8711a42c8148932126c7e68"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.ORACLE-REFERENCE.json",
+      "sha256": "f32424359858e32afd6951ead8dbcc182b770cc954d9b0367f79e3f20892c1ad"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.QUALITY-METRICS.json",
+      "sha256": "2aee595a44e29c6702dd72d374f17eaccd7bf5a9d97ab4d1c838e207ba05cce5"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.RUNTIME-LIMITATIONS.json",
+      "sha256": "2c06600056d507fb9965b8d83317d24d7ce8ab6e7ce71af30187f2c10d8a3943"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0C.SYNTHETIC-CORPUS.json",
+      "sha256": "9390e9252fcc33ec0ec78faf2661d071a515c90735292bb1c0080e6712ca8337"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-validator-addendum-20261220.md",
+      "sha256": "212932095122544fa07899192ed9b95005c640c585b30cde7e14702390631834"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.json",
+      "sha256": "68c3026032a84707ac95a7f66696bd0a09c2eea5f18fd4fd8495d9c9f161c2b4"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-current-20261220T012206Z.md",
+      "sha256": "3d880ac549569725587d501af03a03848bcb5b3dfd3c2e451251a138049f1413"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-ledger.schema.json",
+      "sha256": "884ca17bfec126c4d7b3d445771e1faace17d385b0c7547cdec353a2a555d022"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+      "sha256": "ca7aa91b1e696c0179643c0e308f1c3baaa7ea9fa597431d82dd21096e679a39"
+    },
+    {
+      "path": "scripts/verification/validate_v5_stage_ledger.py",
+      "sha256": "5783aeefeb9f3839cc9857240844d79342820a919665dd773cd88e1173245d8e"
+    },
+    {
+      "path": "tests/test_p0c_synthetic_corpus.py",
+      "sha256": "9d792028b0a904c0476e3b5e297403b551237735c7fd1219e8398e9e085a9a0d"
+    },
+    {
+      "path": "tests/test_v5_reference_ledger.py",
+      "sha256": "85d1ccbd27b8404a9bb77937de6a004c26697f3d19e8528229cfe9c65d5ef4f4"
+    },
+    {
+      "path": "tests/test_v5_reference_license.py",
+      "sha256": "73422b60e9fa200b2f21accb26cbc50bebb34a7e1149095b535c657323b357f0"
+    },
+    {
+      "path": "tests/test_v5_reference_math.py",
+      "sha256": "eb594f0e980aa8a96da56f0909a6d40b0943ba3078cbfbc7f00d82e12e7bbfbd"
+    },
+    {
+      "path": "tests/test_v5_reference_performance.py",
+      "sha256": "63266b9523fdb9b8e14b347f1963e294a965c8e7b8506f153b66d71d996fa2fd"
+    },
+    {
+      "path": "tests/test_v5_reference_quality.py",
+      "sha256": "6adbeec06df25e3d39189b157db9d62310bf470323a800a6a35c8fbf1ff85d2a"
+    },
+    {
+      "path": "tests/test_v5_reference_ui.py",
+      "sha256": "7ed7784f31c541e10e7ab304281914b91793a0d0f219bd2f261f32f31c62655c"
+    },
+    {
+      "path": "tests/test_v5_stage_ledger.py",
+      "sha256": "e888f388ba06e5ae1ee36c24c1f1d59b05274aef28d4a6eaebf679a1c736625a"
+    },
+    {
+      "path": "tests/test_v5_stage_manifest_contract.py",
+      "sha256": "dab2f8bbecae3fc5b41c1c90a1ec13e8adc62ef98b676af310d146ea9ff38227"
+    },
+    {
+      "path": "tools/p0c_quality_metrics.py",
+      "sha256": "3bb47c27c293fb2ad2ba57fd8ea30427b910fb1d4a300762142800b388494935"
+    }
+  ],
+  "changed_paths_scope_note": "P0C owns its reference, synthetic, schema/validator, canonical check, review, and command-evidence files; later-stage implementation paths remain hash-bound DEFERRED_NOT_ACCEPTED in the schema-v2 ledger.",
+  "blocking_issues": []
+}

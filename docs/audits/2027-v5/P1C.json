@@ -1,0 +1,953 @@
+{
+  "id": "P1C",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P1B"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P1CWriter",
+      "role": "P1C writer",
+      "model": "claude-sonnet-5-5 with claude-haiku-5-5",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/install_state.py",
+        "app/requirements-ci.txt",
+        "app/roop/backend_manager.py",
+        "app/roop/model_integrity.py",
+        "app/tests/test_fresh_install_tensorrt.py",
+        "app/tests/test_golden_clean_install.py",
+        "app/tests/test_install_state.py",
+        "app/tests/test_launcher_activation.py",
+        "app/tests/test_p1c_offline_bootstrap.py",
+        "app/tests/test_p1c_review_fixes.py",
+        "docs/audits/2027-v5/P1C.md",
+        "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+        "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log",
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "install.js",
+        "portable/bootstrap.py",
+        "portable/run.bat",
+        "portable/run.sh",
+        "react-ui/scripts/verify-build.mjs",
+        "reset.js",
+        "start_react.js",
+        "update.js"
+      ]
+    },
+    {
+      "id": "P1CReviewer",
+      "role": "P1C independent review",
+      "model": "claude-haiku-5-5",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+        "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md"
+      ]
+    }
+  ],
+  "changed_paths": [
+    "app/install_state.py",
+    "app/requirements-ci.txt",
+    "app/roop/backend_manager.py",
+    "app/roop/model_integrity.py",
+    "app/tests/test_fresh_install_tensorrt.py",
+    "app/tests/test_golden_clean_install.py",
+    "app/tests/test_install_state.py",
+    "app/tests/test_launcher_activation.py",
+    "app/tests/test_p1c_offline_bootstrap.py",
+    "app/tests/test_p1c_review_fixes.py",
+    "docs/audits/2027-v5/P1C.md",
+    "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json",
+    "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+    "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+    "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+    "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+    "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+    "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log",
+    "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+    "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md",
+    "docs/audits/UPGRADE_CONTRACT.md",
+    "install.js",
+    "portable/bootstrap.py",
+    "portable/run.bat",
+    "portable/run.sh",
+    "react-ui/scripts/verify-build.mjs",
+    "reset.js",
+    "start_react.js",
+    "update.js"
+  ],
+  "current_callsite_consumer": [
+    "portable/run.bat",
+    "portable/run.sh",
+    "portable/bootstrap.py:main",
+    "app/install_state.py:commit"
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": "app/install_state.py",
+      "sha256": "5be5531c8037d664d8bf2deb5d8423fe34d28606751db66f5ffb93bd2e9648da"
+    },
+    {
+      "path": "app/requirements-ci.txt",
+      "sha256": "96afee053036f3bef51dc78bb2a01aad89aa9f96d39bbe07a8f5daf40f3103bb"
+    },
+    {
+      "path": "app/roop/backend_manager.py",
+      "sha256": "c7ceeb57d37c422c55ea90b772bf283e833f0a1cef8f9f8af4988d72d46a4052"
+    },
+    {
+      "path": "app/roop/model_integrity.py",
+      "sha256": "d077fc9e98ccbcfad54213f6d0528bcc3d954dcb36b22483c10396632d652598"
+    },
+    {
+      "path": "app/tests/test_fresh_install_tensorrt.py",
+      "sha256": "b78a4535fc21e8f4993d1d918c060eb47182c4f7df286b2445efa8ba7eab58fd"
+    },
+    {
+      "path": "app/tests/test_golden_clean_install.py",
+      "sha256": "8d5174b44e283ffc70c4ec149b7f0f1983050787babbec7fabab407d02bc0c9d"
+    },
+    {
+      "path": "app/tests/test_install_state.py",
+      "sha256": "8cf9c7d6a4c36ada2b3b832fdbe0664ac579563828225f74aa2360abb8692d0f"
+    },
+    {
+      "path": "app/tests/test_launcher_activation.py",
+      "sha256": "92c07cb966435cdda2fb9d103b5c1a6d8929b1f83b0a4df72bf93a5ee572a705"
+    },
+    {
+      "path": "app/tests/test_p1c_offline_bootstrap.py",
+      "sha256": "d803ca14f1b10d3d82dc20f0204ddbefcba2c48ce84d3d6ca32797ecb741437d"
+    },
+    {
+      "path": "app/tests/test_p1c_review_fixes.py",
+      "sha256": "a49f2b80316a2f637bcf00bbeef11f9a3fd1e9acbaa1c553efe1940858cace76"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json",
+      "sha256": "2fe64e0db42ef611dd031880fa15a9c2bbfce6ce690eaf97a9af796937e50c1a"
+    },
+    {
+      "path": "install.js",
+      "sha256": "420b7e819aa59b17914843ca264443e1e085256debf2672e625601d4922480ad"
+    },
+    {
+      "path": "portable/bootstrap.py",
+      "sha256": "12af1c895b86e99e4d50d98766e83b24dfb31018a1418991fbccf9a6f47f823a"
+    },
+    {
+      "path": "portable/run.bat",
+      "sha256": "032611b2db8365a55e7327df3c417b2deaa8be6d35c7ef363da917badeca0936"
+    },
+    {
+      "path": "portable/run.sh",
+      "sha256": "331835b19e81dee84c5dfe39748dd36c24f592ad26321ded6f1c3db35fafcf6b"
+    },
+    {
+      "path": "react-ui/scripts/verify-build.mjs",
+      "sha256": "4e8aafb2f0e9b6340a0903d804f9dadce709099f857bd39578e449c4fd318bba"
+    },
+    {
+      "path": "reset.js",
+      "sha256": "30cc9a5f847fa5a8c52f683232cd17b374c0fd4c92cb83e20bc27f926ff67a02"
+    },
+    {
+      "path": "start_react.js",
+      "sha256": "79b9d490bd56653bbe14cb1c02444f2bcdedbfb8c1dfbc8ffc5b515f8b86025f"
+    },
+    {
+      "path": "update.js",
+      "sha256": "4b140ba15de27448f94501d13b3eb24c056434d9038b8568b319a814e25b24b2"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+      "sha256": "0cb5db31be45fac4b8b753fcec45c9246380efc6c7915ab443edd4ee37d76a19"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log",
+      "sha256": "4c10534d36f6e6121abfde4949c80812648f9e2031f0dc32de867f8a1ca9cda6"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log",
+      "sha256": "7db2229404d2b7b569287123746dcd4072cc134b6e971663fcc5738631b2087f"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log",
+      "sha256": "4d016056fd0873bb4d6ab7f88e5e83221ed52b5b41d2ff48a79a54abe87b9cf4"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+      "sha256": "a78e6fd78014b844e2586e6b819b2d876ec6b3dd1664f53e2c5bb126036590be"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+      "sha256": "17d37c9f2e642e600707fa54b2c17f3c979fee1081bba40e82c879800d0234c2"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+      "sha256": "dd293fed9f656ad9cf7c9bea3b65246206f28471808db8db87b02917cb40bd95"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+      "sha256": "22fdf8f72b80ef6a1558ee1d50a0afe32f5547d3d753603b791153b6d423eee9"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+      "sha256": "c6eaf3dd00835dec01f247fe50947e52a1dbb52709fe33a22cae063f4c3555f3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json",
+      "sha256": "51471eb499e687f59277ee7ef99109c9d3c2f4bf83bac00b104298bff78533e6"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+      "sha256": "03edda54959fbd9bb6790e4ff573ae6299bef145be10b514b210a8db6d004ddb"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md",
+      "sha256": "3279b030767eb54412dfbce94b8b1e1f888cdf79f8c8d822c0bd3113b6ee827f"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1C.md",
+      "sha256": "383bc59fd8882c22e86627030361b3357948dc79db30142ab3c24eb8bdf5e8db"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows 11 workstation",
+    "provider": "synthetic and unit-level runs"
+  },
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "python -m pytest app/tests/test_install_state.py app/tests/test_golden_clean_install.py app/tests/test_fresh_install_tensorrt.py app/tests/test_standalone_install.py app/tests/test_model_integrity.py app/tests/test_offline_operation.py -q",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 80,
+      "failed": 0,
+      "skipped": 3,
+      "skipped_count": 3,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+      "log_sha256": "0cb5db31be45fac4b8b753fcec45c9246380efc6c7915ab443edd4ee37d76a19",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1C.install-tests"
+    },
+    {
+      "cwd": "repo root",
+      "command": "python -m pip check",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "skipped_count": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log",
+      "log_sha256": "4c10534d36f6e6121abfde4949c80812648f9e2031f0dc32de867f8a1ca9cda6",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1C.pip-check"
+    },
+    {
+      "cwd": "react-ui-v2",
+      "command": "npm ci && npm run lint && npm run build && npm run verify:offline",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "skipped_count": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log",
+      "log_sha256": "7db2229404d2b7b569287123746dcd4072cc134b6e971663fcc5738631b2087f",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1C.v2-ci"
+    },
+    {
+      "cwd": "repo root",
+      "command": "portable/run.bat --setup-only --offline",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "skipped_count": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log",
+      "log_sha256": "4d016056fd0873bb4d6ab7f88e5e83221ed52b5b41d2ff48a79a54abe87b9cf4",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1C.portable-windows"
+    }
+  ],
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83"
+  },
+  "candidate": {
+    "P1C.install-tests": "80 passed, exit 0",
+    "P1C.pip-check": "1 passed, exit 0",
+    "P1C.v2-ci": "1 passed, exit 0",
+    "P1C.portable-windows": "1 passed, exit 0"
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P1C.md records each check and its limits.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/P1C.md"
+      ]
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Every required check has a record.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json"
+      ]
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "All non-mutable evidence artifacts are hashed.",
+      "artifact_paths": [
+        "app/install_state.py",
+        "app/requirements-ci.txt",
+        "app/roop/backend_manager.py",
+        "app/roop/model_integrity.py",
+        "app/tests/test_fresh_install_tensorrt.py",
+        "app/tests/test_golden_clean_install.py",
+        "app/tests/test_install_state.py",
+        "app/tests/test_launcher_activation.py",
+        "app/tests/test_p1c_offline_bootstrap.py",
+        "app/tests/test_p1c_review_fixes.py",
+        "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json",
+        "install.js",
+        "portable/bootstrap.py",
+        "portable/run.bat",
+        "portable/run.sh",
+        "react-ui/scripts/verify-build.mjs",
+        "reset.js",
+        "start_react.js",
+        "update.js",
+        "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log",
+        "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+        "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+        "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md",
+        "docs/audits/2027-v5/P1C.md",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Independent review P1CReviewer_20261220_fixed.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+        "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md"
+      ]
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "If setup fails the completion manifest is not written and the app reports an incomplete install.",
+  "rollback": "All changes are uncommitted in the feature worktree; omegaconf 2.3.0 in the shared venv can be reverted with pip.",
+  "reviewer": {
+    "id": "P1CReviewer_20261220_fixed",
+    "writer": "claude-p1c-writer",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+    "evidence_sha256": "03edda54959fbd9bb6790e4ff573ae6299bef145be10b514b210a8db6d004ddb",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md",
+    "companion_sha256": "3279b030767eb54412dfbce94b8b1e1f888cdf79f8c8d822c0bd3113b6ee827f"
+  },
+  "chief_approval": "Recorded for validator decision.",
+  "evidence_artifacts": [
+    {
+      "path": "app/install_state.py",
+      "sha256": "5be5531c8037d664d8bf2deb5d8423fe34d28606751db66f5ffb93bd2e9648da",
+      "kind": "source"
+    },
+    {
+      "path": "app/requirements-ci.txt",
+      "sha256": "96afee053036f3bef51dc78bb2a01aad89aa9f96d39bbe07a8f5daf40f3103bb",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/backend_manager.py",
+      "sha256": "c7ceeb57d37c422c55ea90b772bf283e833f0a1cef8f9f8af4988d72d46a4052",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/model_integrity.py",
+      "sha256": "d077fc9e98ccbcfad54213f6d0528bcc3d954dcb36b22483c10396632d652598",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_fresh_install_tensorrt.py",
+      "sha256": "b78a4535fc21e8f4993d1d918c060eb47182c4f7df286b2445efa8ba7eab58fd",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_golden_clean_install.py",
+      "sha256": "8d5174b44e283ffc70c4ec149b7f0f1983050787babbec7fabab407d02bc0c9d",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_install_state.py",
+      "sha256": "8cf9c7d6a4c36ada2b3b832fdbe0664ac579563828225f74aa2360abb8692d0f",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_launcher_activation.py",
+      "sha256": "92c07cb966435cdda2fb9d103b5c1a6d8929b1f83b0a4df72bf93a5ee572a705",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p1c_offline_bootstrap.py",
+      "sha256": "d803ca14f1b10d3d82dc20f0204ddbefcba2c48ce84d3d6ca32797ecb741437d",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p1c_review_fixes.py",
+      "sha256": "a49f2b80316a2f637bcf00bbeef11f9a3fd1e9acbaa1c553efe1940858cace76",
+      "kind": "source"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json",
+      "sha256": "2fe64e0db42ef611dd031880fa15a9c2bbfce6ce690eaf97a9af796937e50c1a",
+      "kind": "source"
+    },
+    {
+      "path": "install.js",
+      "sha256": "420b7e819aa59b17914843ca264443e1e085256debf2672e625601d4922480ad",
+      "kind": "source"
+    },
+    {
+      "path": "portable/bootstrap.py",
+      "sha256": "12af1c895b86e99e4d50d98766e83b24dfb31018a1418991fbccf9a6f47f823a",
+      "kind": "source"
+    },
+    {
+      "path": "portable/run.bat",
+      "sha256": "032611b2db8365a55e7327df3c417b2deaa8be6d35c7ef363da917badeca0936",
+      "kind": "source"
+    },
+    {
+      "path": "portable/run.sh",
+      "sha256": "331835b19e81dee84c5dfe39748dd36c24f592ad26321ded6f1c3db35fafcf6b",
+      "kind": "source"
+    },
+    {
+      "path": "react-ui/scripts/verify-build.mjs",
+      "sha256": "4e8aafb2f0e9b6340a0903d804f9dadce709099f857bd39578e449c4fd318bba",
+      "kind": "source"
+    },
+    {
+      "path": "reset.js",
+      "sha256": "30cc9a5f847fa5a8c52f683232cd17b374c0fd4c92cb83e20bc27f926ff67a02",
+      "kind": "source"
+    },
+    {
+      "path": "start_react.js",
+      "sha256": "79b9d490bd56653bbe14cb1c02444f2bcdedbfb8c1dfbc8ffc5b515f8b86025f",
+      "kind": "source"
+    },
+    {
+      "path": "update.js",
+      "sha256": "4b140ba15de27448f94501d13b3eb24c056434d9038b8568b319a814e25b24b2",
+      "kind": "source"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+      "sha256": "0cb5db31be45fac4b8b753fcec45c9246380efc6c7915ab443edd4ee37d76a19",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log",
+      "sha256": "4c10534d36f6e6121abfde4949c80812648f9e2031f0dc32de867f8a1ca9cda6",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log",
+      "sha256": "7db2229404d2b7b569287123746dcd4072cc134b6e971663fcc5738631b2087f",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log",
+      "sha256": "4d016056fd0873bb4d6ab7f88e5e83221ed52b5b41d2ff48a79a54abe87b9cf4",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+      "sha256": "a78e6fd78014b844e2586e6b819b2d876ec6b3dd1664f53e2c5bb126036590be",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+      "sha256": "17d37c9f2e642e600707fa54b2c17f3c979fee1081bba40e82c879800d0234c2",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+      "sha256": "dd293fed9f656ad9cf7c9bea3b65246206f28471808db8db87b02917cb40bd95",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+      "sha256": "22fdf8f72b80ef6a1558ee1d50a0afe32f5547d3d753603b791153b6d423eee9",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+      "sha256": "c6eaf3dd00835dec01f247fe50947e52a1dbb52709fe33a22cae063f4c3555f3",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json",
+      "sha256": "51471eb499e687f59277ee7ef99109c9d3c2f4bf83bac00b104298bff78533e6",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+      "sha256": "03edda54959fbd9bb6790e4ff573ae6299bef145be10b514b210a8db6d004ddb",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md",
+      "sha256": "3279b030767eb54412dfbce94b8b1e1f888cdf79f8c8d822c0bd3113b6ee827f",
+      "kind": "review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1C.md",
+      "sha256": "383bc59fd8882c22e86627030361b3357948dc79db30142ab3c24eb8bdf5e8db",
+      "kind": "stage_report"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "contract"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P1C.md records each check and its limits.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P1C.md"
+        ],
+        "command_ids": [
+          "P1C.install-tests",
+          "P1C.pip-check",
+          "P1C.v2-ci",
+          "P1C.portable-windows"
+        ],
+        "check_ids": [
+          "P1C-PROFILE-LOCK-SBOM",
+          "P1C-CLEAN-INSTALL",
+          "P1C-V2-BUILD-AND-LAUNCH",
+          "P1C-OFFLINE-BUNDLE-EGRESS",
+          "P1C-PLATFORM-QUALIFICATION",
+          "P1C.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Every required check has a record.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+          "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+          "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+          "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+          "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+          "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [
+          "P1C.install-tests",
+          "P1C.pip-check",
+          "P1C.v2-ci",
+          "P1C.portable-windows"
+        ],
+        "check_ids": [
+          "P1C-PROFILE-LOCK-SBOM",
+          "P1C-CLEAN-INSTALL",
+          "P1C-V2-BUILD-AND-LAUNCH",
+          "P1C-OFFLINE-BUNDLE-EGRESS",
+          "P1C-PLATFORM-QUALIFICATION",
+          "P1C.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All non-mutable evidence artifacts are hashed.",
+        "artifact_paths": [
+          "app/install_state.py",
+          "app/requirements-ci.txt",
+          "app/roop/backend_manager.py",
+          "app/roop/model_integrity.py",
+          "app/tests/test_fresh_install_tensorrt.py",
+          "app/tests/test_golden_clean_install.py",
+          "app/tests/test_install_state.py",
+          "app/tests/test_launcher_activation.py",
+          "app/tests/test_p1c_offline_bootstrap.py",
+          "app/tests/test_p1c_review_fixes.py",
+          "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json",
+          "install.js",
+          "portable/bootstrap.py",
+          "portable/run.bat",
+          "portable/run.sh",
+          "react-ui/scripts/verify-build.mjs",
+          "reset.js",
+          "start_react.js",
+          "update.js",
+          "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log",
+          "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json",
+          "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json",
+          "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json",
+          "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json",
+          "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json",
+          "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+          "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md",
+          "docs/audits/2027-v5/P1C.md",
+          "docs/audits/UPGRADE_CONTRACT.md"
+        ],
+        "command_ids": [
+          "P1C.install-tests",
+          "P1C.pip-check",
+          "P1C.v2-ci",
+          "P1C.portable-windows"
+        ],
+        "check_ids": [
+          "P1C-PROFILE-LOCK-SBOM",
+          "P1C-CLEAN-INSTALL",
+          "P1C-V2-BUILD-AND-LAUNCH",
+          "P1C-OFFLINE-BUNDLE-EGRESS",
+          "P1C-PLATFORM-QUALIFICATION",
+          "P1C.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review P1CReviewer_20261220_fixed.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+          "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md"
+        ],
+        "command_ids": [
+          "P1C.install-tests",
+          "P1C.pip-check",
+          "P1C.v2-ci",
+          "P1C.portable-windows"
+        ],
+        "check_ids": [
+          "P1C-PROFILE-LOCK-SBOM",
+          "P1C-CLEAN-INSTALL",
+          "P1C-V2-BUILD-AND-LAUNCH",
+          "P1C-OFFLINE-BUNDLE-EGRESS",
+          "P1C-PLATFORM-QUALIFICATION",
+          "P1C.INDEPENDENT-REVIEW"
+        ]
+      }
+    ],
+    "required_tiers": [],
+    "tier_evidence": [
+      {
+        "tier": "L3",
+        "status": "UNVERIFIED"
+      }
+    ],
+    "required_commands": [
+      {
+        "cwd": "repo root",
+        "command": "python -m pytest app/tests/test_install_state.py app/tests/test_golden_clean_install.py app/tests/test_fresh_install_tensorrt.py app/tests/test_standalone_install.py app/tests/test_model_integrity.py app/tests/test_offline_operation.py -q",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 80,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 3,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1C-install-tests-20261220T180921Z.log",
+        "log_sha256": "0cb5db31be45fac4b8b753fcec45c9246380efc6c7915ab443edd4ee37d76a19",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P1C.install-tests"
+      },
+      {
+        "cwd": "repo root",
+        "command": "python -m pip check",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 1,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1C-pip-check-20261220T180921Z.log",
+        "log_sha256": "4c10534d36f6e6121abfde4949c80812648f9e2031f0dc32de867f8a1ca9cda6",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P1C.pip-check"
+      },
+      {
+        "cwd": "react-ui-v2",
+        "command": "npm ci && npm run lint && npm run build && npm run verify:offline",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 1,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log",
+        "log_sha256": "7db2229404d2b7b569287123746dcd4072cc134b6e971663fcc5738631b2087f",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P1C.v2-ci"
+      },
+      {
+        "cwd": "repo root",
+        "command": "portable/run.bat --setup-only --offline",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 1,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1C-portable-windows-20261220T180921Z.log",
+        "log_sha256": "4d016056fd0873bb4d6ab7f88e5e83221ed52b5b41d2ff48a79a54abe87b9cf4",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P1C.portable-windows"
+      }
+    ],
+    "acceptance_evidence": [
+      {
+        "id": "P1C-PROFILE-LOCK-SBOM",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "The completion manifest records a runtime profile; the bundle hashes every file and a CycloneDX list of its 140 Python packages and 2 archives was generated from that inventory. There is no hash-locked requirements closure; npm packages and binaries inside wheels are not enumerated.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1C-PROFILE-LOCK-SBOM.json"
+        ],
+        "command_ids": [
+          "P1C.install-tests",
+          "P1C.pip-check"
+        ]
+      },
+      {
+        "id": "P1C-CLEAN-INSTALL",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Offline setup installed 123 packages into the portable venv from the bundle and verified the CUDA and TensorRT providers. Run on the development host, not a clean machine.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1C-CLEAN-INSTALL.json"
+        ],
+        "command_ids": [
+          "P1C.install-tests",
+          "P1C.pip-check",
+          "P1C.portable-windows"
+        ]
+      },
+      {
+        "id": "P1C-V2-BUILD-AND-LAUNCH",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "react-ui-v2 ci, lint, build and offline verification pass and the portable setup completes. The app was not launched in a browser.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json"
+        ],
+        "command_ids": [
+          "P1C.v2-ci",
+          "P1C.portable-windows"
+        ]
+      },
+      {
+        "id": "P1C-OFFLINE-BUNDLE-EGRESS",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Setup ran with --offline from the bundle. Outbound traffic was not blocked at the OS level or counted.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1C-OFFLINE-BUNDLE-EGRESS.json"
+        ],
+        "command_ids": [
+          "P1C.v2-ci",
+          "P1C.portable-windows"
+        ]
+      },
+      {
+        "id": "P1C-PLATFORM-QUALIFICATION",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Qualified on Windows 11 with an RTX 4070 12 GB only. Linux, macOS and the 6 GB laptop profile were not run.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json"
+        ],
+        "command_ids": [
+          "P1C.portable-windows"
+        ]
+      },
+      {
+        "id": "P1C.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "First review failed; the re-review passed with limits carried to P8G.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "reviewer": {
+      "id": "P1CReviewer_20261220_fixed",
+      "writer": "claude-p1c-writer",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+      "evidence_sha256": "03edda54959fbd9bb6790e4ff573ae6299bef145be10b514b210a8db6d004ddb",
+      "companion_path": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md",
+      "companion_sha256": "3279b030767eb54412dfbce94b8b1e1f888cdf79f8c8d822c0bd3113b6ee827f"
+    },
+    "ownership": [
+      {
+        "path": "app/install_state.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "app/requirements-ci.txt",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "app/roop/backend_manager.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "app/roop/model_integrity.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_fresh_install_tensorrt.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "app/tests/test_golden_clean_install.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "app/tests/test_install_state.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "app/tests/test_launcher_activation.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "app/tests/test_p1c_offline_bootstrap.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "app/tests/test_p1c_review_fixes.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "install.js",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "portable/bootstrap.py",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "portable/run.bat",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "portable/run.sh",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "react-ui/scripts/verify-build.mjs",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "reset.js",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "start_react.js",
+        "owner": "P1C installer owner"
+      },
+      {
+        "path": "update.js",
+        "owner": "P1C installer owner"
+      }
+    ],
+    "dependency_receipt_hashes": {
+      "P1B": "d25932defaae61650d2257218b8b09636f0269a39533b249278c1c21207f4e49"
+    },
+    "blockers": [],
+    "limitations": [
+      "P1C was not run on a clean machine and outbound network traffic was not blocked or counted.",
+      "No hash-locked dependency closure; the SBOM covers bundled wheels and archives only.",
+      "Limit: the floating-download and unverified-download gaps are closed. A ROOP_FFMPEG_URL override now requires ROOP_FFMPEG_SHA256 (refused online and offline), a 'latest' URL with a digest is refused, and every built-in pin has a digest that _verify_sha256 checks. Carried: the two macOS evermeet.cx pins (bootstrap.py:74-77) have no published checksum and remain trust-on-first-download; the pins are recorded in the code comment at :60-66. Needs a re-pin from a source that publishes a digest, or an owner acceptance.",
+      "Limit: normal Start still has two network-capable or unguarded steps. The npm ci repair (start_react.js:43-46 and :83-86) now breaks on the [build-verify] FAIL marker (:47-50 and :89-92), which resolves the skipped-break part. Still open: the npm ci repair runs whenever vite is missing and is not offline-guarded, and the unconditional uv pip install numpy==1.26.4 (:111-117) has no break. The numpy step is a no-op when the pin is satisfied, so it is a limit, not a blocker. Target: make Start offline-only and gate repairs behind the offline flag.",
+      "Limit (not fixed): the bundle build still mixes indexes. bootstrap.py:605-607 passes --index-url <group index> together with --extra-index-url https://pypi.org/simple for each provisioning group, and the constraints file (:619-622) covers only exact == pins. A same-named PyPI package can still compete with the intended wheel for the non-pinned requirements. The constrained-lock fix is still needed before the bundle is treated as a reproducible closure.",
+      "Limit (not fixed): no hash-locked closure and no SBOM. app/requirements.txt still has no --hash entries and install_dependencies still runs an unlocked uv pip install -r (bootstrap.py:306). The per-profile lock digest, wheel-hash inventory and native-binary SBOM the playbook asks for are not generated. The bundle inventory (files_sha256 in bundle.json) hashes the wheels that were built, which is an integrity record for the bundle, not a lock.",
+      "Partly resolved, limit remains: _manifest_valid now requires installer_version == INSTALLER_VERSION (install_state.py:157-158), so a manifest from an older installer is rejected and the message at :199 is accurate. Carried: repository_commit in the manifest is not compared with the current HEAD, so a manifest from a different commit of the same installer passes. Target: compare repository_commit on check_ready and update."
+    ],
+    "claims": []
+  }
+}

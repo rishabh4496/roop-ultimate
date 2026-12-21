@@ -209,8 +209,13 @@ class BaseFaceSwapper(ABC):
         """Build the session and verify the graph matches this model's contract."""
 
     @abstractmethod
-    def pre_process(self, target_crop: np.ndarray, source_embedding: np.ndarray) -> Dict[str, Any]:
-        """Aligned BGR uint8 crop (S,S,3) + raw 512-d embedding -> validated feed."""
+    def pre_process(self, target_crop: np.ndarray, source_face: Any) -> Dict[str, Any]:
+        """Aligned BGR uint8 crop plus the source payload qualified by the adapter.
+
+        Identity-based ONNX adapters require the producer-tagged Face from the
+        admitted analyser. They check its embedding namespace and width at the
+        actual model-feed boundary before deriving or caching a latent.
+        """
 
     @abstractmethod
     def infer(self, inputs: Dict[str, Any]) -> np.ndarray:
@@ -237,11 +242,15 @@ class BaseFaceSwapper(ABC):
         self.input_specs = {}
         self.output_specs = ()
 
-    def swap(self, target_crop: np.ndarray, source_embedding: np.ndarray,
+    def swap(self, target_crop: np.ndarray, source_face: Any,
              affine_matrix: np.ndarray, target_frame: np.ndarray,
              mask: Optional[np.ndarray] = None) -> np.ndarray:
-        """pre_process -> infer -> post_process. `mask` None = the model's own."""
-        out = self.infer(self.pre_process(target_crop, source_embedding))
+        """pre_process -> infer -> post_process. `mask` None = the model's own.
+
+        The source payload passes through unchanged so the adapter can verify
+        the producer-attached identity namespace before the graph sees a tensor.
+        """
+        out = self.infer(self.pre_process(target_crop, source_face))
         if mask is None:
             mask = self.last_mask
         return self.post_process(out, affine_matrix, target_frame, mask)
@@ -257,8 +266,10 @@ class BaseFaceSwapper(ABC):
             if chw.shape[0] != 1:
                 raise ValueError(f"post_process takes one crop, got batch {chw.shape[0]}")
             chw = chw[0]
-        if chw.ndim != 3 or chw.shape[0] != 3:
+        if chw.ndim != 3 or chw.shape[0] != 3 or chw.shape[1] != chw.shape[2]:
             raise ValueError(f"swap_crop must be [3,S,S] or [1,3,S,S], got {np.shape(swap_crop)}")
+        if not np.isfinite(chw).all():
+            raise ValueError("swap_crop contains NaN or Inf; refusing to create paste pixels")
         hwc = chw.transpose(1, 2, 0)
         if self.model_denormalize:
             hwc = (hwc + 1.0) / 2.0
@@ -282,15 +293,32 @@ class BaseFaceSwapper(ABC):
         frame = np.asarray(target_frame)
         if frame.ndim != 3 or frame.shape[2] != 3 or frame.dtype != np.uint8:
             raise ValueError(f"target_frame must be uint8 (H,W,3), got {frame.dtype} {frame.shape}")
+        crop = np.asarray(crop)
+        if (crop.ndim != 3 or crop.shape[2] != 3 or crop.shape[0] != crop.shape[1]
+                or crop.dtype != np.uint8):
+            raise ValueError(f"crop must be uint8 (S,S,3), got {crop.dtype} {crop.shape}")
         M = np.asarray(affine_matrix, dtype=np.float64)
         if M.shape != (2, 3):
             raise ValueError(f"affine_matrix must be 2x3, got {M.shape}")
+        if not np.isfinite(M).all():
+            raise ValueError("affine_matrix contains NaN or Inf")
+        determinant = float(np.linalg.det(M[:, :2]))
+        if not np.isfinite(determinant) or abs(determinant) <= 1e-12:
+            raise ValueError("affine_matrix must be finite and invertible")
         size = crop.shape[0]
         if mask is None:
             mask = np.ones((size, size), dtype=np.float32)
-        mask = np.asarray(mask, dtype=np.float32).reshape(mask.shape[-2:])
+        mask = np.asarray(mask, dtype=np.float32)
+        if mask.ndim == 4 and mask.shape[:2] == (1, 1):
+            mask = mask[0, 0]
+        elif mask.ndim == 3 and mask.shape[0] == 1:
+            mask = mask[0]
+        elif mask.ndim != 2:
+            raise ValueError(f"mask must be (S,S), (1,S,S) or (1,1,S,S), got {mask.shape}")
         if mask.shape != (size, size):
             raise ValueError(f"mask {mask.shape} does not match crop {crop.shape[:2]}")
+        if not np.isfinite(mask).all():
+            raise ValueError("mask contains NaN or Inf; refusing to paste")
         out = frame.copy()
         roi = paste_roi(M, size, frame.shape[:2])
         if roi is None:

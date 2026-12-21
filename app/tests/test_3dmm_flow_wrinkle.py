@@ -99,3 +99,12 @@ def test_invalid_edges_and_active_nonfinite_flow_are_rejected():
 
     with pytest.raises(ValueError, match="matching"):
         flow_tracking_residual(np.zeros((1, 2)), np.zeros((2, 2)), np.ones(1))
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

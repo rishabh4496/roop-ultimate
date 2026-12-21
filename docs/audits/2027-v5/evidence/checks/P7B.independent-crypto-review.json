@@ -1,0 +1,12 @@
+{
+  "stage_id": "P7B",
+  "check_id": "P7B.independent-crypto-review",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "An independent read-only security review found no remaining failure in the reviewed transaction and output-routing paths. It records the verify-to-stream replacement race, missing direct stale-v1 recovery coverage and lack of real completed-job signing as limits.",
+  "command_ids": ["P7B.provenance-tests"],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P7B-independent-review-20261221.json",
+    "docs/audits/2027-v5/evidence/reviews/P7B-independent-review-20261221.md"
+  ]
+}

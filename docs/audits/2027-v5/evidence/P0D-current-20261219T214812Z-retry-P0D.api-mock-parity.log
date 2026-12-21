@@ -1,0 +1,7 @@
+COMMAND: python scripts/verification/check_api_mock_parity.py
+CWD: repo root
+EXIT=0
+STDOUT:
+[parity] backend routes 199 | mock routes 164 | frame keys backend 59 / mock 19
+[parity] OK
+STDERR:

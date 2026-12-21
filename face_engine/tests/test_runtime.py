@@ -11,9 +11,8 @@ Env:
 from __future__ import annotations
 
 import hashlib
-import io
+import json
 import os
-from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -37,13 +36,33 @@ from face_engine.core.registry import (
 )
 from face_engine.models.zoo import MODEL_ZOO, build_default_registry
 from face_engine.utils import downloads
-from face_engine.utils.downloads import IntegrityError, download_file, verify_file
+from face_engine.utils.downloads import DownloadError, IntegrityError, download_file, verify_file
 
 HAS_CUDA_EP = Provider.CUDA.value in ort.get_available_providers()
 HAS_TRT_EP = Provider.TENSORRT.value in ort.get_available_providers()
 
 _SCALE = np.linspace(0.5, 2.0, 3, dtype=np.float32).reshape(1, 3, 1, 1)
 _BIAS = np.float32(0.25)
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_runtime_model_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Admit only these generated test graphs so runtime tests stay about ORT behavior.
+
+    Artifact rights and byte admission are exercised against ModelRegistry in
+    ``test_p1b_session_admission.py``. The generated tiny graphs are test-only
+    inputs and intentionally are not production zoo artifacts.
+    """
+    original = ExecutionEngine._admit_model_file
+
+    def admit(engine: ExecutionEngine, path: Path) -> Path:
+        if path.name in {"tiny.onnx", "tiny_fp16.onnx"}:
+            if not path.is_file():
+                raise FileNotFoundError(path)
+            return path
+        return original(engine, path)
+
+    monkeypatch.setattr(ExecutionEngine, "_admit_model_file", admit)
 
 
 def _expected(x: np.ndarray) -> np.ndarray:
@@ -397,99 +416,147 @@ def test_unavailable_model_fails_clearly(tmp_path: Path) -> None:
     assert len(registry.by_task(ModelTask.SWAP)) == 16
 
 
-class _FakeResponse:
-    def __init__(self, payload: bytes, status: int = 200) -> None:
-        self._payload, self.status_code = payload, status
-        self.headers = {"Content-Length": str(len(payload))}
+def test_download_helper_requires_pins_and_fails_closed(tmp_path: Path) -> None:
+    class NoNetworkSession:
+        def __init__(self) -> None:
+            self.calls = 0
 
-    def __enter__(self) -> _FakeResponse:
-        return self
+        def get(self, *_args: object, **_kwargs: object) -> None:
+            self.calls += 1
+            pytest.fail("disabled FaceEngine helper attempted a request")
 
-    def __exit__(self, *_exc: object) -> None:
-        return None
-
-    def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise downloads.requests.HTTPError(str(self.status_code))
-
-    def iter_content(self, chunk_size: int) -> Iterator[bytes]:
-        stream = io.BytesIO(self._payload)
-        yield from iter(lambda: stream.read(chunk_size), b"")
-
-
-class _FakeSession:
-    def __init__(self, by_url: dict) -> None:
-        self.by_url, self.calls = by_url, []
-
-    def get(self, url: str, **_kwargs: object) -> _FakeResponse:
-        self.calls.append(url)
-        return _FakeResponse(self.by_url[url])
-
-    def close(self) -> None:
-        return None
+    http = NoNetworkSession()
+    with pytest.raises(IntegrityError, match="sha256"):
+        download_file(["https://example.invalid/model.onnx"], tmp_path / "m.onnx",
+                      sha256=None, size=1, show_progress=False, session=http)  # type: ignore[arg-type]
+    with pytest.raises(IntegrityError, match="positive exact size"):
+        download_file(["https://example.invalid/model.onnx"], tmp_path / "m.onnx",
+                      sha256=hashlib.sha256(b"x").hexdigest(), show_progress=False,
+                      session=http)  # type: ignore[arg-type]
+    with pytest.raises(DownloadError, match="public HTTPS"):
+        download_file(["http://example.invalid/model.onnx"], tmp_path / "m.onnx",
+                      sha256=hashlib.sha256(b"x").hexdigest(), size=1, show_progress=False,
+                      session=http)  # type: ignore[arg-type]
+    with pytest.raises(DownloadError, match="disabled"):
+        download_file(["https://example.invalid/model.onnx"], tmp_path / "m.onnx",
+                      sha256=hashlib.sha256(b"x").hexdigest(), size=1, show_progress=False,
+                      session=http)  # type: ignore[arg-type]
+    assert http.calls == 0
 
 
-def test_download_rejects_bad_bytes_then_takes_the_verified_mirror(tmp_path: Path) -> None:
-    good = b"model-bytes" * 1000
-    digest = hashlib.sha256(good).hexdigest()
-    http = _FakeSession({"https://bad/m.onnx": b"x" * len(good), "https://good/m.onnx": good})
-    target = tmp_path / "m.onnx"
-    download_file(["https://bad/m.onnx", "https://good/m.onnx"], target, sha256=digest,
-                  size=len(good), show_progress=False, session=http)  # type: ignore[arg-type]
-    assert target.read_bytes() == good
-    assert not target.with_name("m.onnx.part").exists()
-    assert verify_file(target, digest, len(good))
-    # Verified -> no second fetch.
-    download_file(["https://good/m.onnx"], target, sha256=digest, size=len(good),
-                  show_progress=False, session=http)  # type: ignore[arg-type]
-    assert http.calls == ["https://bad/m.onnx", "https://good/m.onnx"]
-
-    with pytest.raises(IntegrityError):
-        download_file(["https://bad/m.onnx"], tmp_path / "other.onnx", sha256=digest,
-                      size=len(good), show_progress=False, session=http)  # type: ignore[arg-type]
-
-
-def test_registry_ensure_verifies_a_local_file(tmp_path: Path) -> None:
+def test_registry_ensure_requires_admission_and_reports_truthful_status(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     payload = b"\x00\x01" * 512
-    (tmp_path / "local.onnx").write_bytes(payload)
+    path = tmp_path / "local.onnx"
+    path.write_bytes(payload)
     spec = ModelSpec(name="local", task=ModelTask.DETECTION, filename="local.onnx",
                      urls=("https://unused/local.onnx",),
                      sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
     registry = ModelRegistry(tmp_path, [spec])
+    monkeypatch.setattr(ModelRegistry, "_strict_free_admission",
+                        staticmethod(lambda _spec: (True, "")))
     assert registry.verify("local")
-    assert registry.ensure("local", show_progress=False) == tmp_path / "local.onnx"
-    (tmp_path / "local.onnx").write_bytes(payload[:-1] + b"\xff")
+    assert registry.ensure("local", show_progress=False) == path
+    status = registry.catalog()["local"]
+    assert status["present"] is True
+    assert status["integrity_verified"] is True
+    assert status["rights_admitted"] is True
+    assert status["ready"] is True
+    assert status["downloadable"] is False
+    assert status["source_declared"] is True
+
+    path.write_bytes(payload[:-1] + b"\xff")
     assert not registry.verify("local")
+    status = registry.catalog()["local"]
+    assert status["present"] is True
+    assert status["integrity_verified"] is False
+    assert status["ready"] is False
+
+
+def test_unlisted_local_model_is_not_ready_or_ensured(tmp_path: Path) -> None:
+    payload = b"locally present but unadmitted"
+    path = tmp_path / "local.onnx"
+    path.write_bytes(payload)
+    spec = ModelSpec(name="local", task=ModelTask.DETECTION, filename="local.onnx",
+                     sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
+    registry = ModelRegistry(tmp_path, [spec])
+    status = registry.catalog()["local"]
+    assert status["present"] is True
+    assert status["integrity_verified"] is None
+    assert status["rights_admitted"] is False
+    assert status["ready"] is False
+    assert status["downloadable"] is False
+    with pytest.raises(ModelUnavailableError, match="blocked by strict-free artifact admission"):
+        registry.ensure("local", show_progress=False)
+
+
+def test_current_zoo_record_is_not_admitted_without_p1a_rights() -> None:
+    admitted, reason = ModelRegistry._strict_free_admission(MODEL_ZOO["arcface_w600k_r50"])
+    assert not admitted
+    assert "BLOCKED_UNKNOWN" in reason
+
+
+def test_registry_verify_rejects_symlinked_model(tmp_path: Path) -> None:
+    payload = b"pinned bytes"
+    target = tmp_path / "outside.onnx"
+    target.write_bytes(payload)
+    link = tmp_path / "local.onnx"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation unavailable: {exc}")
+    spec = ModelSpec(name="local", task=ModelTask.DETECTION, filename="local.onnx",
+                     sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
+    assert not ModelRegistry(tmp_path, [spec]).verify("local")
+
+
+def test_unpinned_local_asset_is_not_verified_or_ensured(tmp_path: Path) -> None:
+    payload = b"unverified local bytes"
+    (tmp_path / "local.onnx").write_bytes(payload)
+    assert not verify_file(tmp_path / "local.onnx", None, len(payload))
+
+    spec = ModelSpec(name="local", task=ModelTask.DETECTION, filename="local.onnx",
+                     sha256=None, size=len(payload))
+    registry = ModelRegistry(tmp_path, [spec])
+    assert not registry.verify("local")
+    with pytest.raises(ModelUnavailableError, match="local"):
+        registry.ensure("local", show_progress=False)
+
+
+def test_registry_ensure_is_offline_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = b"verified"
+    spec = ModelSpec(name="local", task=ModelTask.DETECTION, filename="local.onnx",
+                     urls=("https://example.invalid/local.onnx",),
+                     sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
+    registry = ModelRegistry(tmp_path, [spec])
+    monkeypatch.setattr(ModelRegistry, "_strict_free_admission",
+                        staticmethod(lambda _spec: (True, "")))
+
+    def fail_fetch(*_args: object, **_kwargs: object) -> Path:
+        pytest.fail("ModelRegistry.ensure must not fetch in normal runtime")
+
+    monkeypatch.setattr(downloads, "download_file", fail_fetch)
+    with pytest.raises(ModelUnavailableError, match="missing or invalid.*offline"):
+        registry.ensure("local", show_progress=False)
 
 
 
-def test_sidecar_trusts_only_files_older_than_their_hash(
+def test_sidecar_cannot_approve_same_size_tampered_model_bytes(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     good, bad = b"a" * 4096, b"b" * 4096
     digest = hashlib.sha256(good).hexdigest()
     path = tmp_path / "m.onnx"
+    path.write_bytes(bad)
+    stat = path.stat()
+    sidecar = path.with_name(path.name + ".sha256.json")
+    sidecar.write_text(json.dumps({
+        "sha256": digest,
+        "stamp": {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns},
+        "verified_ns": stat.st_mtime_ns + 10_000_000_000_000,
+    }), encoding="utf-8")
     calls: list[Path] = []
     real = downloads.sha256_file
     monkeypatch.setattr(downloads, "sha256_file", lambda p, *a: calls.append(p) or real(p, *a))
 
-    # A freshly written file is re-hashed every time: NTFS keeps mtime_ns
-    # across a fast same-size rewrite, so (size, mtime) cannot tell them apart.
-    # Force the collision instead of hoping for one: restore the fresh mtime.
-    path.write_bytes(good)
-    fresh = path.stat().st_mtime_ns
-    assert verify_file(path, digest, len(good))
-    path.write_bytes(bad)
-    os.utime(path, ns=(fresh, fresh))
     assert not verify_file(path, digest, len(good))
-    path.write_bytes(good)
-    os.utime(path, ns=(fresh, fresh))
-    assert verify_file(path, digest, len(good))
-    assert len(calls) == 3
-
-    # A file last modified well before it was hashed is trusted from the sidecar.
-    old = path.stat().st_mtime_ns - 10_000_000_000
-    os.utime(path, ns=(old, old))
-    assert verify_file(path, digest, len(good))  # hashes, writes a trusted sidecar
-    calls.clear()
-    assert verify_file(path, digest, len(good))
-    assert calls == []
+    assert calls == [path]

@@ -1,0 +1,17 @@
+{
+  "stage_id": "P0D",
+  "check_id": "P0D.LIFECYCLE-CAPABILITY",
+  "status": "PASS",
+  "evidence_kind": "command",
+  "summary": "The current default-client capability and lifecycle memoization suite passed all 17 tests.",
+  "command_ids": [
+    "P0D.capability-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0D.capability-tests-current-20261220T014104Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P0D.LIFECYCLE-CAPABILITY.json"
+  ],
+  "evidence": "The current default-client capability and lifecycle memoization suite passed all 17 tests."
+}

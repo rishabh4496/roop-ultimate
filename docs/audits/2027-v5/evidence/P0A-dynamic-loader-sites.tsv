@@ -1,0 +1,91 @@
+# Syntactically detected dynamic loaders. Review expressions/targets; this is not proof of runtime reachability.
+source	line	language	loader	expression
+app/ort_package_detector.py	142	python	importlib.import_module	'onnxruntime'
+app/roop/adaptive_enhancer.py	289	python	importlib.import_module	module_name
+app/roop/benchmark/hardware_probe.py	33	python	importlib.import_module	module_name
+app/roop/benchmark/runner.py	83	python	importlib.import_module	module_name
+app/roop/core.py	636	python	__import__	'roop.face_analyser'
+app/roop/face_util.py	562	python	__import__	module
+app/roop/gpu_preflight.py	56	python	__import__	module_name
+app/roop/processors/frame/model_registry.py	119	python	importlib.import_module	module_name
+app/roop/render_guard.py	50	python	__import__	'torch'
+app/roop/startup_state_machine.py	409	python	__import__	pkg_name
+app/roop/terminal_dashboard.py	394	python	__import__	'roop.capturer'
+app/roop/terminal_dashboard.py	401	python	__import__	'roop.finalize_output'
+app/roop/terminal_dashboard.py	476	python	__import__	'core.cpu_topology'
+app/roop/terminal_dashboard.py	543	python	__import__	'roop.source_color'
+app/routes_autotune.py	65	python	__import__	'api'
+app/setup_3drecon.py	30	python	importlib.import_module	import_name
+app/tests/ab_pyramid.py	63	python	exec	compile(src, 'face_detector@%s' % ref, 'exec'), mod.__dict__
+app/tests/ab_rescue_aux.py	61	python	exec	compile(src, 'face_util@%s' % ref, 'exec'), mod.__dict__
+app/tests/ab_small_card_pools.py	173	python	eval	line[0][len('RESULT '):]
+app/tests/bench_phase11_enhancers.py	306	python	__import__	'roop.processors.' + module
+app/tests/probe_harjot_centroid_arms.py	70	python	__import__	'roop.globals'
+app/tests/probe_pose_gate_and_source_embedding.py	122	python	__import__	'roop.globals'
+app/tests/surface_snapshot.py	133	python	__import__	name
+app/tests/test_bench.py	920	python	importlib.import_module	'roop.globals'
+app/tests/test_codeformer_w32.py	17	python	__import__	'pytest'
+app/tests/test_codeformer_w32.py	54	python	__import__	'pytest'
+app/tests/test_enhancer_guards.py	160	python	__import__	'torch'
+app/tests/test_enhancer_guards.py	195	python	__import__	'torch'
+app/tests/test_enhancer_pool.py	304	python	importlib.import_module	f'roop.processors.{name}'
+app/tests/test_frame_rate_and_early_close.py	132	python	__import__	'logging'
+app/tests/test_hardware_fallback_surfacing.py	153	python	__import__	'core.fused_postprocess'
+app/tests/test_hardware_fallback_surfacing.py	167	python	__import__	'core.fused_postprocess'
+app/tests/test_hardware_fallback_surfacing.py	173	python	__import__	'core.l2_persistence'
+app/tests/test_hardware_fallback_surfacing.py	186	python	__import__	'roop.processors.enhance_common'
+app/tests/test_hardware_fallback_surfacing.py	194	python	__import__	'roop.processors.enhance_common'
+app/tests/test_launcher_e2e_harness.py	123	python	eval	py_expr, {'__builtins__': {}}
+app/tests/test_phase_harness_contracts.py	53	python	importlib.import_module	'phase8_expression_bench'
+app/tests/test_phase_harness_contracts.py	89	python	importlib.import_module	'phase16_integrity'
+app/tests/test_phase_harness_contracts.py	100	python	importlib.import_module	'phase16_integrity'
+app/tests/test_phase_harness_contracts.py	107	python	importlib.import_module	'phase16_integrity'
+app/tests/test_phase_harness_contracts.py	115	python	importlib.import_module	'phase12_benchmark'
+app/tests/test_phase_harness_contracts.py	141	python	importlib.import_module	'phase13_benchmark'
+app/tests/test_phase_harness_contracts.py	189	python	importlib.import_module	'phase14_autotune'
+app/tests/test_preview_provider.py	339	python	__import__	'shutil'
+app/tests/test_provider_fallback_is_loud.py	104	python	importlib.import_module	'diag_device'
+app/tests/test_provider_fallback_is_loud.py	109	python	importlib.import_module	'diag_device'
+app/tests/test_release_signoff_vfr_color_cancel.py	415	python	__import__	'roop.finalize_output'
+app/tests/test_restorers.py	636	python	importlib.import_module	f'roop.processors.{cls_name}'
+app/tests/test_runtime_state.py	233	python	__import__	'roop.globals'
+app/tests/test_segment_parts.py	211	python	exec	compile(ast.Module(body=body, type_ignores=[]), 'api.py', 'exec'), ns
+app/tests/test_stage14_hybrid_masker_sam2_unused.py	20	python	__import__	'torch'
+app/tests/test_stage14_trt_vram_queues.py	210	python	__import__	'contextlib'
+app/tests/test_stage14_trt_vram_queues.py	269	python	__import__	'contextlib'
+app/tests/test_stage5_hf_residual_band.py	41	python	__import__	'cv2'
+app/tests/test_stage5b_expression_restorer.py	51	python	eval	m.group(1)
+app/tests/test_stage5b_expression_restorer.py	53	python	eval	m.group(1).replace('true', 'True').replace('false', 'False')
+app/tests/test_stage_report.py	48	python	__import__	'roop.vram_peak'
+app/tests/test_startup_optional_config.py	27	python	exec	compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace
+app/tests/test_startup_preflight_import_order.py	141	python	exec	compile(ast.Module(body=[function], type_ignores=[]), str(RUN_PY), 'exec'), namespace
+app/tests/test_update_manager.py	208	python	__import__	'json'
+app/tests/test_vram_pool_budget.py	95	python	importlib.import_module	mod_name
+app/verify_ort.py	270	python	importlib.import_module	module
+app/windows_runtime_compat.py	111	python	importlib.import_module	name
+app/windows_runtime_compat.py	476	python	importlib.import_module	'torch'
+benchmarks/tools/quality_gate.py	68	python	__import__	'math'
+face_engine/core/execution.py	236	python	__import__	module_name
+face_engine/media/worker_pool.py	70	python	importlib.import_module	module
+tests/test_build_trt_engines.py	12	python	importlib.import_module	'tools.build_trt_engines'
+tests/test_gpu_bindings.py	73	python	exec	compile(module, str(RUN_PY), 'exec'), namespace
+tests/test_trt_graph_surgery.py	13	python	importlib.import_module	'roop.trt_graph_surgery'
+tests/test_trt_precision_surgeon.py	40	python	importlib.import_module	'app.core.trt_precision_surgeon'
+tests/test_trt_quant.py	22	python	importlib.import_module	'roop.trt_quant'
+tests/test_trt_quant.py	240	python	importlib.import_module	'onnx'
+tests/test_trt_quant.py	220	python	importlib.import_module	'cv2'
+tests/test_trt_quant.py	230	python	importlib.import_module	'build_calibration_set'
+tests/test_trt_quant.py	269	python	importlib.import_module	'onnx'
+tests/test_trt_quant.py	293	python	importlib.import_module	'onnx'
+tests/test_trt_quant.py	294	python	importlib.import_module	'onnxruntime'
+tests/test_trt_quant.py	323	python	importlib.import_module	'roop.processors.FaceSwapInsightFace'
+tools/ab_enhancer_graph_run.py	83	python	importlib.import_module	f'roop.processors.{mod}'
+tools/ab_swap_detect_graph_run.py	301	python	importlib.import_module	f'roop.processors.{mod}'
+tools/bench_trt_precision_matrix.py	131	python	importlib.import_module	f'roop.processors.{mod}'
+tools/bench_trt_precision_matrix.py	173	python	importlib.import_module	f'roop.processors.{mod}'
+tools/measure_canary_cosine.py	78	python	__import__	'roop.utilities'
+tools/measure_canary_cosine.py	85	python	__import__	'roop.utilities'
+tools/smoke_enhancers_cpu.py	52	python	importlib.import_module	f'roop.processors.{mod}'
+tools/ultramax_render_slot_count.py	33	python	__import__	'torch'
+react-ui-v2/scripts/atier-export.mjs	30	javascript	computed import	import(pathToFileURL(file)
+react-ui/scripts/api-callsites.mjs	141	javascript	computed import	import(pathToFileURL(registryPath)

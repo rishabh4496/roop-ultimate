@@ -1,0 +1,4 @@
+COMMAND: git rev-parse HEAD
+CWD: repo root
+EXIT=0
+0a1581153bab653d8c7257df8d6b3fd2736d8c83

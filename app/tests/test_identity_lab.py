@@ -23,6 +23,9 @@ sys.path.insert(0, APP)
 os.environ.setdefault('ROOP_SKIP_STARTUP', '1')
 
 from roop import identity_lab as lab  # noqa: E402
+from roop.recognition_registry import get_model_spec  # noqa: E402
+
+_DEFAULT_SPACE = get_model_spec("default").embedding_space_id
 
 
 def unit(*components, dim=512):
@@ -174,8 +177,11 @@ class RoutesOverTheRealApp(unittest.TestCase):
         self.lib = tempfile.mkdtemp(prefix='lab_lib_')
         self.patch = mock.patch.object(self.routes_faceset, '_faceset_library_dir', lambda: self.lib)
         self.patch.start()
+        self._terms_patch = mock.patch('intended_use.acknowledged', return_value=True)
+        self._terms_patch.start()
 
     def tearDown(self):
+        self._terms_patch.stop()
         self.patch.stop()
         fm = self.fm
         for lst, saved in zip((fm.fm_thumbs, fm.fm_images, fm.fm_scores, fm.fm_meta, fm.fm_faces), self._saved):
@@ -241,7 +247,7 @@ class RoutesOverTheRealApp(unittest.TestCase):
         rng = np.random.default_rng(abs(hash(name)) % 1000)
         img = (rng.random((160, 160, 3)) * 255).astype(np.uint8)
         path = os.path.join(self.lib, f'{name}.fsz')
-        write_blended_fsz(path, emb, img, None, name)
+        write_blended_fsz(path, emb, img, None, name, _DEFAULT_SPACE)
         return path
 
     def test_candidates_blend_and_save_round_trip(self):
@@ -265,7 +271,7 @@ class RoutesOverTheRealApp(unittest.TestCase):
         self.assertAlmostEqual(linear['cosine_to_each'][0], 0.9487, places=3)      # 0.75/sqrt(0.75^2+0.25^2)
         self.assertEqual([c['label'] for c in blend['components']], ['alice', 'bob'])
 
-        saved = self.client.post('/api/facemgr/morph/save', json={'components': comps, 'name': 'Mix A'}).json()
+        saved = self.client.post('/api/facemgr/morph/save', json={'components': comps, 'name': 'Mix A', 'consent_attested': True}).json()
         self.assertEqual(saved['saved'], 'Mix A')
         path = os.path.join(self.lib, 'Mix A.fsz')
         self.assertTrue(os.path.isfile(path))
@@ -287,8 +293,8 @@ class RoutesOverTheRealApp(unittest.TestCase):
         self._library_identity('alice', unit(1))
         self._library_identity('bob', unit(0, 1))
         comps = [{'id': 'lib:alice.fsz', 'weight': 1}, {'id': 'lib:bob.fsz', 'weight': 1}]
-        a = self.client.post('/api/facemgr/morph/save', json={'components': comps, 'name': 'Mix'}).json()
-        b = self.client.post('/api/facemgr/morph/save', json={'components': comps, 'name': 'Mix'}).json()
+        a = self.client.post('/api/facemgr/morph/save', json={'components': comps, 'name': 'Mix', 'consent_attested': True}).json()
+        b = self.client.post('/api/facemgr/morph/save', json={'components': comps, 'name': 'Mix', 'consent_attested': True}).json()
         self.assertNotEqual(a['saved'], b['saved'])
         self.assertEqual(len([f for f in os.listdir(self.lib) if f.endswith('.fsz')]), 4)
 
@@ -299,7 +305,7 @@ class RoutesOverTheRealApp(unittest.TestCase):
                            ([{'id': 'lib:alice.fsz', 'weight': 1}, {'id': 'lib:nobody.fsz', 'weight': 1}], 'not found'),
                            ([{'id': 'lib:alice.fsz', 'weight': 0}, {'id': 'lib:alice.fsz', 'weight': 0}], 'once')):
             for route in ('blend', 'save', 'preview'):
-                r = self.client.post(f'/api/facemgr/morph/{route}', json={'components': comps})
+                r = self.client.post(f'/api/facemgr/morph/{route}', json={'components': comps, 'consent_attested': True})
                 self.assertEqual(r.status_code, 400, (route, why))
                 self.assertIn(why, r.json()['message'])
 
@@ -341,7 +347,7 @@ class RoutesOverTheRealApp(unittest.TestCase):
             self.assertEqual(sorted(calls), ['old_a.fsz', 'old_b.fsz'],
                              'the blend readout runs the detector once per file, then reads the cache')
             n = len(calls)
-            saved = self.client.post('/api/facemgr/morph/save', json={'components': comps, 'name': 'From legacy'})
+            saved = self.client.post('/api/facemgr/morph/save', json={'components': comps, 'name': 'From legacy', 'consent_attested': True})
             self.assertEqual(saved.status_code, 200, saved.text)
             self.assertEqual(len(calls) - n, 1, 'only the dominant identity is re-detected, for its anchor image')
 
@@ -354,6 +360,26 @@ class RoutesOverTheRealApp(unittest.TestCase):
                 {'id': 'lib:faceless.fsz', 'weight': 1}, {'id': 'lib:alice.fsz', 'weight': 1}]})
         self.assertEqual(r.status_code, 400)
         self.assertIn("no face found in 'faceless.fsz'", r.json()['message'])
+
+    def test_a_legacy_archive_with_bad_member_crc_is_a_400(self):
+        import zipfile
+        import routes_identity_lab as L
+
+        path = os.path.join(self.lib, 'corrupt.fsz')
+        with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr('0.png', b'not-a-real-png')
+        with open(path, 'rb') as source:
+            blob = source.read()
+        with open(path, 'wb') as target:
+            target.write(blob.replace(b'not-a-real-png', b'not-a-fake-png', 1))
+        self._library_identity('alice', unit(1))
+
+        with mock.patch.object(L, '_embedding_cache', {}):
+            response = self.client.post('/api/facemgr/morph/blend', json={'components': [
+                {'id': 'lib:corrupt.fsz', 'weight': 1}, {'id': 'lib:alice.fsz', 'weight': 1}]})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('invalid or corrupt .fsz ZIP archive', response.json()['message'])
 
     def test_a_real_insightface_face_can_anchor_a_blend(self):
         """insightface's Face is a dict subclass that copy.copy cannot copy and whose normed_embedding is a
@@ -381,7 +407,7 @@ class RoutesOverTheRealApp(unittest.TestCase):
                            pose=[0.0, 0.0, 0.0])
         img = (np.random.default_rng(5).random((96, 96, 3)) * 255).astype(np.uint8)
         path = os.path.join(self.lib, 'anchored.fsz')
-        L.write_blended_fsz(path, unit(0, 1), img, face, 'anchored')
+        L.write_blended_fsz(path, unit(0, 1), img, face, 'anchored', _DEFAULT_SPACE)
         self.assertAlmostEqual(float(face['embedding'][0]), 21.0, places=3,
                                msg='the anchor face passed in must not be mutated (it is the loaded source\'s own)')
         from roop.faceset_v2 import read_faceset_archive
@@ -395,7 +421,7 @@ class RoutesOverTheRealApp(unittest.TestCase):
         callable' into a message that read like the user's mistake."""
         import routes_identity_lab as L
         with mock.patch.object(L, '_prepared', side_effect=TypeError('bug')):
-            r = self.client.post('/api/facemgr/morph/save', json={'components': []})
+            r = self.client.post('/api/facemgr/morph/save', json={'components': [], 'consent_attested': True})
         self.assertEqual(r.status_code, 500)
 
     def test_a_weight_that_is_not_a_number_is_a_400(self):

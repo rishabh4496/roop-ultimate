@@ -66,7 +66,7 @@ def track_source_index(binding):
 from roop.procmgr_runtime import (_TRACK_OCC_ABSORB, _TRACK_OCC_ABSORB_MAX, _TRACK_POSE_WEIGHT,
                                   _POSE_W_FULL_DEG, _POSE_W_ZERO_DEG, _POSE_W_FLOOR)
 from roop.procmgr_runtime import (_DEBUG_MATCH, _TRACK_EMB_MAX, _TRACK_ASSIGN_MAX,
-                                  _TRACK_ASSIGN_MARGIN, _TRACK_ASSIGN_FLOOR,
+                                  _TRACK_ASSIGN_FLOOR,
                                   _TRACK_ASSIGN_FLOOR_ADAFACE,
                                   _TRACK_ASSIGN_MIN_OBS, _TRACK_REID_MAX,
                                   _TRACK_STITCH, _TRACK_STITCH_GAP,
@@ -77,10 +77,10 @@ from roop.procmgr_runtime import (_DEBUG_MATCH, _TRACK_EMB_MAX, _TRACK_ASSIGN_MA
                                   _INTERP_MAX_TRAVEL, _INTERP_MAX_SCALE,
                                   _INTERP_COLLIDE_FRAC,
                                   _COAST_FRAMES, _COAST_LOST_FRAMES,
-                                  _COAST_MIN_HITS, _TRACK_COST,
+                                  _COAST_MIN_HITS,
                                   _FLOW_COAST, _FLOW_MAX_GAP, _FLOW_ALIGN,
                                   _BYSTANDER_VETO, _BYSTANDER_MIN_OBS)
-from roop.association_cost import composite_cost, legacy_cost, propagate_kps
+from roop.association_cost import legacy_cost
 from roop.flow_coast import (FlowCoaster, bridge_gap, spread_residual, chain_policy,
                              SUBSTITUTE, REFRESH, CONTINUE, REANCHOR)
 from roop.bystander_bank import TargetBank, bystanders_from_tracks
@@ -90,6 +90,7 @@ from roop import session_pool
 from roop.face_util import get_all_faces, analysis_pooled
 from roop import face_contact
 from roop import recognizer_adaface as _ada
+from roop.recognition_registry import get_model_spec
 from roop.utilities import compute_cosine_distance
 from roop.procmgr_runtime import _prof, _gpu_guard, pause_scope, wait_while_paused, PROGRESS_BAR_FORMAT, _TRACK_OVERLAP_FRAC, ChunkedProgress, bar_write, publish_eta, audit_detect_frame_begin, audit_detect_miss_here
 from roop.temporal_tracker import TemporalFaceTracker
@@ -97,6 +98,39 @@ from roop.range_seek import seeker_for
 from roop import stage_telemetry as _stage_telemetry
 from roop.stage2_plan import (build_stage2_plan, check as stage2_check,
                               summary as stage2_summary)
+
+
+def _embedding_update_allowed(reference, candidate, max_distance):
+    try:
+        distance = float(compute_cosine_distance(reference, candidate))
+        threshold = float(max_distance)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return bool(np.isfinite(distance) and np.isfinite(threshold) and distance <= threshold)
+
+
+def _linear_assignment_with_unmatched(cost_matrix, unmatched_cost=1e4):
+    """Solve gated pairs with explicit per-face and per-track unmatched choices."""
+    from scipy.optimize import linear_sum_assignment
+
+    costs = np.asarray(cost_matrix, dtype=np.float64)
+    if costs.ndim != 2 or not np.isfinite(unmatched_cost) or unmatched_cost <= 0:
+        return []
+    n_faces, n_tracks = costs.shape
+    if not n_faces or not n_tracks:
+        return []
+    invalid_cost = max(1e5, 2.0 * float(unmatched_cost) + 1.0)
+    size = n_faces + n_tracks
+    augmented = np.full((size, size), invalid_cost, dtype=np.float64)
+    usable = np.isfinite(costs) & (costs >= 0.0)
+    augmented[:n_faces, :n_tracks] = np.where(usable, costs, invalid_cost)
+    augmented[np.arange(n_faces), n_tracks + np.arange(n_faces)] = unmatched_cost
+    augmented[n_faces + np.arange(n_tracks), np.arange(n_tracks)] = unmatched_cost
+    augmented[n_faces:, n_tracks:] = 0.0
+    rows, cols = linear_sum_assignment(augmented)
+    return sorted((int(r), int(c)) for r, c in zip(rows, cols)
+                  if r < n_faces and c < n_tracks and usable[r, c]
+                  and costs[r, c] < unmatched_cost)
 
 
 class _DetectionResult(list):
@@ -134,8 +168,34 @@ def no_source_reason(dd, near, assign_max):
 
 
 def identity_weight(face):
-    """How much one observation counts toward its track's IDENTITY mean (0..1]."""
-    return 1.0
+    """How much one observation counts toward its track's IDENTITY mean (0..1].
+
+    1.0 up to _POSE_W_FULL_DEG of yaw, then linearly down to _POSE_W_FLOOR at
+    _POSE_W_ZERO_DEG and flat beyond, read off the 5 keypoints (solve_pose_5pt
+    convention, see roop/head_pose.py). A face with no usable keypoints, or
+    with weighting disabled, counts 1.0 -- exactly the old unweighted mean.
+    See _TRACK_POSE_WEIGHT in roop/procmgr_runtime.py for why.
+    """
+    if not _TRACK_POSE_WEIGHT:
+        return 1.0
+    kps = getattr(face, 'kps', None)
+    if kps is None:
+        return 1.0
+    try:
+        from roop.head_pose import head_pose_from_kps
+        hp = head_pose_from_kps(kps)
+    except Exception as _exc:                       # a malformed test double, not a real face
+        _swallowed("roop/procmgr_tracking.py:identity_weight", _exc, "unweighted")
+        return 1.0
+    if hp is None or not np.isfinite(hp.yaw):
+        return 1.0
+    a = abs(float(hp.yaw))
+    if a <= _POSE_W_FULL_DEG:
+        return 1.0
+    if a >= _POSE_W_ZERO_DEG:
+        return _POSE_W_FLOOR
+    t = (a - _POSE_W_FULL_DEG) / (_POSE_W_ZERO_DEG - _POSE_W_FULL_DEG)
+    return float(1.0 - t * (1.0 - _POSE_W_FLOOR))
 
 
 def _readahead_depth(cap, budget_mb=256.0, lo=4, hi=16):
@@ -554,7 +614,8 @@ class TrackingMixin:
         from roop.trt_health import frame_scope
 
         @frame_scope()
-        def _run_detect(fr, crop_bbox, expected_count=None, rescue_ok=True):
+        def _run_detect(fr, crop_bbox, expected_count=None, rescue_ok=True,
+                        rotation_action=None):
             def _cache_identity_embeddings(faces):
                 # Target-assignment identity uses one metric for the whole run.
                 # Temporal association below intentionally remains the existing
@@ -587,7 +648,10 @@ class TrackingMixin:
                 # call is exactly what it always was. ROI crops skip the rescue ladder
                 # across all tiers; the full-frame path below covers a miss (no face, or
                 # fewer faces than the people selected).
-                faces = get_all_faces_in_roi(fr, crop_bbox, rescue=False)
+                roi_options = ({"rotation_action": rotation_action}
+                               if rotation_action is not None else {})
+                faces = get_all_faces_in_roi(fr, crop_bbox, rescue=False,
+                                             **roi_options)
                 # A ROI is drawn around the tracks that are LIVE. It cannot see a
                 # person nobody is tracking any more - and a person whose head is
                 # turned away from the camera, or whose face is lying sideways in
@@ -661,7 +725,7 @@ class TrackingMixin:
                 rescue_backoff.record(f_idx, st[0], st[1])
 
         def _detect_one(fr, crop_bbox=None, expected_count=None, skip_detection=False,
-                        rescue_ok=True):
+                        rescue_ok=True, rotation_action=None):
             # Runs inside a pool worker, one at a time per worker (ThreadPoolExecutor
             # caps concurrency at pool_workers == the analyser pool size), so this is
             # real GPU/model time, not queue-wait — lease_face_analyser() should never
@@ -679,7 +743,8 @@ class TrackingMixin:
                     return _DetectionResult([], mode='coast')
                 with _prof('track_detect'), _gpu_guard(pooled=True):
                     with _prof('detection'):
-                        return _run_detect(fr, crop_bbox, expected_count, rescue_ok)
+                        return _run_detect(fr, crop_bbox, expected_count, rescue_ok,
+                                           rotation_action)
 
 
         def _gray_of(frame):
@@ -847,42 +912,26 @@ class TrackingMixin:
             # Global Hungarian matching (Linear Sum Assignment) for detected faces to active tracks
             best_assignments = {}
             if active and faces:
-                from scipy.optimize import linear_sum_assignment
                 cost_matrix = np.full((len(faces), len(active)), 1e5, dtype=np.float32)
                 for fi, face in enumerate(faces):
                     bb = np.asarray(face.bbox, dtype=np.float32)
                     e = np.asarray(face.embedding, dtype=np.float32)
                     is_dirty = face_contact.unreliable(face)
-                    _fkps = getattr(face, 'kps', None)
-                    _fpose = getattr(face, 'pose', None)
-                    try:
-                        _fcon = float(face.get('_emb_contam', 0.0) or 0.0)
-                    except (AttributeError, TypeError, ValueError):   # a test double with no .get
-                        _fcon = 0.0
                     for ti, t in enumerate(active):
                         pred_bb = _predict_bbox(t, f_idx)
                         iou = self._bbox_iou(bb, pred_bb)
                         if iou < IOU_MIN:
                             continue
                         cos_dist = compute_cosine_distance(t['emb_mean'], e)
-                        if _TRACK_COST == 'legacy':
-                            cost = legacy_cost(iou, cos_dist, is_dirty, IOU_MIN, EMB_MAX)
-                        else:
-                            # Stage 16 composite: identity + GIoU + keypoint +
-                            # pose against the track's PROPAGATED prior. The
-                            # keypoint term is what separates two faces whose
-                            # boxes overlap in contact (see association_cost).
-                            cost = composite_cost(
-                                bb, _fkps, _fpose, cos_dist, _fcon, is_dirty,
-                                pred_bb,
-                                propagate_kps(t.get('kps'), t.get('kps_box'), pred_bb),
-                                t.get('pose'), IOU_MIN, EMB_MAX)
+                        # Source binding later consumes these track observations.
+                        # Keep the historical cost here until composite terms have
+                        # subject-disjoint calibration. Stage 16 measured contact-case
+                        # gains from composite, so this may reduce that recall benefit.
+                        cost = legacy_cost(iou, cos_dist, is_dirty, IOU_MIN, EMB_MAX)
                         if cost is not None:
                             cost_matrix[fi, ti] = cost
-                row_ind, col_ind = linear_sum_assignment(cost_matrix)
-                for r, c in zip(row_ind, col_ind):
-                    if cost_matrix[r, c] < 1e4:
-                        best_assignments[r] = active[c]
+                for r, c in _linear_assignment_with_unmatched(cost_matrix):
+                    best_assignments[r] = active[c]
 
             for face_idx, face in enumerate(faces):
                 bbox = np.asarray(face.bbox, dtype=np.float32)
@@ -948,14 +997,16 @@ class TrackingMixin:
                         v_norms = np.linalg.norm(ret_embs, axis=1)
                         denom = np.maximum(v_norms * u_norm, 1e-7)
                         ret_dists = 1.0 - (np.dot(ret_embs, emb) / denom)
-
-                        min_k = int(np.argmin(ret_dists))
-                        min_d = float(ret_dists[min_k])
-                        if min_d <= REID_MAX and min_d < best_reid_dist:
-                            best_reid, best_reid_dist = ret_candidates[min_k], min_d
-                            is_retired = True
-                        elif min_d <= EMB_MAX:
-                            near_miss = True
+                        finite_mask = np.isfinite(ret_dists)
+                        if np.any(finite_mask):
+                            safe_dists = np.where(finite_mask, ret_dists, np.inf)
+                            min_k = int(np.argmin(safe_dists))
+                            min_d = float(safe_dists[min_k])
+                            if min_d <= REID_MAX and min_d < best_reid_dist:
+                                best_reid, best_reid_dist = ret_candidates[min_k], min_d
+                                is_retired = True
+                            elif min_d <= EMB_MAX:
+                                near_miss = True
 
                     if best_reid is None and near_miss:
                         # Not lost: the face starts a track of its own below,
@@ -1124,11 +1175,13 @@ class TrackingMixin:
                                     best['id_wsum'] = best['id_wsum'] + emb.astype(np.float64) * _w
                                     best['id_w'] = float(best.get('id_w') or 0.0) + _w
                         if ada_emb is not None:
-                            if best.get('emb_dirty') or not best.get('ada_n'):
+                            if (best.get('emb_dirty') or not best.get('ada_n')
+                                    or best.get('ada_mean') is None):
                                 best['ada_sum'] = np.asarray(ada_emb, dtype=np.float64).copy()
                                 best['ada_n'] = 1
                                 best['ada_mean'] = np.asarray(ada_emb, dtype=np.float32).copy()
-                            else:
+                            elif _embedding_update_allowed(best['ada_mean'], ada_emb,
+                                                           _ada.DIST_THRESHOLD):
                                 best['ada_sum'] = (np.asarray(best['ada_sum'], np.float64)
                                                    + np.asarray(ada_emb, np.float64))
                                 best['ada_n'] = int(best.get('ada_n') or 0) + 1
@@ -1409,11 +1462,14 @@ class TrackingMixin:
                         idx, frame.shape, force_full=(idx in shot_boundaries or hinted))
                     crop_bbox = (detect_plan.roi if detect_plan.mode == 'roi'
                                  else None)
+                    rotation_action = (detect_plan.rotation_action
+                                       if detect_plan.mode == 'roi' else None)
                     skip_detection = detect_plan.mode == 'coast'
                 else:
                     detect_plan = None
                     crop_bbox = (_predict_bbox(active[0], idx)
                                  if ROI_CROP and len(active) == 1 else None)
+                    rotation_action = None
                     skip_detection = False
                 target_expected = _people_expected()
                 expected_count = len(active) if (len(active) > 1) else target_expected
@@ -1426,7 +1482,8 @@ class TrackingMixin:
                     _rok = (rescue_backoff.allow(idx, cut=(idx in shot_boundaries))
                             if rescue_backoff is not None else True)
                     in_flight.append((idx, det_executor.submit(
-                        _detect_one, frame, crop_bbox, expected_count, skip_detection, _rok)))
+                        _detect_one, frame, crop_bbox, expected_count, skip_detection,
+                        _rok, rotation_action)))
                     max_in_flight = pool_workers + 2
                     if len(in_flight) >= max_in_flight:
                         done_idx, done_fut = in_flight.popleft()
@@ -1458,7 +1515,8 @@ class TrackingMixin:
                                     if rescue_backoff is not None else True)
                             with _prof('track_detect'), _gpu_guard(pooled=analysis_pooled(), owner='analysis'):
                                 with _prof('detection'):
-                                    faces = _run_detect(frame, crop_bbox, expected_count, _rok)
+                                    faces = _run_detect(frame, crop_bbox, expected_count,
+                                                        _rok, rotation_action)
                         with _prof('track_consume'):
                             _consume(idx, faces)
                         _note_rescue(idx, faces)
@@ -1738,11 +1796,9 @@ class TrackingMixin:
             src = track_src.get(t['id'])
             rows.append((n_frames, t, near, dd, src))
         if rows:
-            summary_margin = _ada.scale(
-                _TRACK_ASSIGN_MARGIN,
-                getattr(self.options, 'face_distance_threshold', 0.75))
-            print(f"[Track] per-track assignment (gate {assign_max:.2f}; below it is the "
-                  f"same person, 1.0+ is somebody else):", flush=True)
+            print(f"[Track] per-track assignment (absolute gate {assign_max:.2f}; "
+                  f"relative/global cost margins disabled pending calibration; "
+                  f"below it is the same person, 1.0+ is somebody else):", flush=True)
             for n_frames, t, near, dd, src in sorted(rows, key=lambda r: -r[0]):
                 ds = ' '.join(f'p{g}={d:.2f}' for g, d in sorted(dd.items()))
                 if src is not None and t['id'] in inherited:
@@ -1752,7 +1808,13 @@ class TrackingMixin:
                 elif src is not None:
                     verdict = f'-> source {src}'
                 else:
-                    verdict = f'-> NO SOURCE ({no_source_reason(dd, near, assign_max)})'
+                    if t['id'] in getattr(self, '_identity_assignment_ambiguous_tracks', ()):
+                        refusal = 'global assignment ambiguous'
+                    elif t['id'] in getattr(self, '_identity_assignment_no_source_tracks', ()):
+                        refusal = 'matched identity has no source faceset'
+                    else:
+                        refusal = no_source_reason(dd, near, assign_max)
+                    verdict = f'-> NO SOURCE ({refusal})'
                 note = '' if src is not None else _overlap_note(t['id'])
                 span_note = f"  [{int(t.get('first_seen', 0))}..{int(t.get('last_seen', 0))}]"
                 print(f"    track {t['id']:>3}  frames {n_frames:>5} ({100.0 * n_frames / span:4.1f}% of clip)"
@@ -1763,11 +1825,33 @@ class TrackingMixin:
                           f"obs={t.get('emb_n')} assign_max={assign_max} "
                           f"-> src={track_src.get(t['id'])}")
         matched = sum(1 for v in track_src.values() if v is not None)
+        assignment_evidence = (getattr(self, '_track_assignment_diagnostics', {})
+                               .get('global_assignment_evidence', []))
+        assignment_diag = getattr(self, '_track_assignment_diagnostics', {})
+        print(f"[TrackAssignment] identity_metric={assignment_diag.get('identity_metric')} "
+              f"identity_space_id={assignment_diag.get('identity_embedding_space_id')} "
+              f"embedding_key={assignment_diag.get('identity_embedding_key')} "
+              f"target_bank_space={assignment_diag.get('target_bank_embedding_space_id')} "
+              f"bystander_bank_space={assignment_diag.get('bystander_embedding_space_id')} "
+              f"same_space={assignment_diag.get('bystander_same_space')}", flush=True)
+        for evidence in assignment_evidence:
+            gap = evidence.get('mean_cost_gap')
+            gap_text = 'none' if gap is None else f'{gap:.6f}'
+            next_text = ('none' if evidence.get('next_cost') is None
+                         else f"{evidence['next_cost']:.6f}")
+            print(f"[TrackAssignment] round={evidence.get('round')} "
+                  f"cardinality={evidence.get('cardinality')} "
+                  f"best_cost={evidence.get('best_cost'):.6f} "
+                  f"next_cost={next_text} "
+                  f"mean_gap={gap_text} margin={evidence.get('margin'):.6f} "
+                  f"margin_calibrated={str(evidence.get('margin_calibrated')).lower()} "
+                  f"ambiguous_tracks={len(getattr(self, '_identity_assignment_ambiguous_tracks', ()))}",
+                  flush=True)
         print(f'[Track] {len(tracks)} tracks over {len(per_frame)} frames'
               + (f' (stitched down from {_pre_stitch})' if stitch_alias else '')
               + f', {matched} matched to a source (gate {assign_max:.2f})'
-              + (f', {refused_margin} refused as too far from their person\'s '
-                 f'closest track (margin {summary_margin})' if refused_margin else '')
+              + (f', {refused_margin} refused by uncalibrated ambiguity or pin policy'
+                 if refused_margin else '')
               + (f', {self._bystander_refused} (track, person) pair(s) refused as '
                  f'closer to a registered bystander'
                  if getattr(self, '_bystander_refused', 0) else '')
@@ -2197,18 +2281,16 @@ class TrackingMixin:
         track keeps breaking produces fragments that interleave with the main
         track, so their spans overlap heavily while they never share a frame.
 
-        Three gates, in the order they run:
+        Automatic bindings use these checks, in order:
 
         1. ABSOLUTE (_TRACK_ASSIGN_MAX): the track's mean must be close enough to
            one of the person's captured angles at all. Tighter than per-frame
            matching because this decision is durable — see the constant.
         2. CONCURRENCY (_TRACK_OVERLAP_FRAC): a track that runs at the same time
            as one this person already owns is a second body, not a handoff.
-        3. MARGIN (_TRACK_ASSIGN_MARGIN): a person's later tracks must sit near
-           its FIRST (closest) one. Gate 2 is silent about a track that never
-           coincides with the target — which is exactly a bystander's track
-           fragment during a stretch where the target is off screen, the case
-           where the wrong face was inheriting the swap.
+        3. AMBIGUITY: without a calibrated margin, same-shot alternatives must
+           be globally unique. Any feasible alternative abstains for the whole
+           competing component; no guessed cost-gap threshold is used.
 
         A track refused by any gate keeps its frames; they fall through to
         per-frame matching in the swap loop, so a genuine face still swaps — it
@@ -2221,6 +2303,15 @@ class TrackingMixin:
         threshold = self.options.face_distance_threshold
         identity_threshold = _ada.active_threshold(threshold)
         identity_active = _ada.ready()
+        identity_metric = _ada.metric_name()
+        expected_metric = 'adaface' if identity_active else 'w600k'
+        if identity_metric != expected_metric:
+            raise RuntimeError(
+                f"identity metric {identity_metric!r} does not match the active "
+                f"embedding path {expected_metric!r}")
+        identity_embedding_key = 'ada_mean' if identity_active else 'emb_mean'
+        identity_space_id = get_model_spec(
+            'adaface' if identity_active else 'default').embedding_space_id
 
         def _track_identity_embedding(track):
             """Vector used for captured-target identity, never mixed metrics."""
@@ -2243,8 +2334,6 @@ class TrackingMixin:
         # rescaled together for an AdaFace run. Defaults are unchanged.
         gate_max = (_ada.scale(_TRACK_ASSIGN_MAX, threshold)
                     if identity_active else _TRACK_ASSIGN_MAX)
-        gate_margin = (_ada.scale(_TRACK_ASSIGN_MARGIN, threshold)
-                       if identity_active else _TRACK_ASSIGN_MARGIN)
         # Not rescaled: calibrated on AdaFace itself (see the constant).
         gate_floor = (_TRACK_ASSIGN_FLOOR_ADAFACE
                       if identity_active else _TRACK_ASSIGN_FLOOR)
@@ -2256,6 +2345,24 @@ class TrackingMixin:
                           if identity_active else _TRACK_INHERIT_MARGIN)
 
         persons = self._person_angle_indices()
+        association_matrix = {
+            (t['id'], g): None for t in tracks for g in persons}
+        candidate_eligible_matrix = {
+            (t['id'], g): False for t in tracks for g in persons}
+        eligible_swap_matrix = {
+            (t['id'], g): False for t in tracks for g in persons}
+        assignment_decisions = {
+            (t['id'], g): 'missing-evidence' for t in tracks for g in persons}
+
+        def _close_out_other_person_candidates(tid, selected_group, reason):
+            for other_group in persons:
+                if other_group == selected_group:
+                    continue
+                key = (tid, other_group)
+                if assignment_decisions.get(key) in (
+                        'eligible', 'eligible-minobs-rescue',
+                        'eligible-for-global-assignment'):
+                    assignment_decisions[key] = reason
 
         # Binding a track to a source is durable and is decided from the track's
         # MEAN embedding, so it is gated tighter than one-frame matching — the
@@ -2272,19 +2379,36 @@ class TrackingMixin:
         # bank lets the loop below refuse to hand a person's source to a track
         # that sits closer to one of them than to that person.
         bystanders = None
+        target_bank_space_id = None
+        bystander_space_id = None
         self._bystander_refused = 0
         if _BYSTANDER_VETO and persons and len(tracks) > 1:
             _gallery = [_target_identity_embedding(self.target_face_datas[ti])
                         for tis in persons.values() for ti in tis]
-            _tbank = TargetBank([e for e in _gallery if e is not None])
+            _tbank = TargetBank(
+                [e for e in _gallery if e is not None],
+                embedding_space_id=identity_space_id)
+            target_bank_space_id = _tbank.embedding_space_id
             if len(_tbank):
                 bystanders = bystanders_from_tracks(
                     tracks, _tbank,
                     exclude_below=max(0.0, 1.0 - (assign_max + 0.10)),
                     min_obs=_BYSTANDER_MIN_OBS,
-                    embedding_key='ada_mean' if identity_active else 'emb_mean')
+                    embedding_key=identity_embedding_key,
+                    embedding_space_id=identity_space_id)
                 if not len(bystanders):
                     bystanders = None
+                else:
+                    bystander_space_id = bystanders.embedding_space_id
+
+        bystander_same_space = (
+            bystanders is None
+            or (target_bank_space_id == identity_space_id
+                and bystander_space_id == identity_space_id))
+        if not bystander_same_space:
+            raise RuntimeError(
+                "target and bystander banks do not share the active registered "
+                f"identity space {identity_space_id!r}")
 
         candidates = []
         track_map = {t['id']: t for t in tracks}
@@ -2303,7 +2427,9 @@ class TrackingMixin:
                     continue
                 d = min(compute_cosine_distance(e, t_emb) for e in embs)
                 photo_d[(t['id'], g)] = d
+                association_matrix[(t['id'], g)] = float(d)
                 strong = d <= assign_max
+                minobs_rescued = False
                 if not strong and _TRACK_ASSIGN_MIN_OBS > 0:
                     # The mean failed, but check whether enough of this
                     # track's OWN individual frames are unambiguous direct
@@ -2330,25 +2456,33 @@ class TrackingMixin:
                             hit_frames.append(f_idx)
                             if hits >= _TRACK_ASSIGN_MIN_OBS:
                                 strong = True
+                                minobs_rescued = True
                                 if not _DEBUG_MATCH:
                                     break
                     if strong and _DEBUG_MATCH:
                         print(f"[MINOBS] track {t['id']} rescued for group {g} "
                               f"(mean d={d:.2f} > gate {assign_max:.2f}, minobs<={minobs_gate:.2f}) by "
                               f"{hits} clean frame(s): {hit_frames}", flush=True)
+                bystander_refused = False
                 if strong and bystanders is not None:
                     # Closer to a registered bystander than to this person: not
                     # this person, whatever the absolute gate says. Judged only
                     # on tracks that WOULD have bound, so the count is the number
                     # of bindings the veto actually prevented.
-                    s_b, _bi = bystanders.max_similarity(t_emb)
+                    s_b, _bi = bystanders.max_similarity(
+                        t_emb, embedding_space_id=identity_space_id)
                     if s_b > 1.0 - d:
                         self._bystander_refused += 1
                         strong = False
+                        bystander_refused = True
+                candidate_eligible_matrix[(t['id'], g)] = bool(strong)
+                assignment_decisions[(t['id'], g)] = (
+                    'eligible-minobs-rescue' if strong and minobs_rescued else
+                    'eligible' if strong else
+                    'bystander-veto' if bystander_refused else
+                    'absolute-gate-refused')
                 if strong:
                     candidates.append((d, g, t['id']))
-
-        candidates.sort(key=lambda c: c[0])
 
         # Which frames each track was actually SEEN on. `per_frame` is the scan's
         # own record and is always populated, so this is exact — including in the
@@ -2389,10 +2523,8 @@ class TrackingMixin:
         # "crop shared" (no binding to fall back on) and every hard pose fell
         # to the tighter per-frame gate -- the reported "no swap when two
         # faces are close" and the on/off flicker, on the same frames.
-        # Within a shot the margin applies exactly as before; a track in a shot
-        # this person has no accepted track in is held to the absolute gate,
-        # the same bar the per-frame matcher applies to its every frame.
-        person_anchor = {}
+        # A user pin reserves its track's shots for that explicit binding; it
+        # never becomes a soft embedding anchor for automatic decisions.
         _cut_list = sorted(int(c) for c in (getattr(self, '_shot_boundaries', None) or ()))
 
         def _shots_of(t, t_frames):
@@ -2405,19 +2537,17 @@ class TrackingMixin:
             hi = int(t.get('last_seen', lo))
             return set(range(bisect.bisect_right(_cut_list, lo),
                              bisect.bisect_right(_cut_list, hi) + 1))
-        # The first (closest) track each person accepted — the one the second
-        # pass below compares leftovers against.
         person_owner = {}
         track_src = {t['id']: None for t in tracks}
+        pinned_person_shots = set()
         refused_margin = 0
 
         # ── User pins (Stage 11) ────────────────────────────────────────────
         # A pin names a box on a frame and the source that person must get. The pre-pass track
         # passing through that box is bound to that source BEFORE any automatic gate runs - the
-        # absolute, margin and bystander gates exist to estimate exactly what the user has just
+        # absolute and bystander gates exist to estimate exactly what the user has just
         # said - and registered with the person so the concurrency gate still refuses a second
-        # track for the same person on the same frames. No `person_anchor` is set from a pin: the
-        # margin gate measures against an embedding distance, and a pin has none.
+        # track for the same person on the same frames.
         self._pinned_tracks = {}
         self._pin_report = {'pins': 0, 'bound': 0, 'unresolved': 0}
         _pins = list(getattr(roop.globals, 'identity_pins', None) or [])
@@ -2439,8 +2569,13 @@ class TrackingMixin:
                 _t = track_map[_tid]
                 track_src[_tid] = _pin['source_index']
                 self._pinned_tracks[_tid] = _pin
+                assignment_decisions[(_tid, _g)] = 'hard-pin'
+                eligible_swap_matrix[(_tid, _g)] = True
+                _close_out_other_person_candidates(
+                    _tid, _g, 'hard-pin-reserved-track-for-person')
                 person_owner.setdefault(_g, _tid)
                 _tf = self._track_frames(_t, frames_of)
+                pinned_person_shots.update((_g, sh) for sh in _shots_of(_t, _tf))
                 if _tf is not None:
                     person_assigned_frames[_g].update(_tf)
                 person_assigned_spans[_g].append(
@@ -2451,56 +2586,154 @@ class TrackingMixin:
                   f"{len(_unresolved)} unresolved (no track at the pinned box, a conflicting pin, "
                   f"or a source no selected person maps to).", flush=True)
 
-        for d, g, tid in candidates:
-            if track_src[tid] is not None:
-                continue
-            # Gate 3 — checked before the concurrency work because it is a
-            # comparison of two floats and refuses outright. Never tighter than
-            # _TRACK_ASSIGN_FLOOR: a very good anchor must not turn the margin
-            # into a stricter gate than anything else applies to this person.
-            t = track_map[tid]
-            t_shots = _shots_of(t, self._track_frames(t, frames_of))
-            anchors = [person_anchor[(g, sh)] for sh in t_shots
-                       if (g, sh) in person_anchor]
-            if (gate_margin > 0 and anchors
-                    and d > max(min(anchors) + gate_margin,
-                                gate_floor)):
-                refused_margin += 1
-                continue
-            # One person can't be in two places at once, so a track that runs
-            # CONCURRENTLY with one already given to this person is someone else.
-            # But a handoff — the same person's track breaking and restarting over
-            # an occlusion or a turn — overlaps by only a frame or two, and
-            # rejecting those fragments leaves them with no source at all: every
-            # one of their frames falls to per-frame matching and the person
-            # flickers in and out. Require a real overlap, not an incidental one.
-            t_frames = self._track_frames(t, frames_of)
-            if t_frames is not None:
-                t_len = max(1, len(t_frames))
-                overlap = len(person_assigned_frames[g].intersection(t_frames))
-            else:
-                lo = int(t.get('first_seen', t.get('last_seen', 0)))
-                hi = int(t.get('last_seen', lo))
-                t_len = max(1, hi - lo + 1)
-                overlap = sum(max(0, min(hi, b) - max(lo, a) + 1)
-                              for a, b in person_assigned_spans[g])
-            if overlap and overlap > _TRACK_OVERLAP_FRAC * t_len:
-                continue
-            mapped_src = self._resolve_target_person_source(g, rank[g])
-            if mapped_src is None or mapped_src == -1:
-                continue
-            track_src[tid] = mapped_src
-            for sh in t_shots:
-                person_anchor.setdefault((g, sh), d)
-            person_owner.setdefault(g, tid)
-            if t_frames is not None:
-                person_assigned_frames[g].update(t_frames)
-            # Spans recorded either way. The frame sets are the better evidence
-            # when they exist, but the second pass has to be able to fall back to
-            # spans when they do not — and refusing for want of evidence is only
-            # safe if the evidence is actually there to fall back ON.
-            person_assigned_spans[g].append(
-                (int(t.get('first_seen', 0)), int(t.get('last_seen', 0))))
+        from roop.selected_routing import global_assignment_with_margin
+        ambiguous_tracks = set()
+        ambiguous_persons = set()
+        no_source_tracks = set()
+        blocked_pairs = set()
+        global_assignment_evidence = []
+        # Cost-gap thresholds are not calibrated, so only globally unique
+        # assignments may bind. Candidates that compete for a track or for the
+        # same person in an overlapping shot are evaluated as one component.
+        while True:
+            feasible = []
+            feasible_shots = []
+            newly_ambiguous = set()
+            for d, g, tid in candidates:
+                if g in ambiguous_persons:
+                    assignment_decisions[(tid, g)] = 'global-assignment-ambiguous'
+                    continue
+                if (track_src[tid] is not None or tid in ambiguous_tracks
+                        or tid in no_source_tracks or (tid, g) in blocked_pairs):
+                    continue
+                # Gate 3 is checked before concurrency because it compares two
+                # distances. It cannot be stricter than the calibrated floor.
+                t = track_map[tid]
+                t_frames = self._track_frames(t, frames_of)
+                t_shots = _shots_of(t, t_frames)
+                if any((g, sh) in pinned_person_shots for sh in t_shots):
+                    refused_margin += 1
+                    newly_ambiguous.add(tid)
+                    ambiguous_tracks.add(tid)
+                    assignment_decisions[(tid, g)] = 'hard-pin-reserved-shot'
+                    blocked_pairs.add((tid, g))
+                    continue
+                # A track cannot substantially overlap another track already
+                # assigned to this person. New candidates are one-to-one within
+                # this round, then rechecked against the recorded frames/spans.
+                if t_frames is not None:
+                    t_len = max(1, len(t_frames))
+                    overlap = len(person_assigned_frames[g].intersection(t_frames))
+                else:
+                    lo = int(t.get('first_seen', t.get('last_seen', 0)))
+                    hi = int(t.get('last_seen', lo))
+                    t_len = max(1, hi - lo + 1)
+                    overlap = sum(max(0, min(hi, b) - max(lo, a) + 1)
+                                  for a, b in person_assigned_spans[g])
+                if overlap and overlap > _TRACK_OVERLAP_FRAC * t_len:
+                    assignment_decisions[(tid, g)] = 'concurrency-refused'
+                    blocked_pairs.add((tid, g))
+                    continue
+                feasible.append((d, tid, g))
+                feasible_shots.append(t_shots)
+                assignment_decisions[(tid, g)] = 'eligible-for-global-assignment'
+            if not feasible:
+                break
+
+            # A component links same-track choices and same-person choices in
+            # overlapping shots. Separate shots can still bind independently.
+            roots = list(range(len(feasible)))
+
+            def _root(index):
+                while roots[index] != index:
+                    roots[index] = roots[roots[index]]
+                    index = roots[index]
+                return index
+
+            for left in range(len(feasible)):
+                _ld, left_tid, left_group = feasible[left]
+                for right in range(left + 1, len(feasible)):
+                    _rd, right_tid, right_group = feasible[right]
+                    same_track = left_tid == right_tid
+                    same_person_same_shot = (
+                        left_group == right_group
+                        and bool(feasible_shots[left].intersection(feasible_shots[right])))
+                    if same_track or same_person_same_shot:
+                        left_root, right_root = _root(left), _root(right)
+                        if left_root != right_root:
+                            roots[right_root] = left_root
+
+            components = {}
+            for index in range(len(feasible)):
+                components.setdefault(_root(index), []).append(index)
+
+            pairs = []
+            for indices in components.values():
+                component = [feasible[index] for index in indices]
+                component_pairs, _ambiguous_rows, _ambiguous_cols, margin_evidence = (
+                    global_assignment_with_margin(component, margin=0.0))
+                margin_evidence['round'] = len(global_assignment_evidence) + 1
+                margin_evidence['margin_calibrated'] = False
+                margin_evidence['margin_status'] = (
+                    'non-unique-alternative-abstained; no margin threshold applied'
+                    if margin_evidence.get('next_cost') is not None
+                    else 'unique-assignment; no margin threshold applied')
+                margin_evidence['motion_gate_available'] = False
+                margin_evidence['motion_gate_status'] = (
+                    'unverified_prepass_track_has_bbox_velocity_without_predictive_covariance')
+                global_assignment_evidence.append(margin_evidence)
+                if margin_evidence.get('next_cost') is not None:
+                    component_tracks = {tid for _d, tid, _g in component}
+                    new_tracks = component_tracks - ambiguous_tracks
+                    newly_ambiguous.update(new_tracks)
+                    refused_margin += len(new_tracks)
+                    ambiguous_tracks.update(component_tracks)
+                    for _d, _tid, _g in component:
+                        assignment_decisions[(_tid, _g)] = 'global-assignment-ambiguous'
+                    continue
+                pairs.extend(component_pairs)
+                chosen = set(component_pairs)
+                for _d, _tid, _g in component:
+                    if (_tid, _g) not in chosen:
+                        assignment_decisions[(_tid, _g)] = 'not-chosen-by-global-assignment'
+
+            if not pairs:
+                if newly_ambiguous:
+                    continue
+                break
+
+            distance_by_pair = {(tid, g): d for d, tid, g in feasible}
+            progress = False
+            for tid, g in pairs:
+                d = distance_by_pair[(tid, g)]
+                mapped_src = self._resolve_target_person_source(g, rank[g])
+                if mapped_src is None or mapped_src == -1:
+                    # Do not let a globally selected identity with no source be
+                    # rerouted to another person by a later pass.
+                    no_source_tracks.add(tid)
+                    assignment_decisions[(tid, g)] = 'no-source-for-global-identity'
+                    _close_out_other_person_candidates(
+                        tid, g, 'blocked-by-no-source-identity')
+                    continue
+                t = track_map[tid]
+                t_frames = self._track_frames(t, frames_of)
+                t_shots = _shots_of(t, t_frames)
+                track_src[tid] = mapped_src
+                assignment_decisions[(tid, g)] = 'assigned'
+                eligible_swap_matrix[(tid, g)] = True
+                _close_out_other_person_candidates(
+                    tid, g, 'track-assigned-to-another-person')
+                person_owner.setdefault(g, tid)
+                if t_frames is not None:
+                    person_assigned_frames[g].update(t_frames)
+                person_assigned_spans[g].append(
+                    (int(t.get('first_seen', 0)), int(t.get('last_seen', 0))))
+                progress = True
+            if not progress and not newly_ambiguous:
+                break
+
+        self._identity_assignment_ambiguous_tracks = frozenset(ambiguous_tracks)
+        self._identity_assignment_no_source_tracks = frozenset(no_source_tracks)
 
         # ── Second pass: judge the leftovers against the TRACK, not the photo ──
         #
@@ -2540,7 +2773,8 @@ class TrackingMixin:
             if src is None:
                 continue
             for g in persons:
-                r = self.options.selected_index if single_person else rank[g]
+                r = (self.options.selected_index if single_person
+                     else self._resolve_target_person_source(g, rank[g]))
                 if r == src and tid not in person_tracks[g]:
                     person_tracks[g].append(tid)
                     break
@@ -2572,7 +2806,8 @@ class TrackingMixin:
                 for t in tracks:
                     tid = t['id']
                     t_identity = _track_identity_embedding(t)
-                    if track_src.get(tid) is not None or t_identity is None:
+                    if (track_src.get(tid) is not None or t_identity is None
+                            or tid in ambiguous_tracks or tid in no_source_tracks):
                         continue
                     t_frames = self._track_frames(t, frames_of)
                     best = None
@@ -2650,6 +2885,10 @@ class TrackingMixin:
                         continue
                     track_src[tid] = mapped_src
                     inherited[tid] = (via, d)
+                    assignment_decisions[(tid, g)] = 'assigned-by-track-inheritance'
+                    eligible_swap_matrix[(tid, g)] = True
+                    _close_out_other_person_candidates(
+                        tid, g, 'track-inherited-by-another-person')
                     person_tracks.setdefault(g, []).append(tid)
                     progress = True
                     if t_frames is not None:
@@ -2710,7 +2949,8 @@ class TrackingMixin:
 
             for t in tracks:
                 tid = t['id']
-                if track_src.get(tid) is not None:
+                if (track_src.get(tid) is not None or tid in ambiguous_tracks
+                        or tid in no_source_tracks):
                     continue
                 t_frames = self._track_frames(t, frames_of)
                 if not t_frames:
@@ -2779,6 +3019,10 @@ class TrackingMixin:
                 mapped_src = self._resolve_target_person_source(target_g, rank[target_g])
                 if mapped_src is not None and mapped_src != -1:
                     track_src[tid] = mapped_src
+                    assignment_decisions[(tid, target_g)] = 'assigned-by-elimination'
+                    eligible_swap_matrix[(tid, target_g)] = True
+                    _close_out_other_person_candidates(
+                        tid, target_g, 'track-assigned-by-elimination')
                 inherited[tid] = (claimant, -1.0)  # negative distance = elimination, not a distance
                 person_tracks.setdefault(target_g, []).append(tid)
                 person_assigned_frames[target_g].update(t_frames)
@@ -2798,6 +3042,24 @@ class TrackingMixin:
         self._over_gate_fallback_cap = (
             min(identity_threshold, gate_floor) if gate_floor > 0 else identity_threshold
         )
+
+        self._track_assignment_diagnostics = {
+            'association_matrix': dict(association_matrix),
+            'candidate_eligible_matrix': dict(candidate_eligible_matrix),
+            'eligible_swap_matrix': dict(eligible_swap_matrix),
+            'assignment_decisions': dict(assignment_decisions),
+            'track_source': dict(track_src),
+            'ambiguous_tracks': frozenset(ambiguous_tracks),
+            'ambiguous_persons': frozenset(ambiguous_persons),
+            'no_source_tracks': frozenset(no_source_tracks),
+            'global_assignment_evidence': list(global_assignment_evidence),
+            'identity_metric': identity_metric,
+            'identity_embedding_key': identity_embedding_key,
+            'identity_embedding_space_id': identity_space_id,
+            'target_bank_embedding_space_id': target_bank_space_id,
+            'bystander_embedding_space_id': bystander_space_id,
+            'bystander_same_space': bystander_same_space,
+        }
 
         return track_src, assign_max, refused_margin, inherited
 
@@ -3085,21 +3347,36 @@ class TrackingMixin:
         IS the track mean), so an implausible bridge paints the swap onto the
         background — see _INTERP_MAX_TRAVEL. Position/size only; identity was
         already checked when the two observations joined the track."""
+        try:
+            raw_a = a.get('bbox') if isinstance(a, dict) else a.bbox
+            raw_b = b.get('bbox') if isinstance(b, dict) else b.bbox
+            ba = np.asarray(raw_a, np.float64)
+            bb = np.asarray(raw_b, np.float64)
+            if (ba.shape != (4,) or bb.shape != (4,)
+                    or not np.isfinite(ba).all() or not np.isfinite(bb).all()
+                    or ba[2] <= ba[0] or ba[3] <= ba[1]
+                    or bb[2] <= bb[0] or bb[3] <= bb[1]):
+                return False
+            span = float(span)
+            if not np.isfinite(span) or span <= 0:
+                return False
+        except Exception as _degrade_error:
+            _swallowed("roop/procmgr_tracking.py:_bridgeable", _degrade_error,
+                       "gap interpolation refused")
+            return False
         if _INTERP_MAX_TRAVEL <= 0:
             return True
-        try:
-            ba = np.asarray(a.bbox, np.float64)
-            bb = np.asarray(b.bbox, np.float64)
-        except Exception as _degrade_error:
-            _swallowed("roop/procmgr_tracking.py:1706", _degrade_error, "fallback continued")
-            return True                     # no geometry to judge on — behave as before
-        wa = max(1.0, float(ba[2] - ba[0]))
-        wb = max(1.0, float(bb[2] - bb[0]))
+        wa = float(ba[2] - ba[0])
+        wb = float(bb[2] - bb[0])
+        if not np.isfinite(wa) or not np.isfinite(wb):
+            return False
         if _INTERP_MAX_SCALE > 0 and max(wa, wb) / min(wa, wb) > _INTERP_MAX_SCALE:
             return False
-        travel = float(np.hypot((ba[0] + ba[2] - bb[0] - bb[2]) * 0.5,
-                                (ba[1] + ba[3] - bb[1] - bb[3]) * 0.5))
-        return travel <= _INTERP_MAX_TRAVEL * float(span) * (wa + wb) * 0.5
+        centre_a = ba[:2] + (ba[2:] - ba[:2]) * 0.5
+        centre_b = bb[:2] + (bb[2:] - bb[:2]) * 0.5
+        travel = float(np.hypot(*(centre_a - centre_b)))
+        budget = _INTERP_MAX_TRAVEL * span * (wa + wb) * 0.5
+        return bool(np.isfinite(travel) and np.isfinite(budget) and travel <= budget)
 
     @staticmethod
     def _interp_collides(face, tid, frame_idx, other_real):
@@ -3122,43 +3399,68 @@ class TrackingMixin:
         try:
             fb = np.asarray(face.get('bbox') if isinstance(face, dict) else getattr(face, 'bbox', face), np.float64)
         except Exception as _degrade_error:
-            _swallowed("roop/procmgr_tracking.py:1736", _degrade_error, "fallback continued")
-            return False
+            _swallowed("roop/procmgr_tracking.py:_interp_collides", _degrade_error,
+                       "collision status unknown; face refused")
+            return True
+        if (fb.shape != (4,) or not np.isfinite(fb).all()
+                or fb[2] <= fb[0] or fb[3] <= fb[1]):
+            return True
         area = max(1.0, (fb[2] - fb[0]) * (fb[3] - fb[1]))
+        if not np.isfinite(area):
+            return True
         for otid, oface in others:
             if otid == tid:
                 continue
             try:
                 ob = np.asarray(oface.get('bbox') if isinstance(oface, dict) else getattr(oface, 'bbox', oface), np.float64)
             except Exception as _degrade_error:
-                _swallowed("roop/procmgr_tracking.py:1744", _degrade_error, "fallback continued")
-                continue
+                _swallowed("roop/procmgr_tracking.py:_interp_collides", _degrade_error,
+                           "collision status unknown; face refused")
+                return True
+            if (ob.shape != (4,) or not np.isfinite(ob).all()
+                    or ob[2] <= ob[0] or ob[3] <= ob[1]):
+                return True
             iw = max(0.0, min(fb[2], ob[2]) - max(fb[0], ob[0]))
             ih = max(0.0, min(fb[3], ob[3]) - max(fb[1], ob[1]))
-            if (iw * ih) / area >= _INTERP_COLLIDE_FRAC:
+            overlap_area = iw * ih
+            if not np.isfinite(overlap_area):
+                return True
+            if overlap_area / area >= _INTERP_COLLIDE_FRAC:
                 return True
         return False
 
     @staticmethod
     def _interp_face(a, b, w, emb_mean):
-        """Linear blend of two Face observations at fraction w in (0, 1)."""
-        f = type(a)(a)
+        """Confidence-aware Cubic Hermite blend of two Face observations at fraction w in (0,1)."""
+        try:
+            from roop.temporal_state_machine import ConfidenceAwareInterpolator
+            cand = ConfidenceAwareInterpolator.interpolate_face(a, b, w, emb_mean)
+            f = type(a)(cand)
+            f['embedding'] = emb_mean
+            f['_interpolated'] = True
+            return f
+        except Exception as _e_herm:
+            from roop.degrade import swallowed as _swallowed
+            _swallowed("roop/procmgr_tracking.py:_interp_face", _e_herm, "fallback lerp")
+            f = type(a)(a)
 
-        def _lerp(x, y):
-            return (1.0 - w) * np.asarray(x, np.float64) + w * np.asarray(y, np.float64)
+            def _lerp(x, y):
+                return (1.0 - w) * np.asarray(x, np.float64) + w * np.asarray(y, np.float64)
 
-        f['bbox'] = _lerp(a.bbox, b.bbox).astype(np.float32)
-        if getattr(a, 'kps', None) is not None and getattr(b, 'kps', None) is not None:
-            f['kps'] = _lerp(a.kps, b.kps).astype(np.float32)
-        for key in ('landmark_2d_106', 'landmark_3d_68'):
-            va, vb = getattr(a, key, None), getattr(b, key, None)
-            if va is not None and vb is not None and np.shape(va) == np.shape(vb):
-                f[key] = _lerp(va, vb).astype(np.float32)
-        f['embedding'] = emb_mean
-        f['det_score'] = np.float32(min(float(getattr(a, 'det_score', 0.6) or 0.6),
-                                        float(getattr(b, 'det_score', 0.6) or 0.6)))
-        f['_interpolated'] = True
-        return f
+            f['bbox'] = _lerp(a.bbox, b.bbox).astype(np.float32)
+            if getattr(a, 'kps', None) is not None and getattr(b, 'kps', None) is not None:
+                f['kps'] = _lerp(a.kps, b.kps).astype(np.float32)
+            for key in ('landmark_2d_106', 'landmark_3d_68'):
+                va, vb = getattr(a, key, None), getattr(b, key, None)
+                if va is not None and vb is not None and np.shape(va) == np.shape(vb):
+                    f[key] = _lerp(va, vb).astype(np.float32)
+            # Identity for embedding matching: the track's mean. Set the RAW
+            # embedding — normed_embedding is a read-only property derived from it.
+            f['embedding'] = emb_mean
+            f['det_score'] = np.float32(min(float(getattr(a, 'det_score', 0.6) or 0.6),
+                                            float(getattr(b, 'det_score', 0.6) or 0.6)))
+            f['_interpolated'] = True
+            return f
 
     def _flow_bridge_geometry(self, t, a, b, prev, i):
         """Flow-measured geometry for the dropped frames ``prev+1 .. i-1``.
@@ -3345,8 +3647,20 @@ class TrackingMixin:
 
     def _build_temporal_faces(self, tracks, gap_max):
         """Build {frame_idx: [Face, ...]} from tracked observations: gap-fill
-        detection misses <= gap_max frames. Faces per frame are sorted by x."""
+        detection misses <= gap_max frames, then (when stabilize_face is on)
+        smooth kps/lm106/bbox per track with the configured filter. Faces per
+        frame are sorted by x so ordering matches get_all_faces."""
+        from roop.one_euro import OneEuroFilter
+        from roop import temporal_stabilizer
+        stab_on = bool(getattr(self.options, 'stabilize_face', False))
+        method = getattr(self.options, 'stabilize_method', 'one_euro')
+        mc = float(getattr(self.options, 'stabilize_min_cutoff', 0.05))
+        bt = float(getattr(self.options, 'stabilize_beta', 0.02))
+        stage2 = (stab_on and method == 'one_euro' and temporal_stabilizer.enabled()
+                  and not os.environ.get('ROOP_PREPASS_FILTER'))
         swapper = next((p for p in getattr(self, 'processors', ()) if p.type == 'swap'), None)
+        crop_size = max(getattr(self.options, 'subsample_size', 128),
+                        getattr(swapper, 'model_output_size', 128))
         out = {}
         self._landmark_smooth_lines = []
         self._interp_refused = 0
@@ -3358,10 +3672,17 @@ class TrackingMixin:
         tail_max = max(0, int(getattr(_tracker_state, 'detect_interval', 1) or 1) - 1)
         self._interp_refused_cut = 0
         total_coasted = 0
+        temporal_identity = getattr(self, '_temporal_identity', None)
+        identity_enabled = bool(
+            temporal_identity is not None and temporal_identity.enabled)
+        temporal_occlusion = getattr(self, '_temporal_occlusion', None)
+        occlusion_enabled = bool(
+            temporal_occlusion is not None and temporal_occlusion.enabled)
         temporal_expression = getattr(self, '_temporal_expression', None)
         expression_enabled = bool(
             temporal_expression is not None and temporal_expression.enabled)
-        temporal_enabled = expression_enabled
+        temporal_enabled = (identity_enabled or occlusion_enabled
+                            or expression_enabled)
         input_face_datas = getattr(self, 'input_face_datas', None) or []
         cuts = getattr(self, '_shot_boundaries', None) or set()
 
@@ -3430,6 +3751,22 @@ class TrackingMixin:
                     # anchors can be on opposite sides of the frame — filling that
                     # in paints a swap across the background (see _bridgeable).
                     if not self._bridgeable(a, b, span):
+                        self._interp_refused += (i - prev - 1)
+                        prev = i
+                        continue
+                    # Also refuse to interpolate across an endpoint embedding
+                    # jump (e.g. a hand occluding the recognition crop), leaving
+                    # the gap to the guarded two-pass Kalman coast.
+                    try:
+                        from roop.temporal_state_machine import ConfidenceAwareInterpolator
+                        _is_disc, _ = ConfidenceAwareInterpolator.check_discontinuity(
+                            a, b, span_frames=int(i - prev), cuts=cuts,
+                            frame_lo=prev, frame_hi=i)
+                    except Exception as _degrade_error:
+                        _swallowed("roop/procmgr_tracking.py:interp_disc", _degrade_error,
+                                   "gap interpolation refused")
+                        _is_disc = True
+                    if _is_disc:
                         self._interp_refused += (i - prev - 1)
                         prev = i
                         continue
@@ -3502,6 +3839,113 @@ class TrackingMixin:
                           f"{len(too_big)} gap(s) over the {gap_max}-frame limit "
                           f"(missed frames: {sum(too_big)}, worst: {sorted(too_big, reverse=True)[:5]})")
 
+            if stage2:
+                self._prepass_filter = 'one_euro'
+                with _prof('stage2_geometry'):
+                    temporal_stabilizer.smooth_track(
+                        merged, cuts, getattr(self, '_video_fps', None) or 24.0,
+                        template=getattr(swapper, 'model_template', 'arcface'), size=crop_size,
+                        sar=float(getattr(roop.globals, 'video_sar', 1.0) or 1.0),
+                        landmarks=getattr(self.options, 'stabilize_landmarks', True),
+                        min_cutoff=mc, beta=bt)
+            elif stab_on:
+                _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
+                _filters = {}
+                _state = {}
+                if method == 'ema':
+                    def _smooth(key, val, _t):
+                        full_key = (_seg_id, t['id'], key)
+                        prev_v = _state.get(full_key)
+                        cur = val if prev_v is None else 0.3 * val + 0.7 * prev_v
+                        _state[full_key] = cur
+                        return cur
+                else:
+                    def _smooth(key, val, _t):
+                        full_key = (_seg_id, t['id'], key)
+                        flt = _filters.get(full_key)
+                        if flt is None:
+                            flt = _filters[full_key] = OneEuroFilter(min_cutoff=mc, beta=bt)
+                        return flt(val, _t)
+                coupled = None
+                zero_phase = None
+                kalman = None
+                if method == 'kalman':
+                    from roop.one_euro import KalmanKpsStabilizer
+                    kalman = KalmanKpsStabilizer()
+                elif bool(getattr(self.options, 'stabilize_landmarks', True)):
+                    from roop.temporal_smoother import (AdaptiveLandmarkSmoother, ZeroPhaseTrackSmoother,
+                                                        zero_phase_default)
+                    from roop import prepass_policy
+                    _kind = prepass_policy.filter_kind()
+                    if _kind == 'adaptive' and zero_phase_default():
+                        _kind = 'zero_phase'
+                    self._prepass_filter = _kind
+                    if _kind == 'one_euro':
+                        from roop.one_euro_vec import OneEuroTrackSmoother
+                        zero_phase = OneEuroTrackSmoother.from_env(
+                            fps=getattr(self, '_video_fps', None))
+                    elif _kind == 'zero_phase':
+                        zero_phase = ZeroPhaseTrackSmoother.from_env()
+                    else:
+                        coupled = AdaptiveLandmarkSmoother.from_env()
+                zp_out, zp_pos = None, None
+                if zero_phase is not None:
+                    _ordered = sorted(merged)
+                    zp_pos = {fr: n for n, fr in enumerate(_ordered)}
+                    zp_out, zp_stats = zero_phase.smooth_track(
+                        _ordered,
+                        [getattr(merged[fr], 'kps', None) for fr in _ordered],
+                        {'landmark_2d_106': [getattr(merged[fr], 'landmark_2d_106', None) for fr in _ordered],
+                         'landmark_3d_68': [getattr(merged[fr], 'landmark_3d_68', None) for fr in _ordered]},
+                        cuts=cuts)
+                    _zp_line = zero_phase.summary_line(zp_stats)
+                    if _zp_line:
+                        self._landmark_smooth_lines.append('track %s %s' % (t['id'], _zp_line))
+                for i in sorted(merged):
+                    if i in cuts:
+                        if coupled is not None and hasattr(coupled, 'reset'):
+                            coupled.reset()
+                        if kalman is not None:
+                            kalman.reset()
+                        _filters.clear()
+                        _state.clear()
+                    f = merged[i]
+                    kps = getattr(f, 'kps', None)
+                    lm = getattr(f, 'landmark_2d_106', None)
+                    if kalman is not None and kps is not None:
+                        raw_kps = np.asarray(kps, np.float64)
+                        kps_s = kalman.apply(raw_kps, i)
+                        f['kps'] = np.asarray(kps_s, np.float32)
+                        if lm is not None:
+                            shift = np.asarray(kps_s, np.float64).mean(axis=0) - raw_kps.mean(axis=0)
+                            f['landmark_2d_106'] = (np.asarray(lm, np.float64) + shift).astype(np.float32)
+                    elif zp_out is not None and kps is not None:
+                        n_ = zp_pos[i]
+                        f['kps'] = zp_out['kps'][n_]
+                        if lm is not None and zp_out['landmark_2d_106'][n_] is not None:
+                            f['landmark_2d_106'] = zp_out['landmark_2d_106'][n_]
+                        if getattr(f, 'landmark_3d_68', None) is not None and zp_out['landmark_3d_68'][n_] is not None:
+                            f['landmark_3d_68'] = zp_out['landmark_3d_68'][n_]
+                    elif coupled is not None and kps is not None:
+                        kps_s, lm_s, _ = coupled.smooth(
+                            kps, lm, track_id=t['id'], frame_index=i)
+                        f['kps'] = np.asarray(kps_s, np.float32)
+                        if lm is not None and lm_s is not None:
+                            f['landmark_2d_106'] = np.asarray(lm_s, np.float32)
+                    else:
+                        if kps is not None:
+                            f['kps'] = _smooth('kps', np.asarray(kps, np.float64), i).astype(np.float32)
+                        if lm is not None:
+                            f['landmark_2d_106'] = _smooth('lm106', np.asarray(lm, np.float64), i).astype(np.float32)
+                    bb = getattr(f, 'bbox', None)
+                    if bb is not None:
+                        f['bbox'] = _smooth('bbox', np.asarray(bb, np.float64), i).astype(np.float32)
+                if coupled is not None:
+                    line = coupled.summary_line()
+                    if line:
+                        self._landmark_smooth_lines.append(
+                            'track %s %s' % (t['id'], line))
+
             # Motion-Compensated Temporal Smart-Skip (ROI Delta-Skipper)
             try:
                 from roop.temporal_smart_skip import is_smart_skip_enabled, mark_smart_skips_in_track
@@ -3518,11 +3962,87 @@ class TrackingMixin:
             except Exception as _exc:
                 _swallowed("procmgr_tracking.py:smart_skip", _exc, "smart-skip evaluation skipped")
 
+            temporal_identity = getattr(self, '_temporal_identity', None)
+            identity_enabled = bool(
+                temporal_identity is not None and temporal_identity.enabled)
+            temporal_occlusion = getattr(self, '_temporal_occlusion', None)
+            occlusion_enabled = bool(
+                temporal_occlusion is not None and temporal_occlusion.enabled)
             temporal_expression = getattr(self, '_temporal_expression', None)
             expression_enabled = bool(
                 temporal_expression is not None and temporal_expression.enabled)
+            temporal_enabled = (identity_enabled or occlusion_enabled
+                                or expression_enabled)
+            input_face_datas = getattr(self, 'input_face_datas', None) or []
+            pose_annotation_enabled = bool(
+                getattr(self.options, 'use_source_bank', False) or temporal_enabled
+                or any(len(getattr(fs, 'faces', [])) > 1 for fs in input_face_datas))
+            pose_source_fs = None
+            candidate_multi_fs = None
+            if pose_annotation_enabled:
+                try:
+                    source_info = (getattr(self, '_track_source_map', {})
+                                   .get(t['id']))
+                    source_index = source_info[0] if source_info else None
+                    if (source_index is not None
+                            and 0 <= int(source_index) < len(input_face_datas)):
+                        candidate = input_face_datas[int(source_index)]
+                        if (getattr(candidate, 'format_version', 1) >= 2
+                                and getattr(candidate, 'faceset_metadata', None)):
+                            pose_source_fs = candidate
+                        elif hasattr(candidate, 'faces') and len(candidate.faces) > 1:
+                            candidate_multi_fs = candidate
+                            if hasattr(candidate_multi_fs, 'ensure_face_poses'):
+                                candidate_multi_fs.ensure_face_poses()
+                except Exception as _degrade_error:
+                    _swallowed("roop/procmgr_tracking.py:2054", _degrade_error, "fallback continued")
+                    pose_source_fs = None
+                    candidate_multi_fs = None
+            previous_source_index = getattr(
+                self, '_track_pose_source_map', {}).get(t['id'])
+            v1_candidate_source_index = None
+            v1_source_hold_count = 0
+            if pose_annotation_enabled:
+                from roop.pose_source_selector import annotate_face_pose
+                from roop.head_pose import normalize_pose_tuple
 
             for i, f in merged.items():
+                temporal_state = None
+                if identity_enabled:
+                    try:
+                        lm = (getattr(f, 'landmark_2d_106', None)
+                              if getattr(f, 'landmark_2d_106', None) is not None
+                              else getattr(f, 'kps', None))
+                        source_info = (getattr(self, '_track_source_map', {})
+                                       .get(t['id']))
+                        source_identity = source_info[0] if source_info else None
+                        identity_embedding = None
+                        if source_identity is not None and 0 <= int(source_identity) < len(input_face_datas):
+                            source_fs = input_face_datas[int(source_identity)]
+                            identity_embedding = getattr(source_fs, 'identity_embedding', None)
+                            if identity_embedding is None:
+                                identity_embedding = getattr(source_fs, 'embedding_average', None)
+                            if identity_embedding is None:
+                                identity_embedding = getattr(source_fs, 'embedding', None)
+                        if source_identity is not None:
+                            source_identity = temporal_identity.propose_identity(
+                                t['id'], source_identity)
+                        temporal_state = temporal_identity.update_geometry(
+                            t['id'], i, landmarks=lm,
+                            target_embedding=getattr(f, 'embedding', None),
+                            confidence=getattr(f, 'det_score', 0.0),
+                            source_identity=source_identity,
+                            identity_embedding=identity_embedding)
+                        if (temporal_state is not None
+                                and temporal_state.landmarks is not None):
+                            shape = np.shape(temporal_state.landmarks)
+                            if shape == np.shape(getattr(f, 'landmark_2d_106', None)):
+                                f['landmark_2d_106'] = temporal_state.landmarks.copy()
+                            elif shape == np.shape(getattr(f, 'kps', None)):
+                                f['kps'] = temporal_state.landmarks.copy()
+                    except Exception as _degrade_error:
+                        _swallowed("roop/procmgr_tracking.py:2095", _degrade_error, "fallback continued")
+                        temporal_state = None
                 if expression_enabled:
                     try:
                         expression_state = temporal_expression.update(
@@ -3564,6 +4084,86 @@ class TrackingMixin:
                         # a detector or legacy Face object unusable.
                         _swallowed("roop/procmgr_tracking.py:2135", _degrade_error, "fallback continued")
                         pass
+                if pose_annotation_enabled:
+                    try:
+                        pose = annotate_face_pose(
+                            f, frame_shape=getattr(self, '_temporal_frame_shape', None))
+                        if identity_enabled:
+                            temporal_state = temporal_identity.update_pose(t['id'], pose)
+                            if (temporal_state is not None
+                                    and temporal_state.pose is not None):
+                                f['_pose_v5'] = temporal_state.pose
+                            if temporal_state is not None:
+                                f['_temporal_motion'] = float(temporal_state.motion)
+                                f['_temporal_confidence'] = float(
+                                    temporal_state.output_face_confidence)
+                        if pose_source_fs is not None:
+                            previous_for_selector = previous_source_index
+                            if (temporal_state is not None
+                                    and temporal_state.selected_source_index is not None):
+                                previous_for_selector = temporal_state.selected_source_index
+                            selection = pose_source_fs.select_pose_aware_reference(
+                                (temporal_state.pose if temporal_state is not None
+                                 and temporal_state.pose is not None else pose),
+                                expression=pose.expression,
+                                previous_index=previous_for_selector)
+                            if selection is not None:
+                                selected_index = int(selection.index)
+                                transition_alpha = 1.0
+                                if identity_enabled:
+                                    selected_index, transition_alpha = (
+                                        temporal_identity.propose_source(
+                                            t['id'], selected_index,
+                                            major_pose=(temporal_state.major_pose_transition
+                                                        if temporal_state is not None else None)))
+                                f['_pose_v5_source_index'] = int(selected_index)
+                                f['_temporal_source_index'] = int(selected_index)
+                                f['_temporal_source_transition_alpha'] = float(
+                                    transition_alpha)
+                                f['_pose_v5_source_reason'] = str(selection.reason)
+                                f['_pose_v5_needs_3d'] = bool(selection.needs_3d)
+                                previous_source_index = int(selected_index)
+                        elif candidate_multi_fs is not None:
+                            target_p = (temporal_state.pose if temporal_state is not None
+                                        and temporal_state.pose is not None else pose)
+                            hp = normalize_pose_tuple(target_p)
+                            t_yaw = hp.yaw if hp is not None else 0.0
+                            t_pitch = hp.pitch if hp is not None else 0.0
+                            proposed_index = candidate_multi_fs.select_reference_index_canonical(
+                                (t_yaw, t_pitch),
+                                previous_index=previous_source_index
+                            )
+                            if previous_source_index is None:
+                                selected_index = proposed_index
+                                previous_source_index = proposed_index
+                                v1_candidate_source_index = None
+                                v1_source_hold_count = 0
+                            elif proposed_index != previous_source_index:
+                                if proposed_index == v1_candidate_source_index:
+                                    v1_source_hold_count += 1
+                                    if v1_source_hold_count >= 5:
+                                        selected_index = proposed_index
+                                        previous_source_index = proposed_index
+                                        v1_candidate_source_index = None
+                                        v1_source_hold_count = 0
+                                    else:
+                                        selected_index = previous_source_index
+                                else:
+                                    v1_candidate_source_index = proposed_index
+                                    v1_source_hold_count = 1
+                                    selected_index = previous_source_index
+                            else:
+                                selected_index = previous_source_index
+                                v1_candidate_source_index = None
+                                v1_source_hold_count = 0
+
+                            f['_pose_v5_source_index'] = int(selected_index)
+                            f['_temporal_source_index'] = int(selected_index)
+                            f['_temporal_source_transition_alpha'] = 1.0
+                            f['_pose_v5_source_reason'] = 'v1_hysteresis'
+                    except Exception as _degrade_error:
+                        _swallowed("roop/procmgr_tracking.py:2178", _degrade_error, "fallback continued")
+                        pass
                 # Stamp the owning track's id on every face this track hands
                 # out (real observation or gap-filled) so swap_faces can bind
                 # it to its source by exact lookup (self._track_source_map)
@@ -3596,6 +4196,10 @@ class TrackingMixin:
                 # render returned 0, the suite stayed green, and the reported
                 # fps went UP because almost no face was being swapped.
                 out.setdefault(i, []).append(f)
+
+            if (pose_source_fs is not None and previous_source_index is not None
+                    and hasattr(self, '_track_pose_source_map')):
+                self._track_pose_source_map[t['id']] = int(previous_source_index)
 
         for i in out:
             out[i].sort(key=lambda f: f.bbox[0])

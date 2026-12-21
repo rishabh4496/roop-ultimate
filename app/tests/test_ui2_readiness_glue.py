@@ -133,15 +133,14 @@ class Dfm(unittest.TestCase):
         from starlette.datastructures import UploadFile
         return self.r.dfm_import(UploadFile(file=io.BytesIO(data), filename=name))
 
-    def test_wrong_extension_and_garbage_are_refused_and_leave_nothing(self):
+    def test_wrong_extension_and_unqualified_dfm_are_refused_before_storage(self):
         self.assertEqual(self._upload('model.onnx', b'x').status_code, 400)
         refused = self._upload('model.dfm', b'not a graph')
-        self.assertEqual(refused.status_code, 400)
-        self.assertIn('not an ONNX graph', json.loads(refused.body)['message'])
+        self.assertEqual(refused.status_code, 403)
         self.assertEqual(self.r.dfm_list()['models'], [])
         self.assertEqual([n for _, _, names in os.walk(self.dir) for n in names], [])
 
-    def test_import_inspects_a_valid_graph_and_lists_it(self):
+    def test_unqualified_valid_dfm_is_blocked_before_storage(self):
         from onnx import TensorProto, helper
         shape = [1, 8, 8, 3]
         graph = helper.make_graph(
@@ -152,9 +151,10 @@ class Dfm(unittest.TestCase):
         )
         model = helper.make_model(graph, ir_version=8,
                                   opset_imports=[helper.make_opsetid("", 13)])
-        imported = self._upload("actor.dfm", model.SerializeToString())
-        self.assertEqual((imported["key"], imported["size"]), ("dfm:actor", 8))
-        self.assertEqual([m["key"] for m in self.r.dfm_list()["models"]], ["dfm:actor"])
+        denied = self._upload("actor.dfm", model.SerializeToString())
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(self.r.dfm_list()["models"], [])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "dfm")))
 
     def test_helpers_report_what_is_on_disk(self):
         with open(os.path.join(self.dir, 'xseg.onnx'), 'wb') as fh:

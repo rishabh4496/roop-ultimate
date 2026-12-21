@@ -1,0 +1,147 @@
+{
+  "reviewer_id": "/root/p7c_independent_baseline_review",
+  "writer_id": "/root/p7c_update_transaction",
+  "stage": "P7C",
+  "title": "Independent review of transactional updater lifecycle and admission fences",
+  "decision": "PASS_WITH_LIMITS",
+  "decision_basis": "The previous Pinokio readiness lifecycle blocker is resolved. The pinned P7C suite, both manifest checks, and saved supplemental admission suite pass. The clean-host live update remains UNVERIFIED as allowed by the lenient playbook. The stale manifest allow_unverified=false value is a non-blocking reconciliation note for the current lenient receipt path.",
+  "scope": "Read-only review of the final P7C worktree delta, detached publisher signature/origin checks, updater recovery, runtime admission call sites, SBOM limits, and associated tests. Worktree: G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027.",
+  "source_snapshot": {
+    "update.js": "0683b395139f02c434f6dae5a114ad6f9c900dc29cca63ab4f6677d32af8a549",
+    "app/update_manager.py": "e513918073414edf0cd4af7ae223df23d08eb81aca4166623bd875e1aa3bc12a",
+    "app/tests/test_update_manager.py": "03b8606b0d4a5a35910c4d23b953574cd57ae51d0e5b1c9d350dc4dd1e37f434",
+    "update_manifest.json": "89d4b314938234bcd18cefecd101ed6101811ec786864da7e8301957dd8ea66c",
+    "unchanged_during_review": {
+      "app/update_lock.py": "1bb03c14574ec40047992b84cc5202f73306bfb0534dc8c7da52975b1dbb457f",
+      "app/install_state.py": "5be5531c8037d664d8bf2deb5d8423fe34d28606751db66f5ffb93bd2e9648da",
+      "app/roop/core.py": "8618e5b269bd5265f02846555001af517302928dbe4e753a8ec806f3bba9c71c"
+    }
+  },
+  "checks": [
+    {
+      "id": "P7C.update-tests",
+      "command": "python -m pytest app/tests/test_update_manager.py app/tests/test_update_health.py app/tests/test_update_manifest_head.py app/tests/test_update_check_route.py -q",
+      "status": "PASS",
+      "passed": 75,
+      "skipped": 1,
+      "failed": 0,
+      "exit_code": 0,
+      "evidence_path": "docs/audits/2027-v5/evidence/P7C-required-update-tests-final-20261221-resume.log",
+      "evidence_sha256": "04bcb7f021a24b8ac4ba85b5f7c3ea95b1af96e15ce15aeb0f80045238aace6d"
+    },
+    {
+      "id": "P7C.manifest-check",
+      "commands": [
+        "python tools/gen_update_manifest.py --check",
+        "python tools/gen_update_manifest.py --check-working-tree"
+      ],
+      "status": "PASS",
+      "head_check_exit_code": 0,
+      "working_tree_check_exit_code": 0,
+      "evidence_path": "docs/audits/2027-v5/evidence/P7C-manifest-checks-final-20261221-resume.log",
+      "evidence_sha256": "b4d200f7d4bf78bd2d784dc899ffd9165fb6b7db21529d81a222f1cde671dc34"
+    },
+    {
+      "id": "P7C.supplemental-admission-lock-project-queue",
+      "status": "PASS",
+      "passed": 72,
+      "failed": 0,
+      "exit_code": 0,
+      "evidence_path": "docs/audits/2027-v5/evidence/P7C-admission-lock-project-queue-final-20261221-resume.log",
+      "evidence_sha256": "fd0932847f5bd520361556665633512a19abfad6619e936c532ec0b0eae094e3"
+    }
+  ],
+  "additional_review_session_results": [
+    {
+      "description": "Expanded supplemental project/queue/lock suite",
+      "passed": 116,
+      "failed": 0,
+      "persistent_log": false,
+      "note": "Observed in the reviewer session transcript; the persistent final supplemental evidence is the 72-test log above."
+    },
+    {
+      "description": "app/tests/test_p7_gen_sbom.py",
+      "passed": 9,
+      "failed": 0,
+      "persistent_log": false,
+      "note": "Observed in the reviewer session transcript; no separate persistent log was created."
+    }
+  ],
+  "findings": [
+    {
+      "id": "P7C-R1",
+      "status": "resolved",
+      "severity": "high",
+      "summary": "Pinokio invokes gated apply before install_state begin, preserving the existing ready markers on updater refusal.",
+      "target": "update.js:8,17; app/tests/test_update_manager.py:test_refused_update_preserves_ready_install_state"
+    },
+    {
+      "id": "P7C-R2",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "Already-current source creates a snapshot-backed POST_UPDATE_STEPS transaction so Pinokio dependency/UI steps can continue safely.",
+      "target": "app/update_manager.py:1390-1423; app/tests/test_update_manager.py:test_already_current_update_enters_valid_noop_post_steps_transaction"
+    },
+    {
+      "id": "P7C-R3",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "Interrupted same-SHA package mutation remains RECOVERY_REQUIRED until repair proof clears the fence.",
+      "target": "app/update_manager.py:1146-1154; app/tests/test_update_manager.py:test_interrupted_noop_package_mutation_remains_recovery_required"
+    },
+    {
+      "id": "P7C-R4",
+      "status": "resolved",
+      "severity": "high",
+      "summary": "Detached Ed25519 verification binds the exact candidate SHA and canonical manifest digest, uses an out-of-tree trust store and exact HTTPS origin allowlist, and apply requires VERIFIED publisher authentication.",
+      "target": "app/update_manager.py:449-456,491-520,594-660,1429-1432"
+    },
+    {
+      "id": "P7C-R5",
+      "status": "resolved",
+      "severity": "high",
+      "summary": "Project resume/headless render, queue admission, autotune session, API thread benchmark, and supported CLI benchmark entry points hold the shared runtime lease through the relevant work boundary.",
+      "target": "app/routes_projects.py:439-502; app/roop/project_render.py:318-338; app/routes_queue.py:1095-1118; app/routes_autotune.py:333-364; app/api.py:2149-2185; app/run.py:308-328,376-390"
+    },
+    {
+      "id": "P7C-R6",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P7C validation owner",
+      "target_stage": "P7D",
+      "summary": "The legacy Gradio start_swap callback has the generator-lifetime lease decorator. Generic guard semantics are tested, but a callback-specific integration test is absent."
+    },
+    {
+      "id": "P7C-R7",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P7C runtime admission owner",
+      "target_stage": "P7D",
+      "summary": "app/roop/core.py retains a duplicate unguarded benchmark dispatch. Normal run.py --benchmark exits through guarded wrappers first; no other production core.run caller was found."
+    },
+    {
+      "id": "P7C-R8",
+      "status": "carried_forward",
+      "severity": "medium",
+      "owner": "Release operations/trust-store owner",
+      "target_stage": "P8G",
+      "summary": "No production ROOP_UPDATE_TRUSTED_KEYS store, allowed origin, or publisher key is provisioned; clean-host live update evidence remains UNVERIFIED and updates fail closed until provisioning."
+    },
+    {
+      "id": "P7C-R9",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P7D manifest/validator owner",
+      "target_stage": "P7D",
+      "summary": "Non-blocking manifest reconciliation note: P7C.clean-install-rollback.allow_unverified=false differs from the lenient P7C playbook allowance, but bind_lenient.py creates receipt_mode=lenient and validate_v5_stage_ledger.py dispatches that mode to _validate_lenient_receipt then continues before the strict allow_unverified check. The stale boolean therefore does not prevent a lenient receipt from binding; reconcile the manifest contract later for clarity."
+    }
+  ],
+  "limitations": [
+    "No clean-host live update was run; publisher trust configuration is not provisioned. Both remain UNVERIFIED under the lenient gate.",
+    "The duplicate core.run benchmark path is unguarded but not reachable through the normal CLI dispatch found in this review.",
+    "The SBOM records declared Python/npm inputs and registry-declared model-rights data, not installed/native dependency closure or independently verified model bytes."
+  ],
+  "tests_run_by_reviewer": true,
+  "product_source_edits_by_reviewer": false,
+  "ledger_or_receipt_edits_by_reviewer": false
+}

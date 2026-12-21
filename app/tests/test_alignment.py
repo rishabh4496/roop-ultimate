@@ -550,11 +550,18 @@ class TestRotationVerificationGuard(unittest.TestCase):
         self.assertFalse(rotation_improves_upright(self._face_at(55),
                                                    self._face_at(60)))
 
-    def test_passes_through_when_there_is_nothing_to_judge(self):
+    def test_rejects_when_there_is_nothing_to_judge(self):
         from insightface.app.common import Face
         from roop.face_util import rotation_improves_upright
         blind = Face(bbox=np.array([0, 0, 1, 1], dtype=np.float32), kps=None)
-        self.assertTrue(rotation_improves_upright(blind, self._face_at(0)))
+        self.assertFalse(rotation_improves_upright(blind, self._face_at(0)))
+        self.assertFalse(rotation_improves_upright(self._face_at(90), None))
+
+    def test_rejects_malformed_landmarks(self):
+        from types import SimpleNamespace
+        from roop.face_util import rotation_improves_upright
+        malformed = SimpleNamespace(kps=[['not-a-number']] * 5)
+        self.assertFalse(rotation_improves_upright(malformed, self._face_at(0)))
 
 
 class TestRotationActionIsSharedNotDuplicated(unittest.TestCase):
@@ -566,6 +573,44 @@ class TestRotationActionIsSharedNotDuplicated(unittest.TestCase):
         from roop.ProcessMgr import ProcessMgr
         self.assertIn("face_rotation_action",
                       inspect.getsource(ProcessMgr.rotation_action))
+
+    def test_processmgr_gates_a_known_roll_after_rotated_redetection(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import roop.ProcessMgr as process_mgr_module
+        from roop.ProcessMgr import ProcessMgr
+
+        class ReachedPoseAfterGate(Exception):
+            pass
+
+        frame = np.zeros((120, 160, 3), dtype=np.uint8)
+        kps = np.arange(10, dtype=np.float32).reshape(5, 2)
+        target = SimpleNamespace(
+            bbox=np.array([40, 30, 80, 70], dtype=np.float32),
+            kps=kps.copy(), roll_deg=90.0)
+        rotated = SimpleNamespace(
+            bbox=np.array([20, 20, 60, 60], dtype=np.float32),
+            kps=np.zeros((5, 2), dtype=np.float32))
+        mgr = ProcessMgr.__new__(ProcessMgr)
+        mgr.total_swaps = 0
+        mgr._tls = SimpleNamespace(roto_faces=None)
+        mgr.rotation_action = lambda *_: "rotate_clockwise"
+
+        with patch.object(process_mgr_module, "VERIFY_SWAP", False), \
+             patch.object(process_mgr_module.roop.globals, "autorotate_faces", True, create=True), \
+             patch.object(process_mgr_module, "_gpu_guard", return_value=nullcontext()), \
+             patch.object(process_mgr_module, "get_all_faces", return_value=[rotated]), \
+             patch.object(ProcessMgr, "_match_rotated_face", return_value=rotated), \
+             patch.object(ProcessMgr, "_unrotate_face_to_parent") as unrotate, \
+             patch.object(process_mgr_module, "rotation_improves_upright", return_value=False) as gate, \
+             patch.object(process_mgr_module, "solve_pose_5pt", side_effect=ReachedPoseAfterGate):
+            with self.assertRaises(ReachedPoseAfterGate):
+                mgr.process_face(0, target, frame, plate=frame)
+
+        gate.assert_called_once_with(target, rotated)
+        unrotate.assert_not_called()
+        np.testing.assert_array_equal(target.kps, kps)
 
     def test_core_has_no_private_copy(self):
         import inspect

@@ -1,0 +1,2610 @@
+{
+  "id": "P1B",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P1A"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "/root",
+      "role": "P1B safe-acquisition and model-integrity owner",
+      "model": "Gemini Helium",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        ".github/workflows/ci.yml",
+        "app/benchmark_speed.py",
+        "app/clip/clip.py",
+        "app/clip/clipseg.py",
+        "app/clip/vitseg.py",
+        "app/requirements-ci-p1b.txt",
+        "app/roop/artifact_registry.py",
+        "app/roop/aux_canary.py",
+        "app/roop/bench.py",
+        "app/roop/core.py",
+        "app/roop/face_util.py",
+        "app/roop/inference_optimizer.py",
+        "app/roop/model_integrity.py",
+        "app/roop/model_lifecycle.py",
+        "app/roop/optimized_processor.py",
+        "app/roop/processors/Enhance_CodeFormer.py",
+        "app/roop/processors/Enhance_DMDNet.py",
+        "app/roop/processors/Enhance_GFPGAN.py",
+        "app/roop/processors/Enhance_GPEN.py",
+        "app/roop/processors/Enhance_RestoreFormerPPlus.py",
+        "app/roop/processors/Enhance_UltraMax.py",
+        "app/roop/processors/Frame_Colorizer.py",
+        "app/roop/processors/Frame_Masking.py",
+        "app/roop/processors/Frame_Upscale.py",
+        "app/roop/processors/Lipsync_MuseTalk.py",
+        "app/roop/processors/Lipsync_Wav2Lip.py",
+        "app/roop/processors/Mask_Clip2Seg.py",
+        "app/roop/processors/Mask_XSeg.py",
+        "app/roop/processors/codeformer_w32.py",
+        "app/roop/processors/face_enhancer.py",
+        "app/roop/processors/face_swapper.py",
+        "app/roop/processors/frame/face_swapper.py",
+        "app/roop/processors/frame/model_registry.py",
+        "app/roop/processors/frame/onnx_swappers.py",
+        "app/roop/recognition_registry.py",
+        "app/roop/recognizer_adaface.py",
+        "app/roop/retinaface_gpu_engine.py",
+        "app/roop/tile_diffusion.py",
+        "app/roop/trt_native_runner.py",
+        "app/roop/trt_quant.py",
+        "app/roop/trt_session_builder.py",
+        "app/roop/ui_recognition.py",
+        "app/roop/utilities.py",
+        "app/routes_dfm.py",
+        "app/sidecar_keep/server.py",
+        "app/sidecar_keep/setup_sidecar.py",
+        "app/tests/test_artifact_registry.py",
+        "app/tests/test_aux_canary.py",
+        "app/tests/test_codeformer_w32.py",
+        "app/tests/test_core_startup_offline.py",
+        "app/tests/test_enhancer_pool.py",
+        "app/tests/test_enhancer_ultramax.py",
+        "app/tests/test_model_caller_urls.py",
+        "app/tests/test_model_integrity.py",
+        "app/tests/test_new_swap_models.py",
+        "app/tests/test_offline_operation.py",
+        "app/tests/test_p1b_admission_loaders.py",
+        "app/tests/test_p1b_benchmark_loader_admission.py",
+        "app/tests/test_p1b_builtin_loader_admission.py",
+        "app/tests/test_p1b_clipseg_admission.py",
+        "app/tests/test_p1b_dfm_route_admission.py",
+        "app/tests/test_p1b_diagnostic_cli_admission.py",
+        "app/tests/test_p1b_legacy_frame_loader_admission.py",
+        "app/tests/test_p1b_trt_bench_native_admission.py",
+        "app/tests/test_p1b_trt_model_admission.py",
+        "app/tests/test_p1b_trt_native_admission.py",
+        "app/tests/test_p1b_vitseg_admission.py",
+        "app/tests/test_recognition_registry.py",
+        "app/tests/test_recognizer_adaface.py",
+        "app/tests/test_restorer_fp16_tools.py",
+        "app/tests/test_retinaface_gpu_engine.py",
+        "app/tests/test_strict_session.py",
+        "app/tests/test_strict_trt_and_sweep.py",
+        "app/tests/test_swapper_abstraction.py",
+        "app/tests/test_ui_recognition.py",
+        "app/tests/test_update_health.py",
+        "app/tools/bench_stages.py",
+        "app/tools/stage3_trt_parity_gate.py",
+        "app/tools/stage5b_expression_gate.py",
+        "app/update_health.py",
+        "app/verify_trt_fps.py",
+        "docs/audits/2027-v5/P1B.md",
+        "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+        "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+        "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+        "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+        "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+        "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/logs/P1A-model-tests-final-20261220T0816Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T0816Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1055Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1130Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-review-fixes-focused-20261220T0816Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T0816Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1055Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1130Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-clean-np126-20261220T0814Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1055Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1130Z.log",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.md",
+        "face_engine/core/execution.py",
+        "face_engine/core/registry.py",
+        "face_engine/core/trt_compiler.py",
+        "face_engine/pipeline/hybrid_masker.py",
+        "face_engine/tests/test_p1b_derived_batch_admission.py",
+        "face_engine/tests/test_p1b_session_admission.py",
+        "face_engine/tests/test_p1b_trt_cache_integrity.py",
+        "face_engine/tests/test_runtime.py",
+        "face_engine/tests/test_stage3_gpu.py",
+        "face_engine/tests/test_trt_compiler.py",
+        "face_engine/utils/downloads.py",
+        "face_engine/utils/onnx_batch.py",
+        "react-ui-v2/src/screens/ModelExtras.jsx",
+        "react-ui-v2/src/screens/Models.jsx",
+        "react-ui-v2/src/screens/Tuning.jsx",
+        "react-ui-v2/src/studio/panels/inspectorHelp.js",
+        "react-ui-v2/src/studio/preview/grid.js",
+        "react-ui/src/components/FaceSwap.jsx",
+        "react-ui/src/components/ModelSplash.jsx",
+        "react-ui/src/components/RecognitionPanel.jsx",
+        "react-ui/src/components/faceswap/pipelineControlsInfo.js",
+        "react-ui/src/components/faceswap/useGridPreviewLoader.js",
+        "tests/test_build_trt_engines.py",
+        "tests/test_stage13_inference_runtime.py",
+        "tests/test_stage2_model_lifecycle.py",
+        "tests/test_trt_quant.py",
+        "tools/bench_restorer_batch.py",
+        "tools/build_trt_engines.py"
+      ]
+    },
+    {
+      "id": "P1BFinalReviewHaiku_20261220T1057Z",
+      "role": "P1B Independent Security Reviewer",
+      "model": "claude-haiku subagents (effort high, read-only): lane A, lane B, lane C UI/CI, delta x3",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1030Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1030Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1030Z.log",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.md",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.md",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.md",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.md"
+      ]
+    },
+    {
+      "id": "P1Bindependentreview",
+      "role": "P1B independent review",
+      "model": "claude-haiku-5-5",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md"
+      ]
+    },
+    {
+      "id": "P1Bquarantinefixwriter",
+      "role": "P1B quarantine fix writer",
+      "model": "claude-haiku-5-5",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/roop/model_integrity.py",
+        "app/roop/utilities.py",
+        "app/tests/test_install_state.py",
+        "app/tests/test_model_integrity.py",
+        "docs/audits/2027-v5/evidence/logs/P1B-compileall-20261220T173922Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-20261220T173922Z.log"
+      ]
+    }
+  ],
+  "changed_paths": [
+    ".github/workflows/ci.yml",
+    "app/benchmark_speed.py",
+    "app/clip/clip.py",
+    "app/clip/clipseg.py",
+    "app/clip/vitseg.py",
+    "app/requirements-ci-p1b.txt",
+    "app/roop/artifact_registry.py",
+    "app/roop/aux_canary.py",
+    "app/roop/bench.py",
+    "app/roop/core.py",
+    "app/roop/face_util.py",
+    "app/roop/inference_optimizer.py",
+    "app/roop/model_integrity.py",
+    "app/roop/model_lifecycle.py",
+    "app/roop/optimized_processor.py",
+    "app/roop/processors/Enhance_CodeFormer.py",
+    "app/roop/processors/Enhance_DMDNet.py",
+    "app/roop/processors/Enhance_GFPGAN.py",
+    "app/roop/processors/Enhance_GPEN.py",
+    "app/roop/processors/Enhance_RestoreFormerPPlus.py",
+    "app/roop/processors/Enhance_UltraMax.py",
+    "app/roop/processors/Frame_Colorizer.py",
+    "app/roop/processors/Frame_Masking.py",
+    "app/roop/processors/Frame_Upscale.py",
+    "app/roop/processors/Lipsync_MuseTalk.py",
+    "app/roop/processors/Lipsync_Wav2Lip.py",
+    "app/roop/processors/Mask_Clip2Seg.py",
+    "app/roop/processors/Mask_XSeg.py",
+    "app/roop/processors/codeformer_w32.py",
+    "app/roop/processors/face_enhancer.py",
+    "app/roop/processors/face_swapper.py",
+    "app/roop/processors/frame/face_swapper.py",
+    "app/roop/processors/frame/model_registry.py",
+    "app/roop/processors/frame/onnx_swappers.py",
+    "app/roop/recognition_registry.py",
+    "app/roop/recognizer_adaface.py",
+    "app/roop/retinaface_gpu_engine.py",
+    "app/roop/tile_diffusion.py",
+    "app/roop/trt_native_runner.py",
+    "app/roop/trt_quant.py",
+    "app/roop/trt_session_builder.py",
+    "app/roop/ui_recognition.py",
+    "app/roop/utilities.py",
+    "app/routes_dfm.py",
+    "app/sidecar_keep/server.py",
+    "app/sidecar_keep/setup_sidecar.py",
+    "app/tests/test_artifact_registry.py",
+    "app/tests/test_aux_canary.py",
+    "app/tests/test_codeformer_w32.py",
+    "app/tests/test_core_startup_offline.py",
+    "app/tests/test_enhancer_pool.py",
+    "app/tests/test_enhancer_ultramax.py",
+    "app/tests/test_model_caller_urls.py",
+    "app/tests/test_model_integrity.py",
+    "app/tests/test_new_swap_models.py",
+    "app/tests/test_offline_operation.py",
+    "app/tests/test_p1b_admission_loaders.py",
+    "app/tests/test_p1b_benchmark_loader_admission.py",
+    "app/tests/test_p1b_builtin_loader_admission.py",
+    "app/tests/test_p1b_clipseg_admission.py",
+    "app/tests/test_p1b_dfm_route_admission.py",
+    "app/tests/test_p1b_diagnostic_cli_admission.py",
+    "app/tests/test_p1b_legacy_frame_loader_admission.py",
+    "app/tests/test_p1b_trt_bench_native_admission.py",
+    "app/tests/test_p1b_trt_model_admission.py",
+    "app/tests/test_p1b_trt_native_admission.py",
+    "app/tests/test_p1b_vitseg_admission.py",
+    "app/tests/test_recognition_registry.py",
+    "app/tests/test_recognizer_adaface.py",
+    "app/tests/test_restorer_fp16_tools.py",
+    "app/tests/test_retinaface_gpu_engine.py",
+    "app/tests/test_strict_session.py",
+    "app/tests/test_strict_trt_and_sweep.py",
+    "app/tests/test_swapper_abstraction.py",
+    "app/tests/test_ui_recognition.py",
+    "app/tests/test_update_health.py",
+    "app/tools/bench_stages.py",
+    "app/tools/stage3_trt_parity_gate.py",
+    "app/tools/stage5b_expression_gate.py",
+    "app/update_health.py",
+    "app/verify_trt_fps.py",
+    "docs/audits/2027-v5/P1B.json",
+    "docs/audits/2027-v5/P1B.md",
+    "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+    "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+    "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+    "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+    "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+    "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/logs/P1A-model-tests-final-20261220T0816Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-compileall-20261220T173922Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T0816Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1030Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1055Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1130Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-review-fixes-focused-20261220T0816Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-20261220T173922Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T0816Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1030Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1055Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1130Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-clean-np126-20261220T0814Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1030Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1055Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1130Z.log",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.md",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.md",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.md",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.md",
+    "face_engine/core/execution.py",
+    "face_engine/core/registry.py",
+    "face_engine/core/trt_compiler.py",
+    "face_engine/pipeline/hybrid_masker.py",
+    "face_engine/tests/test_p1b_derived_batch_admission.py",
+    "face_engine/tests/test_p1b_session_admission.py",
+    "face_engine/tests/test_p1b_trt_cache_integrity.py",
+    "face_engine/tests/test_runtime.py",
+    "face_engine/tests/test_stage3_gpu.py",
+    "face_engine/tests/test_trt_compiler.py",
+    "face_engine/utils/downloads.py",
+    "face_engine/utils/onnx_batch.py",
+    "react-ui-v2/src/screens/ModelExtras.jsx",
+    "react-ui-v2/src/screens/Models.jsx",
+    "react-ui-v2/src/screens/Tuning.jsx",
+    "react-ui-v2/src/studio/panels/inspectorHelp.js",
+    "react-ui-v2/src/studio/preview/grid.js",
+    "react-ui/src/components/FaceSwap.jsx",
+    "react-ui/src/components/ModelSplash.jsx",
+    "react-ui/src/components/RecognitionPanel.jsx",
+    "react-ui/src/components/faceswap/pipelineControlsInfo.js",
+    "react-ui/src/components/faceswap/useGridPreviewLoader.js",
+    "tests/test_build_trt_engines.py",
+    "tests/test_stage13_inference_runtime.py",
+    "tests/test_stage2_model_lifecycle.py",
+    "tests/test_trt_quant.py",
+    "tools/bench_restorer_batch.py",
+    "tools/build_trt_engines.py"
+  ],
+  "current_callsite_consumer": [
+    "app/roop/model_integrity.py:download_resumable/require_admitted_model_file",
+    "face_engine/core/trt_compiler.py:find_engine/aot_engine/TensorRTEngine",
+    "app/roop/trt_native_runner.py:admitted_native_engine_bytes/NativeSession",
+    "app/roop/trt_quant.py:ensure_engine/NativeTRTRunner/engine_precision_summary",
+    "app/routes_dfm.py:dfm_import/_inspect",
+    "app/roop/trt_session_builder.py:build_tensorrt_session"
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "3583ef1d5f35cde0813b5f145738fb99e7c87f60485e1803303f7c5757a128e1"
+    },
+    {
+      "path": "app/benchmark_speed.py",
+      "sha256": "cb04d8cd90414c452fe1bbb4f0a782ec0de3baf41820cb617a2dd98ce96380ac"
+    },
+    {
+      "path": "app/clip/clip.py",
+      "sha256": "2873fe711ce391e6515adfbb3a117eaabbe73ef3f95a9f71ee29ce900fea1e7b"
+    },
+    {
+      "path": "app/clip/clipseg.py",
+      "sha256": "cffb0c31662acfaa656e25fed5c25379cbc65f7140deb26ed6bf42438941c60d"
+    },
+    {
+      "path": "app/clip/vitseg.py",
+      "sha256": "c27dd0b1614b39068a68e1982cb1c54585adbe0f042741deecb46f5fd1ece42e"
+    },
+    {
+      "path": "app/requirements-ci-p1b.txt",
+      "sha256": "9f747ff2e1853a4acaaeb36c023f21d73aea7dc8f10b8987e4d470efc48f8588"
+    },
+    {
+      "path": "app/roop/artifact_registry.py",
+      "sha256": "52f6c686002eaa1e5cdb8ab08a11421e8c6603026618f744257b0befcf4c5e57"
+    },
+    {
+      "path": "app/roop/aux_canary.py",
+      "sha256": "df4fdee86da3a9a9831881a4be4d0d634f659cadf10a8073b3d9b02d2b77d64c"
+    },
+    {
+      "path": "app/roop/bench.py",
+      "sha256": "1b4af1e0b4701f59a309a40ed74070d0cf14dd9800300b279855398d1b98c1b9"
+    },
+    {
+      "path": "app/roop/core.py",
+      "sha256": "95171c2e1254bb913a545a8312ed8f13f4036b2b0901fdc20f84965d73a1ff19"
+    },
+    {
+      "path": "app/roop/face_util.py",
+      "sha256": "ee60a9608c2a1eeb50df9812e4fa6973f2506b1eb580ba6b34b397c8bdcb87d3"
+    },
+    {
+      "path": "app/roop/inference_optimizer.py",
+      "sha256": "deeee7d9dbe149fa6807a40c9bd45b0c3b8f0180388e8c978e221f2255b1466a"
+    },
+    {
+      "path": "app/roop/model_integrity.py",
+      "sha256": "ca670ac29334c5e018f68a566a0cd34c4dd3608a93103f8c0aba84e7b363e41e"
+    },
+    {
+      "path": "app/roop/model_lifecycle.py",
+      "sha256": "9352efe38a3ceb865d78783742a8d2139002c8617c12f30ed7e529603d20701c"
+    },
+    {
+      "path": "app/roop/optimized_processor.py",
+      "sha256": "1785a83be838539637547830fda90e98e78d0ef549acde6cd3777f27cffb6ac6"
+    },
+    {
+      "path": "app/roop/processors/Enhance_CodeFormer.py",
+      "sha256": "a5c641e03246399b79e3e7d6aa50bdff62a12da09019780c7d9ee94a23f0481c"
+    },
+    {
+      "path": "app/roop/processors/Enhance_DMDNet.py",
+      "sha256": "78d812b4ac1e8b4a2563c764a97c374ed45768ff46d905ba4ed1181901c6d5fa"
+    },
+    {
+      "path": "app/roop/processors/Enhance_GFPGAN.py",
+      "sha256": "bb5341748df57bccaa7f4773f95c3b65f8b7c57317f6168716d6b713576ffb82"
+    },
+    {
+      "path": "app/roop/processors/Enhance_GPEN.py",
+      "sha256": "fa938b5a287c130575fc50a17e2acdee53ffdcf6d6e93301b10cc714a90a55bb"
+    },
+    {
+      "path": "app/roop/processors/Enhance_RestoreFormerPPlus.py",
+      "sha256": "e6c30e8836ebec84aedcd82043c41229fca8916523a0a3e3776075e87663d276"
+    },
+    {
+      "path": "app/roop/processors/Enhance_UltraMax.py",
+      "sha256": "10210c2e9250c75480d3f09cdce3b99b7fcf41f61a7f8de65aea14c4c1fbac32"
+    },
+    {
+      "path": "app/roop/processors/Frame_Colorizer.py",
+      "sha256": "13877f9a428a31ac4bb43e6baf7ddadc3575a6ace4bf13b9028e1fbb9d738e94"
+    },
+    {
+      "path": "app/roop/processors/Frame_Masking.py",
+      "sha256": "382f05e000d4c805e162136083f7ea89c7e56040a833b41981a7df2c4175b630"
+    },
+    {
+      "path": "app/roop/processors/Frame_Upscale.py",
+      "sha256": "b73b6ef62a6a4a0b3e348220f6f08df6c1cd8b7e6b8640b0916adbe33789dd73"
+    },
+    {
+      "path": "app/roop/processors/Lipsync_MuseTalk.py",
+      "sha256": "eccf07f09b8f4d670808bf0bf746d71796f7043bef91deecde510d58d3990d41"
+    },
+    {
+      "path": "app/roop/processors/Lipsync_Wav2Lip.py",
+      "sha256": "0d5bd5a1b17da40443b3c5be404d7ef3a067b65a384cf6836f8c7e17ee9bde9f"
+    },
+    {
+      "path": "app/roop/processors/Mask_Clip2Seg.py",
+      "sha256": "ed9aaa8abbc36037302c978a942ec04cc1d5690e48dda9dbbb7991d52802fd5b"
+    },
+    {
+      "path": "app/roop/processors/Mask_XSeg.py",
+      "sha256": "795f83cb84329a9c32b4030c9643d1f3ed6fcbcbece91d46a0548d02cd4c695f"
+    },
+    {
+      "path": "app/roop/processors/codeformer_w32.py",
+      "sha256": "b6fd52c8ac2547d672727be88ef183ceb7cca44ce092bd44bd2e1effd8aced6b"
+    },
+    {
+      "path": "app/roop/processors/face_enhancer.py",
+      "sha256": "5f348f5792488078a204a139e70a4d3cc326a4981b2a4817e8dc77bd06533df8"
+    },
+    {
+      "path": "app/roop/processors/face_swapper.py",
+      "sha256": "b36508204e79bdc8fd0da3e3c37eed720d180625a281fde3d57b95529e6f7e17"
+    },
+    {
+      "path": "app/roop/processors/frame/face_swapper.py",
+      "sha256": "ec1a11b33f5afd0d07a9b94e5f3c142e4df9e0228a91221356ea2289635a6366"
+    },
+    {
+      "path": "app/roop/processors/frame/model_registry.py",
+      "sha256": "f1ce74b24cd2c02d6e7f586f8bc2eaf5ecbd16d013d0a22b1714c4015770ef60"
+    },
+    {
+      "path": "app/roop/processors/frame/onnx_swappers.py",
+      "sha256": "c011e0535012bd91453eaebc090899709d54ac66f560d357bbe7450221b6763e"
+    },
+    {
+      "path": "app/roop/recognition_registry.py",
+      "sha256": "4957036f46e6d136f62380c21af8dd2ec67637fd59f52561afd61910e052b237"
+    },
+    {
+      "path": "app/roop/recognizer_adaface.py",
+      "sha256": "33bff517a7d36e0105d3ddc55952e2bebfa8b19d2cca24dfd844f30f3fd967c8"
+    },
+    {
+      "path": "app/roop/retinaface_gpu_engine.py",
+      "sha256": "ffe56a3c8197a89b3acc62d959ea7dbe84f69679bd3c860bb942ec3ed07eda44"
+    },
+    {
+      "path": "app/roop/tile_diffusion.py",
+      "sha256": "f4d050c40cb6c9e025c93b76824331f4ef64f9c429f0be7012fb7da0fe86d0e4"
+    },
+    {
+      "path": "app/roop/trt_native_runner.py",
+      "sha256": "6e5a0d7d0d7a696a6c9eff8b9d61e2797b6d5512e33c555cfdb28733b720605c"
+    },
+    {
+      "path": "app/roop/trt_quant.py",
+      "sha256": "728966895fb93d60ffd5a653a4e8aafa59be331e5d3f736b2be8d80f8505143f"
+    },
+    {
+      "path": "app/roop/trt_session_builder.py",
+      "sha256": "cc25687406d36047509024925a07b21fcb3def00b2ee898bc7ed895f50323177"
+    },
+    {
+      "path": "app/roop/ui_recognition.py",
+      "sha256": "d37f4886a6b70ff49b1b02aff27c70b2d2ff2f362c01c019edb18d54c9df6ad6"
+    },
+    {
+      "path": "app/roop/utilities.py",
+      "sha256": "8ace5a18894337be1f1359f40a358258e8837b347ec356ccbdaf9e5efbd715cf"
+    },
+    {
+      "path": "app/routes_dfm.py",
+      "sha256": "6db9df2622f4fd737f51272b25cc131be8cf792eff8cb49dd2d1daf7b5fe2c4d"
+    },
+    {
+      "path": "app/sidecar_keep/server.py",
+      "sha256": "47782543da7f4c8759268251eea2382da675eafb4c2c948efb0f1981af046d11"
+    },
+    {
+      "path": "app/sidecar_keep/setup_sidecar.py",
+      "sha256": "dd313980692ecdd20c9e4ccb910daa175043965e9eac6018afc327345912d778"
+    },
+    {
+      "path": "app/tests/test_artifact_registry.py",
+      "sha256": "80fa41de9a21e38ca836bd69c6d446bfffb21331e45327a3319c414b700e488d"
+    },
+    {
+      "path": "app/tests/test_aux_canary.py",
+      "sha256": "6c58b8bdc19d1dcf47ff0b32fab2026a0df7212b8083553cf57283383d940607"
+    },
+    {
+      "path": "app/tests/test_codeformer_w32.py",
+      "sha256": "c66ffcefc6ddca1d06fe98d23a19c9c1e1df750e16cdd82b5c4ff3c130c30ef4"
+    },
+    {
+      "path": "app/tests/test_core_startup_offline.py",
+      "sha256": "4ab37b2e7790d201f5ae297b900e985f8055a172bf3523e4a08d3cf5ba778e8a"
+    },
+    {
+      "path": "app/tests/test_enhancer_pool.py",
+      "sha256": "56ae1c2629a44b749ea0d6251e2a7d45c9a6bfafd798ea7761c5ac69eb027917"
+    },
+    {
+      "path": "app/tests/test_enhancer_ultramax.py",
+      "sha256": "14438628af64abf02f52636b4edd5fac595681bf38d89835cc191fedc276783c"
+    },
+    {
+      "path": "app/tests/test_model_caller_urls.py",
+      "sha256": "4b92a96274bf8e49fb9dd96d6fd92b2715f5dd2ddfed386446ad575afaf267e0"
+    },
+    {
+      "path": "app/tests/test_model_integrity.py",
+      "sha256": "9688eaa0aaf7ae291d89eed4d5f6d3af4b0396d248a92190d31d41e36d251085"
+    },
+    {
+      "path": "app/tests/test_new_swap_models.py",
+      "sha256": "e1387692fabdae2df1ea2e524397fdad99fed3d22abf1218a6866d075d7567f5"
+    },
+    {
+      "path": "app/tests/test_offline_operation.py",
+      "sha256": "7fd52231f0ac970aba272d8c4f065cbff622b54d17b4ef2ebd5530125304ecdd"
+    },
+    {
+      "path": "app/tests/test_p1b_admission_loaders.py",
+      "sha256": "0f00874f0a0741e553e78dc9e5fef47ddd404c266bd24197e61ff2a66cb949bb"
+    },
+    {
+      "path": "app/tests/test_p1b_benchmark_loader_admission.py",
+      "sha256": "d5d44adfdc292d4decfee2c1a9fa6a50f62296df35955fb0e8c5839fb460a5c5"
+    },
+    {
+      "path": "app/tests/test_p1b_builtin_loader_admission.py",
+      "sha256": "cd6360e13b67857db485306ecde8851006176e768e1fb5549765a5f507dd13dd"
+    },
+    {
+      "path": "app/tests/test_p1b_clipseg_admission.py",
+      "sha256": "788116ccc9cb8f384c4a8dab3a9a6dc70c6e32fc657abe4295cff79af27e0333"
+    },
+    {
+      "path": "app/tests/test_p1b_dfm_route_admission.py",
+      "sha256": "02a9521e075a486efa5f76af050d0748d0e9bbdb0980cdfbb47650e34fc6db0a"
+    },
+    {
+      "path": "app/tests/test_p1b_diagnostic_cli_admission.py",
+      "sha256": "e6c76b8bb319a70caf3dedc56fe9b8113660c38de5bc1a99f0072b42b2df6863"
+    },
+    {
+      "path": "app/tests/test_p1b_legacy_frame_loader_admission.py",
+      "sha256": "0889135a8956576297321d9eb1079074794fab5018f3d0202a7b0cb49bccefd1"
+    },
+    {
+      "path": "app/tests/test_p1b_trt_bench_native_admission.py",
+      "sha256": "a2b3d6a72bfcb4c688a80c701abec21537110e3dfc0ccfd4b21198f947215da9"
+    },
+    {
+      "path": "app/tests/test_p1b_trt_model_admission.py",
+      "sha256": "9f3268a82f69a3303093578df7eaa4b027d2f8e4ea1f6e8a3d35c5e577725fe6"
+    },
+    {
+      "path": "app/tests/test_p1b_trt_native_admission.py",
+      "sha256": "419deb70577204768194ad4a9997202779d652abe47f8b586235a74ac97ec1ec"
+    },
+    {
+      "path": "app/tests/test_p1b_vitseg_admission.py",
+      "sha256": "f021787dfa89761ab1626e46b5888e14d90da8bd7fb0f992d390adb2bc09ae09"
+    },
+    {
+      "path": "app/tests/test_recognition_registry.py",
+      "sha256": "cfbdb50bb5200ea310cd3382e702079862264f641b6280692616dc38fa79468a"
+    },
+    {
+      "path": "app/tests/test_recognizer_adaface.py",
+      "sha256": "98e0493f6b0a48660eee44c48aa47f34adaeaea09f21140cd322861470aa247f"
+    },
+    {
+      "path": "app/tests/test_restorer_fp16_tools.py",
+      "sha256": "243b6b375f1ed32162cbf4cda5d6578f8432cee9e0ffc0bb8e55a2c4d7525edd"
+    },
+    {
+      "path": "app/tests/test_retinaface_gpu_engine.py",
+      "sha256": "8154dfb7ecb592fe701e32cbe11cb53e09839e0cb6b75ee71259f23c5d0601c8"
+    },
+    {
+      "path": "app/tests/test_strict_session.py",
+      "sha256": "f0003ff4ba6c3994747e797ac20b22abbc399f9da0d134fa73e506198aebbf1e"
+    },
+    {
+      "path": "app/tests/test_strict_trt_and_sweep.py",
+      "sha256": "e5a3efc7d5e9b87ae6837355d1e64db75e9ebac458b86ee615fa3561dad5428d"
+    },
+    {
+      "path": "app/tests/test_swapper_abstraction.py",
+      "sha256": "a8d2e65e1763475c8c4fc863b33ff21e8645a885ce0271f7d5c832cf24954b09"
+    },
+    {
+      "path": "app/tests/test_ui_recognition.py",
+      "sha256": "8bd6751d7135e8c12dc648f45d9c0ac25f5e396174aae7c3a043b8e7ffa604f7"
+    },
+    {
+      "path": "app/tests/test_update_health.py",
+      "sha256": "f612343de730c5fc18a3fe173f75e530b8f4a014dc4c80d05385362b7b655259"
+    },
+    {
+      "path": "app/tools/bench_stages.py",
+      "sha256": "e56296b63f64e15512c3698ad7803b55f53e68a73ef64413ad12706062a6b54f"
+    },
+    {
+      "path": "app/tools/stage3_trt_parity_gate.py",
+      "sha256": "7e66ec548def5c32ec5e67064bef8bac4464b6b8f4de85570868ad1a635ac757"
+    },
+    {
+      "path": "app/tools/stage5b_expression_gate.py",
+      "sha256": "ce1a6d11a90bd9aabf9ab6d7bbe60593233647370591ea6842625bfff582ab26"
+    },
+    {
+      "path": "app/update_health.py",
+      "sha256": "c95af8cb68db6b90ecf01b58da5603efbe616c575b39c5e001f95217c3f05351"
+    },
+    {
+      "path": "app/verify_trt_fps.py",
+      "sha256": "c7cfc90b76325aa42d098e4e5835a82f7497e4a8f6217b0c0a84d832358c28b8"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1B.md",
+      "sha256": "1ca5d0dc51c6230ee01cbab89c8cca2f5d21c3960a8e74e30f2845ccb458827d"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+      "sha256": "da37617c909db4544e396f9d04f6cb56a38f5ccaa648505d7d11faa83cf0409c"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+      "sha256": "d5e97c63b186c4ef91ae24e0034b7140a693d8b86bb73b2d2dad1a214be64822"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+      "sha256": "a9a68d36555f1e67af6f07e8ab8c6f31152763267089da058eee363daa263f27"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+      "sha256": "b4fac76a5e2dc6f7b2c6a28651ece6056ae0eec5935824d51e347c7144863b95"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+      "sha256": "c19fe87f967f409a9cfc88baef73ef861287672d61838fefda4f67c6ccc9b379"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json",
+      "sha256": "ea3d5542683fc8dd5f36ca3aa16fb69cacd23dd7437822339ecf11786b616a35"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-final-20261220T0816Z.log",
+      "sha256": "75ccc13c3423019b503f6e636b1a7ce99df8c8a190aade12267dfd26820ae587"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T0816Z.log",
+      "sha256": "b0c515e7dc73d3c83efa2bda86817d6b58508485245129a1e8ddf100445cc4c7"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1030Z.log",
+      "sha256": "2e2114cab68b30dfbeeacb518c64ccff18bad0050bf0bcad34374e6ceefb3b4b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1055Z.log",
+      "sha256": "2e2114cab68b30dfbeeacb518c64ccff18bad0050bf0bcad34374e6ceefb3b4b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1130Z.log",
+      "sha256": "2e2114cab68b30dfbeeacb518c64ccff18bad0050bf0bcad34374e6ceefb3b4b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-review-fixes-focused-20261220T0816Z.log",
+      "sha256": "443a2225230ddc10d6910fa2c9eed6832029b4fd94441e9a43afba4bd5ff798e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T0816Z.log",
+      "sha256": "cced9d4531f77a845d852e808bd8d4f0ec824a7cacb59eb31a5e91b2d3874887"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1030Z.log",
+      "sha256": "9794856c61276030a24b62e551ad8d3c3cc8150149033225986d1a1a0ca2a2c3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1055Z.log",
+      "sha256": "669eabea6806ae37af3bd3ac0a3ce76f80570dd4b15dbd5c642f3c96ca1c18bc"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1130Z.log",
+      "sha256": "b1d62d3a7d9d14a6124bdf2bd022e2c148ee70f4fd8a2a8c5dd78ef2375d7ce2"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-clean-np126-20261220T0814Z.log",
+      "sha256": "f7db79ab5bf002426b3a080c842404a87c9fe954b6b861a85dcf92e232830cb1"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1030Z.log",
+      "sha256": "cca80a531ad93ac21170f9d86d7e1da1e133626f664e2ce726574dc4c52147f1"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1055Z.log",
+      "sha256": "cfff01546835fc9af9eef2fe7b1d24525fd8f22a469ad3bd7e0cd3d9388a6108"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1130Z.log",
+      "sha256": "19eb9fdea916ab8f93b1c5e3786b57961cd28932a7403ae4e7245acdbdb6f3dc"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.json",
+      "sha256": "898371ee274f2df3ee812f93a5ce9094ec2204d21e43f47e8f33eb3c741f22ad"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.md",
+      "sha256": "e64ffda3350efbbbf0d9352ca3cc3f514ade570848ac8d260e592fd4952045dd"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.json",
+      "sha256": "c552a989e0cd11ed4e7c3397eb54c73045156b760bb1f674912b7cb3c87af743"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.md",
+      "sha256": "a365be95aad5dde9f044c8faf12ad78e9ef555ec727d553b34e054bd37fc1e9b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.json",
+      "sha256": "300d926c593e493a24c34acaa43383ee736d460be86c09417d1079fe7e549436"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.md",
+      "sha256": "6d157209e851db06063f8fcc5557ce82c9e78e1bbf760eb97bbe0f76cbbe89e1"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.json",
+      "sha256": "3ce5fa524c84c90ccdfd3c82bbeb913401ec64e054fa3d988c95cefafe4c9141"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.md",
+      "sha256": "4e3cdcd35a51d11265a99f6c0891402b64e9934ef12ca3dfeee17a470a749da4"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    },
+    {
+      "path": "face_engine/core/execution.py",
+      "sha256": "c2d122a2ac09a1fddcc3a07c8ea61ac491ab1a5b02a03bd2036cc9bb014897c1"
+    },
+    {
+      "path": "face_engine/core/registry.py",
+      "sha256": "d8c7eed590029bb137040c128de4b11c6f4104547d4a543a0deb8e86bdb21f7f"
+    },
+    {
+      "path": "face_engine/core/trt_compiler.py",
+      "sha256": "f9e77d59938a10d1249cfb0178d29593382016a5dfbede813e78e36c54ef2d80"
+    },
+    {
+      "path": "face_engine/pipeline/hybrid_masker.py",
+      "sha256": "a6c6fd7b7562fc254dcc9061cab6e485fd8a07cc6a5ab3905eb6868d2ecb83d8"
+    },
+    {
+      "path": "face_engine/tests/test_p1b_derived_batch_admission.py",
+      "sha256": "4c8158d508205389430bba22b82990e8e87206ae5e2a12f3c9983d28a2962b6d"
+    },
+    {
+      "path": "face_engine/tests/test_p1b_session_admission.py",
+      "sha256": "8c6a6137a52062355c97738fe14626d32415dd38d087cfb438994b5dcea433d3"
+    },
+    {
+      "path": "face_engine/tests/test_p1b_trt_cache_integrity.py",
+      "sha256": "c97027e334e1f92b4ce537690abad49e15b8e2a3cf6e4c7189338092da41d737"
+    },
+    {
+      "path": "face_engine/tests/test_runtime.py",
+      "sha256": "073065fbe80a524e67cf42cf76a47e7ce84d13a8405e8f83a67ac4bb65db994c"
+    },
+    {
+      "path": "face_engine/tests/test_stage3_gpu.py",
+      "sha256": "72edfa8c20b396fd5862bbbfb00ea52b8695e9de723377db74c99216d5379c82"
+    },
+    {
+      "path": "face_engine/tests/test_trt_compiler.py",
+      "sha256": "dc061594725ed192478f7476b3d4000b30c7426ffb9375c075458e111baeb094"
+    },
+    {
+      "path": "face_engine/utils/downloads.py",
+      "sha256": "8e3d75daf62679e5f120d50e4f03c187a7f4780b6e72f65c759dd2af21acbb1f"
+    },
+    {
+      "path": "face_engine/utils/onnx_batch.py",
+      "sha256": "52ac2eb74357aac712e1f70ea192c92e8f29afd66b147b0200d39c30acbbde1f"
+    },
+    {
+      "path": "react-ui-v2/src/screens/ModelExtras.jsx",
+      "sha256": "2bdedf215790310fdf32e5cf19a638059a8b37de5a0d0acfbff2240d1afbebe6"
+    },
+    {
+      "path": "react-ui-v2/src/screens/Models.jsx",
+      "sha256": "ab5575571588f14f4ab6fadc3bd3c1964994c09cb38f08fe64c58b1bf9400c67"
+    },
+    {
+      "path": "react-ui-v2/src/screens/Tuning.jsx",
+      "sha256": "e7ae64b1979c1ba5b46d75532f279301ea96bcfa92cec921485a97d3d76c2a04"
+    },
+    {
+      "path": "react-ui-v2/src/studio/panels/inspectorHelp.js",
+      "sha256": "f739696c352bde2dfd70eeab9b7ba4a68e2e9cf56f7d3db2643a683565cd15a4"
+    },
+    {
+      "path": "react-ui-v2/src/studio/preview/grid.js",
+      "sha256": "4afada47d980f9f4e539413279e27cae0602997dc7d15820dd22b748ba123b0a"
+    },
+    {
+      "path": "react-ui/src/components/FaceSwap.jsx",
+      "sha256": "e46b564cfd1765a5b5f598675966a05f563fa4358522c7913359e36ce1ebcdcf"
+    },
+    {
+      "path": "react-ui/src/components/ModelSplash.jsx",
+      "sha256": "6400ef2542c1ae8a5aab0bc7f048e63f7ff045e6a1b3de2fb3e82cfef21e8a7c"
+    },
+    {
+      "path": "react-ui/src/components/RecognitionPanel.jsx",
+      "sha256": "da2d3a5eb71e8466b05585eee8848a27f894c4718dc0ce72189ae3aff2b48270"
+    },
+    {
+      "path": "react-ui/src/components/faceswap/pipelineControlsInfo.js",
+      "sha256": "13fcaca6ce6f618eb7cd18e08d60de7c5d35a538a3d926639631e0bf3c6516fb"
+    },
+    {
+      "path": "react-ui/src/components/faceswap/useGridPreviewLoader.js",
+      "sha256": "64257fb976498bc15d5185ef9d0dc053092f07454d05867eb35f25f5a5685964"
+    },
+    {
+      "path": "tests/test_build_trt_engines.py",
+      "sha256": "71e4c3506dc95703f20d0468037a44be54c723615c0041460ee9bb6c0e828436"
+    },
+    {
+      "path": "tests/test_stage13_inference_runtime.py",
+      "sha256": "366f913db32b25cf0e940eddcda2bf33003935dead7494fc673565054699fdf1"
+    },
+    {
+      "path": "tests/test_stage2_model_lifecycle.py",
+      "sha256": "a4093e190de05e98400afae4bd5ffa0491842aa3faccc2a77956c17aa27ea487"
+    },
+    {
+      "path": "tests/test_trt_quant.py",
+      "sha256": "f6fe1a6568b68986418aebb0778e0597948ff9b3d395a3d2a90dcb5572dbb3e3"
+    },
+    {
+      "path": "tools/bench_restorer_batch.py",
+      "sha256": "e348676e3cf987c196ddf5593077220266902ead7c1f5d441352042ea9402e95"
+    },
+    {
+      "path": "tools/build_trt_engines.py",
+      "sha256": "8201aad492e545d45f984df0592747a777cee761edfc6ebb94e25585215bd5b1"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows workstation; Python 3.10 app/env (NumPy 1.26.4)",
+    "python_runner": "G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe with py310 site-packages appended (not prepended)",
+    "provider": "Synthetic CPU-ORT / mocked boundaries; no production STRICT_FREE model inference"
+  },
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "python -m pytest app/tests/test_model_integrity.py app/tests/test_offline_operation.py app/tests/test_new_swap_models.py app/tests/test_model_registry_precision.py tests/test_stage2_model_lifecycle.py -q",
+      "level": "L1 pytest/test",
+      "exit": 0,
+      "passed": 123,
+      "failed": 0,
+      "skipped": 1,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-20261220T173922Z.log",
+      "log_sha256": "dcb1d48808091f4233d28f919adf80ca9740a94ad6006694156c8eef20da3df5",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1B.safe-acquisition-tests",
+      "skipped_count": 1,
+      "exit_code": 0
+    },
+    {
+      "cwd": "repo root",
+      "command": "python -m compileall -q app/roop face_engine",
+      "level": "L0 compile check",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-20261220T173922Z.log",
+      "log_sha256": "30b971605f0ed0d0b4e253f602c39057b074c39aa10e851f8c80460b698849c9",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1B.compileall",
+      "exit_code": 0,
+      "skipped_count": 0
+    }
+  ],
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+    "production_strict_free_models": 0
+  },
+  "candidate": {
+    "required_suite": "121 passed, 1 skipped (WinError 1314 symlink), 16 subtests, exit 0",
+    "compileall": "exit 0",
+    "focused_delta_fixes": "31 passed, 1 skipped, exit 0",
+    "supplemental_33_file_np126": "475 passed, 8 skipped, 0 failed, 14 subtests, exit 0 (pre-delta snapshot)",
+    "production_strict_free_models": 0,
+    "independent_review_decision": "PASS_WITH_LIMITS"
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P1B.md records all five check results, exact NumPy 1.26.4 command logs, closed security fixes, and explicit limits."
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "All six canonical P1B check records exist; P1B-PINNED-ARTIFACT-SMOKE is UNVERIFIED (zero STRICT_FREE models)."
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "Every declared immutable P1B evidence artifact is SHA-256 bound."
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Independent reviewer P1BFinalReviewHaiku_20261220T1057Z returned PASS_WITH_LIMITS.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+        "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md"
+      ],
+      "status": "PASS_WITH_LIMITS"
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "Cached/native/quant TensorRT engine adoption stays disabled without an independent trusted build receipt; DFM upload and unadmitted loaders fail closed.",
+  "rollback": "All changes are isolated in the dirty feature worktree with no commits or pushes; owner models/media and shared app/env remain untouched.",
+  "reviewer": {
+    "id": "P1BReviewer_20261220_fixed",
+    "writer": "claude-p1b-writer",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+    "evidence_sha256": "63cdcf76b441ad51bfba8bf5808f3873d746bd57ff1b8854216a869eb752c6e1",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md",
+    "companion_sha256": "07f81dc952f066517b4ea0122f45508496e98370a7b46f55d0b9c84f9802dd5b"
+  },
+  "chief_approval": "Candidate P1B code, tests, and independent security review are complete with PASS_WITH_LIMITS; formal ledger progression waits on the manifest/validator evidence_kind='review' contract mismatch resolution.",
+  "evidence_artifacts": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "3583ef1d5f35cde0813b5f145738fb99e7c87f60485e1803303f7c5757a128e1",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/benchmark_speed.py",
+      "sha256": "cb04d8cd90414c452fe1bbb4f0a782ec0de3baf41820cb617a2dd98ce96380ac",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/clip/clip.py",
+      "sha256": "2873fe711ce391e6515adfbb3a117eaabbe73ef3f95a9f71ee29ce900fea1e7b",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/clip/clipseg.py",
+      "sha256": "cffb0c31662acfaa656e25fed5c25379cbc65f7140deb26ed6bf42438941c60d",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/clip/vitseg.py",
+      "sha256": "c27dd0b1614b39068a68e1982cb1c54585adbe0f042741deecb46f5fd1ece42e",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/requirements-ci-p1b.txt",
+      "sha256": "9f747ff2e1853a4acaaeb36c023f21d73aea7dc8f10b8987e4d470efc48f8588",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/artifact_registry.py",
+      "sha256": "52f6c686002eaa1e5cdb8ab08a11421e8c6603026618f744257b0befcf4c5e57",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/aux_canary.py",
+      "sha256": "df4fdee86da3a9a9831881a4be4d0d634f659cadf10a8073b3d9b02d2b77d64c",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/bench.py",
+      "sha256": "1b4af1e0b4701f59a309a40ed74070d0cf14dd9800300b279855398d1b98c1b9",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/core.py",
+      "sha256": "95171c2e1254bb913a545a8312ed8f13f4036b2b0901fdc20f84965d73a1ff19",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/face_util.py",
+      "sha256": "ee60a9608c2a1eeb50df9812e4fa6973f2506b1eb580ba6b34b397c8bdcb87d3",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/inference_optimizer.py",
+      "sha256": "deeee7d9dbe149fa6807a40c9bd45b0c3b8f0180388e8c978e221f2255b1466a",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/model_integrity.py",
+      "sha256": "ca670ac29334c5e018f68a566a0cd34c4dd3608a93103f8c0aba84e7b363e41e",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/model_lifecycle.py",
+      "sha256": "9352efe38a3ceb865d78783742a8d2139002c8617c12f30ed7e529603d20701c",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/optimized_processor.py",
+      "sha256": "1785a83be838539637547830fda90e98e78d0ef549acde6cd3777f27cffb6ac6",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Enhance_CodeFormer.py",
+      "sha256": "a5c641e03246399b79e3e7d6aa50bdff62a12da09019780c7d9ee94a23f0481c",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Enhance_DMDNet.py",
+      "sha256": "78d812b4ac1e8b4a2563c764a97c374ed45768ff46d905ba4ed1181901c6d5fa",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Enhance_GFPGAN.py",
+      "sha256": "bb5341748df57bccaa7f4773f95c3b65f8b7c57317f6168716d6b713576ffb82",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Enhance_GPEN.py",
+      "sha256": "fa938b5a287c130575fc50a17e2acdee53ffdcf6d6e93301b10cc714a90a55bb",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Enhance_RestoreFormerPPlus.py",
+      "sha256": "e6c30e8836ebec84aedcd82043c41229fca8916523a0a3e3776075e87663d276",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Enhance_UltraMax.py",
+      "sha256": "10210c2e9250c75480d3f09cdce3b99b7fcf41f61a7f8de65aea14c4c1fbac32",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Frame_Colorizer.py",
+      "sha256": "13877f9a428a31ac4bb43e6baf7ddadc3575a6ace4bf13b9028e1fbb9d738e94",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Frame_Masking.py",
+      "sha256": "382f05e000d4c805e162136083f7ea89c7e56040a833b41981a7df2c4175b630",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Frame_Upscale.py",
+      "sha256": "b73b6ef62a6a4a0b3e348220f6f08df6c1cd8b7e6b8640b0916adbe33789dd73",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Lipsync_MuseTalk.py",
+      "sha256": "eccf07f09b8f4d670808bf0bf746d71796f7043bef91deecde510d58d3990d41",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Lipsync_Wav2Lip.py",
+      "sha256": "0d5bd5a1b17da40443b3c5be404d7ef3a067b65a384cf6836f8c7e17ee9bde9f",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Mask_Clip2Seg.py",
+      "sha256": "ed9aaa8abbc36037302c978a942ec04cc1d5690e48dda9dbbb7991d52802fd5b",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/Mask_XSeg.py",
+      "sha256": "795f83cb84329a9c32b4030c9643d1f3ed6fcbcbece91d46a0548d02cd4c695f",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/codeformer_w32.py",
+      "sha256": "b6fd52c8ac2547d672727be88ef183ceb7cca44ce092bd44bd2e1effd8aced6b",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/face_enhancer.py",
+      "sha256": "5f348f5792488078a204a139e70a4d3cc326a4981b2a4817e8dc77bd06533df8",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/face_swapper.py",
+      "sha256": "b36508204e79bdc8fd0da3e3c37eed720d180625a281fde3d57b95529e6f7e17",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/frame/face_swapper.py",
+      "sha256": "ec1a11b33f5afd0d07a9b94e5f3c142e4df9e0228a91221356ea2289635a6366",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/frame/model_registry.py",
+      "sha256": "f1ce74b24cd2c02d6e7f586f8bc2eaf5ecbd16d013d0a22b1714c4015770ef60",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/processors/frame/onnx_swappers.py",
+      "sha256": "c011e0535012bd91453eaebc090899709d54ac66f560d357bbe7450221b6763e",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/recognition_registry.py",
+      "sha256": "4957036f46e6d136f62380c21af8dd2ec67637fd59f52561afd61910e052b237",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/recognizer_adaface.py",
+      "sha256": "33bff517a7d36e0105d3ddc55952e2bebfa8b19d2cca24dfd844f30f3fd967c8",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/retinaface_gpu_engine.py",
+      "sha256": "ffe56a3c8197a89b3acc62d959ea7dbe84f69679bd3c860bb942ec3ed07eda44",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/tile_diffusion.py",
+      "sha256": "f4d050c40cb6c9e025c93b76824331f4ef64f9c429f0be7012fb7da0fe86d0e4",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/trt_native_runner.py",
+      "sha256": "6e5a0d7d0d7a696a6c9eff8b9d61e2797b6d5512e33c555cfdb28733b720605c",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/trt_quant.py",
+      "sha256": "728966895fb93d60ffd5a653a4e8aafa59be331e5d3f736b2be8d80f8505143f",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/trt_session_builder.py",
+      "sha256": "cc25687406d36047509024925a07b21fcb3def00b2ee898bc7ed895f50323177",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/ui_recognition.py",
+      "sha256": "d37f4886a6b70ff49b1b02aff27c70b2d2ff2f362c01c019edb18d54c9df6ad6",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/roop/utilities.py",
+      "sha256": "8ace5a18894337be1f1359f40a358258e8837b347ec356ccbdaf9e5efbd715cf",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/routes_dfm.py",
+      "sha256": "6db9df2622f4fd737f51272b25cc131be8cf792eff8cb49dd2d1daf7b5fe2c4d",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/sidecar_keep/server.py",
+      "sha256": "47782543da7f4c8759268251eea2382da675eafb4c2c948efb0f1981af046d11",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/sidecar_keep/setup_sidecar.py",
+      "sha256": "dd313980692ecdd20c9e4ccb910daa175043965e9eac6018afc327345912d778",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_artifact_registry.py",
+      "sha256": "80fa41de9a21e38ca836bd69c6d446bfffb21331e45327a3319c414b700e488d",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_aux_canary.py",
+      "sha256": "6c58b8bdc19d1dcf47ff0b32fab2026a0df7212b8083553cf57283383d940607",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_codeformer_w32.py",
+      "sha256": "c66ffcefc6ddca1d06fe98d23a19c9c1e1df750e16cdd82b5c4ff3c130c30ef4",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_core_startup_offline.py",
+      "sha256": "4ab37b2e7790d201f5ae297b900e985f8055a172bf3523e4a08d3cf5ba778e8a",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_enhancer_pool.py",
+      "sha256": "56ae1c2629a44b749ea0d6251e2a7d45c9a6bfafd798ea7761c5ac69eb027917",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_enhancer_ultramax.py",
+      "sha256": "14438628af64abf02f52636b4edd5fac595681bf38d89835cc191fedc276783c",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_model_caller_urls.py",
+      "sha256": "4b92a96274bf8e49fb9dd96d6fd92b2715f5dd2ddfed386446ad575afaf267e0",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_model_integrity.py",
+      "sha256": "9688eaa0aaf7ae291d89eed4d5f6d3af4b0396d248a92190d31d41e36d251085",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_new_swap_models.py",
+      "sha256": "e1387692fabdae2df1ea2e524397fdad99fed3d22abf1218a6866d075d7567f5",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_offline_operation.py",
+      "sha256": "7fd52231f0ac970aba272d8c4f065cbff622b54d17b4ef2ebd5530125304ecdd",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_admission_loaders.py",
+      "sha256": "0f00874f0a0741e553e78dc9e5fef47ddd404c266bd24197e61ff2a66cb949bb",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_benchmark_loader_admission.py",
+      "sha256": "d5d44adfdc292d4decfee2c1a9fa6a50f62296df35955fb0e8c5839fb460a5c5",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_builtin_loader_admission.py",
+      "sha256": "cd6360e13b67857db485306ecde8851006176e768e1fb5549765a5f507dd13dd",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_clipseg_admission.py",
+      "sha256": "788116ccc9cb8f384c4a8dab3a9a6dc70c6e32fc657abe4295cff79af27e0333",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_dfm_route_admission.py",
+      "sha256": "02a9521e075a486efa5f76af050d0748d0e9bbdb0980cdfbb47650e34fc6db0a",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_diagnostic_cli_admission.py",
+      "sha256": "e6c76b8bb319a70caf3dedc56fe9b8113660c38de5bc1a99f0072b42b2df6863",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_legacy_frame_loader_admission.py",
+      "sha256": "0889135a8956576297321d9eb1079074794fab5018f3d0202a7b0cb49bccefd1",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_trt_bench_native_admission.py",
+      "sha256": "a2b3d6a72bfcb4c688a80c701abec21537110e3dfc0ccfd4b21198f947215da9",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_trt_model_admission.py",
+      "sha256": "9f3268a82f69a3303093578df7eaa4b027d2f8e4ea1f6e8a3d35c5e577725fe6",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_trt_native_admission.py",
+      "sha256": "419deb70577204768194ad4a9997202779d652abe47f8b586235a74ac97ec1ec",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_p1b_vitseg_admission.py",
+      "sha256": "f021787dfa89761ab1626e46b5888e14d90da8bd7fb0f992d390adb2bc09ae09",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_recognition_registry.py",
+      "sha256": "cfbdb50bb5200ea310cd3382e702079862264f641b6280692616dc38fa79468a",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_recognizer_adaface.py",
+      "sha256": "98e0493f6b0a48660eee44c48aa47f34adaeaea09f21140cd322861470aa247f",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_restorer_fp16_tools.py",
+      "sha256": "243b6b375f1ed32162cbf4cda5d6578f8432cee9e0ffc0bb8e55a2c4d7525edd",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_retinaface_gpu_engine.py",
+      "sha256": "8154dfb7ecb592fe701e32cbe11cb53e09839e0cb6b75ee71259f23c5d0601c8",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_strict_session.py",
+      "sha256": "f0003ff4ba6c3994747e797ac20b22abbc399f9da0d134fa73e506198aebbf1e",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_strict_trt_and_sweep.py",
+      "sha256": "e5a3efc7d5e9b87ae6837355d1e64db75e9ebac458b86ee615fa3561dad5428d",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_swapper_abstraction.py",
+      "sha256": "a8d2e65e1763475c8c4fc863b33ff21e8645a885ce0271f7d5c832cf24954b09",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_ui_recognition.py",
+      "sha256": "8bd6751d7135e8c12dc648f45d9c0ac25f5e396174aae7c3a043b8e7ffa604f7",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tests/test_update_health.py",
+      "sha256": "f612343de730c5fc18a3fe173f75e530b8f4a014dc4c80d05385362b7b655259",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tools/bench_stages.py",
+      "sha256": "e56296b63f64e15512c3698ad7803b55f53e68a73ef64413ad12706062a6b54f",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tools/stage3_trt_parity_gate.py",
+      "sha256": "7e66ec548def5c32ec5e67064bef8bac4464b6b8f4de85570868ad1a635ac757",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/tools/stage5b_expression_gate.py",
+      "sha256": "ce1a6d11a90bd9aabf9ab6d7bbe60593233647370591ea6842625bfff582ab26",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/update_health.py",
+      "sha256": "c95af8cb68db6b90ecf01b58da5603efbe616c575b39c5e001f95217c3f05351",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "app/verify_trt_fps.py",
+      "sha256": "c7cfc90b76325aa42d098e4e5835a82f7497e4a8f6217b0c0a84d832358c28b8",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1B.md",
+      "sha256": "1ca5d0dc51c6230ee01cbab89c8cca2f5d21c3960a8e74e30f2845ccb458827d",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+      "sha256": "da37617c909db4544e396f9d04f6cb56a38f5ccaa648505d7d11faa83cf0409c",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+      "sha256": "d5e97c63b186c4ef91ae24e0034b7140a693d8b86bb73b2d2dad1a214be64822",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+      "sha256": "a9a68d36555f1e67af6f07e8ab8c6f31152763267089da058eee363daa263f27",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+      "sha256": "b4fac76a5e2dc6f7b2c6a28651ece6056ae0eec5935824d51e347c7144863b95",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+      "sha256": "c19fe87f967f409a9cfc88baef73ef861287672d61838fefda4f67c6ccc9b379",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json",
+      "sha256": "ea3d5542683fc8dd5f36ca3aa16fb69cacd23dd7437822339ecf11786b616a35",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-final-20261220T0816Z.log",
+      "sha256": "75ccc13c3423019b503f6e636b1a7ce99df8c8a190aade12267dfd26820ae587",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T0816Z.log",
+      "sha256": "b0c515e7dc73d3c83efa2bda86817d6b58508485245129a1e8ddf100445cc4c7",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1030Z.log",
+      "sha256": "2e2114cab68b30dfbeeacb518c64ccff18bad0050bf0bcad34374e6ceefb3b4b",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1055Z.log",
+      "sha256": "2e2114cab68b30dfbeeacb518c64ccff18bad0050bf0bcad34374e6ceefb3b4b",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1130Z.log",
+      "sha256": "2e2114cab68b30dfbeeacb518c64ccff18bad0050bf0bcad34374e6ceefb3b4b",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-review-fixes-focused-20261220T0816Z.log",
+      "sha256": "443a2225230ddc10d6910fa2c9eed6832029b4fd94441e9a43afba4bd5ff798e",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T0816Z.log",
+      "sha256": "cced9d4531f77a845d852e808bd8d4f0ec824a7cacb59eb31a5e91b2d3874887",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1030Z.log",
+      "sha256": "9794856c61276030a24b62e551ad8d3c3cc8150149033225986d1a1a0ca2a2c3",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1055Z.log",
+      "sha256": "669eabea6806ae37af3bd3ac0a3ce76f80570dd4b15dbd5c642f3c96ca1c18bc",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1130Z.log",
+      "sha256": "b1d62d3a7d9d14a6124bdf2bd022e2c148ee70f4fd8a2a8c5dd78ef2375d7ce2",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-clean-np126-20261220T0814Z.log",
+      "sha256": "f7db79ab5bf002426b3a080c842404a87c9fe954b6b861a85dcf92e232830cb1",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1030Z.log",
+      "sha256": "cca80a531ad93ac21170f9d86d7e1da1e133626f664e2ce726574dc4c52147f1",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1055Z.log",
+      "sha256": "cfff01546835fc9af9eef2fe7b1d24525fd8f22a469ad3bd7e0cd3d9388a6108",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1130Z.log",
+      "sha256": "19eb9fdea916ab8f93b1c5e3786b57961cd28932a7403ae4e7245acdbdb6f3dc",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.json",
+      "sha256": "898371ee274f2df3ee812f93a5ce9094ec2204d21e43f47e8f33eb3c741f22ad",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.md",
+      "sha256": "e64ffda3350efbbbf0d9352ca3cc3f514ade570848ac8d260e592fd4952045dd",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.json",
+      "sha256": "c552a989e0cd11ed4e7c3397eb54c73045156b760bb1f674912b7cb3c87af743",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.md",
+      "sha256": "a365be95aad5dde9f044c8faf12ad78e9ef555ec727d553b34e054bd37fc1e9b",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.json",
+      "sha256": "300d926c593e493a24c34acaa43383ee736d460be86c09417d1079fe7e549436",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.md",
+      "sha256": "6d157209e851db06063f8fcc5557ce82c9e78e1bbf760eb97bbe0f76cbbe89e1",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.json",
+      "sha256": "3ce5fa524c84c90ccdfd3c82bbeb913401ec64e054fa3d988c95cefafe4c9141",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.md",
+      "sha256": "4e3cdcd35a51d11265a99f6c0891402b64e9934ef12ca3dfeee17a470a749da4",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "shared_contract",
+      "mutable": true
+    },
+    {
+      "path": "face_engine/core/execution.py",
+      "sha256": "c2d122a2ac09a1fddcc3a07c8ea61ac491ab1a5b02a03bd2036cc9bb014897c1",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/core/registry.py",
+      "sha256": "d8c7eed590029bb137040c128de4b11c6f4104547d4a543a0deb8e86bdb21f7f",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/core/trt_compiler.py",
+      "sha256": "f9e77d59938a10d1249cfb0178d29593382016a5dfbede813e78e36c54ef2d80",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/pipeline/hybrid_masker.py",
+      "sha256": "a6c6fd7b7562fc254dcc9061cab6e485fd8a07cc6a5ab3905eb6868d2ecb83d8",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/tests/test_p1b_derived_batch_admission.py",
+      "sha256": "4c8158d508205389430bba22b82990e8e87206ae5e2a12f3c9983d28a2962b6d",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/tests/test_p1b_session_admission.py",
+      "sha256": "8c6a6137a52062355c97738fe14626d32415dd38d087cfb438994b5dcea433d3",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/tests/test_p1b_trt_cache_integrity.py",
+      "sha256": "c97027e334e1f92b4ce537690abad49e15b8e2a3cf6e4c7189338092da41d737",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/tests/test_runtime.py",
+      "sha256": "073065fbe80a524e67cf42cf76a47e7ce84d13a8405e8f83a67ac4bb65db994c",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/tests/test_stage3_gpu.py",
+      "sha256": "72edfa8c20b396fd5862bbbfb00ea52b8695e9de723377db74c99216d5379c82",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/tests/test_trt_compiler.py",
+      "sha256": "dc061594725ed192478f7476b3d4000b30c7426ffb9375c075458e111baeb094",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/utils/downloads.py",
+      "sha256": "8e3d75daf62679e5f120d50e4f03c187a7f4780b6e72f65c759dd2af21acbb1f",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "face_engine/utils/onnx_batch.py",
+      "sha256": "52ac2eb74357aac712e1f70ea192c92e8f29afd66b147b0200d39c30acbbde1f",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui-v2/src/screens/ModelExtras.jsx",
+      "sha256": "2bdedf215790310fdf32e5cf19a638059a8b37de5a0d0acfbff2240d1afbebe6",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui-v2/src/screens/Models.jsx",
+      "sha256": "ab5575571588f14f4ab6fadc3bd3c1964994c09cb38f08fe64c58b1bf9400c67",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui-v2/src/screens/Tuning.jsx",
+      "sha256": "e7ae64b1979c1ba5b46d75532f279301ea96bcfa92cec921485a97d3d76c2a04",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui-v2/src/studio/panels/inspectorHelp.js",
+      "sha256": "f739696c352bde2dfd70eeab9b7ba4a68e2e9cf56f7d3db2643a683565cd15a4",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui-v2/src/studio/preview/grid.js",
+      "sha256": "4afada47d980f9f4e539413279e27cae0602997dc7d15820dd22b748ba123b0a",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui/src/components/FaceSwap.jsx",
+      "sha256": "e46b564cfd1765a5b5f598675966a05f563fa4358522c7913359e36ce1ebcdcf",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui/src/components/ModelSplash.jsx",
+      "sha256": "6400ef2542c1ae8a5aab0bc7f048e63f7ff045e6a1b3de2fb3e82cfef21e8a7c",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui/src/components/RecognitionPanel.jsx",
+      "sha256": "da2d3a5eb71e8466b05585eee8848a27f894c4718dc0ce72189ae3aff2b48270",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui/src/components/faceswap/pipelineControlsInfo.js",
+      "sha256": "13fcaca6ce6f618eb7cd18e08d60de7c5d35a538a3d926639631e0bf3c6516fb",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "react-ui/src/components/faceswap/useGridPreviewLoader.js",
+      "sha256": "64257fb976498bc15d5185ef9d0dc053092f07454d05867eb35f25f5a5685964",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "tests/test_build_trt_engines.py",
+      "sha256": "71e4c3506dc95703f20d0468037a44be54c723615c0041460ee9bb6c0e828436",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "tests/test_stage13_inference_runtime.py",
+      "sha256": "366f913db32b25cf0e940eddcda2bf33003935dead7494fc673565054699fdf1",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "tests/test_stage2_model_lifecycle.py",
+      "sha256": "a4093e190de05e98400afae4bd5ffa0491842aa3faccc2a77956c17aa27ea487",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "tests/test_trt_quant.py",
+      "sha256": "f6fe1a6568b68986418aebb0778e0597948ff9b3d395a3d2a90dcb5572dbb3e3",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "tools/bench_restorer_batch.py",
+      "sha256": "e348676e3cf987c196ddf5593077220266902ead7c1f5d441352042ea9402e95",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "tools/build_trt_engines.py",
+      "sha256": "8201aad492e545d45f984df0592747a777cee761edfc6ebb94e25585215bd5b1",
+      "kind": "p1b_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-20261220T173922Z.log",
+      "sha256": "dcb1d48808091f4233d28f919adf80ca9740a94ad6006694156c8eef20da3df5",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-20261220T173922Z.log",
+      "sha256": "30b971605f0ed0d0b4e253f602c39057b074c39aa10e851f8c80460b698849c9",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+      "sha256": "63cdcf76b441ad51bfba8bf5808f3873d746bd57ff1b8854216a869eb752c6e1",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md",
+      "sha256": "07f81dc952f066517b4ea0122f45508496e98370a7b46f55d0b9c84f9802dd5b",
+      "kind": "review_companion"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P1B.md binds all 5 checks and exact command results.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P1B.md"
+        ],
+        "command_ids": [
+          "P1B.safe-acquisition-tests",
+          "P1B.compileall"
+        ],
+        "check_ids": [
+          "P1B-ALL-LOADER-ADMISSION",
+          "P1B-VERIFIED-TRANSPORT",
+          "P1B-SAFE-MODEL-ADOPTION",
+          "P1B-OFFLINE-FAIL-CLOSED",
+          "P1B-PINNED-ARTIFACT-SMOKE",
+          "P1B.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "All 6 canonical P1B checks recorded (5 original + INDEPENDENT-REVIEW) with disjoint support artifacts.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+          "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+          "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+          "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+          "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+          "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [
+          "P1B.safe-acquisition-tests",
+          "P1B.compileall"
+        ],
+        "check_ids": [
+          "P1B-ALL-LOADER-ADMISSION",
+          "P1B-VERIFIED-TRANSPORT",
+          "P1B-SAFE-MODEL-ADOPTION",
+          "P1B-OFFLINE-FAIL-CLOSED",
+          "P1B-PINNED-ARTIFACT-SMOKE",
+          "P1B.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All immutable P1B artifacts SHA-256 bound.",
+        "artifact_paths": [
+          ".github/workflows/ci.yml",
+          "app/benchmark_speed.py",
+          "app/clip/clip.py",
+          "app/clip/clipseg.py",
+          "app/clip/vitseg.py",
+          "app/requirements-ci-p1b.txt",
+          "app/roop/artifact_registry.py",
+          "app/roop/aux_canary.py",
+          "app/roop/bench.py",
+          "app/roop/core.py",
+          "app/roop/face_util.py",
+          "app/roop/inference_optimizer.py",
+          "app/roop/model_integrity.py",
+          "app/roop/model_lifecycle.py",
+          "app/roop/optimized_processor.py",
+          "app/roop/processors/Enhance_CodeFormer.py",
+          "app/roop/processors/Enhance_DMDNet.py",
+          "app/roop/processors/Enhance_GFPGAN.py",
+          "app/roop/processors/Enhance_GPEN.py",
+          "app/roop/processors/Enhance_RestoreFormerPPlus.py",
+          "app/roop/processors/Enhance_UltraMax.py",
+          "app/roop/processors/Frame_Colorizer.py",
+          "app/roop/processors/Frame_Masking.py",
+          "app/roop/processors/Frame_Upscale.py",
+          "app/roop/processors/Lipsync_MuseTalk.py",
+          "app/roop/processors/Lipsync_Wav2Lip.py",
+          "app/roop/processors/Mask_Clip2Seg.py",
+          "app/roop/processors/Mask_XSeg.py",
+          "app/roop/processors/codeformer_w32.py",
+          "app/roop/processors/face_enhancer.py",
+          "app/roop/processors/face_swapper.py",
+          "app/roop/processors/frame/face_swapper.py",
+          "app/roop/processors/frame/model_registry.py",
+          "app/roop/processors/frame/onnx_swappers.py",
+          "app/roop/recognition_registry.py",
+          "app/roop/recognizer_adaface.py",
+          "app/roop/retinaface_gpu_engine.py",
+          "app/roop/tile_diffusion.py",
+          "app/roop/trt_native_runner.py",
+          "app/roop/trt_quant.py",
+          "app/roop/trt_session_builder.py",
+          "app/roop/ui_recognition.py",
+          "app/roop/utilities.py",
+          "app/routes_dfm.py",
+          "app/sidecar_keep/server.py",
+          "app/sidecar_keep/setup_sidecar.py",
+          "app/tests/test_artifact_registry.py",
+          "app/tests/test_aux_canary.py",
+          "app/tests/test_codeformer_w32.py",
+          "app/tests/test_core_startup_offline.py",
+          "app/tests/test_enhancer_pool.py",
+          "app/tests/test_enhancer_ultramax.py",
+          "app/tests/test_model_caller_urls.py",
+          "app/tests/test_model_integrity.py",
+          "app/tests/test_new_swap_models.py",
+          "app/tests/test_offline_operation.py",
+          "app/tests/test_p1b_admission_loaders.py",
+          "app/tests/test_p1b_benchmark_loader_admission.py",
+          "app/tests/test_p1b_builtin_loader_admission.py",
+          "app/tests/test_p1b_clipseg_admission.py",
+          "app/tests/test_p1b_dfm_route_admission.py",
+          "app/tests/test_p1b_diagnostic_cli_admission.py",
+          "app/tests/test_p1b_legacy_frame_loader_admission.py",
+          "app/tests/test_p1b_trt_bench_native_admission.py",
+          "app/tests/test_p1b_trt_model_admission.py",
+          "app/tests/test_p1b_trt_native_admission.py",
+          "app/tests/test_p1b_vitseg_admission.py",
+          "app/tests/test_recognition_registry.py",
+          "app/tests/test_recognizer_adaface.py",
+          "app/tests/test_restorer_fp16_tools.py",
+          "app/tests/test_retinaface_gpu_engine.py",
+          "app/tests/test_strict_session.py",
+          "app/tests/test_strict_trt_and_sweep.py",
+          "app/tests/test_swapper_abstraction.py",
+          "app/tests/test_ui_recognition.py",
+          "app/tests/test_update_health.py",
+          "app/tools/bench_stages.py",
+          "app/tools/stage3_trt_parity_gate.py",
+          "app/tools/stage5b_expression_gate.py",
+          "app/update_health.py",
+          "app/verify_trt_fps.py",
+          "docs/audits/2027-v5/P1B.md",
+          "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+          "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+          "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+          "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+          "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+          "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/logs/P1A-model-tests-final-20261220T0816Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T0816Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1030Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1055Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1130Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-review-fixes-focused-20261220T0816Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T0816Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1030Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1055Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1130Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-clean-np126-20261220T0814Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1030Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1055Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1130Z.log",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.md",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-delta2-20261220T1032Z.md",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.md",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.md",
+          "face_engine/core/execution.py",
+          "face_engine/core/registry.py",
+          "face_engine/core/trt_compiler.py",
+          "face_engine/pipeline/hybrid_masker.py",
+          "face_engine/tests/test_p1b_derived_batch_admission.py",
+          "face_engine/tests/test_p1b_session_admission.py",
+          "face_engine/tests/test_p1b_trt_cache_integrity.py",
+          "face_engine/tests/test_runtime.py",
+          "face_engine/tests/test_stage3_gpu.py",
+          "face_engine/tests/test_trt_compiler.py",
+          "face_engine/utils/downloads.py",
+          "face_engine/utils/onnx_batch.py",
+          "react-ui-v2/src/screens/ModelExtras.jsx",
+          "react-ui-v2/src/screens/Models.jsx",
+          "react-ui-v2/src/screens/Tuning.jsx",
+          "react-ui-v2/src/studio/panels/inspectorHelp.js",
+          "react-ui-v2/src/studio/preview/grid.js",
+          "react-ui/src/components/FaceSwap.jsx",
+          "react-ui/src/components/ModelSplash.jsx",
+          "react-ui/src/components/RecognitionPanel.jsx",
+          "react-ui/src/components/faceswap/pipelineControlsInfo.js",
+          "react-ui/src/components/faceswap/useGridPreviewLoader.js",
+          "tests/test_build_trt_engines.py",
+          "tests/test_stage13_inference_runtime.py",
+          "tests/test_stage2_model_lifecycle.py",
+          "tests/test_trt_quant.py",
+          "tools/bench_restorer_batch.py",
+          "tools/build_trt_engines.py",
+          "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-20261220T173922Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1B-compileall-20261220T173922Z.log",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md"
+        ],
+        "command_ids": [],
+        "check_ids": [],
+        "required": true
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent reviewer P1BFinalReviewHaiku_20261220T1057Z returned PASS_WITH_LIMITS.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+          "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md"
+        ],
+        "command_ids": [],
+        "check_ids": [],
+        "required": true
+      }
+    ],
+    "required_tiers": [],
+    "tier_evidence": [],
+    "required_commands": [
+      {
+        "requirement_id": "P1B.safe-acquisition-tests",
+        "command": "python -m pytest app/tests/test_model_integrity.py app/tests/test_offline_operation.py app/tests/test_new_swap_models.py app/tests/test_model_registry_precision.py tests/test_stage2_model_lifecycle.py -q",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 1,
+        "passed": 123,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-20261220T173922Z.log",
+        "log_sha256": "dcb1d48808091f4233d28f919adf80ca9740a94ad6006694156c8eef20da3df5",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P1B.compileall",
+        "command": "python -m compileall -q app/roop face_engine",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 1,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-20261220T173922Z.log",
+        "log_sha256": "30b971605f0ed0d0b4e253f602c39057b074c39aa10e851f8c80460b698849c9",
+        "mandatory": true,
+        "cwd": "repo root"
+      }
+    ],
+    "acceptance_evidence": [
+      {
+        "id": "P1B-ALL-LOADER-ADMISSION",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "All audited production, DFM upload, FaceEngine, TensorRT cache/native/quant, and diagnostic CLI loaders enforce rights/hash admission or independent trusted build receipts before ORT/TensorRT deserialization. Minor non-blocking follow-ups remain documented in the independent review.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json"
+        ],
+        "command_ids": [
+          "P1B.safe-acquisition-tests"
+        ]
+      },
+      {
+        "id": "P1B-VERIFIED-TRANSPORT",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Pinned HTTPS transport rejects TLS downgrade, unexpected redirects, bad Content-Range/Content-Length, oversized bodies, symlinks/reparse points, and hardlinked .part/.lock files without insecure retries. Windows symlink creation test skips with WinError 1314.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json"
+        ],
+        "command_ids": [
+          "P1B.safe-acquisition-tests"
+        ]
+      },
+      {
+        "id": "P1B-SAFE-MODEL-ADOPTION",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Test-only synthetic admitted ONNX/CPU-ORT adoption checks pass; mutable adjacent TensorRT sidecars are no longer accepted as trust roots in trt_compiler, trt_native_runner, or trt_quant. No production model readiness is implied.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json"
+        ],
+        "command_ids": [
+          "P1B.safe-acquisition-tests"
+        ]
+      },
+      {
+        "id": "P1B-OFFLINE-FAIL-CLOSED",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Exact P1B required command exited 0 on pinned app/env NumPy 1.26.4 (121 passed, 1 skipped [WinError 1314 symlink], 16 subtests). Offline guards deny external egress while allowing loopback. Physical firewall/OS egress isolation remains a P1C clean-install check.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json"
+        ],
+        "command_ids": [
+          "P1B.safe-acquisition-tests"
+        ]
+      },
+      {
+        "id": "P1B-PINNED-ARTIFACT-SMOKE",
+        "status": "UNVERIFIED",
+        "evidence": "Zero STRICT_FREE production artifacts and zero acquisition URLs exist in app/artifact_registry.json, so no real pinned-artifact download or inference smoke could run.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json"
+        ],
+        "command_ids": [],
+        "owner": "P1B safe-acquisition and model-integrity owner",
+        "target_stage": "P1C"
+      },
+      {
+        "id": "P1B.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review P1BDeltaReviewerHaiku_20261220T1032Z (writer ClaudeCode-orchestrator) decision PASS_WITH_LIMITS. Not legal clearance, production model adoption, real-media inference or release certification.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "reviewer": {
+      "id": "P1BReviewer_20261220_fixed",
+      "writer": "claude-p1b-writer",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.json",
+      "evidence_sha256": "63cdcf76b441ad51bfba8bf5808f3873d746bd57ff1b8854216a869eb752c6e1",
+      "companion_path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220-fixed.md",
+      "companion_sha256": "07f81dc952f066517b4ea0122f45508496e98370a7b46f55d0b9c84f9802dd5b"
+    },
+    "ownership": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/benchmark_speed.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/clip/clip.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/clip/clipseg.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/clip/vitseg.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/requirements-ci-p1b.txt",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/artifact_registry.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/roop/aux_canary.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/bench.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/core.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/face_util.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/inference_optimizer.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/model_integrity.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/model_lifecycle.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/optimized_processor.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Enhance_CodeFormer.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Enhance_DMDNet.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Enhance_GFPGAN.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Enhance_GPEN.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Enhance_RestoreFormerPPlus.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Enhance_UltraMax.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Frame_Colorizer.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Frame_Masking.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Frame_Upscale.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Lipsync_MuseTalk.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Lipsync_Wav2Lip.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Mask_Clip2Seg.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/Mask_XSeg.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/codeformer_w32.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/face_enhancer.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/face_swapper.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/frame/face_swapper.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/frame/model_registry.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/processors/frame/onnx_swappers.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/recognition_registry.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/recognizer_adaface.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/retinaface_gpu_engine.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/tile_diffusion.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/trt_native_runner.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/trt_quant.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/trt_session_builder.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/ui_recognition.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/roop/utilities.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/routes_dfm.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/sidecar_keep/server.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/sidecar_keep/setup_sidecar.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_artifact_registry.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/tests/test_aux_canary.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_codeformer_w32.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_core_startup_offline.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_enhancer_pool.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_enhancer_ultramax.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_model_caller_urls.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_model_integrity.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_new_swap_models.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_offline_operation.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_admission_loaders.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_benchmark_loader_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_builtin_loader_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_clipseg_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_dfm_route_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_diagnostic_cli_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_legacy_frame_loader_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_trt_bench_native_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_trt_model_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_trt_native_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_p1b_vitseg_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_recognition_registry.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_recognizer_adaface.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_restorer_fp16_tools.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_retinaface_gpu_engine.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_strict_session.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_strict_trt_and_sweep.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_swapper_abstraction.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_ui_recognition.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tests/test_update_health.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tools/bench_stages.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tools/stage3_trt_parity_gate.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/tools/stage5b_expression_gate.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/update_health.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "app/verify_trt_fps.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/P1B.json",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/P1B.md",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1B.INDEPENDENT-REVIEW.json",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-final-20261220T0816Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T0816Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1055Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-compileall-final-20261220T1130Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-review-fixes-focused-20261220T0816Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T0816Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1055Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-safe-acquisition-tests-final-20261220T1130Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-clean-np126-20261220T0814Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1055Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1B-supplemental-tests-final-20261220T1130Z.log",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.json",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.md",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.json",
+        "owner": "P1B Independent Security Reviewer"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1047Z.md",
+        "owner": "P1B Independent Security Reviewer"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.json",
+        "owner": "P1B Independent Security Reviewer"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.md",
+        "owner": "P1B Independent Security Reviewer"
+      },
+      {
+        "path": "face_engine/core/execution.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/core/registry.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/core/trt_compiler.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/pipeline/hybrid_masker.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/tests/test_p1b_derived_batch_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/tests/test_p1b_session_admission.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/tests/test_p1b_trt_cache_integrity.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/tests/test_runtime.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/tests/test_stage3_gpu.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/tests/test_trt_compiler.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/utils/downloads.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "face_engine/utils/onnx_batch.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui-v2/src/screens/ModelExtras.jsx",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui-v2/src/screens/Models.jsx",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui-v2/src/screens/Tuning.jsx",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui-v2/src/studio/panels/inspectorHelp.js",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui-v2/src/studio/preview/grid.js",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui/src/components/FaceSwap.jsx",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui/src/components/ModelSplash.jsx",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui/src/components/RecognitionPanel.jsx",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui/src/components/faceswap/pipelineControlsInfo.js",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "react-ui/src/components/faceswap/useGridPreviewLoader.js",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "tests/test_build_trt_engines.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "tests/test_stage13_inference_runtime.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "tests/test_stage2_model_lifecycle.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "tests/test_trt_quant.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "tools/bench_restorer_batch.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      },
+      {
+        "path": "tools/build_trt_engines.py",
+        "owner": "P1B safe-acquisition and model-integrity owner"
+      }
+    ],
+    "dependency_receipt_hashes": {
+      "P1A": "d3a4d1d15b57c423b09e7e45d515a165334600c0ad53a4b7d17b1839949ece85"
+    },
+    "blockers": [],
+    "limitations": [
+      "UNVERIFIED P1B-PINNED-ARTIFACT-SMOKE: Zero STRICT_FREE production artifacts and zero acquisition URLs exist in app/artifact_registry.json; no real download or production inference smoke was executed.",
+      "P1B.safe-acquisition-tests completed with exit 0 and skipped_count=1: app/tests/test_model_integrity.py:324 skipped symlink creation on Windows (WinError 1314 privilege limitation).",
+      "The shared mutable artifact docs/audits/UPGRADE_CONTRACT.md historical digest is not verifiable; this receipt binds only the current digest.",
+      "Residual P1B limits: admission and the parser reopen a path by name (verify-to-open race, also for the re-hashed derived graphs in face_swapper.py, codeformer_w32.checked_path and onnx_batch/execution derived files); DFM uploads fail closed because the .part path is never a registry record; O_NOFOLLOW is unavailable on Windows; NativeEngine reads a mutable sidecar json only to pick primary_output; retinaface_gpu_engine silently falls back from the registry copy to the app copy (both admitted); codeformer_w32.checked_path falls back to the float64 original without a log line.",
+      "Non-production or tool-only model loads still have no admission: inference_optimizer.audit_model_onnx (app/roop/inference_optimizer.py:277, test-only caller), optimized_processor.dynamic_batch_model_bytes (app/roop/optimized_processor.py:816, test-only caller), tools/bench_restorer_batch.py, tools/bench_codeformer_rf_trt.py, tools/calibrate_aux_canary_2026_12_06.py, and app/clip/clipseg.py CLIPSegMultiLabel (external general_utils.load_model, no caller in app/); aux_canary._reference_session cannot admit the derived w32 CodeFormer graph, so that canary fails open (passed=None) for the derived graph; TensorRT/ORT engine-cache deserialization inside ORT, retinaface detector engine load and tools/convert_dynamic_shapes were not traced.",
+      "UI and CI limits not changed by this stage: ModelSplash.jsx:66-81 can render download_percent=100 while verifying (no verified-positive-bytes gate), the requested-vs-actual model/provider display is not evidenced in the diff, app/requirements-ci.txt installed by the python-p1b-admission CI job uses unpinned >= ranges (the P1B file is fully pinned), and the CI pytest suites were not shown to be network-free; app/sidecar_keep/setup_sidecar.py clones an unpinned git HEAD and runs pip installs.",
+      "FaceSwapInsightFace.py (source_path forwarded to NativeTRTRunner) is bound by the P1A receipt, whose recorded hash for that file was refreshed; app/tests/test_strict_trt_and_sweep.py, test_enhancer_ultramax.py and tests/test_trt_quant.py received synthetic-admission stand-ins.",
+      "Residual P1B limits: admission and the parser reopen a path by name (verify-to-open race, also for the re-hashed derived graphs in face_swapper.py, codeformer_w32.checked_path and onnx_batch/execution derived files); DFM uploads fail closed because the .part path is never a registry record; O_NOFOLLOW is unavailable on Windows; NativeEngine reads a mutable sidecar json only to pick primary_output; retinaface_gpu_engine silently falls back from the registry copy to the app copy (both admitted); codeformer_w32.checked_path falls back to the float64 original (now logged through degrade.swallowed).",
+      "Zero STRICT_FREE production artifacts are admitted; real pinned-artifact download/smoke remains UNVERIFIED.",
+      "Supplemental pytest run P1B-supplemental-tests-final-20261220T1055Z.log exited 1 (12 failed, 13 errors): every failing test id also fails on a clean checkout of HEAD 0a15811 (disposable worktree, same interpreter; 26 failing ids there, none of ours passing only at HEAD); causes are missing rotation/pose/temporal helpers, hardware-bound pipeline tests and config/threshold tests. The disposable worktree was removed; its failing-id list is not kept in the repo.",
+      "Owner-authorised amendment (see V5_AGENT_HANDOFF/AMENDMENT_manifest_review_contracts.md): the manifest gained a P1B.INDEPENDENT-REVIEW contract and the validator's MANIFEST_SHA256 pin was refreshed; validator logic is unchanged. The P0A-P1A reviews examined the previous manifest.",
+      "app/roop/face_util.py post-acceptance edit: the P1B receipt pins this file, and the hash was re-bound after P2A work added the cardinal-turn rescue chain (_unrotate_face_coords, _rotated_pass, _rescue_rotated), kps_pose_ratios and solve_pose_5pt. The P1B independent review covered only the _guard_aux_models admission change; the rotation/pose additions are NOT covered by it and are reviewed under P2A. app/roop/face_util.py historical digest is therefore re-bound, not independently re-reviewed for P1B.",
+      "Post-acceptance edits to P1B-owned files app/roop/core.py (get_face_crop_from_frame autorotation), app/roop/face_util.py (_reference_5pt/_project_reference + _shape_tol fix), and app/roop/utilities.py (rotation_affines) are NOT covered by the P1B independent review and must be reviewed under P2A/P2B/P3A.",
+      "Limit: the post-move digest check is not implemented. A writer outside the lock (a user copying a file into the models directory, or another tool) could replace a model file between the locked hash and the move aside. The moved bytes would then be quarantined, not loadable, and removed after a successful verified refetch (model_integrity.py:749). No in-app writer does this, so I accept the limit. Recommended hardening: after the move, re-hash the quarantine file and rename it back if its digest is not the rejected one.",
+      "Limit: repair_artifact quarantines before it checks admission. On the network path it calls quarantine_file (model_integrity.py:733) and only then require_admitted_entry (:736). Every current caller checks admission first (verify_and_repair, and conditional_download at utilities.py:976), so no current path reaches this. Recommended fix: move require_admitted_entry above the quarantine step.",
+      "Limit: the teardown failure's root cause is not identified. The fix is ignore_cleanup_errors=True in the test temp directories (test_model_integrity.py:392, :589, :640; test_install_state.py:16). That makes the tests pass, but it also hides cleanup failures and leaves temp directories under app/. Two new leftover directories (app/tmpeexfjxi4, app/tmpjl98b56n) appeared during these runs, and earlier leftovers app/tmp5loewdls, app/tmp_2syyujr and app/tmpy39_vl_9 were not deleted. Add a check that the tests leave no temp directories, or move the temp root out of the app tree.",
+      "The 20261220 fixed review covers acquisition, admission, quarantine, TLS and the required commands. Loader, UI and CI files in the P1B path list edited after the 1057Z review have not been re-reviewed."
+    ],
+    "claims": []
+  }
+}

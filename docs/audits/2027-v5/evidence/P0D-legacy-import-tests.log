@@ -1,0 +1,280 @@
+FFFEEE                                                                   [100%]
+=================================== ERRORS ====================================
+_ ERROR at setup of test_destination_for_an_ordinary_video_uses_the_template __
+
+tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-95/test_destination_for_an_ordina0')
+
+    @pytest.fixture
+    def core_globals(tmp_path):
+>       import roop.core as core
+
+tests\test_core_import_surface.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    from roop.degrade import swallowed as _swallowed
+    #!/usr/bin/env python3
+    
+    import os
+    # Must be configured before importing torch so the CUDA caching allocator sees it.
+    #
+    # expandable_segments is OFF so torch never competes with TensorRT's virtual-memory buffers
+    # (nvinfer1 StdVirtualMemoryBufferImpl::resizePhysical, `Cuda Driver (invalid argument)`) for
+    # cuMemCreate handles on WDDM.  UNMEASURED as a fix for that error: PyTorch 2.7 on Windows does
+    # not implement expandable segments at all (it prints "expandable_segments not supported on
+    # this platform" and stays on the native allocator, checked 2026-10-23), so here the key only
+    # keeps the setting off if a later torch adds the support.  max_split_size_mb=128 is the part
+    # that takes effect: blocks above 128 MB are not split for small requests.
+    # An operator's own PYTORCH_CUDA_ALLOC_CONF is respected.
+    os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:False,max_split_size_mb:128"
+    
+    import sys
+    import shutil
+    import threading as _threading
+    from collections import deque as _deque
+    import time as _time
+    # single thread doubles cuda performance - needs to be set before torch import
+    if any(arg.startswith('--execution-provider') for arg in sys.argv):
+        os.environ['OMP_NUM_THREADS'] = '1'
+    
+    import warnings
+    from typing import List, Dict, Any, Optional, Union, Tuple
+    from dataclasses import dataclass, asdict
+    import numpy as np
+    import platform
+    import signal
+>   import torch
+E   ModuleNotFoundError: No module named 'torch'
+
+app\roop\core.py:32: ModuleNotFoundError
+_ ERROR at setup of test_destination_for_a_project_uses_its_fixed_name_for_the_first_file_only _
+
+tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-95/test_destination_for_a_project0')
+
+    @pytest.fixture
+    def core_globals(tmp_path):
+>       import roop.core as core
+
+tests\test_core_import_surface.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    from roop.degrade import swallowed as _swallowed
+    #!/usr/bin/env python3
+    
+    import os
+    # Must be configured before importing torch so the CUDA caching allocator sees it.
+    #
+    # expandable_segments is OFF so torch never competes with TensorRT's virtual-memory buffers
+    # (nvinfer1 StdVirtualMemoryBufferImpl::resizePhysical, `Cuda Driver (invalid argument)`) for
+    # cuMemCreate handles on WDDM.  UNMEASURED as a fix for that error: PyTorch 2.7 on Windows does
+    # not implement expandable segments at all (it prints "expandable_segments not supported on
+    # this platform" and stays on the native allocator, checked 2026-10-23), so here the key only
+    # keeps the setting off if a later torch adds the support.  max_split_size_mb=128 is the part
+    # that takes effect: blocks above 128 MB are not split for small requests.
+    # An operator's own PYTORCH_CUDA_ALLOC_CONF is respected.
+    os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:False,max_split_size_mb:128"
+    
+    import sys
+    import shutil
+    import threading as _threading
+    from collections import deque as _deque
+    import time as _time
+    # single thread doubles cuda performance - needs to be set before torch import
+    if any(arg.startswith('--execution-provider') for arg in sys.argv):
+        os.environ['OMP_NUM_THREADS'] = '1'
+    
+    import warnings
+    from typing import List, Dict, Any, Optional, Union, Tuple
+    from dataclasses import dataclass, asdict
+    import numpy as np
+    import platform
+    import signal
+>   import torch
+E   ModuleNotFoundError: No module named 'torch'
+
+app\roop\core.py:32: ModuleNotFoundError
+_ ERROR at setup of test_destination_for_a_slice_is_numbered_ranged_and_beats_the_template_and_project_name _
+
+tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-95/test_destination_for_a_slice_i0')
+
+    @pytest.fixture
+    def core_globals(tmp_path):
+>       import roop.core as core
+
+tests\test_core_import_surface.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    from roop.degrade import swallowed as _swallowed
+    #!/usr/bin/env python3
+    
+    import os
+    # Must be configured before importing torch so the CUDA caching allocator sees it.
+    #
+    # expandable_segments is OFF so torch never competes with TensorRT's virtual-memory buffers
+    # (nvinfer1 StdVirtualMemoryBufferImpl::resizePhysical, `Cuda Driver (invalid argument)`) for
+    # cuMemCreate handles on WDDM.  UNMEASURED as a fix for that error: PyTorch 2.7 on Windows does
+    # not implement expandable segments at all (it prints "expandable_segments not supported on
+    # this platform" and stays on the native allocator, checked 2026-10-23), so here the key only
+    # keeps the setting off if a later torch adds the support.  max_split_size_mb=128 is the part
+    # that takes effect: blocks above 128 MB are not split for small requests.
+    # An operator's own PYTORCH_CUDA_ALLOC_CONF is respected.
+    os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:False,max_split_size_mb:128"
+    
+    import sys
+    import shutil
+    import threading as _threading
+    from collections import deque as _deque
+    import time as _time
+    # single thread doubles cuda performance - needs to be set before torch import
+    if any(arg.startswith('--execution-provider') for arg in sys.argv):
+        os.environ['OMP_NUM_THREADS'] = '1'
+    
+    import warnings
+    from typing import List, Dict, Any, Optional, Union, Tuple
+    from dataclasses import dataclass, asdict
+    import numpy as np
+    import platform
+    import signal
+>   import torch
+E   ModuleNotFoundError: No module named 'torch'
+
+app\roop\core.py:32: ModuleNotFoundError
+================================== FAILURES ===================================
+____________ test_every_name_the_repo_takes_from_roop_core_exists _____________
+
+    def test_every_name_the_repo_takes_from_roop_core_exists():
+>       import roop.core as core
+
+tests\test_core_import_surface.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    from roop.degrade import swallowed as _swallowed
+    #!/usr/bin/env python3
+    
+    import os
+    # Must be configured before importing torch so the CUDA caching allocator sees it.
+    #
+    # expandable_segments is OFF so torch never competes with TensorRT's virtual-memory buffers
+    # (nvinfer1 StdVirtualMemoryBufferImpl::resizePhysical, `Cuda Driver (invalid argument)`) for
+    # cuMemCreate handles on WDDM.  UNMEASURED as a fix for that error: PyTorch 2.7 on Windows does
+    # not implement expandable segments at all (it prints "expandable_segments not supported on
+    # this platform" and stays on the native allocator, checked 2026-10-23), so here the key only
+    # keeps the setting off if a later torch adds the support.  max_split_size_mb=128 is the part
+    # that takes effect: blocks above 128 MB are not split for small requests.
+    # An operator's own PYTORCH_CUDA_ALLOC_CONF is respected.
+    os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:False,max_split_size_mb:128"
+    
+    import sys
+    import shutil
+    import threading as _threading
+    from collections import deque as _deque
+    import time as _time
+    # single thread doubles cuda performance - needs to be set before torch import
+    if any(arg.startswith('--execution-provider') for arg in sys.argv):
+        os.environ['OMP_NUM_THREADS'] = '1'
+    
+    import warnings
+    from typing import List, Dict, Any, Optional, Union, Tuple
+    from dataclasses import dataclass, asdict
+    import numpy as np
+    import platform
+    import signal
+>   import torch
+E   ModuleNotFoundError: No module named 'torch'
+
+app\roop\core.py:32: ModuleNotFoundError
+____________ test_the_entry_points_named_by_the_brief_are_callable ____________
+
+    def test_the_entry_points_named_by_the_brief_are_callable():
+>       import roop.core as core
+
+tests\test_core_import_surface.py:83: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    from roop.degrade import swallowed as _swallowed
+    #!/usr/bin/env python3
+    
+    import os
+    # Must be configured before importing torch so the CUDA caching allocator sees it.
+    #
+    # expandable_segments is OFF so torch never competes with TensorRT's virtual-memory buffers
+    # (nvinfer1 StdVirtualMemoryBufferImpl::resizePhysical, `Cuda Driver (invalid argument)`) for
+    # cuMemCreate handles on WDDM.  UNMEASURED as a fix for that error: PyTorch 2.7 on Windows does
+    # not implement expandable segments at all (it prints "expandable_segments not supported on
+    # this platform" and stays on the native allocator, checked 2026-10-23), so here the key only
+    # keeps the setting off if a later torch adds the support.  max_split_size_mb=128 is the part
+    # that takes effect: blocks above 128 MB are not split for small requests.
+    # An operator's own PYTORCH_CUDA_ALLOC_CONF is respected.
+    os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:False,max_split_size_mb:128"
+    
+    import sys
+    import shutil
+    import threading as _threading
+    from collections import deque as _deque
+    import time as _time
+    # single thread doubles cuda performance - needs to be set before torch import
+    if any(arg.startswith('--execution-provider') for arg in sys.argv):
+        os.environ['OMP_NUM_THREADS'] = '1'
+    
+    import warnings
+    from typing import List, Dict, Any, Optional, Union, Tuple
+    from dataclasses import dataclass, asdict
+    import numpy as np
+    import platform
+    import signal
+>   import torch
+E   ModuleNotFoundError: No module named 'torch'
+
+app\roop\core.py:32: ModuleNotFoundError
+________________ test_the_scanner_would_notice_a_missing_name _________________
+
+    def test_the_scanner_would_notice_a_missing_name():
+        """A scanner that cannot fail proves nothing: feed it every spelling of a name that is absent."""
+>       import roop.core as core
+
+tests\test_core_import_surface.py:93: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    from roop.degrade import swallowed as _swallowed
+    #!/usr/bin/env python3
+    
+    import os
+    # Must be configured before importing torch so the CUDA caching allocator sees it.
+    #
+    # expandable_segments is OFF so torch never competes with TensorRT's virtual-memory buffers
+    # (nvinfer1 StdVirtualMemoryBufferImpl::resizePhysical, `Cuda Driver (invalid argument)`) for
+    # cuMemCreate handles on WDDM.  UNMEASURED as a fix for that error: PyTorch 2.7 on Windows does
+    # not implement expandable segments at all (it prints "expandable_segments not supported on
+    # this platform" and stays on the native allocator, checked 2026-10-23), so here the key only
+    # keeps the setting off if a later torch adds the support.  max_split_size_mb=128 is the part
+    # that takes effect: blocks above 128 MB are not split for small requests.
+    # An operator's own PYTORCH_CUDA_ALLOC_CONF is respected.
+    os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:False,max_split_size_mb:128"
+    
+    import sys
+    import shutil
+    import threading as _threading
+    from collections import deque as _deque
+    import time as _time
+    # single thread doubles cuda performance - needs to be set before torch import
+    if any(arg.startswith('--execution-provider') for arg in sys.argv):
+        os.environ['OMP_NUM_THREADS'] = '1'
+    
+    import warnings
+    from typing import List, Dict, Any, Optional, Union, Tuple
+    from dataclasses import dataclass, asdict
+    import numpy as np
+    import platform
+    import signal
+>   import torch
+E   ModuleNotFoundError: No module named 'torch'
+
+app\roop\core.py:32: ModuleNotFoundError
+=========================== short test summary info ===========================
+FAILED tests/test_core_import_surface.py::test_every_name_the_repo_takes_from_roop_core_exists - ModuleNotFoundError: No module named 'torch'
+FAILED tests/test_core_import_surface.py::test_the_entry_points_named_by_the_brief_are_callable - ModuleNotFoundError: No module named 'torch'
+FAILED tests/test_core_import_surface.py::test_the_scanner_would_notice_a_missing_name - ModuleNotFoundError: No module named 'torch'
+ERROR tests/test_core_import_surface.py::test_destination_for_an_ordinary_video_uses_the_template - ModuleNotFoundError: No module named 'torch'
+ERROR tests/test_core_import_surface.py::test_destination_for_a_project_uses_its_fixed_name_for_the_first_file_only - ModuleNotFoundError: No module named 'torch'
+ERROR tests/test_core_import_surface.py::test_destination_for_a_slice_is_numbered_ranged_and_beats_the_template_and_project_name - ModuleNotFoundError: No module named 'torch'
+3 failed, 3 errors in 0.27s
+exit_code=1

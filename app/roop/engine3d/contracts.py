@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Literal, Mapping
+from typing import Any, Literal, Mapping
 
 import numpy as np
 from numpy.typing import NDArray
@@ -52,6 +53,9 @@ class Calibration:
     shot_id: str
     metric_quality: Literal["calibrated", "assumed", "unknown"]
     distortion_model: Literal["brown_conrady_5"] | None = None
+    # Verifiable calibration record (JSON file + sha256). A self-declared metric_quality alone never qualifies.
+    evidence: str | None = None
+    evidence_sha256: str | None = None
 
     def __post_init__(self) -> None:
         width, height = self.image_size
@@ -103,6 +107,9 @@ class AssetProvenance:
     license_id: str | None
     asset_hash: str
     synthetic: bool = False
+    # Verifiable rights record (JSON file + sha256). Free-text licence fields alone never qualify an asset.
+    rights_record: str | None = None
+    rights_record_sha256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,3 +374,19 @@ class Diagnostics:
                 raise ValueError(f"{name} values must be finite")
         if any(value < 0 for value in self.memory_bytes.values()):
             raise ValueError("memory_bytes values must be non-negative")
+
+
+class EngineAdapter(ABC):
+    """ABI for an optional engine: prepare -> render* -> close. Render output must be finite."""
+
+    @abstractmethod
+    def prepare(self, config: Mapping[str, Any]) -> None:
+        """Load the engine for one job; raise on any unavailable prerequisite."""
+
+    @abstractmethod
+    def render(self, frame_id: str, pts_num: int, pts_den: int, frame: NDArray) -> NDArray:
+        """Return the output for one frame at the same frame_id and PTS."""
+
+    @abstractmethod
+    def close(self) -> None:
+        """Release every resource acquired in prepare."""

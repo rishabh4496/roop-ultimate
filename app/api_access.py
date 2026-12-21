@@ -9,29 +9,129 @@ read files off the disk.
 
 `server_share` widens the bind to every interface. It is never applied
 silently: it must be asked for (config.yaml or --server_share), it is announced
-with a banner, and it comes with a random per-launch bearer token that every
-non-loopback /api and /ws request must present -- as `Authorization: Bearer`,
-as a `token` query parameter, or as the cookie the UI is given when it is
-opened through the printed URL. No caller is exempt, loopback included: the
-launcher's own Stop/Pause/Resume scripts get the token from start_react.js,
-which captures it from the ready line (`ready_url`).
+with a banner, and it comes with a random per-launch bearer token. Remote
+requests must use HTTPS directly or reach this backend through a same-host
+HTTPS reverse proxy connected over loopback; direct remote HTTP is refused.
+Loopback HTTP remains available for the local Pinokio UI and scripts, which
+carry the token captured from the ready line (`ready_url`).
 
 Everything here is decided from config.yaml and argv, not from
 roop.globals.CFG: the API thread starts before core.run() loads CFG.
 """
 from __future__ import annotations
 
+import ipaddress
+import re
 import secrets
 import sys
 from http.cookies import CookieError, SimpleCookie
 from typing import Optional
 from urllib.parse import parse_qs, urlsplit
+from starlette.formparsers import MultiPartException
 
 LOOPBACK_HOST = "127.0.0.1"
 SHARE_HOST = "0.0.0.0"
 TOKEN_COOKIE = "roop_api_token"
 TOKEN_QUERY = "token"
 _LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1"}
+MAX_MULTIPART_BODY_BYTES = 64 * 1024 ** 3
+_MULTIPART_TOO_LARGE_BODY = b'{"detail":"multipart request exceeds configured size limit"}'
+
+
+class _MultipartBodyTooLarge(MultiPartException):
+    """Abort Starlette's parser while preserving its temporary-file cleanup."""
+
+
+class UploadBodyLimitMiddleware:
+    """Bound total multipart bytes before FastAPI's route handler is called."""
+
+    def __init__(self, app, max_bytes: int = MAX_MULTIPART_BODY_BYTES) -> None:
+        if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
+            raise ValueError("max_bytes must be a positive integer")
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        headers = scope.get("headers", [])
+        raw_type = next((value for key, value in headers
+                         if key.lower() == b"content-type"), b"")
+        content_type = raw_type.split(b";", 1)[0].strip().lower()
+        if content_type != b"multipart/form-data":
+            return await self.app(scope, receive, send)
+
+        raw_length = next((value for key, value in headers
+                           if key.lower() == b"content-length"), None)
+        if raw_length is not None:
+            try:
+                if int(raw_length) > self.max_bytes:
+                    await self._reject(send)
+                    return
+            except ValueError:
+                pass  # The streaming counter remains authoritative for malformed or absent lengths.
+
+        received = 0
+        exceeded = False
+        response_started = False
+        response_body_sent = False
+
+        async def limited_receive():
+            nonlocal received, exceeded
+            message = await receive()
+            if message.get("type") == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    exceeded = True
+                    raise _MultipartBodyTooLarge("multipart request exceeds configured size limit")
+            return message
+
+        async def limited_send(message):
+            nonlocal response_started, response_body_sent
+            if not exceeded:
+                return await send(message)
+            if message.get("type") == "http.response.start":
+                response_started = True
+                response_headers = [
+                    (key, value) for key, value in message.get("headers", [])
+                    if key.lower() not in (b"content-type", b"content-length")
+                ]
+                response_headers.extend((
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(_MULTIPART_TOO_LARGE_BODY)).encode("ascii")),
+                ))
+                return await send({**message, "status": 413, "headers": response_headers})
+            if message.get("type") == "http.response.body":
+                if not response_started:
+                    await self._reject(send)
+                    response_started = True
+                    response_body_sent = True
+                elif not response_body_sent:
+                    await send({
+                        "type": "http.response.body",
+                        "body": _MULTIPART_TOO_LARGE_BODY,
+                        "more_body": False,
+                    })
+                    response_body_sent = True
+                return
+            return await send(message)
+
+        try:
+            await self.app(scope, limited_receive, limited_send)
+        except _MultipartBodyTooLarge:
+            if not response_started:
+                await self._reject(send)
+
+    async def _reject(self, send):
+        await send({
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(_MULTIPART_TOO_LARGE_BODY)).encode("ascii")),
+            ],
+        })
+        await send({"type": "http.response.body", "body": _MULTIPART_TOO_LARGE_BODY})
 
 
 def share_requested(config_path: str = "config.yaml", argv: Optional[list] = None) -> bool:
@@ -76,10 +176,11 @@ class AccessPolicy:
         """True when the request may come from a browser page we served.
 
         No Origin at all is a non-browser client or a same-origin navigation;
-        both are fine. A browser Origin must be this server (its host equals
-        the request's Host header) or a local page (localhost, 127.0.0.1,
-        ::1, *.localhost -- the last covers Pinokio's https proxy). The
-        literal "null" origin and everything else is refused.
+        both are fine. A browser Origin must be a local page (localhost,
+        127.0.0.1, ::1, or a numeric-port Pinokio localhost proxy).
+        In explicit share mode, the served hostname is allowed too; its bearer
+        token is still required. The literal "null" origin and everything else
+        is refused.
         """
         if not origin:
             return True
@@ -87,9 +188,9 @@ class AccessPolicy:
         oh = (parts.hostname or "").lower()
         if not oh:
             return False
-        if oh in _LOCAL_HOSTNAMES or oh.endswith(".localhost"):
+        if oh in _LOCAL_HOSTNAMES or re.fullmatch(r"[0-9]+\.localhost", oh):
             return True
-        if host_header:
+        if self.share and host_header:
             hh = (urlsplit("//" + host_header.strip()).hostname or "").lower()
             if hh and oh == hh:
                 return True
@@ -116,9 +217,6 @@ class AccessPolicy:
         return any(c and secrets.compare_digest(c, self.token) for c in candidates)
 
     # -- Announcements ------------------------------------------------------
-    def share_url(self, port: int) -> str:
-        return f"http://<this-machine's-address>:{port}/?{TOKEN_QUERY}={self.token}"
-
     def ready_url(self, port: int) -> str:
         """The loopback URL the launcher captures from the ready line.
 
@@ -137,13 +235,13 @@ class AccessPolicy:
             "",
             "=" * 72,
             "  SHARE MODE IS ON: the backend is listening on EVERY network interface.",
-            "  Anyone who can reach this machine can reach the API. EVERY /api and /ws",
-            "  request must carry this launch's token (new one every start):",
+            "  Direct remote HTTP/WS requests are refused; remote access requires a",
+            "  same-host HTTPS reverse proxy. Every guarded request needs this token:",
             "",
             f"      {self.token}",
             "",
-            "  The Pinokio sidebar shows the token and its Open link carries it. Or open:",
-            f"      {self.share_url(port)}",
+            "  Pinokio opens the local loopback link with the token. Do not expose this",
+            "  backend port directly; the HTTPS proxy must forward X-Forwarded-Proto: https.",
             "",
             "  Scripts: Authorization: Bearer <token>   or   ?token=<token>",
             "  To turn this off: Settings -> Server -> Public server (share), then restart.",
@@ -170,28 +268,49 @@ def set_policy(policy: Optional[AccessPolicy]) -> None:
 
 
 class AccessControlMiddleware:
-    """Pure ASGI: Origin check on /api and /ws, token check in share mode.
+    """Pure ASGI: check API, WebSocket and rendered-media access.
 
     Pure ASGI rather than BaseHTTPMiddleware so streamed video responses and
     the WebSocket upgrade pass through untouched. A refused WebSocket is
     closed before accept, which the client sees as HTTP 403.
     """
 
-    GUARDED_PREFIXES = ("/api/", "/ws/")
+    GUARDED_PREFIXES = ("/api/", "/ws/", "/outputs/", "/static/outputs/")
+    GUARDED_PATHS = ("/api", "/ws", "/outputs", "/static/outputs")
 
     def __init__(self, app, policy_getter=get_policy) -> None:
         self.app = app
         self._policy = policy_getter
 
+    @staticmethod
+    def _secure_share_transport(scope, headers):
+        """Allow remote share traffic only through TLS or a local TLS terminator."""
+        scheme = (scope.get("scheme") or "").lower()
+        forwarded = headers.get("x-forwarded-proto")
+        if forwarded is not None:
+            forwarded = forwarded.split(",", 1)[0].strip().lower()
+            if forwarded not in {"https", "wss"}:
+                return False
+        if scheme in {"https", "wss"}:
+            return True
+        client = scope.get("client") or ()
+        try:
+            loopback_peer = ipaddress.ip_address(client[0]).is_loopback
+        except (IndexError, TypeError, ValueError):
+            loopback_peer = False
+        return loopback_peer and scheme in {"http", "ws"}
+
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
-        path = scope.get("path", "") or ""
-        if not (path.startswith(self.GUARDED_PREFIXES) or path in ("/api", "/ws")):
-            return await self.app(scope, receive, send)
-
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         policy = self._policy()
+        if policy.share and not self._secure_share_transport(scope, headers):
+            return await self._refuse(scope, send, 403, "Share mode requires HTTPS")
+        path = scope.get("path", "") or ""
+        if not (path.startswith(self.GUARDED_PREFIXES) or path in self.GUARDED_PATHS):
+            return await self.app(scope, receive, send)
+
         if not policy.origin_allowed(headers.get("origin"), headers.get("host")):
             return await self._refuse(scope, send, 403, "Origin not allowed")
         # A CORS preflight carries no credentials by design; it changes nothing.
@@ -226,7 +345,8 @@ h1{color:#e94560;margin-top:0;}input{width:100%%;padding:8px;margin:12px 0;backg
 button{padding:8px 16px;background:#e94560;color:#fff;border:0;border-radius:6px;cursor:pointer;}code{color:#50a070;}</style></head>
 <body><div class='card'><h1>Share mode: token required</h1>
 <p>This backend is reachable from the network, so it asks for the token printed in the
-launcher console at startup (a new one every launch).</p>
+launcher console at startup (a new one every launch). Remote use requires an HTTPS
+reverse proxy; direct remote HTTP is refused.</p>
 <form method='get' action='/'><input name='%s' placeholder='paste the token' autofocus>
 <button type='submit'>Open the UI</button></form>
 <p><small>Scripts: <code>Authorization: Bearer &lt;token&gt;</code> or <code>?%s=&lt;token&gt;</code>.</small></p>

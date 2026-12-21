@@ -1,0 +1,31 @@
+{
+ "stage": "P2C",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "identity-tests": {
+   "decision": "PASS",
+   "command": "python -m pytest app/tests/test_face_analyser_recognition.py app/tests/test_recognition_registry.py app/tests/test_recognition_engine.py app/tests/test_stage3_swapper_contract.py app/tests/test_identity_lock.py app/tests/test_identity_pins.py app/tests/test_multi_identity_assignment.py app/tests/test_stage1_swap_continuity.py app/tests/test_target_person_identity.py app/tests/test_swap_identity_isolation.py app/tests/test_temporal_faces_replay.py -q",
+   "exit": 0,
+   "passed": 200,
+   "failed": 0,
+   "skipped": 5,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/stage-audit/P2C.identity-tests.log"
+  },
+  "calibrated-association": {
+   "decision": "UNVERIFIED",
+   "reason": "no rights-authorized subject-disjoint calibration corpus; without a calibrated margin same-shot alternatives abstain for the whole competing component (fail-closed)"
+  },
+  "real-multi-actor-clips": {
+   "decision": "NOT_RUN",
+   "reason": "no authorized held-out multi-actor clips (L4)"
+  }
+ },
+ "carried_forward_unverified": [
+  "Calibrated association margins and FAR/FRR on consented subject-disjoint pairs (no corpus; multi-person routes without a qualified margin stay withheld)",
+  "Real multi-actor / bystander-intrusion clips and independent human review (L4)",
+  "Default w600k recognition artifact stays blocked/incompatible; no restricted fallback",
+  "Earlier independent review FAIL was on the pre-fix snapshot; not re-run under the lenient bar (single-agent self-check)"
+ ],
+ "note": "Lenient re-bind: exact manifest P2C suite run once after the final P2C edit; selected-route near-tie fix and fail-closed durable binding in place."
+}

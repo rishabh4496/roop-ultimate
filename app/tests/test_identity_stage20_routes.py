@@ -22,6 +22,9 @@ sys.path.insert(0, APP)
 os.environ.setdefault("ROOP_SKIP_STARTUP", "1")
 
 from roop import identity_algebra as ia  # noqa: E402
+from roop.recognition_registry import get_model_spec  # noqa: E402
+
+_DEFAULT_SPACE = get_model_spec("default").embedding_space_id
 
 
 def unit(rng):
@@ -33,7 +36,8 @@ class _FS:
     def __init__(self, sid, emb):
         self._source_id = sid
         self.default_embedding = emb
-        self.faces = []
+        self.faces = [{"embedding": emb, "embedding_space_id": _DEFAULT_SPACE}]
+        self.faceset_metadata = {"embedding_space_id": _DEFAULT_SPACE}
 
 
 class Base(unittest.TestCase):
@@ -50,9 +54,12 @@ class Base(unittest.TestCase):
         self.lib = tempfile.mkdtemp(prefix="s20_lib_")
         self.patch = mock.patch.object(self.routes_faceset, "_faceset_library_dir", lambda: self.lib)
         self.patch.start()
+        self._terms_patch = mock.patch("intended_use.acknowledged", return_value=True)
+        self._terms_patch.start()
         self._saved = (getattr(self.g, "identity_blend", None), list(self.g.INPUT_FACESETS))
 
     def tearDown(self):
+        self._terms_patch.stop()
         self.patch.stop()
         self.g.identity_blend = self._saved[0]
         self.g.INPUT_FACESETS[:] = self._saved[1]
@@ -164,7 +171,7 @@ class ExportRouteTests(Base):
         return r
 
     def test_the_exported_vector_is_the_slerp_blend(self):
-        res = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "Mix"})
+        res = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "Mix", "consent_attested": True})
         self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(res.json()["saved"], "Mix")
         want = ia.slerp(self.vec(0), self.vec(1), 0.25)
@@ -176,6 +183,7 @@ class ExportRouteTests(Base):
                                         {"frame_index": 100, "weights": {"a": 0, "b": 100}}])
         for frame, t in ((0, 0.0), (50, 0.5), (100, 1.0)):
             r = self.client.post("/api/identity/export_fsz", json={"recipe": recipe, "frame_index": frame,
+                                                               "consent_attested": True,
                                                                     "name": f"Frame {frame}"})
             self.assertEqual(r.status_code, 200, r.text)
             self.assertTrue(r.json()["keyframed"])
@@ -186,22 +194,34 @@ class ExportRouteTests(Base):
         recipe = self.recipe(deidentify={"enabled": True, "references": ["ref"], "max_cosine": 0.2})
         plain = ia.slerp(self.vec(0), self.vec(1), 0.25).astype(np.float64)
         self.assertGreater(float(plain @ self.vec(2)), 0.2, "the test must start above the bound")
-        r = self.client.post("/api/identity/export_fsz", json={"recipe": recipe, "name": "Private"})
+        r = self.client.post("/api/identity/export_fsz", json={"recipe": recipe, "name": "Private", "consent_attested": True})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.json()["deidentified"])
         self.assertLessEqual(float(self.read_back("Private") @ self.vec(2)), 0.2 + 1e-4)
 
     def test_nothing_to_export_is_a_400_with_a_reason(self):
         self.g.INPUT_FACESETS[:] = []
-        r = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "x"})
+        r = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "x", "consent_attested": True})
         self.assertEqual(r.status_code, 400)
         self.assertIn("nothing to export", r.json()["message"])
-        r = self.client.post("/api/identity/export_fsz", json={"recipe": {"enabled": True}, "name": "x"})
+        r = self.client.post("/api/identity/export_fsz", json={"recipe": {"enabled": True}, "name": "x", "consent_attested": True})
         self.assertEqual(r.status_code, 400)
 
+    def test_export_refuses_unknown_or_mixed_recipe_namespaces(self):
+        self.fs[1].faceset_metadata = {"embedding_space_id": get_model_spec("adaface").embedding_space_id}
+        mixed = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "Mixed", "consent_attested": True})
+        self.assertEqual(mixed.status_code, 400, mixed.text)
+        self.assertIn("recognition namespace", mixed.json()["message"])
+        self.fs[1].faceset_metadata = {}
+        unknown = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "Unknown", "consent_attested": True})
+        self.assertEqual(unknown.status_code, 400, unknown.text)
+        self.assertIn("recognition namespace", unknown.json()["message"])
+        self.assertFalse(os.path.exists(os.path.join(self.lib, "Mixed.fsz")))
+        self.assertFalse(os.path.exists(os.path.join(self.lib, "Unknown.fsz")))
+
     def test_saving_twice_never_overwrites(self):
-        a = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "Twice"}).json()
-        b = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "Twice"}).json()
+        a = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "Twice", "consent_attested": True}).json()
+        b = self.client.post("/api/identity/export_fsz", json={"recipe": self.recipe(), "name": "Twice", "consent_attested": True}).json()
         self.assertNotEqual(a["saved"], b["saved"])
 
 
@@ -209,7 +229,7 @@ class MorphLabStage20Tests(Base):
     def lib_identity(self, name, emb):
         from routes_identity_lab import write_blended_fsz
         img = (np.random.default_rng(abs(hash(name)) % 1000).random((160, 160, 3)) * 255).astype(np.uint8)
-        write_blended_fsz(os.path.join(self.lib, f"{name}.fsz"), emb, img, None, name)
+        write_blended_fsz(os.path.join(self.lib, f"{name}.fsz"), emb, img, None, name, _DEFAULT_SPACE)
 
     def comps(self, n):
         return [{"id": f"lib:i{k}.fsz", "weight": 10 + k} for k in range(n)]
@@ -228,13 +248,14 @@ class MorphLabStage20Tests(Base):
         self.assertEqual(len(body["weights"]), 5)
         self.assertEqual(np.asarray(body["pairwise_cosine"]).shape, (5, 5))
         self.assertEqual(body["mode"], "slerp")
+        self.assertEqual(body["embedding_space_id"], _DEFAULT_SPACE)
         r6 = self.client.post("/api/facemgr/morph/blend", json={"components": self.comps(6)})
         self.assertEqual(r6.status_code, 400)
         self.assertIn("2 to 5", r6.json()["message"])
 
     def test_saved_five_way_slerp_is_the_spherical_mean(self):
         self.seed(5)
-        r = self.client.post("/api/facemgr/morph/save", json={"components": self.comps(5), "name": "Five"})
+        r = self.client.post("/api/facemgr/morph/save", json={"components": self.comps(5), "name": "Five", "consent_attested": True})
         self.assertEqual(r.status_code, 200, r.text)
         want, info = ia.spherical_mean(self.vecs, [10, 11, 12, 13, 14])
         self.assertTrue(info["converged"])
@@ -243,7 +264,7 @@ class MorphLabStage20Tests(Base):
     def test_mode_is_validated(self):
         self.seed(2)
         for route in ("blend", "save", "preview"):
-            r = self.client.post(f"/api/facemgr/morph/{route}", json={"components": self.comps(2), "mode": "cubic"})
+            r = self.client.post(f"/api/facemgr/morph/{route}", json={"components": self.comps(2), "mode": "cubic", "consent_attested": True})
             self.assertEqual(r.status_code, 400, route)
             self.assertIn("mode", r.json()["message"])
 
@@ -264,10 +285,36 @@ class MorphLabStage20Tests(Base):
         self.assertGreater(info["cosine_before"][0], 0.2)
         self.assertLessEqual(info["cosine_after"][0], 0.2 + 1e-4)
         self.assertIsNone(body["warning"])
-        saved = self.client.post("/api/facemgr/morph/save", json={"components": comps, "deidentify": deid, "name": "Anon"})
+        saved = self.client.post("/api/facemgr/morph/save", json={"components": comps, "deidentify": deid, "name": "Anon", "consent_attested": True})
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(saved.json()["deidentify"]["satisfied"], True)
         self.assertLessEqual(float(self.read_back("Anon") @ ia.l2_normalize(ref).astype(np.float64)), 0.2 + 1e-4)
+        from roop.faceset_v2 import read_faceset_archive
+        self.assertEqual(read_faceset_archive(os.path.join(self.lib, "Anon.fsz"))["embedding_space_id"], _DEFAULT_SPACE)
+
+    def test_morph_refuses_mixed_and_unknown_v2_namespaces(self):
+        self.seed(2)
+        from routes_identity_lab import write_blended_fsz
+        other = get_model_spec("adaface").embedding_space_id
+        self.lib_identity("arc", self.vecs[0])
+        image = (np.random.default_rng(73).random((160, 160, 3)) * 255).astype(np.uint8)
+        write_blended_fsz(os.path.join(self.lib, "ada.fsz"), self.vecs[1], image, None, "ada", other)
+        mixed = self.client.post("/api/facemgr/morph/blend", json={"components": [
+            {"id": "lib:arc.fsz", "weight": 1}, {"id": "lib:ada.fsz", "weight": 1}]})
+        self.assertEqual(mixed.status_code, 400, mixed.text)
+        self.assertIn("recognition namespace", mixed.json()["message"])
+
+        from roop.FaceSet import FaceSet
+        from roop.faceset_v2 import write_faceset_v2
+        unknown = FaceSet()
+        unknown.faces = [{"embedding": self.vecs[1], "bbox": np.array([0, 0, 160, 160], np.float32),
+                          "det_score": 1.0, "pose": [0.0, 0.0, 0.0]}]
+        write_faceset_v2(os.path.join(self.lib, "unknown.fsz"), unknown, [image], source_name="unknown",
+                         min_quality=0.0, max_entries=1, laplacian_floor=0.0, min_identity_cosine=0.0)
+        refused = self.client.post("/api/facemgr/morph/blend", json={"components": [
+            {"id": "lib:arc.fsz", "weight": 1}, {"id": "lib:unknown.fsz", "weight": 1}]})
+        self.assertEqual(refused.status_code, 400, refused.text)
+        self.assertIn("verified full recognition namespace", refused.json()["message"])
 
     def test_bad_deidentify_requests(self):
         self.seed(2)

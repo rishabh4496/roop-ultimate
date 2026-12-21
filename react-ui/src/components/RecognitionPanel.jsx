@@ -4,16 +4,16 @@ import { Button, Select } from './ui';
 
 // Embedding backend for the identity API: which recogniser and which provider, what this machine
 // is best at, and applying it. Data comes from /api/recognition/models and /current, applying is
-// POST /api/recognition/set (routes_recognition.py -> roop/ui_recognition.py). Applying may
-// download the model and build a TensorRT engine, so it can take minutes; a failed apply keeps
-// the old engine and saves nothing.
+// POST /api/recognition/set (routes_recognition.py -> roop/ui_recognition.py). Applying requires
+// an admitted local model and may build a TensorRT engine; a failed apply keeps the old engine.
 
 const specLine = (m) => [
   `input ${m.input}`,
   m.color_space,
   `${m.dim}-d`,
   m.quality_score ? 'quality score' : null,
-  m.downloaded ? 'downloaded' : 'downloads on first use',
+  m.status === 'ready' ? 'verified and ready'
+    : m.status ? `${m.status} · ${m.rights_profile}` : 'availability unverified',
   m.same_file_as?.length ? `same file as ${m.same_file_as.join(', ')}` : null,
 ].filter(Boolean).join(' · ');
 
@@ -49,6 +49,7 @@ export default function RecognitionPanel({ notify, onApplied }) {
   const spec = models.find((m) => m.key === model);
   const chosen = providers.find((p) => p.value === provider);
   const unavailable = chosen && !chosen.available;
+  const modelUnavailable = !spec || spec.status !== 'ready';
   const dirty = model !== data.selection.model || provider !== data.selection.provider;
   const hint = advice.model_hint && advice.model_hint !== model
     ? models.find((m) => m.key === advice.model_hint) : null;
@@ -59,7 +60,7 @@ export default function RecognitionPanel({ notify, onApplied }) {
       const res = await postJSON('/api/recognition/set', { model_name: model, provider }, { timeout: 15 * 60 * 1000 });
       setLast(res);
       setData(res.after);
-      setModels((await getJSON('/api/recognition/models', { timeout: 20000 })).models);   // downloaded flags
+      setModels((await getJSON('/api/recognition/models', { timeout: 20000 })).models);   // rights and verified-byte status
       onApplied?.({ model: res.model, provider: res.provider });
       notify?.(res.message, res.degraded ? 'warning' : 'success');
     } catch (e) {
@@ -102,13 +103,14 @@ export default function RecognitionPanel({ notify, onApplied }) {
         info="Backbone used by the embedding API. A different model is a different identity metric: embeddings from two models are never comparable."
         value={model}
         onChange={setModel}
-        options={models.map((m) => ({ value: m.key, label: m.display_name }))}
+        options={models.map((m) => ({ value: m.key, label: `${m.display_name}${m.status ? (m.status === 'ready' ? '' : ` (${m.status})`) : ''}` }))}
         disabled={busy}
       />
       {spec && (
         <div className="-mt-2 flex flex-col gap-0.5">
           <p className="text-white/60">{spec.description}</p>
           <p className="text-nano text-muted">{specLine(spec)}</p>
+          {modelUnavailable && <p className="text-nano text-amber-300">{spec.status_reason}</p>}
         </div>
       )}
 
@@ -123,8 +125,8 @@ export default function RecognitionPanel({ notify, onApplied }) {
       {unavailable && <p className="-mt-2 text-nano text-amber-300">{chosen.reason}. The engine would fall back down the chain.</p>}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={apply} disabled={busy || !dirty}>
-          {busy ? 'Loading… (may download / build engines)' : 'Apply'}
+        <Button size="sm" onClick={apply} disabled={busy || !dirty || modelUnavailable}>
+          {busy ? 'Loading / building engine…' : 'Apply'}
         </Button>
         <Button size="sm" variant="secondary" onClick={load} disabled={busy}>Refresh</Button>
         {dirty && !busy && <span className="text-nano text-muted">Unsaved change</span>}
@@ -139,7 +141,7 @@ export default function RecognitionPanel({ notify, onApplied }) {
           {active.degraded && ' — a GPU provider was requested but the session is CPU-only'}
         </p>
       ) : (
-        <p className="text-muted">Nothing loaded yet: the model loads when first used or when you press Apply.</p>
+        <p className="text-muted">Nothing loaded yet. A model must have an admitted rights record and verified local bytes before use.</p>
       )}
       {last?.degraded && last.active.fallback_log?.length > 0 && (
         <ul className="list-disc pl-4 text-nano text-amber-300/80">

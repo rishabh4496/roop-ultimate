@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="Evidence-backed ROOP Ultimate V5 upgrade status and a timestamped manual agent roster snapshot.">
+  <title>ROOP Ultimate V5 — Swarm Control</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to dashboard content</a>
+  <main class="dashboard-shell" id="main-content">
+    <header class="topbar">
+      <a class="brand" href="#main-content" aria-label="ROOP Ultimate V5 dashboard home">
+        <span class="brand-mark" aria-hidden="true"><span>V5</span><i></i></span>
+        <span class="brand-copy"><span class="eyebrow">ROOP ULTIMATE · UPGRADE OPERATIONS</span><strong>Swarm control</strong></span>
+      </a>
+      <div class="topbar-status" aria-live="polite" aria-atomic="true">
+        <span class="signal-dot" aria-hidden="true"></span>
+        <div><span class="eyebrow">SNAPSHOT STATE</span><strong id="system-state">Reading status…</strong></div>
+        <span class="topbar-separator" aria-hidden="true"></span>
+        <div><span class="eyebrow">CAPTURED</span><strong id="snapshot-time">Unknown</strong></div>
+      </div>
+    </header>
+
+    <section class="hero-grid" aria-label="Current project overview">
+      <article class="hero-card command-card">
+        <div class="card-topline"><span class="eyebrow">ORCHESTRATOR DESK</span><span class="pill pill-cyan" id="orchestrator-state">NOT OBSERVED</span></div>
+        <div class="manager-stage" aria-hidden="true">
+          <div class="manager-halo"></div>
+          <div class="manager-avatar"><span class="manager-hair"></span><span class="manager-face"><i></i><b></b><em></em></span><span class="manager-body"></span></div>
+          <div class="manager-console"><span></span><span></span><span></span></div>
+        </div>
+        <h1>Upgrade room</h1>
+        <p class="hero-copy" id="manager-task">Waiting for an evidence snapshot.</p>
+        <div class="command-footer"><span class="live-line"></span><span id="worktree-branch">Branch not recorded</span></div>
+      </article>
+
+      <article class="hero-card completion-card">
+        <div class="card-topline"><span class="eyebrow">VERIFIED PROGRESS</span><span class="pill pill-amber" id="completion-state">EVIDENCE LIMITED</span></div>
+        <div class="completion-number"><strong id="verified-count">—</strong><span>/<b id="stage-total">—</b></span></div>
+        <p class="completion-label">Stages 100% fully verified</p>
+        <div class="progress-track" id="stage-progress" role="progressbar" aria-label="Stages 100% fully verified" aria-valuemin="0" aria-valuemax="42" aria-valuenow="0"><span id="progress-fill"></span></div>
+        <div class="bound-row"><span>Bound stage receipts · separate</span><strong id="bound-count">— / —</strong></div>
+        <p class="micro-note" id="receipt-note">Limited and unverified receipts do not count as complete.</p>
+      </article>
+
+      <article class="hero-card integrity-card">
+        <div class="card-topline"><span class="eyebrow">LEDGER CHECK</span><span class="pill" id="ledger-status">UNKNOWN</span></div>
+        <div class="integrity-number"><strong id="error-count">—</strong><span>errors</span></div>
+        <div class="integrity-warning"><span aria-hidden="true">!</span><div><strong id="warning-count">— warnings</strong><small id="next-stage">Next stage unknown</small></div></div>
+        <div class="lineage-alert" id="lineage-alert">Playbook lineage has not been checked.</div>
+      </article>
+    </section>
+
+    <section class="floor-panel" aria-labelledby="floor-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">CO-WORKING FLOOR · SNAPSHOT VIEW</p><h2 id="floor-heading">The project room</h2></div>
+        <div class="observability-pill" id="agent-observability" role="status" aria-live="polite">Agent activity not observed</div>
+      </div>
+      <p class="manual-note" id="agent-note">No live agent feed is connected. This area shows only directly observed active agents from a timestamped manual tool snapshot. Maximum: 8 active child agents; unused capacity is unassigned.</p>
+      <div class="office-scene" id="office-scene" aria-label="Office scene showing only agent states observed in the current manual snapshot">
+        <div class="scene-grid" aria-hidden="true"></div>
+        <div class="scene-sign"><span class="scene-light" aria-hidden="true"></span><strong>V5 BUILD FLOOR</strong><span class="scene-zone">OPS / EVIDENCE</span></div>
+        <div class="manager-desk scene-object" aria-hidden="true"><span class="desk-monitor"></span><span class="desk-keyboard"></span></div>
+        <div class="scene-floor-mark" aria-hidden="true">NO TELEMETRY · NO ASSUMPTIONS</div>
+        <div class="worker-stations" id="worker-stations" aria-live="polite"></div>
+      </div>
+      <div class="agent-roster" id="agent-roster" aria-live="polite" aria-relevant="additions text"></div>
+    </section>
+
+    <section class="pillars-panel" aria-labelledby="pillars-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">MANIFEST ORDER · RECEIPT DISPOSITION</p><h2 id="pillars-heading">Pillar readiness</h2></div>
+        <span class="section-total" id="pillar-summary">—</span>
+      </div>
+      <p class="section-intro">Each meter shows only stages with unqualified current PASS evidence. Bound receipts are listed separately.</p>
+      <div class="pillar-grid" id="pillar-grid"></div>
+    </section>
+
+    <section class="evidence-panel" aria-labelledby="evidence-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">TRACEABLE SNAPSHOT SOURCES</p><h2 id="evidence-heading">Latest evidence and limits</h2></div>
+        <span class="source-tag">LOCAL HANDOFF DATA</span>
+      </div>
+      <div class="evidence-list" id="evidence-list"></div>
+    </section>
+
+    <footer class="footer-bar">
+      <span>LOCAL CONTROL ROOM · LOOPBACK ONLY</span>
+      <span id="footer-source">Source: local status snapshot</span>
+      <span id="freshness-note" role="status" aria-live="polite">Snapshot age unknown</span>
+    </footer>
+  </main>
+</body>
+</html>

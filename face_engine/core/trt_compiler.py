@@ -52,6 +52,7 @@ whose sidecar matches this machine, this TensorRT and the unchanged graph.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -71,6 +72,36 @@ TIMING_CACHE = "timing_cache.bin"
 FIDELITY_GATE = 0.01  # mean |engine - onnxruntime fp32| / output range
 HYPERSWAP_LATENCY_GATE_MS = 15.0
 _IN_MARK = "__in_"  # decompose_instance_norm's tensor-name prefix
+
+# Independent trusted build receipts keyed by model name (empty by default).
+# Adjacent mutable `<engine>.json` sidecars are diagnostic metadata only and
+# are never trusted to authenticate engine bytes on their own.
+TRUSTED_ENGINE_RECEIPTS: dict[str, dict[str, Any]] = {}
+
+
+def _is_sha256(value: Any) -> bool:
+    return (isinstance(value, str) and len(value) == 64
+            and all(ch in "0123456789abcdef" for ch in value))
+
+
+def _trusted_engine_receipt(
+    model: str,
+    *,
+    trusted_receipt: dict[str, Any] | None = None,
+    trusted_receipts: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Return an independent trusted build receipt for *model*, or None."""
+    receipt = trusted_receipt
+    if receipt is None:
+        store = TRUSTED_ENGINE_RECEIPTS if trusted_receipts is None else trusted_receipts
+        receipt = store.get(model)
+    if not isinstance(receipt, dict):
+        return None
+    if not (receipt.get("ok") is True
+            and _is_sha256(receipt.get("engine_sha256"))
+            and _is_sha256(receipt.get("source_sha256"))):
+        return None
+    return receipt
 
 
 # ---------------------------------------------------------------------------- specs
@@ -186,6 +217,14 @@ def engine_path(spec: EngineSpec, gpu: GpuInfo, precision: str,
 def _stamp(path: Path) -> dict[str, Any]:
     st = path.stat()
     return {"file": path.name, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 # ---------------------------------------------------------------------------- build
@@ -385,18 +424,24 @@ class TensorRTEngine:
     on_gpu = True
     fell_back = False
 
-    def __init__(self, path: Path | str, device_id: int = 0) -> None:
+    def __init__(self, path: Path | str, device_id: int = 0,
+                 *, engine_bytes: bytes | None = None,
+                 _allow_unverified_build: bool = False) -> None:
         import torch
 
+        if engine_bytes is None and not _allow_unverified_build:
+            raise RuntimeError("TensorRTEngine requires digest-verified engine_bytes")
         trt = _trt()
         self.path = Path(path)
         self.device = torch.device("cuda", device_id)
-        key = (str(self.path.resolve()), device_id)
+        engine_bytes = engine_bytes if engine_bytes is not None else self.path.read_bytes()
+        digest = hashlib.sha256(engine_bytes).hexdigest()
+        key = (str(self.path.resolve()), device_id, digest)
         if key not in _DESERIALIZED:
             torch.cuda.set_device(self.device)
             log = _Logger()
             runtime = trt.Runtime(log)
-            engine = runtime.deserialize_cuda_engine(self.path.read_bytes())
+            engine = runtime.deserialize_cuda_engine(engine_bytes)
             if engine is None:
                 raise RuntimeError(f"cannot deserialize {self.path.name}: {log.errors[-2:]}")
             _DESERIALIZED[key] = (runtime, engine, log)
@@ -445,7 +490,7 @@ class TensorRTEngine:
 
 
 # Deserialized engines shared within the process (weights live in VRAM once).
-_DESERIALIZED: dict[tuple[str, int], tuple[Any, Any, Any]] = {}
+_DESERIALIZED: dict[tuple[str, int, str], tuple[Any, Any, Any]] = {}
 
 
 def _torch_dtype(trt_dtype: Any) -> Any:
@@ -544,9 +589,24 @@ def sample_inputs(spec: EngineSpec, batch: int) -> dict[str, np.ndarray]:
     raise KeyError(f"no sample input for {name}")
 
 
+def _admitted_fidelity_source(source: Path, model: str) -> Path:
+    """Resolve the exact model spec's source through the FaceEngine rights registry."""
+    from face_engine.models.zoo import build_default_registry
+
+    source = source.resolve()
+    registry = build_default_registry()
+    matches = [spec for spec in registry if spec.name == model]
+    if len(matches) != 1 or registry.local_path(model).resolve() != source:
+        raise RuntimeError(
+            f"fidelity source does not match admitted FaceEngine model {model!r}: {source}"
+        )
+    return registry.ensure(model, show_progress=False)
+
+
 def check_fidelity(engine: TensorRTEngine, spec: EngineSpec, source: Path,
                    batch: int) -> dict[str, float]:
     """Mean and max |engine - ORT fp32 original| / output range, per output (first output gated)."""
+    source = _admitted_fidelity_source(Path(source), spec.model)
     import onnxruntime as ort
     import torch
 
@@ -594,7 +654,7 @@ def verify(result: BuildResult, source: Path,
            on_step: Callable[[str], None] | None = None) -> BuildResult:
     """Load the serialized engine, check fidelity and latency, write the sidecar."""
     spec = result.spec
-    engine = TensorRTEngine(result.path, result.gpu.device_id)
+    engine = TensorRTEngine(result.path, result.gpu.device_id, _allow_unverified_build=True)
     batch = spec.batch[1]
     fidelity = check_fidelity(engine, spec, source, batch)
     result.fidelity = fidelity
@@ -626,21 +686,35 @@ def write_sidecar(result: BuildResult, source: Path) -> None:
     record = {
         "engine": result.path.name, "model": result.spec.model, "precision": result.precision,
         "tensorrt": trt.__version__, "gpu": asdict(result.gpu), "source": _stamp(source),
-        "graph": _stamp(Path(graph)) if graph else None, "inputs": result.spec.inputs,
+        "source_sha256": _sha256(source),
+        "graph": _stamp(Path(graph)) if graph else None,
+        "graph_sha256": _sha256(Path(graph)) if graph else None,
+        "engine_sha256": _sha256(result.path), "inputs": result.spec.inputs,
         "batch": result.spec.batch, "pinned_fp32_layers": result.pinned_fp32_layers,
         "build_s": round(result.build_s, 1), "engine_mb": round(result.engine_mb, 1),
         "fidelity": result.fidelity, "latency_ms": result.latency_ms, "ok": result.ok,
-        "problems": result.problems,
+        "problems": result.problems, "trust_root": False,
     }
     result.path.with_suffix(".json").write_text(json.dumps(record, indent=1), encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------- lookup
 def find_engine(model: str, source: Path | str, precision: str, *, device_id: int = 0,
-                root: Path = ENGINE_DIR) -> Path | None:
-    """A verified engine for ``model`` built from this exact ``source`` on this GPU, or None."""
+                root: Path = ENGINE_DIR,
+                trusted_receipt: dict[str, Any] | None = None,
+                trusted_receipts: dict[str, dict[str, Any]] | None = None) -> Path | None:
+    """A verified engine for ``model`` bound to an independent trusted build receipt, or None.
+
+    Adjacent mutable ``.json`` sidecars are diagnostic metadata only; rewriting
+    an engine and its sidecar together cannot pass without an independent receipt.
+    """
     spec = ENGINE_SPECS.get(model)
     if spec is None or not root.exists():
+        return None
+    trusted = _trusted_engine_receipt(
+        model, trusted_receipt=trusted_receipt, trusted_receipts=trusted_receipts,
+    )
+    if trusted is None:
         return None
     try:
         trt = _trt()
@@ -656,27 +730,61 @@ def find_engine(model: str, source: Path | str, precision: str, *, device_id: in
     except (OSError, ValueError):
         return None
     source = Path(source)
-    if not (record.get("ok") and record.get("tensorrt") == trt.__version__
-            and record.get("gpu", {}).get("sm") == gpu.sm
-            and record.get("source") == _stamp(source)):
+    try:
+        source_sha = _sha256(source)
+        engine_sha = _sha256(path)
+        if not (record.get("ok") and record.get("tensorrt") == trt.__version__
+                and record.get("gpu", {}).get("sm") == gpu.sm
+                and trusted.get("tensorrt", trt.__version__) == trt.__version__
+                and trusted.get("gpu_sm", gpu.sm) == gpu.sm
+                and record.get("source") == _stamp(source)
+                and source_sha == trusted["source_sha256"]
+                and record.get("source_sha256") == source_sha
+                and engine_sha == trusted["engine_sha256"]
+                and record.get("engine_sha256") == engine_sha):
+            return None
+        graph_record = record.get("graph")
+        if graph_record is None:
+            if record.get("graph_sha256") is not None:
+                return None
+        elif graph_record == _stamp(source):
+            if record.get("graph_sha256") != record.get("source_sha256"):
+                return None
+        else:
+            if not spec.batched_graph:
+                return None
+            graph = source.with_name(f"{source.stem}.batch.onnx")
+            graph_sha = _sha256(graph)
+            if (graph_record != _stamp(graph)
+                    or record.get("graph_sha256") != graph_sha):
+                return None
+            trusted_graph_sha = trusted.get("graph_sha256")
+            if not _is_sha256(trusted_graph_sha) or trusted_graph_sha != graph_sha:
+                return None
+    except (OSError, TypeError, AttributeError):
         return None
     return path
 
 
 def find_engine_for(source: Path | str, precision: str, *, device_id: int = 0,
-                    root: Path = ENGINE_DIR) -> Path | None:
+                    root: Path = ENGINE_DIR,
+                    trusted_receipts: dict[str, dict[str, Any]] | None = None) -> Path | None:
     """:func:`find_engine` by ONNX file instead of zoo name (the masker only has paths)."""
     source = Path(source)
     for spec in ENGINE_SPECS.values():
-        found = find_engine(spec.model, source, precision, device_id=device_id, root=root)
+        found = find_engine(
+            spec.model, source, precision, device_id=device_id, root=root,
+            trusted_receipts=trusted_receipts,
+        )
         if found is not None:
             return found
     return None
 
 
 def aot_available(source: Path | str, precision: str, engine_config: Any = None,
-                  device_id: int = 0) -> bool:
-    """Whether :func:`aot_engine` would return an engine (sidecar checks only)."""
+                  device_id: int = 0, *,
+                  trusted_receipts: dict[str, dict[str, Any]] | None = None) -> bool:
+    """Whether :func:`aot_engine` would return an engine with an independent trusted receipt."""
     import os
 
     if os.environ.get("FACE_ENGINE_AOT", "1") == "0":
@@ -686,25 +794,45 @@ def aot_available(source: Path | str, precision: str, engine_config: Any = None,
 
         if Provider.TENSORRT not in list(engine_config.providers):
             return False
-    return find_engine_for(source, precision, device_id=device_id) is not None
+    return find_engine_for(
+        source, precision, device_id=device_id, trusted_receipts=trusted_receipts,
+    ) is not None
 
 
 def aot_engine(source: Path | str, precision: str, engine_config: Any = None,
-               device_id: int = 0) -> TensorRTEngine | None:
+               device_id: int = 0, *,
+               trusted_receipts: dict[str, dict[str, Any]] | None = None) -> TensorRTEngine | None:
     """A compiled engine for ``source`` to use instead of an ONNX Runtime session.
 
-    Only when the caller's :class:`~face_engine.core.config.EngineConfig` asks for
-    TensorRT (a user who chose CUDA or CPU gets what they chose), and only a
-    verified engine for this GPU / TensorRT / unchanged model; else None.
+    Requires an independent trusted build receipt pinning engine and source
+    SHA-256 digests; adjacent mutable ``.json`` sidecars alone never authorize
+    deserialization. Disabled (returns None) until such a receipt exists.
     ``FACE_ENGINE_AOT=0`` disables AOT engines entirely.
     """
-    if not aot_available(source, precision, engine_config, device_id):
+    if not aot_available(
+        source, precision, engine_config, device_id, trusted_receipts=trusted_receipts,
+    ):
         return None
-    path = find_engine_for(source, precision, device_id=device_id)
+    path = find_engine_for(
+        source, precision, device_id=device_id, trusted_receipts=trusted_receipts,
+    )
     if path is None:
         return None
+    model_name = next(
+        (name for name in ENGINE_SPECS if path.name.startswith(f"{name}_sm")),
+        None,
+    )
+    trusted = _trusted_engine_receipt(model_name or "", trusted_receipts=trusted_receipts)
+    if trusted is None:
+        return None
     try:
-        return TensorRTEngine(path, device_id)
+        record = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        engine_bytes = path.read_bytes()
+        engine_sha = hashlib.sha256(engine_bytes).hexdigest()
+        if (engine_sha != trusted["engine_sha256"]
+                or engine_sha != record.get("engine_sha256")):
+            return None
+        return TensorRTEngine(path, device_id, engine_bytes=engine_bytes)
     except Exception as exc:  # noqa: BLE001 - a bad engine falls back to ONNX Runtime
         logger.warning("AOT engine %s unusable (%s); using ONNX Runtime", path.name, exc)
         return None

@@ -129,7 +129,8 @@ VIA_MASK_OFFSET_HELPER = {
 # Preview-only concepts, meaningless to a full render.
 # `diagnostics` (Stage 6): asks the preview to also report the mattes and identity verdicts it used
 # (roop/preview_diagnostics.py); it changes no pixel, so a render has nothing to read.
-PREVIEW_ONLY = {"index", "frame", "fake_preview", "show_mask_offsets", "solo_stage", "diagnostics"}
+PREVIEW_ONLY = {"index", "frame", "fake_preview", "show_mask_offsets", "solo_stage", "diagnostics",
+                "preview_consent_id"}
 
 # Run-only: temporal settings that need more than one frame, and output/pipeline
 # settings that do not affect pixels. A single-frame preview cannot show these,
@@ -156,7 +157,8 @@ RUN_ONLY_OUTPUT = {
 # /api/swap; preview constructs the same request directly at its boundary.
 # `_autotune` marks an auto-tune arm (routes_autotune.py): it only skips run
 # history, the runtime estimator and "last output" -- bookkeeping, not pixels.
-INTERNAL_TRANSPORT_KEYS = {"normalized_request", "target_media_id", "_autotune", "request_id"}
+INTERNAL_TRANSPORT_KEYS = {"normalized_request", "target_media_id", "_autotune", "request_id",
+                           "consent_attested", "_consent_operation"}
 
 
 class TestFrontendReachesBackend(unittest.TestCase):

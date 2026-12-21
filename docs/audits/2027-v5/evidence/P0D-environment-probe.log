@@ -1,0 +1,57 @@
+P0D local host probe; no packages, models, media or owner config accessed.
+--- Node ---
+v26.13.0
+--- npm ---
+11.20.0
+--- Python ---
+Python 3.10.0
+Installed Pythons found by py Launcher for Windows *
+
+Requested Python version (3.11) not installed, use -0 for available pythons
+Python 3.11 not found!
+
+ -3.15-64
+ -3.14-64
+ -3.10-64Python 3.11 unavailable
+Installed Pythons found by py Launcher for Windows *
+
+Requested Python version (3.12) not installed, use -0 for available pythons
+Python 3.12 not found!
+
+ -3.15-64
+ -3.14-64
+ -3.10-64Python 3.12 unavailable
+--- ffmpeg ---
+ffmpeg version 2026-05-13-git-a327bc0561-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+--- GPU inventory ---
+NVIDIA GeForce RTX 4070, 621.40, 12282 MiB
+--- Windows CPU/RAM ---
+
+Name                       
+----                       
+Intel(R) Core(TM) i9-14900K
+                           
+
+
+--- Existing isolated installs ---
+node_modules absent
+react-ui/node_modules absent
+react-ui-v2/node_modules absent
+app/.venv absent
+--- Physical RAM bytes (CIM scalar) ---
+34028146688
+--- Windows version ---
+
+Microsoft Windows [Version 10.0.26300.10253]
+--- Environment contract SHA-256 ---
+83c9498ab50702e3bec61ce7c0f1ae4975aa52476302efe2b042f79cd1a03e63  package.json
+fc349bb64163405c738de933faa41d198ebbbc444c6e07db39ed74919cdcd18d  package-lock.json
+0f9003739a023b5fbd7d2535f9ab4431a4307d6585a3c37a3e0d6f6fbc504683  pyproject.toml
+8851bf3ee26df5d219301bc5f265fd4a7e6c54069f7df502ad2d293c81fcf930  requirements.txt
+c69005df3a604d6832218769a338a7c79f2f23a5dbda249dc4b6354fc44e171c  app/requirements.txt
+e9e1e008db60899eccb3fc25b71e9de35695ecd3dafcb668d431eb28fbc9fc02  app/requirements-ci.txt
+d14fe992318b6aa75a674fa4468655c5718c34896c9ad81c3f9f641b8090f002  face_engine/requirements.txt
+3ceedf60891ec2fa9a19db649e7c7b504dbd7bdd03ff18a460141d194836e054  web_ui/package-lock.json
+406e334d5fd49b51551e94262257f518caf989c020e99d36c69dd69d24c1658b  react-ui/package-lock.json
+a89f448f14023a108ac7d4fe7857d3151c19de5cbc1994eb749de280d5226e18  react-ui-v2/package-lock.json
+505bb8a1614a246762992ea7c580024721016cf1ce2bb0f10141a686df4bb25c  .github/workflows/ci.yml

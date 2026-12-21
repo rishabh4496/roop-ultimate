@@ -1,0 +1,35 @@
+{
+  "stage": "P7D",
+  "reviewer_conversation_id": "1ac06791-a2a3-48d1-b0da-97fce756d896",
+  "review_date": "2026-12-21",
+  "verdict": "PASS_WITH_LIMITS",
+  "safeguard_weakening_found": false,
+  "test_files_reviewed": 19,
+  "evidence_logs_verified": {
+    "P7D-compileall-20261221-p7d-fix.log": { "exit": 0 },
+    "P7D-integration-20261221-p7d-fix.log": { "exit": 0, "passed": 97, "skipped": 3, "failed": 0 },
+    "P7D-update-manifest-check-20261221-p7d-fix.log": { "head_exit": 0, "worktree_exit": 0 },
+    "P7D-react-gates-20261221-p7d-fix.log": {
+      "passed_commands": ["lint", "types:check", "build", "verify:offline", "test:render-checks"],
+      "failed_commands": ["typecheck", "atier:check", "verify:atier", "test:e2e"],
+      "failure_reason": "missing worktree-root node_modules (typescript/tsx); offline npm ci ENOTCACHED ws-8.21.3.tgz"
+    },
+    "P7D-python-nongpu-20261221-p7d-fix.log": {
+      "exit": 1,
+      "sha256": "544e04561600e087922afe4a49acd2dc404d18e0eddb91d043cf3b2f9fd43dd4",
+      "passed": 9734,
+      "failed": 36,
+      "errors": 4,
+      "skipped": 127,
+      "deselected": 464,
+      "xfailed": 2
+    }
+  },
+  "remaining_40_classification": {
+    "p1a_blocked_unknown_setup_errors": 4,
+    "missing_kornia": 1,
+    "missing_onnx_or_detector_weights": 9,
+    "p7a_safeguard_vs_legacy_fixture": 2,
+    "other_base_or_wip_including_v5_visibility_and_load_tests": 24
+  }
+}

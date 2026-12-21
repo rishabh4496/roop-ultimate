@@ -1,0 +1,228 @@
+{
+  "artifact_id": "P1B-tool-loader-census-supplemental",
+  "stage_id": "P1B",
+  "status": "REVIEW_REQUIRED_CARRY_FORWARD",
+  "evidence_kind": "static_callsite_inventory",
+  "not_a_pass": true,
+  "scope": {
+    "searched_roots": [
+      "tools/**/*.py",
+      "scripts/**/*.py"
+    ],
+    "model_families": [
+      "buffalo_l",
+      "CodeFormer / UltraMax",
+      "RestoreFormer++"
+    ],
+    "classification_note": "The entries below are developer or diagnostic CLI paths that directly deserialize model files without artifact-registry admission. They are not production request paths. Each remains review-required and should be carried forward until its scope is explicitly accepted, admission is added, or the path is removed."
+  },
+  "entries": [
+    {
+      "id": "buffalo-benchmark-swapper",
+      "classification": "developer-only CLI",
+      "model_families": ["buffalo_l"],
+      "caller": "Swap-model benchmark prepares faces and scores swapped output with FaceAnalysis.",
+      "call_sites": [
+        {"path": "tools/benchmark_swapper.py", "line": 63, "operation": "FaceAnalysis(name=\"buffalo_l\") in prepare_inputs"},
+        {"path": "tools/benchmark_swapper.py", "line": 214, "operation": "FaceAnalysis(name=\"buffalo_l\") in identity_scores"}
+      ],
+      "admission": "No artifact admission is performed before InsightFace constructs the buffalo_l bundle.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "buffalo-tier-swap-verifier",
+      "classification": "developer-only CLI verifier",
+      "model_families": ["buffalo_l"],
+      "caller": "A-tier swap verification uses buffalo_l as its face analyser.",
+      "call_sites": [
+        {"path": "scripts/verify_a_tier_swap.py", "line": 444, "operation": "FaceAnalysis constructor; line 445 selects name=\"buffalo_l\""}
+      ],
+      "admission": "No artifact admission is performed before the bundle constructor.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "buffalo-identity-direction-fitter",
+      "classification": "developer-only asset-generation CLI; generated asset has a production consumer",
+      "model_families": ["buffalo_l"],
+      "caller": "Fits identity attribute directions from corpus embeddings and writes app/roop/assets/identity_directions.npz.",
+      "call_sites": [
+        {"path": "tools/fit_identity_directions.py", "line": 64, "operation": "InsightFace FaceAnalysis constructor"},
+        {"path": "tools/fit_identity_directions.py", "line": 65, "operation": "selects name=\"buffalo_l\""},
+        {"path": "tools/fit_identity_directions.py", "line": 152, "operation": "default output is app/roop/assets/identity_directions.npz"}
+      ],
+      "admission": "No artifact admission is performed before the buffalo_l bundle constructor.",
+      "generated_asset_consumer": {
+        "path": "app/roop/identity_algebra.py",
+        "lines": [80, 550],
+        "consumer": "Production identity-direction loader reads the generated NPZ as direction data; it does not load buffalo_l model weights.",
+        "route_reference": "app/routes_identity.py:44-51",
+        "distinction": "This production data-asset consumer does not turn the developer-only FaceAnalysis call into a production model loader. Review asset provenance and the developer loader separately."
+      },
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "buffalo-model-graph-benchmark",
+      "classification": "developer-only CLI benchmark",
+      "model_families": ["buffalo_l"],
+      "caller": "Benchmarks plain and graphed sessions for selected detector, landmark, and recognition models.",
+      "call_sites": [
+        {"path": "tools/bench_model_graph.py", "line": 47, "operation": "model catalog includes buffalo_l/det_10g.onnx"},
+        {"path": "tools/bench_model_graph.py", "line": 50, "operation": "model catalog includes buffalo_l/2d106det.onnx"},
+        {"path": "tools/bench_model_graph.py", "line": 51, "operation": "model catalog includes buffalo_l/w600k_r50.onnx"},
+        {"path": "tools/bench_model_graph.py", "line": 95, "operation": "direct ORT InferenceSession for plain arm"},
+        {"path": "tools/bench_model_graph.py", "line": 113, "operation": "direct ORT InferenceSession for CUDA-graph arm"}
+      ],
+      "admission": "Provider policy selection is present, but no artifact admission precedes either direct session constructor.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "enhancer-graph-benchmark",
+      "classification": "developer-only CLI benchmark",
+      "model_families": ["CodeFormer / UltraMax", "RestoreFormer++"],
+      "caller": "Benchmarks plain and graphed enhancer sessions.",
+      "call_sites": [
+        {"path": "tools/bench_enhancer_graph.py", "line": 40, "operation": "catalog includes CodeFormer FP32"},
+        {"path": "tools/bench_enhancer_graph.py", "line": 41, "operation": "catalog includes CodeFormer FP16"},
+        {"path": "tools/bench_enhancer_graph.py", "line": 42, "operation": "catalog includes UltraMax CodeFormer FP16"},
+        {"path": "tools/bench_enhancer_graph.py", "line": 43, "operation": "catalog includes RestoreFormer++"},
+        {"path": "tools/bench_enhancer_graph.py", "line": 102, "operation": "direct ORT InferenceSession for plain arm"},
+        {"path": "tools/bench_enhancer_graph.py", "line": 114, "operation": "direct ORT InferenceSession for graph arm"}
+      ],
+      "admission": "No artifact admission precedes either direct session constructor.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "codeformer-batch-benchmark",
+      "classification": "developer-only CLI benchmark",
+      "model_families": ["CodeFormer / UltraMax"],
+      "caller": "CodeFormer batching benchmark opens the app model path directly.",
+      "call_sites": [
+        {"path": "tools/bench_codeformer_batch.py", "line": 74, "operation": "selects app/models/CodeFormer/codeformer.fp16.onnx"},
+        {"path": "tools/bench_codeformer_batch.py", "line": 95, "operation": "direct ORT InferenceSession"}
+      ],
+      "admission": "No artifact admission precedes session construction.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "codeformer-restoreformer-trt-benchmark",
+      "classification": "developer-only CLI benchmark",
+      "model_families": ["CodeFormer / UltraMax", "RestoreFormer++"],
+      "caller": "Compares CodeFormer, UltraMax and RestoreFormer TensorRT paths and references.",
+      "call_sites": [
+        {"path": "tools/bench_codeformer_rf_trt.py", "line": 36, "operation": "catalog includes CodeFormer FP32"},
+        {"path": "tools/bench_codeformer_rf_trt.py", "line": 37, "operation": "catalog includes CodeFormer FP16"},
+        {"path": "tools/bench_codeformer_rf_trt.py", "line": 38, "operation": "catalog includes RestoreFormer++"},
+        {"path": "tools/bench_codeformer_rf_trt.py", "line": 84, "operation": "derives CodeFormer w32 path directly from source path"},
+        {"path": "tools/bench_codeformer_rf_trt.py", "line": 99, "operation": "direct ORT reference InferenceSession"},
+        {"path": "tools/bench_codeformer_rf_trt.py", "line": 124, "operation": "direct ORT candidate InferenceSession"},
+        {"path": "tools/bench_codeformer_rf_trt.py", "line": 129, "operation": "direct ORT CUDA probe InferenceSession"}
+      ],
+      "admission": "No artifact admission precedes source, derived, reference, or candidate sessions.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "restoreformer-batch-benchmark",
+      "classification": "developer-only CLI benchmark",
+      "model_families": ["RestoreFormer++"],
+      "caller": "Batch benchmark accepts a model path, defaults to RestoreFormer++, rewrites a dynamic copy and opens benchmark sessions.",
+      "call_sites": [
+        {"path": "tools/bench_restorer_batch.py", "line": 164, "operation": "direct CPU ORT session for the single-output model"},
+        {"path": "tools/bench_restorer_batch.py", "line": 177, "operation": "direct ORT session in the batch arm"},
+        {"path": "tools/bench_restorer_batch.py", "line": 278, "operation": "--model defaults to app/models/restoreformer_plus_plus.onnx"},
+        {"path": "tools/bench_restorer_batch.py", "line": 310, "operation": "onnx.load(args.model) before graph rewrite"},
+        {"path": "tools/bench_restorer_batch.py", "line": 342, "operation": "direct ORT InferenceSession for the generated path"}
+      ],
+      "admission": "No artifact admission precedes source ONNX parsing or the direct ORT sessions.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "aux-canary-calibration-cli",
+      "classification": "developer-only historical calibration CLI",
+      "model_families": ["buffalo_l", "CodeFormer / UltraMax"],
+      "caller": "Calibrates auxiliary canary thresholds; catalog includes buffalo_l detector and CodeFormer.",
+      "call_sites": [
+        {"path": "tools/calibrate_aux_canary_2026_12_06.py", "line": 30, "operation": "catalog includes CodeFormer FP32"},
+        {"path": "tools/calibrate_aux_canary_2026_12_06.py", "line": 31, "operation": "catalog includes buffalo_l/det_10g.onnx"},
+        {"path": "tools/calibrate_aux_canary_2026_12_06.py", "line": 65, "operation": "derives CodeFormer w32 from an unadmitted source path"},
+        {"path": "tools/calibrate_aux_canary_2026_12_06.py", "line": 72, "operation": "direct ORT InferenceSession"}
+      ],
+      "admission": "No artifact admission precedes direct session construction.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "canary-cosine-measurement-cli",
+      "classification": "developer-only scratch measurement CLI",
+      "model_families": ["CodeFormer / UltraMax", "RestoreFormer++"],
+      "caller": "Measures live TensorRT output against a CPU reference for selected enhancer arms.",
+      "call_sites": [
+        {"path": "tools/measure_canary_cosine.py", "line": 31, "operation": "catalog includes RestoreFormer++ mixed"},
+        {"path": "tools/measure_canary_cosine.py", "line": 32, "operation": "catalog includes RestoreFormer++ FP32"},
+        {"path": "tools/measure_canary_cosine.py", "line": 33, "operation": "catalog includes UltraMax CodeFormer FP16"},
+        {"path": "tools/measure_canary_cosine.py", "line": 78, "operation": "direct ORT live InferenceSession"},
+        {"path": "tools/measure_canary_cosine.py", "line": 84, "operation": "direct ORT reference InferenceSession"}
+      ],
+      "admission": "No artifact admission precedes either direct session constructor.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "dynamic-shape-converter-cli",
+      "classification": "developer-only graph-conversion and numerical-check CLI",
+      "model_families": ["buffalo_l", "RestoreFormer++"],
+      "caller": "Converts static-batch models and checks generated graphs; accepts user-supplied model paths.",
+      "call_sites": [
+        {"path": "tools/convert_dynamic_shapes.py", "line": 94, "operation": "default set includes buffalo_l/det_10g.onnx"},
+        {"path": "tools/convert_dynamic_shapes.py", "line": 97, "operation": "default set includes restoreformer_plus_plus.onnx"},
+        {"path": "tools/convert_dynamic_shapes.py", "line": 239, "operation": "direct CPU ORT InferenceSession on serialized graph payload"},
+        {"path": "tools/convert_dynamic_shapes.py", "line": 367, "operation": "onnx.load source graph"},
+        {"path": "tools/convert_dynamic_shapes.py", "line": 368, "operation": "second onnx.load source graph"},
+        {"path": "tools/convert_dynamic_shapes.py", "line": 434, "operation": "CLI chooses provided models or default list"}
+      ],
+      "admission": "No artifact admission precedes source graph parsing or generated-graph ORT checks.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "buffalo-fp16-converter-cli",
+      "classification": "developer-only graph-conversion CLI",
+      "model_families": ["buffalo_l"],
+      "caller": "Converts the buffalo_l 2d106det and 1k3d68 ONNX files to FP16 variants.",
+      "call_sites": [
+        {"path": "tools/convert_fp16.py", "line": 35, "operation": "FILES maps 2d106det and 1k3d68 to buffalo_l model paths"},
+        {"path": "tools/convert_fp16.py", "line": 85, "operation": "onnx.load(src)"}
+      ],
+      "admission": "No artifact admission precedes source graph parsing.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "restoreformer-native-engine-cli",
+      "classification": "developer-only native-engine build CLI",
+      "model_families": ["RestoreFormer++"],
+      "caller": "Strips outputs, inspects ONNX graphs and builds native TensorRT engines from RestoreFormer paths.",
+      "call_sites": [
+        {"path": "tools/restorer_native_engine.py", "line": 50, "operation": "onnx.load hard-coded RestoreFormer++ source"},
+        {"path": "tools/restorer_native_engine.py", "line": 61, "operation": "onnx.load(model_path, load_external_data=False)"},
+        {"path": "tools/restorer_native_engine.py", "line": 69, "operation": "onnx.load(model_path)"},
+        {"path": "tools/restorer_native_engine.py", "line": 97, "operation": "TensorRT ONNX parser reads model_path directly"}
+      ],
+      "admission": "No artifact admission precedes direct graph parsing or the native TensorRT parser.",
+      "disposition": "review-required/carry-forward"
+    },
+    {
+      "id": "restoreformer-fp16-ranking-cli",
+      "classification": "developer-only graph-ranking CLI",
+      "model_families": ["RestoreFormer++"],
+      "caller": "Loads RestoreFormer++, derives candidate graph variants, and runs CPU reference sessions for ranking.",
+      "call_sites": [
+        {"path": "tools/restorer_fp16_ranking.py", "line": 38, "operation": "selects app/models/restoreformer_plus_plus.onnx"},
+        {"path": "tools/restorer_fp16_ranking.py", "line": 57, "operation": "onnx.load source graph"},
+        {"path": "tools/restorer_fp16_ranking.py", "line": 115, "operation": "direct CPU ORT InferenceSession from path or serialized graph bytes"}
+      ],
+      "admission": "No artifact admission precedes source graph parsing or the direct CPU reference session.",
+      "disposition": "review-required/carry-forward"
+    }
+  ],
+  "receipt_reconciliation": "The existing P1B independent review already carries tools/bench_restorer_batch.py, tools/bench_codeformer_rf_trt.py, and tools/calibrate_aux_canary_2026_12_06.py as non-production tool-only loads. This supplemental inventory adds further direct CLI call sites for reviewer disposition. It does not amend the receipt, assert that any loader passed admission, or certify P1B.",
+  "excluded_path": {
+    "path": "tools/benchmark_restore_ultra.py",
+    "reason": "The inspected CLI resolves the RestoreFormer path but obtains its session from Enhance_RestoreFormerPPlus production processor initialization; it was not counted as a direct unadmitted loader here."
+  }
+}

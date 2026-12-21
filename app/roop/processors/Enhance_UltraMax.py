@@ -510,6 +510,8 @@ class Enhance_UltraMax:
             return
 
         model_path = resolve_relative_path('../models/CodeFormer/codeformer.fp16.onnx')
+        from roop.model_integrity import require_admitted_model_file
+        require_admitted_model_file(model_path)
         # This export trips ORT's SimplifiedLayerNormFusion at ORT_ENABLE_ALL and
         # the session then fails to build at all — but only on the CPU provider,
         # so it would look like an enhancer that works right up until someone
@@ -525,11 +527,13 @@ class Enhance_UltraMax:
         # each new value. Same file name in a `w32` folder, so every stem-keyed policy still applies.
         from roop.processors import codeformer_w32
         session_path = codeformer_w32.model_for(model_path)
+        require_admitted_model_file(model_path)
 
         def _session(chain):
+            require_admitted_model_file(model_path)
             from roop.strict_session import create_strictly_accelerated_session
             return create_strictly_accelerated_session(
-                session_path, providers=chain, sess_options=opts,
+                codeformer_w32.checked_path(model_path, session_path), providers=chain, sess_options=opts,
                 tag='enhancer:ultramax')
 
         def _bind(sess):

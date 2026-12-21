@@ -1,0 +1,43 @@
+{
+  "id": "P8E",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/routes_autotune.py",
+    "docs/audits/2027-v5/evidence/P8E-governor-tests-20261221-p8-final.log"
+  ],
+  "gates": {
+    "P8E.governor-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_benchmark_optimizer.py app/tests/test_full_benchmark_e2e.py app/tests/test_stage_profiler.py app/tests/test_pipeline_monitor.py app/tests/test_pipeline_status.py app/tests/test_live_perf_settings.py app/tests/test_autotune.py app/tests/test_autotuner_noise_floor.py app/tests/test_baseline_probe.py app/tests/test_p8_governor_math.py -m \"not gpu\" -q -p no:cacheprovider -rs",
+      "exit": 0,
+      "passed": 251,
+      "failed": 0,
+      "skipped": 1,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P8E-P8E.governor-tests.log",
+      "log_sha256": "6456547d7c04a0817ee60b55aa487ddac8cc9c308c0ea5114ea19989dde8859b"
+    },
+    "P8E.counterbalanced-performance": {
+      "decision": "UNVERIFIED",
+      "reason": "No 600-frame counterbalanced A/B with null control or -m perf regression run executed on physical GPU."
+    },
+    "P8E.pressure-soak-review": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Read-only review docs/audits/2027-v5/evidence/reviews/P8-independent-review-20261221.md; live soak UNVERIFIED.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    }
+  },
+  "carried_forward_unverified": [
+    "python run.py --benchmark --benchmark-mode regression --benchmark-frames 600 --benchmark-threads 20 and pytest tests/test_performance_regression.py -m perf were not run.",
+    "Physical 4070 / 3060 counterbalanced A/B, null controls, and UI overhead p95 remain UNVERIFIED."
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Removed hardcoded cuda admission and echoed effective_provider, guarded -hwaccel cuda, clamped endframe, locked autotune_revert, and stopped re-inserting unadmitted provider in autotune_start.",
+  "unowned_changes_claimed_at_bind": 0,
+  "recorded_utc": "2026-12-21T10:20:36Z"
+}

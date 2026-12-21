@@ -47,6 +47,8 @@ class Frame_Colorizer():
                     "or 'deoldify_stable'" % (self.prev_type,))
 
             onnxruntime.set_default_logger_severity(3)
+            from roop.model_integrity import require_admitted_model_file
+            require_admitted_model_file(model_path)
             from roop.utilities import get_onnx_session_options
             providers, _precision = providers_for(
                 f'frame_colorizer:{self.prev_type}',

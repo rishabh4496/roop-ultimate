@@ -5,6 +5,7 @@ keeps the old engine) can be asserted exactly; the real engine is covered by
 test_recognition_engine.py. The bank tests are plain math.
 """
 
+import dataclasses
 import gc
 import os
 import sys
@@ -22,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
     import roop.face_analyser as fa
     import roop.recognition_engine as engine_module
+    import roop.recognition_registry as registry
     _IMPORT_ERROR = None
 except ImportError as exc:                       # light profile: no cv2 / onnxruntime / insightface
     _IMPORT_ERROR = exc
@@ -42,7 +44,7 @@ class _FakeEngine:
         _FakeEngine.built.append((model_name, device, gpu_id))
         dim = 128 if model_name == "facerecognizersf" else 512
         self.model_name = model_name
-        self.spec = SimpleNamespace(output_dim=dim, input_size=(112, 112))
+        self.spec = SimpleNamespace(output_dim=dim, input_size=(112, 112), alignment_mode="arcface_112_v2")
         self.crops = []
 
     def compute_embedding(self, crop):
@@ -206,11 +208,24 @@ class TestFusion(unittest.TestCase):
 
 
 class TestIdentityBank(unittest.TestCase):
+    def test_embedding_space_id_covers_contract_and_same_weight_aliases(self):
+        glint = registry.get_model_spec("glintr100")
+        self.assertEqual(glint.embedding_space_id, registry.get_model_spec("antelopev2").embedding_space_id)
+        self.assertNotEqual(glint.embedding_space_id, registry.get_model_spec("default").embedding_space_id)
+        for changes in (
+            {"sha256": "0" * 64}, {"alignment_mode": "other"}, {"input_size": (128, 128)},
+            {"color_space": "BGR"}, {"mean": (0.0, 0.0, 0.0)}, {"std": (1.0, 1.0, 1.0)},
+            {"output_dim": glint.output_dim + 1}, {"extract_quality_score": True},
+        ):
+            with self.subTest(changes=changes):
+                self.assertNotEqual(glint.embedding_space_id,
+                                    dataclasses.replace(glint, **changes).embedding_space_id)
+
     def test_same_person_merges_different_person_splits(self):
         bank = fa.IdentityBank(similarity_threshold=0.9)
-        a1 = bank.update_identity(_unit(1, 0.05))
-        a2 = bank.update_identity(_unit(1, -0.05))
-        b = bank.update_identity(_unit(0, 1))
+        a1 = bank.update_identity(_unit(1, 0.05), model_name="default")
+        a2 = bank.update_identity(_unit(1, -0.05), model_name="default")
+        b = bank.update_identity(_unit(0, 1), model_name="default")
         self.assertEqual((a1, a2), (0, 0))
         self.assertEqual(b, 1)
         self.assertEqual(len(bank), 2)
@@ -218,17 +233,17 @@ class TestIdentityBank(unittest.TestCase):
 
     def test_assigned_id_bypasses_the_threshold_and_unknown_id_falls_back_to_matching(self):
         bank = fa.IdentityBank(similarity_threshold=0.7)
-        a = bank.update_identity(_unit(1, 0))
+        a = bank.update_identity(_unit(1, 0), model_name="default")
         # (0,1) is orthogonal -- far below the threshold -- yet joins because it is assigned.
-        self.assertEqual(bank.update_identity(_unit(0, 1), assigned_id=a), a)
+        self.assertEqual(bank.update_identity(_unit(0, 1), assigned_id=a, model_name="default"), a)
         # The master is now the 45-degree blend (similarity 0.707 >= 0.7): an unknown id
         # falls back to matching and finds it.
-        self.assertEqual(bank.update_identity(_unit(1, 0), assigned_id=99), a)
+        self.assertEqual(bank.update_identity(_unit(1, 0), assigned_id=99, model_name="default"), a)
 
     def test_master_is_quality_weighted(self):
         bank = fa.IdentityBank(similarity_threshold=-1.0)                # everything joins subject 0
-        bank.update_identity(_unit(1, 0), quality=10.0)
-        bank.update_identity(_unit(0, 1), quality=1.0)
+        bank.update_identity(_unit(1, 0), quality=10.0, model_name="default")
+        bank.update_identity(_unit(0, 1), quality=1.0, model_name="default")
         m = bank.master_embedding(0)
         self.assertGreater(float(m @ _unit(1, 0)), float(m @ _unit(0, 1)))
         self.assertAlmostEqual(float(np.linalg.norm(m)), 1.0, places=6)
@@ -237,14 +252,14 @@ class TestIdentityBank(unittest.TestCase):
     def test_window_slides(self):
         bank = fa.IdentityBank(similarity_threshold=-1.0, window=3)
         for i in range(10):
-            bank.update_identity(_unit(1, i * 0.01))
+            bank.update_identity(_unit(1, i * 0.01), model_name="default")
         self.assertEqual(bank.sample_count(0), 3)
 
     def test_old_samples_age_out_of_the_master(self):
         bank = fa.IdentityBank(similarity_threshold=-1.0, window=2)
-        bank.update_identity(_unit(1, 0))
-        bank.update_identity(_unit(0, 1))
-        bank.update_identity(_unit(0, 1))
+        bank.update_identity(_unit(1, 0), model_name="default")
+        bank.update_identity(_unit(0, 1), model_name="default")
+        bank.update_identity(_unit(0, 1), model_name="default")
         self.assertGreater(float(bank.master_embedding(0) @ _unit(0, 1)), 0.9999)
 
     def test_unusable_samples_never_create_or_poison_a_subject(self):
@@ -253,7 +268,7 @@ class TestIdentityBank(unittest.TestCase):
                        (_unit(1), float("nan"))):
             self.assertIsNone(bank.update_identity(bad, q))
         self.assertEqual(len(bank), 0)
-        a = bank.update_identity(_unit(1, 0))
+        a = bank.update_identity(_unit(1, 0), model_name="default")
         self.assertEqual(bank.update_identity(np.zeros(8), 1.0, assigned_id=a), a)   # track survives
         self.assertEqual(bank.sample_count(a), 1)
 
@@ -263,30 +278,50 @@ class TestIdentityBank(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "adaface"):
             bank.update_identity(_unit(1), model_name="default")
         with self.assertRaisesRegex(ValueError, "bank holds 8"):
-            bank.update_identity(np.ones(128, np.float32))
+            bank.update_identity(np.ones(128, np.float32), model_name="adaface")
 
     def test_match_does_not_mutate(self):
         bank = fa.IdentityBank()
         self.assertEqual(bank.match(_unit(1)), (None, -1.0))
-        bank.update_identity(_unit(1, 0))
-        tid, sim = bank.match(_unit(1, 0))
+        bank.update_identity(_unit(1, 0), model_name="default")
+        with self.assertRaisesRegex(ValueError, "model_name is required"):
+            bank.match(_unit(1, 0))
+        tid, sim = bank.match(_unit(1, 0), model_name="default")
         self.assertEqual((tid, round(sim, 5), bank.sample_count(0)), (0, 1.0, 1))
+
+    def test_equal_width_models_cannot_match_or_update_across_namespaces(self):
+        bank = fa.IdentityBank(model_name="default")
+        bank.update_identity(_unit(1), model_name="default")
+        with self.assertRaisesRegex(ValueError, "embedding namespace"):
+            bank.match(_unit(1), model_name="adaface")
+        with self.assertRaisesRegex(ValueError, "embedding namespace"):
+            bank.update_identity(_unit(1), model_name="adaface")
+
+    def test_same_space_aliases_can_share_a_bank(self):
+        bank = fa.IdentityBank(model_name="glintr100")
+        track_id = bank.update_identity(_unit(1), model_name="glintr100")
+        self.assertEqual(bank.update_identity(_unit(1), assigned_id=track_id, model_name="antelopev2"), track_id)
+        self.assertEqual(bank.sample_count(track_id), 2)
+
+    def test_usable_unlabelled_embedding_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "model_name is required"):
+            fa.IdentityBank().update_identity(_unit(1))
 
     def test_remove_and_clear(self):
         bank = fa.IdentityBank(similarity_threshold=2.0)
-        bank.update_identity(_unit(1))
-        bank.update_identity(_unit(0, 1))
+        bank.update_identity(_unit(1), model_name="default")
+        bank.update_identity(_unit(0, 1), model_name="default")
         bank.remove(0)
         self.assertEqual(bank.ids(), [1])
         bank.clear()
         self.assertEqual(len(bank), 0)
         self.assertIsNone(bank.update_identity(np.zeros(8)))
-        bank.update_identity(np.ones(128, np.float32))                   # width limit resets with clear()
+        bank.update_identity(np.ones(128, np.float32), model_name="default")  # width limit resets with clear()
 
     def test_antipodal_samples_fall_back_to_the_newest_not_zero(self):
         bank = fa.IdentityBank(similarity_threshold=-2.0)
-        bank.update_identity(_unit(1, 0))
-        bank.update_identity(_unit(-1, 0))
+        bank.update_identity(_unit(1, 0), model_name="default")
+        bank.update_identity(_unit(-1, 0), model_name="default")
         np.testing.assert_allclose(bank.master_embedding(0), _unit(-1, 0), atol=1e-6)
 
     def test_bad_window_is_rejected(self):
@@ -295,15 +330,16 @@ class TestIdentityBank(unittest.TestCase):
 
     def test_concurrent_updates_lose_nothing(self):
         bank = fa.IdentityBank(similarity_threshold=2.0, window=1000)    # nothing merges: one subject each
-        ids = [bank.update_identity(_unit(1, i * 0.1)) for i in range(8)]
+        ids = [bank.update_identity(_unit(1, i * 0.1), model_name="default") for i in range(8)]
         errors = []
 
         def worker(tid):
             try:
                 for k in range(200):
-                    bank.update_identity(_unit(1, 0.01 * k), 1.0 + k % 3, assigned_id=tid)
+                    bank.update_identity(_unit(1, 0.01 * k), 1.0 + k % 3, assigned_id=tid,
+                                         model_name="default")
                     bank.master_embedding(tid)
-                    bank.match(_unit(1))
+                    bank.match(_unit(1), model_name="default")
             except Exception as exc:                                     # pragma: no cover
                 errors.append(exc)
 

@@ -42,8 +42,12 @@ module.exports = async (kernel) => {
           },
           path: "react-ui-v2",
           message: [
-            "npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps"
-          ]
+            "npm ci --no-audit --no-fund --offline || node ../react-ui/scripts/verify-build.mjs ci-failed"
+          ],
+          on: [{
+            event: "/\\[build-verify\\] FAIL/",
+            break: true
+          }]
         }
       },
       {
@@ -80,8 +84,12 @@ module.exports = async (kernel) => {
           },
           path: "react-ui",
           message: [
-            "npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps"
-          ]
+            "npm ci --no-audit --no-fund --offline || node scripts/verify-build.mjs ci-failed"
+          ],
+          on: [{
+            event: "/\\[build-verify\\] FAIL/",
+            break: true
+          }]
         }
       },
       // Ensure default config exists from main device so TensorRT provider and
@@ -105,7 +113,7 @@ module.exports = async (kernel) => {
           venv: "env",
           path: "app",
           message: [
-            "uv pip install numpy==1.26.4"
+            "python -c \"import sys, numpy; sys.exit(0 if numpy.__version__ == '1.26.4' else 1)\" || uv pip install numpy==1.26.4"
           ]
         }
       },

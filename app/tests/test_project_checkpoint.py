@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -90,6 +91,16 @@ class ProjectCheckpointTest(unittest.TestCase):
             fh.write(b"changed")
         reasons = pc.validate(record, _Config())
         self.assertTrue(any("target changed" in reason for reason in reasons))
+
+    def test_finalize_inputs_refuses_pending_digest_after_hash_attempt(self):
+        record = self._new()
+        target = record["inputs"]["target"]
+        target["sha256"] = ""
+        target["sha256_pending"] = True
+        pc.save(record)
+        with patch.object(pc, "complete_hashes", return_value=pc.load(record["id"])):
+            reasons = pc.finalize_inputs(record["id"])
+        self.assertIn("target content digest is unavailable", reasons)
 
     def test_checkpoint_write_is_atomic_and_has_no_temp_leftover(self):
         record = self._new()

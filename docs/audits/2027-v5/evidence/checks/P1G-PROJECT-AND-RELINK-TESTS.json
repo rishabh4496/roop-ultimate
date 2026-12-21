@@ -1,0 +1,18 @@
+{
+  "stage_id": "P1G",
+  "check_id": "P1G-PROJECT-AND-RELINK-TESTS",
+  "status": "PASS",
+  "evidence_kind": "command",
+  "summary": "Required P1G command tests (source mapping, provider identity, target faces serialization) pass; lifecycle and hash-verified relink unit tests pass.",
+  "command_ids": [
+    "P1G.asset-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/distributed_render.py",
+    "app/roop/nle_interchange.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json"
+  ],
+  "evidence": "Required P1G command tests (source mapping, provider identity, target faces serialization) pass; lifecycle and hash-verified relink unit tests pass."
+}

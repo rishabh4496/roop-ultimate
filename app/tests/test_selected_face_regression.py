@@ -95,11 +95,13 @@ THRESHOLD = 0.5
 
 
 def _run(faces, target_datas, groups, selected_groups, selected_index=0,
-         num_sources=1, threshold=THRESHOLD):
+         num_sources=1, threshold=THRESHOLD, calibrated_margin=None):
     return sr.compute_selected_assignment(
         faces, target_datas, groups, selected_groups, selected_index,
         num_sources, threshold,
-        identity_match=_identity_match, unreliable=_unreliable)
+        identity_match=_identity_match, unreliable=_unreliable,
+        assignment_margin=calibrated_margin,
+        assignment_margin_calibrated=calibrated_margin is not None)
 
 
 def _scenario():
@@ -192,6 +194,9 @@ class InvalidSourceIsRefusedNotRedirected(unittest.TestCase):
         r = _run(faces, td, groups, selected_groups={0}, num_sources=0)
         self.assertEqual(r.pending, [])
         self.assertEqual(r.reasons[A], sr.REFUSED_NO_SOURCE)
+        self.assertTrue(r.candidate_eligible_matrix[(A, 0)])
+        self.assertFalse(r.eligible_swap_matrix[(A, 0)])
+        self.assertEqual(r.assignment_decisions[(A, 0)], sr.REFUSED_NO_SOURCE)
 
     def test_selected_index_out_of_range_refuses(self):
         faces, td, groups = _scenario()
@@ -215,20 +220,167 @@ class OneToOneAssignment(unittest.TestCase):
         faces, td, groups = _scenario()
         # multi-person: both people selected, two sources mapped by rank.
         r = _run(faces, td, groups, selected_groups={0, 1},
-                 selected_index=0, num_sources=2)
+                 selected_index=0, num_sources=2, calibrated_margin=0.0)
         pairs = dict((fidx, src) for src, fidx in r.pending)
         self.assertEqual(pairs, {A: 0, B: 1}, "A->src0, B->src1, C untouched")
         self.assertNotIn(C, pairs)
 
-    def test_a_face_is_claimed_by_at_most_one_person(self):
-        # Two captured people who are actually the SAME identity must not both
-        # claim the one matching face; closest-first + 1:1 gives it to one.
+    def test_a_face_is_not_forced_between_ambiguous_duplicate_people(self):
+        # Two captured people who are actually the SAME identity make the
+        # source ambiguous. A deterministic solver tie-break must not choose.
         faces = [_Face("A", ID_A_NOISY, bbox=(100, 100, 200, 220))]
         td = [_Face("cap0", ID_A), _Face("cap1", ID_A)]
         groups = [0, 1]
         r = _run(faces, td, groups, selected_groups={0, 1},
                  selected_index=0, num_sources=2)
-        self.assertEqual(len(r.pending), 1)
+        self.assertEqual(r.pending, [])
+        self.assertEqual(r.reasons[0], sr.REFUSED_AMBIGUOUS)
+        self.assertEqual(r.association_matrix[(0, 0)], r.association_matrix[(0, 1)])
+        self.assertTrue(r.candidate_eligible_matrix[(0, 0)])
+        self.assertFalse(r.eligible_swap_matrix[(0, 0)])
+        self.assertEqual(r.assignment_decisions[(0, 0)], sr.REFUSED_AMBIGUOUS)
+
+    def test_global_assignment_recovers_a_pair_greedy_matching_loses(self):
+        # Closest-first takes face 0 -> person 0 (0.10), leaving face 1 with no
+        # eligible source. The globally feasible assignment gives face 0 to
+        # person 1 and face 1 to person 0, producing two safe matches.
+        faces = [_Face("f0", ID_A), _Face("f1", ID_B)]
+        targets = [_Face("p0", ID_A), _Face("p1", ID_B)]
+        costs = {("f0", 0): 0.10, ("f0", 1): 0.20,
+                 ("f1", 0): 0.11, ("f1", 1): 0.80}
+
+        def match(refs, face):
+            group = int(refs[0].name[1:])
+            return 0, costs[(face.name, group)]
+
+        r = sr.compute_selected_assignment(
+            faces, targets, [0, 1], {0, 1}, 0, 2, 0.5,
+            identity_match=match, unreliable=_unreliable,
+            assignment_margin=0.0, assignment_margin_calibrated=True)
+        self.assertEqual(dict((fidx, src) for src, fidx in r.pending),
+                         {0: 1, 1: 0})
+        self.assertEqual(r.association_matrix[(0, 0)], 0.10)
+        self.assertEqual(r.association_matrix[(0, 1)], 0.20)
+        self.assertTrue(r.candidate_eligible_matrix[(1, 0)])
+        self.assertFalse(r.candidate_eligible_matrix[(1, 1)])
+        self.assertTrue(r.eligible_swap_matrix[(0, 1)])
+        self.assertTrue(r.eligible_swap_matrix[(1, 0)])
+        self.assertFalse(r.eligible_swap_matrix[(0, 0)])
+        self.assertFalse(r.eligible_swap_matrix[(1, 1)])
+        self.assertEqual(r.assignment_decisions[(0, 1)], sr.SWAPPED)
+        self.assertEqual(r.assignment_decisions[(1, 0)], sr.SWAPPED)
+        self.assertEqual(r.assignment_decisions[(0, 0)], sr.REFUSED_GLOBAL_CONFLICT)
+
+    def test_equal_cost_global_assignments_abstain_with_matrix_reasons(self):
+        faces = [_Face("f0", ID_A), _Face("f1", ID_B)]
+        targets = [_Face("p0", ID_A), _Face("p1", ID_B)]
+
+        def match(refs, face):
+            return 0, 0.2
+
+        r = sr.compute_selected_assignment(
+            faces, targets, [0, 1], {0, 1}, 0, 2, 0.5,
+            identity_match=match, unreliable=_unreliable)
+        self.assertEqual(r.pending, [])
+        self.assertEqual(r.reasons, {0: sr.REFUSED_AMBIGUOUS,
+                                     1: sr.REFUSED_AMBIGUOUS})
+        self.assertEqual(len(r.association_matrix), 4)
+        self.assertTrue(all(r.candidate_eligible_matrix.values()))
+        self.assertEqual(len(r.eligible_swap_matrix), 4)
+        self.assertFalse(any(r.eligible_swap_matrix.values()))
+        self.assertTrue(all(value == sr.REFUSED_AMBIGUOUS
+                            for value in r.assignment_decisions.values()))
+        self.assertEqual(r.assignment_margin_evidence[0]['mean_cost_gap'], 0.0)
+        self.assertFalse(r.assignment_margin_evidence[0]['margin_calibrated'])
+
+    def test_near_tie_multi_person_assignment_is_withheld_without_calibration(self):
+        faces = [_Face("f0", ID_A), _Face("f1", ID_B)]
+        targets = [_Face("p0", ID_A), _Face("p1", ID_B)]
+        costs = {("f0", 0): 0.20, ("f0", 1): 0.21,
+                 ("f1", 0): 0.22, ("f1", 1): 0.20}
+
+        def match(refs, face):
+            group = int(refs[0].name[1:])
+            return 0, costs[(face.name, group)]
+
+        r = sr.compute_selected_assignment(
+            faces, targets, [0, 1], {0, 1}, 0, 2, 0.5,
+            identity_match=match, unreliable=_unreliable)
+
+        self.assertEqual(r.pending, [])
+        self.assertEqual(r.reasons, {
+            0: sr.REFUSED_MARGIN_UNCALIBRATED,
+            1: sr.REFUSED_MARGIN_UNCALIBRATED,
+        })
+        self.assertFalse(any(r.eligible_swap_matrix.values()))
+        self.assertTrue(all(
+            decision == sr.REFUSED_MARGIN_UNCALIBRATED
+            for decision in r.assignment_decisions.values()))
+        evidence = r.assignment_margin_evidence[0]
+        self.assertAlmostEqual(evidence['mean_cost_gap'], 0.015)
+        self.assertFalse(evidence['margin_calibrated'])
+        self.assertEqual(evidence['assignment_status'], 'withheld_uncalibrated')
+
+    def test_near_tie_single_person_assignment_is_withheld_without_calibration(self):
+        faces = [_Face("f0", ID_A), _Face("f1", ID_B)]
+        targets = [_Face("capture", ID_A)]
+        costs = {"f0": 0.20, "f1": 0.21}
+
+        def match(_refs, face):
+            return 0, costs[face.name]
+
+        r = sr.compute_selected_assignment(
+            faces, targets, [0], {0}, 0, 1, 0.5,
+            identity_match=match, unreliable=_unreliable)
+
+        self.assertEqual(r.pending, [])
+        self.assertEqual(r.reasons, {
+            0: sr.REFUSED_MARGIN_UNCALIBRATED,
+            1: sr.REFUSED_MARGIN_UNCALIBRATED,
+        })
+        self.assertTrue(all(r.candidate_eligible_matrix.values()))
+        self.assertFalse(any(r.eligible_swap_matrix.values()))
+        self.assertTrue(all(
+            decision == sr.REFUSED_MARGIN_UNCALIBRATED
+            for decision in r.assignment_decisions.values()))
+        evidence = r.assignment_margin_evidence[0]
+        self.assertAlmostEqual(evidence['mean_cost_gap'], 0.01)
+        self.assertFalse(evidence['margin_calibrated'])
+        self.assertEqual(evidence['assignment_status'], 'withheld_uncalibrated')
+
+        calibrated = sr.compute_selected_assignment(
+            faces, targets, [0], {0}, 0, 1, 0.5,
+            identity_match=match, unreliable=_unreliable,
+            assignment_margin=0.0, assignment_margin_calibrated=True)
+        self.assertEqual(calibrated.pending, [(0, 0)])
+
+    def test_default_multi_person_route_is_withheld_without_calibration(self):
+        faces, targets, groups = _scenario()
+        r = _run(faces, targets, groups, selected_groups={0, 1}, num_sources=2)
+
+        self.assertEqual(r.pending, [])
+        self.assertTrue(any(r.candidate_eligible_matrix.values()))
+        self.assertFalse(any(r.eligible_swap_matrix.values()))
+        self.assertTrue(all(
+            r.assignment_decisions[pair] == sr.REFUSED_MARGIN_UNCALIBRATED
+            for pair, eligible in r.candidate_eligible_matrix.items()
+            if eligible))
+        self.assertEqual(
+            r.assignment_margin_evidence[0]['assignment_status'],
+            'withheld_uncalibrated')
+
+    def test_non_calibrated_margin_value_does_not_enable_multi_person_route(self):
+        faces, targets, groups = _scenario()
+        r = sr.compute_selected_assignment(
+            faces, targets, groups, {0, 1}, 0, 2, THRESHOLD,
+            identity_match=_identity_match, unreliable=_unreliable,
+            assignment_margin=0.0)
+        self.assertEqual(r.pending, [])
+        self.assertFalse(any(r.eligible_swap_matrix.values()))
+        self.assertTrue(all(
+            r.assignment_decisions[pair] == sr.REFUSED_MARGIN_UNCALIBRATED
+            for pair, eligible in r.candidate_eligible_matrix.items()
+            if eligible))
 
 
 class DistancesAreLoggedForEveryCandidate(unittest.TestCase):
@@ -277,6 +429,7 @@ class CrossBoundTrackProtection(unittest.TestCase):
             selected_index=0, num_sources=2, id_threshold=THRESHOLD,
             identity_match=_identity_match, unreliable=_unreliable,
             track_binding=lambda f: track_map.get(faces.index(f)),
+            assignment_margin=0.0, assignment_margin_calibrated=True,
         )
         pairs = dict((fidx, src) for src, fidx in r.pending)
         self.assertEqual(pairs.get(B), 1, "Face B must remain assigned to Source 1")

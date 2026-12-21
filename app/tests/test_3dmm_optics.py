@@ -221,3 +221,12 @@ def test_noise_addition_is_deterministic_for_identity_and_pts():
         add_intensity_noise_difference(
             image, (0.01, 0.04), (0.0, 0.0), rng_seed=-1
         )
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

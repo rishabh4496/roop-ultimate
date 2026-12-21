@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1G",
+  "check_id": "P1G-AUTHORIZED-ACTIVE-SELECTION",
+  "status": "UNVERIFIED",
+  "evidence_kind": "artifact",
+  "summary": "No authorized L3 archive-load and active target selection run with owner media was executed.",
+  "command_ids": [],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json"
+  ],
+  "evidence": "No authorized L3 archive-load and active target selection run with owner media was executed.",
+  "owner": "P1G independent review",
+  "target_stage": "P8G"
+}

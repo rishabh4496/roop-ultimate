@@ -21,6 +21,8 @@ from __future__ import annotations
 from roop.degrade import swallowed as _swallowed
 
 import argparse
+import base64
+import binascii
 import hashlib
 import importlib.metadata
 import json
@@ -31,13 +33,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlsplit
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any, Iterable
+
+from update_lock import UpdateLockError, acquire_update_lease
 
 
 CLASSIFICATIONS = ("SAFE", "REQUIRES REVIEW", "UNVERIFIED", "INCOMPATIBLE")
 MANIFEST_PATH = "update_manifest.json"
+TRUSTED_KEY_STORE_ENV = "ROOP_UPDATE_TRUSTED_KEYS"
 # Schema 2: identity is the tracked-file hash set (verified against the
 # candidate tree), not a self-referential commit SHA.
 MANIFEST_SCHEMA_VERSION = 2
@@ -57,21 +65,72 @@ SENSITIVE_FILES = (
     "app/provision_runtime.py",
     "app/update_manager.py",
     "app/update_health.py",
+    "app/update_lock.py",
+    "app/install_state.py",
+    "app/verify_ort.py",
+    "app/roop/provenance_v2.py",
     "torch.js",
     "scripts/fix_tensorrt.js",
     "update.js",
     "react-ui/package.json",
     "react-ui/package-lock.json",
+    "react-ui-v2/package.json",
+    "react-ui-v2/package-lock.json",
+    "react-ui/scripts/verify-build.mjs",
+    "app/artifact_registry.json",
 )
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_ROOT = ROOT / ".update-snapshots"
 STAGING_ROOT = ROOT / ".update-staging"
 TRANSACTION_PATH = ROOT / ".update-transaction.json"
 HEALTH_TIMEOUT_SECONDS = 900
+TRANSACTION_PHASES = frozenset({
+    "PREFLIGHT", "SNAPSHOTTING", "STAGING", "ACTIVATING", "POST_UPDATE_HEALTH",
+    "POST_UPDATE_STEPS", "POST_UPDATE_MUTATION", "ROLLING_BACK", "ROLLBACK_FAILED",
+    "RECOVERY_REQUIRED", "HEALTHY", "FAILED", "ROLLED_BACK", "ABORTED_PRE_ACTIVATION",
+})
 
 
 class UpdateError(RuntimeError):
     """Raised for an updater operation that cannot produce a safe report."""
+
+
+def _owned_snapshot_root() -> Path:
+    if SNAPSHOT_ROOT.is_symlink():
+        raise UpdateError("updater snapshot root is a symlink")
+    SNAPSHOT_ROOT.mkdir(parents=True, exist_ok=True)
+    root = SNAPSHOT_ROOT.resolve(strict=True)
+    try:
+        root.relative_to(ROOT.resolve(strict=True))
+    except (OSError, ValueError) as exc:
+        raise UpdateError("updater snapshot root is outside the repository") from exc
+    return root
+
+
+def _owned_staging_root() -> Path:
+    if STAGING_ROOT.is_symlink():
+        raise UpdateError("candidate staging root is a symlink")
+    STAGING_ROOT.mkdir(parents=True, exist_ok=True)
+    root = STAGING_ROOT.resolve(strict=True)
+    try:
+        root.relative_to(ROOT.resolve(strict=True))
+    except (OSError, ValueError) as exc:
+        raise UpdateError("candidate staging root is outside the repository") from exc
+    return root
+
+
+@contextmanager
+def _transaction_lock(path: Path | None = None):
+    """Take the same cross-process lease used by runtime job admission."""
+    lock_path = path or (_owned_snapshot_root() / ".transaction.lock")
+    try:
+        lease = acquire_update_lease(ROOT, path=lock_path)
+    except UpdateLockError as exc:
+        raise UpdateError(str(exc)) from exc
+    try:
+        yield
+    finally:
+        lease.release()
 
 
 def _run(command: list[str], cwd: Path = ROOT, check: bool = True,
@@ -154,12 +213,8 @@ def _commit_date(reference: str) -> str | None:
 def apply_channel_gated() -> bool | None:
     """Whether Pinokio's Update action runs this gate at all.
 
-    update.js is the only apply channel.  Since 66d9e6d it has done a plain
-    `git pull` instead of `python update_manager.py apply`, so a candidate
-    this module would refuse is still installed by the Update button.  A UI
-    that says "not offered as an update" while that is true misleads; this
-    reads the launcher so the answer tracks the file, not a doc.  None when
-    update.js cannot be read.
+    Read the launcher so the answer tracks its live command, not a doc. None
+    when update.js cannot be read.
     """
     try:
         source = (ROOT / "update.js").read_text(encoding="utf-8")
@@ -376,10 +431,234 @@ def _load_candidate_manifest(reference: str) -> dict[str, Any] | None:
     if result.returncode:
         return None
     try:
-        value = json.loads(result.stdout)
-    except json.JSONDecodeError:
+        value = json.loads(result.stdout, object_pairs_hook=_unique_json_object)
+    except (json.JSONDecodeError, ValueError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _unique_json_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        value[key] = item
+    return value
+
+
+def _candidate_commit_binding(manifest: dict[str, Any], candidate_sha: str) -> bytes:
+    """Domain-separate the detached release claim for one manifest and exact commit."""
+    from roop import provenance_v2
+    if not re.fullmatch(r"[0-9a-f]{40}", candidate_sha):
+        raise ValueError("candidate commit must be a full lowercase SHA-1 object ID")
+    canonical_manifest = provenance_v2._canonical(manifest)
+    return (b"roop-update-release-v1\0" + candidate_sha.encode("ascii") + b"\0"
+            + hashlib.sha256(canonical_manifest).digest())
+
+
+def _canonical_https_origin(value: Any) -> str | None:
+    """Canonicalize one exact HTTPS repository remote; reject credentials and URL ambiguity."""
+    if not isinstance(value, str) or not value or value != value.strip():
+        return None
+    if any(ord(char) < 0x20 or char == "\\" for char in value):
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (parsed.scheme.lower() != "https" or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None or parsed.query or parsed.fragment):
+            return None
+        hostname = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
+        port = parsed.port
+    except (UnicodeError, ValueError):
+        return None
+    if not hostname:
+        return None
+    path = parsed.path.rstrip("/")
+    if not path or path.startswith("//"):
+        return None
+    path_parts = path.split("/")
+    if any(part in (".", "..") for part in path_parts):
+        return None
+    if path.lower().endswith(".git"):
+        path = path[:-4]
+    if not path or path == "/":
+        return None
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    port_text = f":{port}" if port and port != 443 else ""
+    return f"https://{host}{port_text}{path}"
+
+
+def _load_trusted_key_store() -> dict[str, Any]:
+    """Read publisher keys and exact HTTPS remote allowlist from an external trust root.
+
+    The environment variable must point to an absolute JSON file outside the
+    repository. Candidate files cannot add or replace their own trust roots.
+    """
+    raw_path = os.environ.get(TRUSTED_KEY_STORE_ENV, "").strip()
+    if not raw_path:
+        raise UpdateError(f"{TRUSTED_KEY_STORE_ENV} is not configured")
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute():
+        raise UpdateError(f"{TRUSTED_KEY_STORE_ENV} must be an absolute path")
+    if path.is_symlink():
+        raise UpdateError("trusted publisher key store must not be a symlink")
+    try:
+        trusted_path = path.resolve(strict=True)
+        try:
+            trusted_path.relative_to(ROOT.resolve(strict=True))
+        except ValueError:
+            # A different drive or a path outside ROOT is expected. Only a
+            # successful relative_to means the candidate can replace the store.
+            pass
+        else:
+            raise UpdateError("trusted publisher key store must be outside the update tree")
+    except ValueError as exc:
+        raise UpdateError(f"trusted publisher key store path is invalid: {exc}") from exc
+    except OSError as exc:
+        raise UpdateError(f"trusted publisher key store could not be resolved: {exc}") from exc
+    if not trusted_path.is_file():
+        raise UpdateError("trusted publisher key store is not a regular file")
+    try:
+        document = json.loads(trusted_path.read_text(encoding="utf-8"),
+                              object_pairs_hook=_unique_json_object)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        raise UpdateError(f"trusted publisher key store is unreadable or malformed: {exc}") from exc
+    if (not isinstance(document, dict) or document.get("schema_version") != 1
+            or not isinstance(document.get("allowed_origins"), list)
+            or not document.get("allowed_origins") or not isinstance(document.get("keys"), list)):
+        raise UpdateError("trusted publisher key store must declare schema_version, allowed_origins, and keys")
+    origins = []
+    for raw_origin in document["allowed_origins"]:
+        canonical = _canonical_https_origin(raw_origin)
+        if canonical is None:
+            raise UpdateError("trusted publisher key store contains a non-HTTPS or malformed allowed origin")
+        origins.append(canonical)
+    if len(origins) != len(set(origins)):
+        raise UpdateError("trusted publisher key store contains duplicate allowed origins")
+
+    from roop import provenance_v2
+    trusted_keys: dict[str, bytes] = {}
+    revoked_keys: set[str] = set()
+    for entry in document["keys"]:
+        if not isinstance(entry, dict) or set(entry) - {"key_id", "public_key", "revoked"}:
+            raise UpdateError("trusted publisher key store contains a malformed key entry")
+        key_id, encoded = entry.get("key_id"), entry.get("public_key")
+        revoked = entry.get("revoked", False)
+        if (not isinstance(key_id, str) or not key_id or not isinstance(encoded, str)
+                or type(revoked) is not bool):
+            raise UpdateError("trusted publisher key store contains an incomplete key entry")
+        try:
+            public_key = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise UpdateError(f"trusted publisher key {key_id!r} is not valid base64") from exc
+        if (len(public_key) != 32 or provenance_v2.key_id_for_public_key(public_key) != key_id):
+            raise UpdateError(f"trusted publisher key {key_id!r} has invalid bytes or key ID")
+        if key_id in trusted_keys or key_id in revoked_keys:
+            raise UpdateError(f"trusted publisher key store repeats key ID {key_id!r}")
+        if revoked:
+            revoked_keys.add(key_id)
+        else:
+            trusted_keys[key_id] = public_key
+    release_signatures = document.get("release_signatures", [])
+    if not isinstance(release_signatures, list):
+        raise UpdateError("trusted publisher store release_signatures must be a list")
+    seen_signatures: set[tuple[str, str]] = set()
+    validated_signatures = []
+    for signature_doc in release_signatures:
+        expected_fields = {"schema_version", "algorithm", "key_id", "candidate_sha",
+                           "manifest_sha256", "signature"}
+        if (not isinstance(signature_doc, dict) or set(signature_doc) != expected_fields
+                or signature_doc.get("schema_version") != 1
+                or signature_doc.get("algorithm") != "Ed25519"
+                or not isinstance(signature_doc.get("key_id"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}", str(signature_doc.get("candidate_sha", "")))
+                or not re.fullmatch(r"[0-9a-f]{64}", str(signature_doc.get("manifest_sha256", "")))
+                or not isinstance(signature_doc.get("signature"), str)):
+            raise UpdateError("trusted publisher store contains a malformed release signature")
+        signature_key = (signature_doc["candidate_sha"], signature_doc["manifest_sha256"])
+        if signature_key in seen_signatures:
+            raise UpdateError("trusted publisher store repeats a candidate manifest signature")
+        try:
+            signature = base64.b64decode(signature_doc["signature"], validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise UpdateError("trusted publisher store release signature is not valid base64") from exc
+        if len(signature) != 64:
+            raise UpdateError("trusted publisher store release signature must be exactly 64 bytes")
+        seen_signatures.add(signature_key)
+        validated_signatures.append(dict(signature_doc))
+    return {"allowed_origins": frozenset(origins), "keys": trusted_keys,
+            "revoked_keys": frozenset(revoked_keys),
+            "release_signatures": tuple(validated_signatures)}
+
+
+def _load_candidate_signature(candidate_sha: str, manifest: dict[str, Any] | None,
+                              trusted_store: dict[str, Any]) -> dict[str, Any] | None:
+    """Find a detached release attestation provisioned outside the candidate tree."""
+    if not isinstance(manifest, dict):
+        return None
+    from roop import provenance_v2
+    manifest_digest = hashlib.sha256(provenance_v2._canonical(manifest)).hexdigest()
+    matches = [signature for signature in trusted_store.get("release_signatures", ())
+               if signature.get("candidate_sha") == candidate_sha
+               and signature.get("manifest_sha256") == manifest_digest]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _verify_publisher_signature(manifest: dict[str, Any], signature_doc: dict[str, Any] | None,
+                                candidate_sha: str, current_origin: Any,
+                                trusted_store: dict[str, Any]) -> dict[str, Any]:
+    """Verify canonical manifest plus exact commit binding and allowlisted HTTPS origin."""
+    origin = _canonical_https_origin(current_origin)
+    if origin is None:
+        return {"publisher_authentication": "UNVERIFIED",
+                "publisher_origin_authentication": "UNVERIFIED",
+                "publisher_authentication_reason": "configured origin is not an unambiguous HTTPS repository URL"}
+    if origin not in trusted_store.get("allowed_origins", frozenset()):
+        return {"publisher_authentication": "UNVERIFIED",
+                "publisher_origin_authentication": "UNVERIFIED",
+                "publisher_authentication_reason": "configured HTTPS origin is not allowlisted"}
+    if (not isinstance(signature_doc, dict)
+            or set(signature_doc) != {"schema_version", "algorithm", "key_id", "candidate_sha",
+                                     "manifest_sha256", "signature"}
+            or signature_doc.get("schema_version") != 1
+            or signature_doc.get("algorithm") != "Ed25519"):
+        return {"publisher_authentication": "UNVERIFIED",
+                "publisher_origin_authentication": "VERIFIED",
+                "publisher_authentication_reason": "candidate has no supported detached Ed25519 signature"}
+    key_id = signature_doc.get("key_id")
+    from roop import provenance_v2
+    if signature_doc.get("candidate_sha") != candidate_sha:
+        reason = "publisher signature is not bound to the fetched immutable candidate SHA"
+    elif signature_doc.get("manifest_sha256") != hashlib.sha256(
+            provenance_v2._canonical(manifest)).hexdigest():
+        reason = "publisher signature is not bound to the fetched canonical manifest digest"
+    elif not isinstance(key_id, str) or not key_id:
+        reason = "candidate signature key ID is malformed"
+    elif key_id in trusted_store.get("revoked_keys", frozenset()):
+        reason = f"publisher key {key_id} is revoked"
+    else:
+        public_key = trusted_store.get("keys", {}).get(key_id)
+        if public_key is None:
+            reason = f"publisher key {key_id} is unknown"
+        else:
+            try:
+                signature = base64.b64decode(signature_doc["signature"], validate=True)
+                if len(signature) != 64:
+                    raise ValueError("Ed25519 signature must be exactly 64 bytes")
+                verifier = provenance_v2.Ed25519PublicKey.from_public_bytes(public_key)
+                verifier.verify(signature, _candidate_commit_binding(manifest, candidate_sha))
+            except Exception as exc:
+                _swallowed("update_manager.py:_verify_publisher_signature", exc, "returning UNVERIFIED", strict=False)
+                reason = f"Ed25519 signature is malformed or invalid: {exc}"
+            else:
+                return {"publisher_authentication": "VERIFIED",
+                        "publisher_origin_authentication": "VERIFIED",
+                        "publisher_key_id": key_id,
+                        "publisher_origin": origin,
+                        "publisher_authentication_reason": "trusted Ed25519 key and allowlisted HTTPS origin verified"}
+    return {"publisher_authentication": "UNVERIFIED",
+            "publisher_origin_authentication": "VERIFIED",
+            "publisher_authentication_reason": reason}
 
 
 def _add_list(value: Any, label: str, unknown: list[str]) -> list[Any] | None:
@@ -420,8 +699,10 @@ def manifest_integrity(manifest: dict[str, Any] | None,
 
 
 def evaluate_manifest(manifest: dict[str, Any] | None, candidate_sha: str,
-                      current: dict[str, Any], candidate_files: dict[str, str | None] | None = None) -> dict[str, Any]:
-    """Classify one immutable candidate using only explicit evidence."""
+                      current: dict[str, Any], candidate_files: dict[str, str | None] | None = None,
+                      *, signature_doc: dict[str, Any] | None = None,
+                      trusted_store: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Classify one immutable candidate using compatibility and publisher evidence."""
     reasons: list[str] = []
     review: list[str] = []
     unknown: list[str] = []
@@ -429,7 +710,8 @@ def evaluate_manifest(manifest: dict[str, Any] | None, candidate_sha: str,
     if not isinstance(manifest, dict):
         # Still name the commit: "a newer commit exists and is ungated" is a
         # different fact from "nothing to report".
-        return {"classification": "UNVERIFIED", "reasons": [
+        return {"classification": "UNVERIFIED", "publisher_authentication": "UNVERIFIED",
+                "publisher_origin_authentication": "UNVERIFIED", "reasons": [
             f"candidate does not contain a valid {MANIFEST_PATH}"
         ], "manifest": None, "candidate_sha": candidate_sha,
             "candidate_manifest": manifest_integrity(None, candidate_files)}
@@ -583,6 +865,22 @@ def evaluate_manifest(manifest: dict[str, Any] | None, candidate_sha: str,
         review.append("active or unvalidated processing state exists: "
                       + "; ".join(str(item) for item in current["active_work"]))
 
+    # A detached signature binds the canonical manifest to a key provisioned
+    # outside the update tree. A trusted key alone is insufficient: the exact
+    # HTTPS repository origin must also be allowlisted by that external store.
+    if trusted_store is None:
+        publisher_result = {"publisher_authentication": "UNVERIFIED",
+                            "publisher_origin_authentication": "UNVERIFIED",
+                            "publisher_authentication_reason":
+                                f"no external trusted publisher store was supplied ({TRUSTED_KEY_STORE_ENV})"}
+    else:
+        publisher_result = _verify_publisher_signature(
+            manifest, signature_doc, candidate_sha, current.get("remote"), trusted_store)
+    publisher_authentication = publisher_result["publisher_authentication"]
+    if publisher_authentication != "VERIFIED":
+        unknown.append("publisher authentication is not verified: "
+                       + publisher_result.get("publisher_authentication_reason", "unknown trust failure"))
+
     reasons.extend(incompatible)
     reasons.extend(unknown)
     reasons.extend(review)
@@ -596,6 +894,7 @@ def evaluate_manifest(manifest: dict[str, Any] | None, candidate_sha: str,
         classification = "SAFE"
         reasons.append("candidate satisfies the explicit compatibility manifest and changes no sensitive dependency/model/runtime files")
     return {"classification": classification, "reasons": reasons,
+            **publisher_result,
             "manifest": manifest, "candidate_sha": candidate_sha,
             "candidate_manifest": integrity}
 
@@ -609,6 +908,21 @@ def _candidate_report(current: dict[str, Any]) -> dict[str, Any]:
     if not remote_url:
         return {"classification": "UNVERIFIED", "available": False,
                 "current": current, "reasons": ["origin remote is not configured"]}
+    try:
+        trusted_store = _load_trusted_key_store()
+    except UpdateError as exc:
+        return {"classification": "UNVERIFIED", "available": False,
+                "current": current,
+                "publisher_authentication": "UNVERIFIED",
+                "publisher_origin_authentication": "UNVERIFIED",
+                "reasons": [f"publisher trust configuration is unavailable: {exc}"]}
+    canonical_origin = _canonical_https_origin(remote_url)
+    if canonical_origin is None or canonical_origin not in trusted_store["allowed_origins"]:
+        return {"classification": "UNVERIFIED", "available": False,
+                "current": current,
+                "publisher_authentication": "UNVERIFIED",
+                "publisher_origin_authentication": "UNVERIFIED",
+                "reasons": ["configured origin is not an allowlisted HTTPS repository; remote was not contacted"]}
     remote_name = "origin"
     remote_sha_result = _run(["git", "ls-remote", remote_name, f"refs/heads/{branch}"], check=False)
     if remote_sha_result.returncode:
@@ -622,6 +936,8 @@ def _candidate_report(current: dict[str, Any]) -> dict[str, Any]:
     if remote_sha == current.get("sha"):
         return {"classification": "SAFE", "available": False,
                 "current": current, "candidate_sha": remote_sha,
+                "publisher_authentication": "NOT_REQUIRED",
+                "publisher_origin_authentication": "VERIFIED",
                 "candidate_date": current.get("date"),
                 "candidate_manifest": manifest_integrity(
                     _load_candidate_manifest("HEAD"), _candidate_file_hashes("HEAD")),
@@ -634,11 +950,30 @@ def _candidate_report(current: dict[str, Any]) -> dict[str, Any]:
                 "current": current, "candidate_sha": remote_sha,
                 "reasons": ["candidate commit was found but could not be fetched for manifest verification"]}
     reference = f"{remote_name}/{branch}"
-    manifest = _load_candidate_manifest(reference)
-    result = evaluate_manifest(manifest, remote_sha, current,
-                               _candidate_file_hashes(reference))
-    result["candidate_date"] = _commit_date(reference)
-    ancestry = _run(["git", "merge-base", "--is-ancestor", current["sha"], reference], check=False)
+    # Fetch can race a remote branch move after ls-remote. Resolve the actual
+    # fetched object once, then use its immutable SHA for all checks and later
+    # staging/activation. Never mix the earlier ls-remote SHA with a newer tree.
+    fetched_sha_result = _run(["git", "rev-parse", "--verify", reference], check=False)
+    candidate_sha = fetched_sha_result.stdout.strip()
+    if fetched_sha_result.returncode or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha):
+        return {"classification": "UNVERIFIED", "available": True,
+                "current": current,
+                "reasons": ["fetched candidate did not resolve to an immutable commit SHA"]}
+    if candidate_sha == current.get("sha"):
+        return {"classification": "SAFE", "available": False, "current": current,
+                "candidate_sha": candidate_sha, "candidate_date": current.get("date"),
+                "publisher_authentication": "NOT_REQUIRED",
+                "publisher_origin_authentication": "VERIFIED",
+                "candidate_manifest": manifest_integrity(
+                    _load_candidate_manifest(candidate_sha), _candidate_file_hashes(candidate_sha)),
+                "reasons": ["remote branch moved to the current commit before candidate inspection"]}
+    manifest = _load_candidate_manifest(candidate_sha)
+    signature_doc = _load_candidate_signature(candidate_sha, manifest, trusted_store)
+    result = evaluate_manifest(manifest, candidate_sha, current,
+                               _candidate_file_hashes(candidate_sha),
+                               signature_doc=signature_doc, trusted_store=trusted_store)
+    result["candidate_date"] = _commit_date(candidate_sha)
+    ancestry = _run(["git", "merge-base", "--is-ancestor", current["sha"], candidate_sha], check=False)
     if result.get("classification") == "SAFE":
         if ancestry.returncode == 1:
             result["classification"] = "REQUIRES REVIEW"
@@ -647,7 +982,7 @@ def _candidate_report(current: dict[str, Any]) -> dict[str, Any]:
             result["classification"] = "UNVERIFIED"
             result["reasons"].append("candidate ancestry could not be verified")
     result.update({"available": True, "current": current,
-                   "candidate_ref": reference})
+                   "candidate_ref": candidate_sha})
     return result
 
 
@@ -661,7 +996,9 @@ def check() -> dict[str, Any]:
 
 def _text_report(report: dict[str, Any]) -> str:
     lines = ["UPDATE COMPATIBILITY CHECK",
-             f"Classification: {report.get('classification', 'UNVERIFIED')}"]
+             f"Classification: {report.get('classification', 'UNVERIFIED')}",
+             f"Publisher authentication: {report.get('publisher_authentication', 'UNVERIFIED')}",
+             "Manifest/compatibility checks do not establish publisher identity; apply also requires verified publisher authentication."]
     current = report.get("current") or {}
     if current:
         lines.append(f"Current application: {current.get('version', 'UNKNOWN')}")
@@ -689,6 +1026,177 @@ def _transaction(phase: str, **values: Any) -> dict[str, Any]:
     return state
 
 
+def _read_transaction() -> dict[str, Any] | None:
+    if not TRANSACTION_PATH.exists():
+        return None
+    try:
+        state = json.loads(TRANSACTION_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise UpdateError(f"update transaction record is unreadable: {exc}") from exc
+    if (not isinstance(state, dict) or type(state.get("schema_version")) is not int
+            or state.get("schema_version") != 1
+            or not isinstance(state.get("phase"), str)
+            or state.get("phase") not in TRANSACTION_PHASES
+            or not isinstance(state.get("updated_at"), str) or not state.get("updated_at")):
+        raise UpdateError("update transaction record has an unsupported or malformed schema")
+    return state
+
+
+def _validate_snapshot(snapshot: Path, prior_sha: str) -> dict[str, Any]:
+    """Validate snapshot inventory and hashes before it is allowed to roll back."""
+    if snapshot.is_symlink():
+        raise UpdateError("rollback snapshot path is a symlink")
+    root = snapshot.resolve(strict=True)
+    try:
+        root.relative_to(_owned_snapshot_root())
+    except (OSError, ValueError) as exc:
+        raise UpdateError("rollback snapshot is outside the updater snapshot root") from exc
+    metadata_path = snapshot / "snapshot.json"
+    if metadata_path.is_symlink() or not metadata_path.is_file():
+        raise UpdateError("rollback snapshot metadata is missing or unsafe")
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        raise UpdateError(f"interrupted transaction snapshot metadata is unreadable: {exc}") from exc
+    backup_ref = metadata.get("backup_ref") if isinstance(metadata, dict) else None
+    if (not isinstance(metadata, dict) or metadata.get("schema_version") != 1
+            or metadata.get("prior_commit") != prior_sha
+            or not isinstance(backup_ref, str)
+            or not backup_ref.startswith("refs/roop-update-backups/")):
+        raise UpdateError("interrupted transaction snapshot does not match its recorded prior source")
+    files = metadata.get("files")
+    # Schema-1 snapshots written before absent-file tracking remain safe: the
+    # field's absence means no known missing files were part of that snapshot.
+    absent_files = metadata.get("absent_files", [])
+    if not isinstance(files, dict) or not isinstance(absent_files, list):
+        raise UpdateError("rollback snapshot file inventory is missing or malformed")
+    if any(item != "app/config.yaml" for item in absent_files) or len(set(absent_files)) != len(absent_files):
+        raise UpdateError("rollback snapshot has an unsupported absent-file inventory")
+    expected_snapshots: set[str] = set()
+    for repository_path, record in files.items():
+        if (not isinstance(repository_path, str) or "\\" in repository_path
+                or not repository_path or not isinstance(record, dict)):
+            raise UpdateError("rollback snapshot contains a malformed file record")
+        repo_relative = PurePosixPath(repository_path)
+        if (repo_relative.is_absolute() or any(part in {"", ".", ".."} for part in repo_relative.parts)
+                or repo_relative.as_posix() != repository_path):
+            raise UpdateError("rollback snapshot contains an unsafe repository file path")
+        if repository_path != "app/config.yaml":
+            raise UpdateError("rollback snapshot lists a file outside the supported backup inventory")
+        raw_snapshot_path = record.get("snapshot")
+        digest = record.get("sha256")
+        if (not isinstance(raw_snapshot_path, str) or "\\" in raw_snapshot_path
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise UpdateError("rollback snapshot contains a malformed snapshot path or hash")
+        relative_snapshot = PurePosixPath(raw_snapshot_path)
+        if (relative_snapshot.is_absolute()
+                or any(part in {"", ".", ".."} for part in relative_snapshot.parts)
+                or relative_snapshot.as_posix() != raw_snapshot_path):
+            raise UpdateError("rollback snapshot contains a traversal path")
+        snapshot_file = snapshot.joinpath(*relative_snapshot.parts)
+        try:
+            resolved_file = snapshot_file.resolve(strict=True)
+            resolved_file.relative_to(root)
+        except (OSError, ValueError) as exc:
+            raise UpdateError("rollback snapshot file is missing or outside the snapshot root") from exc
+        if snapshot_file.is_symlink() or not resolved_file.is_file():
+            raise UpdateError("rollback snapshot file is not a regular owned file")
+        if _sha256_file(resolved_file) != digest:
+            raise UpdateError(f"rollback snapshot hash mismatch for {repository_path}")
+        expected_snapshots.add(relative_snapshot.as_posix())
+    if set(files).intersection(absent_files):
+        raise UpdateError("rollback snapshot file inventory marks a path both present and absent")
+
+    actual_snapshots: set[str] = set()
+    for item in snapshot.rglob("*"):
+        if item.is_symlink():
+            raise UpdateError("rollback snapshot contains an unexpected symlink")
+        if item.is_file() and item != metadata_path:
+            actual_snapshots.add(item.relative_to(snapshot).as_posix())
+    if actual_snapshots != expected_snapshots:
+        raise UpdateError("rollback snapshot file inventory does not match its metadata")
+    return metadata
+
+
+def _recover_interrupted_transaction() -> dict[str, Any]:
+    """Idempotently roll back a candidate left active by an interrupted update."""
+    state = _read_transaction()
+    if state is None:
+        return {"ok": True, "status": "NONE"}
+    phase = state["phase"]
+    mutation_started = bool(state.get("environment_mutation_started")) or phase == "POST_UPDATE_MUTATION"
+    if phase == "ROLLED_BACK" and mutation_started:
+        result = {"ok": True, "status": "ROLLED_BACK", "detail": state.get("failure", "source restored")}
+        return _environment_recovery_result(
+            state, result, "update process stopped after Python/Node package mutation started")
+    if phase in {"HEALTHY", "FAILED", "ROLLED_BACK", "ABORTED_PRE_ACTIVATION"}:
+        return {"ok": True, "status": phase}
+    if phase == "RECOVERY_REQUIRED":
+        return {"ok": False, "status": phase, "detail": state.get("failure", "manual recovery is required")}
+    if phase not in {"PREFLIGHT", "SNAPSHOTTING", "STAGING", "ACTIVATING",
+                     "POST_UPDATE_HEALTH", "POST_UPDATE_STEPS", "POST_UPDATE_MUTATION",
+                     "ROLLING_BACK", "ROLLBACK_FAILED"}:
+        raise UpdateError(f"update transaction has unknown phase {phase!r}")
+
+    prior_sha = state.get("current_sha")
+    candidate_sha = state.get("candidate_sha")
+    if (not isinstance(prior_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", prior_sha)
+            or not isinstance(candidate_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha)):
+        raise UpdateError("interrupted transaction has invalid source or candidate identity")
+    current_sha = _git("rev-parse", "HEAD")
+    if current_sha == prior_sha and mutation_started:
+        # A no-op source transaction has prior_sha == candidate_sha. If a
+        # package/UI mutation had started, source staying at that same SHA is
+        # not proof that the environment is healthy. Keep runtime fenced until
+        # an install repair and explicit repair-complete verification.
+        result = {"ok": True, "status": "ROLLED_BACK",
+                  "detail": "source remained at the recorded commit; environment mutation may be partial"}
+        return _environment_recovery_result(
+            state, result, "update process stopped after Python/Node package mutation started")
+    if current_sha == prior_sha and phase not in {"ROLLING_BACK", "ROLLBACK_FAILED"}:
+        _transaction("ABORTED_PRE_ACTIVATION", current_sha=prior_sha, candidate_sha=candidate_sha,
+                     snapshot=state.get("snapshot"), reason="recovered before candidate activation")
+        return {"ok": True, "status": "ABORTED_PRE_ACTIVATION"}
+    if current_sha not in {prior_sha, candidate_sha}:
+        raise UpdateError(
+            f"interrupted transaction found unexpected HEAD {current_sha}; expected {prior_sha} or {candidate_sha}")
+
+    raw_snapshot = state.get("snapshot")
+    if not isinstance(raw_snapshot, str) or not raw_snapshot:
+        raise UpdateError("active interrupted transaction has no rollback snapshot")
+    try:
+        snapshot = Path(raw_snapshot).resolve(strict=True)
+        snapshot.relative_to(_owned_snapshot_root())
+    except (OSError, ValueError) as exc:
+        raise UpdateError("interrupted transaction snapshot is missing or outside the updater snapshot root") from exc
+    metadata = _validate_snapshot(snapshot, prior_sha)
+    backup_ref = metadata["backup_ref"]
+    if _git("rev-parse", backup_ref, check=False) != prior_sha:
+        raise UpdateError("interrupted transaction rollback ref does not resolve to its recorded prior source")
+
+    _transaction("ROLLING_BACK", current_sha=prior_sha, candidate_sha=candidate_sha,
+                 snapshot=str(snapshot), failure="recovered after interrupted activation",
+                 environment_mutation_started=mutation_started)
+    rollback = _rollback(snapshot, prior_sha)
+    final_phase = "ROLLED_BACK" if rollback.get("ok") else "ROLLBACK_FAILED"
+    _record_snapshot(snapshot, rollback=rollback, status=final_phase)
+    _transaction(final_phase, current_sha=prior_sha, candidate_sha=candidate_sha,
+                 snapshot=str(snapshot), failure=rollback.get("detail"),
+                 environment_mutation_started=mutation_started)
+    result = {"ok": bool(rollback.get("ok")), "status": final_phase,
+              "detail": rollback.get("detail", "")}
+    if rollback.get("ok") and mutation_started:
+        return _environment_recovery_result(
+            state, result, "update process stopped after Python/Node package mutation started")
+    return result
+
+
+def recover_interrupted_transaction() -> dict[str, Any]:
+    """Serialize recovery with any active updater transaction."""
+    with _transaction_lock():
+        return _recover_interrupted_transaction()
+
+
 def _create_snapshot(current: dict[str, Any]) -> Path:
     """Capture the reversible part of the current installation.
 
@@ -702,11 +1210,12 @@ def _create_snapshot(current: dict[str, Any]) -> Path:
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise UpdateError("cannot snapshot an invalid current commit SHA")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    snapshot = SNAPSHOT_ROOT / f"{stamp}-{sha[:12]}"
+    snapshot = _owned_snapshot_root() / f"{stamp}-{sha[:12]}"
     snapshot.mkdir(parents=True, exist_ok=False)
     backup_ref = f"refs/roop-update-backups/{stamp}-{sha[:12]}"
     _run(["git", "update-ref", backup_ref, sha])
     files: dict[str, Any] = {}
+    absent_files: list[str] = []
     config = ROOT / "app" / "config.yaml"
     if config.is_file():
         _atomic_copy(config, snapshot / "config.yaml")
@@ -714,6 +1223,8 @@ def _create_snapshot(current: dict[str, Any]) -> Path:
             "sha256": _sha256_file(config),
             "snapshot": "config.yaml",
         }
+    else:
+        absent_files.append("app/config.yaml")
     metadata = {
         "schema_version": 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -722,6 +1233,7 @@ def _create_snapshot(current: dict[str, Any]) -> Path:
         "backup_ref": backup_ref,
         "current_identity": current,
         "files": files,
+        "absent_files": absent_files,
         "artifacts_not_copied": [
             "app/env",
             "app/models",
@@ -780,17 +1292,28 @@ def _run_health(source_root: Path, data_root: Path, skip_launch: bool = False) -
 
 def _stage_candidate(reference: str, candidate_sha: str, data_root: Path) -> dict[str, Any]:
     """Validate a candidate checkout before changing the active worktree."""
+    if (not isinstance(candidate_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha)
+            or reference != candidate_sha):
+        raise UpdateError("candidate staging requires the immutable candidate commit SHA")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    staging = STAGING_ROOT / f"{stamp}-{candidate_sha[:12]}"
-    staging.parent.mkdir(parents=True, exist_ok=True)
-    if staging.exists():
+    staging_root = _owned_staging_root()
+    staging = staging_root / f"{stamp}-{candidate_sha[:12]}"
+    if staging.is_symlink() or staging.exists():
         raise UpdateError(f"staging directory already exists: {staging}")
     _run(["git", "worktree", "add", "--detach", str(staging), reference], timeout=180)
     try:
-        diff_check = _run(["git", "diff", "--check", str(_git("rev-parse", "HEAD")), reference],
+        if staging.is_symlink():
+            raise UpdateError("candidate staging checkout is a symlink")
+        try:
+            staging.resolve(strict=True).relative_to(staging_root)
+        except (OSError, ValueError) as exc:
+            raise UpdateError("candidate staging checkout escaped the owned staging root") from exc
+        diff_check = _run(["git", "diff", "--check", str(_git("rev-parse", "HEAD")), candidate_sha],
                           check=False, timeout=180)
         if diff_check.returncode:
             raise UpdateError(f"candidate diff has whitespace errors: {diff_check.stderr or diff_check.stdout}")
+        if _run(["git", "rev-parse", "HEAD"], cwd=staging).stdout.strip() != candidate_sha:
+            raise UpdateError("staged checkout does not match the immutable candidate commit SHA")
         health_worker = staging / "app" / "update_health.py"
         if not health_worker.is_file():
             raise UpdateError("candidate does not contain the required runtime health worker")
@@ -804,11 +1327,11 @@ def _stage_candidate(reference: str, candidate_sha: str, data_root: Path) -> dic
         return {"staging": str(staging), "health": health}
     finally:
         removed = _run(["git", "worktree", "remove", "--force", str(staging)], check=False, timeout=180)
-        if removed.returncode and staging.exists():
+        if removed.returncode and staging.exists() and not staging.is_symlink():
             # The directory is an updater-owned temporary checkout.  Never
             # remove a path outside STAGING_ROOT if Git left it behind.
             try:
-                staging.resolve().relative_to(STAGING_ROOT.resolve())
+                staging.resolve().relative_to(staging_root)
                 shutil.rmtree(staging)
             except (OSError, ValueError):
                 pass
@@ -816,6 +1339,7 @@ def _stage_candidate(reference: str, candidate_sha: str, data_root: Path) -> dic
 
 def _rollback(snapshot: Path, prior_sha: str) -> dict[str, Any]:
     """Restore tracked source and the copied config, then re-health-check it."""
+    metadata = _validate_snapshot(snapshot, prior_sha)
     tracked_changes = _git("status", "--porcelain", "--untracked-files=no", check=False)
     if tracked_changes:
         return {"ok": False,
@@ -825,7 +1349,6 @@ def _rollback(snapshot: Path, prior_sha: str) -> dict[str, Any]:
     head = _git("rev-parse", "HEAD")
     if head != prior_sha:
         return {"ok": False, "detail": f"rollback stopped at unexpected commit {head}"}
-    metadata = json.loads((snapshot / "snapshot.json").read_text(encoding="utf-8"))
     config_record = (metadata.get("files") or {}).get("app/config.yaml")
     config = ROOT / "app" / "config.yaml"
     config_warning = None
@@ -834,30 +1357,92 @@ def _rollback(snapshot: Path, prior_sha: str) -> dict[str, Any]:
             config_warning = "configuration changed during the transaction and was not overwritten"
         else:
             _atomic_copy(snapshot / str(config_record["snapshot"]), config)
+    elif "app/config.yaml" in (metadata.get("absent_files") or []) and config.exists():
+        default_config = ROOT / "app" / "default_config.yaml"
+        if default_config.is_file() and _sha256_file(config) == _sha256_file(default_config):
+            config.unlink()
+        else:
+            config_warning = "configuration appeared during the transaction and was not removed"
     health = _run_health(ROOT, ROOT, skip_launch=False)
     ok = bool(health.get("healthy")) and not config_warning
     return {"ok": ok, "detail": config_warning or "prior source and configuration restored",
             "health": health, "head": head}
 
 
-def apply() -> int:
-    report = check()
+def _apply_locked() -> int:
+    try:
+        previous = _read_transaction()
+        if previous and previous.get("phase") == "POST_UPDATE_STEPS":
+            print("[update] FAIL a prior update is waiting for Pinokio post-update steps; run recovery before retrying")
+            return 3
+        recovery = _recover_interrupted_transaction()
+        if not recovery.get("ok"):
+            print(f"[update] FAIL interrupted transaction recovery is incomplete: "
+                  f"{recovery.get('detail', recovery.get('status', 'unknown failure'))}")
+            return 3
+        report = check()
+    except Exception as exc:
+        print(f"[update] FAIL updater preflight could not complete: {exc}")
+        return 3
+    if not isinstance(report, dict):
+        print("[update] FAIL updater preflight returned malformed compatibility data")
+        return 3
     print(_text_report(report))
     if not report.get("available"):
-        return 0 if report.get("classification") == "SAFE" else 2
+        if report.get("classification") == "SAFE":
+            current = report.get("current") or {}
+            current_sha = current.get("sha") if isinstance(current, dict) else None
+            if not isinstance(current_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", current_sha):
+                print("[update] FAIL current source identity is unavailable; no-op post-update transaction was not created")
+                return 3
+            snapshot: Path | None = None
+            try:
+                # Pinokio still refreshes Python dependencies and rebuilds the
+                # clients after `apply`. Represent an already-current source
+                # as a real, snapshot-backed post-update transaction so those
+                # steps and their final health gate have a valid lifecycle.
+                _transaction("SNAPSHOTTING", current_sha=current_sha,
+                             candidate_sha=current_sha, no_source_update=True)
+                snapshot = _create_snapshot(current)
+                _record_snapshot(snapshot, status="NO_SOURCE_UPDATE_POST_STEPS_PENDING")
+                _transaction("POST_UPDATE_STEPS", current_sha=current_sha,
+                             candidate_sha=current_sha, snapshot=str(snapshot),
+                             active_sha=current_sha, no_source_update=True,
+                             detail="source was current; Pinokio dependency/UI steps are pending")
+            except Exception as exc:
+                try:
+                    _transaction("FAILED", current_sha=current_sha,
+                                 candidate_sha=current_sha,
+                                 snapshot=str(snapshot) if snapshot else None,
+                                 no_source_update=True, failure=str(exc))
+                except Exception as transaction_exc:
+                    _swallowed("update_manager.py:no-op transaction failure", transaction_exc,
+                               "fallback continued")
+                print(f"[update] FAIL no-op post-update transaction could not be recorded: {exc}")
+                return 3
+            print("Source is already current; Pinokio dependency/UI steps remain pending.")
+            return 0
+        print("[update] FAIL no manifest-gated update candidate is available")
+        return 2
     if report.get("classification") != "SAFE":
+        print(f"[update] FAIL candidate is not admitted: {report.get('classification', 'UNVERIFIED')}")
         return 2
-    reference = report.get("candidate_ref")
-    if not reference:
-        print("No update installed: candidate reference is unavailable.")
+    if report.get("publisher_authentication") != "VERIFIED":
+        reason = report.get("publisher_authentication_reason") or "trusted publisher signature/origin proof is missing"
+        print(f"[update] FAIL publisher authentication is unverified: {reason}")
         return 2
+    candidate_sha = report.get("candidate_sha")
+    if not isinstance(candidate_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha):
+        print("[update] FAIL no update installed: immutable candidate SHA is unavailable")
+        return 2
+    reference = candidate_sha
     current = report.get("current") or {}
     prior_sha = str(current.get("sha") or "")
     snapshot: Path | None = None
     activated = False
     phase = "PREFLIGHT"
     try:
-        _transaction(phase, current_sha=prior_sha, candidate_sha=report.get("candidate_sha"))
+        _transaction(phase, current_sha=prior_sha, candidate_sha=candidate_sha)
         pre_health = _run_health(ROOT, ROOT, skip_launch=False)
         if not pre_health.get("healthy"):
             failure_dir = SNAPSHOT_ROOT / f"failed-preflight-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
@@ -865,33 +1450,36 @@ def apply() -> int:
             _atomic_json(failure_dir / "health.json", pre_health)
             _transaction("FAILED", failure=str(failure_dir / "health.json"),
                          reason="prior installation did not pass health validation")
-            print("Update not installed: the prior installation is not healthy; diagnostics were captured at "
+            print("[update] FAIL update not installed: the prior installation is not healthy; diagnostics were captured at "
                   f"{failure_dir / 'health.json'}.")
             return 3
         phase = "SNAPSHOTTING"
-        _transaction(phase, current_sha=prior_sha, candidate_sha=report.get("candidate_sha"))
+        _transaction(phase, current_sha=prior_sha, candidate_sha=candidate_sha)
         snapshot = _create_snapshot(current)
         _transaction("STAGING", current_sha=prior_sha,
-                     candidate_sha=report.get("candidate_sha"), snapshot=str(snapshot))
-        staged = _stage_candidate(reference, str(report["candidate_sha"]), ROOT)
+                     candidate_sha=candidate_sha, snapshot=str(snapshot))
+        staged = _stage_candidate(candidate_sha, candidate_sha, ROOT)
         _record_snapshot(snapshot, staged_health=staged["health"])
         _transaction("ACTIVATING", current_sha=prior_sha,
-                     candidate_sha=report.get("candidate_sha"), snapshot=str(snapshot))
+                     candidate_sha=candidate_sha, snapshot=str(snapshot))
         if _git("rev-parse", "HEAD") != prior_sha or _git("status", "--porcelain", "--untracked-files=no"):
             raise UpdateError("active checkout changed while the candidate was being staged")
-        _run(["git", "merge", "--ff-only", reference])
+        _run(["git", "merge", "--ff-only", candidate_sha])
         activated = True
+        if _git("rev-parse", "HEAD") != candidate_sha:
+            raise UpdateError("activated checkout does not match the immutable candidate commit SHA")
         _transaction("POST_UPDATE_HEALTH", current_sha=prior_sha,
-                     candidate_sha=report.get("candidate_sha"), snapshot=str(snapshot))
+                     candidate_sha=candidate_sha, snapshot=str(snapshot))
         post_health = _run_health(ROOT, ROOT, skip_launch=False)
         _record_snapshot(snapshot, post_health=post_health,
-                         status="HEALTHY" if post_health.get("healthy") else "POST_UPDATE_FAILED")
+                         status="SOURCE_HEALTHY_POST_STEPS_PENDING" if post_health.get("healthy") else "POST_UPDATE_FAILED")
         if not post_health.get("healthy"):
             raise UpdateError("post-update runtime health validation failed")
-        _transaction("HEALTHY", current_sha=prior_sha,
-                     candidate_sha=report.get("candidate_sha"), snapshot=str(snapshot),
-                     active_sha=_git("rev-parse", "HEAD"))
-    except UpdateError as exc:
+        _transaction("POST_UPDATE_STEPS", current_sha=prior_sha,
+                     candidate_sha=candidate_sha, snapshot=str(snapshot),
+                     active_sha=_git("rev-parse", "HEAD"),
+                     detail="Pinokio dependency and UI build steps are still pending")
+    except Exception as exc:
         detail = str(exc)
         rollback = None
         if snapshot is not None:
@@ -899,7 +1487,7 @@ def apply() -> int:
                 current_head = _git("rev-parse", "HEAD", check=False)
                 if activated or current_head != prior_sha:
                     _transaction("ROLLING_BACK", current_sha=prior_sha,
-                                 candidate_sha=report.get("candidate_sha"), snapshot=str(snapshot),
+                                 candidate_sha=candidate_sha, snapshot=str(snapshot),
                                  failure=detail)
                     rollback = _rollback(snapshot, prior_sha)
                     _record_snapshot(snapshot, rollback=rollback,
@@ -907,130 +1495,309 @@ def apply() -> int:
                     _transaction("ROLLED_BACK" if rollback.get("ok") else "ROLLBACK_FAILED",
                                  current_sha=prior_sha, candidate_sha=report.get("candidate_sha"),
                                  snapshot=str(snapshot), failure=detail)
+                else:
+                    _record_snapshot(snapshot, failure=detail, status="FAILED_BEFORE_ACTIVATION")
+                    _transaction("FAILED", current_sha=prior_sha,
+                                 candidate_sha=candidate_sha,
+                                 snapshot=str(snapshot), failure=detail)
             except Exception as rollback_exc:
                 _swallowed("update_manager.py:832", rollback_exc, "fallback continued")
                 rollback = {"ok": False, "detail": f"rollback failed: {rollback_exc}"}
                 try:
                     _record_snapshot(snapshot, rollback=rollback, status="ROLLBACK_FAILED")
                     _transaction("ROLLBACK_FAILED", current_sha=prior_sha,
-                                 candidate_sha=report.get("candidate_sha"), snapshot=str(snapshot),
+                                 candidate_sha=candidate_sha, snapshot=str(snapshot),
                                  failure=detail)
                 except Exception as _degrade_error:
                     _swallowed("update_manager.py:839", _degrade_error, "fallback continued")
                     pass
-        print(f"Update failed: {detail}. Diagnostics and transaction state were captured.")
+        else:
+            try:
+                _transaction("FAILED", current_sha=prior_sha,
+                             candidate_sha=candidate_sha, failure=detail)
+            except Exception as transaction_exc:
+                _swallowed("update_manager.py:946", transaction_exc, "fallback continued")
+        print(f"[update] FAIL update failed: {detail}. Diagnostics and transaction state were captured.")
         if rollback is not None:
             print(f"Rollback: {'succeeded' if rollback.get('ok') else 'FAILED'} — {rollback.get('detail')}")
         return 3
-    except Exception as exc:
-        print(f"Update failed with an unexpected error: {exc}")
-        return 3
-    print("Update applied and runtime health validated: source-only fast-forward. "
-          "Dependencies and models were not changed.")
+    print("Update source applied and runtime health validated; Pinokio dependency/UI steps remain pending. "
+          "Publisher authenticity is UNVERIFIED; dependencies and models were not changed by the source transaction.")
     return 0
 
 
-ALL_BRANCHES_REFSPEC = "+refs/heads/*:refs/remotes/origin/*"
-DEFAULT_BRANCH = "main"
-
-
-def _git_ok(*args: str) -> bool:
-    """Exit status of a git command as a bool (for predicates such as merge-base --is-ancestor)."""
+def apply() -> int:
     try:
-        _git(*args)
-        return True
-    except UpdateError:
-        return False
+        with _transaction_lock():
+            return _apply_locked()
+    except Exception as exc:
+        print(f"[update] FAIL updater transaction could not start safely: {exc}")
+        return 3
+
+
+def post_update_mutation_started() -> int:
+    """Durably fence runtime before the first Python/Node package mutation."""
+    try:
+        with _transaction_lock():
+            state = _read_transaction()
+            if state and state.get("phase") == "POST_UPDATE_MUTATION":
+                print("[update] STEP_OK post_update_mutation_started", flush=True)
+                return 0
+            if not state or state.get("phase") != "POST_UPDATE_STEPS":
+                raise UpdateError("package mutation has no pending source update transaction")
+            prior_sha = state.get("current_sha")
+            candidate_sha = state.get("candidate_sha")
+            snapshot_value = state.get("snapshot")
+            if (not isinstance(prior_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", prior_sha)
+                    or not isinstance(candidate_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha)
+                    or not isinstance(snapshot_value, str)):
+                raise UpdateError("pending source update transaction identity is malformed")
+            snapshot = Path(snapshot_value).resolve(strict=True)
+            snapshot.relative_to(_owned_snapshot_root())
+            _validate_snapshot(snapshot, prior_sha)
+            if _git("rev-parse", "HEAD") != candidate_sha:
+                raise UpdateError("active checkout moved before dependency installation")
+            _transaction("POST_UPDATE_MUTATION", current_sha=prior_sha,
+                         candidate_sha=candidate_sha, snapshot=str(snapshot),
+                         active_sha=candidate_sha, environment_mutation_started=True,
+                         detail="Pinokio package/UI mutation has started")
+    except Exception as exc:
+        print(f"[update] FAIL package mutation could not be safely recorded: {exc}", flush=True)
+        return 3
+    print("[update] STEP_OK post_update_mutation_started", flush=True)
+    return 0
+
+
+def _environment_recovery_result(state: dict[str, Any], result: dict[str, Any], failure: str) -> dict[str, Any]:
+    """Record that source rollback cannot restore package-manager mutations."""
+    if not result.get("ok"):
+        return result
+    snapshot_value = state.get("snapshot")
+    if not isinstance(snapshot_value, str):
+        return {"ok": False, "status": "RECOVERY_REQUIRED",
+                "detail": "source rollback succeeded but its snapshot identity is unavailable"}
+    snapshot = Path(snapshot_value).resolve(strict=True)
+    snapshot.relative_to(_owned_snapshot_root())
+    _record_snapshot(snapshot,
+                     environment_rollback="NOT_PERFORMED",
+                     environment_recovery="REINSTALL_OR_REPAIR_REQUIRED",
+                     status="RECOVERY_REQUIRED")
+    _transaction("RECOVERY_REQUIRED",
+                 current_sha=state.get("current_sha"), candidate_sha=state.get("candidate_sha"),
+                 snapshot=str(snapshot), failure=failure,
+                 source_rollback="SUCCEEDED",
+                 environment_rollback="NOT_PERFORMED",
+                 recovery_action=("rerun the trusted Pinokio install/repair flow, confirm InstallState READY, "
+                                  "then run `python update_manager.py repair-complete` to verify health and clear the fence"))
+    return {"ok": False, "status": "RECOVERY_REQUIRED",
+            "detail": "source rolled back; Python/Node environment changes were not rolled back; trusted install/repair is required"}
+
+
+def finalize_post_update() -> int:
+    """Commit the transaction only after Pinokio dependency/UI steps succeed."""
+    try:
+        with _transaction_lock():
+            state = _read_transaction()
+            if not state or state.get("phase") not in {"POST_UPDATE_STEPS", "POST_UPDATE_MUTATION"}:
+                print("[update] FAIL no pending post-update transaction can be finalized")
+                return 3
+            prior_sha = state.get("current_sha")
+            candidate_sha = state.get("candidate_sha")
+            snapshot_value = state.get("snapshot")
+            if (not isinstance(prior_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", prior_sha)
+                    or not isinstance(candidate_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha)
+                    or not isinstance(snapshot_value, str)):
+                raise UpdateError("pending post-update transaction identity is malformed")
+            snapshot = Path(snapshot_value).resolve(strict=True)
+            snapshot.relative_to(_owned_snapshot_root())
+            _validate_snapshot(snapshot, prior_sha)
+            if _git("rev-parse", "HEAD") != candidate_sha:
+                raise UpdateError("active checkout moved before post-update finalization")
+            health = _run_health(ROOT, ROOT, skip_launch=False)
+            if not health.get("healthy"):
+                _record_snapshot(snapshot, final_health=health, status="POST_UPDATE_FAILED")
+                _transaction("POST_UPDATE_HEALTH", current_sha=prior_sha,
+                             candidate_sha=candidate_sha, snapshot=str(snapshot),
+                             environment_mutation_started=bool(state.get("environment_mutation_started")),
+                             failure="post-update package/UI health check failed")
+                recovery = _recover_interrupted_transaction()
+                if state.get("environment_mutation_started"):
+                    recovery = _environment_recovery_result(
+                        state, recovery, "post-update health failed after package/UI steps")
+                install_failure = _mark_install_failed("post-update health validation failed")
+                print(f"[update] FAIL post-update health validation failed; rollback "
+                      f"{'succeeded' if recovery.get('ok') else 'FAILED'}: {recovery.get('detail', '')}"
+                      f"{install_failure or ''}")
+                return 3
+            _record_snapshot(snapshot, final_health=health, status="HEALTHY")
+            _transaction("HEALTHY", current_sha=prior_sha, candidate_sha=candidate_sha,
+                         snapshot=str(snapshot), active_sha=candidate_sha)
+    except Exception as exc:
+        _mark_install_failed(f"post-update finalization failed: {exc}")
+        print(f"[update] FAIL post-update finalization failed: {exc}; transaction state is retained for recovery")
+        return 3
+    print("[update] Post-update dependencies, UI builds, and runtime health validated.")
+    return 0
+
+
+def repair_complete() -> int:
+    """Clear RECOVERY_REQUIRED only after an explicit install repair and health proof."""
+    try:
+        with _transaction_lock():
+            state = _read_transaction()
+            if not state or state.get("phase") != "RECOVERY_REQUIRED":
+                raise UpdateError("there is no RECOVERY_REQUIRED transaction to repair")
+            prior_sha = state.get("current_sha")
+            if (not isinstance(prior_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", prior_sha)
+                    or _git("rev-parse", "HEAD") != prior_sha
+                    or state.get("source_rollback") != "SUCCEEDED"):
+                raise UpdateError("source rollback is not verified; restore the recorded prior source before repair-complete")
+            install_state = _run([sys.executable, str(ROOT / "app" / "install_state.py"), "check"],
+                                 cwd=ROOT / "app", check=False, timeout=60)
+            if install_state.returncode:
+                raise UpdateError("InstallState is not READY; rerun the trusted install/repair flow first")
+            for build_path in (ROOT / "react-ui-v2" / "dist" / "index.html",
+                               ROOT / "react-ui" / "dist" / "index.html"):
+                if not build_path.is_file() or build_path.stat().st_size == 0:
+                    raise UpdateError(f"verified React build is missing or empty: {build_path.relative_to(ROOT)}")
+            health = _run_health(ROOT, ROOT, skip_launch=False)
+            if not health.get("healthy"):
+                raise UpdateError("post-repair runtime/UI health did not pass; transaction remains fenced")
+            snapshot_value = state.get("snapshot")
+            if isinstance(snapshot_value, str):
+                snapshot = Path(snapshot_value).resolve(strict=True)
+                snapshot.relative_to(_owned_snapshot_root())
+                _validate_snapshot(snapshot, prior_sha)
+                _record_snapshot(snapshot, repair_health=health, environment_rollback="REPAIRED_AND_VERIFIED",
+                                 status="HEALTHY_AFTER_REPAIR")
+            _transaction("HEALTHY", current_sha=prior_sha,
+                         candidate_sha=state.get("candidate_sha"), active_sha=prior_sha,
+                         snapshot=snapshot_value, recovered_from="RECOVERY_REQUIRED",
+                         repair_health=health, environment_rollback="REPAIRED_AND_VERIFIED")
+    except Exception as exc:
+        print(f"[update] FAIL repair is not verified; runtime remains fenced: {exc}", flush=True)
+        return 3
+    print("[update] STEP_OK recovery_repair_verified", flush=True)
+    return 0
+
+
+def fail_post_update(message: str, *, environment_mutated: bool = False) -> int:
+    """Truthfully report a Pinokio step failure and attempt source rollback."""
+    detail = (message or "unspecified Pinokio step failure").strip()
+    try:
+        with _transaction_lock():
+            state = _read_transaction()
+            if state and state.get("phase") in {"POST_UPDATE_STEPS", "POST_UPDATE_MUTATION"}:
+                _transaction("POST_UPDATE_HEALTH", current_sha=state.get("current_sha"),
+                             candidate_sha=state.get("candidate_sha"), snapshot=state.get("snapshot"),
+                             environment_mutation_started=bool(state.get("environment_mutation_started")),
+                             failure=f"Pinokio step failed: {detail}")
+                result = _recover_interrupted_transaction()
+                if environment_mutated or state.get("environment_mutation_started"):
+                    result = _environment_recovery_result(
+                        state, result, f"Pinokio step failed after package mutation: {detail}")
+                install_failure = _mark_install_failed(detail)
+                environment_note = (
+                    "; Python/Node environment changes were not rolled back; a trusted install/repair is required"
+                    if environment_mutated else "")
+                print(f"[update] FAIL Pinokio step failed ({detail}); source rollback "
+                      f"{'succeeded' if result.get('status') in {'ROLLED_BACK', 'RECOVERY_REQUIRED'} else 'FAILED'}: "
+                      f"{result.get('detail', '')}{environment_note}{install_failure or ''}")
+                return 3
+            if environment_mutated:
+                # A missing or unexpected transaction phase means the package
+                # state cannot be paired with a proven source snapshot. Keep a
+                # durable recovery marker instead of pretending the install is
+                # merely failed and ready to run.
+                recovery_state = {
+                    key: state.get(key) for key in ("current_sha", "candidate_sha", "snapshot")
+                } if isinstance(state, dict) else {}
+                _transaction("RECOVERY_REQUIRED", **recovery_state,
+                             failure=f"Pinokio step failed after package mutation: {detail}",
+                             source_rollback="UNAVAILABLE",
+                             environment_rollback="NOT_PERFORMED",
+                             recovery_action="rerun a trusted install/repair flow before starting the app")
+            install_failure = _mark_install_failed(detail)
+            environment_note = (
+                "; Python/Node environment changes were not rolled back; a trusted install/repair is required"
+                if environment_mutated else "")
+            print(f"[update] FAIL Pinokio step failed ({detail}); no active source snapshot was available"
+                  f"{environment_note}")
+            if install_failure:
+                print(install_failure)
+            return 3
+    except Exception as exc:
+        _mark_install_failed(f"Pinokio step failed ({detail}); rollback needs recovery: {exc}")
+        print(f"[update] FAIL Pinokio step failed ({detail}); rollback needs recovery: {exc}")
+        return 3
+
+
+def _mark_install_failed(reason: str) -> str | None:
+    """Keep Pinokio readiness false whenever an update sequence has failed."""
+    result = _run([sys.executable, str(ROOT / "app" / "install_state.py"), "fail",
+                   "--stage", "post_update", "--reason", reason],
+                  cwd=ROOT / "app", check=False, timeout=30)
+    if result.returncode:
+        return f"; install-state failure marker could not be recorded (exit {result.returncode})"
+    return None
+
+
+def ensure_default_config() -> int:
+    """Apply Pinokio's first-run default config copy under the transaction lock."""
+    try:
+        with _transaction_lock():
+            state = _read_transaction()
+            if not state or state.get("phase") not in {"POST_UPDATE_STEPS", "POST_UPDATE_MUTATION"}:
+                raise UpdateError("default configuration copy has no pending update transaction")
+            source = ROOT / "app" / "default_config.yaml"
+            destination = ROOT / "app" / "config.yaml"
+            if not destination.exists() and source.is_file():
+                _atomic_copy(source, destination)
+    except Exception as exc:
+        print(f"[update] FAIL default configuration step failed: {exc}; transaction state is retained for recovery")
+        return 3
+    return 0
 
 
 def sync_branch() -> int:
-    """Move this checkout to the newest code: its own branch, or `main` when that is newer.
-
-    History:
-    - update.js used to run `git checkout main && git pull origin main`, so every device was pinned to
-      `main` however far ahead the working branch was (18 commits on 2026-10-12), and the clone's
-      single-branch refspec meant a fetch never produced or advanced `origin/<branch>`.
-    - 2026-10-12 (e6f6941) made it follow the branch the checkout is ON. Then a device left on a
-      branch that stopped moving followed THAT forever: `perf/sustained-throughput` stayed at
-      e6f6941 while main went 230 commits on, and "Update" on that device kept showing the
-      2026-10-12 app (reported 2026-12-12).
-    - A failure printed "Sync failed" and returned 1, but Pinokio does not stop a script on an exit
-      code, so update.js went on to rebuild the OLD code and finished as if it had updated.
-
-    Now:
-    - the branch on origin is followed unless `main` contains all of it and more (the branch is
-      merely behind main): then the device moves to `main`. A branch with commits of its own (a
-      working branch ahead of main) is still followed;
-    - detached, or a branch origin does not have: `main` (as before);
-    - edits to TRACKED files (an `npm install` fallback rewrites package-lock.json) used to make the
-      fast-forward refuse; they are stashed first, never discarded (`git stash list` shows them);
-    - a checkout with local COMMITS that origin does not have still fails rather than merging, and
-      every failure prints `[update] FAIL`, which update.js stops on.
-    """
-    try:
-        if ALL_BRANCHES_REFSPEC not in _git(
-                "config", "--get-all", "remote.origin.fetch", check=False).splitlines():
-            _git("config", "--add", "remote.origin.fetch", ALL_BRANCHES_REFSPEC)
-            print(f"Widened the fetch refspec to {ALL_BRANCHES_REFSPEC}")
-        _git("fetch", "--prune", "origin")
-        before = _git("rev-parse", "--short", "HEAD", check=False)
-        start = _git("rev-parse", "--abbrev-ref", "HEAD", check=False)
-        on_remote = bool(start and start != "HEAD" and _git(
-            "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{start}", check=False))
-        branch = start
-        if not on_remote:
-            print(f"Checkout is on {start or 'an unknown ref'!r}, which origin does not "
-                  f"have; following {DEFAULT_BRANCH!r} instead")
-            branch = DEFAULT_BRANCH
-        elif start != DEFAULT_BRANCH and _git(
-                "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{DEFAULT_BRANCH}", check=False) \
-                and _behind_default(f"origin/{start}", f"origin/{DEFAULT_BRANCH}"):
-            print(f"Branch {start!r} on origin is behind {DEFAULT_BRANCH!r} (which has all of it and "
-                  f"more); following {DEFAULT_BRANCH!r} instead")
-            branch = DEFAULT_BRANCH
-
-        dirty = _git("status", "--porcelain", "--untracked-files=no", check=False)
-        if dirty:
-            stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
-            _git("stash", "push", "-m", f"roop-update {stamp}: local edits to tracked files")
-            print(f"Local edits to tracked files were stashed, not discarded "
-                  f"(git stash list: 'roop-update {stamp}'):")
-            for line in dirty.splitlines()[:20]:
-                print(f"  {line}")
-
-        if branch != start:
-            _git("checkout", branch)
-        _git("branch", f"--set-upstream-to=origin/{branch}", branch)
-        _git("merge", "--ff-only", f"origin/{branch}")
-        after = _git("rev-parse", "--short", "HEAD", check=False)
-        target = _git("rev-parse", "--short", f"origin/{branch}", check=False)
-        if after != target:
-            raise UpdateError(f"HEAD is {after} but origin/{branch} is {target}")
-    except UpdateError as exc:
-        print(f"Sync failed: {exc}")
-        print("[update] FAIL: the code was NOT updated, so the app would still be the old version. "
-              "Fix the message above (a checkout with local commits must be pushed or reset by hand) "
-              "and run Update again.")
-        return 1
-    print(f"Branch {branch}: {before} -> {after}"
-          + ("" if before != after else " (already current)"))
-    return 0
-
-
-def _behind_default(branch_ref: str, default_ref: str) -> bool:
-    """`default_ref` has every commit of `branch_ref` and at least one more."""
-    if _git("rev-parse", branch_ref, check=False) == _git("rev-parse", default_ref, check=False):
-        return False
-    return _git_ok("merge-base", "--is-ancestor", branch_ref, default_ref)
+    """Explicitly refuse the legacy ungated source-update path."""
+    print("[update] FAIL sync is disabled; source updates require the manifest and publisher trust gates.")
+    return 2
 
 
 def main(argv: Iterable[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "apply", "sync"))
+    parser.add_argument("command", choices=("check", "apply", "sync", "recover", "finalize",
+                                             "post-fail", "post-mutation-start", "repair-complete",
+                                             "ensure-default-config"))
     parser.add_argument("--json", action="store_true", dest="as_json")
+    parser.add_argument("--message", default="", help="short detail for a failed Pinokio post-update step")
+    parser.add_argument("--environment-mutated", action="store_true",
+                        help="the failed post-update step may have changed Python/Node environments")
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.command == "sync":
         return sync_branch()
+    if args.command == "recover":
+        try:
+            result = recover_interrupted_transaction()
+        except Exception as exc:
+            print(f"[update] FAIL recovery could not complete: {exc}")
+            return 3
+        if not result.get("ok"):
+            print(f"[update] FAIL recovery needs attention: {result.get('detail', result.get('status'))}")
+            return 3
+        print(f"[update] Recovery status: {result.get('status')}")
+        return 0
+    if args.command == "finalize":
+        return finalize_post_update()
+    if args.command == "post-mutation-start":
+        return post_update_mutation_started()
+    if args.command == "repair-complete":
+        return repair_complete()
+    if args.command == "post-fail":
+        return fail_post_update(args.message, environment_mutated=args.environment_mutated)
+    if args.command == "ensure-default-config":
+        return ensure_default_config()
     report = check() if args.command == "check" else None
     if args.command == "check":
         print(json.dumps(report, indent=2, sort_keys=True) if args.as_json else _text_report(report))

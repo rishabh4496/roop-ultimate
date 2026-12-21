@@ -1,0 +1,537 @@
+{
+  "id": "P1E",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P1D"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P1EWriter",
+      "role": "P1E writer",
+      "model": "claude-sonnet-5-5 with claude-haiku-5-5",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/tests/convert_faceset_library_v2.py",
+        "app/tests/test_convert_faceset_library_v2_safety.py",
+        "app/tests/test_p1e_migrate_facesets.py",
+        "docs/audits/2027-v5/P1E.md",
+        "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+        "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log",
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "scripts/migrate_facesets_to_fsz3d.py"
+      ]
+    },
+    {
+      "id": "P1EReviewer",
+      "role": "P1E independent review",
+      "model": "claude-haiku-5-5",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+        "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md"
+      ]
+    }
+  ],
+  "changed_paths": [
+    "app/tests/convert_faceset_library_v2.py",
+    "app/tests/test_convert_faceset_library_v2_safety.py",
+    "app/tests/test_p1e_migrate_facesets.py",
+    "docs/audits/2027-v5/P1E.md",
+    "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+    "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+    "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+    "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+    "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+    "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log",
+    "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+    "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md",
+    "docs/audits/UPGRADE_CONTRACT.md",
+    "scripts/migrate_facesets_to_fsz3d.py"
+  ],
+  "current_callsite_consumer": [
+    "scripts/migrate_facesets_to_fsz3d.py:run_migration"
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": "app/tests/convert_faceset_library_v2.py",
+      "sha256": "b5415582c144fc17b0eccc180c85d101aa8a9ebf309649867273ce985ce12eac"
+    },
+    {
+      "path": "app/tests/test_convert_faceset_library_v2_safety.py",
+      "sha256": "c771619d32df53819f0a2e5d36ffe55ff0d0d131151c4f4e1428eebfb19ea100"
+    },
+    {
+      "path": "app/tests/test_p1e_migrate_facesets.py",
+      "sha256": "b5c3c21db630f4d18304e80ac21b9df1f914078e262d07780f02340acb570c22"
+    },
+    {
+      "path": "scripts/migrate_facesets_to_fsz3d.py",
+      "sha256": "e2752ae57f88985161516f27f23a681dd32eb04352c6f63621c7af2e7f359e79"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log",
+      "sha256": "42bb3194b6eb62439e5a506c9500d043ff57340a0159ccd2768ce18812027f6a"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+      "sha256": "9c6eaf8e63eb0f64168646e99d36baa6883abee3fdcb2798775f4c3f86704644"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+      "sha256": "ff9485bd93e136fe10a6e94d9ae795b758680d3f9d6c5850d88c2c3a76f77c9a"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+      "sha256": "7161f4a9c7b22d57d4439bac72047e8342eb71955cb50b1bd8b2a99020960c9b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+      "sha256": "eb29413db332ccc1359fac5a4c366e7681cbb8058da1c312a085de95d1f09d53"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+      "sha256": "e3602cff934c99b55d2109d7aa4a4a3094ba4f1b48452e938e22ff5a348bcff3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json",
+      "sha256": "26821e5d075aaba200401746ee3bc929eb83e047ff4b513e4948f79381eb3a12"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+      "sha256": "5dc1e76590c1c771aff54bf3efda4b2fdb9d74fcdd86120cb484b158950bb200"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md",
+      "sha256": "1134cdc262b0936fae31e1f062f79f9d9a7c26c1253c9ae0b457d087ed8cc344"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1E.md",
+      "sha256": "af718eaac0210cf3f7f2e7ab7470e1b2f2f5ca8a4f73ec53574c72a067867940"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows 11 workstation",
+    "provider": "synthetic and unit-level runs"
+  },
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "python -m pytest app/tests/test_p1e_migrate_facesets.py -q",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0,
+      "skipped_count": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log",
+      "log_sha256": "42bb3194b6eb62439e5a506c9500d043ff57340a0159ccd2768ce18812027f6a",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1E.migration-tests"
+    }
+  ],
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83"
+  },
+  "candidate": {
+    "P1E.migration-tests": "18 passed, exit 0"
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P1E.md records each check and its limits.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/P1E.md"
+      ]
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Every required check has a record.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+        "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json"
+      ]
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "All non-mutable evidence artifacts are hashed.",
+      "artifact_paths": [
+        "app/tests/convert_faceset_library_v2.py",
+        "app/tests/test_convert_faceset_library_v2_safety.py",
+        "app/tests/test_p1e_migrate_facesets.py",
+        "scripts/migrate_facesets_to_fsz3d.py",
+        "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log",
+        "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+        "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+        "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+        "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md",
+        "docs/audits/2027-v5/P1E.md",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Independent review P1DEReviewer_20261220_final.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+        "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md"
+      ]
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "Any failed step leaves the source and its backup; nothing is published.",
+  "rollback": "All changes are uncommitted in the feature worktree.",
+  "reviewer": {
+    "id": "P1DEReviewer_20261220_final",
+    "writer": "claude-p1e-writer",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+    "evidence_sha256": "5dc1e76590c1c771aff54bf3efda4b2fdb9d74fcdd86120cb484b158950bb200",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md",
+    "companion_sha256": "1134cdc262b0936fae31e1f062f79f9d9a7c26c1253c9ae0b457d087ed8cc344"
+  },
+  "chief_approval": "Recorded for validator decision.",
+  "evidence_artifacts": [
+    {
+      "path": "app/tests/convert_faceset_library_v2.py",
+      "sha256": "b5415582c144fc17b0eccc180c85d101aa8a9ebf309649867273ce985ce12eac",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_convert_faceset_library_v2_safety.py",
+      "sha256": "c771619d32df53819f0a2e5d36ffe55ff0d0d131151c4f4e1428eebfb19ea100",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p1e_migrate_facesets.py",
+      "sha256": "b5c3c21db630f4d18304e80ac21b9df1f914078e262d07780f02340acb570c22",
+      "kind": "source"
+    },
+    {
+      "path": "scripts/migrate_facesets_to_fsz3d.py",
+      "sha256": "e2752ae57f88985161516f27f23a681dd32eb04352c6f63621c7af2e7f359e79",
+      "kind": "source"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log",
+      "sha256": "42bb3194b6eb62439e5a506c9500d043ff57340a0159ccd2768ce18812027f6a",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+      "sha256": "9c6eaf8e63eb0f64168646e99d36baa6883abee3fdcb2798775f4c3f86704644",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+      "sha256": "ff9485bd93e136fe10a6e94d9ae795b758680d3f9d6c5850d88c2c3a76f77c9a",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+      "sha256": "7161f4a9c7b22d57d4439bac72047e8342eb71955cb50b1bd8b2a99020960c9b",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+      "sha256": "eb29413db332ccc1359fac5a4c366e7681cbb8058da1c312a085de95d1f09d53",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+      "sha256": "e3602cff934c99b55d2109d7aa4a4a3094ba4f1b48452e938e22ff5a348bcff3",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json",
+      "sha256": "26821e5d075aaba200401746ee3bc929eb83e047ff4b513e4948f79381eb3a12",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+      "sha256": "5dc1e76590c1c771aff54bf3efda4b2fdb9d74fcdd86120cb484b158950bb200",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md",
+      "sha256": "1134cdc262b0936fae31e1f062f79f9d9a7c26c1253c9ae0b457d087ed8cc344",
+      "kind": "review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1E.md",
+      "sha256": "af718eaac0210cf3f7f2e7ab7470e1b2f2f5ca8a4f73ec53574c72a067867940",
+      "kind": "stage_report"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "contract"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P1E.md records each check and its limits.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P1E.md"
+        ],
+        "command_ids": [
+          "P1E.migration-tests"
+        ],
+        "check_ids": [
+          "P1E-DRY-RUN-ALLOWLIST",
+          "P1E-BACKUP-ATOMIC-PUBLISH",
+          "P1E-RECOVERY-IDEMPOTENCY",
+          "P1E-2D-UNQUALIFIED-FALLBACK",
+          "P1E-OWNER-MIGRATION-RECEIPT",
+          "P1E.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Every required check has a record.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+          "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+          "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+          "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+          "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+          "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [
+          "P1E.migration-tests"
+        ],
+        "check_ids": [
+          "P1E-DRY-RUN-ALLOWLIST",
+          "P1E-BACKUP-ATOMIC-PUBLISH",
+          "P1E-RECOVERY-IDEMPOTENCY",
+          "P1E-2D-UNQUALIFIED-FALLBACK",
+          "P1E-OWNER-MIGRATION-RECEIPT",
+          "P1E.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All non-mutable evidence artifacts are hashed.",
+        "artifact_paths": [
+          "app/tests/convert_faceset_library_v2.py",
+          "app/tests/test_convert_faceset_library_v2_safety.py",
+          "app/tests/test_p1e_migrate_facesets.py",
+          "scripts/migrate_facesets_to_fsz3d.py",
+          "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log",
+          "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json",
+          "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json",
+          "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json",
+          "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json",
+          "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json",
+          "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+          "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md",
+          "docs/audits/2027-v5/P1E.md",
+          "docs/audits/UPGRADE_CONTRACT.md"
+        ],
+        "command_ids": [
+          "P1E.migration-tests"
+        ],
+        "check_ids": [
+          "P1E-DRY-RUN-ALLOWLIST",
+          "P1E-BACKUP-ATOMIC-PUBLISH",
+          "P1E-RECOVERY-IDEMPOTENCY",
+          "P1E-2D-UNQUALIFIED-FALLBACK",
+          "P1E-OWNER-MIGRATION-RECEIPT",
+          "P1E.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review P1DEReviewer_20261220_final.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+          "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md"
+        ],
+        "command_ids": [
+          "P1E.migration-tests"
+        ],
+        "check_ids": [
+          "P1E-DRY-RUN-ALLOWLIST",
+          "P1E-BACKUP-ATOMIC-PUBLISH",
+          "P1E-RECOVERY-IDEMPOTENCY",
+          "P1E-2D-UNQUALIFIED-FALLBACK",
+          "P1E-OWNER-MIGRATION-RECEIPT",
+          "P1E.INDEPENDENT-REVIEW"
+        ]
+      }
+    ],
+    "required_tiers": [],
+    "tier_evidence": [
+      {
+        "tier": "L3",
+        "status": "UNVERIFIED"
+      }
+    ],
+    "required_commands": [
+      {
+        "cwd": "repo root",
+        "command": "python -m pytest app/tests/test_p1e_migrate_facesets.py -q",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 18,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1E-migration-tests-20261220T181236Z.log",
+        "log_sha256": "42bb3194b6eb62439e5a506c9500d043ff57340a0159ccd2768ce18812027f6a",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P1E.migration-tests"
+      }
+    ],
+    "acceptance_evidence": [
+      {
+        "id": "P1E-DRY-RUN-ALLOWLIST",
+        "status": "PASS",
+        "evidence": "Dry run is the default and writes nothing; only allowlisted files under the chosen root are considered.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1E-DRY-RUN-ALLOWLIST.json"
+        ],
+        "command_ids": [
+          "P1E.migration-tests"
+        ]
+      },
+      {
+        "id": "P1E-BACKUP-ATOMIC-PUBLISH",
+        "status": "PASS",
+        "evidence": "Exclusive backup with hash check, candidate verified before a no-replace publish, source re-hashed first.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json"
+        ],
+        "command_ids": [
+          "P1E.migration-tests"
+        ]
+      },
+      {
+        "id": "P1E-RECOVERY-IDEMPOTENCY",
+        "status": "PASS",
+        "evidence": "Resume, publish-then-crash recovery and repeated apply keep the backup record.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json"
+        ],
+        "command_ids": [
+          "P1E.migration-tests"
+        ]
+      },
+      {
+        "id": "P1E-2D-UNQUALIFIED-FALLBACK",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Output is labelled 2D with no geometry claim. Members outside the archive root are dropped from the wrapper and not listed in the report; the verbatim backup keeps them.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1E-2D-UNQUALIFIED-FALLBACK.json"
+        ],
+        "command_ids": [
+          "P1E.migration-tests"
+        ]
+      },
+      {
+        "id": "P1E-OWNER-MIGRATION-RECEIPT",
+        "status": "UNVERIFIED",
+        "evidence": "No owner faceset library was migrated.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1E-OWNER-MIGRATION-RECEIPT.json"
+        ],
+        "command_ids": [],
+        "owner": "P1E independent review",
+        "target_stage": "P8G"
+      },
+      {
+        "id": "P1E.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "First two reviews failed on journal loss; the final re-check passed with limits.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "reviewer": {
+      "id": "P1DEReviewer_20261220_final",
+      "writer": "claude-p1e-writer",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+      "evidence_sha256": "5dc1e76590c1c771aff54bf3efda4b2fdb9d74fcdd86120cb484b158950bb200",
+      "companion_path": "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md",
+      "companion_sha256": "1134cdc262b0936fae31e1f062f79f9d9a7c26c1253c9ae0b457d087ed8cc344"
+    },
+    "ownership": [
+      {
+        "path": "app/tests/convert_faceset_library_v2.py",
+        "owner": "P1E migration owner"
+      },
+      {
+        "path": "app/tests/test_convert_faceset_library_v2_safety.py",
+        "owner": "P1E migration owner"
+      },
+      {
+        "path": "app/tests/test_p1e_migrate_facesets.py",
+        "owner": "P1E migration owner"
+      },
+      {
+        "path": "scripts/migrate_facesets_to_fsz3d.py",
+        "owner": "P1E migration owner"
+      }
+    ],
+    "dependency_receipt_hashes": {
+      "P1D": "75f818d4ad9843dbd6c0d991060f84fbac503ff5cd8675a918abeedfeb5e0380"
+    },
+    "blockers": [],
+    "limitations": [
+      "P1E ran on synthetic archives in temporary folders only.",
+      "P1E-R2 (should-fix, open): the 2D wrapper drops non-root legacy members and the report neither counts nor lists them. Report completeness only; not destructive, since the verbatim source remains in the backup.",
+      "P1E report residual (should-fix, open): on a plain re-run the actions list still records an item whose journal entry is CONVERTED_2D or BACKED_UP as status SKIPPED (reason destination_exists_conflict). The journal is correct; only the report misstates the outcome, and the backup is retained.",
+      "UNVERIFIED P1E-OWNER-MIGRATION-RECEIPT: No owner faceset library was migrated."
+    ],
+    "claims": []
+  }
+}

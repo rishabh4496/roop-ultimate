@@ -27,7 +27,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from roop import session_pool                                    # noqa: E402
+from roop import model_integrity, session_pool                    # noqa: E402
 import roop.processors.Enhance_CodeFormer as CF                  # noqa: E402
 
 
@@ -105,6 +105,7 @@ class EnhancerPoolCase(unittest.TestCase):
     def setUp(self):
         self._ort = CF.onnxruntime
         self._resolve = CF.resolve_relative_path
+        self._admit = model_integrity.require_admitted_model_file
         self._cache = dict(session_pool._pool_cache)
         self._manager = session_pool._resource_manager
         session_pool._resource_manager = session_pool.TensorRTResourceManager()
@@ -115,6 +116,8 @@ class EnhancerPoolCase(unittest.TestCase):
             "GraphOptimizationLevel": type("g", (), {"ORT_ENABLE_EXTENDED": 1}),
         })
         CF.resolve_relative_path = lambda p: p
+        # These pooling tests use synthetic model paths and do not test admission.
+        model_integrity.require_admitted_model_file = lambda path: str(path)
         # Sessions are built by roop.strict_session, which uses the real onnxruntime;
         # route its constructor to the stub the way CF.onnxruntime used to be.
         from roop import strict_session
@@ -129,6 +132,7 @@ class EnhancerPoolCase(unittest.TestCase):
         strict_session.create_strictly_accelerated_session = self._factory
         CF.onnxruntime = self._ort
         CF.resolve_relative_path = self._resolve
+        model_integrity.require_admitted_model_file = self._admit
         session_pool._resource_manager = self._manager
         session_pool._pool_cache.clear()
         session_pool._pool_cache.update(self._cache)

@@ -108,12 +108,17 @@ class TestCatalogAndOptions(unittest.TestCase):
         self.assertEqual((rows["facerecognizersf"]["dim"], rows["adaface"]["color_space"],
                           rows["default"]["input"]), (128, "BGR", "112x112"))
         self.assertFalse(any(r["downloaded"] for r in rows.values()))
+        self.assertTrue(all(r["status"] == "blocked" for r in rows.values()))
+        self.assertTrue(all(r["rights_profile"] == "STRICT_FREE" for r in rows.values()))
+        self.assertTrue(all(r["status_reason"] for r in rows.values()))
 
-    def test_downloaded_flag_and_shared_file(self):
+    def test_unadmitted_local_file_is_not_reported_downloaded_and_shared_file(self):
         with tempfile.TemporaryDirectory() as d:
             open(os.path.join(d, "glintr100.onnx"), "wb").close()
             rows = {r["key"]: r for r in ui.model_catalog(d)}
-        self.assertTrue(rows["glintr100"]["downloaded"] and rows["antelopev2"]["downloaded"])
+        self.assertFalse(rows["glintr100"]["downloaded"] or rows["antelopev2"]["downloaded"])
+        self.assertEqual(rows["glintr100"]["status"], "blocked")
+        self.assertIn("outside the repository", rows["glintr100"]["status_reason"])
         self.assertEqual(rows["glintr100"]["same_file_as"], ["antelopev2"])
         self.assertEqual(rows["default"]["same_file_as"], [])
 
@@ -164,7 +169,7 @@ class TestApply(unittest.TestCase):
         out = ui.apply_selection("adaface", "app", self.dir)
         self.set_recognition_model.assert_called_once_with("adaface", None, None, self.dir)
         self.assertEqual((out["changed"], out["reinitialized"], out["downloaded"], out["degraded"]),
-                         (True, True, True, False))
+                         (True, True, False, False))
         self.assertIn("embedding API", out["scope"])
         self.assertIn("AdaFace", out["message"])
 

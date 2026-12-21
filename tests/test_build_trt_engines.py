@@ -2,30 +2,18 @@ from __future__ import annotations
 
 import importlib
 import os
+import sys
 import tempfile
+import types
 import unittest
-import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
+ROOT = str(Path(__file__).resolve().parents[1])
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 builder = importlib.import_module("tools.build_trt_engines")
-
-
-class _Response:
-    def __init__(self, payload: bytes):
-        self._payload = payload
-        self.headers = {"Content-Length": str(len(payload))}
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_args):
-        return False
-
-    def read(self, _size: int = -1):
-        payload, self._payload = self._payload, b""
-        return payload
 
 
 class _FakeSessionOptions:
@@ -101,45 +89,69 @@ class BuildTrtEnginesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             destination = Path(root) / "model.onnx"
             destination.write_bytes(b"already here")
-            with patch.object(builder.urllib.request, "urlopen") as urlopen:
-                result = builder.download_file("https://example.invalid/model.onnx", destination)
-            self.assertEqual(result, destination)
-            urlopen.assert_not_called()
+            with patch("roop.model_integrity.download_resumable") as download:
+                with self.assertRaisesRegex(RuntimeError, "not admitted"):
+                    builder.download_file("https://example.invalid/model.onnx", destination)
+            self.assertEqual(destination.read_bytes(), b"already here")
+            download.assert_not_called()
 
-    def test_offline_mode_rejects_a_missing_model_without_network_access(self):
+    def test_unadmitted_model_is_rejected_before_network_in_offline_mode(self):
         builder._OFFLINE = True
         with tempfile.TemporaryDirectory() as root:
             destination = Path(root) / "missing.onnx"
-            with patch.object(builder.urllib.request, "urlopen") as urlopen:
-                with self.assertRaisesRegex(RuntimeError, "Offline mode"):
+            with patch("roop.model_integrity.download_resumable") as download:
+                with self.assertRaisesRegex(RuntimeError, "not admitted"):
                     builder.download_file("https://example.invalid/model.onnx", destination)
-            urlopen.assert_not_called()
+            download.assert_not_called()
 
-    def test_download_is_atomic_and_removes_partial_file_on_success(self):
-        builder._OFFLINE = False
+    def test_current_builder_artifacts_are_denied_before_download(self):
+        with tempfile.TemporaryDirectory() as root:
+            with patch("roop.model_integrity.download_resumable") as download:
+                for name, artifact_id in builder._BUILDER_ARTIFACT_IDS.items():
+                    self.assertFalse(builder.is_admitted(artifact_id), artifact_id)
+                    with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "not admitted"):
+                        builder.download_file("https://example.invalid/" + name, Path(root) / name)
+            download.assert_not_called()
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_download_does_not_try_fallback_for_unadmitted_artifact(self):
         with tempfile.TemporaryDirectory() as root:
             destination = Path(root) / "model.onnx"
-            with patch.object(builder.urllib.request, "urlopen", return_value=_Response(b"onnx")):
-                result = builder.download_file("https://example.invalid/model.onnx", destination)
-            self.assertEqual(result.read_bytes(), b"onnx")
-            self.assertFalse(Path(str(destination) + ".part").exists())
+            with patch("roop.model_integrity.download_resumable") as download:
+                with self.assertRaisesRegex(RuntimeError, "not admitted"):
+                    builder.download_file(
+                        "https://primary/model.onnx",
+                        destination,
+                        ("https://fallback/model.onnx",),
+                    )
+            download.assert_not_called()
 
-    def test_download_tries_the_public_fallback_after_a_primary_failure(self):
-        with tempfile.TemporaryDirectory() as root:
-            destination = Path(root) / "model.onnx"
-            with patch.object(
-                builder.urllib.request,
-                "urlopen",
-                side_effect=[urllib.error.HTTPError("https://primary", 401, "auth", {}, None), _Response(b"onnx")],
-            ) as urlopen:
-                result = builder.download_file(
-                    "https://primary/model.onnx",
-                    destination,
-                    ("https://fallback/model.onnx",),
-                )
-            self.assertEqual(result.read_bytes(), b"onnx")
-            self.assertEqual(urlopen.call_count, 2)
-            self.assertFalse(Path(str(destination) + ".part").exists())
+    def test_admitted_builder_transfer_uses_shared_verified_transport(self):
+        import hashlib
+        import roop.model_integrity as model_integrity
+
+        url = "https://models.example/inswapper_128.onnx"
+        record = {
+            "id": "trt-builder-inswapper-128",
+            "path": "models/inswapper_128.onnx",
+            "expected_size_bytes": 4,
+            "sha256": hashlib.sha256(b"test").hexdigest(),
+            "acquisition_urls": [url],
+        }
+        destination = builder.REPO_ROOT / record["path"]
+        with patch.object(builder, "load_registry", return_value={record["id"]: record}), \
+                patch.object(builder, "is_admitted", return_value=True), \
+                patch.object(builder, "is_admitted_path", return_value=True), \
+                patch.object(model_integrity, "download_resumable", return_value=str(destination)) as download:
+            result = builder.download_file(url, destination)
+        self.assertEqual(result, destination)
+        download.assert_called_once_with(
+            url,
+            str(destination),
+            expected_size=4,
+            expected_sha256=hashlib.sha256(b"test").hexdigest(),
+            timeout=float(os.environ.get("ROOP_TRT_DOWNLOAD_TIMEOUT", "120")),
+        )
 
     def test_provider_options_include_cache_identity_and_profiles(self):
         with tempfile.TemporaryDirectory() as root:
@@ -218,18 +230,24 @@ class BuildTrtEnginesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             models = self._in_models_dir(root, "inswapper_128.onnx")
             dynamic = models / "inswapper_128_dynamic.onnx"
-            with patch("convert_dynamic_shapes.prepare_dynamic_model", return_value=dynamic) as prepare:
+            converter = types.ModuleType("convert_dynamic_shapes")
+            converter.prepare_dynamic_model = unittest.mock.Mock(return_value=dynamic)
+            with patch.object(builder, "download_file", return_value=models / "inswapper_128.onnx"), \
+                    patch.dict(sys.modules, {"convert_dynamic_shapes": converter}):
                 resolved = builder._resolve_model("inswapper_128.onnx", builder.MODEL_REGISTRY["inswapper_128.onnx"])
             self.assertEqual(resolved.path, dynamic)
             self.assertTrue(resolved.dynamic)
             self.assertEqual(resolved.shapes["max"], "target:8x3x128x128,source:8x512")
-            self.assertEqual(prepare.call_args.kwargs["batches"], [1, 4, 8])
+            self.assertEqual(converter.prepare_dynamic_model.call_args.kwargs["batches"], [1, 4, 8])
 
     def test_a_model_that_cannot_be_made_dynamic_is_built_static_batch_1_and_labelled(self):
         with tempfile.TemporaryDirectory() as root:
             models = self._in_models_dir(root, "GPEN-BFR-512.onnx")
-            with patch("convert_dynamic_shapes.prepare_dynamic_model",
-                       side_effect=RuntimeError("not batch-convertible: batch 4 ...")):
+            converter = types.ModuleType("convert_dynamic_shapes")
+            converter.prepare_dynamic_model = unittest.mock.Mock(
+                side_effect=RuntimeError("not batch-convertible: batch 4 ..."))
+            with patch.object(builder, "download_file", return_value=models / "GPEN-BFR-512.onnx"), \
+                    patch.dict(sys.modules, {"convert_dynamic_shapes": converter}):
                 resolved = builder._resolve_model("GPEN-BFR-512.onnx", builder.MODEL_REGISTRY["GPEN-BFR-512.onnx"])
             self.assertEqual(resolved.path, models / "GPEN-BFR-512.onnx")
             self.assertFalse(resolved.dynamic)
@@ -282,8 +300,12 @@ class BuildTrtEnginesTests(unittest.TestCase):
             return captured["session"]
 
         config = builder.MODEL_REGISTRY[name]
-        with patch.object(builder, "_total_vram_bytes", return_value=vram), \
-                patch("convert_dynamic_shapes.prepare_dynamic_model", side_effect=RuntimeError("static")), \
+        resolved = builder.ResolvedModel(
+            models / name, builder._static_profile(config["shapes"]), False,
+            "synthetic graph fixture; artifact admission is tested separately",
+        )
+        with patch.object(builder, "_resolve_model", return_value=resolved), \
+                patch.object(builder, "_total_vram_bytes", return_value=vram), \
                 patch("roop.strict_session.create_strictly_accelerated_session", side_effect=factory):
             row = builder.compile_engine(name, config, _FakeOrt)
         return row, captured

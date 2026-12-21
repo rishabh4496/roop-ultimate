@@ -75,9 +75,8 @@ class TargetPathResolution(unittest.TestCase):
         directory = os.path.join(_PROJECT, '.pinokio-temp')
         os.makedirs(directory, exist_ok=True)
         target = os.path.join(directory, '_roop_add_path_probe.png')
-        with open(target, 'wb') as fh:
-            # real PNG magic: add_path now checks content against the extension
-            fh.write(b'\x89PNG\r\n\x1a\n' + b'\x00' * 32)
+        from PIL import Image
+        Image.new('RGB', (4, 4)).save(target, format='PNG')
         self.addCleanup(os.unlink, target)
         before = list(self.queue)
         self.addCleanup(lambda: (self.queue.clear(), self.queue.extend(before)))

@@ -1,0 +1,64 @@
+{
+  "reviewer_id": "P0CLenientGateReviewer_20261220",
+  "writer_id": "claude-p0c-lenient-gate-writer",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent re-review of the lenient-by-default V5 stage-ledger validator against the current bytes, with the project owner's answer 'Keep it lenient' on the two open points. SHA-256 (sha256sum) of the current files: scripts/verification/validate_v5_stage_ledger.py = c716f2042e46f176f3c557c1c4b6f371d152c1772648b4a5883f0dca9dde5121; tests/test_v5_stage_ledger.py = faeb3801186d5d2627a9bc963d1bf0dcce77a507bd7d7f9ec14b532a3438506b. Pre-lenient backup (V5_AGENT_HANDOFF/backups-pre-manifest-edit/validate_v5_stage_ledger.pre-lenient.py) = 6e2dfad5e0b83666840ef087ad1218e04f10c4c44e5697b5285796518216560a. pytest tests/test_v5_stage_ledger.py -q: 89 passed, 1 skipped, exit 0.",
+  "findings": [
+    {
+      "status": "carried_forward",
+      "owner": "P0C evidence package refresh",
+      "target_stage": "P8G",
+      "summary": "Owner-accepted limit: a source-suffix evidence file (.py, .js, .yml, .sh and similar) under a product prefix (app/, scripts/, tools/, tests/, .github/ and similar) only warns in lenient mode when its bytes change after review. Verified: replacing tests/fixtures/P0A.py or scripts/verification/P0A.py gives valid=true with a warning in lenient mode and valid=false in strict mode. Non-source evidence stays hard. The owner answered 'Keep it lenient'.",
+      "paths": [
+        "scripts/verification/validate_v5_stage_ledger.py:54-63",
+        "scripts/verification/validate_v5_stage_ledger.py:466-467",
+        "scripts/verification/validate_v5_stage_ledger.py:1262-1263",
+        "tests/test_v5_stage_ledger.py:2019"
+      ]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P0C evidence package refresh",
+      "target_stage": "P8G",
+      "summary": "Owner-accepted limit: an unlisted file under docs/audits/ only warns in lenient mode (validator line 1515). On the real ledger 13 such files now warn, including logs and review records under docs/audits/2027-v5/evidence/. An unlisted file carries no hash claim and no stage relies on it. The owner answered 'Keep it lenient'.",
+      "paths": [
+        "scripts/verification/validate_v5_stage_ledger.py:1513-1518",
+        "docs/audits/2027-v5/evidence/P0C-ledger-fix-focused.log",
+        "docs/audits/2027-v5/evidence/reviews/P0C-independent-review-validator-next-stage-20261220.json"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "Non-source evidence under product paths (.txt, .json, .log) is a hard error in both modes. Re-check on the current bytes confirmed it; this closes the bypass found in the first review.",
+      "paths": [
+        "scripts/verification/validate_v5_stage_ledger.py:47-63",
+        "scripts/verification/validate_v5_stage_ledger.py:1262-1263"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "Path classification fails closed. _is_product_path reuses _ownership_key, which rejects absolute, drive-letter and '..' paths and returns False on error, so the hard branch applies. Casefolding keeps DOCS/AUDITS and Docs/Audits in the docs/audits class, and a docs/audits path cannot start with a product prefix.",
+      "paths": [
+        "scripts/verification/validate_v5_stage_ledger.py:47-63",
+        "tests/test_v5_stage_ledger.py:2019-2027"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "Command-log SHA checks and reviewer-record SHA and identity/decision checks stay hard in both modes. drift() is used only for top-level artifact_sha256 (603), evidence (1263), deferred worktree paths (1491) and the unlisted-path check (1515). Gate references, stage order and dependency hashes are not routed through drift().",
+      "paths": [
+        "scripts/verification/validate_v5_stage_ledger.py:1114",
+        "scripts/verification/validate_v5_stage_ledger.py:1146"
+      ]
+    },
+    {
+      "status": "resolved",
+      "summary": "No new hard errors on the real ledger. Lenient: 5 hard errors (P0C.md and P1B.md top-level and evidence SHA mismatches under docs/audits/, plus next_stage), all already in the old pre-lenient output, and 40 warnings. Strict: 45 errors. The ledger is still invalid in both modes, and lenient mode accepts nothing new.",
+      "paths": [
+        "docs/audits/2027-v5/stage-ledger.json",
+        "docs/audits/2027-v5/P0C.md",
+        "docs/audits/2027-v5/P1B.md"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "stage_id": "P0D",
+  "check_id": "P0D.API-ACCESS",
+  "status": "UNVERIFIED",
+  "evidence_kind": "command",
+  "summary": "Safe-path checks passed, but the API access suite stopped during collection because uvicorn is unavailable; endpoint behavior remains unverified.",
+  "command_ids": [
+    "P0D.safe-path-tests",
+    "P0D.api-access-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0D.safe-path-tests-current-20261220T014104Z.log",
+    "docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log"
+  ],
+  "owner": "P0D integration/environment owner",
+  "target_stage": "P1B",
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P0D.API-ACCESS.json"
+  ],
+  "evidence": "Safe-path checks passed, but the API access suite stopped during collection because uvicorn is unavailable; endpoint behavior remains unverified."
+}

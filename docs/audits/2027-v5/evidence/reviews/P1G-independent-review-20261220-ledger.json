@@ -1,0 +1,46 @@
+{
+  "reviewer_id": "P1FGReviewer_20261220_fixed",
+  "writer_id": "claude-p1g-writer",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent re-review of V5 stage P1G (asset management, review and offline portability) after the writer's fixes; read-only on source. The earlier FAIL record P1G-independent-review-20261220.json/.md is kept unchanged. SHA-256 of reviewed files: app/roop/project_io.py daf95d4f305479ddec15bfc54659fbe9dd00e3fa12f1dd69fd024a8e74b63d05; app/source_gallery.py ac1d6021dffe68b05a0591be9ceec531dbe541284e5e1f9e8868cc61d7dce795; app/roop/faceset_v2.py f62e1131b02b8a6af27f5ccfb7151bea4e89f24f896143572cec79440228c1e0; app/api.py e9070653d7d93348e6b8beb3ae64c269b7e7dfa8abac383a8b73ae12ab746161; app/roop/distributed_render.py 8e0fa34bb0d92161912c633fbae2d1fa4fb77c83c47b7e18addb638e8ab7b6e8; app/roop/nle_interchange.py 678775c6454084a5631a89cc460644afc53b78e4c11fb8e03e55d0063d31b743; app/tests/test_source_identity_pose.py dbf8d1ef43b68ba4a7768f67df17fcf58187074569d19356e8b5e418148a6c7b; app/tests/test_project_media_hash.py f89792fd66478d0161f556a2b8713cab613c26c6510870c23e5be0f06c45de80; app/tests/test_p1g_asset_privacy.py 1b6c1eb71ff9d827c5eb7ac97c39cf377efaa0d3e07f221b1feb8d5327799667. Commands: P1G.asset-tests (repo root, run_pytest.py: test_source_faceset_mapping, test_project_provider_identity, test_project_target_faces_serialization) -> 27 passed, exit 0. Extra (not in the required command): test_source_identity_pose.py, test_project_media_hash.py, test_p1g_asset_privacy.py, test_project_io_nle.py -> 31 passed, 1 skipped, exit 0.",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "P1G-R1 (must-fix) is fixed. Source and target pose labels now come from the detector's yaw: face_pose_label reads index 1 of face.pose, which is (pitch, yaw, roll) in InsightFace order (faceset_v2.py:227-238; source_gallery.py:51-58), and returns 'unknown' when no yaw was measured. The hard-coded 'Front' is gone from app/ outside tests (grep empty). Target poses use the same label (app/api.py, pose lines in the diff). Tests: test_source_identity_pose.py (labels, unknown for missing or NaN yaw, observed DTO). Note for the record: the source label can say 'unknown' where faceset_v2._pose may estimate yaw from keypoints. That is a consistency limit, not a fabrication.",
+      "paths": ["app/source_gallery.py:51-58", "app/source_gallery.py:63-77", "app/roop/faceset_v2.py:227-238", "app/api.py", "app/tests/test_source_identity_pose.py"]
+    },
+    {
+      "status": "resolved",
+      "summary": "P1G-R2 (must-fix) is fixed. resolve_media hashes the candidate and refuses a mismatch or a lost file with MediaMismatchError (project_io.py:78-98). Every render and interchange caller goes through it: distributed_render.py:539, :581, :621; nle_interchange.py:71, :83; project_render.py:113; project_io.py:209, :214. Tests: test_project_media_hash.py covers unchanged, changed, lost, moved-and-relinked, and legacy references.",
+      "paths": ["app/roop/project_io.py:78-98", "app/roop/distributed_render.py:539", "app/roop/distributed_render.py:581", "app/roop/distributed_render.py:621", "app/roop/nle_interchange.py:71", "app/roop/nle_interchange.py:83", "app/roop/project_render.py:113", "app/tests/test_project_media_hash.py"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "Limit: references saved without a hash resolve unchecked (project_io.py:90-93). A reference is hashed only if the file existed at save time (project_io.py:73-74), so a clip that was missing when the project was saved is never verified. The hash is also checked and then the path is opened again, so the bytes can change between check and read (project_io.py:95-96). Both are local-file risks. Target: hash every reference at save and read the bytes once.",
+      "paths": ["app/roop/project_io.py:73-74", "app/roop/project_io.py:90-96"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "P1G-R3 (should-fix) carried. The source DTO id is the absolute local path when the faceset has no stored id (source_gallery.py:66-69 and :77; the ids are set to abspath at :189-190 and :292-293). The writer did not change it. Changing it now breaks 17 batch-queue tests and saved queues, as the coordinator reported. The app is local-only, so the exposure is the user's own filesystem layout in the UI, not a remote disclosure. Target: a stable identity-local id with a migration for saved queues.",
+      "paths": ["app/source_gallery.py:66-77", "app/source_gallery.py:189-190", "app/source_gallery.py:292-293"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "P1G-R4 (should-fix, but an unmet playbook exit item) carried. Lifecycle actions are not implemented: revoke, rebake, relink as a user action, derived-cache removal and safe cancellation. The api.py routes are add, add-folder, remove, move, clear, select and refresh_thumbs only (app/api.py:2137-2249). Hash-verified resolve is the only relink-like behaviour. The owner must accept this deferral explicitly, because the playbook lists these actions for P1G.",
+      "paths": ["app/api.py:2137", "app/api.py:2187", "app/api.py:2220", "app/api.py:2226", "app/api.py:2234", "app/api.py:2240", "app/api.py:2249"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "P1G-AUTHORIZED-ACTIVE-SELECTION is UNVERIFIED, carried as allowed by the manifest. Mapping evidence passes (test_source_faceset_mapping.py:56, :130), but no authorized L3 archive-load test was run.",
+      "paths": ["app/tests/test_source_faceset_mapping.py:56", "app/tests/test_source_faceset_mapping.py:130", "docs/audits/2027-v5/evidence/v5-stage-manifest.json"]
+    }
+  ]
+}

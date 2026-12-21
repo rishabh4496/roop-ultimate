@@ -163,14 +163,16 @@ def probe_segment_with_ffprobe(file_path: str, fps: float = 30.0) -> Tuple[bool,
             return False, 0
         v_stream = streams[0]
         nb_str = v_stream.get("nb_frames")
-        if nb_str and str(nb_str).isdigit() and int(nb_str) > 0:
+        if nb_str is not None and str(nb_str).isdigit() and int(nb_str) > 0:
             return True, int(nb_str)
         # Fall back to duration * fps
         duration = float(v_stream.get("duration") or info.get("format", {}).get("duration", 0.0) or 0.0)
         if duration > 0 and fps > 0:
-            return True, int(round(duration * fps))
-        # Container header read was successful
-        return True, 0
+            derived = int(round(duration * fps))
+            if derived > 0:
+                return True, derived
+        # Fail closed when neither nb_frames nor duration yields a positive frame count.
+        return False, 0
     except Exception as exc:
         _swallowed("journal:probe_segment", exc, "segment failed ffprobe validation")
         return False, 0
@@ -194,12 +196,24 @@ def verify_and_recover_segments(
     verified: List[Dict[str, Any]] = []
     discarded: List[str] = []
     total_frames = 0
+    seg_dir_real = os.path.realpath(seg_dir)
 
     for idx, seg in enumerate(segments):
         fn = seg.get("file", "")
         if not fn:
             break
         full_path = os.path.join(seg_dir, fn)
+        full_real = os.path.realpath(full_path)
+        try:
+            inside_seg_dir = (
+                os.path.commonpath([seg_dir_real, full_real]) == seg_dir_real
+                and full_real != seg_dir_real
+            )
+        except ValueError:
+            inside_seg_dir = False
+        if not inside_seg_dir:
+            _swallowed("journal:path_escape", ValueError(fn), "segment path escapes seg_dir")
+            break
         is_last = (idx == len(segments) - 1)
 
         ok, probed_frames = probe_segment_with_ffprobe(full_path, fps=fps)
@@ -218,8 +232,8 @@ def verify_and_recover_segments(
             # File failed ffprobe verification
             if is_last and discard_truncated_tail:
                 try:
-                    if os.path.isfile(full_path):
-                        os.remove(full_path)
+                    if os.path.isfile(full_real):
+                        os.remove(full_real)
                         discarded.append(full_path)
                         print(f"[Journal] Discarded truncated tail segment: {fn}", flush=True)
                 except OSError as err:
@@ -242,10 +256,17 @@ def build_journal_record(
     current_frame: int,
     status: str = "IN_PROGRESS",
     seg_dir: Optional[str] = None,
+    compute_hash: bool = True,
+    source_sha256: Optional[str] = None,
+    target_sha256: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Assemble a complete journal document."""
-    source_meta = media_receipt(source_path)
-    target_meta = media_receipt(target_path)
+    source_meta = media_receipt(source_path, compute_hash=compute_hash and not source_sha256)
+    if source_sha256:
+        source_meta["sha256"] = str(source_sha256)
+    target_meta = media_receipt(target_path, compute_hash=compute_hash and not target_sha256)
+    if target_sha256:
+        target_meta["sha256"] = str(target_sha256)
     recipe_hash = compute_recipe_hash(payload)
 
     verified_frames = sum(int(s.get("frames", 0) or 0) for s in segments)
@@ -341,6 +362,9 @@ class JournalManager:
     def recover_on_resume(
         self,
         fps: float = 30.0,
+        expected_recipe_hash: Optional[str] = None,
+        expected_source_sha256: Optional[str] = None,
+        expected_target_sha256: Optional[str] = None,
     ) -> Tuple[Optional[Dict[str, Any]], int, List[str]]:
         """Validate journal, probe existing segments with ffprobe, discard truncated tail,
         and return (recovered_journal, resume_frame_index, discarded_files).
@@ -348,6 +372,40 @@ class JournalManager:
         journal = read_journal(self.job_dir)
         if not journal:
             return None, 0, []
+
+        schema = journal.get("journal_schema")
+        if schema != JOURNAL_SCHEMA_VERSION or isinstance(schema, bool):
+            _swallowed(
+                "journal:recover_schema",
+                ValueError(f"unsupported journal_schema {schema!r}"),
+                "journal refused on resume",
+            )
+            return None, 0, []
+
+        if expected_recipe_hash is not None:
+            recorded_recipe = str(journal.get("recipe_hash") or "")
+            if not recorded_recipe or recorded_recipe != str(expected_recipe_hash):
+                _swallowed(
+                    "journal:recover_recipe_mismatch",
+                    ValueError("recipe_hash mismatch"),
+                    "journal refused on resume",
+                )
+                return None, 0, []
+
+        for key, expected_sha in (
+            ("source_media", expected_source_sha256),
+            ("target_media", expected_target_sha256),
+        ):
+            if expected_sha is not None:
+                media = journal.get(key) or {}
+                recorded_sha = str(media.get("sha256") or "")
+                if not recorded_sha or recorded_sha != str(expected_sha):
+                    _swallowed(
+                        f"journal:recover_{key}_sha_mismatch",
+                        ValueError(f"{key} sha256 mismatch"),
+                        "journal refused on resume",
+                    )
+                    return None, 0, []
 
         seg_dir = journal.get("seg_dir") or self.job_dir
         segments = list(journal.get("completed_segments") or [])

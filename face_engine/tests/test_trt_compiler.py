@@ -88,7 +88,7 @@ def test_build_serialize_run_and_timing_cache(tmp_path: Path) -> None:
     gpu = tc.discover_gpu(0)
     result = tc.build_engine(spec, src, "fp32", gpu, root=tmp_path, workspace_bytes=256 << 20)
     assert result.path.exists() and (tmp_path / tc.TIMING_CACHE).stat().st_size > 0
-    engine = tc.TensorRTEngine(result.path)
+    engine = tc.TensorRTEngine(result.path, _allow_unverified_build=True)
     assert engine.input_names == ("x",) and engine.output_names == ("out",)
     assert engine.max_batch == 4
     for batch in (1, 3, 4):  # anywhere inside the profile
@@ -150,31 +150,47 @@ def test_find_engine_refuses_anything_stale(tmp_path: Path, monkeypatch: pytest.
     path = tc.engine_path(spec, gpu, "fp16", tmp_path)
     path.write_bytes(b"engine")
     record = {"ok": True, "tensorrt": trt.__version__, "gpu": {"sm": gpu.sm},
-              "source": tc._stamp(src)}
+              "source": tc._stamp(src), "source_sha256": tc._sha256(src),
+              "graph": tc._stamp(src), "graph_sha256": tc._sha256(src),
+              "engine_sha256": tc._sha256(path)}
     side = path.with_suffix(".json")
     side.write_text(json.dumps(record), encoding="utf-8")
-    assert tc.find_engine("xseg_3", src, "fp16", root=tmp_path) == path
-    assert tc.find_engine_for(src, "fp16", root=tmp_path) == path
-    assert tc.find_engine("xseg_3", src, "fp32", root=tmp_path) is None  # other precision
+    trusted_receipt = {
+        "ok": True,
+        "tensorrt": trt.__version__,
+        "gpu_sm": gpu.sm,
+        "source_sha256": tc._sha256(src),
+        "engine_sha256": tc._sha256(path),
+    }
+    assert tc.find_engine("xseg_3", src, "fp16", root=tmp_path) is None  # no independent receipt
+    assert tc.find_engine("xseg_3", src, "fp16", root=tmp_path, trusted_receipt=trusted_receipt) == path
+    assert tc.find_engine_for(src, "fp16", root=tmp_path, trusted_receipts={"xseg_3": trusted_receipt}) == path
+    assert tc.find_engine("xseg_3", src, "fp32", root=tmp_path, trusted_receipt=trusted_receipt) is None  # other precision
     for bad in ({"ok": False}, {"tensorrt": "9.0"}, {"gpu": {"sm": "75"}}):
         side.write_text(json.dumps({**record, **bad}), encoding="utf-8")
-        assert tc.find_engine("xseg_3", src, "fp16", root=tmp_path) is None, bad
+        assert tc.find_engine("xseg_3", src, "fp16", root=tmp_path, trusted_receipt=trusted_receipt) is None, bad
     side.write_text(json.dumps(record), encoding="utf-8")
     src.write_bytes(b"model v2, a different size")  # the model changed
-    assert tc.find_engine("xseg_3", src, "fp16", root=tmp_path) is None
+    assert tc.find_engine("xseg_3", src, "fp16", root=tmp_path, trusted_receipt=trusted_receipt) is None
 
 
 # ------------------------------------------------------------------ real engine in the pipeline
 def _hyperswap_engine() -> tuple[Path, Path] | None:
+    if not torch.cuda.is_available():
+        return None
     from face_engine.models.zoo import build_default_registry
+    from face_engine.core.registry import ModelUnavailableError
 
-    src = Path(build_default_registry().ensure("hyperswap_1a_256", show_progress=False))
+    try:
+        src = Path(build_default_registry().ensure("hyperswap_1a_256", show_progress=False))
+    except ModelUnavailableError:
+        return None
     found = tc.find_engine("hyperswap_1a_256", src, "fp16")
     return (found, src) if found else None
 
 
 @pytest.mark.skipif(_hyperswap_engine() is None,
-                    reason="no compiled hyperswap_1a_256 fp16 engine (run tools/compile_engines.py)")
+                    reason="no admitted hyperswap model / compiled fp16 engine")
 def test_batched_swapper_uses_the_aot_engine() -> None:
     import cv2
     import insightface

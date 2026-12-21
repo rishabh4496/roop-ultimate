@@ -1,0 +1,19 @@
+{
+  "stage_id": "P0D",
+  "check_id": "P0D.LEGACY-IMPORT",
+  "status": "UNVERIFIED",
+  "evidence_kind": "command",
+  "summary": "The legacy core import suite stopped at missing torch with three failures and three errors; this does not establish a source regression.",
+  "command_ids": [
+    "P0D.legacy-import-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log"
+  ],
+  "owner": "P0D integration/environment owner",
+  "target_stage": "P1B",
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P0D.LEGACY-IMPORT.json"
+  ],
+  "evidence": "The legacy core import suite stopped at missing torch with three failures and three errors; this does not establish a source regression."
+}

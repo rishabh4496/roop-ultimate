@@ -1,0 +1,17 @@
+{
+  "stage_id": "P1F",
+  "check_id": "P1F-MATH-REFERENCE",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "Projection, pose, rasterizer, UV baker, relight and end-to-end synthetic tests pass (87).",
+  "command_ids": [
+    "P1F.geometry-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json"
+  ],
+  "evidence": "Projection, pose, rasterizer, UV baker, relight and end-to-end synthetic tests pass (87)."
+}

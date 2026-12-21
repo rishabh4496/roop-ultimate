@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useFxStore, AMBIENT_QUALITY, prefersReducedMotion } from './fxStore';
+import { useEffectiveMotion } from './motionGovernor';
 import { useTelemetryStore } from '@engine/store/telemetryStore';
 
 // ── The ambient 3D horizon ──────────────────────────────────────────────────
@@ -169,7 +170,9 @@ export default function HorizonCanvas({ busy = false, lite = false }) {
   const ambientPref = useFxStore((s) => s.ambient);
   // Performance mode (and auto-lite while a render runs) removes the canvas altogether: the effect
   // below is cleaned up, which cancels its animation frame, and no WebGL context stays allocated.
-  const ambient = ambientPref && !lite;
+  // Studio Quiet and Instant suspend the canvas; the governor's render rule is the same one.
+  const motion = useEffectiveMotion();
+  const ambient = ambientPref && !lite && motion === 'signature';
   const quality = useFxStore((s) => s.ambientQuality);
   const duringRender = useFxStore((s) => s.ambientDuringRender);
   const parallax = useFxStore((s) => s.parallax);

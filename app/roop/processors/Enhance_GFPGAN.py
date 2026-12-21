@@ -10,7 +10,7 @@ from roop.utilities import resolve_relative_path
 from roop.processors.enhance_common import (is_usable, sized, exclusive,
                                             fp32_trt_providers,
                                             looks_collapsed)
-from roop import session_pool
+from roop import model_integrity, session_pool
 from roop.processors import graph_tune
 
 
@@ -48,7 +48,8 @@ class Enhance_GFPGAN():
 
         self.plugin_options = plugin_options
         if self.model_gfpgan is None:
-            model_path = resolve_relative_path('../models/GFPGANv1.4.onnx')
+            model_path = model_integrity.require_admitted_model_file(
+                resolve_relative_path('../models/GFPGANv1.4.onnx'))
             # FORCED FP32 UNDER TENSORRT, and this one was silent.
             #
             # GFPGAN v1.4 does not survive TensorRT's FP16 kernels, but it does
