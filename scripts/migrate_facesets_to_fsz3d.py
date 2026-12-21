@@ -20,22 +20,25 @@ import stat
 import struct
 import sys
 import tempfile
+import time
 import unicodedata
 import uuid
 import zipfile
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from roop.recognition_registry import get_model_spec  # noqa: E402  (stdlib-only)
+from update_lock import try_acquire_activity_lease  # noqa: E402  (stdlib-only)
 
 MANIFEST_MEMBER = "manifest.json"
 LEGACY_MANIFEST_MEMBER = "fsz3d_manifest.json"
 LEGACY_METADATA_MEMBER = "metadata.json"
 BACKUP_DIR_NAME = "_backup_v2"
 STATE_FILE_NAME = ".fsz3d_migration_state.json"
+TEMP_PREFIX = ".tmp_fsz3d_"
 
 SCHEMA_VERSION = "roop.fsz3d/v3"
 STATE_SCHEMA_VERSION = "fsz3d-migration-state/v1"
@@ -71,6 +74,7 @@ MAX_COMPRESSED_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_ARCHIVE_MEMBERS = 1024
 MAX_MEMBER_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_STATE_BYTES = 64 * 1024 * 1024  # about 750 bytes per faceset, never pruned
 MAX_ARCHIVE_RATIO = 1000.0
 MAX_CENTRAL_DIRECTORY_BYTES = 16 * 1024 * 1024
 MAX_MEMBER_NAME_CHARS = 4096
@@ -324,7 +328,14 @@ def atomic_write_json(path: Path, data: Dict[str, Any]) -> None:
             fh.write(encoded)
             _fsync_file(fh)
         _check_no_link_ancestors(path)
-        os.replace(tmp_name, str(path))
+        for delay in (0.05, 0.1, 0.2, 0.4, 0.8, None):
+            try:
+                os.replace(tmp_name, str(path))
+                break
+            except PermissionError:  # Windows: another process is reading the file right now
+                if delay is None:
+                    raise
+                time.sleep(delay)
     except BaseException:
         try:
             os.unlink(tmp_name)
@@ -451,7 +462,17 @@ def inspect_legacy_fsz(path: Path) -> Tuple[bool, str, Dict[str, Any]]:
                 return False, "no_root_png", {}
     except (OSError, ValueError, zipfile.BadZipFile, zipfile.LargeZipFile,
             RuntimeError, EOFError, zlib.error) as exc:
-        return False, f"zip_error:{type(exc).__name__}", {}
+        return False, f"zip_error:{exc if type(exc) is ValueError else type(exc).__name__}", {}
+
+    # The app has the last word: never convert an archive it would refuse to load.
+    try:
+        from roop.faceset_v2 import read_faceset_archive
+    except ImportError as exc:
+        raise RuntimeError(f"run this script with the app's own Python ({exc})") from exc
+    try:
+        read_faceset_archive(str(path))
+    except (OSError, ValueError) as exc:
+        return False, f"app_cannot_load:{exc}", {}
 
     return True, "ok", {
         "legacy_format": "v2" if has_metadata else "legacy",
@@ -490,6 +511,8 @@ def inventory_directory(root_real: Path) -> Dict[str, Any]:
         for entry in entries:
             name = entry.name
             ep = Path(entry.path)
+            if current == root_real and name in (STATE_FILE_NAME, LOCK_FILE_NAME):
+                continue  # our own files: counting them would change the totals after the first run
             rel = os.path.relpath(str(ep), str(root_real)).replace("\\", "/")
 
             # Reject symlink / junction / reparse escapes before touching metadata or descending.
@@ -547,12 +570,15 @@ def inventory_directory(root_real: Path) -> Dict[str, Any]:
                 invalid.append({"relative_path": rel, "reason": "conflicting_path"})
                 continue
 
+            try:  # first, so a locked or vanished file is not called a corrupt archive
+                src_sha, src_size = sha256_file(ep)
+            except OSError as exc:
+                invalid.append({"relative_path": rel, "reason": f"unreadable:{type(exc).__name__}"})
+                continue
             ok, reason, meta = inspect_legacy_fsz(ep)
             if not ok:
                 invalid.append({"relative_path": rel, "reason": reason})
                 continue
-
-            src_sha, src_size = sha256_file(ep)
             dest_path = ep.with_suffix(".fsz3d")
             dest_rel = os.path.relpath(str(dest_path), str(root_real)).replace("\\", "/")
             valid.append({
@@ -587,10 +613,13 @@ def load_state(state_path: Path, root_real: Path) -> Dict[str, Any]:
             "updated_at_utc": _utc_now(),
             "entries": {},
         }
-    if state_path.stat().st_size > MAX_MANIFEST_BYTES:
+    if state_path.stat().st_size > MAX_STATE_BYTES:
         raise ValueError(f"State journal exceeds size limit: {state_path}")
-    with open(state_path, "r", encoding="utf-8") as fh:
-        data = json.load(fh)
+    try:
+        with open(state_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except ValueError as exc:
+        raise ValueError(f"{state_path} is damaged ({exc}); move it away and run again") from exc
     if not isinstance(data, dict) or data.get("schema_version") != STATE_SCHEMA_VERSION:
         raise ValueError(f"Invalid state journal schema in {state_path}")
     if not isinstance(data.get("entries"), dict):
@@ -640,33 +669,28 @@ def _create_unique_backup(
     if not is_within_root(backup_dir, root_real):
         raise ValueError(f"Backup directory escapes root: {backup_dir}")
 
-    safe_stem = rel_path[:-4].replace("/", "__")
-    backup_name = f"{safe_stem}_{src_sha[:12]}_{tx_id[:8]}.fsz"
+    backup_name = f"{_backup_prefix(rel_path, src_sha)}{tx_id[:8]}.fsz"
     backup_path = backup_dir / backup_name
     backup_rel = f"{BACKUP_DIR_NAME}/{backup_name}"
 
-    created = False
+    # Copied and checked under a temporary name, so a kill cannot leave a partial file that looks like a backup.
+    fd, tmp_name = tempfile.mkstemp(dir=str(backup_dir), prefix=TEMP_PREFIX, suffix=".part")
+    tmp_path = Path(tmp_name)
     try:
-        with open(src_path, "rb") as src_fh, open(backup_path, "xb") as dst_fh:
-            created = True  # "xb" succeeded, so this partial file is ours to remove
+        with os.fdopen(fd, "wb") as dst_fh, open(src_path, "rb") as src_fh:
             shutil.copyfileobj(src_fh, dst_fh, length=1024 * 1024)
             _fsync_file(dst_fh)
+        backup_sha, backup_size = sha256_file(tmp_path)
+        orig_sha_after, orig_size_after = sha256_file(src_path)
+        if backup_sha != src_sha or orig_sha_after != src_sha or backup_size != orig_size_after:
+            raise ValueError("backup_sha256_mismatch")
+        _publish_no_replace(tmp_path, backup_path)
     except BaseException:
-        if created:
-            try:
-                os.unlink(backup_path)
-            except OSError:
-                pass
-        raise
-
-    backup_sha, backup_size = sha256_file(backup_path)
-    orig_sha_after, orig_size_after = sha256_file(src_path)
-    if backup_sha != src_sha or orig_sha_after != src_sha or backup_size != orig_size_after:
         try:
-            os.unlink(backup_path)
+            os.unlink(tmp_path)
         except OSError:
             pass
-        raise ValueError("backup_sha256_mismatch")
+        raise
     return backup_path, backup_rel, backup_sha
 
 
@@ -681,7 +705,7 @@ def _build_fsz3d_candidate(
     _check_no_link_ancestors(dest_dir)
     fd, tmp_name = tempfile.mkstemp(
         dir=str(dest_dir),
-        prefix=".tmp_fsz3d_",
+        prefix=TEMP_PREFIX,
         suffix=".part",
     )
     os.close(fd)
@@ -894,31 +918,65 @@ def _is_resumed_complete(
     return ok
 
 
-def _reusable_backup(
-    entry: Optional[Dict[str, Any]],
-    item: Dict[str, Any],
-    root_real: Path,
-) -> Optional[Tuple[Path, str, str]]:
-    if not entry or entry.get("status") != "BACKED_UP":
-        return None
-    if entry.get("idempotence_key") != item["idempotence_key"]:
-        return None
-    backup_rel = entry.get("backup_path")
-    if not backup_rel:
-        return None
-    backup_path = root_real / backup_rel
-    if not os.path.lexists(str(backup_path)) or is_reparse_or_link(backup_path):
-        return None
+def _verify_without_source(entry: Dict[str, Any], root_real: Path) -> Tuple[bool, str, Dict[str, Any]]:
+    """Verify a converted file whose original is gone; its backup is then the only copy of the source."""
+    dest = root_real / str(entry.get("destination_path"))
+    if not is_within_root(dest, root_real):
+        return False, "journal_path_escapes_root", {}
+    ok, reason, manifest = verify_fsz3d_archive(dest, entry.get("source_sha256"), entry.get("idempotence_key"))
+    if not ok:
+        return False, reason, {}
+    if sha256_file(dest)[0] != entry.get("destination_sha256"):
+        return False, "destination_sha256_mismatch", {}
+    problem = _backup_problem(entry, root_real)
+    return (False, problem, {}) if problem else (True, "ok_source_removed", manifest)
+
+
+def _backup_problem(entry: Dict[str, Any], root_real: Path) -> str:
+    """Why the backup the journal records is unusable, or an empty string if it is intact."""
+    backup = root_real / str(entry.get("backup_path"))
+    if not is_within_root(backup, root_real):
+        return "journal_path_escapes_root"
     try:
-        _check_no_link_ancestors(backup_path)
-    except ValueError:
-        return None
-    if not is_within_root(backup_path, root_real):
-        return None
-    backup_sha, _ = sha256_file(backup_path)
-    if backup_sha != item["source_sha256"]:
-        return None
-    return backup_path, backup_rel, backup_sha
+        _check_no_link_ancestors(backup)
+        return "" if sha256_file(backup)[0] == entry.get("source_sha256") else "backup_sha256_mismatch"
+    except FileNotFoundError:
+        return "backup_missing"
+    except (OSError, ValueError) as exc:
+        return f"verify_error:{type(exc).__name__}"
+
+
+def _backup_prefix(rel_path: str, src_sha: str) -> str:
+    return f"{rel_path[:-4].replace('/', '__')}_{src_sha[:12]}_"
+
+
+def _find_backup(item: Dict[str, Any], root_real: Path) -> Optional[Tuple[Path, str, str]]:
+    """An intact backup of this exact source, even if an interrupted run never recorded it."""
+    backup_dir = root_real / BACKUP_DIR_NAME
+    prefix = _backup_prefix(item["relative_path"], item["source_sha256"])
+    try:
+        _check_no_link_ancestors(backup_dir)
+        for path in sorted(backup_dir.iterdir()):
+            if (path.name.startswith(prefix) and path.name.endswith(".fsz") and not is_reparse_or_link(path)
+                    and sha256_file(path)[0] == item["source_sha256"]):
+                return path, f"{BACKUP_DIR_NAME}/{path.name}", item["source_sha256"]
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _remove_stale_temps(directories: Iterable[Path]) -> None:
+    """Delete temporary files a killed run left behind. Only call while holding the lock."""
+    for directory in directories:
+        if not directory.is_dir() or is_reparse_or_link(directory):
+            continue
+        for path in list(directory.iterdir()):
+            if ((path.name.startswith(TEMP_PREFIX) and path.name.endswith(".part"))
+                    or (path.name.startswith(f".{STATE_FILE_NAME}.") and path.name.endswith(".tmp"))):
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
 
 
 def _ratio_str(num: int, den: int) -> str:
@@ -937,20 +995,12 @@ def run_migration(
     """Run the workflow; ``--apply`` holds an exclusive lock so two runs cannot interleave state."""
     if mode != "apply":
         return _run_migration(raw_dir, mode, resume, report_path)
-    lock_path = validate_root_dir(raw_dir) / LOCK_FILE_NAME
-    try:
-        lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-        raise RuntimeError(f"another migration holds {LOCK_FILE_NAME}; remove it only if no run is active")
-    try:
-        os.write(lock_fd, f"pid={os.getpid()} at={_utc_now()}\n".encode("ascii"))
-        os.close(lock_fd)
+    # The system releases this lock when the process ends, so a killed run never blocks the next one.
+    lease = try_acquire_activity_lease(path=validate_root_dir(raw_dir) / LOCK_FILE_NAME)
+    if lease is None:
+        raise RuntimeError("another migration of this folder is still running")
+    with lease:
         return _run_migration(raw_dir, mode, resume, report_path)
-    finally:
-        try:
-            os.unlink(str(lock_path))
-        except OSError:
-            pass
 
 
 def _run_migration(
@@ -987,23 +1037,47 @@ def _run_migration(
         "verified_failed": 0,
     }
     actions: List[Dict[str, Any]] = []
-    exit_code = 0
+    # An apply that leaves any .fsz unconverted must not look like a clean run.
+    exit_code = 1 if mode == "apply" and invalid_items else 0
+
+    if mode == "apply":
+        _remove_stale_temps({root_real, backup_dir, *(item["dest_path"].parent for item in valid_items)})
 
     if mode == "verify-only":
+        checks = []
         for item in valid_items:
             rel = item["relative_path"]
-            ok, reason, manifest = verify_fsz3d_archive(
+            result = verify_fsz3d_archive(
                 item["dest_path"],
                 expected_source_sha=item["source_sha256"],
                 expected_idempotence_key=item["idempotence_key"],
             )
+            if result[0] and entries.get(rel, {}).get("status") == "CONVERTED_2D":
+                problem = _backup_problem(entries[rel], root_real)
+                if problem:
+                    result = (False, problem, {})
+            checks.append((rel, item["dest_relative_path"], result))
+        # Originals may have been removed after conversion: check those outputs from the journal,
+        # then any .fsz3d that neither an original nor the journal accounts for.
+        seen = {_norm(dest_rel) for _, dest_rel, _ in checks}
+        for rel, entry in sorted(entries.items()):
+            dest_rel = str(entry.get("destination_path"))
+            if entry.get("status") == "CONVERTED_2D" and _norm(dest_rel) not in seen:
+                seen.add(_norm(dest_rel))
+                checks.append((rel, dest_rel, _verify_without_source(entry, root_real)))
+        for item in excluded_items:
+            rel = item["relative_path"]
+            if item["reason"] == "already_fsz3d" and _norm(rel) not in seen:
+                ok, reason, manifest = verify_fsz3d_archive(root_real / rel)
+                checks.append((rel, rel, (ok, "ok_no_journal_entry" if ok else reason, manifest)))
+        for rel, dest_rel, (ok, reason, manifest) in checks:
             if ok:
                 counts["verified_ok"] += 1
                 actions.append({
                     "relative_path": rel,
                     "status": "VERIFIED_OK",
-                    "reason": "ok",
-                    "destination_path": item["dest_relative_path"],
+                    "reason": reason,
+                    "destination_path": dest_rel,
                     "geometry_tier": manifest.get("geometry_tier"),
                 })
             else:
@@ -1013,7 +1087,7 @@ def _run_migration(
                     "relative_path": rel,
                     "status": "VERIFIED_FAILED",
                     "reason": reason,
-                    "destination_path": item["dest_relative_path"],
+                    "destination_path": dest_rel,
                 })
         disk_check: Optional[Dict[str, Any]] = None
     else:
@@ -1027,27 +1101,19 @@ def _run_migration(
                 continue
             dest = item["dest_path"]
             if os.path.lexists(str(dest)):
-                # A crash after the atomic publish but before the state save leaves BACKED_UP
-                # with a valid destination: adopt it instead of recording a false SKIPPED.
-                if (mode == "apply" and resume and prior and prior.get("status") == "BACKED_UP"
-                        and not is_reparse_or_link(dest)
-                        and _reusable_backup(prior, item, root_real)
+                # The output verifies for this exact source: report that, not a conflict.
+                if (not is_reparse_or_link(dest)
                         and verify_fsz3d_archive(
                             dest,
                             expected_source_sha=item["source_sha256"],
                             expected_idempotence_key=item["idempotence_key"],
                         )[0]):
-                    plan.append((item, "RECOVERED", "published_before_state_saved"))
-                    continue
-                # Journal already says this item is done and its output verifies: report that, not a conflict.
-                if (prior and prior.get("status") in ("CONVERTED_2D", "BACKED_UP")
-                        and not is_reparse_or_link(dest)
-                        and verify_fsz3d_archive(
-                            dest,
-                            expected_source_sha=item["source_sha256"],
-                            expected_idempotence_key=item["idempotence_key"],
-                        )[0]):
-                    plan.append((item, "ALREADY_CONVERTED", prior["status"].lower()))
+                    prior_status = (prior or {}).get("status", "missing")
+                    # Published, but an interruption or a lost journal left no record of it: write one.
+                    if mode == "apply" and prior_status != "CONVERTED_2D" and _find_backup(item, root_real):
+                        plan.append((item, "RECOVERED", "published_before_state_saved"))
+                        continue
+                    plan.append((item, "ALREADY_CONVERTED", prior_status.lower()))
                     continue
                 reason ="destination_is_reparse_or_link" if is_reparse_or_link(dest) else "destination_exists_conflict"
                 plan.append((item, "SKIPPED", reason))
@@ -1085,11 +1151,16 @@ def _run_migration(
                 })
                 continue
             if action_kind == "RECOVERED":
-                prior = entries[rel]
+                found = _find_backup(item, root_real)
+                if found is None:
+                    raise RuntimeError(f"the backup of {rel} disappeared during the run")
+                tx_id = entries.get(rel, {}).get("transaction_id") or uuid.uuid4().hex
                 dest_sha, dest_size = sha256_file(item["dest_path"])
                 counts["converted_2d"] += 1
                 entries[rel] = {
-                    **{k: prior[k] for k in ("transaction_id", "backup_path", "backup_sha256")},
+                    "transaction_id": tx_id,
+                    "backup_path": found[1],
+                    "backup_sha256": found[2],
                     "idempotence_key": item["idempotence_key"],
                     "status": "CONVERTED_2D",
                     "reason": reason,
@@ -1106,9 +1177,9 @@ def _run_migration(
                     "relative_path": rel,
                     "status": "CONVERTED_2D",
                     "reason": reason,
-                    "transaction_id": prior["transaction_id"],
+                    "transaction_id": tx_id,
                     "idempotence_key": item["idempotence_key"],
-                    "backup_path": prior["backup_path"],
+                    "backup_path": found[1],
                     "destination_path": item["dest_relative_path"],
                     "destination_sha256": dest_sha,
                     "geometry_tier": GEOMETRY_TIER,
@@ -1129,6 +1200,8 @@ def _run_migration(
                 continue
             if action_kind == "SKIPPED":
                 counts["skipped"] += 1
+                if mode == "apply":
+                    exit_code = 1
                 # An entry with a backup path is the only record of that backup; a later skip must not replace it.
                 if mode == "apply" and state is not None and not entries.get(rel, {}).get("backup_path"):
                     entries[rel] = {
@@ -1168,7 +1241,7 @@ def _run_migration(
             # Explicit --apply path (non-destructive transaction).
             assert state is not None
             prior = entries.get(rel)
-            reused = _reusable_backup(prior, item, root_real) if resume else None
+            reused = _find_backup(item, root_real)
             tx_id = prior["transaction_id"] if reused and prior else uuid.uuid4().hex
 
             if not reused:
@@ -1275,6 +1348,7 @@ def _run_migration(
                 exit_code = 1
                 err_reason = str(exc) or type(exc).__name__
                 entries[rel] = {
+                    **{k: entries[rel][k] for k in ("backup_path", "backup_sha256") if k in entries[rel]},
                     "transaction_id": tx_id,
                     "idempotence_key": item["idempotence_key"],
                     "status": "FAILED",
@@ -1304,7 +1378,12 @@ def _run_migration(
         disk_check=disk_check,
     )
     if report_path:
-        atomic_write_json(Path(report_path), report)
+        try:
+            atomic_write_json(Path(report_path), report)
+        except (OSError, ValueError) as exc:
+            # The work is done and recorded in the journal; say only what failed.
+            report["error"] = f"report_not_written:{exc}"
+            return 2, report
     return exit_code, report
 
 
@@ -1340,7 +1419,8 @@ def _build_report(
             "invalid_of_discovered": _ratio_str(counts["invalid"], disc),
             "excluded_of_discovered": _ratio_str(counts["excluded"], disc),
             "converted_2d_of_valid": _ratio_str(counts["converted_2d"], val),
-            "verified_ok_of_valid": _ratio_str(counts["verified_ok"], val),
+            "verified_ok_of_checked": _ratio_str(
+                counts["verified_ok"], counts["verified_ok"] + counts["verified_failed"]),
         },
         "disk_check": disk_check,
         "actions": actions,
@@ -1351,7 +1431,9 @@ def _build_report(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Non-destructive legacy .fsz -> .fsz3d (2D wrapper) migrator."
+        description="Non-destructive legacy .fsz -> .fsz3d (2D wrapper) migrator. Run it with the app's Python.",
+        epilog=f"Originals are never changed or deleted. If you remove one yourself, restore it by copying its file "
+               f"from {BACKUP_DIR_NAME} back to its old name; 'backup_path' in {STATE_FILE_NAME} says which is which.",
     )
     parser.add_argument("--dir", required=True, dest="target_dir", help="Faceset directory (realpath verified).")
     mode_group = parser.add_mutually_exclusive_group()

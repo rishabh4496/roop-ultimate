@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import zipfile
 from collections import namedtuple
 from pathlib import Path
@@ -46,6 +47,11 @@ def _write_fsz(
         for name, data in (extra_members or {}).items():
             zf.writestr(name, data)
     return path
+
+
+def _metadata(*members: str, **extra) -> dict:
+    return {"schema": faceset_v2.FORMAT_NAME, "version": faceset_v2.FORMAT_VERSION,
+            "sources": [{"reference_member": member} for member in members], **extra}
 
 
 def _make_junction(link_path: Path, target_path: Path) -> bool:
@@ -106,7 +112,7 @@ def test_inventory_exclusions_and_invalid_archives(tmp_path: Path) -> None:
     faces = tmp_path / "faces"
     faces.mkdir()
     _write_fsz(faces / "good.fsz", {"face.png": _FAKE_PNG_A})
-    _write_fsz(faces / "good_v2.fsz", {"face.png": _FAKE_PNG_B}, metadata={"version": 2})
+    _write_fsz(faces / "good_v2.fsz", {"face.png": _FAKE_PNG_B}, metadata=_metadata("face.png"))
 
     # Excluded items.
     _write_fsz(faces / "_backup_v2" / "old.fsz")
@@ -195,7 +201,7 @@ def test_disk_space_check_aborts_apply_before_writing(tmp_path: Path, monkeypatc
 def test_apply_creates_verified_backup_and_honest_2d_fsz3d(tmp_path: Path) -> None:
     faces = tmp_path / "faces"
     faces.mkdir()
-    metadata = {"version": 2, "entries": [{"file": "face0.png"}]}
+    metadata = _metadata("face0.png", "face1.png")
     src = _write_fsz(faces / "alice.fsz", {"face0.png": _FAKE_PNG_A, "face1.png": _FAKE_PNG_B}, metadata=metadata)
     orig_bytes = src.read_bytes()
     orig_sha, _ = migrator.sha256_file(src)
@@ -342,7 +348,7 @@ def test_does_not_overwrite_different_existing_destination(tmp_path: Path) -> No
     dest.write_bytes(sentinel)
 
     code, rep = migrator.run_migration(str(faces), mode="apply")
-    assert code == 0
+    assert code == 1  # dana was not converted
     _assert_invariant(rep)
     assert rep["counts"]["skipped"] == 1
     assert rep["counts"]["converted_2d"] == 0
@@ -372,7 +378,7 @@ def test_verify_only_passes_then_catches_missing_and_tampered(tmp_path: Path) ->
     code_ok, rep_ok = migrator.run_migration(str(faces), mode="verify-only")
     assert code_ok == 0
     assert rep_ok["counts"]["verified_ok"] == 1
-    assert rep_ok["denominators"]["verified_ok_of_valid"] == "1/1"
+    assert rep_ok["denominators"]["verified_ok_of_checked"] == "1/1"
 
     # Tamper with geometry_tier claim -> verify-only fails closed.
     dest = faces / "eve.fsz3d"
@@ -389,6 +395,34 @@ def test_verify_only_passes_then_catches_missing_and_tampered(tmp_path: Path) ->
     assert code_bad == 1
     assert rep_bad["counts"]["verified_failed"] == 1
     assert rep_bad["actions"][0]["reason"] == "unexpected_geometry_claim"
+
+
+def test_verify_only_checks_outputs_whose_originals_were_removed(tmp_path: Path) -> None:
+    faces = tmp_path / "faces"
+    for name in ("a", "b", "c", "d"):
+        _write_fsz(faces / f"{name}.fsz", {"0.png": _FAKE_PNG_A + name.encode()})
+    assert migrator.run_migration(str(faces), mode="apply")[0] == 0
+    for original in faces.glob("*.fsz"):
+        original.unlink()
+
+    code, report = migrator.run_migration(str(faces), mode="verify-only")
+    assert code == 0
+    assert report["denominators"]["verified_ok_of_checked"] == "4/4"
+
+    (faces / "a.fsz3d").unlink()
+    (faces / "b.fsz3d").write_bytes(b"damaged")
+    next((faces / "_backup_v2").glob("c_*.fsz")).unlink()
+    code, report = migrator.run_migration(str(faces), mode="verify-only")
+    assert code == 1
+    assert {a["relative_path"]: a["reason"] for a in report["actions"]} == {
+        "a.fsz": "missing_output", "b.fsz": "invalid_fsz3d_zip",
+        "c.fsz": "backup_missing", "d.fsz": "ok_source_removed"}
+
+    (faces / migrator.STATE_FILE_NAME).unlink()
+    code, report = migrator.run_migration(str(faces), mode="verify-only")
+    assert code == 1
+    assert {a["relative_path"]: a["reason"] for a in report["actions"]} == {
+        "b.fsz3d": "invalid_fsz3d_zip", "c.fsz3d": "ok_no_journal_entry", "d.fsz3d": "ok_no_journal_entry"}
 
 
 def test_inspector_rejects_ambiguous_paths_links_and_oversized_members(
@@ -535,15 +569,20 @@ def test_apply_refuses_while_another_run_holds_the_lock_and_releases_it_after(tm
     faces.mkdir()
     src = _write_fsz(faces / "gwen.fsz", {"g.png": _FAKE_PNG_A})
     lock = faces / migrator.LOCK_FILE_NAME
-    lock.write_text("pid=1", encoding="utf-8")
+    # Another process holds the lock, then is killed without releasing it.
+    holder = subprocess.Popen(
+        [sys.executable, "-c", "import sys, time; from pathlib import Path; from update_lock import *\n"
+         "lease = try_acquire_activity_lease(path=Path(sys.argv[1])); print('held', flush=True); time.sleep(60)",
+         str(lock)], cwd=WORKTREE_ROOT / "app", stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        assert migrator.main(["--dir", str(faces), "--apply"]) == 2
+        assert not (faces / "gwen.fsz3d").exists() and not (faces / "_backup_v2").exists()
+    finally:
+        holder.kill()
+        holder.communicate()
 
-    assert migrator.main(["--dir", str(faces), "--apply"]) == 2
-    assert lock.exists()  # someone else's lock is never removed
-    assert not (faces / "gwen.fsz3d").exists() and not (faces / "_backup_v2").exists()
-
-    lock.unlink()
     assert migrator.main(["--dir", str(faces), "--apply"]) == 0
-    assert not lock.exists()
     assert src.exists() and (faces / "gwen.fsz3d").exists()
 
 
@@ -567,7 +606,7 @@ def test_legacy_migration_refuses_to_overwrite_its_source(tmp_path: Path) -> Non
     assert source.read_bytes() == before
 
 
-def test_a_plain_apply_keeps_the_backed_up_entry_left_by_a_crash(tmp_path: Path) -> None:
+def test_a_plain_apply_completes_the_entry_left_by_a_crash_and_keeps_its_backup(tmp_path: Path) -> None:
     faces = tmp_path / "faces"
     _write_fsz(faces / "hana.fsz")
     assert migrator.run_migration(str(faces), mode="apply")[0] == 0
@@ -577,7 +616,9 @@ def test_a_plain_apply_keeps_the_backed_up_entry_left_by_a_crash(tmp_path: Path)
     state_path.write_text(json.dumps(state), encoding="utf-8")
     assert migrator.run_migration(str(faces), mode="apply")[0] == 0
     entry = json.loads(state_path.read_text(encoding="utf-8"))["entries"]["hana.fsz"]
-    assert entry == state["entries"]["hana.fsz"]
+    assert entry["status"] == "CONVERTED_2D"
+    for key in ("transaction_id", "backup_path", "backup_sha256", "destination_sha256"):
+        assert entry[key] == state["entries"]["hana.fsz"][key]
 
 
 def load_tests(loader, tests, pattern):
@@ -627,11 +668,123 @@ def test_plain_rerun_reports_already_converted_not_conflict_skip(tmp_path: Path)
     assert (faces / "ivy.fsz3d").read_bytes() == dest_before
 
 
+def test_an_archive_the_app_refuses_is_not_converted(tmp_path: Path) -> None:
+    for metadata in ({}, _metadata("missing.png"), _metadata("face0.png", version=None)):
+        ok, reason, _ = migrator.inspect_legacy_fsz(_write_fsz(tmp_path / "a.fsz", metadata=metadata))
+        assert not ok and reason.startswith("app_cannot_load:")
+    archive = _write_fsz(tmp_path / "b.fsz", extra_members={"com\u00b9.png": _FAKE_PNG_A})
+    assert migrator.inspect_legacy_fsz(archive)[1].startswith("app_cannot_load:")
+
+
+def test_retry_after_a_failed_publish_reuses_the_backup(tmp_path: Path, monkeypatch) -> None:
+    faces = tmp_path / "faces"
+    _write_fsz(faces / "jan.fsz")
+
+    def boom(*_args):
+        raise PermissionError("locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(migrator, "_publish_no_replace", boom)
+        assert migrator.run_migration(str(faces), mode="apply")[0] == 1
+    assert migrator.run_migration(str(faces), mode="apply")[0] == 0
+    assert len(list((faces / "_backup_v2").iterdir())) == 1
+    assert migrator.run_migration(str(faces), mode="verify-only")[0] == 0
+
+
+def test_a_killed_run_is_finished_by_the_next_one(tmp_path: Path) -> None:
+    """Kill a real process at each step; one more --apply must finish with one backup and a true journal."""
+    kill_at = {"copy": "migrator.shutil.copyfileobj", "backed_up": "migrator._build_fsz3d_candidate",
+               "built": "migrator._publish_no_replace", "published": "migrator.sha256_file"}
+    for step, target in kill_at.items():
+        faces = tmp_path / step
+        _write_fsz(faces / "ned.fsz")
+        condition = {"built": "str(a[1]).endswith('.fsz3d')", "published": "str(a[0]).endswith('.fsz3d')"}.get(step, "True")
+        code = f"""
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("migrator", sys.argv[1]); migrator = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(migrator)
+real = {target}
+def die(*a, **k):
+    if {condition}: os._exit(9)
+    return real(*a, **k)
+{target} = die
+migrator.run_migration(sys.argv[2], mode="apply")
+"""
+        assert subprocess.run([sys.executable, "-c", code, str(SCRIPT_PATH), str(faces)]).returncode == 9, step
+        if step == "published":
+            (faces / migrator.STATE_FILE_NAME).unlink()
+        code, rep = migrator.run_migration(str(faces), mode="apply")
+        assert code == 0 and rep["actions"][0]["status"] == "CONVERTED_2D", step
+        assert len(list((faces / "_backup_v2").iterdir())) == 1, step
+        assert not list(faces.glob("*.part")), step
+        (faces / "ned.fsz").unlink()
+        code, rep = migrator.run_migration(str(faces), mode="verify-only")
+        assert code == 0 and rep["actions"][0]["reason"] == "ok_source_removed", step
+
+
+def test_an_unreadable_file_or_report_does_not_stop_the_rest(tmp_path: Path, monkeypatch) -> None:
+    faces = tmp_path / "faces"
+    for name in ("lou", "max"):
+        _write_fsz(faces / f"{name}.fsz")
+    real_sha = migrator.sha256_file
+
+    def locked(path):
+        if Path(path).name == "lou.fsz":
+            raise PermissionError("in use")
+        return real_sha(path)
+
+    monkeypatch.setattr(migrator, "sha256_file", locked)
+    code, rep = migrator.run_migration(str(faces), mode="apply", report_path=str(faces / "max.fsz" / "r.json"))
+    assert code == 2 and rep["error"].startswith("report_not_written:")
+    assert rep["invalid"] == [{"relative_path": "lou.fsz", "reason": "unreadable:PermissionError"}]
+    assert rep["counts"]["converted_2d"] == 1 and (faces / "max.fsz3d").exists()
+
+
+def test_a_journal_being_read_by_someone_else_is_still_updated(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    migrator.atomic_write_json(path, {"n": 1})
+    reader = open(path, "rb")
+    timer = threading.Timer(0.2, reader.close)
+    timer.start()
+    migrator.atomic_write_json(path, {"n": 2})
+    timer.join()
+    assert json.loads(path.read_text(encoding="utf-8")) == {"n": 2}
+
+
+def test_a_journal_over_one_megabyte_still_loads(tmp_path: Path) -> None:
+    state = migrator.load_state(tmp_path / "state.json", tmp_path)
+    state["entries"] = {f"{i}.fsz": {"reason": "x" * 700} for i in range(2000)}
+    migrator.save_state(tmp_path / "state.json", state)
+    assert len(migrator.load_state(tmp_path / "state.json", tmp_path)["entries"]) == 2000
+
+
+def test_reports_do_not_hide_problems(tmp_path: Path) -> None:
+    faces = tmp_path / "faces"
+    _write_fsz(faces / "kim.fsz")
+    before = migrator.run_migration(str(faces))[1]["counts"]["discovered"]
+    assert migrator.run_migration(str(faces), mode="apply")[0] == 0
+    # The new .fsz3d and _backup_v2 are counted; the journal is not.
+    assert migrator.run_migration(str(faces))[1]["counts"]["discovered"] == before + 2
+
+    next((faces / "_backup_v2").iterdir()).write_bytes(b"damaged")
+    code, rep = migrator.run_migration(str(faces), mode="verify-only")
+    assert code == 1 and rep["actions"][0]["reason"] == "backup_sha256_mismatch"
+
+    (faces / migrator.STATE_FILE_NAME).unlink()
+    for mode in ("dry-run", "apply"):
+        code, rep = migrator.run_migration(str(faces), mode=mode)
+        assert code == 0 and rep["actions"][0]["status"] == "ALREADY_CONVERTED"
+
+    (faces / "broken.fsz").write_bytes(b"not a zip")
+    assert migrator.run_migration(str(faces), mode="apply")[0] == 1
+
+
 def test_another_recognition_space_is_refused_not_relabelled(tmp_path: Path) -> None:
     from roop.recognition_registry import get_model_spec
     for name, expected in (("default", "ok"), ("adaface", "recognition_namespace_mismatch")):
         space = get_model_spec(name).embedding_space_id
-        for metadata in ({"embedding_space_id": space},
-                         {"sources": [{"identity": {"embedding_space_id": space}}]}):
+        for metadata in (_metadata("face0.png", embedding_space_id=space),
+                         _metadata(sources=[{"reference_member": "face0.png",
+                                             "identity": {"embedding_space_id": space}}])):
             archive = _write_fsz(tmp_path / f"{name}.fsz", metadata=metadata)
             assert migrator.inspect_legacy_fsz(archive)[1] == expected
