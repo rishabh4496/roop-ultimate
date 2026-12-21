@@ -50,6 +50,24 @@ def test_provider_listing_does_not_claim_model_validation_and_assets_are_explici
     recorded = registry.register_asset("synthetic-head-test-only", asset)
     assert recorded.synthetic is True
     assert recorded.provenance_status == "unverified"
+    assert recorded.geometry_validated is True and recorded.uv_validated is True
+
+
+def test_registration_derives_validation_flags_from_real_topology():
+    asset = create_synthetic_head_fixture(rings=3, segments=6)
+    registry = CapabilityRegistry()
+    flipped = asset.triangles.copy()
+    flipped[0] = flipped[0][::-1]  # one reversed face: adjacent faces now disagree on winding
+    broken = replace(asset, triangles=flipped)
+    recorded = registry.register_asset("broken", broken)
+    assert recorded.geometry_validated is False and recorded.uv_validated is False
+
+
+def test_registered_support_flags_are_read_only():
+    asset = create_synthetic_head_fixture(rings=3, segments=6)
+    recorded = CapabilityRegistry().register_asset("a", asset, support={"x": True})
+    with pytest.raises(TypeError):
+        recorded.support["x"] = False
 
 
 def test_cache_key_binds_asset_inputs_calibration_crop_config_and_code_version():
@@ -97,3 +115,12 @@ def test_versioned_json_metadata_is_atomically_serialized(tmp_path):
     write_json_atomic(destination, {"status": "ready", "frame_ids": [3, 4]}, schema_version=7)
     data = json.loads(destination.read_text(encoding="utf-8"))
     assert data == {"schema_version": 7, "payload": {"status": "ready", "frame_ids": [3, 4]}}
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

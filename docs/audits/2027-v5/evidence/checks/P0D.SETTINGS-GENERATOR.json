@@ -1,0 +1,17 @@
+{
+  "stage_id": "P0D",
+  "check_id": "P0D.SETTINGS-GENERATOR",
+  "status": "PASS",
+  "evidence_kind": "command",
+  "summary": "The generated settings check passed using the existing Python 3.10 app environment; no dependency was installed.",
+  "command_ids": [
+    "P0D.settings-generated"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0D.settings-generated-current-20261220T015141Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P0D.SETTINGS-GENERATOR.json"
+  ],
+  "evidence": "The generated settings check passed using the existing Python 3.10 app environment; no dependency was installed."
+}

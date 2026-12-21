@@ -1,0 +1,76 @@
+{
+  "stage": "P2A",
+  "summary": "Observation DTO, bounded thread-safe rescue budget, holdout scoring helpers, exact rotation/SAR coordinate math, and passing detection/rotation/oracle suites. Bound as PASS_WITH_LIMITS because no authorized real-media 270-degree/mixed-roll/clip-edge baseline, sealed holdout run, or live latency/VRAM measurements were executed; independent review found 0 HIGH/MEDIUM defects and 6 LOW hardening/wiring notes.",
+  "owner": "P2A detection owner",
+  "tiers": {},
+  "changed_paths": [
+    "app/roop/rescue_budget.py",
+    "app/roop/observation_dto.py",
+    "app/roop/detection_holdout.py",
+    "app/roop/observation_geometry.py",
+    "app/roop/face_util.py",
+    "app/tests/test_p2a_rescue_budget.py",
+    "app/tests/test_p2a_observation_dto.py",
+    "app/tests/test_p2a_detection_holdout.py",
+    "app/tests/test_p2a_rotation_oracle.py",
+    "app/tests/test_p2a_rotation_contract.py",
+    "app/tests/test_p2_rotation_geometry.py"
+  ],
+  "consumers": [
+    "app/roop/face_util.py:_detect_faces",
+    "app/roop/face_util.py:_rescue_rotated",
+    "app/roop/face_util.py:estimate_norm",
+    "app/roop/face_util.py:_inverse_rotate_point_array"
+  ],
+  "checks": {
+    "P2A.OBSERVATION_BASELINE": {
+      "status": "PASS_WITH_LIMITS",
+      "summary": "Immutable FaceObservation DTO and detection baseline suites pass (86 passed / 11 subtests; 89 passed / 1390 subtests). Synthetic/unit baseline only; NO authorized real-media 270-degree/mixed-roll/clip-edge baseline executed.",
+      "paths": [
+        "app/roop/observation_dto.py",
+        "app/tests/test_p2a_observation_dto.py"
+      ]
+    },
+    "P2A.ROTATION_COORDINATES": {
+      "status": "PASS_WITH_LIMITS",
+      "summary": "Exact CW 90/180/270 pixel-centre and half-open box corner transforms, SAR sanitization, and exhaustive rotation oracle tests pass. Real-media EXIF/track rotation footage NOT RUN.",
+      "paths": [
+        "app/roop/observation_geometry.py",
+        "app/roop/face_util.py",
+        "app/tests/test_p2a_rotation_oracle.py",
+        "app/tests/test_p2a_rotation_contract.py",
+        "app/tests/test_p2_rotation_geometry.py"
+      ]
+    },
+    "P2A.RESCUE_HOLDOUT": {
+      "status": "PASS_WITH_LIMITS",
+      "summary": "Bounded RescueBudget (lock, max_concurrent lease cap, bounded needs_review list) and holdout scoring arithmetic (one-to-one IoU, None zero-denominators, Wilson CI) verified by unit tests. Sealed real-media holdout and latency/VRAM measurements NOT RUN; defaults are proposed, not calibrated.",
+      "paths": [
+        "app/roop/rescue_budget.py",
+        "app/roop/detection_holdout.py",
+        "app/tests/test_p2a_rescue_budget.py",
+        "app/tests/test_p2a_detection_holdout.py"
+      ]
+    },
+    "P2A.INDEPENDENT-REVIEW": {
+      "status": "PASS_WITH_LIMITS",
+      "summary": "Independent read-only review P2A_FinalReviewer_20261220 returned PASS_WITH_LIMITS with 0 HIGH/MEDIUM findings and 6 LOW notes (P2A-R2-01..06).",
+      "paths": []
+    }
+  },
+  "review": "docs/audits/2027-v5/evidence/reviews/P2A-independent-review-20261220-final.json",
+  "limitations": [
+    "NO authorized real-media 270-degree, mixed-roll, or clip-edge baseline or sealed holdout run was executed; evidence covers unit/mock/oracle tests only.",
+    "Real-media latency and VRAM numbers per active provider are NOT measured; worktree app/models lacks production ONNX weights.",
+    "P2A rescue budget defaults (per_frame=3, max_review=1000, per_job=None, max_concurrent=None) are proposed values, not holdout-calibrated.",
+    "P2A-R2-01 (low -> P4C): _detect_faces constructs a fresh local RescueBudget(per_frame=3) without calling start_frame(frame_index), setting per_job, or setting max_concurrent; _rescue_rotated calls request() sequentially rather than acquire_lease()/release_lease().",
+    "P2A-R2-02 (low -> P8G): needs_review uses list.pop(0) (O(n) for large max_review); direct attribute reads are unlocked; release_lease() clamps silently at 0.",
+    "P2A-R2-03 (low -> P8G): detector_config is shallow-frozen via MappingProxyType(dict(...)); bbox/unclipped_bbox call len() before checking sequence type; _finite rejects numpy float32 scalars.",
+    "P2A-R2-04 (low -> P8G): _nonneg_int misses OverflowError and accepts exact float integers; _valid_box accepts 4-char numeric strings; match_one_to_one iterates candidates/truths twice.",
+    "P2A-R2-06 (low -> P8G): Comment wording in test_control_rotating_only_min_max_corners_is_wrong can be clearer; assertion (0, 2) != (0, 1) is mathematically valid."
+  ],
+  "fallback": "When rescue budget is exhausted, additional rotations are skipped and (frame_index, reason) is recorded in needs_review without inventing detections.",
+  "rollback": "All changes are uncommitted in the feature worktree .worktrees/feat-roop-ultimate-2027.",
+  "writer_model": "Antigravity (main agent)",
+  "reviewer_model": "research subagent (read-only)"
+}

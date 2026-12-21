@@ -1,0 +1,19 @@
+{
+  "stage_id": "P1D",
+  "check_id": "P1D-V3-MANIFEST-INTEGRITY",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "V3 canonical manifest, exact member set and member digests are enforced by the required archive tests. V2 members without a recorded digest are still accepted unverified.",
+  "command_ids": [
+    "P1D.archive-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/faceset_v2.py",
+    "app/tests/test_faceset_v2.py",
+    "docs/audits/2027-v5/evidence/logs/P1D-archive-tests-20261220T181221Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1D-V3-MANIFEST-INTEGRITY.json"
+  ],
+  "evidence": "V3 canonical manifest, exact member set and member digests are enforced by the required archive tests. V2 members without a recorded digest are still accepted unverified."
+}

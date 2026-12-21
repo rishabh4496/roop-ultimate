@@ -103,7 +103,7 @@ export default function ProviderBenchmark({ processing = false, className = '' }
             Measures this machine once, with the GPU idle (a few minutes). It reports only; no setting is changed.
           </p>
         )}
-        {matrix && <ProviderMatrixView matrix={matrix} />}
+        {matrix && <ProviderMatrixView matrix={matrix} mockSample={state.mock_sample === true} />}
       </div>
     </details>
   );

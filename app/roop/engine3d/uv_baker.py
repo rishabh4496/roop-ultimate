@@ -23,6 +23,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .cache import CACHE_SCHEMA_VERSION, cache_key as make_cache_key, calibration_record
+from ..degrade import swallowed as _swallowed
 from .contracts import Calibration, IdentityState, ModelAsset
 from .kinematics import articulate, so3_exp, so3_log, so3_update
 from .projection import (
@@ -2089,7 +2090,8 @@ class UVBaker:
         try:
             import onnxruntime as ort
             available_providers = list(ort.get_available_providers())
-        except Exception:
+        except Exception as _exc:
+            _swallowed("roop/engine3d/uv_baker.py:2094", _exc, "onnxruntime providers unavailable")
             available_providers = []
         runtime = {
             "provider_used": "numpy-cpu",

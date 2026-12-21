@@ -819,3 +819,278 @@ class GPUSCRFDDetector(BaseDetector):
             finally:
                 self.input_format = fmt
         return out
+
+
+@dataclass(frozen=True)
+class DualDetections:
+    """High- and low-confidence rows plus the orientation pass that won."""
+
+    high: GPUDetections
+    low: GPUDetections
+    angle: int = 0
+    swept: bool = False
+    tilted: int = 0
+
+
+@dataclass
+class AngleSweepStats:
+    sweeps: int = 0
+
+
+def unrotate_points_cuda(points: Any, quarter_turns: Any, height: float,
+                         width: float) -> Any:
+    """Map points from a torch.rot90 frame back to its upright source frame.
+
+    Coordinates are continuous pixel-edge coordinates; pixel centres therefore
+    use the same W-x / H-y rules as boxes. A vector of quarter turns applies
+    one orientation to each first-dimension row without leaving the device.
+    """
+    import torch
+
+    if points.shape[-1] != 2:
+        raise ValueError("points must end in xy coordinates")
+    turns = torch.as_tensor(quarter_turns, device=points.device, dtype=torch.int64) % 4
+    if turns.ndim == 0:
+        turn = int(turns)
+        x, y = points[..., 0], points[..., 1]
+        if turn == 0:
+            return points.clone()
+        if turn == 1:
+            return torch.stack((width - y, x), dim=-1)
+        if turn == 2:
+            return torch.stack((width - x, height - y), dim=-1)
+        return torch.stack((y, height - x), dim=-1)
+    if points.ndim < 2 or turns.numel() != points.shape[0]:
+        raise ValueError("per-row turns must match the first point dimension")
+    turns = turns.reshape((points.shape[0],) + (1,) * (points.ndim - 2))
+    x, y = points[..., 0], points[..., 1]
+    x_out = torch.where(turns == 0, x,
+                        torch.where(turns == 1, width - y,
+                                    torch.where(turns == 2, width - x, y)))
+    y_out = torch.where(turns == 0, y,
+                        torch.where(turns == 1, x,
+                                    torch.where(turns == 2, height - y, height - x)))
+    return torch.stack((x_out, y_out), dim=-1)
+
+
+def unrotate_boxes_cuda(boxes: Any, quarter_turns: Any, height: float,
+                        width: float) -> Any:
+    """Map all four half-open box corners back from a rotated frame."""
+    import torch
+
+    if boxes.shape[-1] != 4:
+        raise ValueError("boxes must end in x1,y1,x2,y2")
+    x1, y1, x2, y2 = boxes.unbind(-1)
+    corners = torch.stack((torch.stack((x1, y1), -1),
+                           torch.stack((x2, y1), -1),
+                           torch.stack((x1, y2), -1),
+                           torch.stack((x2, y2), -1)), dim=-2)
+    source = unrotate_points_cuda(corners, quarter_turns, height, width)
+    return torch.cat((source.amin(dim=-2), source.amax(dim=-2)), dim=-1)
+
+
+@dataclass
+class AngleResilientSCRFD(GPUSCRFDDetector):
+    """SCRFD with a bounded, batched quarter-turn rescue pass.
+
+    The class keeps the current detection frame on CUDA. One upright pass is
+    used normally; a three-angle square-canvas batch is run only after a miss,
+    a material count drop, a lost track, a tilted face, or preferred-angle hold
+    expiry. It is an opt-in detector and does not change the render default.
+    """
+
+    score_threshold: float = 0.20
+    iou_threshold: float = 0.45
+    high_threshold: float = 0.50
+    empty_after: int = 30
+    empty_rescan: int = 15
+    hold_frames: int = 10
+    stats: AngleSweepStats = field(default_factory=AngleSweepStats, init=False)
+    _preferred_turns: int = field(default=0, init=False, repr=False)
+    _hold_remaining: int = field(default=0, init=False, repr=False)
+    _empty_count: int = field(default=0, init=False, repr=False)
+    _scene_empty: bool = field(default=False, init=False, repr=False)
+    _lost_track: bool = field(default=False, init=False, repr=False)
+    _recent_counts: list[int] = field(default_factory=list, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if not 0.0 <= self.score_threshold < self.high_threshold <= 1.0:
+            raise ValueError("score_threshold must be below high_threshold in [0, 1]")
+        if (type(self.empty_after) is not int or self.empty_after < 1
+                or type(self.empty_rescan) is not int or self.empty_rescan < 1
+                or type(self.hold_frames) is not int or self.hold_frames < 0):
+            raise ValueError("empty and hold intervals must be nonnegative integers")
+
+    @property
+    def scene_empty(self) -> bool:
+        return self._scene_empty
+
+    def note_track_lost(self, *_args: Any, **_kwargs: Any) -> None:
+        """Ask the next detection frame to inspect all remaining orientations."""
+        self._lost_track = True
+
+    def _resized(self, frames: Any) -> tuple[Any, tuple[float, int, int, int, int]]:
+        """Normalize one frame and resize its long edge to the square canvas."""
+        import torch.nn.functional as F
+
+        if frames.ndim == 3:
+            frames = frames[None]
+        if frames.ndim != 4 or frames.shape[0] != 1:
+            raise ValueError("angle-resilient detection accepts exactly one frame")
+        _, _, h, w = frames.shape
+        scale = float(self.input_size) / max(h, w)
+        rh, rw = max(1, round(h * scale)), max(1, round(w * scale))
+        data = frames if frames.is_floating_point() else frames.float()
+        resized = (F.interpolate(data, size=(rh, rw), mode="bilinear", align_corners=False,
+                                 antialias=scale < 1.0)
+                   if (rh, rw) != (h, w) else data)
+        if self.input_format == "bgr255":
+            resized = resized.flip(1).clamp(0, 255) * (2.0 / 255.0) - 1.0
+        else:
+            resized = resized.clamp(0, 1) * 2.0 - 1.0
+        pad_x, pad_y = (self.input_size - rw) // 2, (self.input_size - rh) // 2
+        return resized, (scale, pad_x, pad_y, h, w)
+
+    def _infer(self, canvas: Any) -> list[Any]:
+        """Run a batch of square canvases and restore image/anchor output order."""
+        batch, _, h, w = canvas.shape
+        runner = self.runner
+        names = runner.output_names
+        shapes = None
+        if not self.uses_tensorrt_engine:
+            shapes = {}
+            for level, stride in enumerate(self.strides):
+                count = (h // stride) * (w // stride) * self.anchors_per_location * batch
+                shapes[names[level]] = (count, 1)
+                shapes[names[3 + level]] = (count, 4)
+                shapes[names[6 + level]] = (count, 10)
+        raw = runner.run_binding({runner.input_names[0]: canvas.contiguous()}, output_shapes=shapes)
+        result = []
+        for index, name in enumerate(names):
+            channels = 1 if index < 3 else (4 if index < 6 else 10)
+            stride = self.strides[index % 3]
+            rows = (h // stride) * (w // stride) * self.anchors_per_location
+            value = raw[name]
+            if value.ndim >= 3 and value.shape[0] == batch and value.numel() == batch * rows * channels:
+                result.append(value.reshape(batch, rows, channels))
+                continue
+            flat = value.reshape(-1, channels)
+            if flat.shape[0] != batch * rows:
+                raise RuntimeError(f"SCRFD batch output {name!r} has {flat.shape[0]} rows; expected {batch * rows}")
+            if batch == 1:
+                result.append(flat.reshape(1, rows, channels))
+            else:
+                result.append(flat.reshape(h // stride, w // stride, batch,
+                                           self.anchors_per_location, channels)
+                              .permute(2, 0, 1, 3, 4).reshape(batch, rows, channels))
+        return result
+
+    def _pass(self, frame: Any, turns: int) -> tuple[GPUDetections, Any]:
+        import torch
+        from torchvision.ops import batched_nms
+
+        resized, (scale, pad_x, pad_y, height, width) = self._resized(frame)
+        canvas = torch.full((1, 3, self.input_size, self.input_size), -1.0,
+                            dtype=resized.dtype, device=resized.device)
+        canvas[..., pad_y:pad_y + resized.shape[-2], pad_x:pad_x + resized.shape[-1]] = resized
+        oriented = torch.rot90(canvas, turns, dims=(-2, -1)).contiguous()
+        outputs = self._infer(oriented)
+        boxes, kps, scores = self.decode_cuda([value[0] for value in outputs],
+                                              (self.input_size, self.input_size), 1.0,
+                                              (self.input_size, self.input_size))
+        tilted = self._tilted_mask(kps)
+        boxes = unrotate_boxes_cuda(boxes, turns, self.input_size, self.input_size)
+        kps = unrotate_points_cuda(kps, turns, self.input_size, self.input_size)
+        boxes[:, 0::2] = ((boxes[:, 0::2] - pad_x) / scale).clamp(0, width)
+        boxes[:, 1::2] = ((boxes[:, 1::2] - pad_y) / scale).clamp(0, height)
+        kps[..., 0] = (kps[..., 0] - pad_x) / scale
+        kps[..., 1] = (kps[..., 1] - pad_y) / scale
+        if scores.numel():
+            keep = batched_nms(boxes, scores, torch.zeros_like(scores, dtype=torch.int64),
+                               float(self.iou_threshold))
+            boxes, kps, scores, tilted = boxes[keep], kps[keep], scores[keep], tilted[keep]
+        index = torch.zeros_like(scores, dtype=torch.int64)
+        return GPUDetections(boxes, kps, scores, index, (height, width), 1), tilted
+
+    @staticmethod
+    def _tilted_mask(kps: Any) -> Any:
+        import torch
+
+        if kps.shape[0] == 0:
+            return torch.zeros((0,), dtype=torch.bool, device=kps.device)
+        eye_mid = (kps[:, 0] + kps[:, 1]) * 0.5
+        mouth_mid = (kps[:, 3] + kps[:, 4]) * 0.5
+        delta = mouth_mid - eye_mid
+        roll = torch.atan2(delta[:, 0], delta[:, 1]).abs() * (180.0 / torch.pi)
+        return roll > 45.0
+
+    def _rank(self, detections: GPUDetections, tilted: Any) -> tuple[int, int, int, float]:
+        import torch
+
+        upright = ~tilted
+        high = detections.scores >= self.high_threshold
+        return (int((high & upright).sum().item()), int(upright.sum().item()),
+                len(detections), float(torch.where(upright, detections.scores,
+                                                   torch.zeros_like(detections.scores)).sum().item()))
+
+    def detect_dual(self, frame: Any) -> DualDetections:
+        """Detect one CUDA frame, sweeping other orientations only when needed."""
+        import torch
+        from torchvision.ops import batched_nms
+
+        if frame.ndim == 3:
+            frame = frame[None]
+        primary_turns = self._preferred_turns
+        primary, primary_tilted = self._pass(frame, primary_turns)
+        count = len(primary.index(primary.scores >= self.high_threshold))
+        tilted_count = int(primary_tilted.sum().item())
+        recent_drop = bool(self._recent_counts and any(count < old for old in self._recent_counts[-2:]))
+        hold_expired = primary_turns != 0 and self._hold_remaining <= 0
+        should_sweep = self._lost_track or tilted_count > 0 or count == 0 or recent_drop or hold_expired
+        if self._scene_empty and len(primary) == 0:
+            should_sweep = (count == 0 and
+                            (self._empty_count - self.empty_after) % self.empty_rescan == self.empty_rescan - 1)
+
+        passes = [(primary_turns, primary, primary_tilted)]
+        if should_sweep:
+            turns = [q for q in range(4) if q != primary_turns]
+            for q in turns:
+                found, tilt = self._pass(frame, q)
+                passes.append((q, found, tilt))
+            self.stats.sweeps += 1
+            best_turns, best, best_tilted = max(passes, key=lambda item: self._rank(item[1], item[2]))
+            self._preferred_turns = best_turns
+            self._hold_remaining = self.hold_frames if best_turns else 0
+            self._lost_track = False
+        else:
+            best_turns, best, best_tilted = passes[0]
+            if primary_turns:
+                self._hold_remaining = max(0, self._hold_remaining - 1)
+
+        boxes = torch.cat([item[1].boxes for item in passes])
+        kps = torch.cat([item[1].kps for item in passes])
+        scores = torch.cat([item[1].scores for item in passes])
+        tilted = torch.cat([item[2] for item in passes])
+        if scores.numel():
+            frame_index = torch.zeros_like(scores, dtype=torch.int64)
+            priority = scores + (~tilted).to(scores.dtype)
+            keep = batched_nms(boxes, priority, frame_index, float(self.iou_threshold))
+            boxes, kps, scores = boxes[keep], kps[keep], scores[keep]
+        else:
+            frame_index = torch.zeros_like(scores, dtype=torch.int64)
+        combined = GPUDetections(boxes, kps, scores, frame_index, best.frame_size, 1)
+        high = combined.index(scores >= self.high_threshold)
+        low = combined.index((scores >= self.score_threshold) & (scores < self.high_threshold))
+        final_count = len(high)
+        if len(combined) == 0:
+            self._empty_count += 1
+            if self._empty_count >= self.empty_after:
+                self._scene_empty = True
+        else:
+            self._empty_count = 0
+            self._scene_empty = False
+        self._recent_counts.append(final_count)
+        self._recent_counts = self._recent_counts[-2:]
+        best_tilt_count = int(best_tilted.sum().item())
+        return DualDetections(high, low, (best_turns * 90) % 360, should_sweep, best_tilt_count)

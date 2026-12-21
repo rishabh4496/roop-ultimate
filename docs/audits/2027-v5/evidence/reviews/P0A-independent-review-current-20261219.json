@@ -1,0 +1,115 @@
+{
+  "stage_id": "P0A",
+  "reviewer_id": "p0a_current_independent_review_20261220",
+  "writer_id": "P0AReceiptEvidenceReconciliation",
+  "decision": "PASS_WITH_LIMITS",
+  "reviewed_receipt_sha256": "dd02521fb25428ac069f71447cfdf24fe885893b4785c4f5afd91c59d06d464c",
+  "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+  "current_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+  "scope": "Independent review of the frozen P0A report, receipt, four substantive canonical checks, referenced evidence and command logs against the V5 P0A prompt and L0/L1 evidence contract. The older FAIL review was treated as historical only. No files were edited; no application runtime, private media, models, downloads, or hardware tests were run.",
+  "findings": [
+    {
+      "summary": "The four substantive P0A check records cover the manifest-required repository inventory, runtime entrypoints, API/mock parity, and generated-settings checks; the report distinguishes static inspection from runtime proof.",
+      "status": "resolved",
+      "evidence_paths": [
+        "docs/audits/2027-v5/P0A.md",
+        "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json",
+        "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json",
+        "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json",
+        "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json"
+      ]
+    },
+    {
+      "summary": "All 43 evidence-artifact paths and all 11 command-log paths are now present in P0A.changed_paths; no P0A evidence or command log remains unassigned.",
+      "status": "resolved",
+      "evidence_paths": [
+        "docs/audits/2027-v5/P0A.json"
+      ]
+    },
+    {
+      "summary": "All immutable evidence-artifact entries and command-log entries match their recorded SHA-256 values; the sole byte difference is the mutable shared UPGRADE_CONTRACT.md, which has an explicit path-specific historical-digest limitation.",
+      "status": "resolved",
+      "evidence_paths": [
+        "docs/audits/2027-v5/P0A.json",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "summary": "L0 static evidence and bounded L1 synthetic evidence are accurately scoped: the distributed-render suite recorded 31 passes, while broader collection and light-profile runs recorded 161 and 40 errors respectively.",
+      "status": "resolved",
+      "evidence_paths": [
+        "docs/audits/2027-v5/evidence/P0A-reverify-distributed-render.log",
+        "docs/audits/2027-v5/evidence/P0A-reverify-collect.log",
+        "docs/audits/2027-v5/evidence/P0A-reverify-light.log"
+      ]
+    },
+    {
+      "summary": "The P0A risk register records source-level queue, project-integrity, consent/API, settings, rights, and finalization risks with follow-up stages; it does not claim those defects were fixed or runtime-reproduced.",
+      "status": "resolved",
+      "evidence_paths": [
+        "docs/audits/2027-v5/P0A.md"
+      ]
+    },
+    {
+      "summary": "The original baseline git status was dirty. No clean-worktree claim is made; initial uncommitted state is not attributed to this read-only audit.",
+      "status": "carried_forward",
+      "owner": "CI/install/runtime packaging audit",
+      "target_stage": "P0B"
+    },
+    {
+      "summary": "Baseline collection/light-profile attempts reported 160/40 errors without retained output; the later re-verification logs are retained and report 161 collection errors and 40 light-profile collection errors.",
+      "status": "carried_forward",
+      "owner": "CI/install/runtime packaging audit",
+      "target_stage": "P0D"
+    },
+    {
+      "summary": "Static route/mock inventory identifies one missing V1 POST mock endpoint",
+      "status": "carried_forward",
+      "owner": "React V2/V1 contract audit",
+      "target_stage": "P0D"
+    },
+    {
+      "summary": "App runtime, V2 build, authorized media",
+      "status": "carried_forward",
+      "owner": "CI/install/runtime packaging audit",
+      "target_stage": "P0D"
+    },
+    {
+      "summary": "model rights",
+      "status": "carried_forward",
+      "owner": "Model/dependency/license audit",
+      "target_stage": "P1A"
+    },
+    {
+      "summary": "RTX 3060 hardware and L3-L5 qualification remain UNVERIFIED",
+      "status": "carried_forward",
+      "owner": "CI/install/runtime packaging audit",
+      "target_stage": "P8G"
+    },
+    {
+      "summary": "Ignored local data roots, resource-storage paths, and reparse points are not separately enumerated in the frozen P0A inventory; no private content was opened.",
+      "status": "carried_forward",
+      "owner": "CI/install/runtime packaging audit",
+      "target_stage": "P0B"
+    },
+    {
+      "summary": "Per-file dynamic/build/packaging/test/docs references and semantic classification of all 323 settings remain incomplete or UNVERIFIED; protect uncertain paths and close only the items needed by later stages.",
+      "status": "carried_forward",
+      "owner": "Settings/schema/persistence audit",
+      "target_stage": "P0D"
+    },
+    {
+      "summary": "The queue/project audit found checkpoint-selected deletion without containment validation and failure reporting that can claim success after persistence or duration verification failures; these source findings remain unverified at runtime.",
+      "status": "carried_forward",
+      "owner": "Queue/project/job audit",
+      "target_stage": "P8F"
+    },
+    {
+      "summary": "The API audit found a queued swap path that bypasses intended-use refusal and other consent/API trust gaps; the affected execution paths remain unqualified pending security-stage enforcement and tests.",
+      "status": "carried_forward",
+      "owner": "API access/security audit",
+      "target_stage": "P7A"
+    }
+  ],
+  "review_note": "This review approves the P0A audit package with limits; it does not mark the stage accepted. The receipt still needs this review linked, current gate/status fields reconciled, and the shared ledger/hash chain refreshed. The carried-forward summaries must be represented in the receipt limitations before the full validator can accept them."
+}

@@ -567,6 +567,37 @@ class Verdicts(Base):
 
 
 class Skips(Base):
+    def test_unadmitted_reference_model_is_denied_before_ort_session(self):
+        import onnxruntime
+        from roop.model_integrity import DownloadError
+        with mock.patch.object(onnxruntime, "InferenceSession") as create:
+            with self.assertRaisesRegex(DownloadError, "outside the repository"):
+                ac._reference_session(self.model, cpu=True)
+        create.assert_not_called()
+
+    def test_tampered_reference_model_is_denied_before_ort_session(self):
+        import hashlib
+        import onnxruntime
+        from pathlib import Path
+        from roop import artifact_registry
+        from roop.model_integrity import DownloadError
+        expected = b"reviewed model bytes"
+        changed = b"tampered model bytes"
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(__file__)) as folder:
+            model = os.path.join(folder, "reference.onnx")
+            Path(model).write_bytes(changed)
+            relative = os.path.relpath(model, repo_root).replace("\\", "/")
+            record = {"path": relative, "expected_size_bytes": len(expected),
+                      "size_status": "VERIFIED", "sha256": hashlib.sha256(expected).hexdigest(),
+                      "hash_status": "VERIFIED"}
+            with (mock.patch.object(artifact_registry, "load_registry", return_value={"test": record}),
+                  mock.patch.object(artifact_registry, "is_admitted_path", return_value=True),
+                  mock.patch.object(onnxruntime, "InferenceSession") as create):
+                with self.assertRaisesRegex(DownloadError, "do not match the admitted SHA256"):
+                    ac._reference_session(model, cpu=True)
+            create.assert_not_called()
+
     def test_not_on_tensorrt_is_skipped(self):
         res = self.check('xseg', self.session('xseg', trt=False))
         self.assertIsNone(res.passed)

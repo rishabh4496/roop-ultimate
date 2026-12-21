@@ -1,0 +1,9 @@
+COMMAND: pytest.exe tests/test_v5_reference_math.py tests/test_v5_reference_ledger.py tests/test_v5_reference_license.py tests/test_v5_reference_quality.py tests/test_v5_reference_ui.py tests/test_v5_reference_performance.py tests/test_v5_stage_ledger.py tests/test_p0c_synthetic_corpus.py app/tests/test_p0c_quality_metrics.py -q
+CWD: repo root
+EXIT=0
+........................................................................ [ 24%]
+........................................................................ [ 48%]
+........................................................................ [ 72%]
+..........................................s............................. [ 96%]
+..........                                                            [100%]
+297 passed, 1 skipped, 3 subtests passed in 12.39s

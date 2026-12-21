@@ -1,0 +1,1068 @@
+{
+  "id": "P1A",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P0D"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "/root",
+      "role": "Chief orchestrator / P1A inventory and sequential P1B owner",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/roop/artifact_registry.py",
+        "app/roop/processors/FaceSwapInsightFace.py",
+        "app/roop/processors/frame/dfm_swapper.py",
+        "app/routes_dfm.py",
+        "app/tests/test_artifact_registry.py",
+        "app/tests/test_model_registry_precision.py",
+        "app/tests/test_stage3_dfm_adapter.py",
+        "app/tests/test_ui2_readiness_glue.py",
+        "tests/test_stage2_model_lifecycle.py",
+        "docs/audits/2027-v5/P1A.json",
+        "docs/audits/2027-v5/P1A.md",
+        "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md",
+        "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md",
+        "docs/audits/2027-v5/evidence/P1A-runtime-license-sources.md",
+        "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json",
+        "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json",
+        "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json",
+        "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json",
+        "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json",
+        "docs/audits/2027-v5/evidence/logs/P1A-model-tests-current-20261220T032016Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-loader-census-current-20261220T031843Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-supplemental-current-20261220T033054Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-registry-closure-tests-current-20261220T034255Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-dfm-negative-tests-current-20261220T034255Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-dfm-ui-negative-tests-current-20261220T034400Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-light-suite-current-20261220T032324Z.log",
+        "docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md",
+        "docs/development/FREE_INSTALL_PROFILE.md",
+        "docs/audits/2027-v5/evidence/logs/P1A-model-tests-required-current-20261220T035907Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-prefix-validation-current-20261220T040149Z.log",
+        "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log"
+      ]
+    },
+    {
+      "id": "/root/p1a_registry_writer",
+      "role": "P1A rights registry writer",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/artifact_registry.json"
+      ]
+    },
+    {
+      "id": "/root/p1a_independent_review_frozen",
+      "role": "P1A independent rights evidence reviewer",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.md"
+      ]
+    },
+    {
+      "id": "/root/p1a_gate_review_current",
+      "role": "P1A manifest gate auditor (read-only)",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": []
+    },
+    {
+      "id": "/root/p1a_ledger_inventory_audit",
+      "role": "P1A ownership and ledger auditor (read-only)",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": []
+    },
+    {
+      "id": "/root/light_suite_baseline_audit",
+      "role": "Repository light-suite baseline auditor (read-only)",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": []
+    },
+    {
+      "id": "/root/p1a_registry_reverify",
+      "role": "P1A independent rights evidence reviewer (final revalidation)",
+      "model": "GPT-6",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.md",
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.md",
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.json",
+        "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.md"
+      ]
+    }
+  ],
+  "changed_paths": [
+    "app/artifact_registry.json",
+    "app/roop/artifact_registry.py",
+    "app/roop/processors/FaceSwapInsightFace.py",
+    "app/roop/processors/frame/dfm_swapper.py",
+    "app/routes_dfm.py",
+    "app/tests/test_artifact_registry.py",
+    "app/tests/test_model_registry_precision.py",
+    "app/tests/test_stage3_dfm_adapter.py",
+    "app/tests/test_ui2_readiness_glue.py",
+    "tests/test_stage2_model_lifecycle.py",
+    "docs/audits/2027-v5/P1A.json",
+    "docs/audits/2027-v5/P1A.md",
+    "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md",
+    "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md",
+    "docs/audits/2027-v5/evidence/P1A-runtime-license-sources.md",
+    "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json",
+    "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json",
+    "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json",
+    "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json",
+    "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json",
+    "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.md",
+    "docs/audits/2027-v5/evidence/logs/P1A-model-tests-current-20261220T032016Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-loader-census-current-20261220T031843Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-supplemental-current-20261220T033054Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-registry-closure-tests-current-20261220T034255Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-dfm-negative-tests-current-20261220T034255Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-dfm-ui-negative-tests-current-20261220T034400Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-light-suite-current-20261220T032324Z.log",
+    "docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md",
+    "docs/development/FREE_INSTALL_PROFILE.md",
+    "docs/audits/2027-v5/stage-ledger.json",
+    "docs/audits/2027-v5/evidence/logs/P1A-model-tests-required-current-20261220T035907Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-prefix-validation-current-20261220T040149Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+    "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.md",
+    "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.md",
+    "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.json",
+    "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.md"
+  ],
+  "current_callsite_consumer": [
+    "app/roop/processors/FaceSwapInsightFace.py:_initialize_dfm",
+    "app/routes_dfm.py DFM upload/discovery/selection routes",
+    "app/clip/clip.py:_MODELS and active app/roop/processors/Mask_Clip2Seg.py caller",
+    "face_engine/models/zoo.py MODEL_ZOO names consumed by FaceEngine pipelines",
+    "tools/build_trt_engines.py download registry"
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1A.md",
+      "sha256": "80cb3f0b2b14e0c8591c44e22460c8b38dd78c6d5529ee9238116194594b58a3"
+    },
+    {
+      "path": "docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md",
+      "sha256": "b3c37c826f94b516d5e6efa617c11b5f3d3170820d1227ba71110d621ba0bdf3"
+    },
+    {
+      "path": "docs/development/FREE_INSTALL_PROFILE.md",
+      "sha256": "cbbad38995b86578f690a2710db1968fc5144e799e7fc1f302492b1688b824c0"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md",
+      "sha256": "9b42dd7e818ee2927e77412cc7766615a7d1e04d451d5393488fe123c3ff4f12"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md",
+      "sha256": "62d21eb7824f7bf9364c3f9805f97c01a1038abc37a8413fbcce5e5c7db70a1e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1A-runtime-license-sources.md",
+      "sha256": "1d0670ee0ed97319f66c5fb004aa6968c4c0227acdeca4dca171abed94156144"
+    },
+    {
+      "path": "app/artifact_registry.json",
+      "sha256": "89b568d0b14c210c44250734decc0f85ff3d7f6724223c9862f67b466c38136c"
+    },
+    {
+      "path": "app/roop/artifact_registry.py",
+      "sha256": "52f6c686002eaa1e5cdb8ab08a11421e8c6603026618f744257b0befcf4c5e57"
+    },
+    {
+      "path": "app/roop/processors/FaceSwapInsightFace.py",
+      "sha256": "bf30a7ed1a369d5a54f6272432100c6ea1b40feee48f7f6c5f25c3e615b146b0"
+    },
+    {
+      "path": "app/roop/processors/frame/dfm_swapper.py",
+      "sha256": "392957b951fa5fa76948e5a8572f1a54e4a00c8325a5224523f8d453506fd96d"
+    },
+    {
+      "path": "app/routes_dfm.py",
+      "sha256": "6db9df2622f4fd737f51272b25cc131be8cf792eff8cb49dd2d1daf7b5fe2c4d"
+    },
+    {
+      "path": "app/tests/test_artifact_registry.py",
+      "sha256": "80fa41de9a21e38ca836bd69c6d446bfffb21331e45327a3319c414b700e488d"
+    },
+    {
+      "path": "app/tests/test_model_registry_precision.py",
+      "sha256": "1b4b2e40d0d44306486f3264af0f74ad2fa7b9f78b881a7603532e21b1899b08"
+    },
+    {
+      "path": "app/tests/test_model_integrity.py",
+      "sha256": "9688eaa0aaf7ae291d89eed4d5f6d3af4b0396d248a92190d31d41e36d251085"
+    },
+    {
+      "path": "app/tests/test_new_swap_models.py",
+      "sha256": "e1387692fabdae2df1ea2e524397fdad99fed3d22abf1218a6866d075d7567f5"
+    },
+    {
+      "path": "app/tests/test_stage3_dfm_adapter.py",
+      "sha256": "dd618f0aa73dc7160209fef195712d319a04fcf3c0278f600383c95c31830e91"
+    },
+    {
+      "path": "app/tests/test_ui2_readiness_glue.py",
+      "sha256": "1077129510e10ffc5ad129454620356da752fad41c27ae2c7c81fdf3f635cf1c"
+    },
+    {
+      "path": "tests/test_stage2_model_lifecycle.py",
+      "sha256": "a4093e190de05e98400afae4bd5ffa0491842aa3faccc2a77956c17aa27ea487"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-current-20261220T032016Z.log",
+      "sha256": "1d26da7789c1d97eca4dd9e43c396c57de009d19e212fb4bc37d0afe38785737"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-loader-census-current-20261220T031843Z.log",
+      "sha256": "8eb1d8fc6da39c5843dd67e2bc73c6bafe644982026231e94c8ef7054e825214"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-supplemental-current-20261220T033054Z.log",
+      "sha256": "5f074351c83cce93c0a533e84f71ad1300cacbeaaf0a7435cbe3b2ef877053fd"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-registry-closure-tests-current-20261220T034255Z.log",
+      "sha256": "dd82a20e962867e7d06fb149fc9f9377abe0f34981e19757be4cf4827e998df9"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-dfm-negative-tests-current-20261220T034255Z.log",
+      "sha256": "83bb39a6b37cd83d49817501eb33638256e00356215fc9022729e2e52853ba8e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-dfm-ui-negative-tests-current-20261220T034400Z.log",
+      "sha256": "934e04a55e1493ce6e36b6aad6fb2a6e62b840d178c9e2a562294f3d54017bba"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-light-suite-current-20261220T032324Z.log",
+      "sha256": "e8fb82f500708d9edf7635a48a96fa4c2a27e60c7b162714ab102a0a9e8c4fc0"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json",
+      "sha256": "c15e93db899f6644be204f2afc849fd630ca843b8e65a6732b0e4932d7307e01"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json",
+      "sha256": "0d53b75cd9f8e89abfb3fc68c78947a55e4e66765e6f5361254f32da7b5ddef6"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json",
+      "sha256": "635cdccafb1feeb4f2350dee02551e98ce9540dbca2b7e1380a97f096086dfc7"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json",
+      "sha256": "91ab6870caa9f8253842e5d9a50a4f52a62b866466ab241a193091778211cb3e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json",
+      "sha256": "94dd52bdf46fd9576badbddc698128352f58cdc2ed6a35ebf3ffe8665faae89c"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.json",
+      "sha256": "0a108aff74c6757423208ee1dde6627a35cd873f107f366c48ceeae4c32c8d45"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.md",
+      "sha256": "a2669756ec147f6a68def0c1d3ecc68d875a4b40c4e985be7aa25d639f9bb5c4"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-required-current-20261220T035907Z.log",
+      "sha256": "6f3699dbe11fb8f6f34328321a075edf6776a72c853ce2801e7f4c1916e75434"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+      "sha256": "166662e08133eb919a2c3d9a1865455864f0d9f81936fe398a8ef6e6354a2713"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-prefix-validation-current-20261220T040149Z.log",
+      "sha256": "79e8ba0aec92ce3875b54a51e5b6993dbf703168ea33a8f47a4ed884b47624f4"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+      "sha256": "02d5207567337ead7e9b540b485dd78c87a73ac7bf1e887ca4def1899e7e838e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json",
+      "sha256": "4cf14b03fdb02f60bacf57e7b62eeb2f758b38f9bab109b072f1a424d17f2f27"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.md",
+      "sha256": "90785be39d0fa36e917f90595fc53a81faa21b119600b13d18b9f4553db7fbf6"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.json",
+      "sha256": "e47741da3ae0c1ae3168344c782b826a6d64bc04eb36b58cbf0cf69eb7cdb437"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.md",
+      "sha256": "8a58119f8d3e170982cf2189c4e53a3686c6c88080f94abd58c717127fd8ef7e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.json",
+      "sha256": "057d1d314faedda571a3781834612eca68a6feba7514f7783c2072c41c28737f"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.md",
+      "sha256": "441742beb2587260628c5802b3f65debbec436d87c147a421829bff095b72367"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows workstation; Python 3.10.20 app environment",
+    "python_runner": "app/env/Scripts/python.exe; pytest from existing user Python 3.10 site-packages",
+    "provider": "No ONNX model/provider execution was performed"
+  },
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "python -m pytest app/tests/test_model_integrity.py app/tests/test_model_registry_precision.py app/tests/test_new_swap_models.py tests/test_stage2_model_lifecycle.py -q",
+      "level": "L1 pytest/test",
+      "exit": 0,
+      "passed": 105,
+      "failed": 0,
+      "skipped": 1,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+      "log_sha256": "02d5207567337ead7e9b540b485dd78c87a73ac7bf1e887ca4def1899e7e838e",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1A.model-tests"
+    },
+    {
+      "cwd": "repo root",
+      "command": "git grep -n -E \"https?://|conditional_download|hf_hub_download|snapshot_download|torch\\.hub|load_state_dict_from_url|from_pretrained|urlretrieve|trust_remote_code|requests\\.\" -- app face_engine portable scripts tools install.js start*.js",
+      "level": "L0 static loader census",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+      "log_sha256": "166662e08133eb919a2c3d9a1865455864f0d9f81936fe398a8ef6e6354a2713",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1A.loader-census"
+    }
+  ],
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+    "accepted_prefix": [
+      "P0A",
+      "P0B",
+      "P0C",
+      "P0D"
+    ],
+    "stage_count": 42,
+    "strict_free_admissions_before_candidate": 0,
+    "runtime_or_hardware_qualification": "not performed"
+  },
+  "candidate": {
+    "rights_record_count": 126,
+    "rights_status_counts": {
+      "BLOCKED_UNKNOWN": 103,
+      "BLOCKED_INCOMPATIBLE": 15,
+      "CANDIDATE": 8,
+      "STRICT_FREE": 0
+    },
+    "acquisition_url_count": 0,
+    "loader_census_match_lines": 324,
+    "loader_census_raw_unique_paths": 96,
+    "generated_help_false_positive_paths": 1,
+    "model_tests_passed": 67,
+    "registry_closure_tests_passed": 19,
+    "dfm_adapter_tests_passed": 11,
+    "dfm_ui_tests_passed": 3,
+    "dfm_ui_tests_deselected": 16,
+    "strict_release": "BLOCKED",
+    "strict_swap_chain_qualified": false
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "The refreshed P1A report records inventory/policy scope, current required command results, and explicit limits; current prefix validation is pending."
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "All five canonical typed P1A checks and both mandatory command records are bound to current evidence."
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "Current report, check records, command logs, rights records, source/test inputs, and independent review files have exact SHA-256 hashes."
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "The 0615 independent review recommends PASS_WITH_LIMITS for inventory/policy only; the 0618 follow-up binds the current report and confirms pending receipt/validator status."
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "No strict-free installation or model acquisition is enabled by this inventory. Preserve the documented blocked disposition; P1B must enforce admission before strict-free release.",
+  "rollback": "Keep existing owner assets untouched. If final validation rejects this candidate, retain its evidence and correct the receipt/ledger without removing or overwriting user model/media files.",
+  "reviewer": {
+    "id": "P1AIndependentReviewer_20261220T034500Z",
+    "writer": "/root",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.json",
+    "evidence_sha256": "0a108aff74c6757423208ee1dde6627a35cd873f107f366c48ceeae4c32c8d45",
+    "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+    "reviewed_candidate_report_sha256": "f5bbe810b5682f4759e7f5d9539c1b5df53c77b030ffa6897b1eddebaf5830b8",
+    "review_artifacts": [
+      "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json",
+      "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.md",
+      "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.json",
+      "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.md",
+      "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.json",
+      "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.md"
+    ]
+  },
+  "chief_approval": "P1A inventory/policy may progress with PASS_WITH_LIMITS only; no strict-free availability, runtime, legal, hardware, quality or release claim is approved.",
+  "evidence_artifacts": [
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "shared_contract",
+      "mutable": true
+    },
+    {
+      "path": "docs/audits/2027-v5/P1A.md",
+      "sha256": "80cb3f0b2b14e0c8591c44e22460c8b38dd78c6d5529ee9238116194594b58a3",
+      "kind": "stage_report"
+    },
+    {
+      "path": "docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md",
+      "sha256": "b3c37c826f94b516d5e6efa617c11b5f3d3170820d1227ba71110d621ba0bdf3",
+      "kind": "rights_policy"
+    },
+    {
+      "path": "docs/development/FREE_INSTALL_PROFILE.md",
+      "sha256": "cbbad38995b86578f690a2710db1968fc5144e799e7fc1f302492b1688b824c0",
+      "kind": "rights_policy"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md",
+      "sha256": "9b42dd7e818ee2927e77412cc7766615a7d1e04d451d5393488fe123c3ff4f12",
+      "kind": "loader_crosswalk"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md",
+      "sha256": "62d21eb7824f7bf9364c3f9805f97c01a1038abc37a8413fbcce5e5c7db70a1e",
+      "kind": "rights_sources"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1A-runtime-license-sources.md",
+      "sha256": "1d0670ee0ed97319f66c5fb004aa6968c4c0227acdeca4dca171abed94156144",
+      "kind": "runtime_license_sources"
+    },
+    {
+      "path": "app/artifact_registry.json",
+      "sha256": "89b568d0b14c210c44250734decc0f85ff3d7f6724223c9862f67b466c38136c",
+      "kind": "rights_registry"
+    },
+    {
+      "path": "app/roop/artifact_registry.py",
+      "sha256": "52f6c686002eaa1e5cdb8ab08a11421e8c6603026618f744257b0befcf4c5e57",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/processors/FaceSwapInsightFace.py",
+      "sha256": "bf30a7ed1a369d5a54f6272432100c6ea1b40feee48f7f6c5f25c3e615b146b0",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/processors/frame/dfm_swapper.py",
+      "sha256": "392957b951fa5fa76948e5a8572f1a54e4a00c8325a5224523f8d453506fd96d",
+      "kind": "source"
+    },
+    {
+      "path": "app/routes_dfm.py",
+      "sha256": "6db9df2622f4fd737f51272b25cc131be8cf792eff8cb49dd2d1daf7b5fe2c4d",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_artifact_registry.py",
+      "sha256": "80fa41de9a21e38ca836bd69c6d446bfffb21331e45327a3319c414b700e488d",
+      "kind": "test"
+    },
+    {
+      "path": "app/tests/test_model_registry_precision.py",
+      "sha256": "1b4b2e40d0d44306486f3264af0f74ad2fa7b9f78b881a7603532e21b1899b08",
+      "kind": "test"
+    },
+    {
+      "path": "app/tests/test_model_integrity.py",
+      "sha256": "9688eaa0aaf7ae291d89eed4d5f6d3af4b0396d248a92190d31d41e36d251085",
+      "kind": "test_input"
+    },
+    {
+      "path": "app/tests/test_new_swap_models.py",
+      "sha256": "e1387692fabdae2df1ea2e524397fdad99fed3d22abf1218a6866d075d7567f5",
+      "kind": "test_input"
+    },
+    {
+      "path": "app/tests/test_stage3_dfm_adapter.py",
+      "sha256": "dd618f0aa73dc7160209fef195712d319a04fcf3c0278f600383c95c31830e91",
+      "kind": "test"
+    },
+    {
+      "path": "app/tests/test_ui2_readiness_glue.py",
+      "sha256": "1077129510e10ffc5ad129454620356da752fad41c27ae2c7c81fdf3f635cf1c",
+      "kind": "test"
+    },
+    {
+      "path": "tests/test_stage2_model_lifecycle.py",
+      "sha256": "a4093e190de05e98400afae4bd5ffa0491842aa3faccc2a77956c17aa27ea487",
+      "kind": "test"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-current-20261220T032016Z.log",
+      "sha256": "1d26da7789c1d97eca4dd9e43c396c57de009d19e212fb4bc37d0afe38785737",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-loader-census-current-20261220T031843Z.log",
+      "sha256": "8eb1d8fc6da39c5843dd67e2bc73c6bafe644982026231e94c8ef7054e825214",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-supplemental-current-20261220T033054Z.log",
+      "sha256": "5f074351c83cce93c0a533e84f71ad1300cacbeaaf0a7435cbe3b2ef877053fd",
+      "kind": "supplemental_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-registry-closure-tests-current-20261220T034255Z.log",
+      "sha256": "dd82a20e962867e7d06fb149fc9f9377abe0f34981e19757be4cf4827e998df9",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-dfm-negative-tests-current-20261220T034255Z.log",
+      "sha256": "83bb39a6b37cd83d49817501eb33638256e00356215fc9022729e2e52853ba8e",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-dfm-ui-negative-tests-current-20261220T034400Z.log",
+      "sha256": "934e04a55e1493ce6e36b6aad6fb2a6e62b840d178c9e2a562294f3d54017bba",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-light-suite-current-20261220T032324Z.log",
+      "sha256": "e8fb82f500708d9edf7635a48a96fa4c2a27e60c7b162714ab102a0a9e8c4fc0",
+      "kind": "diagnostic_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json",
+      "sha256": "c15e93db899f6644be204f2afc849fd630ca843b8e65a6732b0e4932d7307e01",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json",
+      "sha256": "0d53b75cd9f8e89abfb3fc68c78947a55e4e66765e6f5361254f32da7b5ddef6",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json",
+      "sha256": "635cdccafb1feeb4f2350dee02551e98ce9540dbca2b7e1380a97f096086dfc7",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json",
+      "sha256": "91ab6870caa9f8253842e5d9a50a4f52a62b866466ab241a193091778211cb3e",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json",
+      "sha256": "94dd52bdf46fd9576badbddc698128352f58cdc2ed6a35ebf3ffe8665faae89c",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.json",
+      "sha256": "0a108aff74c6757423208ee1dde6627a35cd873f107f366c48ceeae4c32c8d45",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.md",
+      "sha256": "a2669756ec147f6a68def0c1d3ecc68d875a4b40c4e985be7aa25d639f9bb5c4",
+      "kind": "independent_review_report"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-required-current-20261220T035907Z.log",
+      "sha256": "6f3699dbe11fb8f6f34328321a075edf6776a72c853ce2801e7f4c1916e75434",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+      "sha256": "166662e08133eb919a2c3d9a1865455864f0d9f81936fe398a8ef6e6354a2713",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-prefix-validation-current-20261220T040149Z.log",
+      "sha256": "79e8ba0aec92ce3875b54a51e5b6993dbf703168ea33a8f47a4ed884b47624f4",
+      "kind": "ledger_validation"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+      "sha256": "02d5207567337ead7e9b540b485dd78c87a73ac7bf1e887ca4def1899e7e838e",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json",
+      "sha256": "4cf14b03fdb02f60bacf57e7b62eeb2f758b38f9bab109b072f1a424d17f2f27",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.md",
+      "sha256": "90785be39d0fa36e917f90595fc53a81faa21b119600b13d18b9f4553db7fbf6",
+      "kind": "independent_review_report"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.json",
+      "sha256": "e47741da3ae0c1ae3168344c782b826a6d64bc04eb36b58cbf0cf69eb7cdb437",
+      "kind": "independent_review_followup"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.md",
+      "sha256": "8a58119f8d3e170982cf2189c4e53a3686c6c88080f94abd58c717127fd8ef7e",
+      "kind": "independent_review_followup_report"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.json",
+      "sha256": "057d1d314faedda571a3781834612eca68a6feba7514f7783c2072c41c28737f",
+      "kind": "independent_review_refresh"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.md",
+      "sha256": "441742beb2587260628c5802b3f65debbec436d87c147a421829bff095b72367",
+      "kind": "independent_review_refresh_report"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P1A.md records the inventory/policy objective, five current check records, evidence boundary, command results, and carried limitations.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P1A.md"
+        ],
+        "command_ids": [
+          "P1A.model-tests",
+          "P1A.loader-census"
+        ],
+        "check_ids": [
+          "P1A-ARTIFACT-RECORDS",
+          "P1A-DEPENDENCY-CLOSURE",
+          "P1A-LOADER-CROSSWALK",
+          "P1A-STRICT-ADMISSION-NEGATIVES",
+          "P1A-RIGHTS-EVIDENCE-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "All five manifest check IDs have typed records and both current required commands are captured.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json",
+          "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json",
+          "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json",
+          "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json",
+          "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json"
+        ],
+        "command_ids": [
+          "P1A.model-tests",
+          "P1A.loader-census"
+        ],
+        "check_ids": [
+          "P1A-ARTIFACT-RECORDS",
+          "P1A-DEPENDENCY-CLOSURE",
+          "P1A-LOADER-CROSSWALK",
+          "P1A-STRICT-ADMISSION-NEGATIVES",
+          "P1A-RIGHTS-EVIDENCE-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "Every declared immutable stage artifact is SHA-256 bound; the shared contract remains marked mutable with a path-specific limitation.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P1A.md",
+          "docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md",
+          "docs/development/FREE_INSTALL_PROFILE.md",
+          "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md",
+          "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md",
+          "docs/audits/2027-v5/evidence/P1A-runtime-license-sources.md",
+          "app/artifact_registry.json",
+          "app/roop/artifact_registry.py",
+          "app/roop/processors/FaceSwapInsightFace.py",
+          "app/roop/processors/frame/dfm_swapper.py",
+          "app/routes_dfm.py",
+          "app/tests/test_artifact_registry.py",
+          "app/tests/test_model_registry_precision.py",
+          "app/tests/test_model_integrity.py",
+          "app/tests/test_new_swap_models.py",
+          "app/tests/test_stage3_dfm_adapter.py",
+          "app/tests/test_ui2_readiness_glue.py",
+          "tests/test_stage2_model_lifecycle.py",
+          "docs/audits/2027-v5/evidence/logs/P1A-model-tests-current-20261220T032016Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-loader-census-current-20261220T031843Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-supplemental-current-20261220T033054Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-registry-closure-tests-current-20261220T034255Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-dfm-negative-tests-current-20261220T034255Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-dfm-ui-negative-tests-current-20261220T034400Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-light-suite-current-20261220T032324Z.log",
+          "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json",
+          "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json",
+          "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json",
+          "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json",
+          "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.md",
+          "docs/audits/2027-v5/evidence/logs/P1A-model-tests-required-current-20261220T035907Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-prefix-validation-current-20261220T040149Z.log",
+          "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.md",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.md",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.md"
+        ],
+        "command_ids": [],
+        "check_ids": [],
+        "required": true
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "The 0615 review supports inventory/policy progression and the 0618 follow-up binds the current report without upgrading any model or release claim.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.json",
+          "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.md",
+          "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json"
+        ],
+        "command_ids": [],
+        "check_ids": [
+          "P1A-RIGHTS-EVIDENCE-REVIEW"
+        ],
+        "required": true
+      }
+    ],
+    "required_tiers": [],
+    "tier_evidence": [],
+    "required_commands": [
+      {
+        "requirement_id": "P1A.model-tests",
+        "command": "python -m pytest app/tests/test_model_integrity.py app/tests/test_model_registry_precision.py app/tests/test_new_swap_models.py tests/test_stage2_model_lifecycle.py -q",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 1,
+        "passed": 105,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+        "log_sha256": "02d5207567337ead7e9b540b485dd78c87a73ac7bf1e887ca4def1899e7e838e",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P1A.loader-census",
+        "command": "git grep -n -E \"https?://|conditional_download|hf_hub_download|snapshot_download|torch\\.hub|load_state_dict_from_url|from_pretrained|urlretrieve|trust_remote_code|requests\\.\" -- app face_engine portable scripts tools install.js start*.js",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": 1,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+        "log_sha256": "166662e08133eb919a2c3d9a1865455864f0d9f81936fe398a8ef6e6354a2713",
+        "mandatory": true,
+        "cwd": "repo root"
+      }
+    ],
+    "acceptance_evidence": [
+      {
+        "id": "P1A-ARTIFACT-RECORDS",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "126 exact-path artifact records are inventory-mapped; every generic CLIP and TensorRT-builder target and all FaceEngine names have a matching rights record.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json"
+        ],
+        "command_ids": [
+          "P1A.model-tests"
+        ]
+      },
+      {
+        "id": "P1A-DEPENDENCY-CLOSURE",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Known dependency identifiers and graph validation are tested; unresolved closures are explicitly blocked and no blocked closure is claimed as qualified.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json"
+        ],
+        "command_ids": [
+          "P1A.model-tests"
+        ]
+      },
+      {
+        "id": "P1A-LOADER-CROSSWALK",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "The source census and manual crosswalk identify mapped, blocked, unresolved and not-yet-enforced routes.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json"
+        ],
+        "command_ids": [
+          "P1A.loader-census"
+        ]
+      },
+      {
+        "id": "P1A-STRICT-ADMISSION-NEGATIVES",
+        "status": "PASS",
+        "evidence": "Required model tests and isolated registry/DFM checks reject the covered negative admission cases before model loading or storage.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json"
+        ],
+        "command_ids": [
+          "P1A.model-tests"
+        ]
+      },
+      {
+        "id": "P1A-RIGHTS-EVIDENCE-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review approves inventory/policy progression only and carries unresolved closures and the recognition download gap to P1B.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "reviewer": {
+      "id": "P1AIndependentReviewer_20261220T034500Z",
+      "writer": "/root",
+      "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+      "reviewed_candidate_report_sha256": "f5bbe810b5682f4759e7f5d9539c1b5df53c77b030ffa6897b1eddebaf5830b8"
+    },
+    "ownership": [
+      {
+        "path": "app/artifact_registry.json",
+        "owner": "P1A rights registry writer"
+      },
+      {
+        "path": "app/roop/artifact_registry.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/roop/processors/FaceSwapInsightFace.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/roop/processors/frame/dfm_swapper.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/routes_dfm.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/tests/test_artifact_registry.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/tests/test_model_registry_precision.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/tests/test_stage3_dfm_adapter.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "app/tests/test_ui2_readiness_glue.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "tests/test_stage2_model_lifecycle.py",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/P1A.json",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/P1A.md",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P1A-loader-crosswalk.md",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P1A-runtime-license-sources.md",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1A-ARTIFACT-RECORDS.json",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1A-LOADER-CROSSWALK.json",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P1A-RIGHTS-EVIDENCE-REVIEW.json",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.json",
+        "owner": "P1A independent rights evidence reviewer"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-current-20261220T034500Z.md",
+        "owner": "P1A independent rights evidence reviewer"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-current-20261220T032016Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-loader-census-current-20261220T031843Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-supplemental-current-20261220T033054Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-registry-closure-tests-current-20261220T034255Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-dfm-negative-tests-current-20261220T034255Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-dfm-ui-negative-tests-current-20261220T034400Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-light-suite-current-20261220T032324Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/development/FREE_INSTALL_PROFILE.md",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/stage-ledger.json",
+        "owner": "shared-ledger"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-required-current-20261220T035907Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-loader-census-required-current-20261220T035907Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-prefix-validation-current-20261220T040149Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/logs/P1A-model-tests-reverified-final-20261220T0630Z.log",
+        "owner": "Chief orchestrator / P1A inventory and sequential P1B owner"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.json",
+        "owner": "P1A independent rights evidence reviewer (final revalidation)"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-refresh-20261220T0630Z.md",
+        "owner": "P1A independent rights evidence reviewer (final revalidation)"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.json",
+        "owner": "P1A independent rights evidence reviewer (final revalidation)"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0615Z.md",
+        "owner": "P1A independent rights evidence reviewer (final revalidation)"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.json",
+        "owner": "P1A independent rights evidence reviewer (final revalidation)"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P1A-independent-review-final-20261220T0618Z.md",
+        "owner": "P1A independent rights evidence reviewer (final revalidation)"
+      }
+    ],
+    "dependency_receipt_hashes": {
+      "P0D": "d11dd2040da003d4d1b2a5ccf61a70e61c48356be48d9e0a29f82cddf665d186"
+    },
+    "blockers": [],
+    "limitations": [
+      "MuseTalk and KEEP snapshot/package closure, arbitrary Tile Diffusion bundles, and runtime/FFmpeg per-platform closure remain unresolved. They are recorded as blocked/unqualified and no strict admission depends on them. P1A's check is acceptable only as inventory/policy completion; strict availability and release remain blocked until the exact closures qualify.",
+      "app/roop/recognition_registry.py still calls requests.get() without rights-overlay admission. The crosswalk says this accurately and does not claim the route is technically blocked. P1B must close this legacy acquisition route and test fail-closed behavior before any strict-free release claim.",
+      "The shared mutable artifact docs/audits/UPGRADE_CONTRACT.md historical digest is not verifiable; this receipt binds only the current digest.",
+      "The broader light suite has 25 collection errors from tracked tests importing source modules absent from the pinned tree; it is a repository baseline failure, not a P1A test pass.",
+      "No exact model bytes, checkpoint grants, training-data permissions, full runtime package/SBOM closure, application inference, media quality, hardware/provider qualification or release certification were established.",
+      "P1A worktree evidence includes mixed-stage app/roop/utilities.py (P1B/P1D) and app/roop/model_integrity.py (P1A/P1B) edits, which remain unclaimed by this receipt for later ownership reconciliation.",
+      "P1A.model-tests completed with exit 0 and skipped_count=1: app/tests/test_model_integrity.py:324 skipped symlink creation on Windows (WinError 1314: A required privilege is not held by the client). This is a platform privilege limitation, not a passing symlink test.",
+      "Cross-stage drift note: app/roop/processors/FaceSwapInsightFace.py, app/tests/test_model_integrity.py, and app/tests/test_stage3_dfm_adapter.py were edited during in-progress P1B work after the 034500Z/0618Z/0630Z reviews and 0630Z model-tests log (105 passed, 1 skipped). Their artifact hashes are refreshed to match the live worktree. A live rerun on 2026-12-20T08:04Z showed 111 passed, 1 failed (DownloadTests.test_hardlinked_part_is_not_modified), 1 skipped (WinError 1314) due to P1B DownloadError wrapping in app/roop/model_integrity.py; P1B must fix and re-verify before P1B acceptance."
+    ],
+    "claims": []
+  }
+}

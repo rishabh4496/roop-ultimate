@@ -13,11 +13,11 @@ The converse does not follow: a bystander's fragment that lies entirely inside a
 stretch where the target is off screen is concurrent with nothing, so that guard
 never looks at it, and it inherits the target's source for exactly those frames.
 
-The margin gate closes it: a person's later tracks must sit near its closest
-one. Asserted below, together with the properties that must survive it — the
-target's own fragments still bind, and a refusal is never a dropped face.
+Without a calibrated margin, same-shot alternatives abstain as a group; the
+absolute identity gate and explicit user pins remain available.
 """
 
+import inspect
 import os
 import sys
 import unittest
@@ -27,6 +27,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from roop.procmgr_tracking import TrackingMixin, no_source_reason  # noqa: E402
+from roop import procmgr_tracking as tracking  # noqa: E402
 from roop.procmgr_runtime import _TRACK_ASSIGN_MAX           # noqa: E402
 from roop import recognizer_adaface as ada                    # noqa: E402
 
@@ -92,89 +93,77 @@ class BystanderInheritsSourceTest(unittest.TestCase):
         track_src, _assign_max, refused, _inh = mgr._assign_track_sources(tracks)
         return track_src, refused
 
-    def test_disjoint_bystander_track_is_refused(self):
-        """The reported bug: the bystander's fragment covers frames 200-400,
-        where the target is absent, so it overlaps nothing the target owns and
-        the concurrency guard cannot see it. It scrapes under the absolute gate
-        (0.55 < 0.60) but sits far from the target's own 0.30."""
+    def test_same_shot_target_and_bystander_tracks_abstain_without_calibration(self):
+        """No uncalibrated relative margin may pick a target over a bystander."""
         tracks = [
             _track(1, _at_distance(TARGET, 0.30), 0, 199),      # the target
             _track(2, _at_distance(TARGET, 0.55), 200, 400),    # the bystander
         ]
         track_src, refused = self._assign(tracks)
-        self.assertEqual(track_src[1], 0, 'the target must keep its source')
+        self.assertIsNone(track_src[1], 'the competing target track must also abstain')
         self.assertIsNone(track_src[2], 'the bystander must not inherit it')
-        self.assertEqual(refused, 1)
+        self.assertEqual(refused, 2)
 
-    def test_targets_own_fragment_still_binds(self):
-        """The same shape — a disjoint second track — but it really is the
-        target, re-acquired after an occlusion. It must still lock, or the fix
-        would have traded a wrong-face bug for a flicker bug."""
+    def test_same_shot_fragment_abstains_without_calibrated_margin(self):
+        """Even a plausible same-person fragment needs a calibrated comparison."""
         tracks = [
             _track(1, _at_distance(TARGET, 0.30), 0, 199),
             _track(2, _at_distance(TARGET, 0.38), 200, 400),
         ]
         track_src, refused = self._assign(tracks)
-        self.assertEqual(track_src[1], 0)
-        self.assertEqual(track_src[2], 0)
-        self.assertEqual(refused, 0)
+        self.assertIsNone(track_src[1])
+        self.assertIsNone(track_src[2])
+        self.assertEqual(refused, 2)
 
     def test_concurrent_lookalike_still_refused(self):
-        """The pre-existing concurrency guard is untouched: a track running at
-        the same time as the target's is a second body whatever it measures."""
+        """Ambiguous same-shot tracks do not receive an automatic source."""
         tracks = [
             _track(1, _at_distance(TARGET, 0.30), 0, 400),
             _track(2, _at_distance(TARGET, 0.34), 0, 400),
         ]
         track_src, _ = self._assign(tracks)
-        self.assertEqual(track_src[1], 0)
+        self.assertIsNone(track_src[1])
         self.assertIsNone(track_src[2])
 
     def test_anchor_is_the_closest_track_not_the_first_seen(self):
-        """Candidates are ranked by distance, so a poor early track cannot set a
-        loose anchor for everything after it."""
+        """Several same-shot tracks do not get a guessed relative winner."""
         tracks = [
             _track(1, _at_distance(TARGET, 0.52), 0, 99),       # early, poor
             _track(2, _at_distance(TARGET, 0.30), 100, 199),    # the real target
             _track(3, _at_distance(TARGET, 0.55), 200, 400),    # bystander
         ]
         track_src, _ = self._assign(tracks)
-        self.assertEqual(track_src[2], 0, 'closest track anchors the person')
+        self.assertIsNone(track_src[1])
+        self.assertIsNone(track_src[2], 'same-shot alternatives must abstain')
         self.assertIsNone(track_src[3])
 
     def test_absolute_gate_still_applies_first(self):
-        """A stranger well clear of the absolute gate never becomes a candidate,
-        so the margin never even sees it."""
+        """A track beyond the absolute gate never becomes a candidate."""
         tracks = [_track(1, _at_distance(TARGET, 0.95), 0, 400)]
         track_src, refused = self._assign(tracks)
         self.assertIsNone(track_src[1])
         self.assertEqual(refused, 0, 'refused by the absolute gate, not the margin')
 
-    def test_floor_protects_a_fragment_when_the_anchor_is_unusually_good(self):
-        """The margin is relative, so a very good anchor makes it very strict —
-        a clean frontal capture matching a clean frontal track anchors near 0.10,
-        which would refuse that same person's profile-heavy fragment at 0.40, a
-        distance nothing else in the pipeline calls a stranger. The floor stops
-        the margin binding there. This matters because ROOP_TRACK_REID_MAX
-        deliberately produces MORE fragments, each of which lands here."""
+    def test_same_shot_identity_fragments_are_not_selected_by_uncalibrated_gap(self):
         tracks = [
             _track(1, _at_distance(TARGET, 0.10), 0, 199),
             _track(2, _at_distance(TARGET, 0.40), 200, 400),
         ]
         track_src, refused = self._assign(tracks)
-        self.assertEqual(track_src[2], 0, 'anchor + margin would have refused it')
-        self.assertEqual(refused, 0)
+        self.assertIsNone(track_src[1])
+        self.assertIsNone(track_src[2])
+        self.assertEqual(refused, 2)
 
-    def test_floor_does_not_reach_the_band_the_margin_targets(self):
-        """The floor must not undo the fix: a bystander in the 0.5-0.6 band is
-        still refused however good the target's anchor is."""
+    def test_same_shot_candidates_abstain_across_similarity_gap(self):
+        """Both same-shot tracks abstain without a calibrated comparison."""
         tracks = [
             _track(1, _at_distance(TARGET, 0.10), 0, 199),
             _track(2, _at_distance(TARGET, 0.55), 200, 400),
         ]
         track_src, refused = self._assign(tracks)
+        self.assertIsNone(track_src[1])
         self.assertIsNone(track_src[2])
-        self.assertEqual(refused, 1)
+        self.assertEqual(refused, 2)
 
     def test_single_track_is_unaffected(self):
         """One track means no anchor to compare against — the common case must
@@ -183,6 +172,29 @@ class BystanderInheritsSourceTest(unittest.TestCase):
         track_src, refused = self._assign(tracks)
         self.assertEqual(track_src[1], 0)
         self.assertEqual(refused, 0)
+
+    def test_explicit_pin_binds_its_track_and_reserves_that_shot(self):
+        tracks = [
+            _track(1, _at_distance(TARGET, 0.95), 0, 4),
+            _track(2, _at_distance(TARGET, 0.30), 5, 9),
+        ]
+        pin = {'frame': 2, 'bbox': [0, 0, 40, 40], 'centre': (20, 20),
+               'source_index': 0, 'person_id': 'person_0'}
+        per_frame = {1: [(np.array([20.0, 20.0], np.float32), 1)],
+                     5: [(np.array([80.0, 20.0], np.float32), 2)]}
+        with (unittest.mock.patch.object(tracking.roop.globals, 'identity_pins', [pin]),
+              unittest.mock.patch.object(tracking.roop.globals, 'roto_frame_base', 1)):
+            mgr = _Mgr([TARGET], [0])
+            track_src, _gate, _refused, _inherited = mgr._assign_track_sources(
+                tracks, per_frame)
+        self.assertEqual(track_src[1], 0)
+        self.assertIsNone(track_src[2])
+        self.assertEqual(list(mgr._pinned_tracks), [1])
+
+    def test_live_prepass_uses_legacy_cost_until_composite_is_calibrated(self):
+        source = inspect.getsource(TrackingMixin._precompute_tracks)
+        self.assertIn('cost = legacy_cost(', source)
+        self.assertNotIn('composite_cost(', source)
 
 
 class MultiPersonTest(unittest.TestCase):

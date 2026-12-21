@@ -1,0 +1,84 @@
+{
+  "reviewer_id": "p7a_final_review",
+  "writer_id": "codex_orchestrator",
+  "stage": "P7A",
+  "title": "Independent delta review of consent, project preflight, API preview and decode limits",
+  "decision": "PASS_WITH_LIMITS",
+  "decision_basis": "The previously identified project journal ordering, journal project-ID, checkpoint-ID resume, and supplied-project scope mismatch defects are resolved in source and covered by focused tests. The follow-up review also confirmed that preview image/sweep/error responses recheck consent and both preview paths apply decode limits before frame reads. No high-severity default consent bypass was found. Local path check-to-open TOCTOU, in-flight network response timing, pre-consent checkpoint metadata creation, upload cleanup, OS egress, decoder sandboxing, and remote proxy deployment remain explicit carried limits.",
+  "scope": "Read-only review of post-fix P7A paths in app/roop/project_render.py, app/roop/project_io.py, app/run.py, app/project_checkpoint.py, app/routes_projects.py, app/routes_queue.py, app/routes_livecam.py, app/api_access.py, app/api.py and focused consent, preview, project and decode-limit tests in the feat-roop-ultimate-2027 worktree.",
+  "findings": [
+    {
+      "id": "P7A-R1",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "Project recovery now follows consent, runs without persistence in the gated path, and ignores journal snapshots whose project ID differs."
+    },
+    {
+      "id": "P7A-R2",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "CLI resume forwards and loads the checkpoint ID, preserving the resume operation through authorization and worker dispatch."
+    },
+    {
+      "id": "P7A-R3",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "Portable render and export compare candidate project scope against the durable checkpoint before consent and again after journal recovery."
+    },
+    {
+      "id": "P7A-R4",
+      "status": "carried_forward",
+      "severity": "medium",
+      "owner": "P7A security owner",
+      "target_stage": "P8G",
+      "summary": "Path-based digest checks do not atomically prevent same-user file replacement in the narrow check-to-open interval.",
+      "paths": ["app/roop/project_render.py", "app/project_checkpoint.py", "app/routes_projects.py"]
+    },
+    {
+      "id": "P7A-R5",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P7A security owner",
+      "target_stage": "P8G",
+      "summary": "A new portable project may persist local checkpoint metadata before the project-specific consent check; denial does not rewrite the portable document or decode media.",
+      "paths": ["app/roop/project_render.py"]
+    },
+    {
+      "id": "P7A-R6",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P7A security owner",
+      "target_stage": "P8G",
+      "summary": "Multi-file upload rollback and abandoned temporary-file cleanup are not fully transactional; successful source paths must remain available for project reload.",
+      "paths": ["app/api.py", "app/routes_facemgr.py"]
+    },
+    {
+      "id": "P7A-R7",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P7A security owner",
+      "target_stage": "P8G",
+      "summary": "OS-wide egress denial, OS decoder sandboxing, and real remote proxy/TLS deployment were not exercised; no such containment is claimed.",
+      "paths": ["app/api_access.py", "app/roop/capturer.py"]
+    },
+    {
+      "id": "P7A-R8",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "Selection diagnostic, no-source, solo detect/mask, no-face sweep, and preview processing-error responses now recheck authorization before returning target imagery or biometric metadata. Deterministic tests cover revocation after initial authorization.",
+      "paths": ["app/api.py", "app/tests/test_p7a_preview_consent.py"]
+    },
+    {
+      "id": "P7A-R9",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "Preview and sweep recheck target decode ceilings before frame reads; replaced over-limit targets are rejected before the image/video decoder is called. The remaining path check-to-open race is covered by P7A-R4.",
+      "paths": ["app/api.py", "app/tests/test_p7a_decode_limit_wiring.py"]
+    }
+  ],
+  "limitations": [
+    "The app cannot independently prove the real-world identity, age or consent of a person represented in user-supplied media.",
+    "No user media, RTX 4070/3060 GPU, OS egress-denial harness, clean host, or remote TLS proxy was used for this review.",
+    "A preview response whose final synchronous consent check already completed may still be in flight when a concurrent revocation call completes; the consent lock does not span network transmission."
+  ]
+}

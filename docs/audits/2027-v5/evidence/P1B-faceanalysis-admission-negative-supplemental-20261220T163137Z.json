@@ -1,0 +1,54 @@
+{
+  "evidence_id": "P1B-FACEANALYSIS-ADMISSION-NEGATIVE-SUPPLEMENTAL",
+  "stage_id": "P1B",
+  "created_at_utc": "2026-12-20T16:31:37Z",
+  "evidence_kind": "supplemental_synthetic_test_summary",
+  "manifest_command_mapping": null,
+  "test": {
+    "path": "app/tests/test_p1b_faceanalysis_admitted_bundle.py",
+    "sha256": "96ef71bce118afecec0c64f67518dd0b196c79d04665ff17f3750b9f1bc49f84",
+    "cases": [
+      "test_buffalo_bundle_admits_each_local_file_before_faceanalysis_constructs",
+      "test_buffalo_bundle_stops_before_faceanalysis_when_recognizer_is_not_admitted",
+      "test_faceanalysis_model_router_uses_the_admitted_path",
+      "test_faceanalysis_model_router_does_not_call_original_when_admission_fails"
+    ]
+  },
+  "execution": {
+    "command": "$env:PYTHONPATH=G:/pinokio/api/roop-ultimate/app/env/Lib/site-packages; pytest app/tests/test_p1b_faceanalysis_admitted_bundle.py -q",
+    "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+    "log_path": "docs/audits/2027-v5/evidence/logs/P1B-faceanalysis-admission-negative-20261220T162702Z.log",
+    "log_sha256": "073df0357ed9ce036ff037973f315c1265f36cc9003ce71c13c11cc93ed8bab7",
+    "exit_code": 0,
+    "summary": "4 passed, 1 warning in 3.95s",
+    "stderr_note": "After pytest completed, pyreadline3 emitted an ignored Console.__del__ OSError (WinError -1073741816); pytest exit code remained 0."
+  },
+  "claims": [
+    "Synthetic detector admission succeeds and recognizer admission denial prevents FaceAnalysis construction.",
+    "Synthetic model-router admission denial prevents the original model_zoo.get_model call."
+  ],
+  "p7a_mock_limitations": {
+    "playbook_anchors": [
+      "roop_ultimate_2027_master_upgrade_playbook_v5.md:67",
+      "roop_ultimate_2027_master_upgrade_playbook_v5.md:981"
+    ],
+    "evidence_level": "L1 unit/fault and mock boundary evidence only; not L2 synthetic integration or L3 actual app entrypoint with qualified artifact and actual backend.",
+    "p7a_test_requirement": "New tests must exercise actual backend and worker seams, not only mocked UI.",
+    "limitations": [
+      "Synthetic temporary ONNX bytes are test fixtures and do not establish real artifact bytes, rights, or admission-registry correctness.",
+      "The negative cases mock require_admitted_model_file; FaceAnalysis construction and the original model_zoo.get_model are mocked.",
+      "Provider/session fallback wiring is mocked; no real ONNX Runtime or TensorRT session, model inference, media processing, API job, or worker-process boundary is exercised.",
+      "This does not replace real pinned-artifact smoke or P7A backend/privacy/security integration evidence."
+    ]
+  },
+  "review_context": {
+    "reviewer_id": "P1BFinalReviewHaiku_20261220T1057Z",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-final-20261220T1057Z.json",
+    "evidence_sha256": "3ce5fa524c84c90ccdfd3c82bbeb913401ec64e054fa3d988c95cefafe4c9141",
+    "applies_to_this_supplemental_evidence": false,
+    "note": "Existing stage review context only; this supplemental test/log was not independently reviewed."
+  },
+  "real_model_smoke": false,
+  "canonical_check_or_receipt_updated": false
+}

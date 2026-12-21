@@ -1,0 +1,97 @@
+{
+  "reviewer_id": "P2A_FinalReviewer_20261220",
+  "writer_id": "antigravity-p2a-writer",
+  "stage": "P2A",
+  "title": "Independent read-only review of V5 P2A observation, rescue budget, holdout metrics, and rotation math",
+  "decision": "PASS_WITH_LIMITS",
+  "decision_basis": "Independent read-only review and delta re-review of live V5 P2A code/tests and saved EXIT=0 logs found no HIGH or MEDIUM correctness, validation, concurrency, or coordinate-math defects. P2A-R2-05 (int-dtype lmk truncation + align_crop sar forwarding) is resolved; P2A-R2-01..04 and P2A-R2-06 are LOW-severity carried_forward notes, alongside explicit unverified real-media/holdout limitations.",
+  "scope": "Read-only review of G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027 covering app/roop/rescue_budget.py, app/roop/observation_dto.py, app/roop/detection_holdout.py, app/roop/face_util.py, app/roop/observation_geometry.py, app/tests/test_p2a_rescue_budget.py, app/tests/test_p2a_observation_dto.py, app/tests/test_p2a_detection_holdout.py, app/tests/test_p2a_rotation_oracle.py, and saved P2A logs.",
+  "file_hashes": {
+    "app/roop/rescue_budget.py": "f78cbf03c6f8479c6f12efd31fe030527394dcd81d1d9103f23e5b36caf5876a",
+    "app/roop/observation_dto.py": "30da0747e72806c6244d676088c7ed6c1fb9e4623ed70355ce62b80ba2d7b60b",
+    "app/roop/detection_holdout.py": "0336c740a4e0462387f2f0dae766a750f3eba7d3b5a59577c36592d418befb09",
+    "app/roop/face_util.py": "9b1e6b43bf4e5835fe70dcc5f1a274346494debf716f48806b83bc623ee2e2fb",
+    "app/roop/observation_geometry.py": "dacff13a7646c9029dd444b8a43f691b8632e8e9eb810c5abfc9030650be7f44",
+    "app/tests/test_p2a_rescue_budget.py": "ab606dd0ec64fba5d034f0df75d60a28965f5853727064e14b3c1c1a24d7d2b8",
+    "app/tests/test_p2a_observation_dto.py": "9ce64a4e7ab1356f7f42c19e21603b598feccbe807ccf387e240bcbbc37736a1",
+    "app/tests/test_p2a_detection_holdout.py": "6812a519b9cf514de76d7b52f3bcc1f46026e1784c263d65ccd38b5b5602078a",
+    "app/tests/test_p2a_rotation_oracle.py": "8f85fa7edd3711edfe25e297e2de72e93941717af420dc6edc652e5d96f981b4",
+    "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185301Z.log": "40b1cde7f61043eaf36358e2d6b750b51472ba9ad5ca1bec08321d9648879566",
+    "docs/audits/2027-v5/evidence/logs/P2A-supplemental-20261220T184854Z.log": "6ee1631cdddad52a9de7b7a876d626a71be7f5ce1a1a7668b425d8f089fc5baa"
+  },
+  "commands": [
+    {
+      "id": "P2A.detection-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "python -m pytest app/tests/test_detection_interaction_improvements.py app/tests/test_detector_fixed_size.py app/tests/test_detector_failure_visibility.py app/tests/test_detector_resolution_options.py app/tests/test_stage8_border_and_roll_geometry.py app/tests/test_stage8_roi_derotation.py app/tests/test_nms.py -q",
+      "result": "86 passed, 1 warning, 11 subtests passed in 10.04s, exit 0"
+    },
+    {
+      "id": "P2A.supplemental",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "python -m pytest app/tests/test_p2a_observation_dto.py app/tests/test_p2a_rescue_budget.py app/tests/test_p2a_detection_holdout.py app/tests/test_p2a_rotation_oracle.py app/tests/test_p2a_rotation_contract.py app/tests/test_p2_rotation_geometry.py -q",
+      "result": "89 passed, 1390 subtests passed in 5.15s, exit 0"
+    }
+  ],
+  "findings": [
+    {
+      "id": "P2A-R2-01",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P2A independent review",
+      "target_stage": "P4C",
+      "summary": "_detect_faces constructs a fresh local RescueBudget(per_frame=3) without calling start_frame(frame_index), setting per_job, or setting max_concurrent; _rescue_rotated calls request() sequentially rather than acquire_lease()/release_lease().",
+      "paths": ["app/roop/face_util.py:2656", "app/roop/face_util.py:1730"]
+    },
+    {
+      "id": "P2A-R2-02",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P2A independent review",
+      "target_stage": "P8G",
+      "summary": "needs_review uses list.pop(0) (O(n) for large max_review); direct attribute reads are unlocked; release_lease() clamps silently at 0.",
+      "paths": ["app/roop/rescue_budget.py:46"]
+    },
+    {
+      "id": "P2A-R2-03",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P2A independent review",
+      "target_stage": "P8G",
+      "summary": "detector_config is shallow-frozen via MappingProxyType(dict(...)); bbox/unclipped_bbox call len() before checking sequence type; _finite rejects numpy float32 scalars.",
+      "paths": ["app/roop/observation_dto.py:103", "app/roop/observation_dto.py:72"]
+    },
+    {
+      "id": "P2A-R2-04",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P2A independent review",
+      "target_stage": "P8G",
+      "summary": "_nonneg_int misses OverflowError and accepts exact float integers; _valid_box accepts 4-char numeric strings; match_one_to_one iterates candidates/truths twice.",
+      "paths": ["app/roop/detection_holdout.py:39", "app/roop/detection_holdout.py:11", "app/roop/detection_holdout.py:61"]
+    },
+    {
+      "id": "P2A-R2-05",
+      "status": "resolved",
+      "severity": "low",
+      "summary": "app/roop/face_util.py:3312 now uses np.asarray(lmk, dtype=np.float64).copy() preventing int truncation; align_crop accepts and forwards sar=None to estimate_norm.",
+      "paths": ["app/roop/face_util.py:3312", "app/roop/face_util.py:3337"]
+    },
+    {
+      "id": "P2A-R2-06",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P2A independent review",
+      "target_stage": "P8G",
+      "summary": "Comment wording in test_control_rotating_only_min_max_corners_is_wrong can be clearer; assertion (0, 2) != (0, 1) is mathematically valid.",
+      "paths": ["app/tests/test_p2a_rotation_oracle.py:55"]
+    }
+  ],
+  "limitations": [
+    "NO authorized real-media 270-degree, mixed-roll, or clip-edge baseline or sealed holdout run was executed; saved logs cover unit/mock/oracle tests only.",
+    "Real-media latency and VRAM numbers per active provider are NOT measured; worktree app/models lacks production ONNX weights.",
+    "P2A rescue budget defaults (per_frame=3, max_review=1000, per_job=None, max_concurrent=None) are proposed values, not empirically calibrated against a holdout.",
+    "RescueBudget.start_frame(...) is not yet wired in any production caller (app/roop/face_util.py creates local RescueBudget(per_frame=3) instances per _detect_faces call without frame_index, per_job, or max_concurrent).",
+    "FaceObservation.detector_config is shallow-frozen via MappingProxyType(dict(...)) only; nested values remain mutable."
+  ]
+}

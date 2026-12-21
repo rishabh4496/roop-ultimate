@@ -106,17 +106,34 @@ def _ratio(p, a, b, c, d):
 
 class Grader:
     def __init__(self):
+        from roop.model_integrity import require_admitted_model_file
         import onnxruntime as ort
-        from insightface.app import FaceAnalysis
-        self.lm = ort.InferenceSession(os.path.join(APP, "models", "liveportrait", "landmark.onnx"),
-                                       providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
-        self.fa = FaceAnalysis(name="buffalo_l", root=APP, allowed_modules=["detection", "recognition"],
-                               providers=["CUDAExecutionProvider"])
-        self.fa.prepare(ctx_id=0, det_size=(640, 640))
+        from insightface import model_zoo
+
+        lm_path = require_admitted_model_file(os.path.join(APP, "models", "liveportrait", "landmark.onnx"))
+        det_path = require_admitted_model_file(os.path.join(APP, "models", "buffalo_l", "det_10g.onnx"))
+        rec_path = require_admitted_model_file(os.path.join(APP, "models", "buffalo_l", "w600k_r50.onnx"))
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        self.lm = ort.InferenceSession(lm_path, providers=providers)
+        # Load only the two admitted ONNX files directly; FaceAnalysis globs every *.onnx in buffalo_l/.
+        self.det = model_zoo.get_model(det_path, providers=["CUDAExecutionProvider"])
+        self.rec = model_zoo.get_model(rec_path, providers=["CUDAExecutionProvider"])
+        if self.det is None or self.rec is None:
+            raise RuntimeError("failed to initialize admitted detection/recognition models")
+        self.det.prepare(ctx_id=0, input_size=(640, 640))
+        self.rec.prepare(ctx_id=0)
 
     def biggest(self, frame):
-        faces = self.fa.get(frame)
-        return max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1])) if faces else None
+        from insightface.app.common import Face
+        bboxes, kpss = self.det.detect(frame, max_num=0, metric="default")
+        if bboxes.shape[0] == 0:
+            return None
+        areas = (bboxes[:, 2] - bboxes[:, 0]) * (bboxes[:, 3] - bboxes[:, 1])
+        best = int(np.argmax(areas))
+        face = Face(bbox=bboxes[best, :4], kps=kpss[best] if kpss is not None else None,
+                    det_score=float(bboxes[best, 4]))
+        self.rec.get(frame, face)
+        return face
 
     @staticmethod
     def crop(frame, kps):

@@ -247,7 +247,7 @@ class ExactlyOnePathOwnsLandmarkSmoothing(unittest.TestCase):
 
     def test_temporal_mode_hands_ownership_to_the_prepass(self):
         src = _source(PM.ProcessMgr._run_batch_inmem)
-        block = src[src.index("if self._temporal_mode:"):][:900]
+        block = src[src.index("if self._temporal_mode:"):][:1200]
         self.assertIn("self.kps_stabilizer = None", block)
         self.assertIn("self._landmark_smoother.enabled = False", block,
                       "the ProcessMgr-level smoother must be switched off when "

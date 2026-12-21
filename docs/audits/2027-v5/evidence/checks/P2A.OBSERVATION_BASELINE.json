@@ -1,0 +1,19 @@
+{
+  "stage_id": "P2A",
+  "check_id": "P2A.OBSERVATION_BASELINE",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Immutable FaceObservation DTO and detection baseline suites pass (86 passed / 11 subtests; 89 passed / 1390 subtests). Synthetic/unit baseline only; NO authorized real-media 270-degree/mixed-roll/clip-edge baseline executed.",
+  "command_ids": [
+    "P2A.detection-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/observation_dto.py",
+    "app/tests/test_p2a_observation_dto.py",
+    "docs/audits/2027-v5/evidence/logs/P2A-detection-tests-20261220T185534Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P2A.OBSERVATION_BASELINE.json"
+  ],
+  "evidence": "Immutable FaceObservation DTO and detection baseline suites pass (86 passed / 11 subtests; 89 passed / 1390 subtests). Synthetic/unit baseline only; NO authorized real-media 270-degree/mixed-roll/clip-edge baseline executed."
+}

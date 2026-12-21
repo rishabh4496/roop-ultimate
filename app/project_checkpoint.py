@@ -318,6 +318,37 @@ def load_blockers(record: Mapping[str, Any]) -> list[str]:
         path = str(item.get("path") or "")
         if not path or not os.path.isfile(path):
             reasons.append(f"{label} is missing: {path or '(no path recorded)'}")
+    reasons.extend(target_embedding_namespace_errors(
+        (record.get("inputs") or {}).get("target_faces") or []))
+    return reasons
+
+
+def target_embedding_namespace_errors(target_faces: Any) -> list[str]:
+    """Reject saved target vectors whose originating ArcFace contract is unknown or stale."""
+    from roop.recognition_registry import get_model_spec
+
+    if target_faces is None:
+        return []
+    if not isinstance(target_faces, (list, tuple)):
+        return ["target face records are malformed; reselect the target"]
+    expected = get_model_spec("default").embedding_space_id
+    reasons = []
+    for index, item in enumerate(target_faces or []):
+        if not isinstance(item, Mapping):
+            reasons.append(
+                f"target face {index + 1} record is malformed; reselect the target")
+            continue
+        data = item.get("data")
+        if not isinstance(data, Mapping):
+            reasons.append(
+                f"target face {index + 1} record is malformed; reselect the target")
+            continue
+        if data.get("embedding") is None:
+            continue
+        if data.get("embedding_space_id") != expected:
+            reasons.append(
+                f"target face {index + 1} embedding namespace is missing or differs from "
+                "the current ArcFace contract; reselect the target")
     return reasons
 
 
@@ -479,8 +510,11 @@ def update_checkpoint(project_id: str, *, safe_frame: int, next_frame: int,
             inputs = record.get("inputs") or {}
             target = inputs.get("target") or {}
             sources = list(inputs.get("sources") or [])
-            src_path = sources[0].get("path", "") if sources else ""
+            src_item = sources[0] if sources else {}
+            src_path = src_item.get("path", "")
             tgt_path = target.get("path", "")
+            manifest_path = record["checkpoint"].get("manifest") or ""
+            seg_dir = os.path.dirname(manifest_path) if manifest_path else job_dir
             j_rec = build_journal_record(
                 job_id=record.get("job_id") or project_id,
                 project_id=project_id,
@@ -492,7 +526,10 @@ def update_checkpoint(project_id: str, *, safe_frame: int, next_frame: int,
                 frame_end=inputs.get("frame_end", 0),
                 current_frame=next_frame,
                 status=record.get("state", "IN_PROGRESS"),
-                seg_dir=job_dir,
+                seg_dir=seg_dir,
+                compute_hash=False,
+                source_sha256=src_item.get("sha256") or None,
+                target_sha256=target.get("sha256") or None,
             )
             write_journal(job_dir, j_rec)
         except Exception as _j_exc:
@@ -829,10 +866,21 @@ def finalize_inputs(project_id: str) -> list[str]:
         return [f"project {project_id} could not be read"]
     pending = {item.get("path") for _, item in _labelled_files(record) if item.get("sha256_pending")}
     if pending:
-        complete_hashes(project_id)
+        completed = complete_hashes(project_id)
+        if completed is None:
+            return [f"project {project_id} could not finalize input digests"]
+        record = completed
     reasons: list[str] = []
-    for label, item in _labelled_files(record):
-        if item.get("sha256_pending") or item.get("path") in pending:
+    for label, item in _input_files(record):
+        digest = item.get("sha256")
+        if (item.get("sha256_pending") or not isinstance(digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            reasons.append(f"{label} content digest is unavailable")
+            continue
+        _same_file(item, reasons, label)
+    for label, item in _partial_files(record):
+        if item.get("sha256_pending"):
+            reasons.append(f"{label} content digest is unavailable")
             continue
         _same_file(item, reasons, label)
     return reasons
@@ -847,6 +895,9 @@ def validate(record: Mapping[str, Any], cfg: Any, current_payload: Mapping[str, 
     for key, value in COMPATIBILITY.items():
         if compatibility.get(key) != value:
             reasons.append(f"incompatible checkpoint {key}")
+
+    reasons.extend(target_embedding_namespace_errors(
+        (record.get("inputs") or {}).get("target_faces") or []))
 
     for label, item in _input_files(record):
         _same_file(item, reasons, label, quick=quick)

@@ -4,7 +4,7 @@ import { armCards, backendRows, matrixNote, stageRows, unmeasuredRows } from './
 // The provider-matrix result as markup. Pure (props in, markup out) and free of any API import, so the render
 // check can drive it with a real backend result.
 
-export function ProviderMatrixView({ matrix }) {
+export function ProviderMatrixView({ matrix, mockSample = false }) {
   const stages = stageRows(matrix);
   const arms = armCards(matrix);
   const warp = backendRows(matrix && matrix.warp_blend);
@@ -13,6 +13,11 @@ export function ProviderMatrixView({ matrix }) {
   if (!stages.length && !arms.length) return null;
   return (
     <div className="mt-3 space-y-3" data-testid="provider-matrix">
+      {mockSample && (
+        <p role="note" className="text-micro text-amber-200/80">
+          Mock sample from the checked-in RTX 4070 fixture; these are not measurements from this device.
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
         {arms.map((a) => (
           <div key={a.key} data-arm={a.key} data-available={a.available ? 'true' : 'false'}

@@ -7,21 +7,37 @@ operating directly on 16kHz mel-spectrogram chunks (80 mel bins x 16 timesteps,
 
 import math
 import os
-import sys
+from pathlib import Path
 import cv2
 import numpy as np
 import roop.globals
 from roop.typing import Frame
-from roop.utilities import resolve_relative_path, conditional_download
+from roop.utilities import resolve_relative_path
 from roop.processors.Lipsync_MuseTalk import face_bbox_crop, crop_box_to_local
 from roop.lipsync_audio import (
     AudioFeatureCache, build_mel_audio_cache, MEL_N_MELS, MEL_FPS
 )
 from roop.degrade import swallowed as _swallowed
+from roop.artifact_registry import is_admitted, load_registry
 
 INPUT_SIZE = 96  # Standard Wav2Lip input resolution; Wav2Lip-HQ operates on 96x96 / 192x192 / 256x256
 _WAV2LIP_URL = 'https://github.com/primefaces/roop-models/releases/download/v1.0/wav2lip_hq_fp16.onnx'
 _WAV2LIP_FILE = 'wav2lip_hq_fp16.onnx'
+_WAV2LIP_ARTIFACT_ID = 'wav2lip-hq-fp16'
+
+
+def _verified_checkpoint_path(model_path):
+    records = load_registry()
+    record = records.get(_WAV2LIP_ARTIFACT_ID)
+    if record is None or not is_admitted(_WAV2LIP_ARTIFACT_ID):
+        raise RuntimeError("Wav2Lip is unavailable because its exact artifact rights are not admitted")
+    repo_root = Path(__file__).resolve().parents[3]
+    expected_path = (repo_root / record["path"]).resolve(strict=False)
+    path = Path(model_path).resolve(strict=False)
+    if path != expected_path:
+        raise RuntimeError("Wav2Lip checkpoint is not at its exact admitted repository path")
+    from roop.model_integrity import require_admitted_model_file
+    return require_admitted_model_file(str(path))
 
 
 class Lipsync_Wav2Lip:
@@ -38,51 +54,44 @@ class Lipsync_Wav2Lip:
         self.input_size = INPUT_SIZE
 
     def Initialize(self, plugin_options: dict = None):
+        model_dir = resolve_relative_path('../models')
+        self.model_path = os.path.join(model_dir, _WAV2LIP_FILE)
+        try:
+            self.model_path = _verified_checkpoint_path(self.model_path)
+        except Exception as e:
+            self.session = None
+            self._ready = True
+            print(f"[Lipsync_Wav2Lip] unavailable: {e}; using built-in viseme fallback", flush=True)
+            return
         if self._ready and self.session is not None:
             return
 
-        model_dir = resolve_relative_path('../models')
-        os.makedirs(model_dir, exist_ok=True)
-        self.model_path = os.path.join(model_dir, _WAV2LIP_FILE)
+        try:
+            import onnxruntime
+            from roop.utilities import get_onnx_session_options, get_small_card_safe_providers
+            from roop.precision_policy import providers_for
 
-        # Attempt download if online and not present
-        is_testing = bool(os.environ.get('ROOP_TEST_LIGHT') or 'pytest' in sys.modules or 'unittest' in sys.modules)
-        if not os.path.isfile(self.model_path) and not is_testing:
-            try:
-                from roop.utilities import is_online
-                if is_online(hosts=("github.com",)):
-                    conditional_download(model_dir, [_WAV2LIP_URL])
-            except Exception as _degrade_error:
-                _swallowed("roop/processors/Lipsync_Wav2Lip.py:54", _degrade_error,
-                           "optional model download skipped")
-
-        if os.path.isfile(self.model_path):
-            try:
-                import onnxruntime
-                from roop.utilities import get_onnx_session_options, get_small_card_safe_providers
-                from roop.precision_policy import providers_for
-
-                _sess_opts = get_onnx_session_options()
-                providers = get_small_card_safe_providers(
-                    roop.globals.execution_providers,
-                    model_path=self.model_path,
-                    stage='lipsync:wav2lip'
-                )
-                providers, _ = providers_for('lipsync:wav2lip', providers, self.model_path)
-                from roop.strict_session import create_strictly_accelerated_session
-                self.session = create_strictly_accelerated_session(
-                    self.model_path, providers=providers, sess_options=_sess_opts,
-                    tag='lipsync:wav2lip')
-                self.input_names = [inp.name for inp in self.session.get_inputs()]
-                self.output_names = [out.name for out in self.session.get_outputs()]
-                # Check input shape if available
-                shape = self.session.get_inputs()[0].shape
-                if len(shape) >= 4 and isinstance(shape[2], int) and shape[2] > 0:
-                    self.input_size = shape[2]
-                self._register_runtime(providers)
-            except Exception as e:
-                print(f"[Lipsync_Wav2Lip] Note: running neural viseme engine ({e})", flush=True)
-                self.session = None
+            _sess_opts = get_onnx_session_options()
+            providers = get_small_card_safe_providers(
+                roop.globals.execution_providers,
+                model_path=self.model_path,
+                stage='lipsync:wav2lip'
+            )
+            providers, _ = providers_for('lipsync:wav2lip', providers, self.model_path)
+            from roop.strict_session import create_strictly_accelerated_session
+            self.session = create_strictly_accelerated_session(
+                self.model_path, providers=providers, sess_options=_sess_opts,
+                tag='lipsync:wav2lip')
+            self.input_names = [inp.name for inp in self.session.get_inputs()]
+            self.output_names = [out.name for out in self.session.get_outputs()]
+            # Check input shape if available
+            shape = self.session.get_inputs()[0].shape
+            if len(shape) >= 4 and isinstance(shape[2], int) and shape[2] > 0:
+                self.input_size = shape[2]
+            self._register_runtime(providers)
+        except Exception as e:
+            print(f"[Lipsync_Wav2Lip] Note: running neural viseme engine ({e})", flush=True)
+            self.session = None
 
         self._ready = True
 

@@ -1,0 +1,1214 @@
+{
+  "artifact_id": "P2C.ACTUAL_ELIGIBLE_SWAP_MATRIX.SYNTHETIC",
+  "case_count": {
+    "durable_track_assignment": 4,
+    "selected_route": 6
+  },
+  "cases": {
+    "durable_track_assignment": [
+      {
+        "ambiguous_tracks": [],
+        "assignment_decisions": [
+          {
+            "decision": "not-chosen-by-global-assignment",
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "decision": "assigned",
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "decision": "assigned",
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "decision": "absolute-gate-refused",
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": true,
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "eligible": true,
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "eligible": true,
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "eligible": false,
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "case_id": "durable-global-assignment-unique-hypothesis",
+        "durable_prepass_status": "association hypothesis only; not current-frame render permission",
+        "eligible_swap_matrix": [
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "eligible": true,
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "eligible": true,
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "eligible": false,
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "global_assignment_evidence": [
+          {
+            "best_cost": 0.31,
+            "cardinality": 2,
+            "margin": 0.15,
+            "margin_calibrated": false,
+            "margin_status": "unverified_without_subject_disjoint_calibration",
+            "mean_cost_gap": null,
+            "motion_gate_available": false,
+            "motion_gate_status": "unverified_prepass_track_has_bbox_velocity_without_predictive_covariance",
+            "next_cost": null,
+            "round": 1,
+            "total_cost_gap": null
+          }
+        ],
+        "inputs": {
+          "bystander_veto": false,
+          "identity_threshold": 0.75,
+          "person_groups": [
+            0,
+            1
+          ],
+          "source_index_mapping": null,
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.1,
+              "person_group": 0,
+              "track_id": 10
+            },
+            {
+              "distance": 0.2,
+              "person_group": 1,
+              "track_id": 10
+            },
+            {
+              "distance": 0.11,
+              "person_group": 0,
+              "track_id": 20
+            },
+            {
+              "distance": 0.8,
+              "person_group": 1,
+              "track_id": 20
+            }
+          ],
+          "tracks": [
+            {
+              "embedding_present": true,
+              "first_seen": 0,
+              "last_seen": 9,
+              "track_id": 10
+            },
+            {
+              "embedding_present": true,
+              "first_seen": 10,
+              "last_seen": 19,
+              "track_id": 20
+            }
+          ]
+        },
+        "no_source_tracks": [],
+        "track_source_outcomes": [
+          {
+            "source_index": 1,
+            "track_id": 10
+          },
+          {
+            "source_index": 0,
+            "track_id": 20
+          }
+        ]
+      },
+      {
+        "ambiguous_tracks": [
+          10,
+          20
+        ],
+        "assignment_decisions": [
+          {
+            "decision": "global-assignment-ambiguous",
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "decision": "global-assignment-ambiguous",
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "decision": "global-assignment-ambiguous",
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "decision": "global-assignment-ambiguous",
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": true,
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "eligible": true,
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "eligible": true,
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "eligible": true,
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "case_id": "durable-exact-tie-abstains",
+        "durable_prepass_status": "association hypothesis only; not current-frame render permission",
+        "eligible_swap_matrix": [
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "eligible": false,
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "global_assignment_evidence": [
+          {
+            "best_cost": 0.4,
+            "cardinality": 2,
+            "margin": 0.15,
+            "margin_calibrated": false,
+            "margin_status": "unverified_without_subject_disjoint_calibration",
+            "mean_cost_gap": 0.0,
+            "motion_gate_available": false,
+            "motion_gate_status": "unverified_prepass_track_has_bbox_velocity_without_predictive_covariance",
+            "next_cost": 0.4,
+            "round": 1,
+            "total_cost_gap": 0.0
+          }
+        ],
+        "inputs": {
+          "bystander_veto": false,
+          "identity_threshold": 0.75,
+          "person_groups": [
+            0,
+            1
+          ],
+          "source_index_mapping": null,
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.2,
+              "person_group": 0,
+              "track_id": 10
+            },
+            {
+              "distance": 0.2,
+              "person_group": 1,
+              "track_id": 10
+            },
+            {
+              "distance": 0.2,
+              "person_group": 0,
+              "track_id": 20
+            },
+            {
+              "distance": 0.2,
+              "person_group": 1,
+              "track_id": 20
+            }
+          ],
+          "tracks": [
+            {
+              "embedding_present": true,
+              "first_seen": 0,
+              "last_seen": 9,
+              "track_id": 10
+            },
+            {
+              "embedding_present": true,
+              "first_seen": 10,
+              "last_seen": 19,
+              "track_id": 20
+            }
+          ]
+        },
+        "no_source_tracks": [],
+        "track_source_outcomes": [
+          {
+            "source_index": null,
+            "track_id": 10
+          },
+          {
+            "source_index": null,
+            "track_id": 20
+          }
+        ]
+      },
+      {
+        "ambiguous_tracks": [],
+        "assignment_decisions": [
+          {
+            "decision": "no-source-for-global-identity",
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "decision": "absolute-gate-refused",
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "decision": "absolute-gate-refused",
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "decision": "assigned",
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": true,
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "eligible": true,
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "case_id": "durable-source-explicitly-skipped",
+        "durable_prepass_status": "association hypothesis only; not current-frame render permission",
+        "eligible_swap_matrix": [
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "eligible": true,
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "global_assignment_evidence": [
+          {
+            "best_cost": 0.2,
+            "cardinality": 2,
+            "margin": 0.15,
+            "margin_calibrated": false,
+            "margin_status": "unverified_without_subject_disjoint_calibration",
+            "mean_cost_gap": null,
+            "motion_gate_available": false,
+            "motion_gate_status": "unverified_prepass_track_has_bbox_velocity_without_predictive_covariance",
+            "next_cost": null,
+            "round": 1,
+            "total_cost_gap": null
+          }
+        ],
+        "inputs": {
+          "bystander_veto": false,
+          "identity_threshold": 0.75,
+          "person_groups": [
+            0,
+            1
+          ],
+          "source_index_mapping": [
+            -1,
+            1
+          ],
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.1,
+              "person_group": 0,
+              "track_id": 10
+            },
+            {
+              "distance": 0.8,
+              "person_group": 1,
+              "track_id": 10
+            },
+            {
+              "distance": 0.8,
+              "person_group": 0,
+              "track_id": 20
+            },
+            {
+              "distance": 0.1,
+              "person_group": 1,
+              "track_id": 20
+            }
+          ],
+          "tracks": [
+            {
+              "embedding_present": true,
+              "first_seen": 0,
+              "last_seen": 9,
+              "track_id": 10
+            },
+            {
+              "embedding_present": true,
+              "first_seen": 10,
+              "last_seen": 19,
+              "track_id": 20
+            }
+          ]
+        },
+        "no_source_tracks": [
+          10
+        ],
+        "track_source_outcomes": [
+          {
+            "source_index": null,
+            "track_id": 10
+          },
+          {
+            "source_index": 1,
+            "track_id": 20
+          }
+        ]
+      },
+      {
+        "ambiguous_tracks": [],
+        "assignment_decisions": [
+          {
+            "decision": "missing-evidence",
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "decision": "missing-evidence",
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "decision": "absolute-gate-refused",
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "decision": "assigned",
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "eligible": true,
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "case_id": "durable-embedding-evidence-missing",
+        "durable_prepass_status": "association hypothesis only; not current-frame render permission",
+        "eligible_swap_matrix": [
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 1,
+            "track_id": 10
+          },
+          {
+            "eligible": false,
+            "person_group": 0,
+            "track_id": 20
+          },
+          {
+            "eligible": true,
+            "person_group": 1,
+            "track_id": 20
+          }
+        ],
+        "global_assignment_evidence": [
+          {
+            "best_cost": 0.1,
+            "cardinality": 1,
+            "margin": 0.15,
+            "margin_calibrated": false,
+            "margin_status": "unverified_without_subject_disjoint_calibration",
+            "mean_cost_gap": null,
+            "motion_gate_available": false,
+            "motion_gate_status": "unverified_prepass_track_has_bbox_velocity_without_predictive_covariance",
+            "next_cost": null,
+            "round": 1,
+            "total_cost_gap": null
+          }
+        ],
+        "inputs": {
+          "bystander_veto": false,
+          "identity_threshold": 0.75,
+          "person_groups": [
+            0,
+            1
+          ],
+          "source_index_mapping": null,
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.8,
+              "person_group": 0,
+              "track_id": 20
+            },
+            {
+              "distance": 0.1,
+              "person_group": 1,
+              "track_id": 20
+            }
+          ],
+          "tracks": [
+            {
+              "embedding_present": false,
+              "first_seen": 0,
+              "last_seen": 9,
+              "track_id": 10
+            },
+            {
+              "embedding_present": true,
+              "first_seen": 10,
+              "last_seen": 19,
+              "track_id": 20
+            }
+          ]
+        },
+        "no_source_tracks": [],
+        "track_source_outcomes": [
+          {
+            "source_index": null,
+            "track_id": 10
+          },
+          {
+            "source_index": 1,
+            "track_id": 20
+          }
+        ]
+      }
+    ],
+    "selected_route": [
+      {
+        "assignment_decisions": [
+          {
+            "decision": "swapped (identity match)",
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "assignment_margin_evidence": [
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.05,
+            "cardinality": 1,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (identity match)",
+            "total_cost_gap": null
+          },
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.0,
+            "cardinality": 0,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (track continuity)",
+            "total_cost_gap": null
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": true,
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "case_id": "single-person-explicitly-allowed",
+        "eligible_swap_matrix": [
+          {
+            "eligible": true,
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "face_reasons": [
+          {
+            "face_index": 0,
+            "reason": "swapped (identity match)"
+          }
+        ],
+        "inputs": {
+          "assignment_margin": null,
+          "assignment_margin_calibrated": false,
+          "faces": [
+            "face-0"
+          ],
+          "identity_threshold": 0.5,
+          "num_sources": 1,
+          "selected_index": 0,
+          "selected_target_groups": [
+            0
+          ],
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.05,
+              "face": "face-0",
+              "person_group": 0
+            }
+          ],
+          "target_face_groups": [
+            0
+          ],
+          "unreliable_faces": []
+        },
+        "pending_source_face_pairs": [
+          {
+            "face_index": 0,
+            "source_index": 0
+          }
+        ],
+        "selected_route_status": "single_person_allowed"
+      },
+      {
+        "assignment_decisions": [
+          {
+            "decision": "refused: multi-person assignment margin is uncalibrated",
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "decision": "refused: multi-person assignment margin is uncalibrated",
+            "face_index": 0,
+            "person_group": 1
+          },
+          {
+            "decision": "refused: multi-person assignment margin is uncalibrated",
+            "face_index": 1,
+            "person_group": 0
+          },
+          {
+            "decision": "refused: multi-person assignment margin is uncalibrated",
+            "face_index": 1,
+            "person_group": 1
+          }
+        ],
+        "assignment_margin_evidence": [
+          {
+            "assignment_status": "withheld_uncalibrated",
+            "best_cost": 0.11,
+            "cardinality": 2,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": 0.375,
+            "next_cost": 0.86,
+            "tier": "swapped (identity match)",
+            "total_cost_gap": 0.75
+          },
+          {
+            "assignment_status": "withheld_uncalibrated",
+            "best_cost": 0.0,
+            "cardinality": 0,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (track continuity)",
+            "total_cost_gap": null
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": true,
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "eligible": true,
+            "face_index": 0,
+            "person_group": 1
+          },
+          {
+            "eligible": true,
+            "face_index": 1,
+            "person_group": 0
+          },
+          {
+            "eligible": true,
+            "face_index": 1,
+            "person_group": 1
+          }
+        ],
+        "case_id": "multi-person-withheld-no-production-calibration",
+        "eligible_swap_matrix": [
+          {
+            "eligible": false,
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "eligible": false,
+            "face_index": 0,
+            "person_group": 1
+          },
+          {
+            "eligible": false,
+            "face_index": 1,
+            "person_group": 0
+          },
+          {
+            "eligible": false,
+            "face_index": 1,
+            "person_group": 1
+          }
+        ],
+        "face_reasons": [
+          {
+            "face_index": 0,
+            "reason": "refused: multi-person assignment margin is uncalibrated"
+          },
+          {
+            "face_index": 1,
+            "reason": "refused: multi-person assignment margin is uncalibrated"
+          }
+        ],
+        "inputs": {
+          "assignment_margin": null,
+          "assignment_margin_calibrated": false,
+          "faces": [
+            "face-0",
+            "face-1"
+          ],
+          "identity_threshold": 0.5,
+          "num_sources": 2,
+          "selected_index": 0,
+          "selected_target_groups": [
+            0,
+            1
+          ],
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.05,
+              "face": "face-0",
+              "person_group": 0
+            },
+            {
+              "distance": 0.42,
+              "face": "face-0",
+              "person_group": 1
+            },
+            {
+              "distance": 0.44,
+              "face": "face-1",
+              "person_group": 0
+            },
+            {
+              "distance": 0.06,
+              "face": "face-1",
+              "person_group": 1
+            }
+          ],
+          "target_face_groups": [
+            0,
+            1
+          ],
+          "unreliable_faces": []
+        },
+        "pending_source_face_pairs": [],
+        "selected_route_status": "multi_person_withheld_without_calibrated_margin"
+      },
+      {
+        "assignment_decisions": [
+          {
+            "decision": "refused: global identity assignment is ambiguous",
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "decision": "refused: global identity assignment is ambiguous",
+            "face_index": 1,
+            "person_group": 0
+          }
+        ],
+        "assignment_margin_evidence": [
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.1,
+            "cardinality": 1,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": 0.0,
+            "next_cost": 0.1,
+            "tier": "swapped (identity match)",
+            "total_cost_gap": 0.0
+          },
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.0,
+            "cardinality": 0,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (track continuity)",
+            "total_cost_gap": null
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": true,
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "eligible": true,
+            "face_index": 1,
+            "person_group": 0
+          }
+        ],
+        "case_id": "single-person-exact-tie-abstains",
+        "eligible_swap_matrix": [
+          {
+            "eligible": false,
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "eligible": false,
+            "face_index": 1,
+            "person_group": 0
+          }
+        ],
+        "face_reasons": [
+          {
+            "face_index": 0,
+            "reason": "refused: global identity assignment is ambiguous"
+          },
+          {
+            "face_index": 1,
+            "reason": "refused: global identity assignment is ambiguous"
+          }
+        ],
+        "inputs": {
+          "assignment_margin": null,
+          "assignment_margin_calibrated": false,
+          "faces": [
+            "face-0",
+            "face-1"
+          ],
+          "identity_threshold": 0.5,
+          "num_sources": 1,
+          "selected_index": 0,
+          "selected_target_groups": [
+            0
+          ],
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.1,
+              "face": "face-0",
+              "person_group": 0
+            },
+            {
+              "distance": 0.1,
+              "face": "face-1",
+              "person_group": 0
+            }
+          ],
+          "target_face_groups": [
+            0
+          ],
+          "unreliable_faces": []
+        },
+        "pending_source_face_pairs": [],
+        "selected_route_status": "single_person_allowed"
+      },
+      {
+        "assignment_decisions": [
+          {
+            "decision": "swapped (identity match)",
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "decision": "refused: pair lost in global one-to-one assignment",
+            "face_index": 1,
+            "person_group": 0
+          }
+        ],
+        "assignment_margin_evidence": [
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.1,
+            "cardinality": 1,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": 0.1,
+            "next_cost": 0.2,
+            "tier": "swapped (identity match)",
+            "total_cost_gap": 0.1
+          },
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.0,
+            "cardinality": 0,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (track continuity)",
+            "total_cost_gap": null
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": true,
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "eligible": true,
+            "face_index": 1,
+            "person_group": 0
+          }
+        ],
+        "case_id": "single-person-global-conflict",
+        "eligible_swap_matrix": [
+          {
+            "eligible": true,
+            "face_index": 0,
+            "person_group": 0
+          },
+          {
+            "eligible": false,
+            "face_index": 1,
+            "person_group": 0
+          }
+        ],
+        "face_reasons": [
+          {
+            "face_index": 0,
+            "reason": "swapped (identity match)"
+          },
+          {
+            "face_index": 1,
+            "reason": "refused: that person matched a closer face"
+          }
+        ],
+        "inputs": {
+          "assignment_margin": null,
+          "assignment_margin_calibrated": false,
+          "faces": [
+            "face-0",
+            "face-1"
+          ],
+          "identity_threshold": 0.5,
+          "num_sources": 1,
+          "selected_index": 0,
+          "selected_target_groups": [
+            0
+          ],
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.1,
+              "face": "face-0",
+              "person_group": 0
+            },
+            {
+              "distance": 0.2,
+              "face": "face-1",
+              "person_group": 0
+            }
+          ],
+          "target_face_groups": [
+            0
+          ],
+          "unreliable_faces": []
+        },
+        "pending_source_face_pairs": [
+          {
+            "face_index": 0,
+            "source_index": 0
+          }
+        ],
+        "selected_route_status": "single_person_allowed"
+      },
+      {
+        "assignment_decisions": [
+          {
+            "decision": "refused: no source faceset for that person",
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "assignment_margin_evidence": [
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.1,
+            "cardinality": 1,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (identity match)",
+            "total_cost_gap": null
+          },
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.0,
+            "cardinality": 0,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (track continuity)",
+            "total_cost_gap": null
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": true,
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "case_id": "single-person-source-missing",
+        "eligible_swap_matrix": [
+          {
+            "eligible": false,
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "face_reasons": [
+          {
+            "face_index": 0,
+            "reason": "refused: no source faceset for that person"
+          }
+        ],
+        "inputs": {
+          "assignment_margin": null,
+          "assignment_margin_calibrated": false,
+          "faces": [
+            "face-0"
+          ],
+          "identity_threshold": 0.5,
+          "num_sources": 0,
+          "selected_index": 0,
+          "selected_target_groups": [
+            0
+          ],
+          "synthetic_identity_distances": [
+            {
+              "distance": 0.1,
+              "face": "face-0",
+              "person_group": 0
+            }
+          ],
+          "target_face_groups": [
+            0
+          ],
+          "unreliable_faces": []
+        },
+        "pending_source_face_pairs": [],
+        "selected_route_status": "single_person_allowed"
+      },
+      {
+        "assignment_decisions": [
+          {
+            "decision": "over-threshold-or-missing-evidence",
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "assignment_margin_evidence": [
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.0,
+            "cardinality": 0,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (identity match)",
+            "total_cost_gap": null
+          },
+          {
+            "assignment_status": "single_person",
+            "best_cost": 0.0,
+            "cardinality": 0,
+            "margin": 0.0,
+            "margin_calibrated": false,
+            "mean_cost_gap": null,
+            "next_cost": null,
+            "tier": "swapped (track continuity)",
+            "total_cost_gap": null
+          }
+        ],
+        "candidate_eligible_matrix": [
+          {
+            "eligible": false,
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "case_id": "single-person-identity-evidence-missing",
+        "eligible_swap_matrix": [
+          {
+            "eligible": false,
+            "face_index": 0,
+            "person_group": 0
+          }
+        ],
+        "face_reasons": [
+          {
+            "face_index": 0,
+            "reason": "refused: over the identity threshold"
+          }
+        ],
+        "inputs": {
+          "assignment_margin": null,
+          "assignment_margin_calibrated": false,
+          "faces": [
+            "face-0"
+          ],
+          "identity_threshold": 0.5,
+          "num_sources": 1,
+          "selected_index": 0,
+          "selected_target_groups": [
+            0
+          ],
+          "synthetic_identity_distances": [
+            {
+              "distance": null,
+              "face": "face-0",
+              "person_group": 0
+            }
+          ],
+          "target_face_groups": [
+            0
+          ],
+          "unreliable_faces": []
+        },
+        "pending_source_face_pairs": [],
+        "selected_route_status": "single_person_allowed"
+      }
+    ]
+  },
+  "claims": {
+    "authorized_model_use_proven": false,
+    "current_frame_render_permission_proven": false,
+    "pixel_commit_or_swap_success_claimed": false,
+    "production_calibration_proven": false,
+    "production_decision_functions_called": true,
+    "real_media_used": false,
+    "render_executed": false,
+    "thresholds_changed": false
+  },
+  "description": "Candidate versus final route eligibility and pair-level decisions/refusals emitted by the production functions.",
+  "evidence_scope": "SYNTHETIC_ONLY",
+  "matrix_semantics": {
+    "candidate_eligible_matrix": "pair passes pre-allocation identity/track candidate gates",
+    "eligible_swap_matrix": "selected router: pair is pending with an available source; durable prepass: track is assigned to a source as a hypothesis only",
+    "pixel_commit": "not evaluated",
+    "render_permission": "not represented; current-frame permission DTO and P2D pixel ownership are separate checks"
+  },
+  "runtime": {
+    "branch": "feat/roop-ultimate-2027",
+    "functions": [
+      "roop.selected_routing.compute_selected_assignment",
+      "roop.procmgr_tracking.TrackingMixin._assign_track_sources"
+    ],
+    "method": "one-off inline capture through app/env/Scripts/python.exe; no pytest"
+  },
+  "schema_version": 2,
+  "stage_id": "P2C"
+}

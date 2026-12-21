@@ -13,6 +13,8 @@ import hmac
 import json
 import os
 import struct
+import threading
+import uuid
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,17 +26,100 @@ import numpy as np
 PROVENANCE_SCHEMA = "roop.provenance.v1"
 DEFAULT_DISCLOSURE = "AI-generated synthetic media produced with Roop Ultimate."
 DEFAULT_VERSION = "2.1.0"
-_LOCAL_SIGNER_KEY = b"roop_ultimate_offline_cryptographic_signing_key_v1"
+_PNG_PROVENANCE_KEY = b"roop:provenance\x00"
+
+
+def _default_key_path() -> Path:
+    override = os.environ.get("ROOP_PROVENANCE_KEY_FILE")
+    if override:
+        return Path(override)
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return Path(base) / "roop_ultimate" / "provenance.key"
+
+
+def get_default_signer_key() -> bytes:
+    """Return the local HMAC signing key from env or a per-install key file outside the repo."""
+    env_key = os.environ.get("ROOP_PROVENANCE_KEY")
+    if env_key:
+        return hashlib.sha256(env_key.encode("utf-8")).digest()
+    key_path = _default_key_path()
+    try:
+        if key_path.is_file():
+            raw = key_path.read_bytes()
+            if len(raw) >= 32:
+                return raw
+    except OSError:
+        pass
+    key = os.urandom(32)
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = key_path.with_name(
+        f".{key_path.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        with open(tmp_path, "wb") as fh:
+            fh.write(key)
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        try:
+            os.link(tmp_path, key_path)
+            return key
+        except FileExistsError:
+            raw = key_path.read_bytes()
+            if len(raw) >= 32:
+                return raw
+            raise ValueError(
+                f"Existing provenance key file is too short ({len(raw)} bytes): {key_path}"
+            )
+        except OSError:
+            # Filesystem may not support hard links; fall back to O_CREAT|O_EXCL.
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+            try:
+                fd = os.open(key_path, flags, 0o600)
+            except FileExistsError:
+                raw = key_path.read_bytes()
+                if len(raw) >= 32:
+                    return raw
+                raise ValueError(
+                    f"Existing provenance key file is too short ({len(raw)} bytes): {key_path}"
+                )
+            try:
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(key)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+            except Exception:
+                try:
+                    os.unlink(key_path)
+                except OSError:
+                    pass
+                raise
+            return key
+    finally:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+
+
+def _resolve_secret_key(secret_key: bytes | None) -> bytes:
+    return get_default_signer_key() if secret_key is None else secret_key
 
 
 def get_stage14_hardware_receipt_hash() -> str:
     """Return a deterministic SHA-256 hash representing Stage 14 hardware/provider receipt."""
     try:
-        from roop.runtime_optimizer import HardwareProfiler
-        profile = HardwareProfiler().profile()
+        from roop.runtime_optimizer import shared_hardware_profile
+        profile = shared_hardware_profile()
         identity_str = f"{profile.gpu_name}:{profile.vram_total_gb}:{profile.driver_version}:{profile.cuda_version}"
     except Exception:
-        identity_str = "offline_standard_profile:cuda:12gb"
+        identity_str = "unknown_hardware_profile"
     return hashlib.sha256(identity_str.encode("utf-8")).hexdigest()
 
 
@@ -53,11 +138,12 @@ def create_provenance_manifest(
     version: str = DEFAULT_VERSION,
     disclosure: str = DEFAULT_DISCLOSURE,
     stage14_receipt_hash: str | None = None,
-    secret_key: bytes = _LOCAL_SIGNER_KEY,
+    secret_key: bytes | None = None,
 ) -> dict[str, Any]:
     """Generate and cryptographically sign a structured provenance manifest."""
     receipt_hash = stage14_receipt_hash or get_stage14_hardware_receipt_hash()
     now_iso = datetime.now(timezone.utc).isoformat()
+    key = _resolve_secret_key(secret_key)
 
     manifest_body = {
         "schema": PROVENANCE_SCHEMA,
@@ -72,7 +158,7 @@ def create_provenance_manifest(
 
     # Deterministic canonical JSON for signature
     canonical_bytes = json.dumps(manifest_body, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    signature = hmac.new(secret_key, canonical_bytes, hashlib.sha256).hexdigest()
+    signature = hmac.new(key, canonical_bytes, hashlib.sha256).hexdigest()
 
     manifest = dict(manifest_body)
     manifest["signature"] = signature
@@ -82,7 +168,7 @@ def create_provenance_manifest(
 def verify_provenance_manifest(
     manifest: Mapping[str, Any],
     payload_sha256: str | None = None,
-    secret_key: bytes = _LOCAL_SIGNER_KEY,
+    secret_key: bytes | None = None,
 ) -> tuple[bool, str]:
     """Verify cryptographic signature and payload hash of a provenance manifest."""
     if not isinstance(manifest, dict):
@@ -95,7 +181,7 @@ def verify_provenance_manifest(
     # Verify signature
     body = {k: v for k, v in manifest.items() if k != "signature"}
     canonical_bytes = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    expected_sig = hmac.new(secret_key, canonical_bytes, hashlib.sha256).hexdigest()
+    expected_sig = hmac.new(_resolve_secret_key(secret_key), canonical_bytes, hashlib.sha256).hexdigest()
 
     if not hmac.compare_digest(sig, expected_sig):
         return False, "Cryptographic signature mismatch"
@@ -194,11 +280,69 @@ def _read_video_provenance(path: str) -> dict[str, Any] | None:
     return None
 
 
+def _png_sha256_without_provenance(path: str) -> str | None:
+    """Hash a PNG file excluding embedded roop:provenance tEXt chunk(s)."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    sig = b"\x89PNG\r\n\x1a\n"
+    if not raw.startswith(sig):
+        return None
+    h = hashlib.sha256()
+    h.update(sig)
+    pos = len(sig)
+    n = len(raw)
+    while pos + 12 <= n:
+        length = struct.unpack(">I", raw[pos:pos + 4])[0]
+        chunk_end = pos + 12 + length
+        if chunk_end > n:
+            return None
+        chunk_type = raw[pos + 4:pos + 8]
+        chunk_data = raw[pos + 8:pos + 8 + length]
+        if not (chunk_type == b"tEXt" and chunk_data.startswith(_PNG_PROVENANCE_KEY)):
+            h.update(raw[pos:chunk_end])
+        pos = chunk_end
+    if pos != n:
+        return None
+    return h.hexdigest()
+
+
+def provenance_sidecar_path(file_path: str) -> str:
+    return f"{file_path}.provenance.json"
+
+
+def write_provenance_sidecar(
+    file_path: str,
+    *,
+    disclosure: str = DEFAULT_DISCLOSURE,
+    secret_key: bytes | None = None,
+) -> tuple[bool, dict[str, Any] | None, str]:
+    """Write a detached .provenance.json sidecar without remuxing or mutating the media file."""
+    if not os.path.isfile(file_path):
+        return False, None, ""
+    payload_hash = compute_file_sha256(file_path)
+    manifest = create_provenance_manifest(payload_hash, disclosure=disclosure, secret_key=secret_key)
+    sidecar = provenance_sidecar_path(file_path)
+    tmp = f"{sidecar}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(manifest, fh, indent=2, sort_keys=True)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, sidecar)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return True, manifest, sidecar
+
+
 def sign_and_embed_file(
     file_path: str,
     *,
     disclosure: str = DEFAULT_DISCLOSURE,
-    secret_key: bytes = _LOCAL_SIGNER_KEY,
+    secret_key: bytes | None = None,
 ) -> tuple[bool, dict[str, Any] | None]:
     """Sign and embed a cryptographic provenance manifest into a media file."""
     if not os.path.isfile(file_path):
@@ -219,23 +363,46 @@ def sign_and_embed_file(
 
 def extract_and_verify_file(
     file_path: str,
-    secret_key: bytes = _LOCAL_SIGNER_KEY,
+    secret_key: bytes | None = None,
 ) -> tuple[bool, dict[str, Any] | None, str]:
-    """Extract and verify embedded provenance manifest from a media file."""
+    """Extract and verify embedded or detached sidecar provenance manifest for a media file."""
     if not os.path.isfile(file_path):
         return False, None, "File not found"
 
+    sidecar = provenance_sidecar_path(file_path)
+    if os.path.isfile(sidecar):
+        try:
+            with open(sidecar, "r", encoding="utf-8") as fh:
+                sidecar_manifest = json.load(fh)
+        except Exception as exc:
+            return False, None, f"Invalid provenance sidecar: {exc}"
+        actual_hash = compute_file_sha256(file_path)
+        valid, reason = verify_provenance_manifest(
+            sidecar_manifest, payload_sha256=actual_hash, secret_key=secret_key)
+        return valid, sidecar_manifest, reason
+
     ext = os.path.splitext(file_path)[1].lower()
     manifest = None
+    expected_payload_sha256 = None
     if ext == ".png":
         manifest = _read_png_provenance(file_path)
+        expected_payload_sha256 = _png_sha256_without_provenance(file_path)
+        if manifest is not None and expected_payload_sha256 is None:
+            return False, manifest, "Malformed PNG structure"
     elif ext in (".mp4", ".mov", ".m4v", ".mkv"):
         manifest = _read_video_provenance(file_path)
+        # Note: ffmpeg remuxing rewrites container atoms/offsets when embedding
+        # metadata, so the pre-embed whole-file SHA-256 cannot be verified without
+        # a format-specific ISOBMFF/Matroska parser that excludes metadata tags.
+        # Leave expected_payload_sha256=None (signature-only verification for
+        # embedded video manifests; use detached .provenance.json sidecars or
+        # roop.provenance_v2 for exact-byte content binding).
 
     if not manifest:
         return False, None, f"No provenance manifest found in {ext} container"
 
-    valid, reason = verify_provenance_manifest(manifest, secret_key=secret_key)
+    valid, reason = verify_provenance_manifest(
+        manifest, payload_sha256=expected_payload_sha256, secret_key=secret_key)
     return valid, manifest, reason
 
 
@@ -359,6 +526,9 @@ def verify_frequency_watermark(
 __all__ = [
     "PROVENANCE_SCHEMA",
     "DEFAULT_DISCLOSURE",
+    "get_default_signer_key",
+    "provenance_sidecar_path",
+    "write_provenance_sidecar",
     "compute_file_sha256",
     "create_provenance_manifest",
     "verify_provenance_manifest",

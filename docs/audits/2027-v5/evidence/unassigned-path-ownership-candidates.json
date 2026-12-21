@@ -1,0 +1,1025 @@
+{
+  "schema_version": 1,
+  "captured_at_utc": "2026-12-20T00:18:18Z",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "status": "candidate_not_acceptance",
+  "scope": {
+    "enumeration": "git diff --name-only --no-renames BASE plus non-ignored untracked paths, minus current P0A-P0D receipt changed_paths",
+    "total_live_unassigned_paths": 119,
+    "existing_files": 119,
+    "deletions": 0,
+    "all_paths_existed_at_capture": true,
+    "candidate_mapping_is_not_acceptance": true,
+    "self_exclusion": "docs/audits/2027-v5/evidence/unassigned-path-ownership-candidates.json was created after this path snapshot; it is not one of the 119 entries and must be hash-bound in the next ledger reconciliation."
+  },
+  "stage_counts": {
+    "P0A": 1,
+    "P0B": 35,
+    "P0C": 11,
+    "P0D": 16,
+    "P1A": 12,
+    "P1B": 10,
+    "P1C": 1,
+    "P1D": 1,
+    "P1E": 1,
+    "P1F": 0,
+    "P1G": 0,
+    "P2A": 2,
+    "P2B": 0,
+    "P2C": 0,
+    "P2D": 0,
+    "P3A": 2,
+    "P3B": 3,
+    "P3C": 0,
+    "P4A": 2,
+    "P4B": 2,
+    "P4C": 0,
+    "P5A": 4,
+    "P5B": 0,
+    "P5C": 0,
+    "P5D": 0,
+    "P5E": 0,
+    "P5F": 0,
+    "P6A": 3,
+    "P6B": 2,
+    "P6C": 0,
+    "P6D": 2,
+    "P7A": 6,
+    "P7B": 0,
+    "P7C": 0,
+    "P7D": 0,
+    "P8A": 0,
+    "P8B": 0,
+    "P8C": 0,
+    "P8D": 0,
+    "P8E": 0,
+    "P8F": 0,
+    "P8G": 0,
+    "UNKNOWN": 3
+  },
+  "pillar_counts": {
+    "P0": 63,
+    "P1": 25,
+    "P2": 2,
+    "P3": 5,
+    "P4": 4,
+    "P5": 4,
+    "P6": 7,
+    "P7": 6,
+    "P8": 0
+  },
+  "entries": [
+    {
+      "path": "app/api.py",
+      "sha256": "6401c936bac93c9ec324ac54645d4d6e6d32381337ad5229aa23d0c228a5a05c",
+      "proposed_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose."
+    },
+    {
+      "path": "app/artifact_registry.json",
+      "sha256": "e3a8cb0f3e190a60678ad4c59b35595a3b89d1a6d08e365b4c18f4d1e93db945",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "app/roop/ProcessMgr.py",
+      "sha256": "b90364a4ce5881a43ac19dece45a28b68d61a13d1211902afea5095badc3fab8",
+      "proposed_stage": "P6B",
+      "owner_role": "P6B process and queue-lifecycle owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Process/queue lifecycle implementation or its recovery test."
+    },
+    {
+      "path": "app/roop/applied_face.py",
+      "sha256": "eb68d39dedd2ba9239b33e5e0d29abaf393cc6127105e8dbaa3ee5c0e712f490",
+      "proposed_stage": "P4B",
+      "owner_role": "P4B applied-source and editorial-review owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Applied-source evidence implementation or its proof-contract test."
+    },
+    {
+      "path": "app/roop/artifact_registry.py",
+      "sha256": "6f2b50e725e90b8b11ad06c4fd1b2c11650e05dc680f92893e0cc74117b08cd5",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "app/roop/core.py",
+      "sha256": "d02aff6e719271db8ffdb82993a19b68a7336a848f8de16d3dc6c92d043ff548",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/roop/finalize_output.py",
+      "sha256": "e51fc2777975b27b6d28a650730a90a533baa788be870196ecf40854b35354fb",
+      "proposed_stage": "P6D",
+      "owner_role": "P6D final-media semantics owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Final media output implementation or its output-semantics test."
+    },
+    {
+      "path": "app/roop/job_contract.py",
+      "sha256": "ac233641710e2aa6c540ec768401aa723fce2afce7d08f0feca4f1ef1530f40a",
+      "proposed_stage": "P5A",
+      "owner_role": "P5A workflow state and truthful UI owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Job/workflow contract or UI test for truthful render completion state."
+    },
+    {
+      "path": "app/roop/model_integrity.py",
+      "sha256": "9a1c779610451c962d9fab72f80fc83280f2e64941c7575d1cead0fa93a552c9",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "app/roop/observation_geometry.py",
+      "sha256": "dacff13a7646c9029dd444b8a43f691b8632e8e9eb810c5abfc9030650be7f44",
+      "proposed_stage": "P2A",
+      "owner_role": "P2A observation and geometry owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Observation/geometry implementation or its rotation-rescue test."
+    },
+    {
+      "path": "app/roop/processors/Enhance_GPEN.py",
+      "sha256": "fa938b5a287c130575fc50a17e2acdee53ffdcf6d6e93301b10cc714a90a55bb",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/roop/processors/FaceSwapInsightFace.py",
+      "sha256": "ae0cdeb2da0d2a79195d02bff4f5e45dec670eef66dbde5470e351f74d108f45",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/roop/processors/face_enhancer.py",
+      "sha256": "5955c52a389b05de773b97e7851d1dcbc48d4ea71cc17a46e06a05463809fd72",
+      "proposed_stage": "P3B",
+      "owner_role": "P3B compositing and mask owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Enhancer/mask ROI implementation or paired compositing-safety test."
+    },
+    {
+      "path": "app/roop/processors/frame/dfm_swapper.py",
+      "sha256": "392957b951fa5fa76948e5a8572f1a54e4a00c8325a5224523f8d453506fd96d",
+      "proposed_stage": "P3A",
+      "owner_role": "P3A swapper-adapter owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "DFM swapper adapter implementation or its adapter-contract test."
+    },
+    {
+      "path": "app/roop/processors/frame/face_swapper.py",
+      "sha256": "1397be40b162bfdeb7104fe874bb2b9b2fa31820ed8b532fd5d4f1775915ef9b",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/roop/processors/frame/model_registry.py",
+      "sha256": "f1ce74b24cd2c02d6e7f586f8bc2eaf5ecbd16d013d0a22b1714c4015770ef60",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/roop/procmgr_masking.py",
+      "sha256": "5bce27893c9350ef9d69550e5f6189fb34d11c7bcfaeb9088671430a13a1b1dd",
+      "proposed_stage": "P3B",
+      "owner_role": "P3B compositing and mask owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Enhancer/mask ROI implementation or paired compositing-safety test."
+    },
+    {
+      "path": "app/roop/project_render.py",
+      "sha256": "241ed83eae4106fb049287d0d3ae766946976b318bf2a5786285cf8a8e3cdcf1",
+      "proposed_stage": "P6A",
+      "owner_role": "P6A project schema and editor-state owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Project/render persistence path or NLE project-IO/preview test."
+    },
+    {
+      "path": "app/roop/temporal_generation.py",
+      "sha256": "c1edefd6caa24650328f3c85a801c9069dedff21b182c99cfe65149ce88b886b",
+      "proposed_stage": "P4A",
+      "owner_role": "P4A temporal-fidelity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Temporal-generation implementation or its contract test."
+    },
+    {
+      "path": "app/roop/utilities.py",
+      "sha256": "f94033eeb0503482c8d3fbacd1ed2d0b216727c4f5bf100bf194767bb79ca979",
+      "proposed_stage": null,
+      "owner_role": "UNKNOWN",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Shared utility mixes model-download/TLS and archive paths spanning P1B/P1E; no single stage is supported."
+    },
+    {
+      "path": "app/routes_dfm.py",
+      "sha256": "7dcc2ad6ae4f47a89e241c4f749619113c0f914dc0d400ed399def7d477e06b2",
+      "proposed_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose."
+    },
+    {
+      "path": "app/routes_livecam.py",
+      "sha256": "78e7fd1a0327fcc28b38f6190cf079dbb0a01ae6e44878956b67c2734a51fe82",
+      "proposed_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose."
+    },
+    {
+      "path": "app/routes_projects.py",
+      "sha256": "40a4870931fad93c9c0c6ac89f8cc9e90902dc6d38b5f88f89d3d562aa705048",
+      "proposed_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose."
+    },
+    {
+      "path": "app/routes_queue.py",
+      "sha256": "50f3f50f6847d5d61829958f514aa74db22906e998684a08922c16373c41668a",
+      "proposed_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose."
+    },
+    {
+      "path": "app/tests/convert_faceset_library_v2.py",
+      "sha256": "d0f521a666bbb91c0e4d9791c853084aa50c50a19f174a93cfdd5d2f741ea1ba",
+      "proposed_stage": "P1D",
+      "owner_role": "P1D versioned-archive owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Faceset v2 versioned archive conversion helper; archive-format candidate."
+    },
+    {
+      "path": "app/tests/test_api_access.py",
+      "sha256": "a579d2844eeec0902f853720269ca546e9e9c4ca8de6db0e04c4e5c732c1fc62",
+      "proposed_stage": null,
+      "owner_role": "UNKNOWN",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "API access coverage spans API-trust and synthetic-media disclosure requirements; owner stage unresolved."
+    },
+    {
+      "path": "app/tests/test_applied_face_contract.py",
+      "sha256": "3ac18a25c5dc7746b828cca955db0ba3faaa0084509252a81a72dd5485013b9a",
+      "proposed_stage": "P4B",
+      "owner_role": "P4B applied-source and editorial-review owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Applied-source evidence implementation or its proof-contract test."
+    },
+    {
+      "path": "app/tests/test_artifact_registry.py",
+      "sha256": "6455c4687752e5b0f1f7017469dffd5ab77ca9a1fb42e98c030d2c55cb57ced9",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "app/tests/test_convert_faceset_library_v2_safety.py",
+      "sha256": "c771619d32df53819f0a2e5d36ffe55ff0d0d131151c4f4e1428eebfb19ea100",
+      "proposed_stage": "P1E",
+      "owner_role": "P1E non-destructive migration-safety owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Synthetic-only converter safety coverage; non-destructive migration candidate."
+    },
+    {
+      "path": "app/tests/test_core_startup_offline.py",
+      "sha256": "4ab37b2e7790d201f5ae297b900e985f8055a172bf3523e4a08d3cf5ba778e8a",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/tests/test_finalize_output.py",
+      "sha256": "3a7c3824319d66e28906a343cfb0ad801e21b56f8c51e039b84fbd30736f1d8a",
+      "proposed_stage": "P6D",
+      "owner_role": "P6D final-media semantics owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Final media output implementation or its output-semantics test."
+    },
+    {
+      "path": "app/tests/test_job_contract.py",
+      "sha256": "13e0c705987d80f61d680307b2a7363e838cbc1c07638faa1b4138c14e0a7fb1",
+      "proposed_stage": "P5A",
+      "owner_role": "P5A workflow state and truthful UI owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Job/workflow contract or UI test for truthful render completion state."
+    },
+    {
+      "path": "app/tests/test_matte_roi.py",
+      "sha256": "c6f2f5896647806448f127ddacf706b2144c8f2573f4e7287717526944c05378",
+      "proposed_stage": "P3B",
+      "owner_role": "P3B compositing and mask owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Enhancer/mask ROI implementation or paired compositing-safety test."
+    },
+    {
+      "path": "app/tests/test_model_caller_urls.py",
+      "sha256": "4b92a96274bf8e49fb9dd96d6fd92b2715f5dd2ddfed386446ad575afaf267e0",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "app/tests/test_model_integrity.py",
+      "sha256": "c548fcc1b4e5c15e237de0bdd18f98af20416bf7feb12daccae65de10902b724",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "app/tests/test_offline_operation.py",
+      "sha256": "a7f595e448a2878d256e6284764b27680a378bbf731f16bf2516859de7a81e25",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/tests/test_p2_rotation_geometry.py",
+      "sha256": "9d03eb162c2bdb7209ec8645f78b95ecd86c05895f1a109be1832b8644a8c08c",
+      "proposed_stage": "P2A",
+      "owner_role": "P2A observation and geometry owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Observation/geometry implementation or its rotation-rescue test."
+    },
+    {
+      "path": "app/tests/test_preview_render_lockout.py",
+      "sha256": "907e89e6122d38264cbb62f6e9312164759b0f74779a6a49ea4051db5d976e81",
+      "proposed_stage": "P6A",
+      "owner_role": "P6A project schema and editor-state owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Project/render persistence path or NLE project-IO/preview test."
+    },
+    {
+      "path": "app/tests/test_project_io_nle.py",
+      "sha256": "9199812d82013e5ac341debe49365cb9540d164c34b2ea2245e5244ce1588f58",
+      "proposed_stage": "P6A",
+      "owner_role": "P6A project schema and editor-state owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Project/render persistence path or NLE project-IO/preview test."
+    },
+    {
+      "path": "app/tests/test_queue.py",
+      "sha256": "9cc87787bdf6353c44c2fb8d35beaa71da4bae48476d98227f2e7808507c83c4",
+      "proposed_stage": "P6B",
+      "owner_role": "P6B process and queue-lifecycle owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Process/queue lifecycle implementation or its recovery test."
+    },
+    {
+      "path": "app/tests/test_safe_archive_extract.py",
+      "sha256": "cb6b4c705b977e1ed26ee1b86ed73597852b75abda9ecd12b0ea1f59247b1935",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/tests/test_stage19_desktop_capture.py",
+      "sha256": "6ccddd70ee9e3e2345b2ffddde4373f99f7826257c47d36560126d964c1c0730",
+      "proposed_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose."
+    },
+    {
+      "path": "app/tests/test_stage3_dfm_adapter.py",
+      "sha256": "e07ff42f4b49435b197016d878f777b2e1e885891ba1ba30576b1c5eea4da865",
+      "proposed_stage": "P3A",
+      "owner_role": "P3A swapper-adapter owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "DFM swapper adapter implementation or its adapter-contract test."
+    },
+    {
+      "path": "app/tests/test_swapper_abstraction.py",
+      "sha256": "a8d2e65e1763475c8c4fc863b33ff21e8645a885ce0271f7d5c832cf24954b09",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "app/tests/test_temporal_generation_contract.py",
+      "sha256": "a5d66079fae80da6a2f777962a1895f8617df1afa365e72a0320cf63b577d84d",
+      "proposed_stage": "P4A",
+      "owner_role": "P4A temporal-fidelity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Temporal-generation implementation or its contract test."
+    },
+    {
+      "path": "app/tests/test_ui2_readiness_glue.py",
+      "sha256": "1077129510e10ffc5ad129454620356da752fad41c27ae2c7c81fdf3f635cf1c",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "docs/audits/2027-v5/P0B-historical.json",
+      "sha256": "919f752eeaa1211f6d965af7bbd32eb7f34ecc93a556cc4fc51f5f08f5939b89",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/RESUME.md",
+      "sha256": "04e3024483c567125115ccfdbb55c71c3603a2520cab82ec818609e38bf01480",
+      "proposed_stage": null,
+      "owner_role": "UNKNOWN",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-app-collection-20261220T031704022.log",
+      "sha256": "b25df6d73e46b964c6fffbb95cdb8b192564526761426f6716a195bb12e32448",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-app-collection.log",
+      "sha256": "179acaf8aafa93f4291e88e87029b11a72befde2cf98d10b80a09161efd9d347",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-cleanup-help-20261220T031703419.log",
+      "sha256": "6e07c722f887df3002669b1d78361fd6a10d554485a3af11e51dd186adb22c23",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-cleanup-help.log",
+      "sha256": "19cfbf6cf5dd14b7302ffce75fccdbc05829999ed35a397811c563fbb9211d0d",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-cleanup-tests-20261220T031701008.log",
+      "sha256": "4aa6a2a773f6886a5d989c2ce513da20241f1f420ecc788d1fb7ee6fdf6c2663",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-cleanup-tests.log",
+      "sha256": "2154d3e48d4919abe63ed463ca3b5503100b7c8a7d99bdc8261c628577df6a5a",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-pytest-markers-20261220T031703539.log",
+      "sha256": "c6e2ec9264f1ddec955a81b81c827c06ba0e397203374fb93563349a97a993bd",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-pytest-markers.log",
+      "sha256": "b2278a4d1500cf0a87ec8f365facd91541586c54249bac0beab23c9e79ceb8ff",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-root-typecheck-20261220T031712410.log",
+      "sha256": "4cfbcc08acc900d46b9e768e989e7f85c49e5c0d5b76ea59227c8c7ec2f48fb1",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-root-typecheck.log",
+      "sha256": "a7e76f50efd0bf1d4d972351e54576443cb1903a8652a3078d4e4b473d47b67c",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-v2-build-20261220T031714346.log",
+      "sha256": "e803c76c9ee1e386edf9776dcb1b8b8527d11298ebfd64095ae8c87457e99c9d",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-v2-build.log",
+      "sha256": "4637e66cfc3a57e4bc414108b03939412e185c2732104aef29431cc892c22881",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-v2-lint-20261220T031713608.log",
+      "sha256": "036a1925240fa2bf1d9bcd8cbdeb4360882c92a6b0b29a5d02f380446f9e7dea",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-v2-lint.log",
+      "sha256": "c19afbf66cc10e20b9820c8b7c7e7f81250cc6531d66f806ff788cd74c34729d",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-v2-offline-20261220T031714795.log",
+      "sha256": "ca759634ec40a825cefad8942174c46b6a54fdbe3147fe13e1965a51bcf1b1b7",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-current-v2-offline.log",
+      "sha256": "7a8ceb346f324be7742e8c1ee65ffe2d82f263c98d3486ad59081cc20f8cbc39",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-reverify-cleanup-help.log",
+      "sha256": "bb4c05e5c09644b3f7d191c52e069a2f97ef0615588d4c999577c1f7bda7c6fd",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-reverify-cleanup-tests.log",
+      "sha256": "81033cab0bed3c695395b9c761ab79362fcd2ec33a44fc5375767ee754c190ab",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B-reverify-pytest-markers.log",
+      "sha256": "e1c49a00626c79059555489cd70c1f8f3ab8b11af82e97365ea39feab52bb113",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B.app-collection.log",
+      "sha256": "d4bb6711490ee61fffffcdb4b978bbf07a26761eb36b7914829d73714eca6fdf",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B.cleanup-help.log",
+      "sha256": "f2aa43e30ba79d2f336b1902049ee0a0b8e684c9f952dfc75e6bbb9aa53b3508",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B.cleanup-tests.log",
+      "sha256": "03fcfe13f00e0ad1f4ee1706027ecbceeb80ca0457f2d2d5e1592cdc0762fc4c",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B.pytest-markers.log",
+      "sha256": "f14b013118fb0d4652c6f9b00ecb81f3acdfe0831c9b29a8f819921b3af7c6f1",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B.root-typecheck.log",
+      "sha256": "b52682936f7f114f2f0b29f4d209b7614c683e718318ff5a6f2a6103cd5c0f24",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B.v2-build.log",
+      "sha256": "49ba95c819f9c232d9e9349639d108693da596de7e1be24f4ebc3246f1a4c67e",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B.v2-lint.log",
+      "sha256": "c088caf8b6a73d732aa766b8c7aafee3010a624cd47241d051a4f5c3ac468cd6",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0B.v2-offline.log",
+      "sha256": "df3a615964e45ef4a31cd044d8d30d7780d47870d4cf17af89da5292da9d8171",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-current-ledger-validation.log",
+      "sha256": "3d29c5de22ac953fadde3c1ae02308409b6eb98863020a89cd8c6f14b7b6f498",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-20261220T025420483.log",
+      "sha256": "1536f3e88c1ef6c20681c9857e03a350a64109b5f3028016baaa9ce9b9833f4e",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-focused-tests-current-20261220T030944662.log",
+      "sha256": "38679e74cbfb4637f0610559110524f1a40f1190ee3f4e48e022941fe7f68a68",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-20261220T025420483.log",
+      "sha256": "0b498c03c842d44e8f11516db75c2c9a86c345b3aa71dcfc9018f45c4a7064b8",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-ledger-tests-current-20261220T031005933.log",
+      "sha256": "1a39a712acd40a840b4c90c1a3f8024accbabcfb54a18b6b18f68ac2f6ca9c27",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-ledger-validation-current-20261220T025420483.log",
+      "sha256": "d90f4806ea71b63b121c3749d72308d93f1b637302e26908d649752ac694713b",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-ledger-validation-current-20261220T031033309.log",
+      "sha256": "427aec76cb2fd70a48010dd12f01a37ae0cf16fead8fab27803ebf867d1014f6",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-python315.log",
+      "sha256": "540cd77195cdadcf72d58b5f62a39c14cf52f147a6b668412b6a3d0e1fa4be93",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-reference-oracles-reverify.log",
+      "sha256": "48cd5d10b3301dc62c95831c88384975ceeef5ac91356aab4f12e9203dde658f",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-reference-runner.py",
+      "sha256": "9c087b8f3c914325875fbc8b63027fe6433c92081e106c1c740ee5bb181a60f3",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-access-tests.log",
+      "sha256": "22755dd742b055d12bbf4a376d4808f5ef9e2c6c4dfa5a3916f9e185e00e82cc",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-mock-parity.log",
+      "sha256": "3853092ad057e027d5c0acbb5d961deb87f3f9ace9927683e960880844b216d8",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.api-schema-tests.log",
+      "sha256": "303aabb4df66f8b244f50031825811e8c5c659ec3851438db63bbc656c5bc044",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.capability-tests.log",
+      "sha256": "fd310a8a31d35692b5002ac3669cb2dc2ea273aef8b4d4b4697a2b605151102e",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.legacy-import-tests.log",
+      "sha256": "e23d6e9f94ac9ce5135119bb2df673bf28418677a7d072b3d67f5d3d3f920afd",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.safe-path-tests.log",
+      "sha256": "445c9e74361f526e3257eebbb857e042a7b56d309b618ebf0ed6673da178ef89",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214648Z-P0D.settings-generated.log",
+      "sha256": "4fb062b06567d9b6a4a1722232c248fac21c6a86511b94f0035829afe16611ca",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-access-tests.log",
+      "sha256": "9cdbd0da48b88c99547c899a3e4fd769fb52b03d4369dc988b008cc82bef0711",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-mock-parity.log",
+      "sha256": "2ffe8fb5770861e872a0973869165ffc67ebdbed44e9c425f2735d9390536d13",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.api-schema-tests.log",
+      "sha256": "ef039be8a72a6d681b50c61cc5b8ee027822b67e5cce3668aae834188258d609",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.capability-tests.log",
+      "sha256": "7c6fa299f9c272d6b8c636bd68f2a1aa07e6da8603b155ca90ad8fd585df6780",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.legacy-import-tests.log",
+      "sha256": "afbda4e8f05d3e8bd4f0a756462c3452baace1e3534af0c4cd188be0072bfbcc",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.safe-path-tests.log",
+      "sha256": "47974ae1661f9edc145eb83bafe3a88e66bec4f8b7202a417161eb74cd2b53ff",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0D-current-20261219T214812Z-retry-P0D.settings-generated.log",
+      "sha256": "68237925c6b7e3fbccfcab413888726261a59438c942c3be1ce90c05dcd2ffb6",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md",
+      "sha256": "dc1967bb82be82dc306cca30d7b4d53940eca5a6cf0d4dfa6633bd9cd5f0f9bb",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P1A-runtime-license-sources.md",
+      "sha256": "1d0670ee0ed97319f66c5fb004aa6968c4c0227acdeca4dca171abed94156144",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0B.CLEANUP-SAFETY.json",
+      "sha256": "c476a43dd65dec3a8a16ad438e73ed58c15a3c864a9340f429dd12c230d1dade",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0B.INDEPENDENT-REVIEW.json",
+      "sha256": "643b3457ddb3dc6cc5b420f5b509d8b4a32eb009d54fe24b18c80d47247ef101",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0B.LINK-PRIVILEGE-BOUNDARY.json",
+      "sha256": "3702982c6fa1d74ef179252874eb4fd7bd4e1aed5e9bb5755e18965e118de676",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0B.REGRESSION-TESTS.json",
+      "sha256": "50442095fdf7f04cd1b362dd737732db59ecc6b03c5b507e2933192f3cc60f70",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0B.TRACKED-OWNERSHIP.json",
+      "sha256": "e1207259186961aedd8dc5942bb2afa4ba69822d8de5461a8408d0239a7711b0",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-validator-addendum-20261220.md",
+      "sha256": "212932095122544fa07899192ed9b95005c640c585b30cde7e14702390631834",
+      "proposed_stage": "P0A",
+      "owner_role": "P0A repository-audit and review owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0A independent-review validator addendum; repository-audit evidence only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0B-independent-review-20261220.json",
+      "sha256": "ff62b23b8c8840209d7c7932557a81d2b85927e9a034cec121b5a01524d4172a",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0B-independent-review-20261220.md",
+      "sha256": "c21c6deeb0c5dcffa0a3fd5dffc87010fe179a9624c583334004ddf7de68dd7f",
+      "proposed_stage": "P0B",
+      "owner_role": "P0B cleanup and baseline owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0B-prefixed baseline/cleanup evidence or check record; ownership candidate only."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.json",
+      "sha256": "738da264f1696cc872da6134e537181189b93f4006541384a3413cfa023bd8fe",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md",
+      "sha256": "851a8360f9dd336155ab562a393f7d7b35c5ba6a2aa01517286bdf2b2c876032",
+      "proposed_stage": "P0D",
+      "owner_role": "P0D environment and integration verification owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0D-prefixed environment/integration check or independent-review artifact."
+    },
+    {
+      "path": "docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md",
+      "sha256": "874a2d96edec4d51d10e7404d26cd11b2fc157279c0f6deaaf3e8be652c2d68b",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "docs/development/FREE_INSTALL_PROFILE.md",
+      "sha256": "619161bdaa5603bf24fa0c5f6a4dadc86d9b68f044a4583162178cb4194b15cc",
+      "proposed_stage": "P1C",
+      "owner_role": "P1C installer and free-profile owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Free-install profile policy document; installer-profile candidate."
+    },
+    {
+      "path": "face_engine/core/registry.py",
+      "sha256": "5a6e1be9cfd41b557717c4bdfaaaa8e06a0fb71999f03c9ebe84c7e6c2a68850",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "face_engine/tests/test_runtime.py",
+      "sha256": "96d208462ba9cbc7d68ac6e8578f22a9a5200ed6bb687a30c76f8179e0616ddd",
+      "proposed_stage": "P1A",
+      "owner_role": "P1A rights and supply-chain inventory owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Rights source/register, artifact admission, or registry/integrity coverage named by the P1A contract."
+    },
+    {
+      "path": "face_engine/utils/downloads.py",
+      "sha256": "daebe6b013f4d0d1c2eb2477bf72da4add54a30fdb606f17bb064c9df4c24fd0",
+      "proposed_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract."
+    },
+    {
+      "path": "react-ui-v2/e2e/run.spec.js",
+      "sha256": "5a52d718918abb1e4790fa350bbf05bd81ed997b8ab148d6b727d9cff59ad162",
+      "proposed_stage": "P5A",
+      "owner_role": "P5A workflow state and truthful UI owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Job/workflow contract or UI test for truthful render completion state."
+    },
+    {
+      "path": "react-ui-v2/src/engine/run.js",
+      "sha256": "f2caefcf6c90c2aa18c55b2425f90a01c2585a96cf7975e6d4e615503ef969dc",
+      "proposed_stage": "P5A",
+      "owner_role": "P5A workflow state and truthful UI owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "Job/workflow contract or UI test for truthful render completion state."
+    },
+    {
+      "path": "tests/test_v5_stage_manifest_contract.py",
+      "sha256": "dab2f8bbecae3fc5b41c1c90a1ec13e8adc62ef98b676af310d146ea9ff38227",
+      "proposed_stage": "P0C",
+      "owner_role": "P0C quality, ledger, and oracle evidence owner",
+      "disposition": "candidate_not_acceptance",
+      "evidence_basis": "P0C-prefixed oracle/ledger evidence, or the manifest-contract regression test."
+    }
+  ]
+}

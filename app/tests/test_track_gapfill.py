@@ -22,6 +22,7 @@ is then refused. Both halves are asserted here:
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -77,9 +78,32 @@ class BridgeableTest(unittest.TestCase):
         """A track that swaps a close-up for a distant face changed subject."""
         self.assertFalse(bridgeable(_Obs(400, 300, w=300), _Obs(400, 300, w=40), 3))
 
-    def test_missing_geometry_does_not_refuse(self):
-        """No bbox to judge on → behave as before rather than drop the fill."""
-        self.assertTrue(bridgeable(object(), object(), 3))
+    def test_missing_geometry_is_refused(self):
+        self.assertFalse(bridgeable(object(), object(), 3))
+
+    def test_malformed_or_nonfinite_geometry_is_refused(self):
+        valid = _Obs(400, 300)
+        for bbox in ([0.0, 0.0, 10.0], [0.0, 0.0, float('nan'), 10.0],
+                     [0.0, 0.0, 0.0, 10.0]):
+            invalid = _Obs(400, 300)
+            invalid['bbox'] = np.asarray(bbox, dtype=np.float64)
+            self.assertFalse(bridgeable(invalid, valid, 3), bbox)
+
+    def test_collision_check_refuses_malformed_geometry_or_read_errors(self):
+        with patch('roop.procmgr_tracking._INTERP_COLLIDE_FRAC', 0.01):
+            valid = _Obs(400, 300)
+            for bbox in ([0.0, 0.0, 10.0], [0.0, 0.0, float('nan'), 10.0],
+                         [0.0, 0.0, 0.0, 10.0]):
+                invalid = _Obs(400, 300)
+                invalid['bbox'] = np.asarray(bbox, dtype=np.float64)
+                self.assertTrue(TrackingMixin._interp_collides(
+                    invalid, 1, 5, {5: [(2, valid)]}), bbox)
+                self.assertTrue(TrackingMixin._interp_collides(
+                    valid, 1, 5, {5: [(2, invalid)]}), bbox)
+            self.assertTrue(TrackingMixin._interp_collides(
+                object(), 1, 5, {5: [(2, valid)]}))
+            self.assertTrue(TrackingMixin._interp_collides(
+                valid, 1, 5, {5: [(2, object())]}))
 
 
 class ClaimOrderTest(unittest.TestCase):

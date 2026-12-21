@@ -1,0 +1,33 @@
+{
+  "stage_id": "P0A",
+  "check_id": "P0A.REPO-INVENTORY",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Tracked-tree, file, ownership, LFS and gitlink inventory artifacts are recorded. The new index scan exited 0 and found zero gitlink entries. `git submodule status` exited 66 in MSYS and `npm --version` exited 127; the baseline status log is dirty, so no clean-worktree claim is made.",
+  "command_ids": [
+    "P0A.git-head",
+    "P0A.git-status",
+    "P0A.git-files",
+    "P0A.submodules",
+    "P0A.gitlink-inventory",
+    "P0A.recent-log",
+    "P0A.python-version",
+    "P0A.node-version",
+    "P0A.npm-version"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0A-baseline-tree.tsv",
+    "docs/audits/2027-v5/evidence/P0A-tracked-paths.zlist",
+    "docs/audits/2027-v5/evidence/P0A-owner-map.tsv",
+    "docs/audits/2027-v5/evidence/P0A-lfs-inventory.txt",
+    "docs/audits/2027-v5/evidence/P0A.git-head.log",
+    "docs/audits/2027-v5/evidence/P0A.git-status.log",
+    "docs/audits/2027-v5/evidence/P0A.git-files.log",
+    "docs/audits/2027-v5/evidence/P0A.submodules.log",
+    "docs/audits/2027-v5/evidence/P0A.gitlink-inventory.log",
+    "docs/audits/2027-v5/evidence/P0A.recent-log.log",
+    "docs/audits/2027-v5/evidence/P0A.python-version.log",
+    "docs/audits/2027-v5/evidence/P0A.node-version.log",
+    "docs/audits/2027-v5/evidence/P0A.npm-version.log"
+  ]
+}

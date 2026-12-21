@@ -1,0 +1,149 @@
+V5_MATH_PY sha256 ab3026a578afb27da3179910d7d9cc3aac89d84027b86c808d5c1a3f9287875d
+Python 3.10.0 NumPy 2.2.6
+test_m01_cell_active_corner_extremes (__main__.NumericalTests) ... ok
+test_m01_cell_invalid (__main__.NumericalTests) ... ok
+test_m01_cell_shared_seam (__main__.NumericalTests) ... ok
+test_m01_centroid (__main__.NumericalTests) ... ok
+test_m01_invalid_mass_cancel_namespace_shape (__main__.NumericalTests) ... ok
+test_m01_neff_concentration (__main__.NumericalTests) ... ok
+test_m01_scaled_weights (__main__.NumericalTests) ... ok
+test_m01_slerp (__main__.NumericalTests) ... ok
+test_m02_distortion (__main__.NumericalTests) ... ok
+test_m02_huber (__main__.NumericalTests) ... ok
+test_m02_pivot_and_handedness (__main__.NumericalTests) ... ok
+test_m02_projection_jacobian (__main__.NumericalTests) ... ok
+test_m02_projection_known_and_gauge (__main__.NumericalTests) ... ok
+test_m02_projective_crop (__main__.NumericalTests) ... ok
+test_m02_reject_unsafe_depth (__main__.NumericalTests) ... ok
+test_m02_uncertainty_psd (__main__.NumericalTests) ... ok
+test_m03_degenerate (__main__.NumericalTests) ... ok
+test_m03_perspective (__main__.NumericalTests) ... ok
+test_m03_reflection_residual_not_det (__main__.NumericalTests) ... ok
+test_m03_similarity (__main__.NumericalTests) ... ok
+test_m04_layers_partition (__main__.NumericalTests) ... ok
+test_m04_protected_nonfinite (__main__.NumericalTests) ... ok
+test_m04_ridge_not_observed_rank (__main__.NumericalTests) ... ok
+test_m04_sh_weight_equivalence (__main__.NumericalTests) ... ok
+test_m04_straight_alpha (__main__.NumericalTests) ... ok
+test_m05_angle_wrap (__main__.NumericalTests) ... ok
+test_m05_denominators (__main__.NumericalTests) ... ok
+test_m05_filter_time (__main__.NumericalTests) ... ok
+test_m05_flow_valid_sample (__main__.NumericalTests) ... ok
+test_m05_innovation (__main__.NumericalTests) ... ok
+test_m05_quaternion (__main__.NumericalTests) ... ok
+test_m05_rotation_roundtrip (__main__.NumericalTests) ... ok
+test_m06_empty_metric (__main__.NumericalTests) ... ok
+test_m06_ssim (__main__.NumericalTests) ... ok
+test_m06_unsigned_metric (__main__.NumericalTests) ... ok
+test_m06_zero_confidence (__main__.NumericalTests) ... ok
+test_m07_contrast (__main__.NumericalTests) ... ok
+test_m07_critical_motion (__main__.NumericalTests) ... ok
+test_m07_progress (__main__.NumericalTests) ... ok
+test_m08_admission (__main__.NumericalTests) ... ok
+test_m08_capacity (__main__.NumericalTests) ... ok
+test_m08_ewma (__main__.NumericalTests) ... ok
+test_m08_interval_counterexample (__main__.NumericalTests) ... ok
+test_m08_pitched_planes (__main__.NumericalTests) ... ok
+test_m08_rescale_collision (__main__.NumericalTests) ... ok
+test_m08_rescale_exact (__main__.NumericalTests) ... ok
+test_m09_audio_duration (__main__.NumericalTests) ... ok
+test_m09_limited_ranges (__main__.NumericalTests) ... ok
+test_m09_ncl (__main__.NumericalTests) ... ok
+test_m09_pq_black_ramp (__main__.NumericalTests) ... ok
+test_m09_srgb (__main__.NumericalTests) ... ok
+
+----------------------------------------------------------------------
+Ran 51 tests in 0.052s
+
+OK
+V5_MATH_PY exit 0
+V5_LEDGER_PY sha256 d652d255e4aab64237e128b593831707f9db9ff772268f3ef2d7bd1808f994d1
+test_empty (__main__.LedgerTests) ... ok
+test_fake_l0_pass (__main__.LedgerTests) ... ok
+test_missing_stage (__main__.LedgerTests) ... ok
+test_nonzero_exit (__main__.LedgerTests) ... ok
+test_optional_blocker_active (__main__.LedgerTests) ... ok
+test_optional_blockers_disabled (__main__.LedgerTests) ... ok
+test_path_traversal (__main__.LedgerTests) ... ok
+test_self_review (__main__.LedgerTests) ... ok
+test_skipped (__main__.LedgerTests) ... ok
+test_stale_dependency (__main__.LedgerTests) ... ok
+test_unverified_dependency (__main__.LedgerTests) ... ok
+test_valid (__main__.LedgerTests) ... ok
+test_wrong_base (__main__.LedgerTests) ... ok
+test_wrong_hash (__main__.LedgerTests) ... ok
+test_wrong_order (__main__.LedgerTests) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.040s
+
+OK
+V5_LEDGER_PY exit 0
+V5_LICENSE_PY sha256 cb0db94a0a55c1b8cf7f0efbdc2cdbadef45c02cb3708e34c975ea0e98286b80
+test_access_gate_block (__main__.RegistryOracles) ... ok
+test_cycle_block (__main__.RegistryOracles) ... ok
+test_digest_deduplicates_alias_bytes (__main__.RegistryOracles) ... ok
+test_inconsistent_metadata (__main__.RegistryOracles) ... ok
+test_no_pin (__main__.RegistryOracles) ... ok
+test_restricted_transitive_block (__main__.RegistryOracles) ... ok
+test_substituted_content_equal_length (__main__.RegistryOracles) ... ok
+test_truncation_and_wrong_digest (__main__.RegistryOracles) ... ok
+test_unknown_dep (__main__.RegistryOracles) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.000s
+
+OK
+V5_LICENSE_PY exit 0
+V5_QUALITY_PY sha256 7d3aaa29a5ca7471a9d28613f1ad392c652836acceb12896f9f33befe3924dcc
+test_center_resize_odd_inverse (__main__.QualityOracle) ... ok
+test_counts_and_hidden_not_success (__main__.QualityOracle) ... ok
+test_each_permission_necessary (__main__.QualityOracle) ... ok
+test_iou_touch_and_duplicate (__main__.QualityOracle) ... ok
+test_noncontributing_nan (__main__.QualityOracle) ... ok
+test_premultiplied_partition (__main__.QualityOracle) ... ok
+test_protected_nan_candidate (__main__.QualityOracle) ... ok
+test_pts_nonmonotone_rejected (__main__.QualityOracle) ... ok
+test_rotation_centers_all_rectangular (__main__.QualityOracle) ... ok
+test_rotation_diff_domains (__main__.QualityOracle) ... ok
+test_rotation_edge_box (__main__.QualityOracle) ... ok
+test_timestamp_smoothing_semigroup (__main__.QualityOracle) ... ok
+test_two_step_plate (__main__.QualityOracle) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.000s
+
+OK
+V5_QUALITY_PY exit 0
+V5_UI_PY sha256 002e98cae3b364500071b53b43487263ab745b6e93d0e1bd889ac7ef2a3a3e78
+test_css_roundtrip_fractional_dpr (__main__.Oracle) ... ok
+test_inclusive_range (__main__.Oracle) ... ok
+test_motion_critical_damping (__main__.Oracle) ... ok
+test_progress_unknown_or_complete (__main__.Oracle) ... ok
+test_rotation_edge_and_index (__main__.Oracle) ... ok
+test_snapshots (__main__.Oracle) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.000s
+
+OK
+V5_UI_PY exit 0
+V5_PERF_PY sha256 63266b9523fdb9b8e14b347f1963e294a965c8e7b8506f153b66d71d996fa2fd
+test_capacity_bound (__main__.TestPerformanceReference) ... ok
+test_cover (__main__.TestPerformanceReference) ... ok
+test_ewma (__main__.TestPerformanceReference) ... ok
+test_governor_hysteresis (__main__.TestPerformanceReference) ... ok
+test_joint_slot_caps (__main__.TestPerformanceReference) ... ok
+test_memory_bad_domains (__main__.TestPerformanceReference) ... ok
+test_memory_reservations (__main__.TestPerformanceReference) ... ok
+test_pts_collision (__main__.TestPerformanceReference) ... ok
+test_pts_nearest (__main__.TestPerformanceReference) ... ok
+test_surface_bytes (__main__.TestPerformanceReference) ... ok
+test_verified_fps (__main__.TestPerformanceReference) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.000s
+
+OK
+V5_PERF_PY exit 0
+EXIT=0

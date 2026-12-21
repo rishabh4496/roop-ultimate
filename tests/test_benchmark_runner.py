@@ -28,6 +28,8 @@ if str(APP_DIR) not in sys.path and APP_DIR.is_dir():
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+import pytest
+
 import roop.globals
 from roop.benchmark.asset_manager import (
     BenchmarkAssetManager,
@@ -58,6 +60,26 @@ except ImportError:
     pass
 
 
+_BUNDLE_DIR = Path(__file__).resolve().parents[1] / "app" / "models" / "buffalo_l"
+def _bundle_usable():
+    detector = _BUNDLE_DIR / "det_10g.onnx"
+    if not detector.is_file():
+        return False
+    try:
+        from roop.model_integrity import require_admitted_model_file
+        require_admitted_model_file(str(detector))
+        return True
+    except Exception:
+        return False
+
+
+requires_face_bundle = pytest.mark.skipif(
+    not _bundle_usable(),
+    reason="buffalo_l detector is missing or not admitted by the strict-free rights gate here; "
+           "the benchmark needs a real face detector",
+)
+
+
 def _format_table_row(
     frame: int,
     total: int,
@@ -78,6 +100,7 @@ def _format_table_row(
     )
 
 
+@requires_face_bundle
 def test_dry_run_60_frames(temp_dir: Path) -> BenchmarkRunResult:
     """Execute the 60-frame dry-run benchmark with 1 face selected."""
     # Both suites run in one pytest process; an app/tests module can leave
@@ -299,6 +322,7 @@ def test_dry_run_60_frames(temp_dir: Path) -> BenchmarkRunResult:
     return result
 
 
+@requires_face_bundle
 def test_subprocess_failure_handling(temp_dir: Path) -> None:
     """Verify worker isolation and failure handling during aggressive thread counts.
 

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Tests for sub-7GB TensorRT admission policy across hardware tiers (6GB, 8GB, 12GB, CPU)."""
+"""Tests for TensorRT admission policy across hardware tiers (6GB, 8GB, 12GB, CPU).
+
+TensorRT is admitted only on a CUDA device with at least 7 GiB VRAM. Each test
+patches torch's device properties so the verdict does not depend on the host GPU.
+"""
 from __future__ import annotations
 
 import os
@@ -29,8 +33,8 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
         roop_globals.CFG = self._saved_cfg
         roop_globals.execution_providers = self._saved_provs
 
-    def test_6gb_gpu_default_admits_tensorrt_with_safe_pools(self):
-        """A 6GB RTX card may use qualified TensorRT without desktop pools."""
+    def test_6gb_gpu_denies_tensorrt_admission_with_zero_pools(self):
+        """A 6GB RTX card is not admitted to TensorRT; it runs on CUDA with 0/0 pools."""
         mock_preflight = {
             "available_providers": ["TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"],
             "cuda_available": True,
@@ -42,33 +46,36 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
             os.environ.pop("ROOP_ALLOW_TRT_SMALL_GPU", None)
             with patch("roop.gpu_preflight.get_preflight_result", return_value=mock_preflight), \
                  patch("roop.backend_manager.is_sub_7gb_gpu", return_value=True), \
+                 patch("torch.cuda.is_available", return_value=True), \
+                 patch("torch.cuda.device_count", return_value=1), \
+                 patch("torch.cuda.get_device_properties", return_value=MagicMock(total_memory=6 * 1024 ** 3)), \
                  patch("roop.session_pool._detect_vram_gb", return_value=6.0):
 
                 self.assertTrue(backend_manager.is_sub_7gb_gpu(0))
-                self.assertTrue(backend_manager.allow_small_gpu_trt())
-                self.assertTrue(backend_manager.is_trt_allowed_for_device(0))
+                self.assertFalse(backend_manager.allow_small_gpu_trt())
+                self.assertFalse(backend_manager.is_trt_allowed_for_device(0))
                 self.assertTrue(backend_manager._small_gpu(0))
 
                 decision = backend_manager.canonical_provider_decision("tensorrt", device_id=0)
                 self.assertEqual(decision.requested, "tensorrt")
-                self.assertEqual(decision.admitted, "tensorrt")
-                self.assertEqual(decision.active, "TensorrtExecutionProvider")
-                self.assertIsNone(decision.degradation_stage)
-                self.assertIsNone(decision.degradation_reason)
+                self.assertEqual(decision.admitted, "cuda")
+                self.assertEqual(decision.active, "CUDAExecutionProvider")
+                self.assertEqual(decision.degradation_stage, "admission_rejected")
+                self.assertIn("7 GiB", decision.degradation_reason)
 
                 adm = backend_manager.provider_admission("tensorrt", device_id=0)
-                self.assertTrue(adm["admitted"])
-                self.assertEqual(adm["admitted_provider"], "tensorrt")
-                self.assertTrue(adm["tensorrt_allowed"])
+                self.assertFalse(adm["admitted"])
+                self.assertEqual(adm["admitted_provider"], "cuda")
+                self.assertFalse(adm["tensorrt_allowed"])
                 self.assertTrue(adm["is_sub_7gb_gpu"])
-                self.assertTrue(adm["override"])
+                self.assertFalse(adm["override"])
 
                 # Resource pools must be 0/0 on 6GB card
                 swp_pool, det_pool = session_pool._auto_pool_defaults()
                 self.assertEqual((swp_pool, det_pool), (0, 0))
 
-    def test_6gb_gpu_legacy_override_is_not_required_for_tensorrt(self):
-        """Legacy opt-in variables do not control 6GB TensorRT admission."""
+    def test_6gb_gpu_legacy_override_does_not_admit_tensorrt(self):
+        """The legacy opt-in variable does not admit TensorRT on a 6GB card."""
         mock_preflight = {
             "available_providers": ["TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"],
             "cuda_available": True,
@@ -79,24 +86,23 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
         with patch.dict(os.environ, {"ROOP_ALLOW_TRT_SMALL_GPU": "1"}):
             with patch("roop.gpu_preflight.get_preflight_result", return_value=mock_preflight), \
                  patch("roop.backend_manager.is_sub_7gb_gpu", return_value=True), \
+                 patch("torch.cuda.is_available", return_value=True), \
+                 patch("torch.cuda.device_count", return_value=1), \
+                 patch("torch.cuda.get_device_properties", return_value=MagicMock(total_memory=6 * 1024 ** 3)), \
                  patch("roop.session_pool._detect_vram_gb", return_value=6.0):
 
                 self.assertTrue(backend_manager.is_sub_7gb_gpu(0))
-                self.assertTrue(backend_manager.allow_small_gpu_trt())
-                self.assertTrue(backend_manager.is_trt_allowed_for_device(0))
+                self.assertFalse(backend_manager.is_trt_allowed_for_device(0))
                 self.assertTrue(backend_manager._small_gpu(0))
 
                 decision = backend_manager.canonical_provider_decision("tensorrt", device_id=0)
-                self.assertEqual(decision.requested, "tensorrt")
-                self.assertEqual(decision.admitted, "tensorrt")
-                self.assertEqual(decision.active, "TensorrtExecutionProvider")
-                self.assertIsNone(decision.degradation_stage)
+                self.assertEqual(decision.admitted, "cuda")
+                self.assertEqual(decision.degradation_stage, "admission_rejected")
 
                 adm = backend_manager.provider_admission("tensorrt", device_id=0)
-                self.assertTrue(adm["admitted"])
-                self.assertEqual(adm["admitted_provider"], "tensorrt")
-                self.assertTrue(adm["tensorrt_allowed"])
-                self.assertTrue(adm["override"])
+                self.assertFalse(adm["admitted"])
+                self.assertFalse(adm["tensorrt_allowed"])
+                self.assertFalse(adm["override"])
 
                 # 6GB card MUST NOT inherit RTX 4070 pools (2/2).
                 swp_pool, det_pool = session_pool._auto_pool_defaults()
@@ -115,6 +121,9 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
             os.environ.pop("ROOP_ALLOW_TRT_SMALL_GPU", None)
             with patch("roop.gpu_preflight.get_preflight_result", return_value=mock_preflight), \
                  patch("roop.backend_manager.is_sub_7gb_gpu", return_value=False), \
+                 patch("torch.cuda.is_available", return_value=True), \
+                 patch("torch.cuda.device_count", return_value=1), \
+                 patch("torch.cuda.get_device_properties", return_value=MagicMock(total_memory=8 * 1024 ** 3)), \
                  patch("roop.session_pool._detect_vram_gb", return_value=8.0):
 
                 self.assertFalse(backend_manager.is_sub_7gb_gpu(0))
@@ -147,6 +156,9 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
             os.environ.pop("ROOP_ALLOW_TRT_SMALL_GPU", None)
             with patch("roop.gpu_preflight.get_preflight_result", return_value=mock_preflight), \
                  patch("roop.backend_manager.is_sub_7gb_gpu", return_value=False), \
+                 patch("torch.cuda.is_available", return_value=True), \
+                 patch("torch.cuda.device_count", return_value=1), \
+                 patch("torch.cuda.get_device_properties", return_value=MagicMock(total_memory=12 * 1024 ** 3)), \
                  patch("roop.session_pool._detect_vram_gb", return_value=12.0):
 
                 self.assertFalse(backend_manager.is_sub_7gb_gpu(0))
@@ -178,12 +190,15 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
         }
         with patch("roop.gpu_preflight.get_preflight_result", return_value=mock_preflight), \
              patch("roop.backend_manager.is_sub_7gb_gpu", return_value=False), \
+             patch("torch.cuda.is_available", return_value=False), \
              patch("roop.session_pool._detect_vram_gb", return_value=0.0):
 
             decision = backend_manager.canonical_provider_decision("auto")
-            self.assertEqual(decision.admitted, "tensorrt")
+            self.assertEqual(decision.admitted, "cuda")
             self.assertEqual(decision.active, "CPUExecutionProvider")
             self.assertTrue(decision.degraded)
+            # The true cause (no CUDA) must survive; the 7 GiB policy reason is CUDA-only.
+            self.assertEqual(decision.degradation_reason, "No CUDA-capable GPU detected")
 
             trt_decision = backend_manager.canonical_provider_decision("tensorrt")
             self.assertEqual(trt_decision.active, "CPUExecutionProvider")
@@ -192,8 +207,8 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
             swp_pool, det_pool = session_pool._auto_pool_defaults()
             self.assertEqual((swp_pool, det_pool), (0, 0))
 
-    def test_qualified_tensorrt_remains_active_on_small_gpu(self):
-        """A usable TensorRT session is not downgraded solely for being sub-7GB."""
+    def test_usable_tensorrt_session_is_not_in_chain_on_6gb_gpu(self):
+        """A usable TensorRT session does not put TensorRT back into the chain on a sub-7GB card."""
         mock_preflight = {
             "available_providers": ["TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"],
             "cuda_available": True,
@@ -204,12 +219,15 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("ROOP_ALLOW_TRT_SMALL_GPU", None)
             with patch("roop.gpu_preflight.get_preflight_result", return_value=mock_preflight), \
-                 patch("roop.backend_manager.is_sub_7gb_gpu", return_value=True):
+                 patch("roop.backend_manager.is_sub_7gb_gpu", return_value=True), \
+                 patch("torch.cuda.is_available", return_value=True), \
+                 patch("torch.cuda.device_count", return_value=1), \
+                 patch("torch.cuda.get_device_properties", return_value=MagicMock(total_memory=6 * 1024 ** 3)):
 
                 decision = backend_manager.canonical_provider_decision("tensorrt", device_id=0)
-                self.assertEqual(decision.admitted, "tensorrt")
-                self.assertEqual(decision.active, "TensorrtExecutionProvider")
-                self.assertEqual(decision.active_chain, ("TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"))
+                self.assertEqual(decision.admitted, "cuda")
+                self.assertEqual(decision.active_chain, ("CUDAExecutionProvider", "CPUExecutionProvider"))
+                self.assertNotIn("TensorrtExecutionProvider", decision.active_chain)
 
 
 if __name__ == "__main__":

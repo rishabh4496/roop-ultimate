@@ -93,6 +93,26 @@ class UpdateHealthTests(unittest.TestCase):
                                return_value="/usr/bin/npm"):
             self.assertEqual(update_health._resolve_npm(), "/usr/bin/npm")
 
+    def test_unadmitted_existing_model_is_not_opened_for_update_smoke(self):
+        import onnxruntime as ort
+
+        from roop.processors.FaceSwapInsightFace import SWAP_MODELS
+
+        source_root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as directory:
+            data_root = Path(directory)
+            spec = SWAP_MODELS["realswap"]
+            model_path = data_root / "app" / "models" / str(spec["file"])
+            model_path.parent.mkdir(parents=True, exist_ok=True)
+            model_path.write_bytes(b"existing but unadmitted model bytes")
+            with mock.patch.object(ort, "InferenceSession") as create:
+                checks = update_health._model_check(
+                    source_root, data_root, {"swap_model": "realswap"}, ["CPUExecutionProvider"])
+            self.assertFalse(checks[0]["ok"])
+            self.assertIn("STRICT_FREE", checks[0]["detail"])
+            self.assertFalse(checks[1]["ok"])
+            create.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

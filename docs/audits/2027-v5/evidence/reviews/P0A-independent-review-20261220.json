@@ -1,0 +1,36 @@
+{
+  "reviewer_id": "audit_p1_runtime",
+  "writer_id": "audit_receipt_integrity",
+  "decision": "FAIL",
+  "scope": "Independent review of the P0A receipt, report, canonical checks, pinned manifest, evidence artifacts, and temporary one-stage ledger validation for the 2026-12-20 snapshot. The companion Markdown review is P0A-independent-review-20261220.md.",
+  "reviewed_artifacts": {
+    "receipt_path": "docs/audits/2027-v5/P0A.json",
+    "receipt_sha256": "ab2a62c97119d32bc143fbf635e778489e7d435990da3bb07f530bb2a2123885",
+    "manifest_path": "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+    "manifest_sha256": "969e80884a6aa8ea6c7b996d77a7bbef87903914dbccc3cfb2c26f81bf05d5ae"
+  },
+  "method": {
+    "evidence_hashes_recomputed": 41,
+    "validator": "scripts/verification/validate_v5_stage_ledger.py",
+    "validation_setup": "Temporary one-stage ledger containing only P0A, next_stage=P0B, with the pinned manifest and current receipt hashes. The review artifact and all required evidence were copied into a temporary root; shared receipt, report, checks, and ledger were not modified.",
+    "runtime_or_tests_run": false
+  },
+  "findings": [
+    {
+      "status": "blocked",
+      "summary": "P0A cannot progress while required_checks is FAIL and the independent_review gate/check are not an accepted PASS or PASS_WITH_LIMITS decision; the current report correctly labels P0A BLOCKED."
+    },
+    {
+      "status": "blocked",
+      "summary": "The stage ledger has stale P0A receipt, manifest, and P0B dependency hashes; those references must be refreshed before progression."
+    },
+    {
+      "status": "blocked",
+      "summary": "The changed_paths list is not reconciled to a scoped Git diff. The validator checks assignment/ownership but does not prove diff completeness; one claimed .superpowers progress path is absent from Git status."
+    },
+    {
+      "status": "blocked",
+      "summary": "Static evidence and the recomputed immutable artifact hashes do not establish runtime S1-S4, V2, authorized-media/model, or RTX 3060 behavior; these remain unverified."
+    }
+  ]
+}

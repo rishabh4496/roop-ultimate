@@ -1,0 +1,53 @@
+{
+  "id": "P8C",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/roop/sparse_range_scan.py",
+    "docs/audits/2027-v5/evidence/P8C-prescan-tests-20261221-p8.log"
+  ],
+  "gates": {
+    "P8C.prescan-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_prepass_interval_pipeline.py app/tests/test_prepass_stage11_policy.py app/tests/test_stage2_plan.py app/tests/test_stage2_range_tracking.py app/tests/test_stage_cache.py app/tests/test_stage1_swap_continuity.py app/tests/test_scene_cut_keyframe_stats.py app/tests/test_target_in_out_frames.py app/tests/test_sparse_range_scan.py app/tests/test_sparse_range_scan_sequential.py app/tests/test_p8_interval_algebra.py -m \"not gpu\" -q -p no:cacheprovider -rs",
+      "exit": 0,
+      "passed": 199,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P8C-P8C.prescan-tests.log",
+      "log_sha256": "0aa647eb3f17b9381638eea1f9390c911c0915d6c0d88c1cdf204dd43d7f1cbd"
+    },
+    "P8C.frozen-coverage": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Fixed sparse_range_scan cv2 short-decode, error fail-safe even with positives, ShotLedger.resolved lock, empty target embedding fail-safe.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8C.stage-handoff": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Prescan fail-safe invariants verified via L1 unit suites; real-video S1 recall UNVERIFIED.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8C.INDEPENDENT-REVIEW": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Read-only review docs/audits/2027-v5/evidence/reviews/P8-independent-review-20261221.md",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    }
+  },
+  "carried_forward_unverified": [
+    "Real-video S1 recall E<=A on held-out corpus, VFR seek accuracy, and NVDEC vs cv2 clip A/B remain UNVERIFIED.",
+    "temporal_generation.decide_temporal_step remains an unwired contract."
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Closed cv2 short-decode, partial-positive detector error, ShotLedger lock, and empty-embedding silent fallback gaps in sparse_range_scan.py.",
+  "unowned_changes_claimed_at_bind": 0,
+  "recorded_utc": "2026-12-21T10:20:34Z"
+}

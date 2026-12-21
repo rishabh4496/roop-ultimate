@@ -3,6 +3,8 @@
     python tools/gen_update_manifest.py                 # (re)write update_manifest.json from the index
     python tools/gen_update_manifest.py --check         # exit 1 if HEAD's committed manifest is missing or stale
     python tools/gen_update_manifest.py --check --ref origin/main
+    python tools/gen_update_manifest.py --check-working-tree  # verify the current uncommitted candidate without changing HEAD
+    python tools/gen_update_manifest.py --write-working-tree  # regenerate the manifest from current uncommitted inputs
 
 The manifest is what app/update_manager.py evaluates before it fast-forwards an
 installation. It is a pure function of the committed contract and is never
@@ -34,6 +36,7 @@ app/tests/test_update_manifest_head.py runs this in --check mode.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -81,11 +84,47 @@ def _git(*args: str, binary: bool = False) -> bytes | str:
 
 
 def _blob(source: str, relative: str) -> bytes | None:
-    """The bytes of `relative` in the index (source="index") or at a git ref."""
+    """Read `relative` from the index, the current working tree or a Git ref."""
+    if source == "worktree":
+        path = os.path.join(ROOT, relative)
+        try:
+            with open(path, "rb") as fh:
+                return fh.read()
+        except OSError:
+            return None
     spec = f":{relative}" if source == "index" else f"{source}:{relative}"
     result = subprocess.run(["git", "cat-file", "blob", spec], cwd=ROOT,
                             capture_output=True, check=False)
     return result.stdout if result.returncode == 0 else None
+
+
+def _sensitive_files(source: str) -> tuple[str, ...]:
+    """Read the sensitive-file contract from the same tree as the manifest."""
+    raw = _blob(source, "app/update_manager.py")
+    if raw is None:
+        raise ManifestError(f"app/update_manager.py is not in {source}")
+    try:
+        tree = ast.parse(raw.decode("utf-8"), filename="app/update_manager.py")
+    except (UnicodeDecodeError, SyntaxError) as exc:
+        raise ManifestError(f"app/update_manager.py in {source} is not valid UTF-8 Python: {exc}") from exc
+    value = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "SENSITIVE_FILES" for target in node.targets):
+            value = node.value
+            break
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "SENSITIVE_FILES":
+            value = node.value
+            break
+    try:
+        paths = ast.literal_eval(value) if value is not None else None
+    except (ValueError, TypeError) as exc:
+        raise ManifestError(f"SENSITIVE_FILES in app/update_manager.py at {source} must be a literal list or tuple") from exc
+    if (not isinstance(paths, (list, tuple)) or not paths
+            or any(not isinstance(path, str) or not path for path in paths)
+            or len(paths) != len(set(paths))):
+        raise ManifestError(f"SENSITIVE_FILES in app/update_manager.py at {source} must be a non-empty, unique list of paths")
+    return tuple(paths)
 
 
 def _only(values: list[str], label: str) -> str:
@@ -136,7 +175,7 @@ def build_manifest(source: str = "index") -> dict:
         raise ManifestError(f"{PROVISION_PATH} is not in {source}")
     provision_source = provision.decode("utf-8")
     hashes: dict[str, str] = {}
-    for relative in update_manager.SENSITIVE_FILES:
+    for relative in _sensitive_files(source):
         blob = _blob(source, relative)
         if blob is None:
             raise ManifestError(f"sensitive file {relative} is not in {source}")
@@ -202,22 +241,31 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--check", action="store_true",
                         help="verify the manifest committed at --ref instead of writing")
-    parser.add_argument("--ref", default="HEAD", help="git ref to check (default HEAD)")
+    parser.add_argument("--check-working-tree", action="store_true",
+                        help="verify update_manifest.json and all inputs in the working tree; does not change committed --check semantics")
+    parser.add_argument("--write-working-tree", action="store_true",
+                        help="regenerate update_manifest.json from current working-tree inputs (default writes from the Git index)")
+    parser.add_argument("--ref", default="HEAD", help="git ref to check with --check (default HEAD)")
     args = parser.parse_args(argv)
+    if sum((args.check, args.check_working_tree, args.write_working_tree)) > 1:
+        parser.error("choose only one of --check, --check-working-tree or --write-working-tree")
     try:
-        if args.check:
-            problems = check(args.ref)
+        if args.check or args.check_working_tree:
+            ref = "worktree" if args.check_working_tree else args.ref
+            problems = check(ref)
             if problems:
                 print("\n".join(problems), file=sys.stderr)
                 return 1
-            print(f"{MANIFEST_PATH} at {args.ref} matches its dependency contract")
+            label = "working tree" if args.check_working_tree else args.ref
+            print(f"{MANIFEST_PATH} at {label} matches its dependency contract")
             return 0
-        manifest = build_manifest("index")
+        manifest = build_manifest("worktree" if args.write_working_tree else "index")
         path = os.path.join(ROOT, MANIFEST_PATH)
         with open(path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(render(manifest))
-        print(f"wrote {MANIFEST_PATH} from the index")
-        unstaged = _unstaged_sensitive_changes()
+        source = "working tree" if args.write_working_tree else "index"
+        print(f"wrote {MANIFEST_PATH} from the {source}")
+        unstaged = [] if args.write_working_tree else _unstaged_sensitive_changes()
         if unstaged:
             print("note: unstaged changes in " + ", ".join(unstaged)
                   + " are not in the manifest; stage them and re-run", file=sys.stderr)

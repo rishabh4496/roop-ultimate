@@ -80,7 +80,9 @@ class CompositeCostTest(unittest.TestCase):
         return composite_cost(**base)
 
     def test_a_perfect_prior_costs_only_the_identity_term(self):
-        self.assertAlmostEqual(self._cost(), 0.2 * CostWeights().identity, places=5)
+        # Cosine distance is normalized to [0, 1], then averaged with IoU.
+        self.assertAlmostEqual(
+            self._cost(w=CostWeights(kpt=0.0, pose=0.0)), 0.05, places=5)
 
     def test_dirty_face_is_no_longer_appearance_blind(self):
         """The defect: two tracks with the same overlap, one the right person.
@@ -119,9 +121,31 @@ class CompositeCostTest(unittest.TestCase):
 
     def test_missing_kps_or_pose_degrade_to_the_remaining_terms(self):
         full = self._cost()
-        self.assertAlmostEqual(self._cost(det_kps=None), full, places=6)
-        self.assertAlmostEqual(self._cost(prior_pose=None), full, places=6)
-        self.assertAlmostEqual(self._cost(det_pose=np.array([np.nan, 0, 0.])), full, places=6)
+        no_kps = self._cost(det_kps=None)
+        no_pose = self._cost(prior_pose=None)
+        invalid_pose = self._cost(det_pose=np.array([np.nan, 0, 0.]))
+        self.assertLess(full, no_kps)
+        self.assertLess(full, no_pose)
+        self.assertAlmostEqual(invalid_pose, no_pose, places=6)
+
+    def test_pose_difference_is_wrapped_at_180_degrees(self):
+        direct = self._cost(det_pose=np.array([179.0, 0.0, 0.0]),
+                            prior_pose=np.array([-179.0, 0.0, 0.0]))
+        small = self._cost(det_pose=np.array([1.0, 0.0, 0.0]),
+                           prior_pose=np.array([-1.0, 0.0, 0.0]))
+        self.assertAlmostEqual(direct, small, places=6)
+
+    def test_missing_identity_or_all_zero_weights_is_not_a_candidate(self):
+        self.assertIsNone(self._cost(cos_dist=np.nan))
+        self.assertIsNone(self._cost(cos_dist=2.1))
+        self.assertIsNone(self._cost(w=CostWeights(
+            identity=0.0, iou=0.0, kpt=0.0, pose=0.0)))
+
+    def test_available_term_weights_are_normalized_by_their_sum(self):
+        once = self._cost(w=CostWeights(identity=1.0, iou=0.0, kpt=0.0, pose=0.0))
+        twice = self._cost(w=CostWeights(identity=2.0, iou=0.0, kpt=0.0, pose=0.0))
+        self.assertAlmostEqual(once, 0.1, places=6)
+        self.assertAlmostEqual(twice, once, places=6)
 
     def test_zero_weights_reduce_to_identity_plus_giou(self):
         w = CostWeights(kpt=0.0, pose=0.0)

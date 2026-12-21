@@ -65,6 +65,7 @@ def test_boosted_engine_list_and_skip_ready(monkeypatch: pytest.MonkeyPatch) -> 
 # ---------------------------------------------------------------------------- GPU
 @cuda
 def test_feather_erodes_then_blurs_within_unit_range() -> None:
+    pytest.importorskip("kornia")  # feather() imports it lazily
     m = torch.zeros(1, 1, 64, 64, device="cuda")
     m[..., 16:48, 16:48] = 1.0
     out = feather(m)
@@ -81,10 +82,20 @@ def sample() -> tuple[np.ndarray, Any, Any]:
 
     from face_engine.core.config import EngineConfig, Provider
     from face_engine.core.execution import ExecutionEngine
+    from face_engine.core.registry import ModelUnavailableError
     from face_engine.models.zoo import build_default_registry
 
     image = cv2.imread(str(Path(insightface.__file__).parent / "data" / "images" / "t1.jpg"))
     registry = build_default_registry()
+    ensure = registry.ensure
+
+    def ensure_or_skip(name: str, **kwargs: Any) -> Any:
+        try:
+            return ensure(name, **kwargs)
+        except ModelUnavailableError as exc:  # absent weight, or blocked by P1B rights admission
+            pytest.skip(f"{name} unavailable here: {exc}")
+
+    registry.ensure = ensure_or_skip  # type: ignore[method-assign]
     return image, registry, ExecutionEngine(EngineConfig(providers=[Provider.TENSORRT,
                                                                     Provider.CUDA]))
 

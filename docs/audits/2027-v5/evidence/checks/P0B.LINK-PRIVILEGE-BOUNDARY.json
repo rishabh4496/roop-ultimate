@@ -1,0 +1,13 @@
+{
+  "stage_id": "P0B",
+  "check_id": "P0B.LINK-PRIVILEGE-BOUNDARY",
+  "status": "UNVERIFIED",
+  "evidence_kind": "command",
+  "summary": "UNVERIFIED P0B.LINK-PRIVILEGE-BOUNDARY: seven link/junction/hardlink integration cases skipped because the sandbox cannot create those link types; behavior remains unverified on this host.",
+  "command_ids": [
+    "P0B.cleanup-tests"
+  ],
+  "supporting_artifact_paths": [],
+  "owner": "P0B evidence package refresh",
+  "target_stage": "P0D"
+}

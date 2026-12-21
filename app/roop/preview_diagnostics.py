@@ -202,6 +202,8 @@ def _iou(a, b) -> float:
 
 def hud(sink: DiagnosticSink, detected_boxes, detected_kps, person_ids, *, acquire, hold) -> list:
     """One HUD row per DETECTED face (painted or not), in the preview's face order."""
+    from roop.face_util import solve_pose_5pt
+
     rows = []
     used = set()
     for i, box in enumerate(detected_boxes or []):
@@ -214,11 +216,12 @@ def hud(sink: DiagnosticSink, detected_boxes, detected_kps, person_ids, *, acqui
                 best, best_iou = j, v
         raw = detected_kps[i] if detected_kps and i < len(detected_kps) else None
         pid = person_ids[i] if person_ids and i < len(person_ids) else None
+        pose = solve_pose_5pt(np.asarray(raw)) if raw is not None else None
         if best is None:
             rows.append({
                 'face': i, 'bbox': [float(x) for x in box], 'person_id': pid, 'track_id': None,
                 'source_index': None, 'distance': None, 'similarity': None,
-                'lock': LOCK_NOT_SWAPPED, 'pose': None, 'kps_raw': raw, 'kps_used': None,
+                'lock': LOCK_NOT_SWAPPED, 'pose': _pose(pose), 'kps_raw': raw, 'kps_used': None,
                 'layers': False,
             })
             continue
@@ -232,7 +235,7 @@ def hud(sink: DiagnosticSink, detected_boxes, detected_kps, person_ids, *, acqui
             'source_similarity': None if rec.source_distance is None else round(1.0 - rec.source_distance, 4),
             'gated': rec.gated,
             'lock': lock_state(rec.distance, acquire, hold, rec.synthetic, rec.gated),
-            'pose': None, 'kps_raw': raw, 'kps_used': rec.kps_used,
+            'pose': _pose(pose), 'kps_raw': raw, 'kps_used': rec.kps_used,
             'layers': bool(rec.layers), 'rotated': rec.rotated,
         })
     return rows

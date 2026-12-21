@@ -1,0 +1,7 @@
+
+> typecheck
+> tsc --noEmit -p tsconfig.json
+
+'tsc' is not recognized as an internal or external command,
+operable program or batch file.
+exit_code=1

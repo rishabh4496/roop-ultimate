@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from numbers import Integral, Real
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -200,19 +201,31 @@ class LockBank:
 # ── pins ─────────────────────────────────────────────────────────────────────
 
 
+def _pin_integer(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return None
+    if isinstance(value, Integral):
+        return int(value)
+    try:
+        number = float(value)
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return int(number) if math.isfinite(number) and number.is_integer() else None
+
+
 def sanitize_pins(raw: Any, limit: int = 64) -> List[Dict[str, Any]]:
     """Validated user pins. A pin names a FRAME (UI numbering, 1-based absolute), a place on it
     (`bbox` [x0,y0,x1,y1] or `point` [x,y], frame pixels) and the identity to lock: a `source_index`
-    (what the matcher binds) and/or a `person_id` (what the UI shows). Malformed pins are dropped."""
+    (what the matcher binds). `person_id` is retained as UI metadata and does not map a source by
+    itself. Malformed pins are dropped."""
     if not isinstance(raw, (list, tuple)):
         return []
     out: List[Dict[str, Any]] = []
     for item in raw[:limit]:
         if not isinstance(item, dict):
             continue
-        try:
-            frame = int(item.get("frame"))
-        except (TypeError, ValueError):
+        frame = _pin_integer(item.get("frame"))
+        if frame is None or frame < 0:
             continue
         box = item.get("bbox")
         pt = item.get("point")
@@ -234,17 +247,31 @@ def sanitize_pins(raw: Any, limit: int = 64) -> List[Dict[str, Any]]:
             if not all(math.isfinite(v) for v in centre):
                 continue
             box = None
+        elif isinstance(item.get("centre"), (list, tuple)) and len(item["centre"]) >= 2:
+            try:
+                centre = (float(item["centre"][0]), float(item["centre"][1]))
+            except (TypeError, ValueError):
+                continue
+            if not all(math.isfinite(v) for v in centre):
+                continue
+            box = None
         else:
             continue
         si = item.get("source_index")
-        src = int(si) if isinstance(si, (int, float)) and not isinstance(si, bool) and si >= 0 else None
+        src = _pin_integer(si)
+        if src is not None and src < 0:
+            src = None
         pid = item.get("person_id")
+        raw_tid = item.get("track_id")
+        tid = _pin_integer(raw_tid) if raw_tid is not None else None
+        if raw_tid is not None and (tid is None or tid < 0):
+            continue
         if src is None and not pid:
             continue                                    # a pin that locks nothing
         out.append({"id": str(item.get("id") or f"pin_{len(out)}"), "frame": frame, "bbox": box,
                     "centre": centre, "source_index": src,
                     "person_id": str(pid) if pid else None,
-                    "track_id": item.get("track_id")})
+                    "track_id": tid})
     return out
 
 
@@ -253,21 +280,38 @@ def resolve_pin_tracks(pins: Sequence[Dict[str, Any]], per_frame: Dict[int, Sequ
     """(bound, unresolved): which pre-pass track each pin names.
 
     `per_frame` is the scan's ``{frame: [(centroid, track_id)]}``; `to_key` maps the pin's UI frame
-    onto its keys. The entry whose centroid is nearest the pin's place wins, searching the pinned
-    frame first and then outward by up to `tol_frames` (a pin on a frame the scan skipped still
-    finds its track). With a `bbox` the centroid must fall inside it grown by 15%; with a bare
-    `point` it must be within 60 px. Two pins naming one track with different sources is a
-    conflict: the first wins and the loser is reported unresolved.
+    onto its keys. A pin with an explicit `track_id` can bind only that track; otherwise the entry
+    whose centroid is nearest the pin's place wins, searching the pinned frame first and then
+    outward by up to `tol_frames` (a pin on a frame the scan skipped still finds its track). With a
+    `bbox` the centroid must fall inside it grown by 15%; with a bare `point` it must be within 60
+    px. Two pins naming one track with different sources is a conflict: the first wins and the
+    loser is reported unresolved.
     """
     bound: Dict[Any, Dict[str, Any]] = {}
     unresolved: List[Dict[str, Any]] = []
-    for pin in pins:
-        key = int(to_key(pin["frame"]))
-        cx, cy = pin["centre"]
+    for raw_pin in pins:
+        pin = raw_pin
+        try:
+            normalized = sanitize_pins([raw_pin])
+            if not normalized:
+                unresolved.append(raw_pin)
+                continue
+            pin = normalized[0]
+            if pin["source_index"] is None:
+                unresolved.append(pin)
+                continue
+            key = int(to_key(pin["frame"]))
+            cx, cy = pin["centre"]
+        except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError):
+            unresolved.append(raw_pin)
+            continue
+        explicit_track_id = pin["track_id"]
         best = None
         for off in range(0, tol_frames + 1):
             for k in ((key,) if off == 0 else (key - off, key + off)):
                 for cent, tid in per_frame.get(k, ()):
+                    if explicit_track_id is not None and _pin_integer(tid) != explicit_track_id:
+                        continue
                     px, py = float(cent[0]), float(cent[1])
                     if pin["bbox"] is not None:
                         x0, y0, x1, y1 = pin["bbox"]

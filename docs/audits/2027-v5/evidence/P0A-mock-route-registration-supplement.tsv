@@ -1,0 +1,14 @@
+# Supplement to the parity scanner's server.ts-only literal route inventory; static source inspection, not runtime acceptance.
+# Source entrypoints: server.ts imports installMockQueue (line 8), calls it (line 1855), and later installs app.all('/api/*') returning 404.
+callsite_surface	method	frontend_path	mock_registration	mock_source	line	coverage_note
+V1/shared+V2	GET	/api/queue	app.get('/api/queue')	react-ui/mock-server/mockQueue.ts	650	installMockQueue called from server.ts:1855; queue.snapshot response; runtime/consumer schema not verified
+V2	POST	/api/queue/start	app.post('/api/queue/start')	react-ui/mock-server/mockQueue.ts	659	installMockQueue called from server.ts:1855; handler registered; runtime/consumer schema not verified
+V2	POST	/api/queue/add_batch	app.post('/api/queue/add_batch')	react-ui/mock-server/mockQueue.ts	652	installMockQueue called from server.ts:1855; handler registered; runtime/consumer schema not verified
+V1/shared+V2	POST	/api/queue/add	app.post('/api/queue/add')	react-ui/mock-server/mockQueue.ts	651	installMockQueue called from server.ts:1855; handler registered; runtime/consumer schema not verified
+V1/shared	POST	/api/queue/join	app.post('/api/queue/join')	react-ui/mock-server/mockQueue.ts	664	installMockQueue called from server.ts:1855; handler registered; runtime/consumer schema not verified
+V1/shared	GET	/api/queue/segments	app.get('/api/queue/segments')	react-ui/mock-server/mockQueue.ts	665	installMockQueue called from server.ts:1855; handler registered; runtime/consumer schema not verified
+V1/shared	POST	/api/queue/segments/rerender	app.post('/api/queue/segments/rerender')	react-ui/mock-server/mockQueue.ts	666	installMockQueue called from server.ts:1855; handler registered; runtime/consumer schema not verified
+V1/shared	POST	/api/queue/segments/join	app.post('/api/queue/segments/join')	react-ui/mock-server/mockQueue.ts	667	installMockQueue called from server.ts:1855; handler registered; runtime/consumer schema not verified
+V1/shared+V2	POST	/api/faceset/library/import	app.post('/api/faceset/library/:action')	react-ui/mock-server/server.ts	1900	path-parameter route responds only {ok:true}; route exists but import semantics and consumer response are not verified
+V1/shared	POST	/api/settings/benchmark_threads	NONE (GET only at /api/settings/benchmark_threads)	react-ui/mock-server/server.ts	2450	V1 caller and backend both use POST; unmatched POST reaches app.all('/api/*') 404; confirmed source-level mismatch
+V1/shared	POST	/api/${action}	app.post('/api/queue/{pause,resume,stop}')	react-ui/mock-server/mockQueue.ts	660-663	App.jsx action keys are pause/resume/stop; modular handlers exist; static caller/response acceptance not runtime-tested

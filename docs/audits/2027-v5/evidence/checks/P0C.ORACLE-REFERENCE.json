@@ -1,0 +1,11 @@
+{
+  "stage_id": "P0C",
+  "check_id": "P0C.ORACLE-REFERENCE",
+  "status": "PASS",
+  "evidence_kind": "command",
+  "summary": "Independent V5 reference runner completed: 51 math, 15 ledger, 9 license, 13 quality, 6 UI and 11 performance cases. Reference-level evidence only.",
+  "command_ids": [
+    "P0C.reference-oracles"
+  ],
+  "supporting_artifact_paths": []
+}

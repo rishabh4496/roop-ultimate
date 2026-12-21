@@ -98,7 +98,7 @@ function HealthStrip({ integrity, files }) {
   const busy = files.filter((f) => BUSY.includes(f.status)).length;
   const disk = files.filter((f) => f.status === 'ok').reduce((n, f) => n + (Number(f.bytes_total) || 0), 0);
   const tone = requiredBad ? 'var(--danger)' : attention.length ? 'var(--warn)' : busy ? 'var(--accent-2)' : 'var(--ok)';
-  const word = !files.length ? 'no model list yet' : requiredBad ? `${requiredBad} required model${requiredBad === 1 ? '' : 's'} missing or failed` : attention.length ? `${attention.length} optional file${attention.length === 1 ? '' : 's'} need attention` : busy ? 'checking and downloading' : 'every model verified';
+  const word = !files.length ? 'no model list yet' : requiredBad ? `${requiredBad} required model${requiredBad === 1 ? '' : 's'} missing or failed` : attention.length ? `${attention.length} optional file${attention.length === 1 ? '' : 's'} need attention` : busy ? 'checking model files' : 'every model verified';
   const pct = integrity?.download_percent;
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-[var(--rule)] bg-black/30 px-4 py-2.5" data-testid="models-health" role="status">
@@ -181,7 +181,7 @@ export default function Models() {
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Models" className="gradient-text" /></h1>
-          <p className="text-[13px] text-[var(--fg-dim)]">Choose the models used by the engine. Some weights download on first use.</p>
+          <p className="text-[13px] text-[var(--fg-dim)]">Choose the models used by the engine. Missing models are not fetched during startup or rendering; files must be installed and verified before use.</p>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
           <span className="chip"><Cpu size={12} /> running provider <b>{meta.active_provider || meta.provider_status?.active || '—'}</b></span>

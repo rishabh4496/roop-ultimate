@@ -1,0 +1,449 @@
+{
+ "P2D": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P2D.new-contract.log",
+    "pytest app/tests/test_p2d_ownership_receipt.py"
+   ]
+  },
+  "unverified": {
+   "hard-protection-on-final-output": "no production-path fixture feeds hard-protected pixels through the composed output",
+   "adverse-fixtures-and-review": "phantom-junction/partial-occluder/small-face fixtures and independent review not run (L2-L4)"
+  },
+  "limits": [
+   "OwnershipReceipt, classify_ownership/allowed_edit_mask and ContactHysteresis are tested contracts with no ProcessMgr caller yet; runtime behaviour is unchanged",
+   "Hard protection on the actual composed output (P2D.HARD_PROTECTION) stays UNVERIFIED",
+   "Optional SAM2/depth support, cross-resolution resample and performance measurement not built",
+   "occlusion masking default-ON is pre-existing behaviour, unchanged"
+  ],
+  "note": "Exact manifest suite (146 passed, 8 skipped) plus 17 new contract tests, run after the last edit."
+ },
+ "P3A": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P3A.new-contract.log",
+    "pytest app/tests/test_p3_contracts_lenient.py app/tests/test_applied_face_contract.py"
+   ]
+  },
+  "unverified": {
+   "real-swapper-models": "hyperswap/real swapper artifacts unavailable on this machine; batch-equivalence tests skip",
+   "model-inventory-and-pose-references": "registry parity inventory and pose-reference work not done"
+  },
+  "limits": [
+   "validate_swap_output is a tested refusal gate with no paste-path caller: production already casts the swap output to uint8 and runs watchdog.check_tensor, which was not verified to refuse a paste",
+   "Model inventory, registry parity, pose references and UI/API truth items not done",
+   "No real model/GPU run (L3-L5)"
+  ],
+  "note": "Fixed the stale adaface message guard and made missing-model batch tests skip instead of error."
+ },
+ "P3B": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P3B.new-contract.log",
+    "pytest app/tests/test_p3b_protected_compose.py"
+   ]
+  },
+  "unverified": {
+   "protected-pixel-invariant-on-composed-output": "protected_compose is not wired into the production paste path",
+   "paired-human-review": "no authorized real-video paired review"
+  },
+  "limits": [
+   "compositor.protected_compose implements the protected algebra (exact plate restore, NaN only checked where it contributes) with 5 tests but has no production caller; the existing alpha*(1-stage4_keep) protection stays the active path",
+   "Vacated-silhouette repair, ordered multi-layer weights and the failure taxonomy are not built",
+   "ProcessMgr.py edit this session: renamed a loop variable so the faces-name AST guard passes (no behaviour change)"
+  ],
+  "note": "Exact manifest suite 188 passed plus 5 new algebra tests."
+ },
+ "P3C": {
+  "status": "PASS_CORE_WITH_OPTIONAL_BLOCKERS",
+  "unverified": {
+   "optional-engine-adapters": "CanonSwap, 3DGS and DreamID-V have no adapters; registered unavailable with license status UNREVIEWED",
+   "bridge-runtime-gate": "engine3d_bridge_enabled (default False) is not read by any runtime path yet"
+  },
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P3A.new-contract.log",
+    "pytest app/tests/test_p3_contracts_lenient.py app/tests/test_applied_face_contract.py"
+   ]
+  },
+  "limits": [
+   "CapabilityRegistry.supports() and the EngineAdapter prepare/render/close ABI exist with tests; no adapter implements it",
+   "Optional research slots are disabled placeholders; FREE_PUBLIC can never admit them",
+   "No provider route, memory/cancel semantics or batch/preview contract for optional engines"
+  ],
+  "note": "Optional slots stay safely disabled and never block the core route."
+ },
+ "P4A": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P4B.new-contract.log",
+    "pytest app/tests/test_p4_quality_event.py app/tests/test_make_quality_lock.py app/tests/test_temporal_generation_contract.py"
+   ]
+  },
+  "unverified": {
+   "real-clips": "no authorized held-out clips (L4)"
+  },
+  "limits": [
+   "decide_temporal_step (now with a restart trigger) has no ProcessMgr/procmgr_tracking caller",
+   "One-Euro discretisation and the flow/smoother residual metrics were not reviewed or measured",
+   "Dense-flow and mask warp residual gates not run on real media"
+  ],
+  "note": "Exact manifest suite 235 passed."
+ },
+ "P4B": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P4B.new-contract.log",
+    "pytest app/tests/test_p4_quality_event.py app/tests/test_make_quality_lock.py app/tests/test_temporal_generation_contract.py"
+   ]
+  },
+  "unverified": {
+   "source-proof-render": "no full-clip continuous render or ARTIFACT_READBACK run",
+   "editorial-exceptions-and-ui": "editorial exception list and UI DTO not built"
+  },
+  "limits": [
+   "QualityEvent (12 statuses; VERIFIED_APPLIED only with independent evidence) has no runtime emitter yet",
+   "Applied-source review diagnostics not produced"
+  ],
+  "note": "Exact manifest suite 103 passed plus 19 contract tests."
+ },
+ "P4C": {
+  "status": "PASS_WITH_LIMITS",
+  "unverified": {
+   "challenge-matrix": "challenge strata matrix not generated",
+   "full-suite-and-review": "no independent review; full suite carried (see TESTING.md)"
+  },
+  "limits": [
+   "P4C.QUALITY_LOCK.json digests working-tree files (many uncommitted changes) and goes stale when any listed file changes",
+   "fixture split hashes, runtime config digest, legal route and reviewer proof carried forward UNVERIFIED"
+  ],
+  "note": "P2/P3/P4 regression bundles run once after the final edits (208/82/112 passed, 0 failed)."
+ },
+ "P6A": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P6.new-contract.log",
+    "pytest app/tests/test_p6_render_plan.py app/tests/test_p6_queue_transitions.py app/tests/test_p6_review_events.py app/tests/test_p6_pts_rescale.py"
+   ]
+  },
+  "unverified": {
+   "real-project-roundtrip": "no authorized sample project rendered through the UI and headless runner (plan_hash equality)"
+  },
+  "limits": [
+   "render_plan.py (RenderPlan, snapshot hash, migrate_project, command_key/decide_command) is tested but has no caller: wiring migrate_project into project_io.load_project would reject today's project_version 0 files, so it was left out",
+   "No path allowlist/relink, fast-fingerprint vs full-digest split, journal bounding or autosave restore work"
+  ],
+  "note": "Exact manifest suite plus 43 new P6 contract tests."
+ },
+ "P6B": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P6.new-contract.log",
+    "pytest app/tests/test_p6_render_plan.py app/tests/test_p6_queue_transitions.py app/tests/test_p6_review_events.py app/tests/test_p6_pts_rescale.py"
+   ]
+  },
+  "unverified": {
+   "crash-injection": "no crash-injection, disk-full or power-loss tests"
+  },
+  "limits": [
+   "queue_transitions.py (transition table, record_commit exactly-once ledger, validate_intervals) has no caller in routes_queue.py / distributed_render.py; queue state names would need a mapping (PREPARING/PROCESSING -> RUNNING, INTERRUPTED/RECOVERABLE -> RECOVERY_REQUIRED)",
+   "RUNNING is one state, not per-stage RUNNING_{stage}"
+  ],
+  "note": "Exact manifest suite plus new tests."
+ },
+ "P6C": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P6.new-contract.log",
+    "pytest app/tests/test_p6_render_plan.py app/tests/test_p6_queue_transitions.py app/tests/test_p6_review_events.py app/tests/test_p6_pts_rescale.py"
+   ]
+  },
+  "unverified": {
+   "review-ui": "no review desk UI and no abstention/coverage metrics"
+  },
+  "limits": [
+   "review_events.py (ReviewEvent, append-only log, review_queue ordering) has no API route or UI consumer",
+   "Privacy/retention scope for review events not defined"
+  ],
+  "note": "Exact manifest suite plus new tests."
+ },
+ "P6D": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P6.new-contract.log",
+    "pytest app/tests/test_p6_render_plan.py app/tests/test_p6_queue_transitions.py app/tests/test_p6_review_events.py app/tests/test_p6_pts_rescale.py"
+   ]
+  },
+  "unverified": {
+   "real-media-export": "no ffprobe/full-decode run on an authorized real export; HDR/colour not covered by the new module"
+  },
+  "limits": [
+   "pts_rescale.py (Fraction rescale with explicit tie policy, audio sample check, rotation/PAR metadata, export receipt schema) is not called by finalize_output / distributed_render",
+   "FCPXML/EDL/OTIO interchange not built"
+  ],
+  "note": "Exact manifest suite plus new tests."
+ },
+ "P7A": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P7.new-contract.log",
+    "pytest app/tests/test_p7_consent_record.py app/tests/test_p7a_decode_limit_wiring.py app/tests/test_p7_provenance_v2.py app/tests/test_p7_gen_sbom.py"
+   ]
+  },
+  "unverified": {
+   "egress-denied-os-test": "no OS-level egress-denial test",
+   "independent-threat-review": "no threat table with reviewer sign-off",
+   "cors-csrf-websocket": "API Origin/Host/CSRF/WebSocket hardening not built"
+  },
+  "limits": [
+   "consent_record is a pure fail-closed contract; only check_decode_limits is wired (POST /api/target/add_path in app/api.py, refuses oversize video, accepts when ffprobe info is missing)",
+   "Open consent entry points: /api/target/add upload, routes_queue.queue_start bypassing the /api/swap intended-use gate, CLI and live-camera routes",
+   "Decode limits are policy guesses (2M frames, 8 h, 64 GiB, 8K), not measured",
+   "Path sandbox and process deadlines not built"
+  ],
+  "note": "Exact manifest suite plus new contract and wiring tests."
+ },
+ "P7B": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P7.new-contract.log",
+    "pytest app/tests/test_p7_provenance_v2.py (in the P7 bundle)"
+   ]
+  },
+  "unverified": {
+   "independent-crypto-review": "no independent cryptography review",
+   "real-media-signing": "no real completed-job video/PNG was signed"
+  },
+  "limits": [
+   "provenance_v2 (canonical JSON, atomic receipt, status taxonomy, LOCAL_SYMMETRIC_KEY_INTEGRITY_ONLY origin claim) has no caller: the export path still writes v1",
+   "No key store, rotation or revocation; no C2PA",
+   "The legacy face_engine/pipeline/provenance.py still falls back to the fixed string 'offline_standard_profile:cuda:12gb' (not changed)"
+  ],
+  "note": "Exact manifest suite plus new contract tests."
+ },
+ "P7C": {
+  "status": "IN_PROGRESS",
+  "unverified_ids": {
+   "P7C.update-tests": "Latest exact run is 53 passed, 6 failed, 1 skipped; local Windows origin clone fixture remediation and full rerun are pending.",
+   "P7C.manifest-check": "Both check modes passed before active updater safety edits; rerun after those edits settle."
+  },
+  "unverified": {
+   "P7C.clean-install-rollback": "No clean-host install/update/rollback run; dependency and runtime fencing review findings are still being fixed.",
+   "P7C.release-integrity": "No trusted publisher key or signed production release; no installed/native closure or model-byte verification."
+  },
+  "limits": [
+   "The latest P7C independent review found unsigned SAFE admission, no held runtime job fence, dependency/source rollback mismatch, unconfined staging root, and an ungated sync command; remediation is active.",
+   "The SBOM generator inventories declared Python requirements, npm lock entries and registry-declared model rights only; it does not prove installed/native dependency closure or model bytes.",
+   "No P7C receipt exists. Do not bind until all current fixes pass the exact gate tests and a fresh independent review accepts the delta."
+  ],
+  "note": "In progress; last exact required suite was 53 passed, 6 failed, 1 skipped. Do not bind this stage."
+ },
+ "P7D": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "integration-tests": [
+    "stage-audit-r2/P7D.integration-tests.log",
+    "pytest app/tests/test_backend_serves_ui_v2.py app/tests/test_ui2_integration.py app/tests/test_ui2_readiness_glue.py tests/test_ui_v2_api_contract.py app/tests/test_update_manager.py app/tests/test_update_health.py -q"
+   ],
+   "full-suite": [
+    "final/full-suite-not-gpu.log",
+    "python -m pytest -m \"not gpu\" -q -p no:cacheprovider -rfE --ignore=face_engine/tests/test_angle_resilience.py --ignore=face_engine/tests/test_guardrails.py"
+   ]
+  },
+  "skip_ids": [
+   "P7D.integration-tests"
+  ],
+  "unverified": {
+   "typecheck-atier": "npm run typecheck / atier:check / verify:atier need the TypeScript package, which is not installed (installing is not authorized)",
+   "playwright-e2e": "npm run test:e2e and npm ci not run",
+   "ci-matrix": "ci.yml and the CPU/4070/3060 matrix not changed or run"
+  },
+  "limits": [
+   "Two face_engine test files fail at collection already at HEAD (test_angle_resilience imports AngleResilientSCRFD, test_guardrails imports DENSE_MAX_YAW_DEG; neither name exists in the sources); they were excluded from the full run, not edited",
+   "docs/audits/V5_READINESS_RECEIPT.md is an honest NOT READY summary written mid-session and now stale: see docs/audits/2027-v5/RELEASE_VERIFICATION.md",
+   "Regenerated react-ui-v2/src/engine/types.generated.ts (added engine3d_bridge_enabled) so the readiness glue test passes"
+  ],
+  "note": "Full non-GPU suite, UI gates and the integration suite run once after the last edit.",
+  "exit_logs": {
+   "lint": [
+    "final/npm_lint.log",
+    "npm run lint (react-ui-v2)",
+    0
+   ],
+   "types-check": [
+    "final/npm_types_check.log",
+    "npm run types:check (react-ui-v2)",
+    0
+   ],
+   "render-checks": [
+    "final/npm_test_render-checks.log",
+    "npm run test:render-checks (react-ui-v2)",
+    0
+   ],
+   "build": [
+    "final/npm_build.log",
+    "npm run build (react-ui-v2)",
+    0
+   ],
+   "verify-offline": [
+    "final/npm_verify_offline.log",
+    "npm run verify:offline (react-ui-v2)",
+    0
+   ]
+  }
+ },
+ "P8A": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P8.new-contract.log",
+    "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)"
+   ]
+  },
+  "unverified": {
+   "physical-4070-3060-cpu": "no physical RTX 4070 / 3060 Laptop / CPU-only / multi-GPU run in this session"
+  },
+  "limits": [
+   "hardware_key.py (HardwareKey/SoftwareKey/profile_key, admit_provider, confirm_active, digest-validated ProfileCache) has no production caller; existing live sessions in pipeline/session_pool are not connected",
+   "ProfileCache lock is in-process only (no cross-process file lock)",
+   "No numerical canary or operator assignment on real models"
+  ],
+  "note": "Exact manifest suite plus the P8 bundle."
+ },
+ "P8B": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P8.new-contract.log",
+    "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)"
+   ]
+  },
+  "unverified": {
+   "real-allocator-accounting": "no reserved-vs-allocated allocator, unified memory or WDDM eviction accounting; no live GPU sensor feed"
+  },
+  "limits": [
+   "byte_budget.py (I<=max(0,min(B-A,F-R)), DeviceBudget leases) is not wired: pipeline_concurrency.FrameLeaseGovernor (~line 293) is still a count-based semaphore",
+   "try_acquire is non-blocking; the playbook's wait/cancel semantics are not built"
+  ],
+  "note": "Exact manifest suite plus the P8 bundle."
+ },
+ "P8C": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P8.new-contract.log",
+    "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)"
+   ]
+  },
+  "unverified": {
+   "real-media-prescan": "no authorized media prescan run"
+  },
+  "limits": [
+   "interval_algebra.py (half-open merge, coverage_gate E subset of A) has no production caller",
+   "S1 scan/decode/seek counters and the eligible-coverage report on real clips not produced"
+  ],
+  "note": "Exact manifest suite plus the P8 bundle."
+ },
+ "P8D": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P8.new-contract.log",
+    "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)"
+   ]
+  },
+  "skip_ids": [],
+  "unverified_ids": {
+   "P8D.gpu-tests": "GPU/model-marked suite errors at setup (12 errors, 3 xfailed): no GPU path or model artifacts available here"
+  },
+  "unverified": {
+   "dlpack-handoff-real-cuda": "no real CUDA / DLPack run; transfer_telemetry.py is a data contract only"
+  },
+  "limits": [
+   "TransferTelemetry and DLPackHandoff.violations are tested contracts with no recording call site (e.g. HwFrame.bgr()) yet",
+   "Device-resident path and same-device guarantees are not exercised"
+  ],
+  "note": "Exact pipeline suite passed; the GPU-marked suite could not run here."
+ },
+ "P8E": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P8.new-contract.log",
+    "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)"
+   ]
+  },
+  "unverified_ids": {
+   "P8E.performance-regression": "perf-marked regression tests skipped/deselected (4 skipped, 7 deselected): not measured"
+  },
+  "unverified": {
+   "sustained-governor-soak": "no sustained thermal/power governor run or presented-frame p95"
+  },
+  "limits": [
+   "governor_math.py (EMA with unknown handling, hysteresis PromotionGate) is not connected to benchmark/autotune.py (it must extend that, not add a second tuner)",
+   "Pressure decision output and last-known-qualified fallback not built"
+  ],
+  "note": "Exact governor suite passed (191, 1 skipped)."
+ },
+ "P8F": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "new-contract-tests": [
+    "stage-audit-r2/P8.new-contract.log",
+    "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)"
+   ]
+  },
+  "unverified_ids": {
+   "P8F.gpu-tests": "GPU/model-marked suite errors at setup (12 errors, 3 xfailed): not runnable here"
+  },
+  "unverified": {
+   "crash-injection-100k-soak": "no write-ahead journal, crash-injection or 100k-frame soak"
+  },
+  "limits": [
+   "segment_commit.check_partition is wired into distributed_render.plan_chunks (a corrupt chunk plan now raises ValueError; with the gate patched out the corruption test fails, so it is exercised); valid plans unchanged",
+   "SegmentLedger, predicted_completion/assign_chunk and queue_transitions.record_commit/validate_intervals/transition still have no production caller",
+   "Staging/rename/fsync, startup reconciliation and rational PTS math not built"
+  ],
+  "note": "Exact writer suite 160 passed; 109 tests across the planner suites after wiring."
+ },
+ "P8G": {
+  "status": "PASS_WITH_LIMITS",
+  "extra_logs": {
+   "full-suite": [
+    "final/full-suite-not-gpu.log",
+    "python -m pytest -m \"not gpu\" -q -p no:cacheprovider -rfE --ignore=face_engine/tests/test_angle_resilience.py --ignore=face_engine/tests/test_guardrails.py"
+   ]
+  },
+  "unverified": {
+   "perf-regression-and-benchmark": "tests/test_performance_regression.py -m perf and run.py --benchmark --benchmark-mode regression not run (about 25 min and a real GPU)",
+   "physical-validation": "no 4070 / 3060 Laptop / CPU-only / multi-GPU physical runs, no 600-frame counterbalanced A/B, no soak",
+   "clean-install-and-offline-start": "no clean-room install/repair or offline app+UI start from an admitted bundle",
+   "independent-release-review": "no independent release reviewer (G15)",
+   "model-rights-manifest": "no verified rights/source manifest for all weights"
+  },
+  "limits": [
+   "Release decision is BLOCKED/UNVERIFIED for shipping: see docs/audits/2027-v5/RELEASE_VERIFICATION.md",
+   "P5F Python oracle port (25 tests, scripts/verification/ui_v5_oracle.py) was produced after the P5F receipt was bound, so the P5F receipt still says it was not produced; its evidence is docs/audits/2027-v5/evidence/checks/P5F.UI_ORACLE.json",
+   "The validator was run without --strict"
+  ],
+  "note": "Stage concludes PASS_WITH_LIMITS; this is not permission to ship.",
+  "exit_logs": {
+   "release-verification-generated": [
+    "final/release-gen.log",
+    "py -3.15 V5_AGENT_HANDOFF/tools/make_release_verification.py",
+    0
+   ]
+  }
+ }
+}

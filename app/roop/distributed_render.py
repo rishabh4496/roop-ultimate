@@ -49,6 +49,7 @@ if str(_APP_DIR) not in sys.path:
 
 from roop.ffmpeg_path import ffmpeg_binary, ffprobe_binary
 from roop import project_io
+from roop.segment_commit import check_partition
 
 
 # ── chunk sizing and worker count (2026-12-08, benchmarks/04_final_benchmark_report.md) ──────────────────────────
@@ -85,12 +86,19 @@ LEAN_POOL_ENV = {"ROOP_TRT_POOL": "1", "ROOP_DETECTOR_POOL": "1", "ROOP_DETMASK_
 
 def workers_per_gpu_for(free_vram_gb: list[float | None], available_ram_gb: float | None,
                         worker_vram_gb: float = WORKER_VRAM_GB, worker_ram_gb: float = LEAN_WORKER_RAM_GB,
-                        cap: int = MAX_WORKERS_PER_GPU) -> int:
+                        cap: int = MAX_WORKERS_PER_GPU,
+                        conservative_on_unknown: bool = False) -> int:
     """Workers per GPU that the emptiest-fitting card's free VRAM and the host's free RAM both hold (>= 1).
 
     One number for every card (the smallest that fits all of them): the shared chunk queue already gives a faster card
     more chunks, so per-card counts are not needed to keep the cards busy.
+
+    When ``conservative_on_unknown`` is True and any VRAM sensor or the RAM sensor is ``None``,
+    concurrency is clamped to ``1`` instead of assuming unbounded memory.
     """
+    if conservative_on_unknown and (not free_vram_gb or any(v is None for v in free_vram_gb)
+                                    or available_ram_gb is None):
+        return 1
     per_gpu = max(1, int(cap))
     known = [float(v) for v in free_vram_gb if v is not None]
     if known and worker_vram_gb > 0:
@@ -135,8 +143,14 @@ def auto_chunk_count(total_frames: int, n_workers: int, min_chunk_frames: int = 
 
 
 def parallel_workers(n_gpus: int, n_chunks: int, available_gb: float | None,
-                     worker_ram_gb: float = WORKER_RAM_GB) -> int:
-    """GPU workers that may run at once: one per GPU, never more than chunks, never more than RAM holds (>= 1)."""
+                     worker_ram_gb: float = WORKER_RAM_GB,
+                     conservative_on_unknown: bool = False) -> int:
+    """GPU workers that may run at once: one per GPU, never more than chunks, never more than RAM holds (>= 1).
+
+    When ``conservative_on_unknown`` is True and ``available_gb`` is ``None``, returns ``1``.
+    """
+    if conservative_on_unknown and available_gb is None:
+        return 1
     workers = max(1, min(int(n_gpus), int(n_chunks)))
     if available_gb is not None and worker_ram_gb > 0:
         workers = max(1, min(workers, int(float(available_gb) // float(worker_ram_gb))))
@@ -304,6 +318,10 @@ def plan_chunks(path: str, target_seconds: float | None = 10.0,
                 # Keep complete decode GOPs even when look-ahead ends within one.
                 decode = chunk_at(n, low, high)
         chunks.append(chunk_at(n, a, b, decode, post_roll))
+    # P8F: the logical windows must be one contiguous partition of [frame_start, end) (no gap, overlap or short tail).
+    ok, reason = check_partition(frame_start, end, [(c.start_frame, c.end_frame) for c in chunks])
+    if not ok:
+        raise ValueError(f"chunk plan is not a partition: {reason}")
     return chunks, codec, rate
 
 
@@ -626,8 +644,10 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     if not gpus:
         raise RuntimeError("no NVIDIA GPU available for distributed render")
     available_gb = _available_ram_gb()
-    if str(workers_per_gpu).lower() == "auto":
-        per_gpu = workers_per_gpu_for([_free_vram_gb(g) for g in gpus], available_gb)
+    auto_mode = str(workers_per_gpu).lower() == "auto"
+    if auto_mode:
+        per_gpu = workers_per_gpu_for([_free_vram_gb(g) for g in gpus], available_gb,
+                                      conservative_on_unknown=True)
         print(f"[Distributed] workers per GPU: auto -> {per_gpu}", flush=True)
     else:
         per_gpu = max(1, int(workers_per_gpu))
@@ -635,7 +655,8 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     if lean and worker_ram_gb == WORKER_RAM_GB:
         worker_ram_gb = LEAN_WORKER_RAM_GB
     slots = worker_slots(gpus, per_gpu)
-    ram_workers = parallel_workers(len(slots), len(slots), available_gb, worker_ram_gb)
+    ram_workers = parallel_workers(len(slots), len(slots), available_gb, worker_ram_gb,
+                                   conservative_on_unknown=auto_mode)
     from settings import Settings
     cfg = Settings(str(Path(__file__).resolve().parents[1] / "config.yaml"))
     # Frames of neighbouring GOPs each worker also processes, so temporal state is warm at a chunk edge.
@@ -644,10 +665,12 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
                                       int(timeline.get("frame_start") or 0),
                                       int(timeline.get("frame_end") or 0),
                                       n_workers=ram_workers, halo=halo)
-    n_workers = parallel_workers(len(slots), len(chunks), available_gb, worker_ram_gb)
+    n_workers = parallel_workers(len(slots), len(chunks), available_gb, worker_ram_gb,
+                                 conservative_on_unknown=auto_mode)
     if n_workers < min(len(slots), len(chunks)):
+        _avail_str = "unknown" if available_gb is None else f"{available_gb:.1f}"
         print(f"[Distributed] {len(slots)} worker slot(s) but only {n_workers} run at once: "
-              f"{available_gb:.1f} GB RAM available, ~{worker_ram_gb:.1f} GB per render process", flush=True)
+              f"{_avail_str} GB RAM available, ~{worker_ram_gb:.1f} GB per render process", flush=True)
     print(f"[Distributed] plan: {len(chunks)} chunk(s) of "
           f"{', '.join(str(c.frames) for c in chunks)} frames on {n_workers} worker(s)"
           + (f", up to {per_gpu} per GPU (lean pools)" if lean else ""), flush=True)
@@ -667,6 +690,24 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     root = Path(work_dir).resolve() if work_dir else Path(output + ".chunks")
     if root.exists() and any(root.iterdir()):
         raise FileExistsError(f"chunk workspace is not empty: {root}")
+    try:
+        _source_bytes = os.path.getsize(source)
+    except OSError:
+        _source_bytes = 0
+    _min_free = max(0, int(_source_bytes * 2))
+    if _min_free > 0:
+        for _check_dir, _label in ((root.parent, "chunk workspace"), (Path(output).parent, "output")):
+            if _check_dir.is_dir():
+                try:
+                    _free = shutil.disk_usage(str(_check_dir)).free
+                except OSError:
+                    _free = None
+                if _free is not None and _free < _min_free:
+                    raise RuntimeError(
+                        f"insufficient disk space for {_label} in {_check_dir}: "
+                        f"{_free / (1024 ** 3):.2f} GiB free, require at least "
+                        f"{_min_free / (1024 ** 3):.2f} GiB"
+                    )
     root.mkdir(parents=True, exist_ok=True)
     tasks: queue.Queue[Chunk] = queue.Queue()
     for chunk in chunks:
@@ -789,23 +830,35 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     # The join is rebuilt from elementary streams, which carry no rotation tag.
     from roop.util_ffmpeg import carry_display_rotation
     carry_display_rotation(str(joined), str(source))
-    if settings.get("skip_audio"):
-        shutil.copyfile(joined, output)
-        if label:
-            from roop import synthetic_label
-            synthetic_label.label_file(output)
-    else:
-        # The historical five-argument call unless there is an override track or a slip to apply.
-        extra = {"timing_source": source, "audio_offset_ms": offset_ms} if (audio_source != source or offset_ms) else {}
-        if label:
-            from roop import synthetic_label
-            extra["metadata"] = synthetic_label.metadata_tags(getattr(cfg, "synthetic_label_text", None) or None)
-        if not restore_audio(joined, audio_source, chunks[0].start_frame, chunks[-1].end_frame, output, **extra):
-            raise RuntimeError("audio remux failed; intermediates retained")
-    if _count(output) != expected:
-        raise RuntimeError("final frame count mismatch; intermediates retained")
-    if abs(_duration(output) - expected_seconds) > max(0.002, float(1 / rate)):
-        raise RuntimeError("final timestamp duration mismatch; intermediates retained")
+    # Stage the final deliverable to a temp sibling preserving extension (ffmpeg muxer hint)
+    # and promote atomically with os.replace only after verification succeeds.
+    staged = str(Path(output).parent / f".{uuid.uuid4().hex}.tmp.{Path(output).name}")
+    try:
+        if settings.get("skip_audio"):
+            shutil.copyfile(joined, staged)
+            if label:
+                from roop import synthetic_label
+                synthetic_label.label_file(staged)
+        else:
+            # The historical five-argument call unless there is an override track or a slip to apply.
+            extra = {"timing_source": source, "audio_offset_ms": offset_ms} if (audio_source != source or offset_ms) else {}
+            if label:
+                from roop import synthetic_label
+                extra["metadata"] = synthetic_label.metadata_tags(getattr(cfg, "synthetic_label_text", None) or None)
+            if not restore_audio(joined, audio_source, chunks[0].start_frame, chunks[-1].end_frame, staged, **extra):
+                raise RuntimeError("audio remux failed; intermediates retained")
+        if _count(staged) != expected:
+            raise RuntimeError("final frame count mismatch; intermediates retained")
+        if abs(_duration(staged) - expected_seconds) > max(0.002, float(1 / rate)):
+            raise RuntimeError("final timestamp duration mismatch; intermediates retained")
+        os.replace(staged, output)
+    except BaseException:
+        try:
+            if os.path.exists(staged):
+                os.remove(staged)
+        except OSError:
+            pass
+        raise
     for device in sorted({t["gpu"] for t in timings}):
         mine = [t for t in timings if t["gpu"] == device]
         frames, wall = sum(t["frames"] for t in mine), sum(t["wall_s"] for t in mine)

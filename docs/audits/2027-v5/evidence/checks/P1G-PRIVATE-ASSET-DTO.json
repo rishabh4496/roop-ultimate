@@ -1,0 +1,19 @@
+{
+  "stage_id": "P1G",
+  "check_id": "P1G-PRIVATE-ASSET-DTO",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Lifecycle responses omit paths and vectors; pose labels derive from detector yaw ('unknown' when absent). P1G-R3 abspath source_id carried to P8G pending saved-queue migration decision.",
+  "command_ids": [
+    "P1G.asset-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/tests/test_p1g_asset_privacy.py",
+    "app/tests/test_source_identity_pose.py",
+    "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json"
+  ],
+  "evidence": "Lifecycle responses omit paths and vectors; pose labels derive from detector yaw ('unknown' when absent). P1G-R3 abspath source_id carried to P8G pending saved-queue migration decision."
+}

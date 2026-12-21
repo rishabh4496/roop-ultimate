@@ -1,0 +1,18 @@
+{
+  "stage_id": "P1C",
+  "check_id": "P1C-V2-BUILD-AND-LAUNCH",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "command",
+  "summary": "react-ui-v2 ci, lint, build and offline verification pass and the portable setup completes. The app was not launched in a browser.",
+  "command_ids": [
+    "P1C.v2-ci",
+    "P1C.portable-windows"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/logs/P1C-v2-ci-20261220T180921Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1C-V2-BUILD-AND-LAUNCH.json"
+  ],
+  "evidence": "react-ui-v2 ci, lint, build and offline verification pass and the portable setup completes. The app was not launched in a browser."
+}

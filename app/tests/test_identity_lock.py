@@ -181,6 +181,32 @@ def test_sanitize_pins_keeps_only_well_formed_pins():
     assert out[1]["source_index"] is None and out[1]["person_id"] == "tp_0"
 
 
+def test_sanitize_pins_rejects_non_integer_and_non_finite_ids_without_truncating():
+    box = [70, 70, 150, 150]
+    out = il.sanitize_pins([
+        {"frame": float("nan"), "bbox": box, "source_index": 1},
+        {"frame": float("inf"), "bbox": box, "source_index": 1},
+        {"frame": 21.5, "bbox": box, "source_index": 1},
+        {"frame": 21, "bbox": box, "source_index": float("nan")},
+        {"frame": 21, "bbox": box, "source_index": float("inf")},
+        {"frame": 21, "bbox": box, "source_index": 1.5},
+        {"frame": 21, "bbox": box, "source_index": 1, "track_id": float("nan")},
+        {"frame": 21, "bbox": box, "source_index": 1, "track_id": 1.5},
+        {"frame": 21, "bbox": box, "source_index": 1.0, "track_id": 7.0},
+    ])
+    assert len(out) == 1
+    assert out[0]["frame"] == 21 and out[0]["source_index"] == 1 and out[0]["track_id"] == 7
+
+
+def test_person_id_is_metadata_when_source_index_is_invalid():
+    pins = il.sanitize_pins([{
+        "frame": 21, "bbox": [70, 70, 150, 150], "source_index": 1.5, "person_id": "tp_7",
+    }])
+    assert len(pins) == 1
+    assert pins[0]["source_index"] is None and pins[0]["person_id"] == "tp_7"
+    assert il.resolve_pin_tracks(pins, _scan()) == ({}, pins)
+
+
 def _scan():
     # two tracks; at frame index 20 (UI frame 21) track 7 is at x=100, track 9 at x=300
     return {k: [((100.0 + k, 100.0), 7), ((300.0 - k, 100.0), 9)] for k in range(0, 60)}
@@ -190,6 +216,20 @@ def test_pin_binds_the_track_through_its_box():
     pins = il.sanitize_pins([{"frame": 21, "bbox": [70, 70, 150, 150], "source_index": 1}])
     bound, unresolved = il.resolve_pin_tracks(pins, _scan())
     assert list(bound) == [7] and bound[7]["source_index"] == 1 and not unresolved
+
+
+def test_explicit_track_id_binds_only_that_track():
+    exact = il.sanitize_pins([{
+        "frame": 21, "bbox": [70, 70, 150, 150], "source_index": 1, "track_id": 7,
+    }])
+    bound, unresolved = il.resolve_pin_tracks(exact, _scan())
+    assert list(bound) == [7] and not unresolved
+
+    mismatch = il.sanitize_pins([{
+        "frame": 21, "bbox": [70, 70, 150, 150], "source_index": 1, "track_id": 9,
+    }])
+    bound, unresolved = il.resolve_pin_tracks(mismatch, _scan())
+    assert bound == {} and unresolved == mismatch
 
 
 def test_pin_on_a_skipped_frame_searches_outward_and_a_miss_is_reported():

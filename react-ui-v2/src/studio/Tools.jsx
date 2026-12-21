@@ -9,6 +9,7 @@ import { OVERRIDE_FIELDS, addOverride, updateOverride, removeOverride, describeO
 import { DIRECT_PARAMS, INTERPS, INTERP_LABELS, addKey, removeKey, setInterp, setValue, evaluate, clampValue, curveIneffective } from '@engine/components/faceswap/curves/curveModel.js';
 import { swapperOptions } from '@engine/components/faceswap/pipelineRules.js';
 import { useStudio, currentTarget } from '../engine/studio';
+import { confirmAuthorization } from '../engine/consent';
 import { clipFxOf, renderPlan, sourceIdAt, sourceNameAt, inOutOf, maskOf } from '../engine/payload';
 import { Section } from './panels/ui';
 import { useStudioUi, sectionHits, isOpen } from './panels/uiStore';
@@ -199,13 +200,19 @@ function BlendTab() {
  * POST /api/identity/export_fsz). With keyframes, it is the identity at the playhead.
  */
 function BlendExport({ blend, frame }) {
+  const studio = useStudio();
   const [name, setName] = useState('Blended identity');
   const [busy, setBusy] = useState(false);
   const keyed = blend.keyframes.length > 0 && blend.components.length >= 2;
   const save = async () => {
+    const labels = blend.components.map((component) => {
+      const index = studio.sourcesInfo.findIndex((source) => source.id === component.source_id);
+      return index >= 0 ? sourceNameAt(studio, index) : component.source_id;
+    }).filter(Boolean);
+    if (!confirmAuthorization('exporting this blended identity as a faceset', [labels.join(', ')])) return;
     setBusy(true);
     try {
-      const res = await postJSON('/api/identity/export_fsz', { recipe: { ...blend, enabled: true }, frame_index: keyed ? frameIndexOf(frame) : null, name: name.trim() }, { timeout: 0 });
+      const res = await postJSON('/api/identity/export_fsz', { recipe: { ...blend, enabled: true }, frame_index: keyed ? frameIndexOf(frame) : null, name: name.trim(), consent_attested: true }, { timeout: 0 });
       notify(`Saved "${res.saved}.fsz" to the faceset library${keyed ? ` (the identity at frame ${frame})` : ''}`);
     } catch (e) { notify(e.message || 'Could not export the blend', 'error'); } finally { setBusy(false); }
   };

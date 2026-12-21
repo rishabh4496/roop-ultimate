@@ -822,8 +822,11 @@ class InferenceRuntimeBenchmarker:
                 providers = ["CPUExecutionProvider"]
 
             from roop.trt_build_guard import around_trt_build
+            from roop.model_integrity import require_admitted_model_file
+
+            admitted_path = require_admitted_model_file(str(metadata.path))
             with around_trt_build("bench:" + metadata.path.stem):
-                session = ort.InferenceSession(str(metadata.path), sess_options=sess_options, providers=providers)
+                session = ort.InferenceSession(admitted_path, sess_options=sess_options, providers=providers)
 
             # Warmup
             t0 = time.perf_counter()
@@ -881,6 +884,9 @@ class InferenceRuntimeBenchmarker:
         modes: Optional[Sequence[ExecutionMode]] = None,
     ) -> InferenceAuditReport:
         """Run complete 5-mode audit and benchmark on a model."""
+        from roop.model_integrity import require_admitted_model_file
+
+        model_path = require_admitted_model_file(str(model_path))
         metadata = audit_model_onnx(model_path)
         eval_modes = list(modes or [
             ExecutionMode.CUDA,

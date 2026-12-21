@@ -87,6 +87,7 @@ def _finalize(tmp_path, frames=90, trim=(None, None), tags=BT709, **kw):
 def test_untrimmed_render_is_verified_then_the_intermediate_is_deleted(tmp_path):
     temp, src, dest, r = _finalize(tmp_path)
     assert r["ok"], r["problems"]
+    assert r["verify"]["full_decode"]["ok"]
     assert r["temp_deleted"] and not os.path.exists(temp)
     assert r["verify"]["frames"] == 90 and r["verify"]["frames_source"] == "header"
     assert r["verify"]["audio_present"] and r["expect_audio"]
@@ -190,6 +191,38 @@ def test_a_mux_that_reports_success_over_garbage_is_still_rejected(tmp_path):
     assert any("ffprobe" in p for p in r["problems"])
 
 
+def test_a_mux_with_a_valid_header_but_truncated_media_fails_full_decode(tmp_path):
+    """A container can retain its frame table while the encoded media payload is truncated."""
+    temp = str(tmp_path / "t__temp.mp4")
+    _ff("-f", "lavfi", "-i", f"testsrc2=s=160x120:r={FPS}", "-frames:v", "60",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", *BT709, "-movflags", "+faststart", temp)
+    src = str(tmp_path / "no-audio-source.mp4")
+    with open(src, "wb") as handle:
+        handle.write(b"unused by the injected mux")
+    dest = str(tmp_path / "f.mp4")
+
+    def truncate_mdat(temp_v, source, start, end, destination):
+        with open(temp_v, "rb") as handle:
+            data = handle.read()
+        marker = data.find(b"mdat")
+        assert marker >= 4, "fixture must contain an MP4 media-data atom"
+        payload_start = marker + 4
+        cut_at = payload_start + max(1, (len(data) - payload_start) // 2)
+        with open(destination, "wb") as handle:
+            handle.write(data[:cut_at])
+        return True
+
+    result = fo.finalize_render(temp, dest, audio_source=src, trim_start=None, trim_end=None,
+                               expected_frames=60, source_has_audio=lambda _: False,
+                               mux=truncate_mdat)
+
+    assert not result["ok"], result
+    assert any("FFmpeg full decode failed" in problem for problem in result["problems"]), result["problems"]
+    assert not result["verify"]["full_decode"]["ok"]
+    assert os.path.exists(temp), "the complete intermediate must survive a decode failure"
+    assert not os.path.exists(dest), "the rejected partial output must not remain as a final artifact"
+
+
 def test_a_mux_that_drops_a_frame_is_caught_against_the_intermediate(tmp_path):
     temp = _video(tmp_path / "t__temp.mp4", 60)
     src = _source(tmp_path / "source.mp4")
@@ -256,3 +289,19 @@ def test_unreadable_intermediate_is_kept_and_reported(tmp_path):
     r = fo.finalize_render(temp, str(tmp_path / "bad.mp4"), audio_source=None, trim_start=None,
                            trim_end=None, expected_frames=10)
     assert not r["ok"] and os.path.exists(temp)
+
+
+def test_probe_reports_display_rotation_and_malformed_sar_is_a_problem(tmp_path):
+    clip, turned = str(tmp_path / "a.mp4"), str(tmp_path / "b.mp4")
+    ffmpeg = ffmpeg_binary()
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=10:duration=1",
+                    "-pix_fmt", "yuv420p", "-y", clip], check=True)
+    subprocess.run([ffmpeg, "-v", "error", "-display_rotation", "90", "-i", clip, "-c", "copy", "-y", turned],
+                   check=True)
+    assert fo.verify_output(clip)["rotation"] == 0
+    got = fo.verify_output(turned)
+    assert got["rotation"] == 90 and got["sample_aspect_ratio"] == "1:1" and got["ok"]
+    probe = fo.probe_container(clip)
+    probe["video"]["display_problems"] = ["sample_aspect_ratio '0:0' is malformed"]
+    bad = fo.verify_output(clip, probe=probe)
+    assert not bad["ok"] and any("display metadata" in p for p in bad["problems"])

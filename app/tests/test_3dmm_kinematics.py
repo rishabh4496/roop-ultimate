@@ -378,3 +378,12 @@ def test_barycentric_landmark_uses_geometry_face_indices_not_uv_indices():
     asset = create_synthetic_head_fixture(rings=3, segments=6)
     result = barycentric_landmarks(asset.T_bar, asset.triangles, asset.landmark_maps["synthetic_probe"])
     np.testing.assert_array_equal(result[0], asset.T_bar[asset.triangles[0, 0]])
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

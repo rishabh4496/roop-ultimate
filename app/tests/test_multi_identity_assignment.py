@@ -62,6 +62,9 @@ from roop.identity_manager import (
     extract_face_embedding,
 )
 from roop.processors.frame import face_swapper
+from roop import procmgr_tracking as tracking
+from roop.procmgr_tracking import TrackingMixin
+from roop.recognition_registry import get_model_spec
 
 
 def create_synthetic_embedding(seed: int, dim: int = 512) -> np.ndarray:
@@ -394,9 +397,10 @@ class TestFaceSwapperIntegration(unittest.TestCase):
         target_person_k = create_face_dict([50, 50, 150, 150], self.emb_person_k)
         target_bystander = create_face_dict([300, 300, 400, 400], self.emb_bystander)
 
-        # Run process_frame_tracked with single faceset
-        result = face_swapper.process_frame_tracked(
-            self.source_person_k, [target_person_k, target_bystander], frame, frame_index=0)
+        # Mock model lookup so unit test stays offline without downloading inswapper_128.onnx.
+        with unittest.mock.patch.object(face_swapper, 'get_face_swapper', return_value=None):
+            result = face_swapper.process_frame_tracked(
+                self.source_person_k, [target_person_k, target_bystander], frame, frame_index=0)
         self.assertIsNotNone(result)
 
         # Verify identity metadata stamped
@@ -409,16 +413,163 @@ class TestFaceSwapperIntegration(unittest.TestCase):
         target_person_k = create_face_dict([50, 50, 150, 150], self.emb_person_k)
         target_person_e = create_face_dict([300, 100, 400, 200], self.emb_person_e)
 
-        result = face_swapper.process_frame_tracked(
-            [self.source_person_k, self.source_person_e],
-            [target_person_k, target_person_e],
-            frame,
-            frame_index=0
-        )
+        with unittest.mock.patch.object(face_swapper, 'get_face_swapper', return_value=None):
+            result = face_swapper.process_frame_tracked(
+                [self.source_person_k, self.source_person_e],
+                [target_person_k, target_person_e],
+                frame,
+                frame_index=0
+            )
         self.assertIsNotNone(result)
 
         self.assertEqual(target_person_k.get('_assigned_identity'), 'person_k')
         self.assertEqual(target_person_e.get('_assigned_identity'), 'person_e')
+
+
+class TestDurableTrackGlobalAssignment(unittest.TestCase):
+    """Exercise the real prepass assignment with a deterministic cost matrix."""
+
+    class _Captured:
+        def __init__(self, embedding):
+            self.embedding = embedding
+
+    class _Options:
+        face_distance_threshold = 0.75
+        selected_index = 0
+
+    class _Mgr(TrackingMixin):
+        def __init__(self, embeddings):
+            self.target_face_datas = [TestDurableTrackGlobalAssignment._Captured(e)
+                                      for e in embeddings]
+            self.target_face_groups = [0, 1]
+            self.options = TestDurableTrackGlobalAssignment._Options()
+
+    @staticmethod
+    def _track(tid, embedding, first, last):
+        return {'id': tid, 'emb_mean': embedding,
+                'first_seen': first, 'last_seen': last}
+
+    def _assign(self, matrix):
+        targets = [np.array([1.0, 0.0], np.float32),
+                   np.array([0.0, 1.0], np.float32)]
+        tracks = [self._track(10, np.array([10.0], np.float32), 0, 9),
+                  self._track(20, np.array([20.0], np.float32), 10, 19)]
+        by_id = {id(targets[g]): g for g in range(2)}
+        by_track = {id(track['emb_mean']): track['id'] for track in tracks}
+
+        def distance(a, b):
+            return matrix[(by_track[id(b)], by_id[id(a)])]
+
+        mgr = self._Mgr(targets)
+        with (unittest.mock.patch.object(tracking, 'compute_cosine_distance', distance),
+              unittest.mock.patch.object(tracking, '_BYSTANDER_VETO', False),
+              unittest.mock.patch.object(tracking._ada, 'ready', return_value=False),
+              unittest.mock.patch.object(tracking._ada, 'active_threshold',
+                                         side_effect=lambda threshold: threshold),
+              unittest.mock.patch.object(tracking._ada, 'metric_name',
+                                         return_value='w600k'),
+              unittest.mock.patch.object(tracking.roop.globals, 'identity_pins', [])):
+            assigned, _gate, _refused, _inherited = mgr._assign_track_sources(tracks)
+        return mgr, assigned
+
+    def test_global_assignment_resolves_the_greedy_cardinality_conflict(self):
+        # Greedy takes track 10 -> person 0 (0.10) and leaves track 20 with no
+        # candidate; the global feasible assignment binds both tracks.
+        matrix = {(10, 0): 0.10, (10, 1): 0.20,
+                  (20, 0): 0.11, (20, 1): 0.80}
+        mgr, assigned = self._assign(matrix)
+        self.assertEqual(assigned, {10: 1, 20: 0})
+        diag = mgr._track_assignment_diagnostics
+        self.assertEqual(diag['association_matrix'], matrix)
+        self.assertTrue(diag['candidate_eligible_matrix'][(10, 0)])
+        self.assertTrue(diag['candidate_eligible_matrix'][(10, 1)])
+        self.assertTrue(diag['candidate_eligible_matrix'][(20, 0)])
+        self.assertFalse(diag['candidate_eligible_matrix'][(20, 1)])
+        self.assertTrue(diag['eligible_swap_matrix'][(10, 1)])
+        self.assertTrue(diag['eligible_swap_matrix'][(20, 0)])
+        self.assertFalse(diag['eligible_swap_matrix'][(10, 0)])
+        self.assertFalse(diag['eligible_swap_matrix'][(20, 1)])
+        self.assertEqual(diag['assignment_decisions'][(10, 1)], 'assigned')
+        self.assertEqual(diag['assignment_decisions'][(20, 0)], 'assigned')
+        self.assertEqual(diag['assignment_decisions'][(10, 0)],
+                         'not-chosen-by-global-assignment')
+        self.assertEqual(diag['assignment_decisions'][(20, 1)],
+                         'absolute-gate-refused')
+        self.assertEqual(diag['global_assignment_evidence'][0]['next_cost'], None)
+        self.assertEqual(
+            diag['global_assignment_evidence'][0]['margin_status'],
+            'unique-assignment; no margin threshold applied')
+
+    def test_ambiguous_global_assignment_abstains_and_records_reasons(self):
+        matrix = {(10, 0): 0.20, (10, 1): 0.20,
+                  (20, 0): 0.20, (20, 1): 0.20}
+        mgr, assigned = self._assign(matrix)
+        self.assertEqual(assigned, {10: None, 20: None})
+        diag = mgr._track_assignment_diagnostics
+        self.assertEqual(diag['association_matrix'], matrix)
+        self.assertEqual(diag['ambiguous_tracks'], frozenset({10, 20}))
+        self.assertTrue(all(diag['candidate_eligible_matrix'].values()))
+        self.assertFalse(any(diag['eligible_swap_matrix'].values()))
+        self.assertTrue(all(reason == 'global-assignment-ambiguous'
+                            for reason in diag['assignment_decisions'].values()))
+        self.assertEqual(diag['global_assignment_evidence'][0]['mean_cost_gap'], 0.0)
+        self.assertFalse(diag['global_assignment_evidence'][0]['margin_calibrated'])
+        self.assertEqual(
+            diag['global_assignment_evidence'][0]['margin_status'],
+            'non-unique-alternative-abstained; no margin threshold applied')
+        self.assertFalse(diag['global_assignment_evidence'][0]['motion_gate_available'])
+        self.assertEqual(
+            diag['global_assignment_evidence'][0]['motion_gate_status'],
+            'unverified_prepass_track_has_bbox_velocity_without_predictive_covariance')
+
+    def test_non_exact_near_tie_abstains_without_a_calibrated_margin(self):
+        matrix = {(10, 0): 0.20, (10, 1): 0.20,
+                  (20, 0): 0.20, (20, 1): 0.2001}
+        mgr, assigned = self._assign(matrix)
+        self.assertEqual(assigned, {10: None, 20: None})
+        diag = mgr._track_assignment_diagnostics
+        self.assertEqual(diag['ambiguous_tracks'], frozenset({10, 20}))
+        self.assertFalse(any(diag['eligible_swap_matrix'].values()))
+        evidence = diag['global_assignment_evidence'][0]
+        self.assertIsNotNone(evidence['next_cost'])
+        self.assertGreater(evidence['mean_cost_gap'], 0.0)
+        self.assertEqual(
+            evidence['margin_status'],
+            'non-unique-alternative-abstained; no margin threshold applied')
+
+    def test_live_bystander_bank_uses_the_active_identity_space(self):
+        targets = [np.array([1.0, 0.0, 0.0], np.float32),
+                   np.array([0.0, 1.0, 0.0], np.float32)]
+        tracks = [
+            self._track(10, targets[0].copy(), 0, 9),
+            self._track(20, targets[1].copy(), 10, 19),
+            self._track(30, np.array([0.0, 0.0, 1.0], np.float32), 20, 29),
+        ]
+        for track in tracks:
+            track['emb_n'] = 1
+        mgr = self._Mgr(targets)
+        with (unittest.mock.patch.object(tracking, '_BYSTANDER_VETO', True),
+              unittest.mock.patch.object(tracking, '_BYSTANDER_MIN_OBS', 1),
+              unittest.mock.patch.object(tracking._ada, 'ready', return_value=False),
+              unittest.mock.patch.object(tracking._ada, 'active_threshold',
+                                         side_effect=lambda threshold: threshold),
+              unittest.mock.patch.object(tracking._ada, 'metric_name',
+                                         return_value='w600k'),
+              unittest.mock.patch.object(tracking.roop.globals, 'identity_pins', [])):
+            assigned, _gate, _refused, _inherited = mgr._assign_track_sources(tracks)
+
+        self.assertEqual(assigned, {10: 0, 20: 1, 30: None})
+        diag = mgr._track_assignment_diagnostics
+        self.assertEqual(diag['identity_metric'], 'w600k')
+        self.assertEqual(diag['identity_embedding_key'], 'emb_mean')
+        full_space_id = get_model_spec('default').embedding_space_id
+        self.assertEqual(diag['identity_embedding_space_id'], full_space_id)
+        self.assertEqual(diag['target_bank_embedding_space_id'], full_space_id)
+        self.assertEqual(diag['bystander_embedding_space_id'], full_space_id)
+        self.assertTrue(diag['bystander_same_space'])
+        self.assertEqual(diag['eligible_swap_matrix'][(10, 0)], True)
+        self.assertEqual(diag['eligible_swap_matrix'][(20, 1)], True)
+        self.assertFalse(diag['eligible_swap_matrix'][(30, 0)])
 
 
 if __name__ == '__main__':

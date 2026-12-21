@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1F",
+  "check_id": "P1F-HELDOUT-QUALIFICATION",
+  "status": "UNVERIFIED",
+  "evidence_kind": "artifact",
+  "summary": "No real calibrated shot or held-out set exists.",
+  "command_ids": [],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json"
+  ],
+  "evidence": "No real calibrated shot or held-out set exists.",
+  "owner": "P1F independent review",
+  "target_stage": "P8G"
+}

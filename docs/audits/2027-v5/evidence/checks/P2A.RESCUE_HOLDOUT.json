@@ -1,0 +1,20 @@
+{
+  "stage_id": "P2A",
+  "check_id": "P2A.RESCUE_HOLDOUT",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Bounded RescueBudget (lock, max_concurrent lease cap, bounded needs_review list) and holdout scoring arithmetic (one-to-one IoU, None zero-denominators, Wilson CI) verified by unit tests. Sealed real-media holdout and latency/VRAM measurements NOT RUN; defaults are proposed, not calibrated.",
+  "command_ids": [
+    "P2A.detection-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/rescue_budget.py",
+    "app/roop/detection_holdout.py",
+    "app/tests/test_p2a_rescue_budget.py",
+    "app/tests/test_p2a_detection_holdout.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P2A.RESCUE_HOLDOUT.json"
+  ],
+  "evidence": "Bounded RescueBudget (lock, max_concurrent lease cap, bounded needs_review list) and holdout scoring arithmetic (one-to-one IoU, None zero-denominators, Wilson CI) verified by unit tests. Sealed real-media holdout and latency/VRAM measurements NOT RUN; defaults are proposed, not calibrated."
+}

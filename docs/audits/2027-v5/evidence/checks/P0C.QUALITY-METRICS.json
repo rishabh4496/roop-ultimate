@@ -1,0 +1,14 @@
+{
+  "stage_id": "P0C",
+  "check_id": "P0C.QUALITY-METRICS",
+  "status": "UNVERIFIED",
+  "evidence_kind": "media",
+  "summary": "Synthetic metric tests pass, but no authorized real-media regression benchmark or held-out comparison was run.",
+  "command_ids": [
+    "P0C.focused-tests",
+    "P0C.regression-benchmark"
+  ],
+  "supporting_artifact_paths": [],
+  "owner": "P0C evidence package refresh",
+  "target_stage": "P8G"
+}

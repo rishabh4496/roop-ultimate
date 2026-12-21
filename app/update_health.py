@@ -12,6 +12,7 @@ from roop.degrade import swallowed as _swallowed
 import argparse
 import contextlib
 import gc
+import hashlib
 import io
 import importlib.metadata
 import json
@@ -19,6 +20,7 @@ import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 import sys
@@ -146,7 +148,7 @@ def _node_dependencies_check(source_root: Path, data_root: Path) -> dict[str, An
                        classification="UNVERIFIED")
     checked: list[str] = []
     failures: list[str] = []
-    for relative in ("react-ui",):
+    for relative in ("react-ui-v2", "react-ui"):
         package = source_root / relative / "package.json"
         modules = data_root / relative / "node_modules"
         if not package.is_file():
@@ -281,6 +283,57 @@ def _smoke_feeds(session: Any, output_size: int) -> dict[str, Any]:
     return feeds
 
 
+def _admitted_model_path(source_root: Path, data_root: Path, model_file: str) -> Path:
+    """Verify updater model bytes against the candidate's exact rights record."""
+    from roop import artifact_registry
+    from roop.model_integrity import _reject_link_components
+
+    relative = Path("app") / "models" / model_file
+    if relative.is_absolute() or any(part in {".", ".."} for part in relative.parts):
+        raise RuntimeError("configured model path is unsafe")
+    relative_name = relative.as_posix()
+    registry_path = source_root / "app" / "artifact_registry.json"
+    registry_data = json.loads(registry_path.read_text(encoding="utf-8"))
+    records = artifact_registry.validate_registry(registry_data)
+    matches = [record for record in records.values() if record.get("path") == relative_name]
+    if len(matches) != 1:
+        raise RuntimeError("configured model has no unique artifact rights record")
+    record = matches[0]
+    if not artifact_registry.is_admitted(record["id"], registry_data=registry_data):
+        raise RuntimeError("configured model is not admitted for STRICT_FREE use")
+    expected_size, expected_sha256 = record.get("expected_size_bytes"), record.get("sha256")
+    if (type(expected_size) is not int or expected_size <= 0
+            or not isinstance(expected_sha256, str) or len(expected_sha256) != 64):
+        raise RuntimeError("configured model lacks verified size and SHA-256 metadata")
+
+    path = data_root / relative
+    _reject_link_components(str(path))
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        opened = os.fstat(descriptor)
+        named = os.lstat(path)
+        if (not stat.S_ISREG(opened.st_mode) or opened.st_size != expected_size
+                or getattr(named, "st_file_attributes", 0) & 0x400
+                or (named.st_dev, named.st_ino) != (opened.st_dev, opened.st_ino)):
+            raise RuntimeError("configured model is not the exact admitted regular file")
+        digest = hashlib.sha256()
+        with os.fdopen(descriptor, "rb") as handle:
+            descriptor = -1
+            for block in iter(lambda: handle.read(4 * 1024 * 1024), b""):
+                digest.update(block)
+            finished = os.fstat(handle.fileno())
+        after = os.lstat(path)
+        if ((finished.st_dev, finished.st_ino, finished.st_size, finished.st_mtime_ns)
+                != (opened.st_dev, opened.st_ino, expected_size, opened.st_mtime_ns)
+                or (after.st_dev, after.st_ino) != (opened.st_dev, opened.st_ino)
+                or digest.hexdigest() != expected_sha256):
+            raise RuntimeError("configured model bytes changed or fail the admitted SHA-256")
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    return path
+
+
 def _model_check(source_root: Path, data_root: Path, config: dict[str, Any], resolved: list[str]) -> list[dict[str, Any]]:
     try:
         import numpy as np
@@ -303,11 +356,8 @@ def _model_check(source_root: Path, data_root: Path, config: dict[str, Any], res
     model_errors: list[str] = []
     for key in keys:
         spec = SWAP_MODELS[key]
-        path = data_root / "app" / "models" / str(spec["file"])
-        if not path.is_file() or path.stat().st_size <= 0:
-            model_errors.append(f"{key}: required local model is missing or empty: {path}")
-            continue
         try:
+            path = _admitted_model_path(source_root, data_root, str(spec["file"]))
             session = ort.InferenceSession(str(path), providers=resolved)
             actual = [str(item) for item in session.get_providers()]
             if not actual or actual[0].lower() != str(resolved[0]).lower():

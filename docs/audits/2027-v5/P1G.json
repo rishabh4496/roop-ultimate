@@ -1,0 +1,672 @@
+{
+  "id": "P1G",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P1F"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P1GWriter",
+      "role": "P1G writer",
+      "model": "Antigravity (main agent)",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/api.py",
+        "app/roop/distributed_render.py",
+        "app/roop/faceset_v2.py",
+        "app/roop/nle_interchange.py",
+        "app/roop/project_io.py",
+        "app/source_gallery.py",
+        "app/tests/test_identity_lab.py",
+        "app/tests/test_p1g_asset_lifecycle.py",
+        "app/tests/test_p1g_asset_privacy.py",
+        "app/tests/test_project_media_hash.py",
+        "app/tests/test_source_identity_pose.py",
+        "docs/audits/2027-v5/P1G.md",
+        "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+        "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "id": "P1GReviewer",
+      "role": "P1G independent review",
+      "model": "research subagent (read-only)",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+        "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md"
+      ]
+    }
+  ],
+  "changed_paths": [
+    "app/api.py",
+    "app/roop/distributed_render.py",
+    "app/roop/faceset_v2.py",
+    "app/roop/nle_interchange.py",
+    "app/roop/project_io.py",
+    "app/source_gallery.py",
+    "app/tests/test_identity_lab.py",
+    "app/tests/test_p1g_asset_lifecycle.py",
+    "app/tests/test_p1g_asset_privacy.py",
+    "app/tests/test_project_media_hash.py",
+    "app/tests/test_source_identity_pose.py",
+    "docs/audits/2027-v5/P1G.md",
+    "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+    "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+    "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+    "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+    "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+    "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log",
+    "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+    "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md",
+    "docs/audits/UPGRADE_CONTRACT.md"
+  ],
+  "current_callsite_consumer": [
+    "app/api.py:/api/source/revoke",
+    "app/api.py:/api/source/rebake",
+    "app/api.py:/api/source/relink",
+    "app/api.py:/api/source/cache/remove",
+    "app/api.py:/api/source/cancel",
+    "app/roop/project_io.py:resolve_media"
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": "app/api.py",
+      "sha256": "aaac5eafb422fa682ad57feede5ff3c00be78e4985e7b2298eb4a338bd08a311"
+    },
+    {
+      "path": "app/roop/distributed_render.py",
+      "sha256": "8e0fa34bb0d92161912c633fbae2d1fa4fb77c83c47b7e18addb638e8ab7b6e8"
+    },
+    {
+      "path": "app/roop/faceset_v2.py",
+      "sha256": "6657d67b7263566e04f27fc2ace986fb1dbbd4f42062ee4963be6e5728d7afff"
+    },
+    {
+      "path": "app/roop/nle_interchange.py",
+      "sha256": "678775c6454084a5631a89cc460644afc53b78e4c11fb8e03e55d0063d31b743"
+    },
+    {
+      "path": "app/roop/project_io.py",
+      "sha256": "daf95d4f305479ddec15bfc54659fbe9dd00e3fa12f1dd69fd024a8e74b63d05"
+    },
+    {
+      "path": "app/source_gallery.py",
+      "sha256": "80bb045e0807a1b0695e9afba77d0154d5341815375b3dba17c5e1384abc620c"
+    },
+    {
+      "path": "app/tests/test_identity_lab.py",
+      "sha256": "3c64ede589950649499d86ef55e7c8cd98839f67b503fc02d78ee2241cb1323e"
+    },
+    {
+      "path": "app/tests/test_p1g_asset_lifecycle.py",
+      "sha256": "abbeea1e5a414ea5ce3f16eedfe67b3c9081efc3031d3553f6c94089a6399d6a"
+    },
+    {
+      "path": "app/tests/test_p1g_asset_privacy.py",
+      "sha256": "1b6c1eb71ff9d827c5eb7ac97c39cf377efaa0d3e07f221b1feb8d5327799667"
+    },
+    {
+      "path": "app/tests/test_project_media_hash.py",
+      "sha256": "f89792fd66478d0161f556a2b8713cab613c26c6510870c23e5be0f06c45de80"
+    },
+    {
+      "path": "app/tests/test_source_identity_pose.py",
+      "sha256": "dbf8d1ef43b68ba4a7768f67df17fcf58187074569d19356e8b5e418148a6c7b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log",
+      "sha256": "256db8234a795ef6819d7f142fe0e410fdf28788d1090c2dd4245ee285fde8c7"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+      "sha256": "6aec7767233fd46bb5dce252e721747c716be3c5da774ed8129022dd7628aa3a"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+      "sha256": "e46f985da684dbe20959357bcb47ed9600472ca17c04beb7f5b64498373ea722"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+      "sha256": "a282db232e272edcbc856c0b38cf10fc6cfddf239b18a12088296440cdd71045"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+      "sha256": "0e2d6eae51da0a0fe53be24e3364874a8181015c2b197e2844f19ceb80eee90e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+      "sha256": "9d4f29ff6b415b43f6c00e46c306b83b0659279b5f940cbf310dee9ba3561c4a"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json",
+      "sha256": "244c54527e38ab52503508dda94f20f2fb1484ff83b043007f63fbb67cad3ea8"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+      "sha256": "2f3ad85a9f7f230b6dcab61f396b6b1283e54363e40fac7131ad8c76ff6fe248"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md",
+      "sha256": "64e7279b0dc744a7d57eec24beb1ce01035a7d32b4ba375ed6cfcb8de7797b7e"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1G.md",
+      "sha256": "76c8899f0eba34886d5c763c2385f3f3a0a874317ccc78527b6e61288f778b5e"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows 11 workstation",
+    "provider": "synthetic and unit-level runs"
+  },
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "python -m pytest app/tests/test_source_faceset_mapping.py app/tests/test_project_provider_identity.py app/tests/test_project_target_faces_serialization.py -q",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 27,
+      "failed": 0,
+      "skipped": 0,
+      "skipped_count": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log",
+      "log_sha256": "256db8234a795ef6819d7f142fe0e410fdf28788d1090c2dd4245ee285fde8c7",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1G.asset-tests"
+    }
+  ],
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83"
+  },
+  "candidate": {
+    "P1G.asset-tests": "27 passed, exit 0"
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P1G.md records each check and its limits.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/P1G.md"
+      ]
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Every required check has a record.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+        "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json"
+      ]
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "All non-mutable evidence artifacts are hashed.",
+      "artifact_paths": [
+        "app/api.py",
+        "app/roop/distributed_render.py",
+        "app/roop/faceset_v2.py",
+        "app/roop/nle_interchange.py",
+        "app/roop/project_io.py",
+        "app/source_gallery.py",
+        "app/tests/test_identity_lab.py",
+        "app/tests/test_p1g_asset_lifecycle.py",
+        "app/tests/test_p1g_asset_privacy.py",
+        "app/tests/test_project_media_hash.py",
+        "app/tests/test_source_identity_pose.py",
+        "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log",
+        "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+        "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+        "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+        "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md",
+        "docs/audits/2027-v5/P1G.md",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Independent review P1G_ReReviewer_20261220_lifecycle.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+        "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md"
+      ]
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "Unsafe/mismatched/unreadable relink and rebake requests return refused status without modifying the existing gallery entry or evicting its cache; archives on disk are never deleted.",
+  "rollback": "All changes are uncommitted in the feature worktree .worktrees/feat-roop-ultimate-2027.",
+  "reviewer": {
+    "id": "P1G_ReReviewer_20261220_lifecycle",
+    "writer": "antigravity-p1g-lifecycle-writer",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+    "evidence_sha256": "2f3ad85a9f7f230b6dcab61f396b6b1283e54363e40fac7131ad8c76ff6fe248",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md",
+    "companion_sha256": "64e7279b0dc744a7d57eec24beb1ce01035a7d32b4ba375ed6cfcb8de7797b7e"
+  },
+  "chief_approval": "Recorded for validator decision.",
+  "evidence_artifacts": [
+    {
+      "path": "app/api.py",
+      "sha256": "aaac5eafb422fa682ad57feede5ff3c00be78e4985e7b2298eb4a338bd08a311",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/distributed_render.py",
+      "sha256": "8e0fa34bb0d92161912c633fbae2d1fa4fb77c83c47b7e18addb638e8ab7b6e8",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/faceset_v2.py",
+      "sha256": "6657d67b7263566e04f27fc2ace986fb1dbbd4f42062ee4963be6e5728d7afff",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/nle_interchange.py",
+      "sha256": "678775c6454084a5631a89cc460644afc53b78e4c11fb8e03e55d0063d31b743",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/project_io.py",
+      "sha256": "daf95d4f305479ddec15bfc54659fbe9dd00e3fa12f1dd69fd024a8e74b63d05",
+      "kind": "source"
+    },
+    {
+      "path": "app/source_gallery.py",
+      "sha256": "80bb045e0807a1b0695e9afba77d0154d5341815375b3dba17c5e1384abc620c",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_identity_lab.py",
+      "sha256": "3c64ede589950649499d86ef55e7c8cd98839f67b503fc02d78ee2241cb1323e",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p1g_asset_lifecycle.py",
+      "sha256": "abbeea1e5a414ea5ce3f16eedfe67b3c9081efc3031d3553f6c94089a6399d6a",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_p1g_asset_privacy.py",
+      "sha256": "1b6c1eb71ff9d827c5eb7ac97c39cf377efaa0d3e07f221b1feb8d5327799667",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_project_media_hash.py",
+      "sha256": "f89792fd66478d0161f556a2b8713cab613c26c6510870c23e5be0f06c45de80",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_source_identity_pose.py",
+      "sha256": "dbf8d1ef43b68ba4a7768f67df17fcf58187074569d19356e8b5e418148a6c7b",
+      "kind": "source"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log",
+      "sha256": "256db8234a795ef6819d7f142fe0e410fdf28788d1090c2dd4245ee285fde8c7",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+      "sha256": "6aec7767233fd46bb5dce252e721747c716be3c5da774ed8129022dd7628aa3a",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+      "sha256": "e46f985da684dbe20959357bcb47ed9600472ca17c04beb7f5b64498373ea722",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+      "sha256": "a282db232e272edcbc856c0b38cf10fc6cfddf239b18a12088296440cdd71045",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+      "sha256": "0e2d6eae51da0a0fe53be24e3364874a8181015c2b197e2844f19ceb80eee90e",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+      "sha256": "9d4f29ff6b415b43f6c00e46c306b83b0659279b5f940cbf310dee9ba3561c4a",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json",
+      "sha256": "244c54527e38ab52503508dda94f20f2fb1484ff83b043007f63fbb67cad3ea8",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+      "sha256": "2f3ad85a9f7f230b6dcab61f396b6b1283e54363e40fac7131ad8c76ff6fe248",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md",
+      "sha256": "64e7279b0dc744a7d57eec24beb1ce01035a7d32b4ba375ed6cfcb8de7797b7e",
+      "kind": "review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1G.md",
+      "sha256": "76c8899f0eba34886d5c763c2385f3f3a0a874317ccc78527b6e61288f778b5e",
+      "kind": "stage_report"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "contract"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P1G.md records each check and its limits.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P1G.md"
+        ],
+        "command_ids": [
+          "P1G.asset-tests"
+        ],
+        "check_ids": [
+          "P1G-PRIVATE-ASSET-DTO",
+          "P1G-EXPLICIT-ASSET-LIFECYCLE",
+          "P1G-CACHE-AND-PORTABILITY",
+          "P1G-PROJECT-AND-RELINK-TESTS",
+          "P1G-AUTHORIZED-ACTIVE-SELECTION",
+          "P1G.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Every required check has a record.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+          "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+          "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+          "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+          "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+          "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [
+          "P1G.asset-tests"
+        ],
+        "check_ids": [
+          "P1G-PRIVATE-ASSET-DTO",
+          "P1G-EXPLICIT-ASSET-LIFECYCLE",
+          "P1G-CACHE-AND-PORTABILITY",
+          "P1G-PROJECT-AND-RELINK-TESTS",
+          "P1G-AUTHORIZED-ACTIVE-SELECTION",
+          "P1G.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All non-mutable evidence artifacts are hashed.",
+        "artifact_paths": [
+          "app/api.py",
+          "app/roop/distributed_render.py",
+          "app/roop/faceset_v2.py",
+          "app/roop/nle_interchange.py",
+          "app/roop/project_io.py",
+          "app/source_gallery.py",
+          "app/tests/test_identity_lab.py",
+          "app/tests/test_p1g_asset_lifecycle.py",
+          "app/tests/test_p1g_asset_privacy.py",
+          "app/tests/test_project_media_hash.py",
+          "app/tests/test_source_identity_pose.py",
+          "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log",
+          "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json",
+          "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json",
+          "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json",
+          "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json",
+          "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json",
+          "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+          "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md",
+          "docs/audits/2027-v5/P1G.md",
+          "docs/audits/UPGRADE_CONTRACT.md"
+        ],
+        "command_ids": [
+          "P1G.asset-tests"
+        ],
+        "check_ids": [
+          "P1G-PRIVATE-ASSET-DTO",
+          "P1G-EXPLICIT-ASSET-LIFECYCLE",
+          "P1G-CACHE-AND-PORTABILITY",
+          "P1G-PROJECT-AND-RELINK-TESTS",
+          "P1G-AUTHORIZED-ACTIVE-SELECTION",
+          "P1G.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review P1G_ReReviewer_20261220_lifecycle.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+          "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md"
+        ],
+        "command_ids": [
+          "P1G.asset-tests"
+        ],
+        "check_ids": [
+          "P1G-PRIVATE-ASSET-DTO",
+          "P1G-EXPLICIT-ASSET-LIFECYCLE",
+          "P1G-CACHE-AND-PORTABILITY",
+          "P1G-PROJECT-AND-RELINK-TESTS",
+          "P1G-AUTHORIZED-ACTIVE-SELECTION",
+          "P1G.INDEPENDENT-REVIEW"
+        ]
+      }
+    ],
+    "required_tiers": [],
+    "tier_evidence": [
+      {
+        "tier": "L3",
+        "status": "UNVERIFIED"
+      }
+    ],
+    "required_commands": [
+      {
+        "cwd": "repo root",
+        "command": "python -m pytest app/tests/test_source_faceset_mapping.py app/tests/test_project_provider_identity.py app/tests/test_project_target_faces_serialization.py -q",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 27,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1G-asset-tests-20261220T183103Z.log",
+        "log_sha256": "256db8234a795ef6819d7f142fe0e410fdf28788d1090c2dd4245ee285fde8c7",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P1G.asset-tests"
+      }
+    ],
+    "acceptance_evidence": [
+      {
+        "id": "P1G-PRIVATE-ASSET-DTO",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Lifecycle responses omit paths and vectors; pose labels derive from detector yaw ('unknown' when absent). P1G-R3 abspath source_id carried to P8G pending saved-queue migration decision.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1G-PRIVATE-ASSET-DTO.json"
+        ],
+        "command_ids": [
+          "P1G.asset-tests"
+        ]
+      },
+      {
+        "id": "P1G-EXPLICIT-ASSET-LIFECYCLE",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Explicit revoke, rebake, relink, cache/remove, and cancel routes exist and preserve archives on disk; P1G-F1..P1G-F7 resolved and verified (23 lifecycle tests passed). Minor P1G-NEW-1..4 and no-UI/in-flight-cancel limits carried.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1G-EXPLICIT-ASSET-LIFECYCLE.json"
+        ],
+        "command_ids": [
+          "P1G.asset-tests"
+        ]
+      },
+      {
+        "id": "P1G-CACHE-AND-PORTABILITY",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "faceset_manager._cache is memory-only and evicted strictly after successful non-cancelled hash-verified ingest (disk_cache_present: False reported truthfully). Portable .roop media refs hash-checked by resolve_media.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json"
+        ],
+        "command_ids": [
+          "P1G.asset-tests"
+        ]
+      },
+      {
+        "id": "P1G-PROJECT-AND-RELINK-TESTS",
+        "status": "PASS",
+        "evidence": "Required P1G command tests (source mapping, provider identity, target faces serialization) pass; lifecycle and hash-verified relink unit tests pass.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1G-PROJECT-AND-RELINK-TESTS.json"
+        ],
+        "command_ids": [
+          "P1G.asset-tests"
+        ]
+      },
+      {
+        "id": "P1G-AUTHORIZED-ACTIVE-SELECTION",
+        "status": "UNVERIFIED",
+        "evidence": "No authorized L3 archive-load and active target selection run with owner media was executed.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1G-AUTHORIZED-ACTIVE-SELECTION.json"
+        ],
+        "command_ids": [],
+        "owner": "P1G independent review",
+        "target_stage": "P8G"
+      },
+      {
+        "id": "P1G.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent read-only re-review P1G_ReReviewer_20261220_lifecycle verified P1G-F1..P1G-F7 resolved with 0 must-fix findings.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "reviewer": {
+      "id": "P1G_ReReviewer_20261220_lifecycle",
+      "writer": "antigravity-p1g-lifecycle-writer",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+      "evidence_sha256": "2f3ad85a9f7f230b6dcab61f396b6b1283e54363e40fac7131ad8c76ff6fe248",
+      "companion_path": "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md",
+      "companion_sha256": "64e7279b0dc744a7d57eec24beb1ce01035a7d32b4ba375ed6cfcb8de7797b7e"
+    },
+    "ownership": [
+      {
+        "path": "app/api.py",
+        "owner": "P1G asset owner"
+      },
+      {
+        "path": "app/roop/distributed_render.py",
+        "owner": "P1G asset owner"
+      },
+      {
+        "path": "app/roop/faceset_v2.py",
+        "owner": "P1D faceset archive owner"
+      },
+      {
+        "path": "app/roop/nle_interchange.py",
+        "owner": "P1G asset owner"
+      },
+      {
+        "path": "app/roop/project_io.py",
+        "owner": "P1G asset owner"
+      },
+      {
+        "path": "app/source_gallery.py",
+        "owner": "P1D faceset archive owner"
+      },
+      {
+        "path": "app/tests/test_identity_lab.py",
+        "owner": "P1G asset owner"
+      },
+      {
+        "path": "app/tests/test_p1g_asset_lifecycle.py",
+        "owner": "P1G asset owner"
+      },
+      {
+        "path": "app/tests/test_p1g_asset_privacy.py",
+        "owner": "P1G asset owner"
+      },
+      {
+        "path": "app/tests/test_project_media_hash.py",
+        "owner": "P1G asset owner"
+      },
+      {
+        "path": "app/tests/test_source_identity_pose.py",
+        "owner": "P1G asset owner"
+      }
+    ],
+    "dependency_receipt_hashes": {
+      "P1F": "3fb478f30ba31fd82601d1bdd43453ecafd171927c6c0ec03a56190ad34ad4cc"
+    },
+    "blockers": [],
+    "limitations": [
+      "No authorized L3 real-media archive-load test was run; P1G-AUTHORIZED-ACTIVE-SELECTION remains UNVERIFIED.",
+      "P1G-NEW-1 (should_fix -> P7A): source_revoke selection index shift when revoking index < selected_input_face_index and empty source id '' vs None.",
+      "P1G-NEW-2 (should_fix -> P7A): NUL byte ValueError in os.lstat when share_mode=False and unstripped leading-whitespace UNC check.",
+      "P1G-NEW-4 (low -> P7A): no FastAPI HTTP-level route tests for the five /api/source/* lifecycle endpoints or direct symlink refusal test.",
+      "Selection shift in source_revoke when revoking index < selected_input_face_index; sets active_target_selected_source_id = '' instead of None when empty.",
+      "NUL byte path raises ValueError in os.lstat when share_mode=False; leading whitespace before UNC returns missing_file instead of unsafe_path in non-share mode.",
+      "Minor concurrency and path-check edge cases in source_gallery.py (remove_source_cache unlocked, parent reparse check deferred to open_validated_zip, rebake/relink pre-read outside lock).",
+      "No HTTP-level endpoint tests for the five /api/source/{revoke,rebake,relink,cache/remove,cancel} routes or direct symlink refusal.",
+      "Derived vector cache (faceset_manager._cache) is memory-only; no disk tier exists and disk_cache_present is truthfully False.",
+      "cancel_source_job and revoke_source do not interrupt an in-flight video swap render; cancellation only rolls back a running source re-ingest before commit.",
+      "Image and folder sources lack _source_sha256 and return no_archive_source for rebake/relink/cache-remove.",
+      "source_id still uses os.path.abspath(source_path), leaking local paths in DTOs (changing it breaks saved queues and 17 batch tests; awaiting owner migration decision).",
+      "No UI controls reference /api/source/{revoke,rebake,relink,cache/remove,cancel}.",
+      "UNVERIFIED (no authorized L3 archive-load test was run; carried as allowed by manifest).",
+      "UNVERIFIED P1G-AUTHORIZED-ACTIVE-SELECTION: No authorized L3 archive-load and active target selection run with owner media was executed."
+    ],
+    "claims": []
+  }
+}

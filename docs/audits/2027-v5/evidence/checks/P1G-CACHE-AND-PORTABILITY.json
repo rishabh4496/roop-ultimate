@@ -1,0 +1,18 @@
+{
+  "stage_id": "P1G",
+  "check_id": "P1G-CACHE-AND-PORTABILITY",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "faceset_manager._cache is memory-only and evicted strictly after successful non-cancelled hash-verified ingest (disk_cache_present: False reported truthfully). Portable .roop media refs hash-checked by resolve_media.",
+  "command_ids": [
+    "P1G.asset-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/project_io.py",
+    "app/tests/test_project_media_hash.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1G-CACHE-AND-PORTABILITY.json"
+  ],
+  "evidence": "faceset_manager._cache is memory-only and evicted strictly after successful non-cancelled hash-verified ingest (disk_cache_present: False reported truthfully). Portable .roop media refs hash-checked by resolve_media."
+}

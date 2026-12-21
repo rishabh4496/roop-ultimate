@@ -1,0 +1,92 @@
+{
+  "reviewer_id": "P1FGReviewer_20261220",
+  "writer_id": "claude-p1g-writer",
+  "stage": "P1G",
+  "title": "New asset management, review and offline portability handoff",
+  "decision": "FAIL",
+  "decision_basis": "Required P1G.asset-tests passes (27 passed, exit 0). But the three gate files test source-mapping, provider-identity and target-face serialization, not the lifecycle, relink, or hash-before-render requirements the playbook lists. Must-fix P1G-R1: source and target pose labels are hardcoded 'Front' and presented as observed. Must-fix P1G-R2: no hash check before render on project media. Required lifecycle actions (revoke, rebake, relink, derived-cache removal, cancellation) are not implemented. Relink, stale-generation and authorised-selection tests are absent or unverified.",
+  "scope": "Read-only independent review of V5 stage P1G. Branch feat/roop-ultimate-2027. Playbook lines 357-360. Manifest P1G entry in docs/audits/2027-v5/evidence/v5-stage-manifest.json. SHA-256 (sha256sum) of files reviewed: app/source_gallery.py 0b1a1790aedc3528d48ac6ed19a60bcfaf76053e8b4700a61f95671c0ef0c155; app/roop/faceset_manager.py c5e420efc1919b3114a790aef663a30c5d865f60331bca66d03269c3997d30dd; app/roop/project_io.py dd9fe46702013ca396dd7e880d5eb414bc52eb7b150c516a0d4111637e5bbe1b; app/api.py af15e19fef23a5214bc4a12214187e8cd9b2611b8e7f17e9a63fc07319c868a9; app/tests/test_source_faceset_mapping.py a91e8c928940ba05a35599e9aef2075497324f17b61b05408f7ab6f2772cd6d8; app/tests/test_project_provider_identity.py 05f0dc7eb3a52497275a8beddff1ab25493bf2a6ce2eddad0f05ebb07294c7c6; app/tests/test_project_target_faces_serialization.py 3072e66ab799f1594065398056c52a58b187e91344a1663f9b44bbb0f5218015; app/tests/test_distributed_render.py 7039b7f8db3002a7f54d9873a738a7b4d7e40b559a0186074487736d164876cb.",
+  "commands": [
+    {
+      "id": "P1G.asset-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\tools\\run_pytest.py app/tests/test_source_faceset_mapping.py app/tests/test_project_provider_identity.py app/tests/test_project_target_faces_serialization.py -q -p no:cacheprovider",
+      "result": "27 passed, exit 0"
+    }
+  ],
+  "check_verdicts": [
+    {
+      "check_id": "P1G-PRIVATE-ASSET-DTO",
+      "verdict": "FAIL",
+      "evidence": "The source DTO (_get_source_faces_info) exposes only count, poses, id and name, with no raw embedding vectors (PASS for that part, source_gallery.py:51-74). But every pose is the hardcoded string 'Front' (source_gallery.py:63), so there is no observed pose or quality distribution. The id falls back to os.path.abspath of the local source path (source_gallery.py:58-62), which exposes a filesystem path. Thumbnails are inline data URLs (_source_faces_payload, source_gallery.py:117-120) with no scoped token and no enrollment authorization. No revocation or missing-asset reason is returned.",
+      "paths": ["app/source_gallery.py:51-74,117-120", "app/source_gallery.py:63 (hardcoded pose)", "app/source_gallery.py:58-62 (abspath id)"]
+    },
+    {
+      "check_id": "P1G-EXPLICIT-ASSET-LIFECYCLE",
+      "verdict": "FAIL",
+      "evidence": "Routes exist for add, add-folder, remove, move, clear, select and refresh_thumbs (app/api.py:2137, 2187, 2220, 2226, 2234, 2240, 2249). No route or function implements revoke, rebake, relink, derived-cache removal or safe cancellation for a source. A grep for relink/rebake returned no hits in app/. The only 'revoke' hit is in artifact_registry.py, unrelated to faceset sources. This is a missing feature, not a defect.",
+      "paths": ["app/api.py:2137-2249", "app/roop/artifact_registry.py (unrelated revoke)"]
+    },
+    {
+      "check_id": "P1G-CACHE-AND-PORTABILITY",
+      "verdict": "PASS_WITH_LIMITS",
+      "evidence": "derived_cache_key (app/roop/faceset_manager.py:82-90) keys on archive sha256, model namespace and a preprocess digest (sha, input size, colour space, mean, std, output dim), so a model or preprocess change produces a new key. The key has no scope component. Portability: media_reference and resolve_media (app/roop/project_io.py:47-80) store relative_path and absolute_path and prefer the relative path. Limits: resolve_media does no hash check and no existence check on the absolute fallback. I did not confirm a test asserting the key changes on model swap in the gate files.",
+      "paths": ["app/roop/faceset_manager.py:82-90", "app/roop/project_io.py:47-80"]
+    },
+    {
+      "check_id": "P1G-PROJECT-AND-RELINK-TESTS",
+      "verdict": "FAIL",
+      "evidence": "The gate command passes (27 passed), but none of its three files tests relink, missing media, hash before render, or stale generation (grep). The only relink-like evidence is in the ungated test_distributed_render.py:95-116, which checks that a relative path is preferred over a stale absolute one. Missing: a hash check before render (project_io.py:70-80 has none; render callers at distributed_render.py:539, 581, 621 and nle_interchange.py:71, 83 receive the path unchecked). Missing: stale-generation refusal (no 'stale' or 'generation' in project code). Immutable per-job selection snapshot is only partial: sources are re-resolved by name (test_source_faceset_mapping.py:173, 196).",
+      "paths": ["app/tests/test_distributed_render.py:95-116", "app/roop/project_io.py:70-80", "app/roop/distributed_render.py:539,581,621", "app/roop/nle_interchange.py:71,83", "app/tests/test_source_faceset_mapping.py:173,196"]
+    },
+    {
+      "check_id": "P1G-AUTHORIZED-ACTIVE-SELECTION",
+      "verdict": "UNVERIFIED",
+      "evidence": "Manifest allow_unverified: true. Mapping evidence passes: the preview and render paths receive an identical source mapping (test_source_faceset_mapping.py:130), and a selected index is in gallery space (:56). No authorised L3 archive-load test exists, and I did not run one.",
+      "paths": ["app/tests/test_source_faceset_mapping.py:56,130", "docs/audits/2027-v5/evidence/v5-stage-manifest.json (P1G-AUTHORIZED-ACTIVE-SELECTION)"]
+    },
+    {
+      "check_id": "P1G.INDEPENDENT-REVIEW",
+      "verdict": "UNVERIFIED",
+      "evidence": "This document is the review. The receipt docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json does not exist, and the checks/ directory is absent.",
+      "paths": ["docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220.md"]
+    }
+  ],
+  "must_fix": [
+    {
+      "id": "P1G-R1",
+      "severity": "must-fix",
+      "summary": "Pose labels are hardcoded and presented as observed. Source pose is always 'Front' (source_gallery.py:63). Target pose is always 'Front' too (app/api.py:2082 and :3286), and nothing overwrites it. The UI uses these labels for pose coverage, so coverage is fabricated. The playbook requires an observed pose and quality distribution.",
+      "paths": ["app/source_gallery.py:63", "app/api.py:2082", "app/api.py:3286"],
+      "fix_suggestion": "Derive pose from the stored per-face pose estimate, or report 'unknown' when none exists. Add a test that a non-frontal stored pose is not reported as 'Front'."
+    },
+    {
+      "id": "P1G-R2",
+      "severity": "must-fix",
+      "summary": "No hash check before render on project media. resolve_media returns the relative or absolute path with no existence check and no hash comparison (project_io.py:70-80). The render and interchange callers receive it unchecked (distributed_render.py:539, 581, 621; nle_interchange.py:71, 83). The playbook requires hash checks at open and before render. Faceset open is hashed (faceset_manager.py:225), but project media is not.",
+      "paths": ["app/roop/project_io.py:70-80", "app/roop/distributed_render.py:539,581,621", "app/roop/nle_interchange.py:71,83"],
+      "fix_suggestion": "Store a content hash with each media reference. Verify it in resolve_media, or before the render starts, and refuse on mismatch or a missing file. Add a lost-media test."
+    }
+  ],
+  "should_fix": [
+    {
+      "id": "P1G-R3",
+      "summary": "The source DTO id is an absolute local path (source_gallery.py:58-62). The playbook asks for an identity-local id. Local-only, so low risk, but it leaks the filesystem layout to the UI.",
+      "paths": ["app/source_gallery.py:58-62"]
+    },
+    {
+      "id": "P1G-R4",
+      "summary": "Lifecycle actions are not implemented: revoke, rebake, relink, derived-cache removal and safe cancellation. These are scope gaps (FAIL on P1G-EXPLICIT-ASSET-LIFECYCLE), not defects in working code.",
+      "paths": ["app/api.py:2137-2249"]
+    }
+  ],
+  "not_checked": [
+    "Image, video and CLI ingestion were not compared (the playbook asks for this).",
+    "The enrollment-authorisation flow was not found and was not traced.",
+    "No authorised L3 archive load was run.",
+    "The derived-cache key change on model swap has no confirmed test in the gate files.",
+    "The v4 handoff folder was not updated (outside this review's scope)."
+  ],
+  "must_fix_count": 2,
+  "should_fix_count": 2
+}

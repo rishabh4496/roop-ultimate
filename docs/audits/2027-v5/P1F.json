@@ -1,0 +1,544 @@
+{
+  "id": "P1F",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+  "dependencies": [
+    "P1E",
+    "P1B",
+    "P1C"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P1FWriter",
+      "role": "P1F writer",
+      "model": "claude-sonnet-5-5 with claude-haiku-5-5",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/roop/engine3d/capabilities.py",
+        "app/roop/engine3d/contracts.py",
+        "app/roop/engine3d/pipeline_3dmm.py",
+        "app/tests/test_3dmm_e2e_pipeline.py",
+        "app/tests/test_engine3d_contracts.py",
+        "docs/audits/2027-v5/P1F.md",
+        "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+        "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "id": "P1FReviewer",
+      "role": "P1F independent review",
+      "model": "claude-haiku-5-5",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+        "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md"
+      ]
+    }
+  ],
+  "changed_paths": [
+    "app/roop/engine3d/capabilities.py",
+    "app/roop/engine3d/contracts.py",
+    "app/roop/engine3d/pipeline_3dmm.py",
+    "app/tests/test_3dmm_e2e_pipeline.py",
+    "app/tests/test_engine3d_contracts.py",
+    "docs/audits/2027-v5/P1F.md",
+    "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+    "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+    "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+    "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+    "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log",
+    "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+    "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md",
+    "docs/audits/UPGRADE_CONTRACT.md"
+  ],
+  "current_callsite_consumer": [
+    "app/roop/engine3d/pipeline_3dmm.py"
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": "app/roop/engine3d/capabilities.py",
+      "sha256": "597801b7412d529bccf9d7e6f4d62d0636ca9cf8789fb7f01dfc73029920d56f"
+    },
+    {
+      "path": "app/roop/engine3d/contracts.py",
+      "sha256": "fdcb7316896cf8ef0f035356ad675c1aaf59d3c9eecdd88b5b43aab743fd320c"
+    },
+    {
+      "path": "app/roop/engine3d/pipeline_3dmm.py",
+      "sha256": "d830fab27166d036ad0cf882de271f337a6f72171a8b6b499f6765f7e74e9f14"
+    },
+    {
+      "path": "app/tests/test_3dmm_e2e_pipeline.py",
+      "sha256": "3f299e4138f3fdd5d4160414bb379983bdd6d7486ec1c6e2f41bfdfed0476a69"
+    },
+    {
+      "path": "app/tests/test_engine3d_contracts.py",
+      "sha256": "6f07320ab7f7171c86b68a64e279ed3762f59e0591aa81ebb4e0b7e58c090680"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log",
+      "sha256": "06a9dd5a8d54bdad2bb96dba0105809cd1f085e7f08683c5a4e715530dd3e3e3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+      "sha256": "436afcd0bd855467cacd0f7c8c410349650ab552cba3484f1dca60c4657787fe"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+      "sha256": "6e4c135f6f8f68dab168fb7c91b4b5470cdfc9433831f102ebb01d2bf5f0f1d0"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+      "sha256": "a5591059e99243b67d6ddaf8a28ef0193c0ddb8fa9937f69c51c7fbe1c9a7f83"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+      "sha256": "3c1ee0e60a430b66f478b76e625b78d7b97f7c8606e36a12eb90349e7819167e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json",
+      "sha256": "5afbeac9c916dc11c51d0b6912a274cc8e58d7046fbdda6a1580900b06c1c5a7"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+      "sha256": "025e0f8d003f5ebb65056d1a3f7b379165180e182677d9fb1456f7c7ff086fad"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md",
+      "sha256": "94d3521279e2559f2ab1184088c6463cd1f9f2b03037bc5d9b2a84bf99b265b5"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1F.md",
+      "sha256": "0f9b6659181e6373a91ee6a746944e2d4f81289bf2c8adbcba38a16bf6ec993c"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows 11 workstation",
+    "provider": "synthetic and unit-level runs"
+  },
+  "command_results": [
+    {
+      "cwd": "app",
+      "command": "python -m pytest tests/test_engine3d_projection.py tests/test_3dmm_pose_solver.py tests/test_3dmm_rasterizer.py tests/test_3dmm_uv_baker.py tests/test_3dmm_surface_relight.py tests/test_3dmm_e2e_pipeline.py -q",
+      "level": "L1",
+      "exit": 0,
+      "exit_code": 0,
+      "passed": 87,
+      "failed": 0,
+      "skipped": 0,
+      "skipped_count": 0,
+      "log_path": "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log",
+      "log_sha256": "06a9dd5a8d54bdad2bb96dba0105809cd1f085e7f08683c5a4e715530dd3e3e3",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P1F.geometry-tests"
+    }
+  ],
+  "baseline": {
+    "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83"
+  },
+  "candidate": {
+    "P1F.geometry-tests": "87 passed, exit 0"
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "P1F.md records each check and its limits.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/P1F.md"
+      ]
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Every required check has a record.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json"
+      ]
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "All non-mutable evidence artifacts are hashed.",
+      "artifact_paths": [
+        "app/roop/engine3d/capabilities.py",
+        "app/roop/engine3d/contracts.py",
+        "app/roop/engine3d/pipeline_3dmm.py",
+        "app/tests/test_3dmm_e2e_pipeline.py",
+        "app/tests/test_engine3d_contracts.py",
+        "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log",
+        "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+        "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+        "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+        "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md",
+        "docs/audits/2027-v5/P1F.md",
+        "docs/audits/UPGRADE_CONTRACT.md"
+      ]
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Independent review P1FGReviewer_20261220_fixed.",
+      "artifact_paths": [
+        "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+        "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md"
+      ]
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "An asset without verified rights and calibration records keeps the 3D path disabled; the 2D path is used.",
+  "rollback": "All changes are uncommitted in the feature worktree.",
+  "reviewer": {
+    "id": "P1FGReviewer_20261220_fixed",
+    "writer": "claude-p1f-writer",
+    "decision": "PASS_WITH_LIMITS",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+    "evidence_sha256": "025e0f8d003f5ebb65056d1a3f7b379165180e182677d9fb1456f7c7ff086fad",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md",
+    "companion_sha256": "94d3521279e2559f2ab1184088c6463cd1f9f2b03037bc5d9b2a84bf99b265b5"
+  },
+  "chief_approval": "Recorded for validator decision.",
+  "evidence_artifacts": [
+    {
+      "path": "app/roop/engine3d/capabilities.py",
+      "sha256": "597801b7412d529bccf9d7e6f4d62d0636ca9cf8789fb7f01dfc73029920d56f",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/engine3d/contracts.py",
+      "sha256": "fdcb7316896cf8ef0f035356ad675c1aaf59d3c9eecdd88b5b43aab743fd320c",
+      "kind": "source"
+    },
+    {
+      "path": "app/roop/engine3d/pipeline_3dmm.py",
+      "sha256": "d830fab27166d036ad0cf882de271f337a6f72171a8b6b499f6765f7e74e9f14",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_3dmm_e2e_pipeline.py",
+      "sha256": "3f299e4138f3fdd5d4160414bb379983bdd6d7486ec1c6e2f41bfdfed0476a69",
+      "kind": "source"
+    },
+    {
+      "path": "app/tests/test_engine3d_contracts.py",
+      "sha256": "6f07320ab7f7171c86b68a64e279ed3762f59e0591aa81ebb4e0b7e58c090680",
+      "kind": "source"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log",
+      "sha256": "06a9dd5a8d54bdad2bb96dba0105809cd1f085e7f08683c5a4e715530dd3e3e3",
+      "kind": "test_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+      "sha256": "436afcd0bd855467cacd0f7c8c410349650ab552cba3484f1dca60c4657787fe",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+      "sha256": "6e4c135f6f8f68dab168fb7c91b4b5470cdfc9433831f102ebb01d2bf5f0f1d0",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+      "sha256": "a5591059e99243b67d6ddaf8a28ef0193c0ddb8fa9937f69c51c7fbe1c9a7f83",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+      "sha256": "3c1ee0e60a430b66f478b76e625b78d7b97f7c8606e36a12eb90349e7819167e",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json",
+      "sha256": "5afbeac9c916dc11c51d0b6912a274cc8e58d7046fbdda6a1580900b06c1c5a7",
+      "kind": "acceptance_check"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+      "sha256": "025e0f8d003f5ebb65056d1a3f7b379165180e182677d9fb1456f7c7ff086fad",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md",
+      "sha256": "94d3521279e2559f2ab1184088c6463cd1f9f2b03037bc5d9b2a84bf99b265b5",
+      "kind": "review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/P1F.md",
+      "sha256": "0f9b6659181e6373a91ee6a746944e2d4f81289bf2c8adbcba38a16bf6ec993c",
+      "kind": "stage_report"
+    },
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "0c57574e0a5793d11beaaa382018cdd9e14cc65749d5b24bf4f1e0b3bf8fc04e",
+      "kind": "contract"
+    }
+  ],
+  "ledger_validation": {
+    "required_gates": [
+      "stage_prompt_acceptance",
+      "required_checks",
+      "evidence_hashes",
+      "independent_review"
+    ],
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "P1F.md records each check and its limits.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P1F.md"
+        ],
+        "command_ids": [
+          "P1F.geometry-tests"
+        ],
+        "check_ids": [
+          "P1F-ASSET-RIGHTS-CALIBRATION",
+          "P1F-MATH-REFERENCE",
+          "P1F-DISABLED-PATH-PARITY",
+          "P1F-HELDOUT-QUALIFICATION",
+          "P1F.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Every required check has a record.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+          "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+          "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+          "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+          "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [
+          "P1F.geometry-tests"
+        ],
+        "check_ids": [
+          "P1F-ASSET-RIGHTS-CALIBRATION",
+          "P1F-MATH-REFERENCE",
+          "P1F-DISABLED-PATH-PARITY",
+          "P1F-HELDOUT-QUALIFICATION",
+          "P1F.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "All non-mutable evidence artifacts are hashed.",
+        "artifact_paths": [
+          "app/roop/engine3d/capabilities.py",
+          "app/roop/engine3d/contracts.py",
+          "app/roop/engine3d/pipeline_3dmm.py",
+          "app/tests/test_3dmm_e2e_pipeline.py",
+          "app/tests/test_engine3d_contracts.py",
+          "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log",
+          "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json",
+          "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json",
+          "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json",
+          "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json",
+          "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+          "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md",
+          "docs/audits/2027-v5/P1F.md",
+          "docs/audits/UPGRADE_CONTRACT.md"
+        ],
+        "command_ids": [
+          "P1F.geometry-tests"
+        ],
+        "check_ids": [
+          "P1F-ASSET-RIGHTS-CALIBRATION",
+          "P1F-MATH-REFERENCE",
+          "P1F-DISABLED-PATH-PARITY",
+          "P1F-HELDOUT-QUALIFICATION",
+          "P1F.INDEPENDENT-REVIEW"
+        ]
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Independent review P1FGReviewer_20261220_fixed.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+          "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md"
+        ],
+        "command_ids": [
+          "P1F.geometry-tests"
+        ],
+        "check_ids": [
+          "P1F-ASSET-RIGHTS-CALIBRATION",
+          "P1F-MATH-REFERENCE",
+          "P1F-DISABLED-PATH-PARITY",
+          "P1F-HELDOUT-QUALIFICATION",
+          "P1F.INDEPENDENT-REVIEW"
+        ]
+      }
+    ],
+    "required_tiers": [
+      "L0",
+      "L2"
+    ],
+    "tier_evidence": [
+      {
+        "tier": "L0",
+        "status": "PASS"
+      },
+      {
+        "tier": "L2",
+        "status": "PASS"
+      },
+      {
+        "tier": "L3",
+        "status": "UNVERIFIED"
+      },
+      {
+        "tier": "L4",
+        "status": "UNVERIFIED"
+      }
+    ],
+    "required_commands": [
+      {
+        "cwd": "app",
+        "command": "python -m pytest tests/test_engine3d_projection.py tests/test_3dmm_pose_solver.py tests/test_3dmm_rasterizer.py tests/test_3dmm_uv_baker.py tests/test_3dmm_surface_relight.py tests/test_3dmm_e2e_pipeline.py -q",
+        "level": "L1",
+        "exit": 0,
+        "exit_code": 0,
+        "passed": 87,
+        "failed": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "log_path": "docs/audits/2027-v5/evidence/logs/P1F-geometry-tests-20261220T181400Z.log",
+        "log_sha256": "06a9dd5a8d54bdad2bb96dba0105809cd1f085e7f08683c5a4e715530dd3e3e3",
+        "complete": true,
+        "mandatory": true,
+        "requirement_id": "P1F.geometry-tests"
+      }
+    ],
+    "acceptance_evidence": [
+      {
+        "id": "P1F-ASSET-RIGHTS-CALIBRATION",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Rights and calibration need sha256-verified JSON records that match asset, licence, shot and intrinsics. Integrity is not authority: the digest, record path and verifier string are caller supplied.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1F-ASSET-RIGHTS-CALIBRATION.json"
+        ],
+        "command_ids": []
+      },
+      {
+        "id": "P1F-MATH-REFERENCE",
+        "status": "PASS",
+        "evidence": "Projection, pose, rasterizer, UV baker, relight and end-to-end synthetic tests pass (87).",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1F-MATH-REFERENCE.json"
+        ],
+        "command_ids": [
+          "P1F.geometry-tests"
+        ]
+      },
+      {
+        "id": "P1F-DISABLED-PATH-PARITY",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Unqualified assets leave the 3D path disabled; no real footage parity run.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json"
+        ],
+        "command_ids": [
+          "P1F.geometry-tests"
+        ]
+      },
+      {
+        "id": "P1F-HELDOUT-QUALIFICATION",
+        "status": "UNVERIFIED",
+        "evidence": "No real calibrated shot or held-out set exists.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1F-HELDOUT-QUALIFICATION.json"
+        ],
+        "command_ids": [],
+        "owner": "P1F independent review",
+        "target_stage": "P8G"
+      },
+      {
+        "id": "P1F.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "First review failed; the re-review of the fixes passed with limits.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P1F.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "reviewer": {
+      "id": "P1FGReviewer_20261220_fixed",
+      "writer": "claude-p1f-writer",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.json",
+      "evidence_sha256": "025e0f8d003f5ebb65056d1a3f7b379165180e182677d9fb1456f7c7ff086fad",
+      "companion_path": "docs/audits/2027-v5/evidence/reviews/P1F-independent-review-20261220-ledger.md",
+      "companion_sha256": "94d3521279e2559f2ab1184088c6463cd1f9f2b03037bc5d9b2a84bf99b265b5"
+    },
+    "ownership": [
+      {
+        "path": "app/roop/engine3d/capabilities.py",
+        "owner": "P1F geometry owner"
+      },
+      {
+        "path": "app/roop/engine3d/contracts.py",
+        "owner": "P1F geometry owner"
+      },
+      {
+        "path": "app/roop/engine3d/pipeline_3dmm.py",
+        "owner": "P1F geometry owner"
+      },
+      {
+        "path": "app/tests/test_3dmm_e2e_pipeline.py",
+        "owner": "P1F geometry owner"
+      },
+      {
+        "path": "app/tests/test_engine3d_contracts.py",
+        "owner": "P1F geometry owner"
+      }
+    ],
+    "dependency_receipt_hashes": {
+      "P1E": "a6844cb6f2ec4866882750742366eaf5a49913e3b277262cf93ba4a7fb171275",
+      "P1B": "d25932defaae61650d2257218b8b09636f0269a39533b249278c1c21207f4e49",
+      "P1C": "ca2245ac1a1351540e828999bf3e80401efd98716dcc95a987267b8249f59515"
+    },
+    "blockers": [],
+    "limitations": [
+      "P1F ran on synthetic geometry only; L3 and L4 are not run.",
+      "Carried to P8G without owner acceptance: record hash-then-reopen race and caller-set provenance, support and metric quality.",
+      "Limit (accepted for carry): the rights and calibration records prove integrity, not authority. The digest and the record path are supplied by the caller, and any non-empty 'verifier' string qualifies (pipeline_3dmm.py:245-246). A caller who writes its own record with the matching digest is admitted. The authority of a licence or calibration still needs an asset registry or reviewer signature checked by a trusted party. Until then, qualification is only as strong as whoever can write the record and register the asset.",
+      "Limit: the record is hashed and then re-opened (pipeline_3dmm.py:238 hashes the path, :241 opens it again), so the bytes parsed can differ from the bytes hashed if the file changes in between. Fix when convenient: read the bytes once, hash those bytes, and parse them. Low risk for a local file.",
+      "Limit: two qualification inputs are still caller-set. capabilities.register_asset takes provenance_status and support as plain arguments (capabilities.py:82-96), and the gate checks provenance_status == 'qualified' and support flags against them (pipeline_3dmm.py:305-310). metric_quality == 'calibrated' is still required at render (pipeline_3dmm.py:361). These are authority points of the same kind as the first carried item.",
+      "Held-out qualification is UNVERIFIED, carried as allowed by the manifest (allow_unverified true for this check). No qualification artifact exists under docs/audits/2027-v5/evidence/checks/, and the only held-out evidence is the synthetic five-view oracle (app/tests/test_3dmm_uv_baker.py:435). No real held-out or authorized calibrated shot was run.",
+      "UNVERIFIED P1F-HELDOUT-QUALIFICATION: No real calibrated shot or held-out set exists."
+    ],
+    "claims": []
+  }
+}

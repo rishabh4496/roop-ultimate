@@ -1,0 +1,25 @@
+{
+  "stage_id": "P0A",
+  "check_id": "P0A.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "Current independent review p0a_current_independent_review_20261220 returned PASS_WITH_LIMITS for the frozen P0A audit package, reviewing receipt snapshot dd02521fb25428ac069f71447cfdf24fe885893b4785c4f5afd91c59d06d464c and manifest 04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222. This supports the P0A audit only; full-ledger acceptance and runtime/release qualification remain separate.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+    "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md"
+  ],
+  "historical_review": {
+    "reviewer_id": "audit_p1_runtime",
+    "writer_id": "audit_receipt_integrity",
+    "decision": "FAIL",
+    "review_json_path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.json",
+    "review_json_sha256": "3b5cd80ffd2118bb4585dea9f0aa0c3bf82effbbfcf2530d4a654c8c0b121c22",
+    "review_markdown_path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.md",
+    "review_markdown_sha256": "fff5f4f70fc2760a278eca935e19f3fa3ed90047c6860f9274a5caeff1633293",
+    "reviewed_receipt_sha256": "ab2a62c97119d32bc143fbf635e778489e7d435990da3bb07f530bb2a2123885",
+    "reviewed_manifest_sha256": "969e80884a6aa8ea6c7b996d77a7bbef87903914dbccc3cfb2c26f81bf05d5ae",
+    "current_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+    "current_snapshot_reviewed": false
+  }
+}

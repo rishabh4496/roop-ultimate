@@ -33,7 +33,6 @@ import os
 import sys
 import time
 
-import fixtures
 import numpy as np
 import pytest
 
@@ -42,6 +41,8 @@ APP = os.path.dirname(HERE)
 for _p in (APP, HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+import fixtures
 
 PASS_SSIM = 0.998
 PASS_ID_DELTA = 0.005
@@ -77,13 +78,19 @@ def _build_swapper():
     from settings import Settings
     import angle_bench as ab
     cfg = Settings(os.path.join(APP, "config.yaml"))
-    ab.init_pipeline(str(cfg.provider), str(cfg.swap_model), "None", "None", sync_config=True)
+    try:
+        ab.init_pipeline(str(cfg.provider), str(cfg.swap_model), "None", "None", sync_config=True)
+    except RuntimeError as exc:     # model file absent on this machine
+        raise Unavailable("swap model unavailable: %s" % str(exc)[:120])
     from roop.processors import FaceSwapInsightFace as fsi
     if not fsi._BATCH_SWAP:
         raise Unavailable("ROOP_BATCH_SWAP is off on this machine: RunBatchMulti would fall back to B=1 and "
                           "the comparison would be B=1 against itself")
     p = fsi.FaceSwapInsightFace()
-    p.Initialize({"devicename": "cuda", "swap_model": str(cfg.swap_model)})
+    try:
+        p.Initialize({"devicename": "cuda", "swap_model": str(cfg.swap_model)})
+    except RuntimeError as exc:     # model file absent on this machine
+        raise Unavailable("swap model unavailable: %s" % str(exc)[:120])
     if p.model_swap_insightface is None:
         raise Unavailable("swapper did not load")
     p.secondary = None            # isolate the hyperswap session from the hififace composite (see module docstring)

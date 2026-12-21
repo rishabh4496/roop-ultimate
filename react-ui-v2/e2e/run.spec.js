@@ -60,6 +60,26 @@ test('Pause waits for the engine and accepts an already-finished render without 
   await expect(page.locator('.toast').filter({ hasText: 'Pause requested' })).toHaveCount(0);
 });
 
+test('a render ending without an output label makes no success claim', async ({ page }) => {
+  const running = { processing: true, paused: false, started_at: Date.now() / 1000,
+    progress: 0.5, desc: 'Processing frame 20 / 100', output: null };
+  let state = running;
+  let socket;
+  await page.route('**/api/progress', (route) => route.fulfill({ json: state }));
+  await page.routeWebSocket('**/ws/telemetry', (ws) => {
+    socket = ws;
+    ws.send(JSON.stringify({ event: 'hello', ...running }));
+  });
+  await openScreen(page);
+  await expect(page.getByTestId('run-controls-compact')).toHaveCount(1);
+
+  state = { ...running, processing: false, progress: 1, desc: 'Done' };
+  socket.send(JSON.stringify({ event: 'progress', ...state }));
+  const toast = page.locator('.toast').filter({ hasText: 'No output label was available to the UI when processing ended' });
+  await expect(toast).toBeVisible();
+  await expect(page.locator('.toast')).not.toContainText(/Render finished|Your output is ready/);
+});
+
 test('a range cut by a scene override is queued as pieces and the queue is started', async ({ page, v2 }) => {
   await readyStudio(page, v2);
   const total = await page.evaluate(async () => {

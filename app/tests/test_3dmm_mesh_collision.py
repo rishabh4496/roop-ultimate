@@ -127,3 +127,12 @@ def test_rejects_invalid_clearance_and_mesh_shapes():
     vertices = np.asarray(((0, 0, 0), (1, 0, 0), (0, 1, 0)), dtype=float)
     assert check_triangle_mesh_collision(vertices, ((0, 1, 2),), clearance=-1).reason == "clearance_invalid"
     assert check_triangle_mesh_collision(vertices, ((0, 1),)).reason == "mesh_a_triangles_shape"
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

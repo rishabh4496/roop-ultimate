@@ -1,0 +1,170 @@
+{
+  "reviewer_id": "P1G_ReReviewer_20261220_lifecycle",
+  "writer_id": "antigravity-p1g-lifecycle-writer",
+  "stage": "P1G",
+  "title": "Re-review of P1G asset lifecycle fixes (P1G-F1 through P1G-F7)",
+  "decision": "PASS_WITH_LIMITS",
+  "decision_basis": "All seven prior findings (P1G-F1 through P1G-F7) are resolved in current live files. No deadlock was found (_job_lock, faceset_manager._cache_lock, and api._target_context_lock are never nested), _evict_derived runs outside _job_lock strictly after successful non-cancelled ingest and before finally clears running, and _sources_move index math is exact for normal appends. test_p1g_asset_lifecycle.py passes (23 passed) and the other six P1G suites pass (50 passed, 1 skipped). Two real non-blocking defects remain (P1G-NEW-1 selection shift in source_revoke when revoking index < selected_input_face_index; P1G-NEW-2 unhandled ValueError on NUL bytes in relink_source with share_mode=False), plus missing HTTP endpoint tests and documented carried_forward limits.",
+  "scope": "Read-only independent re-review of G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027. Reviewed files (SHA-256 via PowerShell Get-FileHash): app/source_gallery.py 80bb045e0807a1b0695e9afba77d0154d5341815375b3dba17c5e1384abc620c; app/api.py aaac5eafb422fa682ad57feede5ff3c00be78e4985e7b2298eb4a338bd08a311; app/roop/faceset_v2.py 6657d67b7263566e04f27fc2ace986fb1dbbd4f42062ee4963be6e5728d7afff; app/tests/test_p1g_asset_lifecycle.py abbeea1e5a414ea5ce3f16eedfe67b3c9081efc3031d3553f6c94089a6399d6a. Also inspected app/safe_paths.py, app/roop/safe_archive.py, app/roop/faceset_manager.py, app/roop/FaceSet.py, and app/api_access.py.",
+  "file_hashes": {
+    "app/source_gallery.py": "80bb045e0807a1b0695e9afba77d0154d5341815375b3dba17c5e1384abc620c",
+    "app/api.py": "aaac5eafb422fa682ad57feede5ff3c00be78e4985e7b2298eb4a338bd08a311",
+    "app/roop/faceset_v2.py": "6657d67b7263566e04f27fc2ace986fb1dbbd4f42062ee4963be6e5728d7afff",
+    "app/tests/test_p1g_asset_lifecycle.py": "abbeea1e5a414ea5ce3f16eedfe67b3c9081efc3031d3553f6c94089a6399d6a"
+  },
+  "commands": [
+    {
+      "id": "P1G.lifecycle-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=C:\\Users\\rishr\\AppData\\Local\\Programs\\Python\\Python310\\Lib\\site-packages G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe -m pytest app/tests/test_p1g_asset_lifecycle.py -q -p no:cacheprovider",
+      "result": "23 passed in 6.72s, exit 0"
+    },
+    {
+      "id": "P1G.existing-suites",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=C:\\Users\\rishr\\AppData\\Local\\Programs\\Python\\Python310\\Lib\\site-packages G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe -m pytest app/tests/test_source_faceset_mapping.py app/tests/test_project_provider_identity.py app/tests/test_project_target_faces_serialization.py app/tests/test_source_identity_pose.py app/tests/test_project_media_hash.py app/tests/test_p1g_asset_privacy.py -q -p no:cacheprovider",
+      "result": "50 passed, 1 skipped in 4.91s, exit 0"
+    },
+    {
+      "id": "P1G.relink-edge-probe",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "In-memory python probe of relink_source with leading_space_unc, nul_byte, whitespace_only, int_path, fwd_unc, confine_file(nul), _is_reparse_or_symlink(missing)",
+      "result": "leading_space_unc -> refused/missing_file; nul_byte -> RAISED ValueError (lstat: embedded null character in path); whitespace_only/int_path/fwd_unc -> refused/unsafe_path; confine_file(nul) -> None; lstat(missing) -> False"
+    }
+  ],
+  "findings": [
+    {
+      "id": "P1G-F1",
+      "status": "resolved",
+      "severity": "prior-finding",
+      "summary": "relink_source rejects non-str, empty/whitespace-only, and UNC paths, enforces safe_paths.confine_file when share_mode=True, and api.py passes share_mode=bool(_api_access.get_policy().share). _reingest re-checks non-str/empty/UNC and calls leaf _is_reparse_or_symlink before isfile/sha256_file.",
+      "paths": ["app/source_gallery.py:351-357", "app/source_gallery.py:418-421", "app/source_gallery.py:483-501", "app/api.py:2279-2285", "app/tests/test_p1g_asset_lifecycle.py"]
+    },
+    {
+      "id": "P1G-F2",
+      "status": "resolved",
+      "severity": "prior-finding",
+      "summary": "validate_metadata validates index is a dict when present, index.reference_members is a list when present, and every member is a non-empty root .png filename with basename match and no '/', '\\\\', '.', or '..'.",
+      "paths": ["app/roop/faceset_v2.py:1057-1071", "app/tests/test_p1g_asset_lifecycle.py"]
+    },
+    {
+      "id": "P1G-F3",
+      "status": "resolved",
+      "severity": "prior-finding",
+      "summary": "_source_at rejects bool (False/True) and any non-int.",
+      "paths": ["app/source_gallery.py:343-348", "app/tests/test_p1g_asset_lifecycle.py"]
+    },
+    {
+      "id": "P1G-F4",
+      "status": "resolved",
+      "severity": "prior-finding",
+      "summary": "_job_lock held across running check, index lookup, cancel read, and slot replacement; OSError caught on sha256_file; no lock nesting deadlock.",
+      "paths": ["app/source_gallery.py:369-383", "app/source_gallery.py:407-467", "app/source_gallery.py:504-509"]
+    },
+    {
+      "id": "P1G-F5",
+      "status": "resolved",
+      "severity": "prior-finding",
+      "summary": "_evict_derived runs strictly after successful non-cancelled hash-verified ingest and slot replacement, outside _job_lock.",
+      "paths": ["app/source_gallery.py:379-383", "app/source_gallery.py:468-472", "app/tests/test_p1g_asset_lifecycle.py"]
+    },
+    {
+      "id": "P1G-F6",
+      "status": "resolved",
+      "severity": "prior-finding",
+      "summary": "_reingest verifies post-ingest _source_sha256 against expected_sha256 under _job_lock and pops new_pos on mismatch.",
+      "paths": ["app/source_gallery.py:451-454", "app/tests/test_p1g_asset_lifecycle.py"]
+    },
+    {
+      "id": "P1G-F7",
+      "status": "resolved",
+      "severity": "prior-finding",
+      "summary": "source_revoke reconciles selected_input_face_index and active_target_selected_source_id; revoke_source and remove_source_cache truthfully return disk_cache_present: False.",
+      "paths": ["app/api.py:2257-2271", "app/source_gallery.py:382", "app/source_gallery.py:397"]
+    },
+    {
+      "id": "P1G-NEW-1",
+      "status": "carried_forward",
+      "severity": "should_fix",
+      "owner": "P1G independent review",
+      "target_stage": "P7A",
+      "summary": "Selection shift in source_revoke when revoking index < selected_input_face_index; sets active_target_selected_source_id = '' instead of None when empty.",
+      "paths": ["app/api.py:2257-2271"]
+    },
+    {
+      "id": "P1G-NEW-2",
+      "status": "carried_forward",
+      "severity": "should_fix",
+      "owner": "P1G independent review",
+      "target_stage": "P7A",
+      "summary": "NUL byte path raises ValueError in os.lstat when share_mode=False; leading whitespace before UNC returns missing_file instead of unsafe_path in non-share mode.",
+      "paths": ["app/source_gallery.py:351-357", "app/source_gallery.py:418-421", "app/source_gallery.py:488-498"]
+    },
+    {
+      "id": "P1G-NEW-3",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "Minor concurrency and path-check edge cases in source_gallery.py (remove_source_cache unlocked, parent reparse check deferred to open_validated_zip, rebake/relink pre-read outside lock).",
+      "paths": ["app/source_gallery.py:386-398", "app/source_gallery.py:431-501"]
+    },
+    {
+      "id": "P1G-NEW-4",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P1G independent review",
+      "target_stage": "P7A",
+      "summary": "No HTTP-level endpoint tests for the five /api/source/{revoke,rebake,relink,cache/remove,cancel} routes or direct symlink refusal.",
+      "paths": ["app/api.py:2257-2296", "app/tests/test_p1g_asset_lifecycle.py"]
+    },
+    {
+      "id": "P1G-LIMIT-MEMCACHE",
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "Derived vector cache (faceset_manager._cache) is memory-only; no disk tier exists and disk_cache_present is truthfully False.",
+      "paths": ["app/source_gallery.py:333-334", "app/roop/faceset_manager.py:78-79"]
+    },
+    {
+      "id": "P1G-LIMIT-CANCEL-INFLIGHT",
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "cancel_source_job and revoke_source do not interrupt an in-flight video swap render; cancellation only rolls back a running source re-ingest before commit.",
+      "paths": ["app/source_gallery.py:436-450", "app/source_gallery.py:504-509"]
+    },
+    {
+      "id": "P1G-LIMIT-NON-ARCHIVE-SOURCES",
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "Image and folder sources lack _source_sha256 and return no_archive_source for rebake/relink/cache-remove.",
+      "paths": ["app/source_gallery.py:155-196", "app/source_gallery.py:390-392"]
+    },
+    {
+      "id": "P1G-R3",
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "source_id still uses os.path.abspath(source_path), leaking local paths in DTOs (changing it breaks saved queues and 17 batch tests; awaiting owner migration decision).",
+      "paths": ["app/source_gallery.py:68-74", "app/source_gallery.py:192-193", "app/source_gallery.py:297-298"]
+    },
+    {
+      "id": "P1G-LIMIT-NO-UI",
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "No UI controls reference /api/source/{revoke,rebake,relink,cache/remove,cancel}.",
+      "paths": ["react-ui/src/"]
+    },
+    {
+      "id": "P1G-AUTHORIZED-ACTIVE-SELECTION",
+      "status": "carried_forward",
+      "owner": "P1G independent review",
+      "target_stage": "P8G",
+      "summary": "UNVERIFIED (no authorized L3 archive-load test was run; carried as allowed by manifest).",
+      "paths": ["docs/audits/2027-v5/evidence/v5-stage-manifest.json"]
+    }
+  ]
+}

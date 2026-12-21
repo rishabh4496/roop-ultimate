@@ -1,0 +1,52 @@
+﻿F....................................................................... [ 22%]
+............................................................s........... [ 45%]
+.............................................s.......................... [ 68%]
+........................................................................ [ 91%]
+...........................                                              [100%]
+================================== FAILURES ===================================
+_____ TestProductionFallbackVisibility.test_no_new_silent_broad_handlers ______
+
+self = <tests.test_exception_visibility.TestProductionFallbackVisibility testMethod=test_no_new_silent_broad_handlers>
+
+    def test_no_new_silent_broad_handlers(self):
+        silent = {}
+        for path in _production_files():
+            tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"),
+                             filename=str(path))
+            rel = str(path.relative_to(APP)).replace("\\", "/")
+            for handler in ast.walk(tree):
+                if (isinstance(handler, ast.ExceptHandler)
+                        and _is_broad(handler)
+                        and not _is_observable(handler)):
+                    silent.setdefault(rel, []).append(handler.lineno)
+        grew = {rel: (len(lines), ACCEPTED_SILENT.get(rel, 0), lines)
+                for rel, lines in silent.items()
+                if len(lines) > ACCEPTED_SILENT.get(rel, 0)}
+>       self.assertEqual({}, grew,
+                         "new silent broad exception handlers (file: found > accepted, lines):\n"
+                         + "\n".join(f"  {rel}: {found} > {ok} at {lines}"
+                                      for rel, (found, ok, lines) in grew.items())
+                         + "\nReport (print/bar_write/_swallowed) or raise, or lower the "
+                         "site's count in ACCEPTED_SILENT only with a reason at the site.")
+E       AssertionError: {} != {'roop/processors/graph_tune.py': (2, 1, [712, 157])}
+E       - {}
+E       + {'roop/processors/graph_tune.py': (2, 1, [712, 157])} : new silent broad exception handlers (file: found > accepted, lines):
+E         roop/processors/graph_tune.py: 2 > 1 at [712, 157]
+E       Report (print/bar_write/_swallowed) or raise, or lower the site's count in ACCEPTED_SILENT only with a reason at the site.
+
+app\tests\test_exception_visibility.py:138: AssertionError
+============================== warnings summary ===============================
+portable\runtime\venv\lib\site-packages\fastapi\telemetry\_api.py:10
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\portable\runtime\venv\lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+portable\runtime\venv\lib\site-packages\starlette\testclient.py:45
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\portable\runtime\venv\lib\site-packages\starlette\testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] app\tests\test_p1g_asset_privacy.py:244: symlink creation is unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Temp\\p1g_faceset_99ktu2v2\\victim.bin' -> 'C:\\Users\\rishr\\AppData\\Local\\Temp\\p1g_faceset_99ktu2v2\\protected.png'
+SKIPPED [1] app\tests\test_update_manager.py:587: directory symlinks are unavailable in this environment: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Temp\\tmpecpme9un\\outside-staging' -> 'C:\\Users\\rishr\\AppData\\Local\\Temp\\tmpecpme9un\\repo\\.update-staging'
+1 failed, 312 passed, 2 skipped, 2 deselected, 2 warnings in 20.37s
+EXIT_CODE=1

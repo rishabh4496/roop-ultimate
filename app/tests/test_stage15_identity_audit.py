@@ -289,8 +289,8 @@ class ProjectSourceIdentitySurvivesRestore(unittest.TestCase):
 
     def test_project_sources_record_the_source_id(self):
         image = os.path.join(self.tmp, "two.png")
-        with open(image, "wb") as fh:
-            fh.write(b"\x89PNG fake")
+        from PIL import Image
+        Image.new("RGB", (4, 4), (0, 0, 0)).save(image, format="PNG")
         roop_globals.INPUT_FACESETS[:] = [
             _Source(f"{os.path.abspath(image)}#face-0", image),
             _Source(f"{os.path.abspath(image)}#face-1", image),
@@ -304,8 +304,8 @@ class ProjectSourceIdentitySurvivesRestore(unittest.TestCase):
     def test_restore_reuses_the_recorded_id_for_image_sources(self):
         import routes_projects
         image = os.path.join(self.tmp, "two.png")
-        with open(image, "wb") as fh:
-            fh.write(b"\x89PNG fake")
+        from PIL import Image
+        Image.new("RGB", (4, 4), (0, 0, 0)).save(image, format="PNG")
         src = routes_projects.__dict__
         # Drive only the source-restore loop with a fake detector.
         record = {"inputs": {"sources": [

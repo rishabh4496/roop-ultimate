@@ -180,6 +180,22 @@ class TestSameSpace(Base):
         self.assertEqual(len(r.entries), 1)
         self.assertEqual(r.skipped, (("1.png", "no detected face matches this metadata row"),))
 
+    def test_v2_cached_wrong_dimension_is_rejected_without_padding(self):
+        wrong = [np.random.RandomState(1).randn(128), np.random.RandomState(2).randn(128)]
+        path = self.v2(vectors=wrong)
+        with self.assertRaisesRegex(ValueError, "dimension mismatch"):
+            fm.load_and_validate_faceset(path, "default", detector=forbid("detector"), embedder=forbid("embedder"))
+
+    def test_same_space_detector_wrong_dimension_is_skipped_without_padding(self):
+        bad_face = Face(bbox=np.array((0, 0, 10, 10), np.float32),
+                        embedding=np.ones(128, np.float32),
+                        kps=np.array([[38, 51], [73, 51], [56, 71], [41, 92], [70, 92]], np.float32))
+        r = fm.load_and_validate_faceset(self.legacy((10,)), "default",
+                                         detector=Detector({10: [bad_face]}), embedder=forbid("embedder"))
+        self.assertEqual(len(r.entries), 0)
+        self.assertEqual(len(r.skipped), 1)
+        self.assertIn("unusable", r.skipped[0][1])
+
 
 class TestOtherModel(Base):
     def test_other_model_is_recomputed_from_the_reference_images(self):
@@ -401,8 +417,23 @@ class TestWiring(unittest.TestCase):
                     if (mod == "roop.faceset_manager" or (mod == "roop" and "faceset_manager" in names)
                             or (isinstance(node, ast.Import) and "roop.faceset_manager" in names)):
                         offenders.append(os.path.relpath(os.path.join(root, name), APP))
-        self.assertEqual(offenders, [], "wiring faceset_manager into a loader/render path needs a calibrated gate first")
+        # source_gallery only evicts the derived cache on revoke/rebake (P1G); it never reads an embedding.
+        self.assertEqual(offenders, ["source_gallery.py"],
+                         "wiring faceset_manager into a loader/render path needs a calibrated gate first")
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DerivedCacheKeyTests(unittest.TestCase):
+    def test_model_or_preprocess_change_invalidates_the_derived_cache(self):
+        from dataclasses import replace as dc_replace
+        from roop.recognition_registry import get_model_spec
+
+        spec = get_model_spec("default")
+        base = fm.derived_cache_key("a" * 64, spec)
+        self.assertEqual(base, fm.derived_cache_key("a" * 64, spec))
+        self.assertNotEqual(base, fm.derived_cache_key("b" * 64, spec))                       # other archive
+        self.assertNotEqual(base, fm.derived_cache_key("a" * 64, dc_replace(spec, sha256="0" * 64)))   # new model bytes
+        self.assertNotEqual(base, fm.derived_cache_key("a" * 64, dc_replace(spec, color_space="BGR")))  # new preprocess

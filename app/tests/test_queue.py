@@ -16,11 +16,14 @@ The runner is driven with a fake _run_swap so a test is milliseconds, not a
 render.
 """
 
+import copy
 import os
 import sys
 import tempfile
 import threading
 import time
+from types import ModuleType
+from unittest import mock
 import unittest
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -58,9 +61,15 @@ class QueueTestBase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.mkdtemp(prefix="queue_test_")
         self._old_file = q.QUEUE_FILE
+        self._real_terms_refusal = q._terms_refusal
+        # The focused queue harness does not need to import the large API
+        # module for every worker test. Dedicated gate tests restore the real
+        # lazy wrapper and supply a small `api` module with the shared helper.
+        q._terms_refusal = lambda: None
         q.QUEUE_FILE = os.path.join(self._tmp, "queue.json")
         q._queue["jobs"] = []
         q._queue.update({"running": False, "paused": False, "current": None})
+        q._fresh_attested_job_ids.clear()
         # A cancel requested for a job that never reached the runner stays in
         # this module-level set and leaked into the next test's snapshot.
         q._cancel_requested.clear()
@@ -90,6 +99,7 @@ class QueueTestBase(unittest.TestCase):
 
     def tearDown(self):
         stop_queue_runner()
+        q._terms_refusal = self._real_terms_refusal
         q.QUEUE_FILE = self._old_file
 
     def _fake_run(self, payload):
@@ -106,7 +116,7 @@ class QueueTestBase(unittest.TestCase):
         """Run the queue to completion on this thread's clock."""
         import roop.globals as g
         g.processing = True
-        q.queue_start()
+        q.queue_start({"consent_attested": True})
         deadline = time.time() + timeout
         while q._queue["running"] and time.time() < deadline:
             time.sleep(0.01)
@@ -175,10 +185,11 @@ class TheRealQueueFileIsNeverWritten(QueueTestBase):
             self.progress["processing"] = False
 
         q._run_swap = slow
+        self.entries.append(_Entry("/media/a.mp4"))
         self._add("a.mp4")
         import roop.globals as g
         g.processing = True
-        q.queue_start()
+        q.queue_start({"consent_attested": True})
         runner = q._runner
         self.assertTrue(runner.is_alive())
         threading.Timer(0.2, release.set).start()
@@ -229,6 +240,62 @@ class Editing(QueueTestBase):
 
 
 class Runner(QueueTestBase):
+    def test_worker_rechecks_project_authorization_after_queue_gate(self):
+        import api
+
+        self.entries.append(_Entry("/media/a.mp4"))
+        self._add("a.mp4", project_id="project-1")
+        job = q._queue["jobs"][0]
+        q._fresh_attested_job_ids.add(job["id"])
+        pipeline = mock.Mock()
+
+        def run(payload):
+            allowed, reason = api._authorize_project_consent(
+                payload["_project_id"], payload, payload["_consent_operation"])
+            if not allowed:
+                raise PermissionError(reason)
+            pipeline()
+
+        q._run_swap = run
+        with mock.patch.object(q, "_validate_project", None), \
+                mock.patch.object(q, "_create_project", None), \
+                mock.patch.object(q, "_project_consent_refusal", return_value=None) as queue_gate, \
+                mock.patch.object(api, "_authorize_project_consent",
+                                  return_value=(False, "consent revoked")) as worker_gate:
+            with self.assertRaisesRegex(PermissionError, "consent revoked"):
+                q._run_one(job)
+
+        queue_gate.assert_called_once_with(
+            "project-1", {"consent_attested": True}, "render")
+        worker_gate.assert_called_once()
+        pipeline.assert_not_called()
+
+    def test_recovered_project_dispatch_uses_saved_scope_without_regranting(self):
+        self.entries.append(_Entry("/media/a.mp4"))
+        self._add("a.mp4", project_id="project-1")
+        job = q._queue["jobs"][0]
+        job["project_id"] = "project-1"
+        job["resume_pending"] = True
+        job["payload"]["consent_attested"] = True   # stale queue-file bit, not current consent
+        seen = []
+
+        def run(payload):
+            seen.append(dict(payload))
+            self.progress["processing"] = False
+
+        q._run_swap = run
+        with mock.patch.object(q, "_validate_project", None), \
+                mock.patch.object(q, "_create_project", None), \
+                mock.patch.object(q, "_project_consent_refusal", return_value=None) as authorize:
+            status, error = q._run_one(job)
+
+        self.assertEqual(status, "COMPLETED", error)
+        authorize.assert_called_once_with("project-1", {}, "resume")
+        self.assertNotIn("consent_attested", seen[0])
+        self.assertEqual(seen[0]["_consent_operation"], "resume")
+        import api
+        self.assertNotIn("_consent_operation", api._checkpoint_payload(seen[0]))
+
     def test_the_target_is_resolved_by_name_not_by_a_stored_index(self):
         """The queued index goes stale the moment a target is removed, and the
         job then renders a different file than the one it names."""
@@ -309,13 +376,269 @@ class Runner(QueueTestBase):
         self.entries.append(_Entry("/media/a.mp4"))
         self._add("a.mp4")
         self.progress["processing"] = True
-        self.assertEqual(q.queue_start().status_code, 409)
+        self.assertEqual(q.queue_start({"consent_attested": True}).status_code, 409)
         self.assertFalse(q._queue["running"])
 
     def test_start_refuses_an_exhausted_queue(self):
         self._add("a.mp4")
         q._queue["jobs"][0]["status"] = "finished"
-        self.assertEqual(q.queue_start().status_code, 400)
+        self.assertEqual(q.queue_start({"consent_attested": True}).status_code, 400)
+
+    def test_start_uses_shared_terms_refusal_before_runner_or_queue_side_effects(self):
+        self.entries.append(_Entry("/media/a.mp4"))
+        self._add("a.mp4")
+        job_before = dict(q._queue["jobs"][0])
+        runner_before = q._runner
+        refusal = q.JSONResponse(status_code=403, content={"terms_required": True})
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=refusal)
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            with mock.patch.object(q, "_save", wraps=q._save) as save:
+                response = q.queue_start({"consent_attested": True})
+
+        self.assertIs(response, refusal)
+        self.assertEqual(response.status_code, 403)
+        api_stub._terms_refusal.assert_called_once_with()
+        save.assert_not_called()
+        self.assertFalse(q._queue["running"])
+        self.assertEqual(q._queue["jobs"][0], job_before)
+        self.assertIs(q._runner, runner_before)
+        self.assertEqual(self.ran, [], "a refused queue start must not reach the worker")
+
+    def test_start_runs_when_the_shared_terms_gate_accepts(self):
+        self.entries.append(_Entry("/media/a.mp4"))
+        self._add("a.mp4")
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=None)
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            self._drain()
+
+        self.assertEqual(api_stub._terms_refusal.call_count, 3)
+        self.assertEqual(len(self.ran), 1)
+        self.assertEqual(q._snapshot()["jobs"][0]["state"], "COMPLETED")
+
+    def test_worker_rechecks_terms_between_jobs_and_preserves_pending_work(self):
+        self.entries.append(_Entry("/media/a.mp4"))
+        self._add("a.mp4")
+        self._add("b.mp4")
+        refusal = q.JSONResponse(status_code=403, content={"terms_required": True})
+        q._terms_refusal = mock.Mock(side_effect=[None, None, None, refusal])
+
+        q.queue_start({"consent_attested": True})
+        deadline = time.time() + 5.0
+        while q._queue["running"] and time.time() < deadline:
+            time.sleep(0.01)
+        if q._runner is not None:
+            q._runner.join(1.0)
+
+        self.assertFalse(q._queue["running"])
+        self.assertEqual(q._terms_refusal.call_count, 4)
+        self.assertEqual(len(self.ran), 1)
+        jobs = q._snapshot()["jobs"]
+        self.assertEqual(jobs[0]["state"], "COMPLETED")
+        self.assertEqual(jobs[1]["state"], "QUEUED")
+        self.assertIn("accept current intended-use terms", jobs[1]["error"])
+
+    def test_resume_refuses_before_unpausing_or_mutating_queue_state(self):
+        self._add("a.mp4")
+        job = q._queue["jobs"][0]
+        q._set_state(job, "PAUSED")
+        q._queue.update({"paused": True, "current": job["id"]})
+        self.progress.update({"pause_requested": True, "paused": True})
+        queue_before = copy.deepcopy(q._queue)
+        progress_before = copy.deepcopy(self.progress)
+        runner_before = q._runner
+        refusal = q.JSONResponse(status_code=403, content={"terms_required": True})
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=refusal)
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            with mock.patch.object(q, "_save", wraps=q._save) as save:
+                with mock.patch.object(q.pause_controller, "resume",
+                                       wraps=q.pause_controller.resume) as resume:
+                    response = q.queue_resume({"id": job["id"]})
+
+        self.assertIs(response, refusal)
+        api_stub._terms_refusal.assert_called_once_with()
+        save.assert_not_called()
+        resume.assert_not_called()
+        self.assertEqual(q._queue, queue_before)
+        self.assertEqual(self.progress, progress_before)
+        self.assertIs(q._runner, runner_before)
+        self.assertEqual(self.ran, [])
+
+    def test_project_recovery_refuses_before_checkpoint_recovery_or_queue_mutation(self):
+        self._add("a.mp4", project_id="project-1")
+        job = q._queue["jobs"][0]
+        q._set_state(job, "RECOVERABLE")
+        queue_before = copy.deepcopy(q._queue)
+        refusal = q.JSONResponse(status_code=403, content={"terms_required": True})
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=refusal)
+        checkpoint_stub = ModuleType("project_checkpoint")
+        checkpoint_stub.PROJECTS_DIR = self._tmp
+        checkpoint_stub.load = mock.Mock(return_value={"checkpoint": {"segments": []}})
+        checkpoint_stub.save = mock.Mock()
+        journal_stub = ModuleType("roop.journal")
+        journal_stub.verify_and_recover_segments = mock.Mock(return_value=([], [], False))
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {
+            "api": api_stub,
+            "project_checkpoint": checkpoint_stub,
+            "roop.journal": journal_stub,
+        }):
+            with mock.patch.object(q, "_save", wraps=q._save) as save:
+                response = q.resume_project_job("project-1")
+
+        self.assertIs(response, refusal)
+        api_stub._terms_refusal.assert_called_once_with()
+        checkpoint_stub.load.assert_not_called()
+        checkpoint_stub.save.assert_not_called()
+        journal_stub.verify_and_recover_segments.assert_not_called()
+        save.assert_not_called()
+        self.assertEqual(q._queue, queue_before)
+        self.assertEqual(self.ran, [])
+
+    def test_single_job_recovery_refuses_before_requeue_mutation(self):
+        self._add("a.mp4")
+        job = q._queue["jobs"][0]
+        q._set_state(job, "RECOVERABLE")
+        queue_before = copy.deepcopy(q._queue)
+        refusal = q.JSONResponse(status_code=403, content={"terms_required": True})
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=refusal)
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            with mock.patch.object(q, "_save", wraps=q._save) as save:
+                response = q._resume_job(job["id"])
+
+        self.assertIs(response, refusal)
+        api_stub._terms_refusal.assert_called_once_with()
+        save.assert_not_called()
+        self.assertEqual(q._queue, queue_before)
+        self.assertEqual(self.ran, [])
+
+    def test_retry_refuses_before_requeue_mutation_while_worker_is_active(self):
+        self._add("a.mp4")
+        job = q._queue["jobs"][0]
+        q._set_state(job, "FAILED")
+        q._queue["running"] = True
+        queue_before = copy.deepcopy(q._queue)
+        refusal = q.JSONResponse(status_code=403, content={"terms_required": True})
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=refusal)
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            with mock.patch.object(q, "_save", wraps=q._save) as save:
+                response = q.queue_retry({"id": job["id"]})
+
+        self.assertIs(response, refusal)
+        api_stub._terms_refusal.assert_called_once_with()
+        save.assert_not_called()
+        self.assertEqual(q._queue, queue_before)
+        self.assertEqual(self.ran, [])
+
+    def test_retry_requeues_when_the_shared_terms_gate_accepts(self):
+        self._add("a.mp4")
+        job = q._queue["jobs"][0]
+        q._set_state(job, "FAILED")
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=None)
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            response = q.queue_retry({"id": job["id"]})
+
+        api_stub._terms_refusal.assert_called_once_with()
+        self.assertEqual(response["jobs"][0]["state"], "QUEUED")
+
+    def test_run_one_refuses_before_mutating_job_when_terms_go_stale(self):
+        self._add("a.mp4")
+        job = q._queue["jobs"][0]
+        job_before = copy.deepcopy(job)
+        refusal = q.JSONResponse(status_code=403, content={"terms_required": True})
+        q._terms_refusal = mock.Mock(return_value=refusal)
+
+        status, error = q._run_one(job)
+
+        self.assertEqual(status, "QUEUED")
+        self.assertIn("accept current intended-use terms", error)
+        self.assertEqual(job, job_before)
+        self.assertEqual(self.ran, [])
+
+    def test_rerender_start_refuses_before_requeue_or_worker_start(self):
+        self.entries.append(_Entry("/media/a.mp4"))
+        self._add("a.mp4", frame_start=1, frame_end=10,
+                  segment={"group": "G1", "index": 1, "count": 2})
+        job = q._queue["jobs"][0]
+        q._set_state(job, "COMPLETED")
+        job["group_join"] = {"ok": True}
+        queue_before = copy.deepcopy(q._queue)
+        runner_before = q._runner
+        refusal = q.JSONResponse(status_code=403, content={"terms_required": True})
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=refusal)
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            with mock.patch.object(q, "_save", wraps=q._save) as save:
+                response = q.queue_segment_rerender({"id": job["id"], "start": True,
+                                                     "consent_attested": True})
+
+        self.assertIs(response, refusal)
+        api_stub._terms_refusal.assert_called_once_with()
+        save.assert_not_called()
+        self.assertEqual(q._queue, queue_before)
+        self.assertFalse(q._queue["running"])
+        self.assertIs(q._runner, runner_before)
+        self.assertEqual(self.ran, [])
+
+        # A non-starting rerender can still become runnable immediately when a
+        # queue is already active, so that path must also refuse before mutate.
+        q._queue["running"] = True
+        queue_before = copy.deepcopy(q._queue)
+        api_stub._terms_refusal.reset_mock()
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            with mock.patch.object(q, "_save", wraps=q._save) as save:
+                response = q.queue_segment_rerender({"id": job["id"], "start": False,
+                                                     "consent_attested": True})
+
+        self.assertIs(response, refusal)
+        api_stub._terms_refusal.assert_called_once_with()
+        save.assert_not_called()
+        self.assertEqual(q._queue, queue_before)
+        self.assertEqual(self.ran, [])
+
+    def test_rerender_start_runs_when_the_shared_terms_gate_accepts(self):
+        self.entries.append(_Entry("/media/a.mp4"))
+        self._add("a.mp4", frame_start=1, frame_end=10,
+                  segment={"group": "G1", "index": 1, "count": 2})
+        job = q._queue["jobs"][0]
+        q._set_state(job, "COMPLETED")
+        api_stub = ModuleType("api")
+        api_stub._terms_refusal = mock.Mock(return_value=None)
+        q._terms_refusal = self._real_terms_refusal
+
+        with mock.patch.dict(sys.modules, {"api": api_stub}):
+            response = q.queue_segment_rerender({"id": job["id"], "start": True,
+                                                 "consent_attested": True})
+            deadline = time.time() + 5.0
+            while q._queue["running"] and time.time() < deadline:
+                time.sleep(0.01)
+
+        self.assertNotIsInstance(response, q.JSONResponse)
+        self.assertEqual(api_stub._terms_refusal.call_count, 4)
+        self.assertFalse(q._queue["running"])
+        self.assertEqual(len(self.ran), 1)
+        self.assertEqual(q._snapshot()["jobs"][0]["state"], "COMPLETED")
 
     def test_current_job_reports_request_then_ack_and_resumes(self):
         self.entries.append(_Entry("/media/a.mp4"))
@@ -332,7 +655,7 @@ class Runner(QueueTestBase):
 
         q._run_swap = pausable_run
         self._add("a.mp4")
-        q.queue_start()
+        q.queue_start({"consent_attested": True})
         self.assertTrue(entered.wait(1.0))
         requested = q.queue_pause()
         self.assertEqual(requested["jobs"][0]["state"], "PAUSE_REQUESTED")
@@ -459,7 +782,7 @@ class BenchmarkAndTheQueueDoNotShareTheGpu(QueueTestBase):
         self.entries.append(_Entry("a.mp4"))
         self._add("a.mp4")
         q._benchmark_running = lambda: True
-        resp = q.queue_start()
+        resp = q.queue_start({"consent_attested": True})
         self.assertEqual(getattr(resp, "status_code", 200), 409)
         self.assertFalse(q._queue["running"])
         self.assertEqual(self.ran, [])
@@ -486,7 +809,7 @@ class BenchmarkAndTheQueueDoNotShareTheGpu(QueueTestBase):
 
         import roop.globals as g
         g.processing = True
-        q.queue_start()
+        q.queue_start({"consent_attested": True})
         deadline = time.time() + 3.0
         while len(self.ran) < 1 and time.time() < deadline:
             time.sleep(0.01)

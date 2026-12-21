@@ -22,6 +22,7 @@ import argparse
 import glob
 import os
 import re
+import stat
 import shutil
 import subprocess
 import sys
@@ -36,12 +37,34 @@ PINOKIO_HOME = (os.path.dirname(os.path.dirname(ROOT))
 SCRATCH_DAYS = 3  # Pinokio scratch younger than this may belong to a run in progress
 
 
+def _is_link_or_junction(path):
+    if os.path.islink(path):
+        return True
+    if os.name == "nt":
+        try:
+            return bool(os.lstat(path).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        except (AttributeError, OSError):
+            pass
+    return False
+
+
+def _walk_no_links(root):
+    if _is_link_or_junction(root):
+        return
+    for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: None):
+        dirnames[:] = [name for name in dirnames
+                       if not _is_link_or_junction(os.path.join(dirpath, name))]
+        yield dirpath, dirnames, filenames
+
+
 def _size(path):
     """Bytes used by a file or directory tree. Unreadable entries count as 0."""
+    if _is_link_or_junction(path):
+        return 0
     if os.path.isfile(path):
         return _file_bytes(path)
     total = 0
-    for dirpath, _dirnames, filenames in os.walk(path, onerror=lambda e: None):
+    for dirpath, _dirnames, filenames in _walk_no_links(path):
         for fn in filenames:
             total += _file_bytes(os.path.join(dirpath, fn))
     return total
@@ -51,6 +74,8 @@ def _file_bytes(path):
     """Bytes freed by deleting one file. A hard-linked file frees nothing until
     its last link goes: the uv cache shares files with the virtualenv, so counting
     them reported 10 GB for a cleanup that returned 0.7 GB."""
+    if _is_link_or_junction(path):
+        return 0
     try:
         st = os.stat(path)
     except OSError:
@@ -90,7 +115,7 @@ def _pycache_dirs():
     out = []
     # The whole repo, not just app/: face_engine/, roop_3d/, tools/ and tests/ leave bytecode too.
     for base in (ROOT,):
-        for dirpath, dirnames, _f in os.walk(base, onerror=lambda e: None):
+        for dirpath, dirnames, _f in _walk_no_links(base):
             # Don't descend into the venv's site-packages: those .pyc files are
             # regenerated per import and clearing them only slows the next start.
             # models/, output/ and projects/ hold only data (and are huge to walk).
@@ -109,7 +134,7 @@ def _trt_dirs(stale_only):
     precision setting actually uses (see Enhance_GPEN / FaceSwapInsightFace,
     which append _gpen_fp32 / _swap_fp32 to the precision folder)."""
     root = os.path.join(APP, "models", "trt_cache")
-    if not os.path.isdir(root):
+    if not os.path.isdir(root) or _is_link_or_junction(root):
         return []
     def stale(name):
         # Cache folders are named "<precision>" or "<precision>_<GPU>_<driver>_..._<model>_fp32".
@@ -123,7 +148,9 @@ def _trt_dirs(stale_only):
             name == q or name.startswith(q + "_") for q in others)
 
     return [os.path.join(root, d) for d in sorted(os.listdir(root))
-            if os.path.isdir(os.path.join(root, d)) and (not stale_only or stale(d))]
+            if os.path.isdir(os.path.join(root, d))
+            and not _is_link_or_junction(os.path.join(root, d))
+            and (not stale_only or stale(d))]
 
 
 def _old_logs(keep=5):
@@ -134,7 +161,7 @@ def _old_logs(keep=5):
     """
     out = []
     base = os.path.join(ROOT, "logs")
-    for dirpath, _dirnames, filenames in os.walk(base, onerror=lambda e: None):
+    for dirpath, _dirnames, filenames in _walk_no_links(base):
         runs = []
         for fn in filenames:
             if fn in ("latest", "events"):
@@ -184,14 +211,19 @@ def _upload_candidates():
 
 
 def _newest_mtime(path):
+    if _is_link_or_junction(path):
+        return 0.0
     try:
         newest = os.path.getmtime(path)
     except OSError:
         return 0.0
-    for dirpath, _d, filenames in os.walk(path, onerror=lambda e: None):
+    for dirpath, _dirnames, filenames in _walk_no_links(path):
         for fn in filenames:
+            child = os.path.join(dirpath, fn)
+            if _is_link_or_junction(child):
+                continue
             try:
-                newest = max(newest, os.path.getmtime(os.path.join(dirpath, fn)))
+                newest = max(newest, os.path.getmtime(child))
             except OSError:
                 pass
     return newest
@@ -230,13 +262,23 @@ def _old_scratch():
         except OSError:
             continue
         for e in entries:
-            if os.path.islink(e):
+            if not os.path.lexists(e) or _is_link_or_junction(e):
                 continue
             if os.path.basename(e) == "claude" and os.path.isdir(e):
-                for proj in (os.path.join(e, n) for n in os.listdir(e)):
-                    if os.path.isdir(proj) and not os.path.islink(proj):
-                        out.extend(c for c in (os.path.join(proj, n) for n in os.listdir(proj))
-                                   if _newest_mtime(c) < cutoff)
+                try:
+                    projects = os.listdir(e)
+                except OSError:
+                    continue
+                for name in projects:
+                    proj = os.path.join(e, name)
+                    if not os.path.isdir(proj) or _is_link_or_junction(proj):
+                        continue
+                    try:
+                        scratch = os.listdir(proj)
+                    except OSError:
+                        continue
+                    out.extend(c for c in (os.path.join(proj, n) for n in scratch)
+                               if not _is_link_or_junction(c) and _newest_mtime(c) < cutoff)
             elif _newest_mtime(e) < cutoff:
                 out.append(e)
     return out
@@ -248,8 +290,10 @@ def _package_caches():
     for var, sub in (("UV_CACHE_DIR", ""), ("PIP_CACHE_DIR", ""),
                      ("npm_config_cache", "_cacache")):
         base = _pinokio_cache(var)
-        if base and os.path.isdir(os.path.join(base, sub)):
-            base = os.path.join(base, sub)
+        if not base:
+            continue
+        base = os.path.join(base, sub)
+        if not _is_link_or_junction(base) and os.path.isdir(base):
             out.extend(os.path.join(base, n) for n in os.listdir(base))
     return out
 
@@ -334,12 +378,13 @@ def _driver_stale(root, current):
     '_drv<version>_trt...', and the app only looks up the tag of the installed driver, so
     these can never be hit again after a driver update. Names without a tag are kept."""
     out = []
-    for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: None):
+    for dirpath, dirnames, filenames in _walk_no_links(root):
         keep = []
         for d in dirnames:
+            path = os.path.join(dirpath, d)
             m = _DRV_TAG.search(d)
             if m and m.group(1) != current:
-                out.append(os.path.join(dirpath, d))
+                out.append(path)
             else:
                 keep.append(d)
         dirnames[:] = keep
@@ -363,6 +408,8 @@ def _project_caches():
     """Per-project Stage 2 pre-scan caches (*.stage2.npz) and resume journals
     (*.roop.journal). A project re-runs its pre-scan and loses mid-render resume."""
     d = os.path.join(APP, "projects")
+    if _is_link_or_junction(d):
+        return []
     try:
         names = os.listdir(d)
     except OSError:
@@ -377,6 +424,8 @@ _VIDEO_EXT = (".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v")
 def _old_renders():
     """Finished renders in app/output (and each render's .provenance.json)."""
     d = os.path.join(APP, "output")
+    if _is_link_or_junction(d):
+        return []
     try:
         names = os.listdir(d)
     except OSError:
@@ -385,8 +434,9 @@ def _old_renders():
     for n in names:
         low = n.lower()
         full = os.path.join(d, n)
-        if os.path.isfile(full) and any(low.endswith(e) or low.endswith(e + ".provenance.json")
-                                        for e in _VIDEO_EXT):
+        if (os.path.isfile(full) and not _is_link_or_junction(full)
+                and any(low.endswith(e) or low.endswith(e + ".provenance.json")
+                        for e in _VIDEO_EXT)):
             out.append(full)
     return _aged(out)
 
@@ -396,8 +446,9 @@ def _old_uploads():
     the keep window, whether or not an old project still points at it."""
     base = os.path.join(APP, "temp", "api_uploads")
     out = []
-    for dirpath, _d, filenames in os.walk(base, onerror=lambda e: None):
-        out.extend(os.path.join(dirpath, fn) for fn in filenames)
+    for dirpath, _dirnames, filenames in _walk_no_links(base):
+        out.extend(path for path in (os.path.join(dirpath, fn) for fn in filenames)
+                   if not _is_link_or_junction(path))
     return _aged(out)
 
 
@@ -405,9 +456,11 @@ def _quality_evidence():
     """Renders the swap-quality harness wrote (output/swap_quality_stage*) and the
     regression benchmark's recorded baselines and golden renders (.roop/regression).
     The next benchmark run records a fresh baseline."""
-    cands = glob.glob(os.path.join(ROOT, "output", "swap_quality_stage*"))
+    output_dir = os.path.join(ROOT, "output")
+    cands = ([] if _is_link_or_junction(output_dir)
+             else glob.glob(os.path.join(output_dir, "swap_quality_stage*")))
     cands.append(os.path.join(ROOT, ".roop", "regression"))
-    return _aged([p for p in cands if os.path.lexists(p) and not os.path.islink(p)])
+    return _aged([p for p in cands if os.path.lexists(p) and not _is_link_or_junction(p)])
 
 
 TARGETS = {
@@ -517,15 +570,24 @@ def _remove(path):
     """Returns (freed_bytes, error_or_None). Locked files are reported, not raised:
     the app holds its uploads open while running, and one locked file must not
     abort the rest of the cleanup."""
+    if not os.path.lexists(path):
+        return 0, None
+    if _is_link_or_junction(path):
+        return 0, "refusing to remove a link or junction"
     size = _size(path)
     try:
-        if os.path.isdir(path) and not os.path.islink(path):
+        if os.path.isdir(path):
             shutil.rmtree(path, onerror=_clear_readonly_and_retry)
         else:
             os.remove(path)
         return size, None
+    except FileNotFoundError as e:
+        if not os.path.lexists(path):
+            return 0, None
+        remaining = _size(path)
+        return max(0, size - remaining), str(e)
     except OSError as e:
-        remaining = _size(path) if os.path.exists(path) else 0
+        remaining = _size(path) if os.path.lexists(path) else 0
         return max(0, size - remaining), str(e)
 
 
@@ -533,7 +595,7 @@ def report():
     print("\n=== Reclaimable disk space ===\n")
     total = 0
     for key, (title, desc, finder) in TARGETS.items():
-        paths = finder()
+        paths = [p for p in finder() if not _is_link_or_junction(p)]
         size = sum(_size(p) for p in paths)
         if key != "trt-all":
             total += size
@@ -559,7 +621,7 @@ def clean(keys):
             print(f"  ? unknown target '{key}' - skipped")
             continue
         title, _desc, finder = entry
-        paths = finder()
+        paths = [p for p in finder() if not _is_link_or_junction(p)]
         if not paths:
             print(f"  - {title}: nothing to remove")
             continue

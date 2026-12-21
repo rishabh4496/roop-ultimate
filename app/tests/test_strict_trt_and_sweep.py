@@ -42,6 +42,8 @@ def test_build_tensorrt_session_forbids_cpu_nodes_at_construction(tmp_path, monk
     """'No CPU fallback' is enforced where ORT can enforce it, not by inspecting the list."""
     model = tmp_path / "m.onnx"
     model.write_bytes(b"x")
+    # Synthetic model: stand in for an explicitly admitted registry entry (production admission stays strict).
+    monkeypatch.setattr("roop.model_integrity.require_admitted_model_file", lambda p: str(p))
     entries, built = {}, {}
 
     class Options:
@@ -90,7 +92,8 @@ def test_scaling_is_relative_to_the_smallest_batch():
     assert verify.scaling_vs_first([]) == {}
 
 
-def test_a_sweep_over_a_static_batch_1_model_points_at_the_converter(tmp_path):
+def test_a_sweep_over_a_static_batch_1_model_points_at_the_converter(tmp_path, monkeypatch):
+    monkeypatch.setattr("roop.model_integrity.require_admitted_model_file", lambda p: str(p))  # synthetic admitted entry
     torch = pytest.importorskip("torch")
     if not torch.cuda.is_available():
         pytest.skip("sweep() checks CUDA before anything else")

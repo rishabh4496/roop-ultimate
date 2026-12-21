@@ -333,7 +333,10 @@ def _crop_quad(kps, size=112.0, scale=1.0):
     When `scale` < 1.0, scales the template quad around its center (size/2, size/2)
     to yield the core facial feature region without the outer template padding.
     """
-    src = np.asarray(kps, dtype=np.float64).reshape(5, 2)
+    try:
+        src = np.asarray(kps, dtype=np.float64).reshape(5, 2)
+    except (TypeError, ValueError):
+        return None
     dst = _ARCFACE_DST * (size / 112.0)
     sm, dm = src.mean(axis=0), dst.mean(axis=0)
     sc, dc = src - sm, dst - dm
@@ -378,7 +381,10 @@ def _fit_reflected(kps):
     keeps the broken geometry from being used AGAINST a neighbour when that
     step has not run.
     """
-    src = np.asarray(kps, dtype=np.float64).reshape(5, 2)
+    try:
+        src = np.asarray(kps, dtype=np.float64).reshape(5, 2)
+    except (TypeError, ValueError):
+        return False
     sc = src - src.mean(axis=0)
     dc = _ARCFACE_DST - _ARCFACE_DST.mean(axis=0)
     cov = dc.T @ sc / 5.0
@@ -520,3 +526,57 @@ def unreliable(face):
     except Exception as _degrade_error:
         _swallowed("roop/face_contact.py:431", _degrade_error, "fallback continued")
         return False
+
+
+# ── 3. contact enter/exit hysteresis, timed in PTS seconds ───────────────────
+
+def contact_closeness(a, b, scale):
+    """Closeness in (0, 1]: 1 when the boxes touch, falling with the gap in face scales.
+
+    The gap is the min nonnegative edge gap (`_edge_gap`) over the calibrated
+    face `scale`; overlap is not measured here.
+    """
+    if not (np.isfinite(scale) and scale > 0):
+        raise ValueError("face scale must be finite and > 0")
+    a = np.asarray(a, dtype=np.float64).reshape(4)
+    b = np.asarray(b, dtype=np.float64).reshape(4)
+    if not (np.isfinite(a).all() and np.isfinite(b).all()):
+        raise ValueError("boxes must be finite")
+    return 1.0 / (1.0 + _edge_gap(a, b) / float(scale))
+
+
+class ContactHysteresis:
+    """Contact on/off from a closeness signal, with hysteresis and a seconds cooldown.
+
+    Enters contact at closeness >= enter, leaves at closeness <= exit (enter > exit),
+    and changes state at most once per `cooldown_s` of PTS time. Time is passed in,
+    never read from the wall clock, so the result does not depend on frame rate.
+    """
+
+    def __init__(self, enter, exit, cooldown_s):
+        if not (np.isfinite(enter) and np.isfinite(exit) and 0.0 <= exit < enter <= 1.0):
+            raise ValueError("need finite 0 <= exit < enter <= 1")
+        if not (np.isfinite(cooldown_s) and cooldown_s >= 0.0):
+            raise ValueError("cooldown_s must be finite and >= 0")
+        self.enter, self.exit, self.cooldown_s = float(enter), float(exit), float(cooldown_s)
+        self.in_contact = False
+        self._last_seen = None
+        self._last_switch = None
+
+    def update(self, closeness, pts_s):
+        if not (np.isfinite(closeness) and np.isfinite(pts_s)):
+            raise ValueError("closeness and pts_s must be finite")
+        if self._last_seen is not None and pts_s < self._last_seen:
+            raise ValueError("pts_s must not decrease")
+        self._last_seen = pts_s
+        if self._last_switch is not None and pts_s - self._last_switch < self.cooldown_s:
+            return self.in_contact
+        if not self.in_contact and closeness >= self.enter:
+            target = True
+        elif self.in_contact and closeness <= self.exit:
+            target = False
+        else:
+            return self.in_contact
+        self.in_contact = target
+        self._last_switch = pts_s
+        return self.in_contact

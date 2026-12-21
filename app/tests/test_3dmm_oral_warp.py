@@ -110,3 +110,12 @@ def test_invalid_grid_thresholds_and_boundary_fail_closed() -> None:
         warp.validate_grid(((0, 0), (1, 0)))
     with pytest.raises(ValueError, match="thresholds"):
         warp.validate_grid(((0, 0), (1, 0), (0, 1)), min_singular=2, max_singular=1)
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

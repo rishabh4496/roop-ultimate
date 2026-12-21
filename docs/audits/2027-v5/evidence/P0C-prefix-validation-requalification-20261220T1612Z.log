@@ -1,0 +1,30 @@
+{
+  "valid": false,
+  "errors": [
+    "P0C: top-level artifact SHA mismatch: scripts/verification/validate_v5_stage_ledger.py",
+    "P0C: top-level artifact SHA mismatch: tests/test_v5_stage_ledger.py",
+    "P0C: evidence SHA mismatch: scripts/verification/validate_v5_stage_ledger.py",
+    "P0C: evidence SHA mismatch: tests/test_v5_stage_ledger.py",
+    "P1B: top-level artifact SHA mismatch: app/roop/core.py",
+    "P1B: top-level artifact SHA mismatch: app/roop/face_util.py",
+    "P1B: top-level artifact SHA mismatch: app/roop/processors/frame/face_swapper.py",
+    "P1B: top-level artifact SHA mismatch: app/tests/test_p1b_builtin_loader_admission.py",
+    "P1B: top-level artifact SHA mismatch: app/tests/test_p1b_legacy_frame_loader_admission.py",
+    "P1B: evidence SHA mismatch: app/roop/core.py",
+    "P1B: evidence SHA mismatch: app/roop/face_util.py",
+    "P1B: evidence SHA mismatch: app/roop/processors/frame/face_swapper.py",
+    "P1B: evidence SHA mismatch: app/tests/test_p1b_builtin_loader_admission.py",
+    "P1B: evidence SHA mismatch: app/tests/test_p1b_legacy_frame_loader_admission.py",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: app/tests/test_p1b_faceanalysis_admitted_bundle.py",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/P0C-ledger-fix-focused.log",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/P0C-ledger-regression.log",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/P1B-codeformer-verified-path-test-fix.log",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/P1B-faceanalysis-allowed-path-current.log",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/P1B-supplemental-loader-after-fixture-fix.log",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/P1B-supplemental-loader-current.log",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/reviews/P0C-independent-review-validator-next-stage-20261220.json",
+    "Git worktree path is missing from receipt ownership or deferred_worktree_paths: docs/audits/2027-v5/evidence/reviews/P0C-independent-review-validator-next-stage-20261220.md",
+    "next_stage does not match first unaccepted stage"
+  ],
+  "next_stage": "P0C"
+}

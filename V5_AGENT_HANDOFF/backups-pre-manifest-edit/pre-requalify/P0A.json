@@ -1,0 +1,1673 @@
+{
+  "id": "P0A",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "end_sha": null,
+  "contract_sha256": "95793c7430aa48e9bbef367484c0f3c0fde5003b5beb4943a6c378662d0cf3a0",
+  "dependencies": [],
+  "governing_documents": [
+    "CLAUDE.md",
+    "AGENTS.md",
+    "PRECISION_POLICY.md",
+    "CUDA_EXECUTION_POLICY.md",
+    "OPTIMIZATION_PLAN.md",
+    "PERFORMANCE_BASELINE.md",
+    "docs/development/CONTRIBUTING.md",
+    "C:/Users/rishr/Downloads/roop_ultimate_2027_master_upgrade_playbook_v5.md"
+  ],
+  "actual_agent_assignments": [
+    {
+      "id": "P0AEntrypoints",
+      "role": "Entrypoints/API/job audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "start.js",
+        "start_react.js",
+        "start_legacy.js",
+        "pinokio.js",
+        "app/run.py",
+        "app/api.py",
+        "app/api_access.py",
+        "app/routes_queue.py",
+        "app/routes_telemetry.py",
+        "app/routes_livecam.py",
+        "app/routes_projects.py"
+      ],
+      "result": "completed_read_only"
+    },
+    {
+      "id": "P0APipeline",
+      "role": "S1-S4 pipeline and telemetry audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/roop/procmgr_batch.py",
+        "app/roop/procmgr_tracking.py",
+        "app/roop/ProcessMgr.py",
+        "app/roop/core.py",
+        "app/roop/stage_telemetry.py",
+        "app/roop/finalize_output.py",
+        "app/roop/distributed_render.py",
+        "app/tests/test_stage_report.py",
+        "app/tests/test_finalize_output.py"
+      ],
+      "result": "completed_read_only"
+    },
+    {
+      "id": "P0ARights",
+      "role": "Model/dependency/license audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "LICENSE",
+        "NOTICE.md",
+        "app/model_manifest.json",
+        "app/roop/model_integrity.py",
+        "app/roop/recognition_registry.py",
+        "app/roop/processors/FaceSwapInsightFace.py",
+        "face_engine/models/zoo.py",
+        "app/requirements.txt",
+        "app/provision_runtime.py"
+      ],
+      "result": "completed_read_only"
+    },
+    {
+      "id": "P0ATestsInstall",
+      "role": "CI/install/runtime packaging audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "pytest.ini",
+        "conftest.py",
+        ".github/workflows/ci.yml",
+        "install.js",
+        "update.js",
+        "portable/",
+        "app/requirements*.txt",
+        "react-ui-v2/package.json"
+      ],
+      "result": "completed_read_only"
+    },
+    {
+      "id": "P0AFrontend",
+      "role": "React V2/V1 contract audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "react-ui-v2/",
+        "react-ui/",
+        "app/api.py",
+        "scripts/verification/check_api_mock_parity.py",
+        "app/tests/test_backend_serves_ui_v2.py"
+      ],
+      "result": "completed_read_only"
+    },
+    {
+      "id": "P0AFaces",
+      "role": "Detection/identity/mask/faceset/3D audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/roop/face_util.py",
+        "app/roop/tracker.py",
+        "app/roop/target_selection.py",
+        "app/roop/faceset_v2.py",
+        "app/roop/source_gallery.py",
+        "app/roop/engine3d/",
+        "roop_3d/audit/"
+      ],
+      "result": "completed_read_only"
+    },
+    {
+      "id": "P0ADistributedRender",
+      "role": "Distributed render audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/roop/distributed_render.py",
+        "app/tests/test_distributed_render.py",
+        "README.md"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0ALegacyUIs",
+      "role": "Legacy UI and overlap audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "start_legacy.js",
+        "app/ui/",
+        "react-ui/",
+        "web_ui/",
+        "pinokio.js"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0APackaging",
+      "role": "Installer/update/portable audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "install.js",
+        "update.js",
+        "portable/",
+        ".github/workflows/ci.yml",
+        "app/update_manager.py",
+        "update_manifest.json"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0AV2Contracts",
+      "role": "V2 routes/stores/shared API contract audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "react-ui-v2/",
+        "react-ui/src/",
+        "app/api.py",
+        "app/tests/test_default_client_capability.py"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0AJobs",
+      "role": "Queue/project/job audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/routes_queue.py",
+        "app/routes_projects.py",
+        "app/project_checkpoint.py",
+        "app/tests/test_queue.py",
+        "app/tests/test_checkpoint_resilience.py"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0ASettings",
+      "role": "Settings/schema/persistence audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/settings.py",
+        "app/settings.schema.json",
+        "tools/gen_settings.py",
+        "react-ui/src/components/settingsCatalog.js",
+        "react-ui-v2/src/engine/types.generated.ts"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0A3DGeometry",
+      "role": "3DMM/geometry capability audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "roop_3d/audit/",
+        "app/roop/engine3d/",
+        "app/tests/test_3dmm_e2e_pipeline.py"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0AFaceEngine",
+      "role": "Standalone face_engine/integration audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "face_engine/",
+        "web_ui/",
+        "app/routes_model_catalog.py",
+        "app/roop/provenance.py"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0AAuth",
+      "role": "API access/security audit",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "xhigh",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "app/api_access.py",
+        "app/api.py",
+        "app/routes_queue.py",
+        "app/tests/test_api_access.py"
+      ],
+      "result": "completed_read_only_bounded_rerun"
+    },
+    {
+      "id": "P0AIndependentReview",
+      "role": "Independent P0A reviewer",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/UPGRADE_CONTRACT.md",
+        "P0A inventory/evidence",
+        "app/api.py",
+        "app/routes_queue.py"
+      ],
+      "result": "provider_usage_limit_reached_no_report"
+    },
+    {
+      "id": "P0AReviewerAlternate",
+      "role": "Independent P0A gate review; no implementation edits",
+      "model": "openai-codex/gpt-6-luna",
+      "effort": "high",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "V5 P0A",
+        "V4 Stage 0A",
+        "P0A source paths and evidence ledger"
+      ],
+      "result": "completed_BLOCKED"
+    },
+    {
+      "id": "P0AFinalReview",
+      "role": "Independent P0A final review; no implementation edits",
+      "model": "NOT_RECORDED",
+      "effort": "NOT_RECORDED",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "V5 P0A",
+        "P0A receipt, contract and cited source paths"
+      ],
+      "result": "completed_BLOCKED_under_prior_strict_gate"
+    },
+    {
+      "id": "P0AReceiptEvidenceReconciliation",
+      "role": "P0A receipt and evidence reconciliation; no independent review",
+      "model": "Codex GPT-6 subagent; exact model ID not exposed",
+      "effort": "not specified by task",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/P0A.json",
+        "docs/audits/2027-v5/P0A.md",
+        "docs/audits/2027-v5/P0A-historical.json",
+        "docs/audits/2027-v5/evidence/P0A.gitlink-inventory.log",
+        "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json",
+        "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json",
+        "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json",
+        "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json",
+        "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json",
+        "docs/audits/2027-v5/evidence/P0A-baseline-tree.tsv",
+        "docs/audits/2027-v5/evidence/P0A-tracked-paths.zlist",
+        "docs/audits/2027-v5/evidence/P0A-owner-map.tsv",
+        "docs/audits/2027-v5/evidence/P0A-lfs-inventory.txt",
+        "docs/audits/2027-v5/evidence/v5-stage-heading-index.txt",
+        "docs/audits/2027-v5/evidence/v5-stage-section-digests.tsv",
+        "docs/audits/2027-v5/evidence/P0A-route-catalog.tsv",
+        "docs/audits/2027-v5/evidence/P0A-settings-schema.tsv",
+        "docs/audits/2027-v5/evidence/P0A-static-import-graph.tsv",
+        "docs/audits/2027-v5/evidence/P0A-dynamic-loader-sites.tsv",
+        "docs/audits/2027-v5/evidence/P0A-ui-api-calls.tsv",
+        "docs/audits/2027-v5/evidence/P0A-ui-backend-mock-coverage.tsv",
+        "docs/audits/2027-v5/evidence/P0A-mock-route-registration-supplement.tsv",
+        "docs/audits/2027-v5/evidence/P0A-settings-text-references.tsv",
+        "docs/audits/2027-v5/evidence/P0A-settings-consumer-sites.tsv",
+        ".superpowers/sdd/roop_ultimate_2027_master_upgrade_playbook_v5/progress.md"
+      ],
+      "result": "completed_receipt_evidence_reconciliation_review_pending"
+    },
+    {
+      "id": "P0AIndependentCurrentReview",
+      "role": "Independent P0A current-snapshot reviewer",
+      "model": "Codex GPT-6 subagent; exact model ID not exposed",
+      "effort": "not specified by task",
+      "worktree": ".worktrees/feat-roop-ultimate-2027",
+      "paths": [
+        "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+        "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md"
+      ],
+      "result": "completed_PASS_WITH_LIMITS"
+    }
+  ],
+  "changed_paths": [
+    "docs/audits/2027-v5/P0A-historical.json",
+    "docs/audits/2027-v5/P0A.json",
+    "docs/audits/2027-v5/P0A.md",
+    "docs/audits/2027-v5/evidence/P0A-baseline-tree.tsv",
+    "docs/audits/2027-v5/evidence/P0A-default-settings-diff.tsv",
+    "docs/audits/2027-v5/evidence/P0A-dynamic-loader-sites.tsv",
+    "docs/audits/2027-v5/evidence/P0A-lfs-inventory.txt",
+    "docs/audits/2027-v5/evidence/P0A-mock-route-registration-supplement.tsv",
+    "docs/audits/2027-v5/evidence/P0A-owner-map.tsv",
+    "docs/audits/2027-v5/evidence/P0A-reverify-api-mock-parity.log",
+    "docs/audits/2027-v5/evidence/P0A-reverify-collect.log",
+    "docs/audits/2027-v5/evidence/P0A-reverify-distributed-render.log",
+    "docs/audits/2027-v5/evidence/P0A-reverify-light.log",
+    "docs/audits/2027-v5/evidence/P0A-reverify-settings-generated.log",
+    "docs/audits/2027-v5/evidence/P0A-reverify-update-manifest.log",
+    "docs/audits/2027-v5/evidence/P0A-route-catalog.tsv",
+    "docs/audits/2027-v5/evidence/P0A-settings-consumer-sites.tsv",
+    "docs/audits/2027-v5/evidence/P0A-settings-schema.tsv",
+    "docs/audits/2027-v5/evidence/P0A-settings-text-references.tsv",
+    "docs/audits/2027-v5/evidence/P0A-static-import-graph.tsv",
+    "docs/audits/2027-v5/evidence/P0A-tracked-paths.zlist",
+    "docs/audits/2027-v5/evidence/P0A-ui-api-calls.tsv",
+    "docs/audits/2027-v5/evidence/P0A-ui-backend-mock-coverage.tsv",
+    "docs/audits/2027-v5/evidence/P0A.git-files.log",
+    "docs/audits/2027-v5/evidence/P0A.git-head.log",
+    "docs/audits/2027-v5/evidence/P0A.git-status.log",
+    "docs/audits/2027-v5/evidence/P0A.gitlink-inventory.log",
+    "docs/audits/2027-v5/evidence/P0A.launcher-grep.log",
+    "docs/audits/2027-v5/evidence/P0A.node-version.log",
+    "docs/audits/2027-v5/evidence/P0A.npm-version.log",
+    "docs/audits/2027-v5/evidence/P0A.python-version.log",
+    "docs/audits/2027-v5/evidence/P0A.recent-log.log",
+    "docs/audits/2027-v5/evidence/P0A.runtime-stage-grep.log",
+    "docs/audits/2027-v5/evidence/P0A.submodules.log",
+    "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json",
+    "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json",
+    "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json",
+    "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json",
+    "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json",
+    "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.json",
+    "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.md",
+    "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+    "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md",
+    "docs/audits/2027-v5/evidence/v5-stage-heading-index.txt",
+    "docs/audits/2027-v5/evidence/v5-stage-section-digests.tsv",
+    "docs/audits/UPGRADE_CONTRACT.md"
+  ],
+  "evidence_artifacts": [
+    {
+      "path": "docs/audits/UPGRADE_CONTRACT.md",
+      "sha256": "95793c7430aa48e9bbef367484c0f3c0fde5003b5beb4943a6c378662d0cf3a0",
+      "mutable": true
+    },
+    {
+      "path": "docs/audits/2027-v5/P0A.md",
+      "sha256": "8d88e3656e71619a448e15df0a85160007b0dd0ba0c5356c2bc1bf5e383e561d"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-baseline-tree.tsv",
+      "sha256": "b191b23ad50887f84b287822b806f0d736a2853eb542828ed4ec3652eb6dc974"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-tracked-paths.zlist",
+      "sha256": "dd02ebb04754718551018bab8ac1758f99efca93fdd6aafbceb3e4915e8825ba"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-owner-map.tsv",
+      "sha256": "2ece3452e86d12babe12643716c6604e56fc6610df950e55b877d6dd6200f53b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-lfs-inventory.txt",
+      "sha256": "bcf68d91ee382c2d8c75df53b23ca87995ebfc494837749300a0e880bfbb7b4c"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-heading-index.txt",
+      "sha256": "894b1e37ac8af633b6d5144ef03f383477b181633c71124636d198dafdd20f41"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-section-digests.tsv",
+      "sha256": "abbaecb074bbbe4c5c698015cd514b33f79032638d46ebe336804e766de5e7a3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-route-catalog.tsv",
+      "sha256": "0310ba482ec28c1a4b8f555d4405dc9a487e4c19ac81968170bd6975d125a499"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-settings-schema.tsv",
+      "sha256": "bc72207c5eadcb9c9bd915bad8513df33ae7931801a3c50c586d04f6ba0d3b34"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-static-import-graph.tsv",
+      "sha256": "6723536873865bca10b19a5e62bdaacc1c999a589d5bf3f56862922366784178"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-dynamic-loader-sites.tsv",
+      "sha256": "e5afec834fa7f6700a1f1ce5dcbde913d22dd30e0a6f55175f5dcad3b27668e2"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-ui-api-calls.tsv",
+      "sha256": "ea44555323823b8219774ce4a2815714f1928b7fd0b2253bba6c732bb5927814"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-ui-backend-mock-coverage.tsv",
+      "sha256": "cb9bb78e2ceee27012c34db10f98dd4d69912c2fd0eb14a79baa22748f1ed918"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-mock-route-registration-supplement.tsv",
+      "sha256": "79aef43639ec698fcf572cb056bda1fd054b13d79a0d10ef9763d074a08b6b4e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-settings-text-references.tsv",
+      "sha256": "8b53fa63b854700f91ce0788607b9ccdb36ef17913dfefb7eb9622a90045bf6f"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-settings-consumer-sites.tsv",
+      "sha256": "9514215689676d1853ac39a29d8f5be41b0f31d544b05b1e98326ff02e68ef32"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-default-settings-diff.tsv",
+      "sha256": "a773da0247b74ad534c064ec8cfe6d632a9182066d9b0e70725d5065459c9fba"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-collect.log",
+      "sha256": "ff75c02426f422e0ca5a16d3bac0bc772885e9abf24602f2f8d943c5c3fc30df",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-light.log",
+      "sha256": "5351f1d45095015c0e15dc801767f76e26788de50d3f403746fc99ea66d22213",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-distributed-render.log",
+      "sha256": "ba782d01d618338b1711b8f9ed2c2e01dc89594d45a55674a3a009687bd5b89b",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-api-mock-parity.log",
+      "sha256": "cea485449e775592202588115a4ce809d158207a1ee33ab78dcb2c8e6d6cff95",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-update-manifest.log",
+      "sha256": "79fc58955e7346c04e78e12cad249fb5a03e3f48a2c5e76159c45ee403126d5e",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-settings-generated.log",
+      "sha256": "6a5586aa259283cb7bfcbbb6b6fcb195f76942e3a5ba6f38f1daed17f5a951ff",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.git-head.log",
+      "sha256": "448b944592704d9201853935b5b9d83a17004e32ebe4300371aec65749898432",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.git-status.log",
+      "sha256": "bb480773875a239959b7a452e752533e691a38f44545b2a44ce8da5b77034ed3",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.git-files.log",
+      "sha256": "0a349ad94c26770195a0ecac69c3801965181f913f6cd3474efab86d3bdeb5e2",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.submodules.log",
+      "sha256": "dfa30298dca18697cc7a72b2194183642f6cff41103f8030419b78b89504b294",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.recent-log.log",
+      "sha256": "ed1fb1e9f5c0e654e1c4b811d6813f73ce64580e0bd70426eb7674097514c44b",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.python-version.log",
+      "sha256": "4c8807930bb5c57a72aa4f9e80efcbb3456106b6e65287d6a19cacf881afed67",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.node-version.log",
+      "sha256": "651afd232a6c3af14bb3f23d188493c83c581be4970b84ff6a47714866e3ad7b",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.npm-version.log",
+      "sha256": "599ee1af440a9a4a82f7fe46f04e095269168e0101eafdcaa06e8b33e0c2c026",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.runtime-stage-grep.log",
+      "sha256": "be2a15018e7f8f0e7481adde1d571fecbe0e195ac4d48c7c533f34c1e501941b",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.launcher-grep.log",
+      "sha256": "33ff29e7fc5c8f891bfa34c581af1ebe5db8e7f7805a687112ff28dbb8fdc86e",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A.gitlink-inventory.log",
+      "sha256": "a24e3fc53f14b09d4945933711655b92037c7a5b4b7c3ed664bec4640add648b",
+      "kind": "command_log"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json",
+      "sha256": "fd9ca0329c31fe03bed1068017daf994d49c5f05fadee8f04d920e20e01a5bc7",
+      "kind": "check_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json",
+      "sha256": "db1d7f48bcdfc9c92b4af71bf67d1bae5794b4a23a2aa7d8949a4c51362ed808",
+      "kind": "check_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json",
+      "sha256": "0f59b5db5abda714e85a6c32aeabaacd3d95351391db7c49f5bcc9d28821b31e",
+      "kind": "check_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json",
+      "sha256": "07d4c33fbc664f57b153739d0587abb9526c127e7f4e14add39ac4e6bd2fb6b8",
+      "kind": "check_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json",
+      "sha256": "2924a7fd3b1b9e3ab14118cad1ad44766a867618ce90b6357f56e9d405d5d4db",
+      "kind": "check_evidence"
+    },
+    {
+      "path": "docs/audits/2027-v5/P0A-historical.json",
+      "sha256": "50d2666468253281c589f9c049174a1e3e7049edb1e1ed8281ce7a5b21b6da1c",
+      "kind": "historical_receipt"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.json",
+      "sha256": "3b5cd80ffd2118bb4585dea9f0aa0c3bf82effbbfcf2530d4a654c8c0b121c22",
+      "kind": "historical_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.md",
+      "sha256": "fff5f4f70fc2760a278eca935e19f3fa3ed90047c6860f9274a5caeff1633293",
+      "kind": "historical_review_companion"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+      "sha256": "65a504775adfc299d17abaf5c1ee9fbd15fdf68bd8623340521a5bca43ac91d3",
+      "kind": "independent_review"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md",
+      "sha256": "50d1f1ac415bb7d10cd876d729ffa5a43feaeda6c6d583c71bc284993ce6d390",
+      "kind": "independent_review_companion"
+    }
+  ],
+  "generated_evidence": {
+    "route_catalog": {
+      "backend_routes": 199,
+      "v1_mock_routes": 164,
+      "union_rows": 211,
+      "parity_command": "python scripts/verification/check_api_mock_parity.py",
+      "mock_scan_scope": "react-ui/mock-server/server.ts only; omits installMockQueue modular registration and does not resolve Express path parameters"
+    },
+    "ui_route_coverage": {
+      "http_wrapper_calls": 330,
+      "backend_literal_matches": 329,
+      "computed_actions": "pause/resume/stop; source-resolved from react-ui/src/App.jsx:313 to app/api.py POST handlers; not a literal static match and not runtime-executed",
+      "v1_mock_literal_matches": 313,
+      "scanner_unmatched_callsite_rows": 17,
+      "scanner_unmatched_surface_method_path_expressions": 13,
+      "source_identified_mock_handlers_after_supplement": 329,
+      "confirmed_missing_method_path": "POST /api/settings/benchmark_threads",
+      "status": "329 literal static matches; one computed callsite is source-resolved; all mapping is source-level only and does not establish runtime acceptance",
+      "dynamic_action_callsite": {
+        "callsite": "react-ui/src/App.jsx:313 POST /api/${action}",
+        "source_resolved_actions": [
+          "pause",
+          "resume",
+          "stop"
+        ],
+        "backend_handler_sites": [
+          "app/api.py:6148 POST /api/stop",
+          "app/api.py:6170 POST /api/pause",
+          "app/api.py:6189 POST /api/resume"
+        ],
+        "literal_static_match": false,
+        "runtime_executed": false,
+        "evidence": "P0A-ui-backend-mock-coverage.tsv row 153 plus source inspection; source-level only"
+      }
+    },
+    "settings": {
+      "schema_keys": 323,
+      "generated_defaults": 314,
+      "derived_keys": 7,
+      "config_only_keys": 2,
+      "environment_mapped_keys": 58,
+      "declared_live_environment_keys": 24,
+      "ui_label_section_fields": 83,
+      "text_reference_scan_files": 1934,
+      "keys_with_text_hits": 323,
+      "python_consumer_files": 1271,
+      "keys_with_python_config_attributes": 53,
+      "keys_with_python_literal_config_sites": 163,
+      "ui_consumer_files": 407,
+      "keys_with_ui_member_or_string_sites": 34,
+      "status": "syntactic references only; no requested/effective/active/disabled semantic classification"
+    },
+    "settings_defaults_diff": {
+      "shipped_template_keys": 166,
+      "synthetic_public_settings_keys": 322,
+      "schema_keys": 323,
+      "union_rows": 326,
+      "same": 136,
+      "value_differences": 28,
+      "response_only_including_config_file": 158,
+      "template_only": [
+        "_threads_auto",
+        "_threads_basis"
+      ],
+      "schema_only_config_only": [
+        "perf_stab_chunk_mb",
+        "perf_stab_streaming"
+      ],
+      "shipped_vs_synthetic": {
+        "use_3d_recon": "true vs false",
+        "use_source_bank": "true vs false"
+      },
+      "host_effective_provider": "cpu; max_threads=3; NVIDIA/TensorRT unavailable",
+      "method": "read-only Settings construction with synthetic missing config path; no HTTP request"
+    },
+    "frontend_calls": {
+      "tracked_source_files": 407,
+      "call_sites": 339,
+      "v2_call_sites": 148,
+      "v1_shared_call_sites": 191,
+      "dynamic_or_nonpath_calls": 18
+    },
+    "static_import_graph": {
+      "python_sources": 1445,
+      "python_ast_parse_errors": 0,
+      "javascript_typescript_sources": 569,
+      "syntactic_import_edges": 18769,
+      "edges_resolved_to_tracked_files": 6844,
+      "external_or_unresolved_edges": 11925,
+      "dynamic_loader_sites": 89,
+      "corrected_false_resolution": "app/roop/face_bank.py:400 roop.api_state.new_target_reference_face_id is unresolved; actual definition is app/target_person_state.py:20",
+      "status": "syntactic only; not a complete runtime/build/resource reference graph"
+    }
+  },
+  "current_callsite_consumer": [
+    "start.js -> start_react.js -> app/run.py --ui react -> FastAPI server",
+    "app/api.py:/api/swap route handler -> _run_swap -> core.batch_process_regular -> ProcessMgr.run_batch_inmem",
+    "app/routes_queue.py::queue_start -> queue worker -> _run_swap directly",
+    "app/run.py --project/--resume -> roop.project_render / project_checkpoint / journal recovery",
+    "app/routes_livecam.py -> roop.virtualcam; separate live stream, not file S1-S4",
+    "app/roop/distributed_render.py -> GOP slices -> child run.py project renders -> concat/remux",
+    "V1 UI/API route mapping: 329/330 HTTP-wrapper callsites are literal static source matches. The remaining react-ui/src/App.jsx:313 POST /api/${action} is source-resolved to pause/resume/stop backend POST routes, but has no runtime execution evidence; the mock source supplement is static only, and POST /api/settings/benchmark_threads remains absent.",
+    "Packaging audit: update.js calls update_manager.py sync while the manifest check expects apply; V2 manifest/lock omission; V1 verify-build postcheck is presence-only and can accept stale dist after failed build",
+    "Legacy UI audit: V2 is default, V1 remains served and imported via @engine, Gradio remains exposed, web_ui is a separate face_engine surface; no safe deletion established",
+    "Distributed CLI has no UI/API/queue caller; its in-memory chunk plan and final mux are separate from writer .resume.json and queue .segments recovery; no multi-GPU runtime evidence",
+    "Queue/project audit found pending-input hashes can be skipped after failed completion, segment recovery can delete a checkpoint-selected path outside its directory, and queue persistence can fail while returning success; source-only, not reproduced",
+    "V2 intake can misreport partially rejected uploads and all-rejected path additions; E2E mock output deletion body differs from V2/production; TermsGate fetch failure marks acknowledged but server still rejects render",
+    "Settings audit: the 323-key consumer ledger is syntactic only; first-run defaults differ from API reset defaults; config_file is exposed and accepted by settings POST then used as the save destination; two config-only stability fields are omitted from save mapping. Source-only risk, no endpoint test.",
+    "Rights audit: seven-file integrity manifest has no rights fields and omits selectable/prewarmed assets; many artifact terms remain unknown; generic downloads set a global unverified TLS context. No network or upstream verification.",
+    "Auth audit: default access trusts loopback only; share bearer is process-lived over HTTP and query tokens cover guarded routes; Origin matching ignores scheme/port and has conditional WebSocket exposure. No browser/DNS/proxy test.",
+    "Faceset audit: V2 writer omits pose_bank/pose_bins and reader defaults absent bank; tests reference selector APIs not found in source search. Static only, no tests run.",
+    "3D geometry audit: mutable arrays/mappings can outlive validation while certification caches by asset hash; shape-valid render buffers can be geometrically inconsistent; unexpected stage exceptions bypass passthrough; setup script installs packages and claims success without rechecking. Static only.",
+    "Face Engine audit: main API imports FE/ONNX Runtime unconditionally; FE reverse-imports app modules and its TensorRT compiler discards transformed graph; separate cache/download fallback and provenance fallback remain source-only; license metadata is not runtime authorization."
+  ],
+  "fixture_sha256": null,
+  "artifact_sha256": [
+    {
+      "path": "docs/audits/2027-v5/P0A.md",
+      "sha256": "8d88e3656e71619a448e15df0a85160007b0dd0ba0c5356c2bc1bf5e383e561d"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-baseline-tree.tsv",
+      "sha256": "b191b23ad50887f84b287822b806f0d736a2853eb542828ed4ec3652eb6dc974"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-default-settings-diff.tsv",
+      "sha256": "a773da0247b74ad534c064ec8cfe6d632a9182066d9b0e70725d5065459c9fba"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-dynamic-loader-sites.tsv",
+      "sha256": "e5afec834fa7f6700a1f1ce5dcbde913d22dd30e0a6f55175f5dcad3b27668e2"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-lfs-inventory.txt",
+      "sha256": "bcf68d91ee382c2d8c75df53b23ca87995ebfc494837749300a0e880bfbb7b4c"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-mock-route-registration-supplement.tsv",
+      "sha256": "79aef43639ec698fcf572cb056bda1fd054b13d79a0d10ef9763d074a08b6b4e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-owner-map.tsv",
+      "sha256": "2ece3452e86d12babe12643716c6604e56fc6610df950e55b877d6dd6200f53b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-api-mock-parity.log",
+      "sha256": "cea485449e775592202588115a4ce809d158207a1ee33ab78dcb2c8e6d6cff95"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-collect.log",
+      "sha256": "ff75c02426f422e0ca5a16d3bac0bc772885e9abf24602f2f8d943c5c3fc30df"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-distributed-render.log",
+      "sha256": "ba782d01d618338b1711b8f9ed2c2e01dc89594d45a55674a3a009687bd5b89b"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-light.log",
+      "sha256": "5351f1d45095015c0e15dc801767f76e26788de50d3f403746fc99ea66d22213"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-settings-generated.log",
+      "sha256": "6a5586aa259283cb7bfcbbb6b6fcb195f76942e3a5ba6f38f1daed17f5a951ff"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-reverify-update-manifest.log",
+      "sha256": "79fc58955e7346c04e78e12cad249fb5a03e3f48a2c5e76159c45ee403126d5e"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-route-catalog.tsv",
+      "sha256": "0310ba482ec28c1a4b8f555d4405dc9a487e4c19ac81968170bd6975d125a499"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-settings-consumer-sites.tsv",
+      "sha256": "9514215689676d1853ac39a29d8f5be41b0f31d544b05b1e98326ff02e68ef32"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-settings-schema.tsv",
+      "sha256": "bc72207c5eadcb9c9bd915bad8513df33ae7931801a3c50c586d04f6ba0d3b34"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-settings-text-references.tsv",
+      "sha256": "8b53fa63b854700f91ce0788607b9ccdb36ef17913dfefb7eb9622a90045bf6f"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-static-import-graph.tsv",
+      "sha256": "6723536873865bca10b19a5e62bdaacc1c999a589d5bf3f56862922366784178"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-tracked-paths.zlist",
+      "sha256": "dd02ebb04754718551018bab8ac1758f99efca93fdd6aafbceb3e4915e8825ba"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-ui-api-calls.tsv",
+      "sha256": "ea44555323823b8219774ce4a2815714f1928b7fd0b2253bba6c732bb5927814"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0A-ui-backend-mock-coverage.tsv",
+      "sha256": "cb9bb78e2ceee27012c34db10f98dd4d69912c2fd0eb14a79baa22748f1ed918"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.json",
+      "sha256": "3b5cd80ffd2118bb4585dea9f0aa0c3bf82effbbfcf2530d4a654c8c0b121c22"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.md",
+      "sha256": "fff5f4f70fc2760a278eca935e19f3fa3ed90047c6860f9274a5caeff1633293"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-heading-index.txt",
+      "sha256": "894b1e37ac8af633b6d5144ef03f383477b181633c71124636d198dafdd20f41"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-section-digests.tsv",
+      "sha256": "abbaecb074bbbe4c5c698015cd514b33f79032638d46ebe336804e766de5e7a3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+      "sha256": "65a504775adfc299d17abaf5c1ee9fbd15fdf68bd8623340521a5bca43ac91d3"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md",
+      "sha256": "50d1f1ac415bb7d10cd876d729ffa5a43feaeda6c6d583c71bc284993ce6d390"
+    }
+  ],
+  "effective_config_sha256": null,
+  "actual_platform_provider": {
+    "platform": "Windows x64 (10.0.26300)",
+    "python_runner": "Python 3.10; app venv absent",
+    "node": "26.13.0; npm 11.20.0; node_modules absent",
+    "gpu_inventory": "RTX 4070 12 GB visible; RTX 3060 Laptop unavailable",
+    "driver": "621.40",
+    "active_provider": "NOT_RUN; no model session or render initialized",
+    "config": "app/config.yaml absent; no owner config read",
+    "validation_runner": "Global Python 3.10 pytest executable plus app/env Python 3.10.20 for repository scripts; model provider NOT_RUN."
+  },
+  "command_results": [
+    {
+      "cwd": "repo root",
+      "command": "git rev-parse HEAD",
+      "level": "L0 read-only repository inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.git-head.log",
+      "log_sha256": "448b944592704d9201853935b5b9d83a17004e32ebe4300371aec65749898432",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0A.git-head"
+    },
+    {
+      "cwd": "repo root",
+      "command": "git status --short --branch",
+      "level": "L0 read-only repository inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.git-status.log",
+      "log_sha256": "bb480773875a239959b7a452e752533e691a38f44545b2a44ce8da5b77034ed3",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0A.git-status"
+    },
+    {
+      "cwd": "repo root",
+      "command": "git ls-files",
+      "level": "L0 read-only repository inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.git-files.log",
+      "log_sha256": "0a349ad94c26770195a0ecac69c3801965181f913f6cd3474efab86d3bdeb5e2",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0A.git-files"
+    },
+    {
+      "cwd": "repo root",
+      "command": "git submodule status",
+      "level": "L0 read-only repository inventory",
+      "exit": 66,
+      "passed": null,
+      "failed": 1,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.submodules.log",
+      "log_sha256": "dfa30298dca18697cc7a72b2194183642f6cff41103f8030419b78b89504b294",
+      "complete": true,
+      "mandatory": false,
+      "requirement_id": "P0A.submodules"
+    },
+    {
+      "cwd": "repo root",
+      "command": "git log -5 --oneline",
+      "level": "L0 read-only repository inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.recent-log.log",
+      "log_sha256": "ed1fb1e9f5c0e654e1c4b811d6813f73ce64580e0bd70426eb7674097514c44b",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0A.recent-log"
+    },
+    {
+      "cwd": "repo root",
+      "command": "python --version",
+      "level": "L0 read-only repository inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.python-version.log",
+      "log_sha256": "4c8807930bb5c57a72aa4f9e80efcbb3456106b6e65287d6a19cacf881afed67",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0A.python-version"
+    },
+    {
+      "cwd": "repo root",
+      "command": "node --version",
+      "level": "L0 read-only repository inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.node-version.log",
+      "log_sha256": "651afd232a6c3af14bb3f23d188493c83c581be4970b84ff6a47714866e3ad7b",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0A.node-version"
+    },
+    {
+      "cwd": "repo root",
+      "command": "npm --version",
+      "level": "L0 read-only repository inventory",
+      "exit": 127,
+      "passed": null,
+      "failed": 1,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.npm-version.log",
+      "log_sha256": "599ee1af440a9a4a82f7fe46f04e095269168e0101eafdcaa06e8b33e0c2c026",
+      "complete": true,
+      "mandatory": false,
+      "requirement_id": "P0A.npm-version"
+    },
+    {
+      "cwd": "repo root",
+      "command": "git grep -n \"S1\\|S2\\|S3\\|S4\" -- app/roop app/tests",
+      "level": "L0 read-only entrypoint inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.runtime-stage-grep.log",
+      "log_sha256": "be2a15018e7f8f0e7481adde1d571fecbe0e195ac4d48c7c533f34c1e501941b",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0A.runtime-stage-grep"
+    },
+    {
+      "cwd": "repo root",
+      "command": "git grep -n \"react-ui-v2\\|start_react\\|start_legacy\" -- \\'*.js\\' \\'*.py\\' \\'*.md\\'",
+      "level": "L0 read-only entrypoint inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.launcher-grep.log",
+      "log_sha256": "33ff29e7fc5c8f891bfa34c581af1ebe5db8e7f7805a687112ff28dbb8fdc86e",
+      "complete": true,
+      "mandatory": true,
+      "requirement_id": "P0A.launcher-grep"
+    },
+    {
+      "cwd": "repo root",
+      "command": "git ls-files --stage",
+      "level": "L0 read-only repository inventory",
+      "exit": 0,
+      "passed": null,
+      "failed": 0,
+      "skipped": 0,
+      "log_path": "docs/audits/2027-v5/evidence/P0A.gitlink-inventory.log",
+      "log_sha256": "a24e3fc53f14b09d4945933711655b92037c7a5b4b7c3ed664bec4640add648b",
+      "complete": true,
+      "mandatory": false,
+      "requirement_id": "P0A.gitlink-inventory"
+    }
+  ],
+  "unlogged_baseline_attempts": [
+    {
+      "command": null,
+      "result": "stage telemetry Registry test passed 8 tests; exact invocation/stdout log hash not retained in the session ledger"
+    },
+    {
+      "command": null,
+      "result": "15 finalize_output tests skipped with ROOP_TEST_LIGHT=1 and failed without it because torch is absent; only synthetic tmp_path media was used; exact command string/log hash not retained"
+    },
+    {
+      "command": null,
+      "result": "12 root launcher JavaScript files passed node --check; exact invocation grouping/stdout log hash not retained"
+    },
+    {
+      "cwd": "repo root then app/",
+      "command": "cd app && py -3.10 -m pytest --collect-only -q",
+      "level": "L1 collection",
+      "exit": 3,
+      "collected": 3744,
+      "passed": null,
+      "failed": null,
+      "skipped": 0,
+      "errors": 160,
+      "log_sha256": null,
+      "result": "collection failed; see baseline ledger",
+      "evidence_status": "UNVERIFIED_NO_HASHED_LOG; superseded by current re-verification"
+    },
+    {
+      "cwd": "repo root",
+      "command": "ROOP_TEST_LIGHT=1 py -3.10 -m pytest -m \"not gpu\"",
+      "level": "L1 light suite",
+      "exit": 2,
+      "passed": null,
+      "failed": null,
+      "skipped": 290,
+      "errors": 40,
+      "deselected": 232,
+      "collected_items": 3888,
+      "log_sha256": null,
+      "result": "baseline failures; not attributed to this change",
+      "evidence_status": "UNVERIFIED_NO_HASHED_LOG; superseded by current re-verification"
+    },
+    {
+      "cwd": "repo root",
+      "command": "PINOKIO_HOME=\"$PWD/.superpowers\" py -3.10 -m pytest app/tests/test_distributed_render.py -q",
+      "level": "L2 synthetic integration",
+      "exit": 0,
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0,
+      "log_sha256": null,
+      "result": "synthetic FFmpeg and monkeypatched orchestration; not multi-GPU hardware",
+      "evidence_status": "UNVERIFIED_NO_HASHED_LOG; superseded by current re-verification"
+    },
+    {
+      "cwd": "repo root",
+      "command": "python scripts/verification/check_api_mock_parity.py",
+      "level": "L1 static contract",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "log_sha256": null,
+      "result": "199 backend routes; 164 mock routes; known drift allowlisted",
+      "evidence_status": "UNVERIFIED_NO_HASHED_LOG; superseded by current re-verification"
+    },
+    {
+      "cwd": "repo root",
+      "command": "python tools/gen_update_manifest.py --check",
+      "level": "L1 generated manifest",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "log_sha256": null,
+      "result": "manifest current at baseline; live updater wiring not proven",
+      "evidence_status": "UNVERIFIED_NO_HASHED_LOG; superseded by current re-verification"
+    },
+    {
+      "cwd": "repo root",
+      "command": "python tools/gen_settings.py --check",
+      "level": "L1 generated settings",
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "log_sha256": null,
+      "result": "generated outputs current; runtime dependencies absent and fallback warnings reported",
+      "evidence_status": "UNVERIFIED_NO_HASHED_LOG; superseded by current re-verification"
+    }
+  ],
+  "baseline": {
+    "source_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+    "inventory": {
+      "tracked_paths": 2612,
+      "tree_objects": 147,
+      "total_git_entries": 2759,
+      "submodules": 0,
+      "tracked_symlinks": 0,
+      "lfs_pointer_count": 7,
+      "tracked_model_weights_under_app_models": 0,
+      "ownership_reference_status": "per-file dynamic references UNVERIFIED"
+    },
+    "known_test_failures": "Python collection and finalizer-suite blockers are documented in contract section 6; no source edits were made.",
+    "source_changes": "none"
+  },
+  "candidate": {
+    "source_changes": "none",
+    "audit_documents": [
+      "docs/audits/UPGRADE_CONTRACT.md",
+      "docs/audits/2027-v5/P0A.md",
+      "docs/audits/2027-v5/P0A.json",
+      "docs/audits/2027-v5/evidence/"
+    ],
+    "end_sha": null
+  },
+  "gates": [
+    {
+      "name": "stage_prompt_acceptance",
+      "decision": "PASS",
+      "evidence": "P0A.md records every required check ID, canonical evidence path, current independent review verdict and carry-forward limits."
+    },
+    {
+      "name": "required_checks",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "All five manifest-required records are hash-bound; current review verdict is PASS_WITH_LIMITS with scoped carry-forward limitations."
+    },
+    {
+      "name": "evidence_hashes",
+      "decision": "PASS",
+      "evidence": "Every immutable evidence artifact is hash-bound and referenced; the mutable shared contract has a path-specific historical-digest limitation."
+    },
+    {
+      "name": "independent_review",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence": "Current independent review p0a_current_independent_review_20261220 returned PASS_WITH_LIMITS for the frozen P0A audit package, reviewing receipt snapshot dd02521fb25428ac069f71447cfdf24fe885893b4785c4f5afd91c59d06d464c and manifest 04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222. This supports the P0A audit only; full-ledger acceptance and runtime/release qualification remain separate."
+    }
+  ],
+  "optional_blockers": [],
+  "fallback": "No application changes. Preserve all uncertain paths; continue sequential work with UNVERIFIED carry-forward, and keep unqualified capabilities disabled or out of release claims.",
+  "rollback": "No source rollback required. If audit documents are rejected, remove only these newly authored docs through an exact owned-path change; do not reset, clean, overwrite user data, or touch original-checkout work.",
+  "reviewer": {
+    "id": "p0a_current_independent_review_20261220",
+    "writer": "P0AReceiptEvidenceReconciliation",
+    "decision": "PASS_WITH_LIMITS",
+    "result": "PASS_WITH_LIMITS",
+    "current_snapshot_reviewed": true,
+    "review_stale_against_final_manifest": false,
+    "recheck_required": false,
+    "progression_disposition": "Independent review supports PASS_WITH_LIMITS for the P0A audit package; stage progression still requires the full ledger validator.",
+    "evidence_path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+    "evidence_sha256": "65a504775adfc299d17abaf5c1ee9fbd15fdf68bd8623340521a5bca43ac91d3",
+    "companion_path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md",
+    "companion_sha256": "50d1f1ac415bb7d10cd876d729ffa5a43feaeda6c6d583c71bc284993ce6d390",
+    "reviewed_receipt_sha256": "dd02521fb25428ac069f71447cfdf24fe885893b4785c4f5afd91c59d06d464c",
+    "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+    "current_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+    "reviewed_revision_note": "The independent review examined the frozen pre-integration receipt snapshot; this final receipt links the immutable review artifact and records the review verdict."
+  },
+  "chief_approval": "USER_DIRECTED_PROGRESS_WITH_LIMITS_NOT_RELEASE_APPROVAL",
+  "ledger_validation": {
+    "gate_evidence": [
+      {
+        "gate": "stage_prompt_acceptance",
+        "status": "PASS",
+        "evidence": "P0A.md records all five required checks, the current review verdict, and explicit carry-forward limits. Stage acceptance remains subject to full-ledger validation.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P0A.md"
+        ],
+        "command_ids": [],
+        "check_ids": [
+          "P0A.REPO-INVENTORY",
+          "P0A.RUNTIME-ENTRYPOINTS",
+          "P0A.API-MOCK-PARITY",
+          "P0A.GENERATED-SETTINGS-MANIFEST",
+          "P0A.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "required_checks",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "All five manifest-required acceptance records are hash-bound; the independent review verdict is PASS_WITH_LIMITS and later-scope limitations are carried to their owners.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json",
+          "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json",
+          "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json",
+          "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json",
+          "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [],
+        "check_ids": [
+          "P0A.REPO-INVENTORY",
+          "P0A.RUNTIME-ENTRYPOINTS",
+          "P0A.API-MOCK-PARITY",
+          "P0A.GENERATED-SETTINGS-MANIFEST",
+          "P0A.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      },
+      {
+        "gate": "evidence_hashes",
+        "status": "PASS",
+        "evidence": "Every immutable declared evidence artifact is hash-bound and referenced; the shared mutable contract has an exact historical-digest limitation.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/P0A-historical.json",
+          "docs/audits/2027-v5/P0A.md",
+          "docs/audits/2027-v5/evidence/P0A-baseline-tree.tsv",
+          "docs/audits/2027-v5/evidence/P0A-default-settings-diff.tsv",
+          "docs/audits/2027-v5/evidence/P0A-dynamic-loader-sites.tsv",
+          "docs/audits/2027-v5/evidence/P0A-lfs-inventory.txt",
+          "docs/audits/2027-v5/evidence/P0A-mock-route-registration-supplement.tsv",
+          "docs/audits/2027-v5/evidence/P0A-owner-map.tsv",
+          "docs/audits/2027-v5/evidence/P0A-reverify-api-mock-parity.log",
+          "docs/audits/2027-v5/evidence/P0A-reverify-collect.log",
+          "docs/audits/2027-v5/evidence/P0A-reverify-distributed-render.log",
+          "docs/audits/2027-v5/evidence/P0A-reverify-light.log",
+          "docs/audits/2027-v5/evidence/P0A-reverify-settings-generated.log",
+          "docs/audits/2027-v5/evidence/P0A-reverify-update-manifest.log",
+          "docs/audits/2027-v5/evidence/P0A-route-catalog.tsv",
+          "docs/audits/2027-v5/evidence/P0A-settings-consumer-sites.tsv",
+          "docs/audits/2027-v5/evidence/P0A-settings-schema.tsv",
+          "docs/audits/2027-v5/evidence/P0A-settings-text-references.tsv",
+          "docs/audits/2027-v5/evidence/P0A-static-import-graph.tsv",
+          "docs/audits/2027-v5/evidence/P0A-tracked-paths.zlist",
+          "docs/audits/2027-v5/evidence/P0A-ui-api-calls.tsv",
+          "docs/audits/2027-v5/evidence/P0A-ui-backend-mock-coverage.tsv",
+          "docs/audits/2027-v5/evidence/P0A.git-files.log",
+          "docs/audits/2027-v5/evidence/P0A.git-head.log",
+          "docs/audits/2027-v5/evidence/P0A.git-status.log",
+          "docs/audits/2027-v5/evidence/P0A.gitlink-inventory.log",
+          "docs/audits/2027-v5/evidence/P0A.launcher-grep.log",
+          "docs/audits/2027-v5/evidence/P0A.node-version.log",
+          "docs/audits/2027-v5/evidence/P0A.npm-version.log",
+          "docs/audits/2027-v5/evidence/P0A.python-version.log",
+          "docs/audits/2027-v5/evidence/P0A.recent-log.log",
+          "docs/audits/2027-v5/evidence/P0A.runtime-stage-grep.log",
+          "docs/audits/2027-v5/evidence/P0A.submodules.log",
+          "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json",
+          "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json",
+          "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json",
+          "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json",
+          "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json",
+          "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.json",
+          "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.md",
+          "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+          "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md",
+          "docs/audits/2027-v5/evidence/v5-stage-heading-index.txt",
+          "docs/audits/2027-v5/evidence/v5-stage-section-digests.tsv"
+        ],
+        "command_ids": [],
+        "check_ids": [],
+        "required": true
+      },
+      {
+        "gate": "independent_review",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Current independent review p0a_current_independent_review_20261220 returned PASS_WITH_LIMITS for the frozen P0A audit package, reviewing receipt snapshot dd02521fb25428ac069f71447cfdf24fe885893b4785c4f5afd91c59d06d464c and manifest 04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222. This supports the P0A audit only; full-ledger acceptance and runtime/release qualification remain separate.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+          "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md",
+          "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": [],
+        "check_ids": [
+          "P0A.INDEPENDENT-REVIEW"
+        ],
+        "required": true
+      }
+    ],
+    "tier_evidence": [
+      {
+        "tier": "L0",
+        "status": "PASS"
+      },
+      {
+        "tier": "L1",
+        "status": "PASS"
+      },
+      {
+        "tier": "L3",
+        "status": "UNVERIFIED"
+      },
+      {
+        "tier": "L4",
+        "status": "UNVERIFIED"
+      },
+      {
+        "tier": "L5",
+        "status": "UNVERIFIED"
+      }
+    ],
+    "required_commands": [
+      {
+        "requirement_id": "P0A.git-head",
+        "command": "git rev-parse HEAD",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.git-head.log",
+        "log_sha256": "448b944592704d9201853935b5b9d83a17004e32ebe4300371aec65749898432",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.git-status",
+        "command": "git status --short --branch",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.git-status.log",
+        "log_sha256": "bb480773875a239959b7a452e752533e691a38f44545b2a44ce8da5b77034ed3",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.git-files",
+        "command": "git ls-files",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.git-files.log",
+        "log_sha256": "0a349ad94c26770195a0ecac69c3801965181f913f6cd3474efab86d3bdeb5e2",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.submodules",
+        "command": "git submodule status",
+        "complete": true,
+        "exit_code": 66,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 1,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.submodules.log",
+        "log_sha256": "dfa30298dca18697cc7a72b2194183642f6cff41103f8030419b78b89504b294",
+        "mandatory": false,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.recent-log",
+        "command": "git log -5 --oneline",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.recent-log.log",
+        "log_sha256": "ed1fb1e9f5c0e654e1c4b811d6813f73ce64580e0bd70426eb7674097514c44b",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.python-version",
+        "command": "python --version",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.python-version.log",
+        "log_sha256": "4c8807930bb5c57a72aa4f9e80efcbb3456106b6e65287d6a19cacf881afed67",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.node-version",
+        "command": "node --version",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.node-version.log",
+        "log_sha256": "651afd232a6c3af14bb3f23d188493c83c581be4970b84ff6a47714866e3ad7b",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.npm-version",
+        "command": "npm --version",
+        "complete": true,
+        "exit_code": 127,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 1,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.npm-version.log",
+        "log_sha256": "599ee1af440a9a4a82f7fe46f04e095269168e0101eafdcaa06e8b33e0c2c026",
+        "mandatory": false,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.runtime-stage-grep",
+        "command": "git grep -n \"S1\\|S2\\|S3\\|S4\" -- app/roop app/tests",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.runtime-stage-grep.log",
+        "log_sha256": "be2a15018e7f8f0e7481adde1d571fecbe0e195ac4d48c7c533f34c1e501941b",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.launcher-grep",
+        "command": "git grep -n \"react-ui-v2\\|start_react\\|start_legacy\" -- \\'*.js\\' \\'*.py\\' \\'*.md\\'",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.launcher-grep.log",
+        "log_sha256": "33ff29e7fc5c8f891bfa34c581af1ebe5db8e7f7805a687112ff28dbb8fdc86e",
+        "mandatory": true,
+        "cwd": "repo root"
+      },
+      {
+        "requirement_id": "P0A.gitlink-inventory",
+        "command": "git ls-files --stage",
+        "complete": true,
+        "exit_code": 0,
+        "skipped": false,
+        "skipped_count": 0,
+        "passed": null,
+        "failed": 0,
+        "log_path": "docs/audits/2027-v5/evidence/P0A.gitlink-inventory.log",
+        "log_sha256": "a24e3fc53f14b09d4945933711655b92037c7a5b4b7c3ed664bec4640add648b",
+        "mandatory": false,
+        "cwd": "repo root"
+      }
+    ],
+    "reviewer": {
+      "id": "p0a_current_independent_review_20261220",
+      "writer": "P0AReceiptEvidenceReconciliation",
+      "decision": "PASS_WITH_LIMITS",
+      "evidence_path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+      "evidence_sha256": "65a504775adfc299d17abaf5c1ee9fbd15fdf68bd8623340521a5bca43ac91d3",
+      "historical_only": false,
+      "current_snapshot_reviewed": true,
+      "reviewed_receipt_sha256": "dd02521fb25428ac069f71447cfdf24fe885893b4785c4f5afd91c59d06d464c",
+      "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+      "current_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222"
+    },
+    "ownership": [
+      {
+        "path": "docs/audits/2027-v5/P0A.json",
+        "owner": "P0A"
+      },
+      {
+        "path": "docs/audits/2027-v5/P0A.md",
+        "owner": "P0A"
+      },
+      {
+        "path": "docs/audits/UPGRADE_CONTRACT.md",
+        "owner": "shared-contract"
+      },
+      {
+        "path": "docs/audits/2027-v5/P0A-historical.json",
+        "owner": "P0A receipt evidence reconciliation"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.gitlink-inventory.log",
+        "owner": "P0A receipt evidence reconciliation"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json",
+        "owner": "P0A receipt evidence reconciliation"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json",
+        "owner": "P0A receipt evidence reconciliation"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json",
+        "owner": "P0A receipt evidence reconciliation"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json",
+        "owner": "P0A receipt evidence reconciliation"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json",
+        "owner": "P0A receipt evidence reconciliation"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A-default-settings-diff.tsv",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A-reverify-collect.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A-reverify-light.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A-reverify-distributed-render.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A-reverify-api-mock-parity.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A-reverify-update-manifest.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A-reverify-settings-generated.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.git-head.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.git-status.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.git-files.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.submodules.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.recent-log.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.python-version.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.node-version.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.npm-version.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.runtime-stage-grep.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/P0A.launcher-grep.log",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.json",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.md",
+        "owner": "P0A receipt and evidence reconciliation; path reconciliation only"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.json",
+        "owner": "Independent P0A current-snapshot reviewer"
+      },
+      {
+        "path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-current-20261219.md",
+        "owner": "Independent P0A current-snapshot reviewer"
+      }
+    ],
+    "blockers": [],
+    "limitations": [
+      "Historical digest is not verifiable for mutable evidence at docs/audits/UPGRADE_CONTRACT.md; later stage updates changed this shared contract.",
+      "The original baseline git status was dirty. No clean-worktree claim is made; initial uncommitted state is not attributed to this read-only audit.",
+      "git submodule status exited 66 because Git for Windows could not create its MSYS Named BaseObjects directory; npm --version exited 127 because npm was unavailable. These commands are non-mandatory, and their outputs remain recorded.",
+      "Baseline collection/light-profile attempts reported 160/40 errors without retained output; the later re-verification logs are retained and report 161 collection errors and 40 light-profile collection errors.",
+      "App runtime, V2 build, authorized media, model rights, RTX 3060 hardware and L3-L5 qualification remain UNVERIFIED; no app runtime, model, or user media was loaded.",
+      "Static route/mock inventory identifies one missing V1 POST mock endpoint and does not verify parameter-handler response semantics or runtime acceptance.",
+      "Ignored local data roots, resource-storage paths, and reparse points are not separately enumerated in the frozen P0A inventory; no private content was opened.",
+      "Per-file dynamic/build/packaging/test/docs references and semantic classification of all 323 settings remain incomplete or UNVERIFIED; protect uncertain paths and close only the items needed by later stages.",
+      "The queue/project audit found checkpoint-selected deletion without containment validation and failure reporting that can claim success after persistence or duration verification failures; these source findings remain unverified at runtime.",
+      "The API audit found a queued swap path that bypasses intended-use refusal and other consent/API trust gaps; the affected execution paths remain unqualified pending security-stage enforcement and tests.",
+      "UNVERIFIED L3: production runtime and model-backed use were not qualified in this read-only audit; carry to the owning V5 qualification stage.",
+      "UNVERIFIED L4: authorized held-out real-media evidence was not available for this audit; carry to the owning V5 qualification stage.",
+      "UNVERIFIED L5: hardware and release qualification were not run for this audit; carry to the owning V5 qualification stage."
+    ],
+    "claims": [],
+    "dependency_receipt_hashes": {},
+    "acceptance_evidence": [
+      {
+        "id": "P0A.REPO-INVENTORY",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Tracked-tree, file, ownership, LFS and gitlink inventory artifacts are recorded. The new index scan exited 0 and found zero gitlink entries. `git submodule status` exited 66 in MSYS and `npm --version` exited 127; the baseline status log is dirty, so no clean-worktree claim is made.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json"
+        ],
+        "command_ids": [
+          "P0A.git-head",
+          "P0A.git-status",
+          "P0A.git-files",
+          "P0A.submodules",
+          "P0A.gitlink-inventory",
+          "P0A.recent-log",
+          "P0A.python-version",
+          "P0A.node-version",
+          "P0A.npm-version"
+        ]
+      },
+      {
+        "id": "P0A.RUNTIME-ENTRYPOINTS",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "The recorded S1-S4 and launcher source-grep commands completed successfully and are linked to the static import/dynamic-loader inventories. This is source-level evidence only; no runtime path or actual S1-S4 render was verified.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json"
+        ],
+        "command_ids": [
+          "P0A.runtime-stage-grep",
+          "P0A.launcher-grep"
+        ]
+      },
+      {
+        "id": "P0A.API-MOCK-PARITY",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "The recorded parity command exited 0. Route and UI/mock coverage artifacts are source-level inventories: 329 of 330 wrapper callsites were mapped, one POST endpoint is missing, and response semantics/runtime acceptance remain unverified.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json"
+        ],
+        "command_ids": []
+      },
+      {
+        "id": "P0A.GENERATED-SETTINGS-MANIFEST",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "The settings generator and update-manifest re-verification logs both exited 0. Settings schema, consumer and defaults-diff inventories are attached; active/effective behavior and semantic consumer closure remain unverified.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json"
+        ],
+        "command_ids": []
+      },
+      {
+        "id": "P0A.INDEPENDENT-REVIEW",
+        "status": "PASS_WITH_LIMITS",
+        "evidence": "Current independent review p0a_current_independent_review_20261220 returned PASS_WITH_LIMITS for the frozen P0A audit package, reviewing receipt snapshot dd02521fb25428ac069f71447cfdf24fe885893b4785c4f5afd91c59d06d464c and manifest 04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222. This supports the P0A audit only; full-ledger acceptance and runtime/release qualification remain separate.",
+        "artifact_paths": [
+          "docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json"
+        ],
+        "command_ids": []
+      }
+    ],
+    "historical_review": {
+      "review_json_path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.json",
+      "review_json_sha256": "3b5cd80ffd2118bb4585dea9f0aa0c3bf82effbbfcf2530d4a654c8c0b121c22",
+      "companion_markdown_path": "docs/audits/2027-v5/evidence/reviews/P0A-independent-review-20261220.md",
+      "companion_markdown_sha256": "fff5f4f70fc2760a278eca935e19f3fa3ed90047c6860f9274a5caeff1633293",
+      "decision": "FAIL",
+      "reviewer_id": "audit_p1_runtime",
+      "writer_id": "audit_receipt_integrity",
+      "reviewed_receipt_sha256": "ab2a62c97119d32bc143fbf635e778489e7d435990da3bb07f530bb2a2123885",
+      "reviewed_manifest_sha256": "969e80884a6aa8ea6c7b996d77a7bbef87903914dbccc3cfb2c26f81bf05d5ae",
+      "current_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+      "current_snapshot_reviewed": false
+    }
+  }
+}

@@ -5,9 +5,10 @@ from roop.degrade import swallowed as _swallowed
 
 import os
 import json
+from datetime import datetime, timezone
 
 import numpy as np
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
 import project_checkpoint as checkpoints
@@ -74,6 +75,7 @@ def _load_into_runtime(record):
             if saved_id and faceset is not None:
                 faceset._source_id = saved_id
             continue
+        api._check_decode_limits_for_image(path)
         faces = extract_face_images(path, (False, 0))
         if not faces:
             raise ValueError(f"no source face could be restored from {path}")
@@ -100,6 +102,7 @@ def _load_into_runtime(record):
 
     target = (record.get("inputs") or {}).get("target") or {}
     target_path = target.get("path")
+    api._check_decode_limits_for_target(target_path)
     api.list_files_process.clear()
     target_context = (record.get("inputs") or {}).get("target_context") or {}
     media_id = target_context.get("target_media_id") or target.get("target_media_id")
@@ -228,6 +231,31 @@ def projects_list():
     return {"projects": result}
 
 
+_BIOMETRIC_VECTOR_KEYS = frozenset({
+    "embedding",
+    "mean_embedding",
+    "normed_embedding",
+    "landmark_2d_106",
+    "landmark_3d_68",
+    "kps",
+})
+
+
+def _strip_biometric_vectors(obj):
+    """Return a copy of obj omitting raw biometric vector fields."""
+    if isinstance(obj, dict):
+        return {
+            k: _strip_biometric_vectors(v)
+            for k, v in obj.items()
+            if k not in _BIOMETRIC_VECTOR_KEYS
+        }
+    if isinstance(obj, list):
+        return [_strip_biometric_vectors(item) for item in obj]
+    if isinstance(obj, tuple):
+        return tuple(_strip_biometric_vectors(item) for item in obj)
+    return obj
+
+
 @router.get("/api/projects/{project_id}")
 def project_detail(project_id: str):
     try:
@@ -235,7 +263,90 @@ def project_detail(project_id: str):
     except (OSError, ValueError, json.JSONDecodeError):
         return JSONResponse(status_code=404, content={"message": "project not found"})
     record = _recover_stale(record)
-    return {"project": checkpoints.summarize(record, _validated(record)), "record": record}
+    public_record = _strip_biometric_vectors(record)
+    public_record.pop("consent_records", None)
+    return {
+        "project": checkpoints.summarize(record, _validated(record)),
+        "record": public_record,
+    }
+
+
+@router.get("/api/projects/{project_id}/consent")
+def project_consent_status(project_id: str):
+    """Expose consent state without source paths or content digests."""
+    try:
+        record = checkpoints.load(project_id)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return JSONResponse(status_code=404, content={"message": "project not found"})
+    public = []
+    for item in record.get("consent_records") or []:
+        if not isinstance(item, dict):
+            continue
+        public.append({
+            "record_id": (item.get("record_id")
+                          if isinstance(item.get("record_id"), str) else None),
+            "subject_id": (item.get("subject_id")
+                           if isinstance(item.get("subject_id"), str) else None),
+            "target_ids": (
+                [value for value in item.get("target_ids", []) if isinstance(value, str)]
+                if isinstance(item.get("target_ids"), list) else []),
+            "operations": (
+                [value for value in item.get("operations", []) if isinstance(value, str)]
+                if isinstance(item.get("operations"), list) else []),
+            "granted_at": (item.get("granted_at")
+                           if isinstance(item.get("granted_at"), str) else None),
+            "expires_at": (item.get("expires_at")
+                           if isinstance(item.get("expires_at"), str) else None),
+            "revoked_at": (item.get("revoked_at")
+                           if isinstance(item.get("revoked_at"), str) else None),
+        })
+    return {"consent_records": public}
+
+
+@router.post("/api/projects/{project_id}/consent/revoke")
+def project_consent_revoke(project_id: str, payload: dict = Body(default={})):
+    """Revoke one or every project consent record and stop its active render."""
+    record_id = payload.get("record_id") if isinstance(payload, dict) else None
+    if record_id is not None and not isinstance(record_id, str):
+        return JSONResponse(status_code=400, content={"message": "record_id must be a string"})
+    from roop import consent_record
+    import routes_queue
+    api = _api()
+    # Match the worker's queue->checkpoint lock order. A worker cannot create a
+    # new consent record from its ephemeral queue attestation between this
+    # revocation and disabling pending jobs.
+    with routes_queue._lock:
+        with checkpoints._RECORD_LOCK:
+            try:
+                record = checkpoints.load(project_id)
+            except (OSError, ValueError, json.JSONDecodeError):
+                return JSONResponse(status_code=404, content={"message": "project not found"})
+            items = list(record.get("consent_records") or [])
+            matches = [item for item in items if isinstance(item, dict)
+                       and (record_id is None or item.get("record_id") == record_id)]
+            if not matches:
+                return JSONResponse(status_code=404, content={"message": "consent record not found"})
+            now = datetime.now(timezone.utc).isoformat()
+            revoked_ids = []
+            revoked_records = []
+            updated = []
+            for item in items:
+                if isinstance(item, dict) and (record_id is None or item.get("record_id") == record_id):
+                    item = consent_record.revoke(item, now)
+                    revoked_ids.append(item.get("record_id"))
+                    revoked_records.append(item)
+                updated.append(item)
+            record["consent_records"] = updated
+            checkpoints.save(record)
+            revoke_previews = getattr(api, "_revoke_preview_consents_for_project_records", None)
+            if callable(revoke_previews):
+                revoke_previews(revoked_records)
+        disabled_jobs = routes_queue.revoke_project_jobs(project_id)
+    if (getattr(api, "_active_project_id", "") == project_id
+            and getattr(api, "_progress", {}).get("processing")):
+        api.stop_swap()
+    return {"project_id": project_id, "revoked_record_ids": revoked_ids,
+            "disabled_queue_jobs": disabled_jobs}
 
 
 @router.post("/api/projects/{project_id}/validate")
@@ -257,7 +368,6 @@ def project_load(project_id: str):
         record = checkpoints.load(project_id)
     except (OSError, ValueError, json.JSONDecodeError):
         return JSONResponse(status_code=404, content={"message": "project not found"})
-    record = _recover_stale(record)
     # Loading only reads the record back into the Studio, so a settings, provider or hardware
     # difference is a warning here (Resume stays strict) and a refusal never rewrites its state.
     blockers = checkpoints.load_blockers(record)
@@ -266,7 +376,24 @@ def project_load(project_id: str):
             "message": "; ".join(blockers), "reasons": blockers,
             "project": checkpoints.summarize(record, blockers)})
     warnings = _validated(record)
+    from update_lock import try_acquire_runtime_lease
     try:
+        runtime_lease = try_acquire_runtime_lease()
+    except Exception as exc:
+        _swallowed("routes_projects.py:project_load.runtime_lease", exc, "returning 503", strict=False)
+        return JSONResponse(status_code=503, content={
+            "message": f"project load admission could not verify updater state: {exc}"})
+    if runtime_lease is None:
+        return JSONResponse(status_code=409, content={
+            "message": "an update transaction is active or awaiting recovery; retry project load after it finishes"})
+    try:
+        record = _recover_stale(record)
+        blockers = checkpoints.load_blockers(record)
+        if blockers:
+            return JSONResponse(status_code=409, content={
+                "message": "; ".join(blockers), "reasons": blockers,
+                "project": checkpoints.summarize(record, blockers)})
+        warnings = _validated(record)
         api = _api()
         if getattr(api, "_progress", {}).get("processing"):
             return JSONResponse(status_code=409, content={
@@ -278,6 +405,8 @@ def project_load(project_id: str):
         _swallowed("routes_projects.py:182", exc, "fallback continued")
         reason = f"project inputs could not be reloaded: {exc}"
         return JSONResponse(status_code=409, content={"message": reason, "reasons": [reason]})
+    finally:
+        runtime_lease.release()
     from roop import project_io
     payload = (record.get("settings") or {}).get("payload") or {}
     return {"project": checkpoints.summarize(record), "state": state, "warnings": warnings,
@@ -287,16 +416,60 @@ def project_load(project_id: str):
 
 
 @router.post("/api/projects/{project_id}/resume")
-def project_resume(project_id: str):
+def project_resume(project_id: str, payload: dict = Body(default={})):
+    # Project recovery can touch checkpoint files, load identity-bearing media
+    # into runtime state, or wake an already-paused worker. Refuse before any
+    # of those side effects, using the same gate as a fresh /api/swap.
+    refused = _api()._terms_refusal()
+    if refused is not None:
+        return refused
+    consent_attested = isinstance(payload, dict) and payload.get("consent_attested") is True
     try:
         record = checkpoints.load(project_id)
     except (OSError, ValueError, json.JSONDecodeError):
         return JSONResponse(status_code=404, content={"message": "project not found"})
-    record = _recover_stale(record)
-    reasons = _validated(record)
-    if reasons:
-        return _failure(record, reasons)
+    api = _api()
+    # A paused in-process worker already owns the admission lease for its full
+    # lifetime. Reuse that lease and wake it directly; taking a second lock
+    # would reject the legitimate continuation.
+    active_paused_worker = (
+        record.get("state") == "PAUSED"
+        and getattr(api, "_active_project_id", "") == project_id
+        and getattr(api, "_progress", {}).get("processing"))
+    runtime_lease = None
+    if not active_paused_worker:
+        from update_lock import try_acquire_runtime_lease
+        try:
+            runtime_lease = try_acquire_runtime_lease()
+        except Exception as exc:
+            _swallowed("routes_projects.py:project_resume.runtime_lease", exc, "returning 503", strict=False)
+            return JSONResponse(status_code=503, content={
+                "message": f"project resume admission could not verify updater state: {exc}"})
+        if runtime_lease is None:
+            return JSONResponse(status_code=409, content={
+                "message": "an update transaction is active or awaiting recovery; retry resume after it finishes"})
+    transferred = False
     try:
+        try:
+            changed = checkpoints.finalize_inputs(project_id)
+        except Exception as exc:
+            _swallowed("routes_projects.py:project_resume.finalize_inputs", exc, "returning 409", strict=False)
+            changed = [f"project inputs could not be verified: {exc}"]
+        if changed:
+            return JSONResponse(status_code=409, content={
+                "message": "project inputs changed or could not be verified",
+                "reasons": changed})
+        allowed, consent_reason = api._authorize_project_consent(
+            project_id, {"consent_attested": True} if consent_attested else {}, "resume")
+        if not allowed:
+            return JSONResponse(status_code=403, content={
+                "message": "project-specific authorization required: " + consent_reason,
+                "consent_required": True})
+        record = checkpoints.load(project_id)
+        record = _recover_stale(record)
+        reasons = _validated(record)
+        if reasons:
+            return _failure(record, reasons)
         from roop.journal import verify_and_recover_segments
         checkpoint_data = record.get("checkpoint") or {}
         segs = list(checkpoint_data.get("segments") or [])
@@ -308,17 +481,25 @@ def project_resume(project_id: str):
             checkpoints.save(record)
         # A paused in-process project already owns the live worker and model
         # sessions. Wake that worker instead of reloading globals underneath it.
-        api = _api()
-        if (record.get("state") == "PAUSED" and
-                getattr(api, "_active_project_id", "") == project_id and
-                getattr(api, "_progress", {}).get("processing")):
+        if active_paused_worker:
             return api.resume_swap()
-        _load_into_runtime(record)
         import routes_queue
         if record.get("job_id"):
-            return routes_queue.resume_project_job(project_id)
-        payload = dict((record.get("settings") or {}).get("payload") or {})
-        return _api()._start_existing_project(project_id, payload)
+            # The queue runner will acquire its own lease before persisting a
+            # runnable state. Do not initialize global model/source state here.
+            return routes_queue.resume_project_job(project_id, consent_attested=False)
+        _load_into_runtime(record)
+        saved_payload = dict((record.get("settings") or {}).get("payload") or {})
+        saved_payload["_consent_operation"] = "resume"
+        saved_payload.pop("consent_attested", None)
+        response = api._start_existing_project(
+            project_id, saved_payload, runtime_lease=runtime_lease)
+        transferred = (runtime_lease is not None and isinstance(response, dict)
+                       and response.get("status") == "started")
+        return response
     except Exception as exc:
         _swallowed("routes_projects.py:211", exc, "fallback continued")
         return _failure(record, [f"project could not be loaded: {exc}"])
+    finally:
+        if runtime_lease is not None and not transferred:
+            runtime_lease.release()

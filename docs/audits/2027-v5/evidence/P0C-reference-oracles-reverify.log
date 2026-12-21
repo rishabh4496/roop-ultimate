@@ -1,0 +1,7 @@
+COMMAND: py -3.10 docs/audits/2027-v5/evidence/P0C-reference-runner.py ../../roop_ultimate_2027_master_upgrade_playbook_v5.md
+EXIT=103
+Python 3.10 not found!
+
+ -3.15-64Installed Pythons found by py Launcher for Windows *
+
+Requested Python version (3.10) not installed, use -0 for available pythons

@@ -346,7 +346,10 @@ class TestFaceSwapperIntegration(unittest.TestCase):
                 'landmark_3d_68': None
             })()
 
-            swapped = swap_face(source_face, target_face, frame)
+            # Keep geometry test offline under P1B admission without downloading inswapper_128.onnx.
+            from unittest.mock import patch
+            with patch('roop.processors.frame.face_swapper.get_face_swapper', return_value=None):
+                swapped = swap_face(source_face, target_face, frame)
             self.assertEqual(swapped.shape, (h, w, 3))
             self.assertEqual(swapped.dtype, np.uint8)
             self.assertTrue(np.isfinite(swapped).all())

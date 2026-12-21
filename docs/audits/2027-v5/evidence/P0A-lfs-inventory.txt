@@ -1,0 +1,7 @@
+a86df433a470c2b123dbcc4b3e93b7ba00f261a862e5a5b8c747764dc5d6c147 * app/docs/screenshot.png
+0080e1b3474e7b401a2a624900c42ee5ba87e4c1d4102e925f01e0b66320e49a * docs/perf/stage9/ui_history_report.png
+a876964437ad0ddce2362228580fd43961aaa78234831acb59c710dee490a90d * docs/perf/stage9/ui_processing_live.png
+e23f5ae96e42c43d6d7f5cf8e0f965078cb72ceec201b09b049c488e98914792 * docs/perf/stage9/ui_processing_report.png
+89027544c5a97fbce380bd4c5ce9069acdfd900f4a767aff2ba5be12ed5704ac * docs/perf/stage9/ui_settings_report.png
+9c4a549da4ef2eeffb348e263067aa166f8756b6861e4dfbd4dfcddee685904f * icon.png
+881ffbcaafc212e49addad08846a5b82761355fa20624253af3477ba33262c5c * react-ui/src/assets/hero.png

@@ -1,0 +1,120 @@
+{
+  "reviewer_id": "P2C_Independent_Final_20261220",
+  "writer_id": "implementation author not attributable from shared-worktree artifacts",
+  "stage": "P2C",
+  "title": "Independent final review of P2C identity namespaces, association, and render eligibility",
+  "decision": "FAIL",
+  "decision_basis": "The focused saved suites pass, and strict model namespace admission, same-space aggregation, rights checks, and current-frame permission checks are present. P2C still cannot be bound: the production selected-face caller omits margin calibration, and the single-person/multiple-candidate route invokes global assignment at margin 0.0, accepting any strictly better assignment. The durable track prepass also uses an uncalibrated nonzero margin and does not use the validated motion-innovation gate. These are live identity-routing paths, not merely absent real-media evidence, and conflict with playbook lines 414 and 419. PASS_WITH_LIMITS would overstate the current fail-closed behavior.",
+  "scope": "Read-only review in G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027 against the authoritative V5 playbook at G:/pinokio/api/roop-ultimate/roop_ultimate_2027_master_upgrade_playbook_v5.md:408-420. Reviewed selected routing and production callers; durable association, cost and motion paths; permission DTO and paste gate; strict recognition admission, namespace aggregation/persistence, bystander and swapper boundaries; temporal reset; the two P2C synthetic matrices; and the supplied focused logs. No source files were edited and no test command was run by this reviewer.",
+  "file_hashes": {
+    "authoritative_playbook:G:/pinokio/api/roop-ultimate/roop_ultimate_2027_master_upgrade_playbook_v5.md": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+    "app/roop/selected_routing.py": "e633aa905aeeb44f76047349b99bf42984a4bae428060b92a6ee3b87d2c49b16",
+    "app/roop/procmgr_tracking.py": "0ac7116fcd562ef8206f1fb549c22a58ca91804a49acf8b453282e2a3c0fc8e2",
+    "app/roop/tracker.py": "801724a79cc37c3aeb13aa2f3142786f8d4095b86378179ef0e24e9c98fa99ff",
+    "app/roop/association_cost.py": "ab9c9573097e3e819815a26c64d372c733f29fa0a7d1030d7400b51deff33717",
+    "app/roop/recognition_registry.py": "ae4fcc163b7d158a1db315b3948f229aa289d0c04162e13a01f722ed52320fac",
+    "app/roop/recognizer_adaface.py": "b581083e51607e947c127961e0fcc0dd534fc2f206714bed5a591a86bd16a665",
+    "app/roop/face_util.py": "e86c547a0b09cf28481cd54a9a716c03b39d1d79bedd356c8b39a6ce6268ee29",
+    "app/roop/processors/FaceSwapInsightFace.py": "756e45c0a1b9e5c569f3b4be2ce619e44d8524e74fc35496221f283daa2aeae6",
+    "app/roop/track_permission.py": "cccee226baaa930f74b92fa20f19fe502c340f1446576ceda0826f7f29693303",
+    "app/roop/ProcessMgr.py": "d54ffe9e42b3eaddb8cc1b399e01a6f03492ef764d8510a01335fb81a12e7369",
+    "app/roop/face_bank.py": "f117b783d61ae3ab2ab8c679e9b60d2c566c3451700e5b27ae6b8890934e0b8d",
+    "app/roop/face_clustering.py": "7e7423f6c530c28fe5410f354bff485653c3809f7610e0f9ceabf643eab43b3d",
+    "app/roop/faceset_v2.py": "5efb02292fce48f3e012ad90c30d16c90bd7b07d8d0c53f3e6429d60c7a71675",
+    "app/roop/bystander_bank.py": "f5c0868dc354da72128ddb721bb5244ca30b8354e93b0a2b782d9e701c97828f",
+    "app/roop/swapper_contract.py": "05709f78ba10f6c8bdda71841ce08304403f2fcd1bcfe5422f61e4357ff7b7ea",
+    "app/source_gallery.py": "5a482c0eec1106e53eb724a01592f294c3a0f6614115d7982072650878b1f5ad",
+    "app/roop/scene_detector.py": "254aaa2452f4cb54b938e5419f2e7571e384fd7b43e4ee2bb79cf908d63c6d2b",
+    "app/routes_identity_lab.py": "de90d7078cee62074e379faf3de702160dfe2ea9b7ce1654f0c41e7393c53f4f",
+    "app/tests/test_selected_face_regression.py": "61ecc1d0bca4c7dc2b76f594fd65c60ed0b579f193f73e678fd3ae971fb9b4a7",
+    "app/tests/test_p2c_identity_hardening.py": "14529ae1bbc2b16c9840511788871c5ddf10bdf100e9ba2ad7df1764a45b3fb0",
+    "app/tests/test_p2c_namespace_aggregation.py": "b535d01580f4ad9d77a981f46d65db34482bcf5b922ef6782d4ad3440be5c0a6",
+    "app/tests/test_p2c_embedding_accumulator.py": "ac33b047bbb2c28b3c77de50ff3366ef09106d6b84ddf8c8df9921996a8f8f24",
+    "app/tests/test_p2c_swapper_embedding_namespace.py": "53b2e5b49f50df5fea23de388b32b6488c84f0302464ab3e987d656e0d6e7d0e",
+    "app/tests/test_track_permission.py": "950214b26508af188813096e7a4e9feb1b5af63613ca9215bcaa869ff4059c3f",
+    "app/tests/test_temporal_occlusion.py": "ffb0186341814879325788c35681fef2e675822393fc3c1c054018dc581e63cf",
+    "app/tests/test_multi_identity_assignment.py": "f4e1efed488c3018e0cfbd352381489634e47ee5e5107d7c7e2838678a749116",
+    "docs/audits/2027-v5/evidence/matrices/P2C.association-matrix.synthetic.json": "50f35d3c6fadb9e6c93f13d758841dd4c5f95e1a250bc6cb92358a35a31416c6",
+    "docs/audits/2027-v5/evidence/matrices/P2C.actual-eligible-swap-matrix.synthetic.json": "e8540bb1905863c332819120b1f4a59328cf0918d8dd76bee0e6b5571c6e4d90",
+    "docs/audits/2027-v5/evidence/logs/P2C-coordinated-focused-20261220T212501Z.log": "b3b9f3a1704f32d0890250da7e5f389e2cf66dbc1f45b126eecfcca96af54f17",
+    "docs/audits/2027-v5/evidence/logs/P2C-identity-tests-20261220T212729Z.log": "b3deb87559785986f6ef3e38d3d0ca68663f20d84ff54dd24e073e37dd803610"
+  },
+  "commands": [
+    {
+      "id": "P2C.coordinated-focused-saved-log",
+      "cwd": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027",
+      "command": "No command was run by this reviewer; inspected the saved log (the exact invocation is not present in the log).",
+      "result": "489 passed, 5 skipped, 3 warnings, 17 subtests passed in 29.21s; EXIT=0."
+    },
+    {
+      "id": "P2C.identity-tests-saved-log",
+      "cwd": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027",
+      "command": "No command was run by this reviewer; inspected the saved log (the exact invocation is not present in the log).",
+      "result": "199 passed, 5 skipped, 1 warning, 14 subtests passed in 16.30s; EXIT=0."
+    },
+    {
+      "id": "P2C.synthetic-matrices",
+      "cwd": "G:/pinokio/api/roop-ultimate/.worktrees/feat-roop-ultimate-2027",
+      "command": "Read both saved JSON artifacts; no matrix capture was run by this reviewer.",
+      "result": "Both are explicitly SYNTHETIC_ONLY. The selected-route matrix covers exact tie abstention and a 0.1 gap, but no single-person near-tie case. The durable matrix labels a successful assignment as an association hypothesis and records margin_calibrated=false and motion_gate_available=false. Neither proves authorized model use, current-frame render permission, pixel commit, real-media behavior, or a render."
+    }
+  ],
+  "findings": [
+    {
+      "id": "P2C-01",
+      "status": "open_acceptance_blocker",
+      "severity": "high",
+      "summary": "The single-person route accepts an uncalibrated near-tie. Production ProcessMgr calls compute_selected_assignment without assignment_margin or calibration evidence. When there is one target group and multiple candidate faces, single_person is true; the helper therefore uses margin=0.0 and accepts any strictly lower-cost global assignment (gap greater than floating tolerance). Exact ties abstain, but a near-tie such as distances 0.10 and 0.11 can route the source to one face. Current near-tie test coverage is for multi-person and is withheld; the synthetic single-person matrix has an exact tie and a 0.1 gap, not a near tie. This leaves an ambiguity path that can select the wrong face/bystander. P2C cannot pass with limits while this production path remains enabled without calibrated margin evidence.",
+      "paths": ["app/roop/selected_routing.py:111-124", "app/roop/selected_routing.py:331-352", "app/roop/selected_routing.py:443-451", "app/roop/ProcessMgr.py:5260-5264", "app/tests/test_selected_face_regression.py:296-323", "docs/audits/2027-v5/evidence/matrices/P2C.association-matrix.synthetic.json"]
+    },
+    {
+      "id": "P2C-02",
+      "status": "open_acceptance_blocker",
+      "severity": "high",
+      "summary": "Durable track binding still uses an uncalibrated nonzero assignment margin. The current code records margin_calibrated=false and motion_gate_available=false after the global assignment, but it has already passed gate_margin into the solver and uses the returned pairs to bind tracks. The synthetic durable matrix accurately exposes this as an assigned hypothesis, not permission. Marking evidence uncalibrated is truthful reporting but does not itself prevent this assignment from influencing source-track binding. P2C requires margin evidence in calibrated units and one-to-one ambiguity handling; until calibration exists, this path needs a fail-closed policy or a narrower proven contract.",
+      "paths": ["app/roop/procmgr_tracking.py:2347-2357", "app/roop/procmgr_tracking.py:2630-2642", "app/roop/procmgr_tracking.py:2665-2673", "docs/audits/2027-v5/evidence/matrices/P2C.association-matrix.synthetic.json"]
+    },
+    {
+      "id": "P2C-03",
+      "status": "open_evidence_gap",
+      "severity": "medium",
+      "summary": "Motion innovation is implemented with Cholesky and finite/SPD refusal in FaceTracker, but its chi-square(4) 99% threshold is explicitly theoretical and not empirically calibrated. The production whole-clip prepass calls composite_cost, which explicitly has bbox/velocity history without predictive covariance and makes no Mahalanobis-motion claim; its normalized IoU, identity, keypoint, and pose weights are also not shown calibrated by P2C evidence. The P2C synthetic durable matrix records motion_gate_available=false for this path. This does not mean all runtime tracking lacks NIS; it means the association path supplying durable source binding is not proven against the playbook's calibrated-motion and calibrated-term requirements.",
+      "paths": ["app/roop/tracker.py:142-144", "app/roop/tracker.py:361-387", "app/roop/tracker.py:513-532", "app/roop/association_cost.py:21-27", "app/roop/association_cost.py:141-152", "app/roop/procmgr_tracking.py:935-943"]
+    },
+    {
+      "id": "P2C-04",
+      "status": "carried_forward_contract_gap",
+      "severity": "medium",
+      "summary": "The permission DTO correctly separates identity from rendering, binds permission to run generation/frame/source, and denies coasted, imputed, occluded, and unknown observations at the final process_face render gate. For partial visibility, however, ProcessMgr supplies only mask_available=(_img_mask is not None); the DTO carries no ownership receipt or qualified-mask provenance. The gate is before paste and is covered by a source-order test, but the reviewed evidence does not prove that every non-None partial mask is a qualified ownership/final-protection mask. Keep final pixel ownership and mask qualification with P2D; do not claim pixel-level permission proof from P2C.",
+      "paths": ["app/roop/track_permission.py:103-112", "app/roop/ProcessMgr.py:6896-6906", "app/tests/test_track_permission.py:88-125", "docs/audits/2027-v5/evidence/matrices/P2C.actual-eligible-swap-matrix.synthetic.json"]
+    },
+    {
+      "id": "P2C-05",
+      "status": "verified_in_code_and_focused_tests",
+      "severity": "informational",
+      "summary": "The audited namespace path is substantially sound: buffalo_l embedding IDs are stamped only after strict admission of every bundle file and exact w600k SHA match; AdaFace checks the registered contract and rights/admission status before session creation; banks and aggregation retain full model embedding_space_id values and reject mixed spaces; swapper source vectors are checked against the admitted default namespace. Production bystander-bank callers pass the active registered namespace and matching vector key. No reachable cross-space bank feed was found in the reviewed callers. This is code/test evidence, not proof that a deployed model's rights are currently authorized.",
+      "paths": ["app/roop/face_util.py:279-340", "app/roop/face_util.py:1174-1188", "app/roop/recognizer_adaface.py:119-169", "app/roop/procmgr_tracking.py:2321-2335", "app/roop/procmgr_tracking.py:2404-2429", "app/roop/swapper_contract.py", "app/tests/test_p1b_faceanalysis_admitted_bundle.py", "app/tests/test_p2c_namespace_aggregation.py", "app/tests/test_p2c_swapper_embedding_namespace.py"]
+    },
+    {
+      "id": "P2C-06",
+      "status": "verified_in_code_and_focused_tests",
+      "severity": "informational",
+      "summary": "The audited recognition acquisition/session path fails closed on blocked rights or unadmitted bytes; no hidden fallback to a restricted recognizer was found in these paths. This does not establish that current real assets have authorized rights: the matrices explicitly set authorized_model_use_proven=false, and this review did not perform a rights adjudication.",
+      "paths": ["app/roop/recognition_registry.py:199-205", "app/roop/recognition_registry.py:247-266", "app/roop/recognizer_adaface.py:119-169", "app/tests/test_recognizer_adaface.py:182-236", "app/tests/test_p1b_faceanalysis_admitted_bundle.py"]
+    },
+    {
+      "id": "P2C-07",
+      "status": "verified_in_code_and_focused_tests",
+      "severity": "informational",
+      "summary": "The current cut-reset implementation clears the temporal occlusion state, with a dedicated test exercising shared and active engines. Coast/imputed continuity is separated from render permission, and a missing or stale permission at the render gate returns the original frame before paste. The reviewed code does not establish final mask ownership or rendered pixel fidelity.",
+      "paths": ["app/roop/scene_detector.py:116-124", "app/tests/test_temporal_occlusion.py:142-157", "app/roop/track_permission.py:103-112", "app/roop/ProcessMgr.py:6896-6906", "app/tests/test_track_permission.py:66-125"]
+    }
+  ],
+  "limitations": [
+    "P2C-coordinated-focused log: 489 passed, 5 skipped, 3 warnings, 17 subtests; exit 0. P2C-identity-tests log: 199 passed, 5 skipped, 1 warning, 14 subtests; exit 0. The exact pytest invocation is not embedded in either saved log. This reviewer did not rerun tests.",
+    "Both P2C matrices are synthetic-only. They prove production decision functions were called for synthetic cases, not authorized model use, calibrated thresholds, current-frame render permission, pixel commit/swap success, human-reviewed identity, or real-media behavior.",
+    "No consented subject-disjoint calibration, FAR/FRR intervals/denominators/strata, held-out tracking metrics, real-media association run, or human-reviewed applied-source evidence was present in the reviewed artifacts.",
+    "The durable assignment matrix's field eligible_swap_matrix means an assigned source-track hypothesis for the durable prepass; the selected-route matrix means a pair pending with an available source. Neither matrix encodes the final current-frame permission or P2D ownership result. The artifact's explicit semantics avoid claiming a render, but the names should not be read as proof of output pixels.",
+    "The P2C implementation author was not identifiable from the reviewed repository artifacts; writer_id is recorded as unattributed rather than guessed."
+  ]
+}

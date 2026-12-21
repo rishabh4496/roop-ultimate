@@ -207,15 +207,34 @@ class TargetPersonIdentityTests(unittest.TestCase):
                          {ids[0]: "source-a", ids[1]: "source-b"})
 
     def test_autocluster_explicitly_invalidates_old_mapping(self):
+        from roop.recognition_registry import get_model_spec
         self._add("a.mp4")
-        records = self._configure(0, [types.SimpleNamespace(embedding=np.ones(3)),
-                                     types.SimpleNamespace(embedding=np.zeros(3))], {})
+        space_id = get_model_spec("default").embedding_space_id
+        a, b = np.zeros(512, np.float32), np.zeros(512, np.float32)
+        a[0], b[1] = 1.0, 1.0
+        records = self._configure(0, [types.SimpleNamespace(embedding=a, embedding_space_id=space_id),
+                                     types.SimpleNamespace(embedding=b, embedding_space_id=space_id)], {})
         ids = [r["target_person_id"] for r in records]
         state.active_target_person_source_mapping = {ids[0]: "source-a", ids[1]: "source-b"}
         response = api.target_autocluster({"target_media_id": state.active_target_media_id})
         self.assertTrue(response["mappings_invalidated"])
         self.assertEqual(state.active_target_person_source_mapping, {})
         self.assertTrue(all(pid not in ids for pid in roop_globals.TARGET_FACE_PERSON_IDS))
+
+    def test_autocluster_refuses_unknown_or_mixed_recognition_spaces(self):
+        from roop.recognition_registry import get_model_spec
+        media = self._add("a.mp4")
+        arc = get_model_spec("default").embedding_space_id
+        ada = get_model_spec("adaface").embedding_space_id
+        first, second = np.zeros(512, np.float32), np.zeros(512, np.float32)
+        first[0], second[1] = 1.0, 1.0
+        for spaces in ((None, None), (arc, ada)):
+            faces = [types.SimpleNamespace(embedding=first, embedding_space_id=spaces[0]),
+                     types.SimpleNamespace(embedding=second, embedding_space_id=spaces[1])]
+            self._configure(0, faces, {})
+            response = api.target_autocluster({"target_media_id": media})
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("recognition namespace", response.body.decode("utf-8"))
 
     def test_invalid_person_and_source_fail_structured(self):
         self._add("a.mp4")

@@ -1,0 +1,67 @@
+**********************
+PowerShell transcript start
+Start time: 20261221132955
+Username: RISHABH\rishr
+RunAs User: RISHABH\rishr
+Configuration Name: 
+Machine: RISHABH (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1216-1161-0_26.1216.1161.0_x64__3k8sg7r9htsxt\dependencies\native\powershell\pwsh.exe -Command try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}
+# PowerShell/PowerShell#27899: a denied ancestor can leave $PWD unset and the
+# filesystem drive at its root. Use the process cwd without resolving it again.
+# A successful startup or a profile that changed location has already set $PWD.
+& {
+    if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { return }
+    if ($null -ne $ExecutionContext.SessionState.PSVariable.GetValue('global:PWD')) { return }
+    $drive = $ExecutionContext.SessionState.Drive.Current
+    $cwd = [Environment]::CurrentDirectory
+    if ($drive.Provider.Name -eq 'FileSystem' -and !$drive.CurrentLocation -and
+        $drive.Root -eq [IO.Path]::GetPathRoot($cwd) -and $cwd.Length -gt $drive.Root.Length) {
+        $drive.CurrentLocation = $cwd.Substring($drive.Root.Length)
+        Microsoft.PowerShell.Utility\Set-Variable -Name PWD -Scope Global -Value $ExecutionContext.SessionState.Path.CurrentLocation -Force
+    }
+}
+$ErrorActionPreference = 'Continue'
+$logPath = Join-Path (Resolve-Path '..\docs\audits\2027-v5\evidence') ('P7D-react-preflight-' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '.log')
+Start-Transcript -Path $logPath -Force
+Write-Output ('WORKTREE=' + (Get-Location).Path)
+Write-Output ('NODE=' + (node --version))
+Write-Output ('NPM=' + (npm --version))
+$gate = 'npm ci'
+Write-Output ('RUN ' + $gate)
+npm ci
+$exitCode = $LASTEXITCODE
+if ($exitCode -eq 0) {
+  foreach ($name in @('lint','typecheck','types:check','atier:check','verify:atier','build','verify:offline','test:render-checks','test:e2e')) {
+    $gate = 'npm run ' + $name
+    Write-Output ('RUN ' + $gate)
+    npm run $name
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) { break }
+  }
+}
+Write-Output ('FINAL_EXIT=' + $exitCode)
+Stop-Transcript
+Write-Output ('LOG=' + $logPath)
+exit $exitCode
+Process ID: 35448
+PSVersion: 7.7.0
+PSEdition: Core
+GitCommitId: 7.7.0
+OS: Microsoft Windows 10.0.26300
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+Transcript started, output file is G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\docs\audits\2027-v5\evidence\P7D-react-preflight-20261221T075955Z.log
+WORKTREE=G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\react-ui-v2
+NODE=v26.13.0
+NPM=11.20.0
+RUN npm ci
+
+FINAL_EXIT=1
+**********************
+PowerShell transcript end
+End time: 20261221133107
+**********************

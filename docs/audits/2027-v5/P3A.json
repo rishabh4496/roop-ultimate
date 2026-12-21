@@ -1,0 +1,54 @@
+{
+  "id": "P3A",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/roop/profile_feather.py",
+    "app/roop/review_events.py",
+    "app/roop/stage0_preflight.py",
+    "docs/audits/2027-v5/P2D.json"
+  ],
+  "gates": {
+    "P3A.swapper-contract-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_swapper_abstraction.py app/tests/test_new_swap_models.py app/tests/test_swap_batch_equivalence.py app/tests/test_stage3_swapper_nan_replay.py app/tests/test_stage3_retry_skip.py app/tests/test_stage3_identity_strength.py app/tests/test_swap_identity_isolation.py app/tests/test_face_pose_source.py app/tests/test_stage3_profile_feather.py app/tests/test_identity_slerp_keyframes.py -q",
+      "exit": 0,
+      "passed": 216,
+      "failed": 0,
+      "skipped": 14,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P3A-P3A.swapper-contract-tests.log",
+      "log_sha256": "81d560d50b838b9c617a3fedca707a7a47cd151c4b032992887289ab260c4da1"
+    },
+    "new-contract-tests": {
+      "decision": "PASS",
+      "command": "pytest app/tests/test_p3_contracts_lenient.py app/tests/test_applied_face_contract.py",
+      "exit": 0,
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P3A-new-contract-tests.log",
+      "log_sha256": "8620c95605eb932607f574173e4bb99e70b8994e67dcf41e28118d0fd8d6fb3c"
+    },
+    "real-swapper-models": {
+      "decision": "UNVERIFIED",
+      "reason": "hyperswap/real swapper artifacts unavailable on this machine; batch-equivalence tests skip"
+    },
+    "model-inventory-and-pose-references": {
+      "decision": "UNVERIFIED",
+      "reason": "registry parity inventory and pose-reference work not done"
+    }
+  },
+  "carried_forward_unverified": [
+    "validate_swap_output is a tested refusal gate with no paste-path caller: production already casts the swap output to uint8 and runs watchdog.check_tensor, which was not verified to refuse a paste",
+    "Model inventory, registry parity, pose references and UI/API truth items not done",
+    "No real model/GPU run (L3-L5)"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Fixed the stale adaface message guard and made missing-model batch tests skip instead of error.",
+  "unowned_changes_claimed_at_bind": 2,
+  "recorded_utc": "2026-12-20T23:02:25Z"
+}

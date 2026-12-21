@@ -310,13 +310,13 @@ class InheritingFromTheTrackInsteadOfThePhoto(unittest.TestCase):
             per_frame[f] = ents
         return [owner, frag, other], per_frame
 
-    def test_the_fragment_inherits_the_owners_source(self):
+    def test_unstitched_same_shot_fragment_abstains_without_calibration(self):
         tracks, per_frame = self._clip()
         src, _max, _refused, inherited = self._assign(tracks, per_frame)
-        self.assertEqual(src[0], 0, 'the owner must still match directly')
-        self.assertEqual(src[2], 0, 'the fragment is still unswapped')
-        self.assertIn(2, inherited)
-        self.assertEqual(inherited[2][0], 0)
+        self.assertIsNone(src[0], 'same-shot alternatives have no calibrated margin')
+        self.assertIsNone(src[2], 'the unstitched fragment must not inherit by appearance alone')
+        self.assertEqual(_refused, 2)
+        self.assertEqual(inherited, {})
 
     def test_the_other_person_still_gets_nothing(self):
         tracks, per_frame = self._clip()

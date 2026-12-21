@@ -12,7 +12,7 @@
 // step: every key here must be bound by the panel, and vice versa.
 export const SETTINGS_CATALOG = [
   // Server
-  { key: 'server_share', label: 'Public server (share)', section: 'Server' },
+  { key: 'server_share', label: 'Share server (HTTPS proxy required)', section: 'Server' },
   { key: 'clear_output', label: 'Clear output folder before each run', section: 'Server' },
   { key: 'server_name', label: 'Server name', section: 'Server' },
   { key: 'server_port', label: 'Server port', section: 'Server' },

@@ -42,7 +42,7 @@ def canonical(path: str) -> str:
 
 def is_unc(path: str) -> bool:
     """`\\\\server\\share\\...` or `//server/share/...`, before or after resolving."""
-    text = os.fspath(path)
+    text = os.fspath(path).strip().strip('"')
     drive, _ = os.path.splitdrive(text)
     return text.startswith(("\\\\", "//")) or drive.startswith(("\\\\", "//"))
 

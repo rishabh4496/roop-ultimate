@@ -738,6 +738,12 @@ class HttpJourneyTests(unittest.TestCase):
         self.api = api
         self.client = TestClient(api.app)
 
+    def tearDown(self):
+        client = getattr(self, "client", None)
+        self.client = None
+        if client is not None:
+            client.close()
+
     def test_the_panel_can_walk_the_journey_over_the_api(self):
         import roop.benchmark.ui_dashboard as dashboard
 
@@ -797,6 +803,8 @@ class HttpJourneyTests(unittest.TestCase):
                 self.assertEqual(roop.globals.CFG.max_threads, 8)
             finally:
                 dashboard._SESSION = previous
+                self.client.close()
+                self.client = None
 
     def test_starting_a_benchmark_during_a_render_is_refused(self):
         self.api._progress["processing"] = True

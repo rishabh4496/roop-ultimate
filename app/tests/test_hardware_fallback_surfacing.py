@@ -213,19 +213,20 @@ class NvofCreateFailureIsRecorded(unittest.TestCase):
         self.assertIn("roop/temporal_smart_skip.py:nvof_create", [e["site"] for e in degrade.report()])
         self.assertIn("160x90", out)
 
-    def test_the_swapper_records_it_too(self):
-        import cv2
-        try:
-            from roop.processors.frame import face_swapper as fs
-        except Exception as exc:                                    # pragma: no cover - heavy import, light profile
-            self.skipTest(f"face_swapper does not import here: {type(exc).__name__}: {exc}")
-        smoother = fs.TemporalMaskSmoother()
-        bad = types.SimpleNamespace(create=mock.Mock(side_effect=cv2.error("NVOF: no OFA engine on this device")))
-        with mock.patch.object(fs.TemporalMaskSmoother, "_cuda_available", staticmethod(lambda: True)), \
-                mock.patch.object(fs.TemporalMaskSmoother, "_nvof_class", staticmethod(lambda: bad)):
-            out, engine = _captured(lambda: smoother._nvof_engine((90, 160)))
-        self.assertIsNone(engine)
-        self.assertIn("face_swapper.py:nvof_create", [e["site"] for e in degrade.report()])
+    def test_only_the_recording_modules_create_an_nvof_engine(self):
+        """The swapper's TemporalMaskSmoother once carried its own NVOF engine; that copy is gone (flow
+        now runs in temporal_smart_skip.DenseFlowWarper, covered above, and one_euro.MaskStabilizer).
+        What must stay true is that no module outside the two that surface a failed create builds one,
+        because a silent CPU/DIS fallback is the defect this class exists to prevent."""
+        roop_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "roop")
+        owners = set()
+        for dirpath, _dirs, files in os.walk(roop_dir):
+            for name in files:
+                if name.endswith(".py"):
+                    with open(os.path.join(dirpath, name), encoding="utf-8") as fh:
+                        if "NvidiaOpticalFlow_2_0" in fh.read():
+                            owners.add(name)
+        self.assertEqual(owners, {"temporal_smart_skip.py", "flow_backend.py"})
 
 
 class Fp8CalibrationIsNotASilentPass(unittest.TestCase):

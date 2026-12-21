@@ -1,0 +1,29 @@
+{
+  "stage_id": "P1B",
+  "check_id": "P1B-ALL-LOADER-ADMISSION",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "All audited production, DFM upload, FaceEngine, TensorRT cache/native/quant, and diagnostic CLI loaders enforce rights/hash admission or independent trusted build receipts before ORT/TensorRT deserialization. Minor non-blocking follow-ups remain documented in the independent review.",
+  "command_ids": [
+    "P1B.safe-acquisition-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/tests/test_p1b_admission_loaders.py",
+    "app/tests/test_p1b_builtin_loader_admission.py",
+    "app/tests/test_p1b_clipseg_admission.py",
+    "app/tests/test_p1b_vitseg_admission.py",
+    "app/tests/test_p1b_legacy_frame_loader_admission.py",
+    "app/tests/test_p1b_dfm_route_admission.py",
+    "app/tests/test_p1b_benchmark_loader_admission.py",
+    "app/tests/test_p1b_diagnostic_cli_admission.py",
+    "app/tests/test_p1b_trt_model_admission.py",
+    "app/tests/test_p1b_trt_native_admission.py",
+    "app/tests/test_p1b_trt_bench_native_admission.py",
+    "face_engine/tests/test_p1b_session_admission.py",
+    "face_engine/tests/test_p1b_derived_batch_admission.py",
+    "face_engine/tests/test_p1b_trt_cache_integrity.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json"
+  ]
+}

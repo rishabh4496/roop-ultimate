@@ -183,8 +183,15 @@ class CatalogueFollowsTheSettings(unittest.TestCase):
         self._saved_prov = g.execution_providers
         g.CFG = Settings(os.path.join(HERE, 'no-such-config.yaml'))
         g.execution_providers = ['CPUExecutionProvider']
+        # The catalogue only asks whether a weight file exists. The weights are
+        # gitignored and live in the main checkout, not in every worktree, so
+        # report every file as present: these tests pin the wiring, not the disk.
+        self._exists = mock.patch.object(
+            bench, '_exists', side_effect=lambda rel: os.path.join(HERE, 'no-models', rel))
+        self._exists.start()
 
     def tearDown(self):
+        self._exists.stop()
         g.CFG = self._saved_cfg
         g.execution_providers = self._saved_prov
 

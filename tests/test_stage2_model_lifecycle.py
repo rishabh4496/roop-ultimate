@@ -211,13 +211,23 @@ def test_mask_xseg3_iobinding_reuse():
     assert mock_binding.bind_output.call_count == 1
 
 
-def test_mask_realityux_executor_reuse():
+def test_mask_realityux_executor_reuse(monkeypatch):
     """Verify Mask_RealityUX reuses persistent ThreadPoolExecutor instead of spawning threads per face."""
     rux = Mask_RealityUX()
+    # This test covers executor lifecycle only; model loading has separate tests and assets.
+    monkeypatch.setattr(rux._xseg, "Initialize", MagicMock())
+    monkeypatch.setattr(rux._xseg, "Release", MagicMock())
+    monkeypatch.setattr(rux._parser, "Initialize", MagicMock())
+    monkeypatch.setattr(rux._parser, "Release", MagicMock())
     rux.Initialize({"devicename": "cpu"})
 
     assert hasattr(rux, "_executor")
     assert rux._executor is not None
+    executor = rux._executor
+
+    # Reinitializing with the same parser width keeps the live executor.
+    rux.Initialize({"devicename": "cpu"})
+    assert rux._executor is executor
 
     # Check executor is reused and clean teardown in Release
     rux.Release()

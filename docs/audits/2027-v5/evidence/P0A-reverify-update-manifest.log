@@ -1,0 +1,4 @@
+$ app/env/Scripts/python.exe tools/gen_update_manifest.py --check
+[cwd: .]
+[exit: 0]
+update_manifest.json at HEAD matches its dependency contract

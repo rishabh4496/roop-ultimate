@@ -15,6 +15,8 @@ import numpy as np
 
 import roop.globals
 from roop.degrade import swallowed as _swallowed
+from roop import recognizer_adaface as _ada
+from roop.recognition_registry import RECOGNITION_REGISTRY, get_model_spec
 from roop.face_clustering import (
     cluster_face_embeddings,
     cluster_face_embeddings_gpu,
@@ -95,6 +97,12 @@ class FaceBank:
 
     def _aggregate_characters(self, collected_faces: List[Dict[str, Any]], cluster_labels: Any) -> List[Dict[str, Any]]:
         """Aggregate clustered face detections into character records with thumbnails and pose angles."""
+        namespaces = {item.get('embedding_space_id') for item in collected_faces}
+        if len(namespaces) != 1 or None in namespaces:
+            raise ValueError("Face Bank cannot aggregate unknown or mixed recognition namespaces")
+        embedding_space_id = next(iter(namespaces))
+        if embedding_space_id not in {spec.embedding_space_id for spec in RECOGNITION_REGISTRY.values()}:
+            raise ValueError("Face Bank cannot aggregate an unregistered recognition namespace")
         unique_labels = sorted(set(cluster_labels))
         characters = []
 
@@ -148,6 +156,7 @@ class FaceBank:
                 'off_axis': float(best_member['off_axis']),
                 'det_score': float(best_member['det_score']),
                 'mean_embedding': mean_norm.tolist() if mean_norm is not None else [],
+                'embedding_space_id': embedding_space_id,
                 'target_faces': [a['face'] for a in angles],
                 'angles_count': len(angles),
             }
@@ -185,6 +194,8 @@ class FaceBank:
         t0 = time.time()
         self.clear()
         self.last_video_path = video_path
+        embedding_model_name = 'adaface' if _ada.ready() else 'default'
+        embedding_space_id = get_model_spec(embedding_model_name).embedding_space_id
 
         # ── Hardware Path: Keyframe-only sparse sampling + Bitstream Cut Detector + GPU clustering ──
         from roop.video_io_hw import hw_io_wanted, NvSparseKeyframeReader
@@ -225,7 +236,7 @@ class FaceBank:
                                 bw, bh = bbox[2] - bbox[0], bbox[3] - bbox[1]
                                 if min(bw, bh) < min_face_size:
                                     continue
-                                emb = extract_face_embedding(face, bgr)
+                                emb = extract_face_embedding(face, bgr, model_name=embedding_model_name)
                                 if emb is None:
                                     continue
                                 crop = extract_face_crop(bgr, face)
@@ -233,6 +244,7 @@ class FaceBank:
                                 collected_faces.append({
                                     'face': face,
                                     'embedding': emb,
+                                    'embedding_space_id': embedding_space_id,
                                     'frame_idx': hw_f.index,
                                     'det_score': det_score,
                                     'off_axis': 0.0,
@@ -259,6 +271,8 @@ class FaceBank:
 
                 self.scene_cuts = set(cut_detector.scene_cuts)
                 if collected_faces:
+                    if {item.get('embedding_space_id') for item in collected_faces} != {embedding_space_id}:
+                        raise ValueError("Face Bank scan contains mixed recognition namespaces")
                     embs = np.asarray([cf['embedding'] for cf in collected_faces], dtype=np.float32)
                     if torch.cuda.is_available():
                         embs_t = torch.as_tensor(embs, device="cuda")
@@ -335,7 +349,7 @@ class FaceBank:
                 if min(bw, bh) < min_face_size:
                     continue
 
-                emb = extract_face_embedding(face, frame)
+                emb = extract_face_embedding(face, frame, model_name=embedding_model_name)
                 if emb is None:
                     continue
 
@@ -345,6 +359,7 @@ class FaceBank:
                 collected_faces.append({
                     'face': face,
                     'embedding': emb,
+                    'embedding_space_id': embedding_space_id,
                     'frame_idx': f_num,
                     'det_score': det_score,
                     'off_axis': 0.0,
@@ -362,6 +377,8 @@ class FaceBank:
 
         if not collected_faces:
             return []
+        if {item.get('embedding_space_id') for item in collected_faces} != {embedding_space_id}:
+            raise ValueError("Face Bank scan contains mixed recognition namespaces")
 
         # 2. Cluster faces by identity
         embeddings = [cf['embedding'] for cf in collected_faces]
@@ -397,12 +414,19 @@ class FaceBank:
             ui_globals = None
 
         count = 0
-        from roop.api_state import new_target_reference_face_id
+        from target_person_state import new_target_reference_face_id
 
         for rank, ch in enumerate(chars):
             person_id = ch['person_id']
             roop.globals.TARGET_FACE_NAMES[rank] = ch['name']
             for face in ch.get('target_faces', []):
+                if isinstance(face, dict):
+                    face['embedding_space_id'] = ch['embedding_space_id']
+                else:
+                    try:
+                        setattr(face, 'embedding_space_id', ch['embedding_space_id'])
+                    except (AttributeError, TypeError):
+                        raise ValueError("Face Bank target face cannot preserve its embedding namespace")
                 roop.globals.TARGET_FACES.append(face)
                 roop.globals.TARGET_FACE_GROUP.append(rank)
                 roop.globals.TARGET_FACE_PERSON_IDS.append(person_id)

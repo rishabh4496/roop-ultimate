@@ -1,0 +1,27 @@
+{
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "carried_forward_unverified": [
+    "fixture_split_hashes",
+    "runtime_config_sha256",
+    "legal_route",
+    "L3_L4_held_out_evidence",
+    "reviewer_proof",
+    "rollback"
+  ],
+  "changed_paths": [],
+  "contract_sha256": {
+    "app/roop/applied_face.py": "7a560a3ffb11682763ef14556e95c554c9e5827edae6fd2cb1151d53f4dabcd9",
+    "app/roop/compositor.py": "c2bb90e7711b1e4d1bf390b6df7871e4fa839162bf04cc5e6bdeea7658d3995e",
+    "app/roop/face_contact.py": "f20befc36d73fb1118c97f39608ab5e38415856743c3fc4589bb845204fe34a9",
+    "app/roop/face_overlap.py": "1c05391034333ed679f00ce2ab203adb2613234ee0cede422d76bab05bec7d1a",
+    "app/roop/ownership_receipt.py": "171d067d2c26bab001ead5d92d0660ae8ae4b2c840d770ad12e4b4cf721954a7",
+    "app/roop/quality_event.py": "aad723a43e9532f73377da870341914209faaad9e119bee9290076c1e69cf46f",
+    "app/roop/swapper_contract.py": "05709f78ba10f6c8bdda71841ce08304403f2fcd1bcfe5422f61e4357ff7b7ea",
+    "app/roop/temporal_generation.py": "4ddb84c35a37556724b4ec043cc664656933266ceaa4eb911ed76d52e141e90c",
+    "app/roop/track_permission.py": "cccee226baaa930f74b92fa20f19fe502c340f1446576ceda0826f7f29693303"
+  },
+  "gates": [],
+  "id": "P4C.QUALITY_LOCK",
+  "missing_files": [],
+  "status": "PASS_WITH_LIMITS"
+}

@@ -32,6 +32,7 @@ passes just as happily when there is only one face in the entire clip.
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -132,6 +133,17 @@ class TemporalFaceReplayTest(unittest.TestCase):
         for i in (10, 11, 12, 13):
             self.assertTrue(out[i][0].get('_interpolated'),
                             'frame %d should be marked gap-filled' % i)
+
+    def test_discontinuity_checker_failure_refuses_gap_fill(self):
+        mgr = _Mgr()
+        track = _track(0, [0, 2], 400, 300, _emb(1))
+        with patch(
+            'roop.temporal_state_machine.ConfidenceAwareInterpolator.check_discontinuity',
+            side_effect=RuntimeError('checker unavailable'),
+        ):
+            out = mgr._build_temporal_faces([track], gap_max=10)
+        self.assertNotIn(1, out)
+        self.assertEqual(mgr._interp_refused, 1)
 
     def test_track_id_is_stamped_with_every_optional_feature_off(self):
         """`_track_id` is what binds a face to its source by exact lookup

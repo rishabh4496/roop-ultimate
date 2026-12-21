@@ -85,6 +85,12 @@ class StratifyTests(unittest.TestCase):
 
 
 class CacheValidatorTests(unittest.TestCase):
+    def setUp(self):
+        # Synthetic temp models are not registry artifacts; stand in for admission so the cache logic is what is tested.
+        patcher = mock.patch("roop.model_integrity.require_admitted_model_file", side_effect=lambda p: str(p))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _identity(self, **kw):
         base = tq.QuantIdentity(schema=tq.SCHEMA, model_sha256="m", calibration_sha256="c",
                                 tier="int8", recipe=tq.QUANT_RECIPE, tensorrt="10.9",

@@ -10,6 +10,7 @@ from __future__ import annotations
 from roop.degrade import swallowed as _swallowed
 
 import gc
+import math
 import os
 from collections import deque
 from threading import Lock, RLock
@@ -57,6 +58,434 @@ from roop.tracker import (                                  # noqa: F401
 # ---------------------------------------------------------------------------
 # Canonical 3D Facial Mesh Template (OpenCV camera convention: +X right, +Y down, +Z forward)
 # ---------------------------------------------------------------------------
+CANONICAL_FACE_3D_5 = np.array([
+    [-0.342, -0.412,  0.169],  # Left eye center
+    [ 0.342, -0.412,  0.169],  # Right eye center
+    [ 0.000, -0.095,  0.487],  # Nose tip
+    [-0.368,  0.547,  0.299],  # Left mouth corner
+    [ 0.368,  0.547,  0.299],  # Right mouth corner
+], dtype=np.float64)
+
+# 5-point canonical head geometry (left eye, right eye, nose tip, left mouth, right mouth)
+# matching the project's weak-perspective pose convention (+X right, +Y up, +Z toward camera).
+_REF_5PT = np.array([
+    [-0.334,  0.379, 0.170],
+    [ 0.334,  0.379, 0.170],
+    [ 0.000, -0.098, 0.547],
+    [-0.368, -0.547, 0.299],
+    [ 0.368, -0.547, 0.299],
+], dtype=np.float64)
+
+
+def _valid_kps_5(kps: Any) -> Optional[np.ndarray]:
+    if kps is None:
+        return None
+    try:
+        arr = np.asarray(kps, dtype=np.float64)
+    except (TypeError, ValueError):
+        return None
+    if arr.ndim != 2 or arr.shape[0] < 2 or arr.shape[1] < 2 or not np.isfinite(arr[:, :2]).all():
+        return None
+    return arr
+
+
+def face_roll_degrees(face: Any) -> float:
+    """In-plane eye-line roll angle in degrees (+ = right eye lower than left)."""
+    kps = _valid_kps_5(_face_field(face, 'kps'))
+    if kps is None:
+        return 0.0
+    dx = float(kps[1, 0] - kps[0, 0])
+    dy = float(kps[1, 1] - kps[0, 1])
+    if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+        return 0.0
+    return float(math.degrees(math.atan2(dy, dx)))
+
+
+def compute_canonical_roll_angle(landmarks: Any) -> Tuple[float, float]:
+    """Return canonical eye-line roll angle as ``(radians, degrees)``."""
+    kps = _valid_kps_5(landmarks)
+    if kps is None:
+        return 0.0, 0.0
+    dx = float(kps[1, 0] - kps[0, 0])
+    dy = float(kps[1, 1] - kps[0, 1])
+    if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+        return 0.0, 0.0
+    theta_rad = math.atan2(dy, dx)
+    return float(theta_rad), float(math.degrees(theta_rad))
+
+
+def face_yaw_pitch(face: Any) -> Tuple[float, float]:
+    """Estimate ``(yaw_deg, pitch_deg)`` from 5-point keypoints via orthographic fit."""
+    kps = _valid_kps_5(_face_field(face, 'kps'))
+    if kps is not None and kps.shape[0] >= 5:
+        pts3 = _REF_5PT - _REF_5PT.mean(axis=0)
+        pts2 = kps[:5, :2].copy()
+        pts2 -= pts2.mean(axis=0)
+        # Convert image coordinates (+Y down) to canonical camera frame (+Y up).
+        pts2[:, 1] = -pts2[:, 1]
+        # Solve pts3 @ A ≈ pts2 where A[:3, :2] ≈ s * R[:2, :].T
+        sol, _, _, _ = np.linalg.lstsq(pts3, pts2, rcond=None)
+        r0 = sol[:, 0]
+        r1 = sol[:, 1]
+        n0 = float(np.linalg.norm(r0))
+        n1 = float(np.linalg.norm(r1))
+        if n0 > 1e-6 and n1 > 1e-6:
+            u0 = r0 / n0
+            # Re-orthogonalize rows to nearest orthonormal pair before cross product.
+            u1 = r1 - float(np.dot(r1, u0)) * u0
+            nu1 = float(np.linalg.norm(u1))
+            if nu1 > 1e-6:
+                u1 /= nu1
+                r2 = np.cross(u0, u1)
+                # For R = Rz(roll) @ Rx(pitch) @ Ry(yaw): r2 = [-cp*sy, sp, cp*cy].
+                pitch = math.degrees(math.asin(max(-1.0, min(1.0, float(r2[1])))))
+                yaw = math.degrees(math.atan2(float(-r2[0]), float(r2[2])))
+                return float(yaw), float(pitch)
+    pose = _face_field(face, 'pose')
+    if pose is not None:
+        try:
+            arr = np.asarray(pose, dtype=np.float64).reshape(-1)
+            if arr.size >= 2 and np.isfinite(arr[:2]).all():
+                return float(arr[1]), float(arr[0])
+        except (TypeError, ValueError):
+            pass
+    return 0.0, 0.0
+
+
+def build_canonical_rotation_matrix(
+    center: Tuple[float, float],
+    theta_deg: float,
+    threshold_deg: float = 45.0,
+) -> Tuple[np.ndarray, np.ndarray, bool]:
+    """Construct canonical upright affine rotation ``(R, inv_R, applied)`` around *center*."""
+    norm_deg = float((theta_deg + 180.0) % 360.0 - 180.0)
+    if abs(norm_deg) <= float(threshold_deg):
+        identity = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
+        return identity, identity.copy(), False
+    cx, cy = float(center[0]), float(center[1])
+    R = cv2.getRotationMatrix2D((cx, cy), norm_deg, 1.0).astype(np.float32)
+    inv_R = cv2.getRotationMatrix2D((cx, cy), -norm_deg, 1.0).astype(np.float32)
+    return R, inv_R, True
+
+
+def estimate_head_pose_pnp(
+    landmarks: Any,
+    image_shape: Optional[Tuple[int, int]] = None
+) -> Tuple[float, float, float]:
+    """Estimate 3D head pose (Yaw, Pitch, Roll in degrees) using 2D-to-3D PnP."""
+    if landmarks is None:
+        return 0.0, 0.0, 0.0
+    try:
+        pts = np.asarray(landmarks, dtype=np.float64).reshape(-1, 2)
+        if pts.shape[0] < 5 or not np.isfinite(pts).all():
+            return 0.0, 0.0, 0.0
+        if image_shape is not None and len(image_shape) >= 2:
+            h, w = int(image_shape[0]), int(image_shape[1])
+        else:
+            span = float(max(np.std(pts) * 4.0, 128.0))
+            h, w = int(span), int(span)
+        focal = max(h, w) * 1.2
+        cx = float(w) * 0.5
+        cy = float(h) * 0.5
+        cam_matrix = np.array([
+            [focal, 0.0,   cx],
+            [0.0,   focal, cy],
+            [0.0,   0.0,   1.0]
+        ], dtype=np.float64)
+        dist_coeffs = np.zeros((4, 1), dtype=np.float64)
+        if pts.shape[0] >= 68:
+            from roop.face_3d_recon import _REF3D_68
+            ref3d = (_REF3D_68 * np.array([1.0, -1.0, 1.0])).astype(np.float64)
+            target_pts = pts[:68]
+        else:
+            ref3d = CANONICAL_FACE_3D_5
+            target_pts = pts[:5]
+        lm_std = float(np.std(target_pts))
+        ref_std = float(np.std(ref3d[:, :2]))
+        scale = lm_std / max(ref_std, 1e-6)
+        pts3d = (ref3d * scale).copy()
+        pts3d[:, 2] += focal
+        ok, rvec, _tvec = False, None, None
+        for flag in (cv2.SOLVEPNP_SQPNP, cv2.SOLVEPNP_EPNP):
+            try:
+                ok, rvec, _tvec = cv2.solvePnP(
+                    pts3d, target_pts.astype(np.float64),
+                    cam_matrix, dist_coeffs,
+                    flags=flag
+                )
+                if ok and np.isfinite(rvec).all():
+                    break
+            except Exception as _degrade_error:
+                _swallowed("roop/face_analyser.py:192", _degrade_error, "fallback continued")
+        if not ok or rvec is None or not np.isfinite(rvec).all():
+            from roop.face_util import solve_pose_5pt
+            pose = solve_pose_5pt(pts[:5])
+            if pose is not None:
+                return float(pose[0]), float(pose[1]), float(pose[2])
+            return 0.0, 0.0, 0.0
+        R, _ = cv2.Rodrigues(rvec)
+        r02 = float(R[0, 2])
+        r22 = float(R[2, 2])
+        r12 = float(np.clip(-R[1, 2], -1.0, 1.0))
+        r10 = float(R[1, 0])
+        r11 = float(R[1, 1])
+        yaw = float((np.degrees(np.arctan2(r02, r22)) + 180.0) % 360.0 - 180.0)
+        pitch = float((np.degrees(np.arcsin(r12)) + 180.0) % 360.0 - 180.0)
+        roll = float((np.degrees(np.arctan2(r10, r11)) + 180.0) % 360.0 - 180.0)
+        return yaw, pitch, roll
+    except Exception as _degrade_error:
+        _swallowed("roop/face_analyser.py:217", _degrade_error, "fallback continued")
+        try:
+            from roop.face_util import solve_pose_5pt
+            pose = solve_pose_5pt(np.asarray(landmarks, dtype=np.float32).reshape(-1, 2)[:5])
+            if pose is not None:
+                return float(pose[0]), float(pose[1]), float(pose[2])
+        except Exception as _degrade_error:
+            _swallowed("roop/face_analyser.py:223", _degrade_error, "fallback continued")
+        return 0.0, 0.0, 0.0
+
+
+def weighted_umeyama_alignment(
+    src: np.ndarray,
+    dst: np.ndarray,
+    weights: Optional[np.ndarray] = None,
+    sar: Optional[float] = None
+) -> np.ndarray:
+    """Closed-form Weighted Umeyama similarity transform estimation."""
+    if sar is None:
+        try:
+            sar = getattr(roop.globals, "video_sar", 1.0)
+        except (ImportError, AttributeError):
+            sar = 1.0
+    try:
+        sar_val = float(sar)
+        if not np.isfinite(sar_val) or sar_val <= 0.0:
+            sar_val = 1.0
+    except (TypeError, ValueError):
+        sar_val = 1.0
+    X = np.asarray(src, dtype=np.float64).reshape(-1, 2)
+    Y = np.asarray(dst, dtype=np.float64).reshape(-1, 2)
+    if X.shape[0] != Y.shape[0]:
+        raise ValueError("src and dst must have the same number of points")
+    if not np.all(np.isfinite(X)) or not np.all(np.isfinite(Y)):
+        raise ValueError("src and dst must contain finite coordinates")
+    if abs(sar_val - 1.0) > 0.005:
+        X = X.copy()
+        X[:, 0] *= sar_val
+    n = X.shape[0]
+    if n < 2:
+        return np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
+    if weights is None:
+        w = np.full(n, 1.0 / float(n), dtype=np.float64)
+    else:
+        w = np.asarray(weights, dtype=np.float64).reshape(-1)
+        if w.shape[0] != n or not np.isfinite(w).all() or np.any(w < 0.0):
+            raise ValueError("weights must be finite, non-negative, and match src length")
+        w_sum = float(np.sum(w))
+        if not np.isfinite(w_sum) or w_sum <= 1e-9:
+            raise ValueError("weights must have finite positive sum")
+        w = w / w_sum
+    mu_X = np.sum(X * w[:, None], axis=0)
+    mu_Y = np.sum(Y * w[:, None], axis=0)
+    X_c = X - mu_X
+    Y_c = Y - mu_Y
+    sv_X = np.linalg.svd(X_c * np.sqrt(w)[:, None], compute_uv=False)
+    if sv_X[0] < 1e-9 or sv_X[1] < 1e-3 * sv_X[0]:
+        raise ValueError("landmarks are coincident or collinear; no similarity fit")
+    var_X = float(np.sum(w * np.sum(X_c ** 2, axis=1)))
+    cov_YX = (Y_c * w[:, None]).T @ X_c
+    U, S, Vt = np.linalg.svd(cov_YX)
+    d = float(np.linalg.det(U) * np.linalg.det(Vt))
+    D = np.diag([1.0, 1.0 if d >= 0.0 else -1.0])
+    R = U @ D @ Vt
+    scale = float(S[0] + D[1, 1] * S[1]) / var_X
+    if not np.isfinite(scale) or scale <= 1e-7:
+        raise ValueError("degenerate similarity fit: non-positive scale")
+    t = mu_Y - scale * (R @ mu_X)
+    M = np.zeros((2, 3), dtype=np.float32)
+    M[:, :2] = (scale * R).astype(np.float32)
+    M[:, 2] = t.astype(np.float32)
+    if abs(sar_val - 1.0) > 0.005:
+        M[:, 0] *= sar_val
+    return M
+
+
+def profile_stable_anchor_alignment(
+    kps: np.ndarray,
+    image_size: int = 128,
+    mode: str = "arcface",
+    yaw_degrees: float = 0.0,
+    landmarks_68: Optional[np.ndarray] = None,
+    face: Any = None
+) -> Tuple[np.ndarray, np.ndarray]:
+    """3-Point Stable Anchor Alignment & virtual landmark synthesis for profiles."""
+    from roop.face_util import swap_template_points
+    kps_5 = np.asarray(kps, dtype=np.float32).reshape(5, 2)
+    dst_5 = swap_template_points(image_size, mode).astype(np.float32)
+    yaw = float(yaw_degrees)
+    is_right_turn = (yaw >= 0.0)
+    lm68 = None
+    if landmarks_68 is not None:
+        try:
+            arr = np.asarray(landmarks_68, dtype=np.float32).reshape(-1, 2)
+            if arr.shape[0] >= 68 and np.all(np.isfinite(arr[:68])):
+                lm68 = arr
+        except Exception as _degrade_error:
+            _swallowed("roop/face_analyser.py:385", _degrade_error, "fallback continued")
+    if lm68 is not None:
+        vis_eye = lm68[36] if is_right_turn else lm68[45]
+        nose_tip = lm68[30]
+        chin = lm68[8]
+    else:
+        vis_eye = kps_5[0] if is_right_turn else kps_5[1]
+        nose_tip = kps_5[2]
+        refined_chin = None
+        if face is not None:
+            try:
+                raw_lm = face.get('landmark_2d_106') if isinstance(face, dict) else getattr(face, 'landmark_2d_106', None)
+                refined = np.asarray(raw_lm, dtype=np.float32).reshape(-1, 2)
+                if refined.shape[0] >= 20 and np.all(np.isfinite(refined)):
+                    refined_chin = refined[np.argmax(refined[:, 1])]
+            except Exception as _degrade_error:
+                _swallowed("roop/face_analyser.py:403", _degrade_error, "fallback continued")
+        if refined_chin is not None:
+            chin = refined_chin
+        else:
+            vis_mouth = kps_5[3] if is_right_turn else kps_5[4]
+            v_mouth = vis_mouth - nose_tip
+            v_eye = nose_tip - vis_eye
+            norm_mouth = float(np.linalg.norm(v_mouth))
+            norm_eye = float(np.linalg.norm(v_eye))
+            if norm_mouth > 1e-4:
+                chin = nose_tip + (v_mouth / norm_mouth) * (norm_mouth * 1.65)
+            elif norm_eye > 1e-4:
+                chin = nose_tip + (v_eye / norm_eye) * (norm_eye * 1.25)
+            else:
+                chin = nose_tip + np.array([0.0, 50.0], dtype=np.float32)
+    dst_vis_eye = dst_5[0] if is_right_turn else dst_5[1]
+    dst_nose = dst_5[2]
+    dst_chin_y = float(dst_5[2, 1] + 1.65 * (dst_5[3, 1] - dst_5[2, 1]))
+    dst_chin = np.array([float(dst_5[2, 0]), dst_chin_y], dtype=np.float32)
+    src_3 = np.array([vis_eye, nose_tip, chin], dtype=np.float32)
+    dst_3 = np.array([dst_vis_eye, dst_nose, dst_chin], dtype=np.float32)
+    M = weighted_umeyama_alignment(src_3, dst_3)
+    scales = np.linalg.norm(M[:, :2], axis=1)
+    if abs(scales[0] - scales[1]) > 1e-3 or not np.isfinite(scales).all():
+        s = float((scales[0] + scales[1]) * 0.5) if np.isfinite(scales).all() and min(scales) > 1e-6 else 1.0
+        u, _, vt = np.linalg.svd(M[:, :2])
+        M[:, :2] = (s * (u @ vt)).astype(np.float32)
+    inv_M = cv2.invertAffineTransform(M).astype(np.float32)
+    virtual_kps = cv2.transform(dst_5.reshape(-1, 1, 2), inv_M).reshape(-1, 2).astype(np.float32)
+    return M, virtual_kps
+
+
+def profile_aware_umeyama_alignment(
+    kps: np.ndarray,
+    image_size: int = 128,
+    yaw_degrees: float = 0.0,
+    pitch_degrees: float = 0.0,
+    landmarks_68: Optional[np.ndarray] = None,
+    face: Any = None
+) -> Tuple[np.ndarray, str]:
+    """Adaptive Profile-Aware Alignment Solver."""
+    from roop.face_util import swap_template_points
+    base_dst_5 = swap_template_points(image_size, "arcface")
+    kps_5 = np.asarray(kps, dtype=np.float32).reshape(5, 2)
+    yaw = float(yaw_degrees)
+    pitch = float(pitch_degrees)
+    abs_yaw = abs(yaw)
+    abs_pitch = abs(pitch)
+    if abs_yaw < 45.0 and abs_pitch < 30.0:
+        return weighted_umeyama_alignment(kps_5, base_dst_5, weights=None), "five_point"
+    if abs_yaw >= 45.0:
+        M, _ = profile_stable_anchor_alignment(
+            kps_5, image_size=image_size, mode="arcface",
+            yaw_degrees=yaw, landmarks_68=landmarks_68, face=face
+        )
+        return M, "profile_3pt"
+    gamma = float(np.clip((abs_pitch - 30.0) / 30.0, 0.0, 1.0))
+    weights = np.ones(5, dtype=np.float64)
+    weights[2] = 2.0 + 1.0 * gamma
+    return weighted_umeyama_alignment(kps_5, base_dst_5, weights=weights), "five_point"
+
+
+def compute_composite_inverse(
+    inv_R: np.ndarray,
+    inv_M_warp: np.ndarray
+) -> np.ndarray:
+    """Compute the composite inverse transformation T_final = inv(R) @ inv(M_warp)."""
+    a = np.vstack([np.asarray(inv_R, dtype=np.float64).reshape(2, 3), [0.0, 0.0, 1.0]])
+    b = np.vstack([np.asarray(inv_M_warp, dtype=np.float64).reshape(2, 3), [0.0, 0.0, 1.0]])
+    return (a @ b)[:2].astype(np.float32)
+
+
+def compute_composite_forward(
+    M_warp: np.ndarray,
+    R: np.ndarray
+) -> np.ndarray:
+    """Compute composite forward transform M_composite = M_warp @ R."""
+    a = np.vstack([np.asarray(M_warp, dtype=np.float64).reshape(2, 3), [0.0, 0.0, 1.0]])
+    b = np.vstack([np.asarray(R, dtype=np.float64).reshape(2, 3), [0.0, 0.0, 1.0]])
+    return (a @ b)[:2].astype(np.float32)
+
+
+def canonicalize_face_alignment(image: Frame, face: Any, image_size: int, mode: str,
+                                dst: Optional[np.ndarray] = None, matrix=None,
+                                weights=None, predicted=None, sar=None):
+    """Align once to the swap model's training template, returning ``(aligned, paste_matrix, info)``."""
+    def _value(name):
+        return face.get(name) if isinstance(face, dict) else getattr(face, name, None)
+    kps = np.asarray(_value('kps'), dtype=np.float32).reshape(5, 2)
+    bbox = np.asarray(_value('bbox'), dtype=np.float32).reshape(4)
+    _, roll_deg = compute_canonical_roll_angle(kps)
+    center = ((float(bbox[0]) + float(bbox[2])) * 0.5,
+              (float(bbox[1]) + float(bbox[3])) * 0.5)
+    R, inv_R, applied = build_canonical_rotation_matrix(center, roll_deg, threshold_deg=45.0)
+    yaw, pitch = face_yaw_pitch(face)
+    qual_info = {}
+    if matrix is None:
+        paste_matrix = estimate_norm(
+            kps, image_size, mode, sar=sar, weights=weights, predicted=predicted)
+        if weights is not None:
+            from roop.visibility_alignment import qualify_alignment
+            from roop.face_util import swap_template_points
+            _dst = swap_template_points(image_size, mode)
+            _k_eval = np.asarray(kps, dtype=np.float64).copy()
+            _sar_raw = getattr(roop.globals, "video_sar", 1.0) if sar is None else sar
+            try:
+                _sar_val = float(_sar_raw)
+                if not np.isfinite(_sar_val) or _sar_val <= 0.0:
+                    _sar_val = 1.0
+            except (TypeError, ValueError):
+                _sar_val = 1.0
+            if abs(_sar_val - 1.0) > 0.005:
+                _k_eval[:, 0] *= _sar_val
+            _q = qualify_alignment(_k_eval, weights, _dst, predicted=predicted)
+            qual_info = {
+                'alignment_qualified': not _q.fallback,
+                'alignment_fallback': bool(_q.fallback),
+                'alignment_reason': str(_q.reason),
+                'alignment_visible_support': int(_q.visible_support),
+                'alignment_predicted_support': int(_q.predicted_support),
+            }
+    else:
+        paste_matrix = matrix
+    inv_paste = cv2.invertAffineTransform(paste_matrix)
+    if dst is not None:
+        cv2.warpAffine(image, paste_matrix, (image_size, image_size), dst=dst,
+                       flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        aligned = dst
+    else:
+        aligned = cv2.warpAffine(image, paste_matrix, (image_size, image_size),
+                                 flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    info = {
+        'yaw': yaw, 'pitch': pitch, 'roll': roll_deg, 'pre_rotation': R,
+        'inverse_pre_rotation': inv_R, 'applied_roll_prerotation': applied,
+        'alignment_kind': 'five_point', 'inv_paste_matrix': inv_paste,
+    }
+    if qual_info:
+        info.update(qual_info)
+    return aligned, paste_matrix, info
 
 
 def has_face(frame: Frame) -> bool:
@@ -833,7 +1262,6 @@ def find_similar_faces(
 # What this section is for: building/pooling references with any registered recogniser
 # (set_recognition_model + extract_face_embedding + IdentityBank / fuse_quality_weighted).
 
-_RECOGNITION_ALIGN_MODE = "arcface_112_v2"       # same template recognizer_adaface crops with
 _recognition_build_lock = Lock()                 # serialises (slow) engine builds
 _recognition_state_lock = Lock()                 # guards the pointer swap only (fast)
 _recognition_engine = None
@@ -976,7 +1404,7 @@ def extract_face_embedding(face_img: np.ndarray, landmarks_5: np.ndarray) -> Tup
             or face_img.shape[0] < 2 or face_img.shape[1] < 2):
         _recognition_invalid_inputs += 1
         return np.zeros(engine.spec.output_dim, dtype=np.float32), 0.0
-    crop, _ = align_crop(face_img, kps, engine.spec.input_size[0], mode=_RECOGNITION_ALIGN_MODE)
+    crop, _ = align_crop(face_img, kps, engine.spec.input_size[0], mode=engine.spec.alignment_mode)
     return engine.compute_embedding(crop)
 
 
@@ -1005,6 +1433,13 @@ def fuse_quality_weighted(embeddings: Sequence[np.ndarray],
     return (total / norm).astype(np.float32)
 
 
+def _recognition_space_id(model_name: str) -> str:
+    if not isinstance(model_name, str) or not model_name.strip():
+        raise ValueError("model_name is required for an identity embedding")
+    from roop.recognition_registry import get_model_spec
+    return get_model_spec(model_name).embedding_space_id
+
+
 class IdentityBank:
     """Sliding-window, quality-weighted identity pool for tracked subjects. Thread-safe.
 
@@ -1015,9 +1450,8 @@ class IdentityBank:
     `similarity_threshold` is a cosine SIMILARITY and is specific to the recogniser: the
     0.65 default is NOT calibrated for any registered model. Pass a measured value.
 
-    `model_name` pins the bank to one recogniser. Vectors from two models are the same
-    shape and mean nothing to each other, so a mismatching sample raises instead of being
-    silently averaged in.
+    `model_name` pins the bank to one embedding space. Every usable input names its model;
+    equal-width vectors from different spaces cannot be compared or averaged.
     """
 
     def __init__(self, similarity_threshold: float = 0.65, window: int = 60,
@@ -1027,6 +1461,7 @@ class IdentityBank:
         self.similarity_threshold = float(similarity_threshold)
         self.window = int(window)
         self.model_name = model_name
+        self.embedding_space_id = None if model_name is None else _recognition_space_id(model_name)
         self._lock = RLock()
         self._samples: Dict[int, deque] = {}
         self._master: Dict[int, Optional[np.ndarray]] = {}
@@ -1061,9 +1496,16 @@ class IdentityBank:
                 self._master[track_id] = fused if fused is not None else records[-1][0]
             return self._master[track_id].copy()
 
-    def match(self, embedding: np.ndarray) -> Tuple[Optional[int], float]:
+    def match(self, embedding: np.ndarray, model_name: Optional[str] = None) -> Tuple[Optional[int], float]:
         """(best subject id, cosine similarity) without modifying the bank; (None, -1.0) if empty."""
         with self._lock:
+            if not self._samples:
+                return None, -1.0
+            if model_name is None:
+                raise ValueError("model_name is required to compare an identity embedding")
+            space_id = _recognition_space_id(model_name)
+            if space_id != self.embedding_space_id:
+                raise ValueError(f"bank holds '{self.model_name}' embedding namespace; got '{model_name}'")
             best_id, best = None, -1.0
             for track_id in self._samples:
                 sim = self.compute_cosine_similarity(embedding, self.master_embedding(track_id))
@@ -1084,14 +1526,17 @@ class IdentityBank:
         norm = float(np.linalg.norm(vec))
         usable = np.isfinite(norm) and norm > 1e-6 and np.isfinite(quality) and quality > 0.0
         with self._lock:
-            if model_name is not None:
-                if self.model_name is None:
-                    self.model_name = model_name
-                elif model_name != self.model_name:
-                    raise ValueError(f"bank holds '{self.model_name}' embeddings; got '{model_name}'")
             known = assigned_id is not None and assigned_id in self._samples
             if not usable:
                 return assigned_id if known else None
+            if model_name is None:
+                raise ValueError("model_name is required to add an identity embedding")
+            space_id = _recognition_space_id(model_name)
+            if self.embedding_space_id is None:
+                self.model_name = model_name
+                self.embedding_space_id = space_id
+            elif space_id != self.embedding_space_id:
+                raise ValueError(f"bank holds '{self.model_name}' embedding namespace; got '{model_name}'")
             if self._dim is None:
                 self._dim = vec.size
             elif vec.size != self._dim:
@@ -1100,7 +1545,7 @@ class IdentityBank:
 
             target = assigned_id if known else None
             if target is None:
-                best_id, best = self.match(unit)
+                best_id, best = self.match(unit, model_name=model_name)
                 if best_id is not None and best >= self.similarity_threshold:
                     target = best_id
             if target is None:

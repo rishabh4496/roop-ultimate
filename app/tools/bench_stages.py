@@ -152,9 +152,12 @@ def bench(stage, rows):
         if not os.path.exists(path):
             print(f'{name:16s} MISSING {rel}')
             continue
+        from roop.model_integrity import require_admitted_model_file
+
         t0 = time.perf_counter()
         try:
-            sess = onnxruntime.InferenceSession(path, None, providers=PROVIDERS)
+            admitted = require_admitted_model_file(path)
+            sess = onnxruntime.InferenceSession(admitted, None, providers=PROVIDERS)
         except Exception as e:
             print(f'{name:16s} LOAD FAILED {type(e).__name__}: {str(e)[:60]}')
             continue

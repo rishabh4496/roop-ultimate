@@ -26,6 +26,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import project_checkpoint as checkpoints
+from roop.recognition_registry import get_model_spec
 
 
 def _detector_facts():
@@ -33,6 +34,7 @@ def _detector_facts():
         'bbox': np.array([10.0, 20.0, 110.0, 140.0], dtype=np.float32),
         'kps': np.arange(10, dtype=np.float32).reshape(5, 2),
         'embedding': np.linspace(-1.0, 1.0, 512, dtype=np.float32),
+        'embedding_space_id': get_model_spec('default').embedding_space_id,
         'landmark_2d_106': np.zeros((106, 2), dtype=np.float32),
         'landmark_3d_68': np.zeros((68, 3), dtype=np.float32),
         'gender': np.int64(1),
@@ -115,6 +117,38 @@ class ProjectRecordsTargetFaces(unittest.TestCase):
                                    _detector_facts()['bbox'])
         self.assertEqual(np.asarray(data['landmark_2d_106']).shape, (106, 2))
         self.assertEqual(data['gender'], 1)
+        self.assertEqual(data['embedding_space_id'], _detector_facts()['embedding_space_id'])
+
+
+class TargetEmbeddingProvenance(unittest.TestCase):
+
+    def test_saved_target_embedding_requires_its_registered_space(self):
+        current = get_model_spec('default').embedding_space_id
+        self.assertEqual(checkpoints.target_embedding_namespace_errors([
+            {'data': {'embedding': [1.0] * 512, 'embedding_space_id': current}}
+        ]), [])
+        for namespace in (None, 'different-recognition-space'):
+            item = {'data': {'embedding': [1.0] * 512}}
+            if namespace is not None:
+                item['data']['embedding_space_id'] = namespace
+            reasons = checkpoints.target_embedding_namespace_errors([item])
+            self.assertEqual(len(reasons), 1)
+            self.assertIn('reselect the target', reasons[0])
+
+    def test_missing_namespace_is_a_project_load_and_resume_blocker(self):
+        record = {
+            'schema_version': checkpoints.PROJECT_SCHEMA_VERSION,
+            'inputs': {'target_faces': [{'data': {'embedding': [1.0] * 512}}]},
+        }
+        self.assertTrue(any('embedding namespace' in reason
+                            for reason in checkpoints.load_blockers(record)))
+        self.assertTrue(any('embedding namespace' in reason
+                            for reason in checkpoints.validate(record, cfg=None)))
+
+    def test_malformed_target_face_collection_refuses_without_iteration_error(self):
+        reasons = checkpoints.target_embedding_namespace_errors({'unexpected': 'mapping'})
+        self.assertEqual(len(reasons), 1)
+        self.assertIn('target face records are malformed', reasons[0])
 
 
 if __name__ == '__main__':

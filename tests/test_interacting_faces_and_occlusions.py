@@ -146,7 +146,7 @@ class TestInteractingFacesAndOcclusion(unittest.TestCase):
 
         # _verify_worth_it must execute safely without raising TypeError
         blank_face = Face()
-        worth_it = ProcessMgr._verify_worth_it(
+        worth_it = ProcessMgr.__new__(ProcessMgr)._verify_worth_it(
             rotation_action=None,
             head_angles=lambda: (0.0, 0.0),
             target_face=blank_face,

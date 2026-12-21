@@ -1,0 +1,36 @@
+{
+ "stage": "P8A",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "P8A.portability-tests": {
+   "decision": "PASS",
+   "command": "python -m pytest app/tests/test_hardware_portability.py app/tests/test_hardware_signature_migration.py app/tests/test_gpu_preflight.py app/tests/test_gpu_identity.py app/tests/test_canonical_provider_decision.py app/tests/test_provider_matrix.py app/tests/test_provider_fallback_is_loud.py app/tests/test_no_unmanaged_gpu_sessions.py app/tests/test_stage2_precision_profiles.py -q",
+   "exit": 0,
+   "passed": 90,
+   "failed": 0,
+   "skipped": 3,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P8A.portability-tests.log"
+  },
+  "new-contract-tests": {
+   "decision": "PASS",
+   "command": "pytest app/tests/test_p8_hardware_key.py app/tests/test_p8_byte_budget.py app/tests/test_p8_interval_algebra.py app/tests/test_p8_transfer_telemetry.py app/tests/test_p8_governor_math.py app/tests/test_p8_segment_commit.py app/tests/test_p8f_partition_gate_wiring.py (P8 bundle)",
+   "exit": 0,
+   "passed": 129,
+   "failed": 0,
+   "skipped": 0,
+   "level": "L1",
+   "log_src": "G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\logs\\stage-audit-r2\\P8.new-contract.log"
+  },
+  "physical-4070-3060-cpu": {
+   "decision": "UNVERIFIED",
+   "reason": "no physical RTX 4070 / 3060 Laptop / CPU-only / multi-GPU run in this session"
+  }
+ },
+ "carried_forward_unverified": [
+  "hardware_key.py (HardwareKey/SoftwareKey/profile_key, admit_provider, confirm_active, digest-validated ProfileCache) has no production caller; existing live sessions in pipeline/session_pool are not connected",
+  "ProfileCache lock is in-process only (no cross-process file lock)",
+  "No numerical canary or operator assignment on real models"
+ ],
+ "note": "Exact manifest suite plus the P8 bundle."
+}

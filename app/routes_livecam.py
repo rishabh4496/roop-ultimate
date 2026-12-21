@@ -88,6 +88,16 @@ def livecam_audio_devices():
 
 @router.post("/api/livecam/start")
 def livecam_start(payload: dict = Body(...)):
+    # Resolve at request time because api.py imports this router before its
+    # routes and shared intended-use helper are fully initialized.
+    from api import _terms_refusal
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    if not isinstance(payload, dict) or payload.get("consent_attested") is not True:
+        return JSONResponse(status_code=403, content={
+            "message": "Confirm rights and informed consent before starting live face swapping.",
+            "consent_required": True})
     if _progress["processing"]:
         return JSONResponse(status_code=409, content={"message": "busy processing"})
     try:
@@ -100,6 +110,7 @@ def livecam_start(payload: dict = Body(...)):
         return {"active": True}
     try:
         payload = dict(payload or {})
+        payload.pop("consent_attested", None)
         payload["cam_number"] = int(payload.get("cam_number", 0))
         payload["detector_interval"] = max(1, min(30, int(payload.get("detector_interval", 6))))
         resolution = str(payload.get("resolution", "1280x720"))

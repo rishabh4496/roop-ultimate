@@ -6,6 +6,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.nn.utils.spectral_norm as SpectralNorm
 import threading
+import os
 from torchvision.ops import roi_align
 
 from math import sqrt
@@ -270,9 +271,12 @@ class Enhance_DMDNet():
     
 
     def create(self, devicename):
+        model_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'models', 'DMDNet.pth'))
+        from roop.model_integrity import require_admitted_model_file
+        model_path = require_admitted_model_file(model_path)
         self.torchdevice = torch.device(devicename)
         model_dmdnet = DMDNet().to(self.torchdevice)
-        weights = torch.load('./models/DMDNet.pth') 
+        weights = torch.load(model_path, map_location="cpu", weights_only=True)
         model_dmdnet.load_state_dict(weights, strict=True)
 
         model_dmdnet.eval()

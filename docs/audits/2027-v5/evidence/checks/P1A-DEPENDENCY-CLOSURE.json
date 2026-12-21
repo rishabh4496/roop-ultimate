@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1A",
+  "check_id": "P1A-DEPENDENCY-CLOSURE",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Registry validation and 19 focused tests verify dependency identifiers, dangling-edge and cycle rejection, exact paths and strict closure admission rules. Unresolved model, package and dynamic-bundle closures are explicitly blocked; none is claimed as qualified or STRICT_FREE.",
+  "command_ids": ["P1A.model-tests"],
+  "supporting_artifact_paths": [
+    "app/roop/artifact_registry.py",
+    "app/tests/test_artifact_registry.py",
+    "docs/audits/2027-v5/evidence/logs/P1A-registry-closure-tests-current-20261220T034255Z.log"
+  ],
+  "artifact_paths": ["docs/audits/2027-v5/evidence/checks/P1A-DEPENDENCY-CLOSURE.json"],
+  "evidence": "The scoped result means every discovered in-repository route and known edge is recorded or explicitly named as unresolved and blocked. MuseTalk snapshot/packages, KEEP source/checkpoint/packages, arbitrary Tile Diffusion bundles, runtime/FFmpeg package closure, exact rights, bytes and platform qualification remain unresolved. This check does not establish a complete qualified dependency closure for any blocked candidate."
+}

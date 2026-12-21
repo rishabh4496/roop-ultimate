@@ -68,10 +68,49 @@ how much of the suite was not exercised (285 skipped + 51 `gpu`-deselected of ~1
 that need a CUDA device carry the `gpu` marker and are deselected by
 `-m "not gpu"`. `app/requirements-ci.txt` is the light profile's package list.
 
-CI (`.github/workflows/ci.yml`) runs on every push and pull request: react-ui
-lint and build, the root typecheck, and the light-profile tests on Ubuntu and
-Windows, plus the two generated-file checks (`gen_settings.py --check`,
-`gen_update_manifest.py --check`).
+CI (`.github/workflows/ci.yml`) runs on every push and pull request. It keeps
+the legacy `react-ui` build/lint, root typecheck, Ubuntu and Windows light
+Python suites, P1B admission checks, and generated-file checks. A separate
+React UI V2 job installs root tooling and the V2 lockfile, then runs lint,
+typecheck, generated API/accessibility checks, production build, offline and
+render checks, and mock Playwright E2E.
+
+### React UI V2 checks and E2E
+
+Run these from the repository root and then `react-ui-v2/` using the Node
+version declared in both package files. The order matters: V2's typecheck calls
+the root TypeScript binary, and its mock Playwright server calls the root `tsx`
+binary.
+
+```powershell
+npm ci --no-audit --no-fund
+Push-Location react-ui-v2
+npm ci --no-audit --no-fund
+npx playwright install chromium  # first run on a machine without Playwright's browser cache
+npm run lint
+npm run typecheck
+npm run types:check
+npm run atier:check
+npm run verify:atier
+npm run build
+npm run verify:offline
+npm run test:render-checks
+npm run test:e2e
+Pop-Location
+```
+
+`npm run test:e2e` builds on the V2 production bundle and uses the local mock
+API through Playwright. It checks UI/API contract behavior without a GPU or a
+live app; it is not evidence that a real backend render, model, provider, or
+device works. `.github/workflows/ci.yml` installs Chromium and its Linux
+dependencies before this mock suite.
+
+`npm run test:e2e:live` is a separate manual check against a running Roop
+backend. It needs an idle qualified backend and disposable, authorized video,
+person, and source fixtures; the suite renders outputs and changes queue state.
+Do not run it against private owner media without authorization. It is not part
+of CPU CI and must be recorded as `UNVERIFIED` until actually run on a qualified
+host. Never report the mock suite as live backend or GPU evidence.
 
 ## Generated files: update_manifest.json
 

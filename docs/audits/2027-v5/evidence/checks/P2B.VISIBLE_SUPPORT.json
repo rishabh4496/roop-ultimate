@@ -1,0 +1,20 @@
+{
+  "stage_id": "P2B",
+  "check_id": "P2B.VISIBLE_SUPPORT",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "weighted_similarity and qualify_alignment reject collinear src/dst, non-finite coords/weights, mismatched shapes, and imputed points; P2B-07/P2B-10 low notes carried forward. No production caller passes live occlusion weights yet.",
+  "command_ids": [
+    "P2B.alignment-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/visibility_alignment.py",
+    "app/tests/test_p2b_visibility_alignment.py",
+    "app/tests/test_visibility_alignment.py",
+    "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185551Z.log"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P2B.VISIBLE_SUPPORT.json"
+  ],
+  "evidence": "weighted_similarity and qualify_alignment reject collinear src/dst, non-finite coords/weights, mismatched shapes, and imputed points; P2B-07/P2B-10 low notes carried forward. No production caller passes live occlusion weights yet."
+}

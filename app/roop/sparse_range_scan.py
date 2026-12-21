@@ -338,7 +338,8 @@ class ShotLedger:
                 self._positive.add(shot)
 
     def resolved(self, shot: int) -> bool:
-        return int(shot) in self._positive
+        with self._lock:
+            return int(shot) in self._positive
 
     def skip(self, idx: int) -> bool:
         """True (and counted) when sample ``idx`` is in a shot that is already positive."""
@@ -475,8 +476,15 @@ class FaceAnalyserProbe:
         return frame_is_positive(faces, self.det_floor, self.target_matrix, self.sim_floor)
 
     def positive(self, frame: np.ndarray) -> bool:
-        """Upright detection pass on the sampled frame."""
-        return self._pass(frame, None)
+        """Upright pass, then (when ``rescue``) one pass per cardinal turn until one is positive.
+
+        The trigger for the turns is "the upright pass was not POSITIVE", not "it found nothing": at
+        the relaxed pre-scan floor a junk 0.42 detection makes the frame non-empty, which would switch
+        the rescue off exactly when it is needed (a real inverted face was one turn away)."""
+        from roop import face_util
+        if self._pass(frame, None):
+            return True
+        return self.rescue and any(self._pass(frame, turn) for turn in face_util.PRESCAN_TURNS)
 
     @property
     def targeted(self) -> bool:
@@ -559,7 +567,8 @@ def scan_active_ranges(
     Parameters
     ----------
     target_faces : faces whose identity must be present for a frame to count. Empty/None
-        (or none carrying an embedding) means universal mode: any face counts. Only pass the
+        means universal mode: any face counts. Non-empty with no valid embedding fails safe
+        to the full range instead of silently switching to universal mode. Only pass the
         faces being REPLACED (the video's targets), never the source faces.
     frame_start, frame_end, frame_count : the trimmed interval, absolute frame indices.
     stride : override of the fps-derived S (tests, diagnostics).
@@ -632,7 +641,17 @@ def scan_active_ranges(
         if det_thresh is None:
             det_thresh = float(getattr(roop.globals, 'face_detector_threshold', 0.60))
         det_floor = det_score_floor(det_thresh)
-        target_matrix = unit_embeddings(target_faces or ())
+        target_list = list(target_faces) if target_faces is not None else []
+        target_matrix = unit_embeddings(target_list)
+        if target_list and target_matrix is None:
+            reason = "no valid target face embeddings"
+            print(f"[SparseScan] Scan not usable ({reason}); safely processing the full video.",
+                  flush=True)
+            return _full_range(total_frames, "fail_safe_full", reason=reason,
+                               targeted=True, stride=S, pad=M, det_floor=det_floor,
+                               decoded_frames=0, read_failures=0, detector_errors=0,
+                               hits_count=0, start_mismatch=False,
+                               decode_backend='nvdec_sequential' if reader is not None else 'cv2')
         sim_floor = None
         if target_matrix is not None:
             distance = swap_distance_threshold
@@ -797,8 +816,8 @@ def scan_active_ranges(
                                               if elapsed > 0 and worker_count else None))
 
         # A scan that did not finish cannot say which frames are inactive, so it never
-        # returns a partial answer. One that finished but could not look at some samples
-        # (read or detector errors, or nothing decoded) is trusted only if it found something.
+        # returns a partial answer. One that could not look at some samples (read or
+        # detector errors, or a short decode) also fails safe even if it found positives.
         reason = None
         if info.get('stopped'):
             reason = "stopped"
@@ -806,15 +825,16 @@ def scan_active_ranges(
             reason = "demux error"
         elif info.get('start_mismatch'):
             reason = "initial seek landed on another frame"    # every range would be shifted
-        elif reader is not None and info.get('decoded', 0) < total_frames:
+        elif info.get('decoded', 0) == 0:
+            reason = "no frame decoded"
+        elif info.get('decoded', 0) < total_frames:
             # The decoder ended before the window did. Every frame past that point would read as "no face" and go
             # out unswapped, so a short decode is "could not look" even when an earlier sample was positive.
             reason = f"decoded {info.get('decoded', 0)} of {total_frames} frames"
-        elif not positives:
-            if info.get('decoded', 0) == 0:
-                reason = "no frame decoded"
-            elif detector_errors or info.get('read_failures', 0):
-                reason = f"{detector_errors} detector / {info.get('read_failures', 0)} read error(s)"
+        elif detector_errors or info.get('read_failures', 0):
+            # Any errored or unreadable sample leaves an interval uninspected; even with positives elsewhere,
+            # dropping that interval would silently leave real faces unswapped.
+            reason = f"{detector_errors} detector / {info.get('read_failures', 0)} read error(s)"
         if reason is not None:
             print(f"[SparseScan] Scan not usable ({reason}); safely processing the full video.",
                   flush=True)

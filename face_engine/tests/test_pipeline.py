@@ -16,6 +16,7 @@ import pytest
 
 from face_engine.core.config import EngineConfig, Provider
 from face_engine.core.execution import ExecutionEngine
+from face_engine.core.registry import ModelUnavailableError
 from face_engine.models.zoo import build_default_registry
 from face_engine.pipeline.aligner import (
     AlignmentError,
@@ -69,7 +70,23 @@ def images() -> dict[str, np.ndarray]:
 
 @pytest.fixture(scope="module")
 def registry():  # type: ignore[no-untyped-def]
-    return build_default_registry()
+    return _SkipWhenUnavailable(build_default_registry())
+
+
+class _SkipWhenUnavailable:
+    """Skip, not error, when a weight is absent or blocked by the P1B rights admission."""
+
+    def __init__(self, inner) -> None:  # type: ignore[no-untyped-def]
+        self._inner = inner
+
+    def ensure(self, name: str, **kwargs):  # type: ignore[no-untyped-def]
+        try:
+            return self._inner.ensure(name, **kwargs)
+        except ModelUnavailableError as exc:
+            pytest.skip(f"{name} unavailable here: {exc}")
+
+    def __getattr__(self, name: str):  # type: ignore[no-untyped-def]
+        return getattr(self._inner, name)
 
 
 @pytest.fixture(scope="module")

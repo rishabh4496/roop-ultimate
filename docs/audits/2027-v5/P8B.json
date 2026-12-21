@@ -1,0 +1,52 @@
+{
+  "id": "P8B",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/roop/runtime_optimizer.py",
+    "app/roop/session_pool.py",
+    "app/roop/vram_governor.py",
+    "docs/audits/2027-v5/evidence/P8B-resource-tests-20261221-p8.log"
+  ],
+  "gates": {
+    "P8B.resource-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest tests/test_stage11_vram_ram_management.py tests/test_stage15_runtime_scheduler.py app/tests/test_stage14_trt_vram_queues.py app/tests/test_hardware_streamer.py app/tests/test_gpu_stage_locks.py app/tests/test_gpu_recovery.py app/tests/test_performance_optimizations.py app/tests/test_vram_governor.py app/tests/test_vram_pool_budget.py app/tests/test_p8_byte_budget.py -m \"not gpu\" -q -p no:cacheprovider -rs",
+      "exit": 0,
+      "passed": 202,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P8B-P8B.resource-tests.log",
+      "log_sha256": "206f33fc1d35d0aa9ea5c0c3ab8b67bcce3767ac9788d6b9c996fcb3d1b657fa"
+    },
+    "P8B.lease-fault-matrix": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Fixed vram_governor finite check, PID/thread tmp, >=7 sig family, nvdec_bytes_per_px; runtime_optimizer 0.0 VRAM handling; session_pool pressure().",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8B.device-traces": {
+      "decision": "UNVERIFIED",
+      "reason": "No physical RTX 4070 / RTX 3060 Laptop memory/pressure trace executed in this session."
+    },
+    "P8B.INDEPENDENT-REVIEW": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Read-only review docs/audits/2027-v5/evidence/reviews/P8-independent-review-20261221.md",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    }
+  },
+  "carried_forward_unverified": [
+    "Physical 4070/3060 VRAM/RSS traces and RTX 3060 <2.5 GB RSS policy decision remain UNVERIFIED.",
+    "vram_governor Step 3 GPEN downgrade preserved for existing test_vram_governor.py contract; session_pool.pressure() returns True on 0 free_mb (clamps GPU-less admission)."
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Hardened VRAM/RAM budget sensors, signature family matching, atomic peak writes, and pressure checks.",
+  "unowned_changes_claimed_at_bind": 0,
+  "recorded_utc": "2026-12-21T10:20:32Z"
+}

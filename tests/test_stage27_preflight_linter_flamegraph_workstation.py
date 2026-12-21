@@ -127,16 +127,20 @@ class TestStage27PreFlightLinter(unittest.TestCase):
         class DummyFace:
             bbox = [100.0, 50.0, 450.0, 420.0]
             kps = None
+            pose = [0.0, 0.0, 0.0]          # measured, frontal (pyr: yaw at index 1)
 
         old_faces = roop_globals.TARGET_FACES
         try:
             roop_globals.TARGET_FACES = [DummyFace()]
             info = _target_faces_info()
             self.assertEqual(len(info), 1)
-            self.assertEqual(info[0]["pose"], "Front")
+            self.assertEqual(info[0]["pose"], "frontal")
             self.assertEqual(info[0]["width"], 350)
             self.assertEqual(info[0]["height"], 370)
             self.assertEqual(info[0]["bbox"], [100.0, 50.0, 450.0, 420.0])
+            # Unmeasured pose is 'unknown', never a default bin.
+            roop_globals.TARGET_FACES = [type("Unmeasured", (), {"bbox": [0.0, 0.0, 10.0, 10.0], "kps": None})()]
+            self.assertEqual(_target_faces_info()[0]["pose"], "unknown")
         finally:
             roop_globals.TARGET_FACES = old_faces
 

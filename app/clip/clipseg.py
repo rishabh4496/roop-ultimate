@@ -1,9 +1,21 @@
 import math
-from os.path import basename, dirname, join, isfile
+import os
 import torch
 from torch import nn
 from torch.nn import functional as nnf
 from torch.nn.modules.activation import ReLU
+from roop import artifact_registry
+
+
+def load_admitted_checkpoint(path, artifact_id, map_location="cpu"):
+    """Verify the exact registered CLIPSeg artifact before safe deserialization."""
+    from clip.clip import verify_admitted_file
+
+    verify_admitted_file(path, artifact_id)
+    try:
+        return torch.load(path, map_location=map_location, weights_only=True)
+    except TypeError as exc:
+        raise RuntimeError("This PyTorch version cannot safely load CLIPSeg checkpoints") from exc
 
 
 def get_prompt_list(prompt):
@@ -79,6 +91,8 @@ class CLIPDenseBase(nn.Module):
 
     def __init__(self, version, reduce_cond, reduce_dim, prompt, n_tokens):
         super().__init__()
+        if not artifact_registry.is_admitted("clipseg-pipeline"):
+            raise RuntimeError("CLIPSeg is blocked until its exact model and dependency rights are admitted")
 
         import clip
 
@@ -107,13 +121,8 @@ class CLIPDenseBase(nn.Module):
 
         self.prompt_list = get_prompt_list(prompt)     
 
-        # precomputed prompts
-        import pickle
-        if isfile('precomputed_prompt_vectors.pickle'):
-            precomp = pickle.load(open('precomputed_prompt_vectors.pickle', 'rb'))
-            self.precomputed_prompts = {k: torch.from_numpy(v) for k, v in precomp.items()}        
-        else:
-            self.precomputed_prompts = dict()
+        # Prompt vectors are cheap to recompute; a cwd-relative pickle is not trusted input.
+        self.precomputed_prompts = {}
     
     def rescaled_pos_emb(self, new_size):
         assert len(new_size) == 2
@@ -245,6 +254,9 @@ class CLIPDenseBase(nn.Module):
 
 def clip_load_untrained(version):
     assert version == 'ViT-B/16'
+    from roop.artifact_registry import is_admitted
+    if not is_admitted('clip-vit-b-16'):
+        raise RuntimeError('CLIP ViT-B/16 is blocked until its exact model rights are admitted')
     from clip.model import CLIP
     from clip.clip import _MODELS, _download
     model = torch.jit.load(_download(_MODELS['ViT-B/16'])).eval()
@@ -296,9 +308,9 @@ class CLIPDensePredT(CLIPDenseBase):
         self.token_shape = {'ViT-B/32': (7, 7), 'ViT-B/16': (14, 14)}[version]
 
         if fix_shift:
-            # self.shift_vector = nn.Parameter(torch.load(join(dirname(basename(__file__)), 'clip_text_shift_vector.pth')), requires_grad=False)
-            self.shift_vector = nn.Parameter(torch.load(join(dirname(basename(__file__)), 'shift_text_to_vis.pth')), requires_grad=False)
-            # self.shift_vector = nn.Parameter(-1*torch.load(join(dirname(basename(__file__)), 'shift2.pth')), requires_grad=False)
+            shift_path = os.path.join(os.path.dirname(__file__), 'shift_text_to_vis.pth')
+            self.shift_vector = nn.Parameter(load_admitted_checkpoint(
+                shift_path, 'clipseg-shift-text-to-vis'), requires_grad=False)
         else:
             self.shift_vector = None
 

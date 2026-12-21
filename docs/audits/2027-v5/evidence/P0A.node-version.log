@@ -1,0 +1,4 @@
+COMMAND: node --version
+CWD: repo root
+EXIT=0
+v26.13.0

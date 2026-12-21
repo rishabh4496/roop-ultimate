@@ -7,6 +7,7 @@ import time
 
 import roop.globals
 import cv2
+import math
 import numpy as np
 import onnx
 import onnxruntime
@@ -17,7 +18,6 @@ from roop.utilities import (resolve_relative_path, conditional_download,
                             get_onnx_session_options)
 from roop import session_pool, baseline_probe
 from roop import swap_canary as _canary_mod
-from roop.swap_identity import validate_identity_embedding
 from roop.precision_policy import providers_for
 
 
@@ -54,7 +54,7 @@ SWAP_MODELS = {
     # normed_embedding @ emap, [0,1] output.
     "inswapper": {
         "file": "inswapper_128.onnx",
-        "url": "https://huggingface.co/countfloyd/deepfake/resolve/main/inswapper_128.onnx",
+        "url": "https://huggingface.co/CountFloyd/deepfake/resolve/main/inswapper_128.onnx",
         "output_size": 128,
         # The public export is fixed at B=1. `_relax_batch_dim` can rewrite the
         # graph declaration, but the shipped TensorRT/ORT graph still rejects
@@ -673,6 +673,46 @@ def _force_fp32_providers(providers):
     return patched
 
 
+def pose_embedding_for_target(source_faceset, target_face):
+    """The unit identity vector for this target's head pose from a folder-upload bank or V2 pose cell.
+
+    None means the set has neither, and the canonical source face is used. A tracked target is also
+    tagged with its (segment, track) key so per-track temporal state does not cross queue slices."""
+    if source_faceset is None:
+        return None
+
+    def read(name):
+        return target_face.get(name) if isinstance(target_face, dict) else getattr(target_face, name, None)
+
+    def number(name):
+        try:
+            return float(read(name) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    track = read("_track_id")
+    if track is not None:
+        segment = int(getattr(getattr(roop.globals, "_segment_spec", None), "index", 0) or 0)
+        key = (segment, int(track))
+        for name, value in (("_segment_id", segment), ("_track_key", key)):
+            if isinstance(target_face, dict):
+                target_face[name] = value
+            else:
+                setattr(target_face, name, value)
+
+    pose = (number("_adaptive_yaw"), number("_adaptive_pitch"))
+    bank = getattr(source_faceset, "reference_embedding_for_pose", None)
+    vector = bank(pose) if bank is not None else None
+    if vector is None and (getattr(source_faceset, "pose_bins", None)
+                           or getattr(source_faceset, "format_version", 1) >= 2):
+        vector = source_faceset.pose_bin_embedding(pose)
+    if vector is None:
+        return None
+    vector = np.asarray(vector, dtype=np.float32)
+    norm = float(np.linalg.norm(vector))
+    return vector / norm if math.isfinite(norm) and norm > 1e-6 else None
+
+
 class FaceSwapInsightFace():
     processorname = 'faceswap'
     type = 'swap'
@@ -781,12 +821,13 @@ class FaceSwapInsightFace():
             self._seen_faces = 0
             self._lateral_skips = 0
 
-        # Through the registry: registry names/aliases (hyperswap_1a_256,
-        # hififace_256) map to their SWAP_MODELS key, existing keys pass
-        # through, anything unknown falls back to inswapper as before.
+        # The rights overlay does not qualify the dynamic user-DFM class, so it
+        # stays blocked until an exact artifact grant and identity are recorded.
         from roop.processors.frame import dfm_swapper
         requested = plugin_options.get("swap_model", "inswapper")
         if dfm_swapper.is_dfm_key(requested):
+            if not dfm_swapper.rights_qualified():
+                raise ValueError("DFM blocked: exact artifact rights are not qualified")
             self._initialize_dfm(requested, plugin_options)
             return
 
@@ -1032,7 +1073,12 @@ class FaceSwapInsightFace():
         model_dir = resolve_relative_path('../models')
         path = dfm_swapper.dfm_path(key, model_dir)
         if not os.path.isfile(path):
-            raise FileNotFoundError(f"DFM model {key!r} not found at {path}")
+            raise FileNotFoundError(f"DFM model file not found: {path}")
+        from roop.model_integrity import DownloadError, require_admitted_model_file
+        try:
+            require_admitted_model_file(path)
+        except DownloadError as exc:
+            raise ValueError(f"DFM model {key!r} is not admitted with verified bytes") from exc
         sidecar = dfm_swapper.load_sidecar(path)
         self.devicename = plugin_options["devicename"].replace('mps', 'cpu')
         providers = _swap_providers(roop.globals.execution_providers,
@@ -1046,6 +1092,7 @@ class FaceSwapInsightFace():
                 raise
             print(f"[FaceSwap] DFM {key}: accelerated session failed ({type(exc).__name__}: {exc}); "
                   f"retrying on {[p if isinstance(p, str) else p[0] for p in fallback]}")
+            require_admitted_model_file(path)
             session = create_strictly_accelerated_session(path, providers=fallback, tag=f'swapper:{key}')
             self._trt_disabled = True
         self._dfm = dfm_swapper.DFMSwapper(session, sidecar)
@@ -1118,10 +1165,19 @@ class FaceSwapInsightFace():
         return onnx.numpy_helper.to_array(graph.initializer[-1])
 
     def _compute_latent(self, source_face: Face) -> np.ndarray:
-        """Prepare the (1, 512) identity vector per the loaded model's contract.
+        """Prepare the registered source identity vector per the loaded contract.
         Converter results are cached on the Face object (keyed by model) so the
         crossface MLP runs once per source face, not once per frame."""
         mode = self.embedding_mode
+        source_embedding = None
+        if mode in ("normed", "normed_emap", "converted_raw", "converted_norm"):
+            # Validate before consulting the per-face latent cache: a cached
+            # tensor must not let an unlabelled or cross-namespace vector reach
+            # the swap graph. The contract values come from RecognitionModelSpec.
+            from roop.swapper_contract import validate_source_face_embedding
+            source_embedding = validate_source_face_embedding(
+                source_face, self.model_contract,
+                source="source face for %s" % self.loaded_model_key)
         if mode == "normed":
             cache_key = f"_latent_{self.loaded_model_key}"
             cached = source_face.get(cache_key) if hasattr(source_face, 'get') else None
@@ -1137,9 +1193,7 @@ class FaceSwapInsightFace():
             cached = source_face.get(cache_key) if hasattr(source_face, 'get') else None
             if cached is not None:
                 return cached
-            emb = validate_identity_embedding(
-                source_face.embedding, "source face for %s" % self.loaded_model_key)
-            converted = self.converter.run(None, {self.converter_input: emb})[0]
+            converted = self.converter.run(None, {self.converter_input: source_embedding})[0]
             converted = converted.ravel()
             if mode == "converted_norm":
                 converted = converted / np.linalg.norm(converted)
@@ -1444,7 +1498,8 @@ class FaceSwapInsightFace():
             engine, tier, rebuilt = trt_quant.ensure_engine(
                 model_path, tier=None if mode == 'auto' else mode, device_id=device_id)
             contexts = self.pool._admission_limit if self.pool is not None else 1
-            runner = trt_quant.NativeTRTRunner(engine, device_id=device_id, contexts=contexts)
+            runner = trt_quant.NativeTRTRunner(engine, device_id=device_id, contexts=contexts,
+                                               source_path=model_path)
             order = [o.name for o in self.model_swap_insightface.get_outputs()]
             if sorted(order) != sorted(runner.outputs):
                 raise trt_quant.QuantizationError(
@@ -1886,6 +1941,9 @@ class FaceSwapInsightFace():
     # at full opacity reintroduces doubled brows/eyelids and a visible tone
     # boundary when the two aligned nets disagree, especially on close faces.
     _EYE_ALPHA = float(os.environ.get('ROOP_REALSWAP_BAND_ALPHA', '0.5') or '0.5')
+    # Past this yaw (degrees, solve_pose_jaw_5pt) the face is in profile and the
+    # secondary's eyelid band is skipped: the primary alone is kept for that face.
+    _LATERAL_SKIP_DEG = float(os.environ.get('ROOP_REALSWAP_LATERAL_SKIP_DEG', '65') or '65')
 
     # How much secondary (hififace) goes into the BASE -- every pixel, including
     # the identity-dense skin the band deliberately avoids.
@@ -2254,6 +2312,17 @@ class FaceSwapInsightFace():
                f"{self._EYE_ALPHA:g}), base mix {self._BASE_MIX:g}{lip}{src}; "
                f"{self._lateral_skips} lateral secondary skips")
 
+    def _skip_lateral(self, target_face: Face) -> bool:
+        """True when the face is at extreme yaw, so the secondary band is skipped."""
+        from roop.face_util import solve_pose_jaw_5pt
+        pose = solve_pose_jaw_5pt(target_face.kps)
+        yaw = pose[0] if pose is not None else None
+        if yaw is not None and abs(yaw) >= self._LATERAL_SKIP_DEG:
+            with self._route_lock:
+                self._lateral_skips += 1
+            return True
+        return False
+
     def _run_secondary(self, source_face: Face, target_face: Face, temp_frame):
         """The second net's swap of the same face, resampled back into the
         PRIMARY's crop space and normalization, or None when it is unavailable.
@@ -2265,6 +2334,8 @@ class FaceSwapInsightFace():
         sec = self.secondary
         kps = getattr(target_face, 'kps', None)
         if sec is None or kps is None:
+            return None
+        if self._skip_lateral(target_face):
             return None
         size = int(temp_frame.shape[-1])
         try:
@@ -2350,6 +2421,8 @@ class FaceSwapInsightFace():
         sec = self.secondary
         kps = getattr(target_face, 'kps', None)
         if sec is None or kps is None:
+            return None
+        if self._skip_lateral(target_face):
             return None
         size = int(temp_frame.shape[-1])
         try:

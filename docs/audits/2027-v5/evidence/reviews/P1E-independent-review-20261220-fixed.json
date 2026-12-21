@@ -1,0 +1,70 @@
+{
+  "reviewer_id": "P1DEReviewer_20261220_fixed",
+  "writer_id": "claude-p1e-writer",
+  "stage": "P1E",
+  "supersedes_decision_in": "P1E-independent-review-20261220.json (FAIL, kept unchanged)",
+  "decision": "FAIL",
+  "decision_basis": "P1E-R1 is fixed for the CONVERTED_2D status and covered by a new test. The same journal overwrite still happens for BACKED_UP entries. Reproduced: rc 0, journal SKIPPED, backup_path dropped. That is a must-fix that cannot be carried, so the decision stays FAIL. It becomes PASS_WITH_LIMITS once the BACKED_UP guard lands and P1E-R2 is carried. Required P1E.migration-tests is green (17 passed, exit 0).",
+  "scope": "Re-review of the fixes after the FAIL review. Branch feat/roop-ultimate-2027. SHA-256 (sha256sum) of files re-read: scripts/migrate_facesets_to_fsz3d.py 9d203367f20780a3cf62c0107c0f8f3ebb096254baea3fe87cc4b09be00ea7a9; app/tests/test_p1e_migrate_facesets.py 4f6a495abfb048c653709cd36036375ccf0c2b179d966953fc690739482a0f29; app/roop/faceset_v2.py f62e1131b02b8a6af27f5ccfb7151bea4e89f24f896143572cec79440228c1e0. Source was not edited by this review. Repro scripts (scratch, synthetic data only): C:\\Users\\rishr\\AppData\\Local\\Temp\\claude\\s\\836750118310\\scratchpad\\p1e_repro\\repro.py and repro2.py.",
+  "commands": [
+    {
+      "id": "P1E.migration-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\tools\\run_pytest.py app/tests/test_p1e_migrate_facesets.py -q -p no:cacheprovider",
+      "result": "17 passed, exit 0"
+    },
+    {
+      "id": "P1E.repro-plain-rerun-converted",
+      "command": "repro.py (apply, then plain apply without --resume)",
+      "result": "Fixed. Journal stays CONVERTED_2D with backup_path (rc 0)."
+    },
+    {
+      "id": "P1E.repro-plain-rerun-backed-up",
+      "command": "repro2.py (apply, set journal status to BACKED_UP to simulate crash after publish and before save, then plain apply without --resume)",
+      "result": "NOT FIXED. rc 0, journal SKIPPED reason destination_exists_conflict, backup_path dropped."
+    }
+  ],
+  "fix_verification": [
+    {
+      "finding": "P1E-R1 (CONVERTED_2D case)",
+      "status": "FIXED",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:1087-1090",
+      "evidence": "The SKIPPED branch now writes the journal only when the prior status is not CONVERTED_2D. Regression test test_a_plain_second_apply_keeps_the_converted_journal_entry (app/tests/test_p1e_migrate_facesets.py:550) asserts the entry is unchanged after a plain second apply. Resume still works: _is_resumed_complete (lines 843-874) sees CONVERTED_2D and returns SKIPPED_RESUMED."
+    },
+    {
+      "finding": "P1E-R1 (BACKED_UP case)",
+      "status": "NOT FIXED. New must-fix.",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:1090 and :1094-1100",
+      "evidence": "The guard compares only against CONVERTED_2D. A BACKED_UP entry (crash after publish and before save_state at line 1208) is still replaced by SKIPPED, which drops backup_path and backup_sha256. Reproduced in repro2.py. No test covers it.",
+      "fix_suggestion": "Protect any prior entry that carries a backup_path (or whose status is CONVERTED_2D or BACKED_UP). Keep the record, or write SKIPPED_RESUMED with the backup fields. Add a test that sets the journal to BACKED_UP with a valid destination, re-runs apply without --resume, and asserts the backup_path survives. A one-line guard change would cover it."
+    },
+    {
+      "finding": "P1E-R1 residual in the report",
+      "status": "OPEN, should-fix",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:1104",
+      "evidence": "The journal is now correct, but the report's actions list still records a converted item as status SKIPPED with reason destination_exists_conflict on a plain re-run, and counts.skipped includes it. The report is misleading even though the journal is right."
+    }
+  ],
+  "carried_findings": [
+    {
+      "id": "P1E-R2",
+      "severity": "should-fix",
+      "status": "OPEN, carried",
+      "owner": "P1E independent review",
+      "target_stage": "P1F",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:679-681 and inspect_legacy_fsz :375-442",
+      "summary": "The 2D wrapper drops non-root legacy members, and the report does not count or list them. Still present (copy_names at line 679). Not destructive: the verbatim source remains in the backup.",
+      "carry_reason": "Report honesty only. No data is lost."
+    }
+  ],
+  "must_fix_open": [
+    "P1E-R1b (BACKED_UP journal overwrite on plain re-run). Blocks PASS."
+  ],
+  "not_checked": [
+    "The new CONVERTED_2D test was not mutation-checked against the unfixed code (source edits are out of scope for review).",
+    "Power-loss durability (directory fsync for the state file) is still not performed."
+  ],
+  "must_fix_count": 1,
+  "should_fix_count": 2,
+  "carried_count": 1
+}

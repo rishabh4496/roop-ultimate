@@ -1,0 +1,47 @@
+{
+  "id": "P6B",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/tests/test_checkpoint_resilience.py",
+    "docs/audits/2027-v5/P6A.json"
+  ],
+  "gates": {
+    "P6B.queue-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_queue.py app/tests/test_queue_segments.py app/tests/test_jobs_active.py app/tests/test_batch_matrix_queue.py app/tests/test_checkpoint_resilience.py app/tests/test_checkpoint_segment_commit.py app/tests/test_segment_custody.py app/tests/test_segment_concat_disk_full.py app/tests/test_segment_output.py -q",
+      "exit": 0,
+      "passed": 148,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P6B-P6B.queue-tests.log",
+      "log_sha256": "54f4f5d2d5dc8d599cdc9dbd5f88fa4e87cf2871a248e8dd3aee504feff8da9e"
+    },
+    "new-contract-tests": {
+      "decision": "PASS",
+      "command": "pytest app/tests/test_p6_render_plan.py app/tests/test_p6_queue_transitions.py app/tests/test_p6_review_events.py app/tests/test_p6_pts_rescale.py",
+      "exit": 0,
+      "passed": 43,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P6B-new-contract-tests.log",
+      "log_sha256": "9701c4c3bccb71e0bd67c1e88270d049a10241a427dc5b7b9cbff34707583993"
+    },
+    "crash-injection": {
+      "decision": "UNVERIFIED",
+      "reason": "no crash-injection, disk-full or power-loss tests"
+    }
+  },
+  "carried_forward_unverified": [
+    "queue_transitions.py (transition table, record_commit exactly-once ledger, validate_intervals) has no caller in routes_queue.py / distributed_render.py; queue state names would need a mapping (PREPARING/PROCESSING -> RUNNING, INTERRUPTED/RECOVERABLE -> RECOVERY_REQUIRED)",
+    "RUNNING is one state, not per-stage RUNNING_{stage}"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Exact manifest suite plus new tests.",
+  "unowned_changes_claimed_at_bind": 1,
+  "recorded_utc": "2026-12-20T23:07:15Z"
+}

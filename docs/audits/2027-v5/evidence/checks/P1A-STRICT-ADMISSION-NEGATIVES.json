@@ -1,0 +1,16 @@
+{
+  "stage_id": "P1A",
+  "check_id": "P1A-STRICT-ADMISSION-NEGATIVES",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "Registry and admission negative tests passed for malformed or missing rights evidence, fake/contradictory identity values, dangling/cyclic dependencies, restricted/paid/account-gated and unsupported records, stale evidence, candidate/unpinned records, exact-path denial and non-mutation.",
+  "command_ids": ["P1A.model-tests"],
+  "supporting_artifact_paths": [
+    "app/tests/test_stage3_dfm_adapter.py",
+    "app/tests/test_ui2_readiness_glue.py",
+    "docs/audits/2027-v5/evidence/logs/P1A-dfm-negative-tests-current-20261220T034255Z.log",
+    "docs/audits/2027-v5/evidence/logs/P1A-dfm-ui-negative-tests-current-20261220T034400Z.log"
+  ],
+  "artifact_paths": ["docs/audits/2027-v5/evidence/checks/P1A-STRICT-ADMISSION-NEGATIVES.json"],
+  "evidence": "The refreshed mandatory command passed 105 tests, skipped 1 platform-privilege-dependent case, and passed 13 subtests. Supplemental registry/admission tests passed 32; DFM adapter tests passed 11; DFM UI readiness tests passed 3 with 16 deselected. Synthetic/test paths do not establish real model rights or exact local artifact bytes."
+}

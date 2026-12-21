@@ -224,7 +224,7 @@ class GoldenCleanInstallVerification(unittest.TestCase):
             "uv pip install -r requirements.txt",
             "uri: \"torch.js\"",
             "uv pip install numpy==1.26.4",
-            "uv pip install --no-deps sam2 hydra-core omegaconf iopath portalocker antlr4-python3-runtime==4.9.3",
+            "uv pip install --no-deps sam2 hydra-core omegaconf==2.3.0 iopath portalocker antlr4-python3-runtime==4.9.3",
             "python verify_ort.py --manifest-out .runtime-verification.json",
             "python install_state.py commit --manifest .runtime-verification.json",
         ):

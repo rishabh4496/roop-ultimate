@@ -573,3 +573,12 @@ def test_fsz_reader_supports_legacy_and_migrated_archives_without_mutation(tmp_p
     assert len(decoded_v2) == 1
     np.testing.assert_array_equal(decoded_v2[0][1], rgb)
     assert hashlib.sha256(source.read_bytes()).hexdigest() == original_hash
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

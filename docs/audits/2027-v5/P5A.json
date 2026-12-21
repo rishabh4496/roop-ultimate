@@ -1,0 +1,84 @@
+{
+  "id": "P5A",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/roop/byte_budget.py",
+    "app/roop/governor_math.py",
+    "app/roop/interval_algebra.py",
+    "app/roop/job_contract.py",
+    "app/roop/provenance_v2.py",
+    "app/roop/segment_commit.py",
+    "app/roop/transfer_telemetry.py",
+    "app/tests/test_job_contract.py",
+    "app/tests/test_p6_pts_rescale.py",
+    "app/tests/test_p6_queue_transitions.py",
+    "app/tests/test_p6_render_plan.py",
+    "app/tests/test_p6_review_events.py",
+    "app/tests/test_p7_consent_record.py",
+    "app/tests/test_p7_gen_sbom.py",
+    "app/tests/test_p7_provenance_v2.py",
+    "app/tests/test_p8_hardware_key.py",
+    "docs/audits/2027-v5/P4C.json",
+    "react-ui-v2/e2e/run.spec.js",
+    "react-ui-v2/src/engine/run.js",
+    "tools/gen_sbom.py"
+  ],
+  "gates": {
+    "lint": {
+      "decision": "PASS",
+      "command": "npm run lint (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5A-lint.log",
+      "log_sha256": "09ca7b2bce38563498dc89829b139bfda6dc92ca4c0a4330803171b50bcd55aa"
+    },
+    "render-checks": {
+      "decision": "PASS",
+      "command": "npm run test:render-checks (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5A-render-checks.log",
+      "log_sha256": "216d29f0f1aceec3edbbcb909ef0166e12a90fd21b44677a6f9beedf8b5621c8"
+    },
+    "build": {
+      "decision": "PASS",
+      "command": "npm run build (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5A-build.log",
+      "log_sha256": "fd97a12e9628bd1ca88527bb93de5ecc936ef5432f5f6c6fa5a3013e5f2b9a63"
+    },
+    "verify-offline": {
+      "decision": "PASS",
+      "command": "npm run verify:offline (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5A-verify-offline.log",
+      "log_sha256": "8b36fdce9d9de19a0b9c25c2f700a47ead95a8639b7d323eb5385ccf07a8b754"
+    },
+    "typecheck": {
+      "decision": "NOT_RUN",
+      "reason": "npm run typecheck cannot start: TypeScript is not installed in this worktree (installing is not authorized)"
+    },
+    "playwright-e2e": {
+      "decision": "NOT_RUN",
+      "reason": "Playwright e2e / live browser not run"
+    }
+  },
+  "carried_forward_unverified": [
+    "Transaction rules (engine/transactions.js: jobPhase, acceptSnapshot, previewIsCurrent) are tested and previewIsCurrent is consumed by studio.js requestPreview; acceptSnapshot has no consumer because the engine sends no snapshot seq/generation yet",
+    "Idempotency keys with fingerprint conflict, a durable backend ledger, a verifier receipt and a server-validated command envelope are not built (backend work)",
+    "Live multi-tab / reload browser runs NOT_RUN"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Preview staleness now keyed by target+frame+selection+generation; COMPLETED shown as completed_unverified until a verifier receipt exists.",
+  "unowned_changes_claimed_at_bind": 16,
+  "recorded_utc": "2026-12-20T23:03:36Z"
+}

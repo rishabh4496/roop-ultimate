@@ -11,6 +11,8 @@ from roop.degrade import swallowed as _swallowed
 
 import os
 import shutil
+import tempfile
+import threading
 from uuid import uuid4
 
 import cv2
@@ -23,8 +25,10 @@ from roop.FaceSet import FaceSet
 from roop.face_util import extract_face_images
 from roop.capturer import get_image_frame
 from api_media import _rgb_to_dataurl
-from roop.faceset_v2 import read_faceset_archive
+from roop.faceset_v2 import FORMAT_NAME_V3, _pose_bin, read_faceset_archive
 from roop.face_reference import clustered_faceset
+from roop import faceset_manager
+from roop.model_integrity import sha256_file
 
 
 # ── Injected by api.py at import time ────────────────────────────────────
@@ -47,6 +51,16 @@ def _mask_offsets_from_cfg():
             c.mouth_top_scale, c.mouth_bottom_scale,
             c.mouth_left_scale, c.mouth_right_scale]
 
+def face_pose_label(face):
+    """Pose bin from the detector's own yaw; 'unknown' when it measured none (never a default)."""
+    raw = face.get("pose") if isinstance(face, dict) else getattr(face, "pose", None)
+    try:
+        yaw = float(np.asarray(raw, dtype=float).reshape(-1)[1])
+    except (TypeError, ValueError, IndexError):
+        return "unknown"
+    return _pose_bin(yaw) if np.isfinite(yaw) else "unknown"
+
+
 def _get_source_faces_info():
     source_faces_info = []
     for source_index, fs in enumerate(roop_globals.INPUT_FACESETS):
@@ -59,7 +73,7 @@ def _get_source_faces_info():
                 fs._source_id = source_id
             except Exception:
                 pass
-        faces_poses = ["Front" for _ in faces]
+        faces_poses = [face_pose_label(face) for face in faces]
         source_faces_info.append({
             "count": len(faces),
             "poses": faces_poses,
@@ -188,105 +202,113 @@ def _ingest_faceset(path):
     # a partially valid source bank. Legacy PNG-only archives return None and
     # follow the unchanged V1 path below.
     faceset_metadata = read_faceset_archive(path)
-    unzipfolder = os.path.join(os.environ.get("TEMP", API_TEMP), "faceset")
-    if os.path.isdir(unzipfolder):
-        shutil.rmtree(unzipfolder, ignore_errors=True)
-    os.makedirs(unzipfolder, exist_ok=True)
-    util.unzip(path, unzipfolder)
-    face_set = FaceSet()
-    best_crop = None
-    best_score = None
-    def append_face(fd, frame):
-        nonlocal best_score, best_crop
-        face = fd[0]
-        face.mask_offsets = _mask_offsets_from_cfg()
-        face_set.faces.append(face)
-        face_set.ref_images.append(frame)
-        # Use the most frontal face as the gallery thumbnail, not just the first
-        # one (which is often a profile in a multi-angle set).
-        kps = getattr(face, "kps", None)
-        if kps is None and isinstance(face, dict):
-            kps = face.get("kps")
-        score = _frontality(kps) if kps is not None else 999.0
-        if best_score is None or score < best_score:
-            best_score, best_crop = score, fd[1]
+    # Recorded so a later rebake or relink can refuse an archive whose bytes changed.
+    archive_sha256 = sha256_file(path)
+    if faceset_metadata is not None and faceset_metadata.get("schema") == FORMAT_NAME_V3:
+        raise ValueError("FaceSet V3 (.fsz3d) is a candidate format and cannot be loaded as a source yet")
+    temp_base = os.environ.get("TEMP") or API_TEMP or None
+    if temp_base:
+        os.makedirs(temp_base, exist_ok=True)
+    unzipfolder = tempfile.mkdtemp(prefix="roop-faceset-", dir=temp_base)
+    try:
+        util.unzip(path, unzipfolder)
+        face_set = FaceSet()
+        best_crop = None
+        best_score = None
+        def append_face(fd, frame):
+            nonlocal best_score, best_crop
+            face = fd[0]
+            face.mask_offsets = _mask_offsets_from_cfg()
+            face_set.faces.append(face)
+            face_set.ref_images.append(frame)
+            # Use the most frontal face as the gallery thumbnail, not just the first
+            # one (which is often a profile in a multi-angle set).
+            kps = getattr(face, "kps", None)
+            if kps is None and isinstance(face, dict):
+                kps = face.get("kps")
+            score = _frontality(kps) if kps is not None else 999.0
+            if best_score is None or score < best_score:
+                best_score, best_crop = score, fd[1]
 
-    if faceset_metadata is not None:
-        # A V2 archive can contain the same full reference frame more than once
-        # when a source image held multiple faces. Match each cached metadata
-        # entry to one detected face by bbox so loading never duplicates all
-        # detections for every metadata row or changes source-bank ordering.
-        detected = {}
-        used = {}
-        members = ((faceset_metadata.get("index") or {}).get("reference_members")
-                   or [entry.get("reference_member")
-                       for entry in faceset_metadata.get("sources", [])])
-        for member in members:
-            filename = os.path.join(unzipfolder, member)
-            detected[member] = (get_image_frame(filename),
-                                extract_face_images(filename, (False, 0)))
-            used[member] = set()
-        for entry in faceset_metadata.get("sources", []):
-            member = entry.get("reference_member")
-            frame, candidates = detected.get(member, (None, []))
-            if not candidates:
-                continue
-            target = ((entry.get("geometry") or {}).get("bbox"))
-            target = np.asarray(target, dtype=np.float32).reshape(4) if target is not None else None
-            best_i, best_value = None, -1.0
-            for i, fd in enumerate(candidates):
-                if i in used[member]:
-                    continue
-                box = getattr(fd[0], "bbox", None)
-                if box is None and isinstance(fd[0], dict):
-                    box = fd[0].get("bbox")
-                if target is None or box is None:
-                    value = 0.0 if best_i is not None else 1.0
-                else:
-                    box = np.asarray(box, dtype=np.float32).reshape(4)
-                    ix0, iy0 = max(target[0], box[0]), max(target[1], box[1])
-                    ix1, iy1 = min(target[2], box[2]), min(target[3], box[3])
-                    inter = max(0.0, float(ix1 - ix0)) * max(0.0, float(iy1 - iy0))
-                    area = max(1.0, float((target[2] - target[0]) * (target[3] - target[1])))
-                    value = inter / area
-                if value > best_value:
-                    best_i, best_value = i, value
-            if best_i is not None:
-                used[member].add(best_i)
-                append_face(candidates[best_i], frame)
-    else:
-        for file in sorted(os.listdir(unzipfolder)):
-            if file.endswith(".png"):
-                filename = os.path.join(unzipfolder, file)
-                frame = get_image_frame(filename)
-                for fd in extract_face_images(filename, (False, 0)):
-                    append_face(fd, frame)
-    if len(face_set.faces) < 1:
-        # A faceset that contributes no face must not vanish silently: the
-        # caller reported "loaded", the gallery did not grow, and every mapping
-        # naming this source became a silent skip.  Raise with the reason so
-        # /api/source/add, the library loader and project restore can report a
-        # structured error instead.
-        members = [name for name in os.listdir(unzipfolder) if name.lower().endswith(".png")]
-        if faceset_metadata is None and not members:
-            raise ValueError("FaceSet archive contains no PNG reference members")
-        raise ValueError("FaceSet contains no detectable faces")
-    if len(face_set.faces) > 0:
-        # Keep the originating archive with the in-memory FaceSet so a durable
-        # processing project can reload the exact source rather than only a
-        # thumbnail or an embedding snapshot.
-        face_set._source_path = os.path.abspath(path)
-        face_set._source_id = os.path.abspath(path)
         if faceset_metadata is not None:
-            face_set.attach_v2_metadata(faceset_metadata)
-        elif len(face_set.faces) > 1:
-            face_set.AverageEmbeddings()
-        # A faceset with no usable crop still gets a (blank) gallery slot: the
-        # two lists are positional, so skipping the thumbnail would shift every
-        # later face's picture onto the wrong faceset.
-        _sources_append(face_set,
-                        util.convert_to_gradio(best_crop) if best_crop is not None else None)
-    return face_set
+            # A V2 archive can contain the same full reference frame more than once
+            # when a source image held multiple faces. Match each cached metadata
+            # entry to one detected face by bbox so loading never duplicates all
+            # detections for every metadata row or changes source-bank ordering.
+            detected = {}
+            used = {}
+            members = ((faceset_metadata.get("index") or {}).get("reference_members")
+                       or [entry.get("reference_member")
+                           for entry in faceset_metadata.get("sources", [])])
+            for member in members:
+                filename = os.path.join(unzipfolder, member)
+                detected[member] = (get_image_frame(filename),
+                                    extract_face_images(filename, (False, 0)))
+                used[member] = set()
+            for entry in faceset_metadata.get("sources", []):
+                member = entry.get("reference_member")
+                frame, candidates = detected.get(member, (None, []))
+                if not candidates:
+                    continue
+                target = ((entry.get("geometry") or {}).get("bbox"))
+                target = np.asarray(target, dtype=np.float32).reshape(4) if target is not None else None
+                best_i, best_value = None, -1.0
+                for i, fd in enumerate(candidates):
+                    if i in used[member]:
+                        continue
+                    box = getattr(fd[0], "bbox", None)
+                    if box is None and isinstance(fd[0], dict):
+                        box = fd[0].get("bbox")
+                    if target is None or box is None:
+                        value = 0.0 if best_i is not None else 1.0
+                    else:
+                        box = np.asarray(box, dtype=np.float32).reshape(4)
+                        ix0, iy0 = max(target[0], box[0]), max(target[1], box[1])
+                        ix1, iy1 = min(target[2], box[2]), min(target[3], box[3])
+                        inter = max(0.0, float(ix1 - ix0)) * max(0.0, float(iy1 - iy0))
+                        area = max(1.0, float((target[2] - target[0]) * (target[3] - target[1])))
+                        value = inter / area
+                    if value > best_value:
+                        best_i, best_value = i, value
+                if best_i is not None:
+                    used[member].add(best_i)
+                    append_face(candidates[best_i], frame)
+        else:
+            for file in sorted(os.listdir(unzipfolder)):
+                if file.endswith(".png"):
+                    filename = os.path.join(unzipfolder, file)
+                    frame = get_image_frame(filename)
+                    for fd in extract_face_images(filename, (False, 0)):
+                        append_face(fd, frame)
+        if len(face_set.faces) < 1:
+            # A faceset that contributes no face must not vanish silently: the
+            # caller reported "loaded", the gallery did not grow, and every mapping
+            # naming this source became a silent skip.  Raise with the reason so
+            # /api/source/add, the library loader and project restore can report a
+            # structured error instead.
+            members = [name for name in os.listdir(unzipfolder) if name.lower().endswith(".png")]
+            if faceset_metadata is None and not members:
+                raise ValueError("FaceSet archive contains no PNG reference members")
+            raise ValueError("FaceSet contains no detectable faces")
+        if len(face_set.faces) > 0:
+            # Keep the originating archive with the in-memory FaceSet so a durable
+            # processing project can reload the exact source rather than only a
+            # thumbnail or an embedding snapshot.
+            face_set._source_path = os.path.abspath(path)
+            face_set._source_id = os.path.abspath(path)
+            face_set._source_sha256 = archive_sha256
+            if faceset_metadata is not None:
+                face_set.attach_v2_metadata(faceset_metadata)
+            elif len(face_set.faces) > 1:
+                face_set.AverageEmbeddings()
+            # A faceset with no usable crop still gets a (blank) gallery slot: the
+            # two lists are positional, so skipping the thumbnail would shift every
+            # later face's picture onto the wrong faceset.
+            _sources_append(face_set,
+                            util.convert_to_gradio(best_crop) if best_crop is not None else None)
+        return face_set
+    finally:
+        shutil.rmtree(unzipfolder, ignore_errors=True)
 
 def _frontality(kps):
     """0 = perfectly frontal, larger = more turned to a profile. Uses the same
@@ -303,6 +325,193 @@ def _frontality(kps):
     except Exception as _degrade_error:
         _swallowed("source_gallery.py:310", _degrade_error, "fallback continued")
         return 999.0
+
+# ── Source lifecycle (explicit user actions) ─────────────────────────────
+# Each action changes the gallery and the in-memory vector cache only. None
+# deletes a file: the archive on disk is the user's only copy. Responses carry
+# status, reason codes, indices and counts, never a path or a vector.
+# shortcut: the cache has no disk tier, so cache removal is an in-memory evict;
+# a disk derived cache would need its own root check before any delete.
+_job_lock = threading.Lock()
+_job = {"running": False, "cancel": False}
+
+
+def _refused(reason):
+    return {"status": "refused", "reason": reason}
+
+
+def _source_at(index):
+    if isinstance(index, bool) or not isinstance(index, int):
+        return None
+    if 0 <= index < len(roop_globals.INPUT_FACESETS):
+        return roop_globals.INPUT_FACESETS[index]
+    return None
+
+
+def _is_reparse_or_symlink(path):
+    try:
+        st = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    from roop.safe_archive import _zip_is_reparse
+    return bool(_zip_is_reparse(st))
+
+
+def _evict_derived(archive_sha256):
+    """Drop the cached vectors made from one archive; returns how many were dropped."""
+    with faceset_manager._cache_lock:
+        keys = [key for key in faceset_manager._cache if key[0] == archive_sha256]
+        for key in keys:
+            del faceset_manager._cache[key]
+    return len(keys)
+
+
+def revoke_source(index):
+    with _job_lock:
+        if _job["running"]:
+            return _refused("busy")
+        fs = _source_at(index)
+        if fs is None:
+            return _refused("no_such_source")
+        sha = getattr(fs, "_source_sha256", None)
+        _sources_pop(index)
+    return {
+        "status": "ok",
+        "index": index,
+        "evicted": _evict_derived(sha) if sha else 0,
+        "disk_cache_present": False,
+    }
+
+
+def remove_source_cache(index):
+    fs = _source_at(index)
+    if fs is None:
+        return _refused("no_such_source")
+    sha = getattr(fs, "_source_sha256", None)
+    if not sha:
+        return _refused("no_archive_source")
+    return {
+        "status": "ok",
+        "index": index,
+        "evicted": _evict_derived(sha),
+        "disk_cache_present": False,
+    }
+
+
+def _reingest(index, path, expected_sha256):
+    """Replace gallery entry `index` with the archive at `path`, all or nothing.
+
+    The old entry and its derived cache stay until the new archive is verified,
+    ingested, and not cancelled.
+    """
+    import safe_paths as _safe_paths
+    with _job_lock:
+        if _job["running"]:
+            return _refused("busy")
+        fs = _source_at(index)
+        if fs is None:
+            return _refused("no_such_source")
+        if not expected_sha256:
+            return _refused("no_archive_source")
+        _job.update(running=True, cancel=False)
+    try:
+        if not isinstance(path, str) or "\x00" in path:
+            return _refused("unsafe_path")
+        path = path.strip()
+        if not path or _safe_paths.is_unc(path):
+            return _refused("unsafe_path")
+        if _is_reparse_or_symlink(path):
+            return _refused("symlink_refused")
+        if not os.path.isfile(path):
+            return _refused("missing_file")
+        try:
+            actual_sha = sha256_file(path)
+        except OSError:
+            return _refused("unreadable_file")
+        if actual_sha != expected_sha256:
+            return _refused("content_changed")
+        old_id = getattr(fs, "_source_id", None)
+        before_ids = {id(item) for item in roop_globals.INPUT_FACESETS}
+        try:
+            new_fs = _ingest_faceset(path)
+        except ValueError:
+            return _refused("invalid_archive")
+        with _job_lock:
+            cancelled = bool(_job["cancel"])
+            try:
+                new_pos = roop_globals.INPUT_FACESETS.index(new_fs)
+            except ValueError:
+                new_pos = None
+                for pos, item in enumerate(roop_globals.INPUT_FACESETS):
+                    if id(item) not in before_ids:
+                        new_fs = item
+                        new_pos = pos
+                        break
+            if cancelled:
+                if new_pos is not None:
+                    _sources_pop(new_pos)
+                return {"status": "cancelled", "index": index}
+            if getattr(new_fs, "_source_sha256", None) != expected_sha256:
+                if new_pos is not None:
+                    _sources_pop(new_pos)
+                return _refused("content_changed")
+            try:
+                old_pos = roop_globals.INPUT_FACESETS.index(fs)
+            except ValueError:
+                if new_pos is not None:
+                    _sources_pop(new_pos)
+                return _refused("no_such_source")
+            if old_id and new_fs is not None:
+                new_fs._source_id = old_id
+            if new_pos is not None:
+                _sources_pop(old_pos)
+                adj_new = new_pos - 1 if new_pos > old_pos else new_pos
+                _sources_move(adj_new, old_pos)
+            result_index = old_pos
+        _evict_derived(expected_sha256)
+        return {"status": "ok", "index": result_index}
+    finally:
+        with _job_lock:
+            _job["running"] = False
+
+
+def rebake_source(index):
+    fs = _source_at(index)
+    if fs is None:
+        return _refused("no_such_source")
+    return _reingest(index, str(getattr(fs, "_source_path", "") or ""),
+                     getattr(fs, "_source_sha256", None))
+
+
+def relink_source(index, path, *, share_mode=False):
+    import safe_paths as _safe_paths
+    fs = _source_at(index)
+    if fs is None:
+        return _refused("no_such_source")
+    if not isinstance(path, str) or "\x00" in path:
+        return _refused("unsafe_path")
+    path = path.strip()
+    if not path or _safe_paths.is_unc(path):
+        return _refused("unsafe_path")
+    if share_mode:
+        confined = _safe_paths.confine_file(path)
+        if not confined:
+            return _refused("outside_allowed_roots")
+        path = confined
+    else:
+        path = os.path.abspath(path)
+    if not path.lower().endswith(".fsz"):
+        return _refused("not_an_archive")
+    return _reingest(index, path, getattr(fs, "_source_sha256", None))
+
+
+def cancel_source_job():
+    with _job_lock:
+        if not _job["running"]:
+            return {"status": "not_running"}
+        _job["cancel"] = True
+    return {"status": "cancel_requested"}
+
 
 def _shrink_for_thumb(img, max_side=256):
     """Downscale a thumbnail candidate so sidecars (and the base64 data URLs the

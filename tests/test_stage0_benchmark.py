@@ -39,6 +39,26 @@ from roop.benchmark.scenario_assets import (
 from roop.benchmark.stage0_harness import Stage0BenchmarkHarness, StageTiming
 
 
+_BUNDLE_DIR = Path(__file__).resolve().parents[1] / "app" / "models" / "buffalo_l"
+def _bundle_usable():
+    detector = _BUNDLE_DIR / "det_10g.onnx"
+    if not detector.is_file():
+        return False
+    try:
+        from roop.model_integrity import require_admitted_model_file
+        require_admitted_model_file(str(detector))
+        return True
+    except Exception:
+        return False
+
+
+requires_face_bundle = pytest.mark.skipif(
+    not _bundle_usable(),
+    reason="buffalo_l detector is missing or not admitted by the strict-free rights gate here; "
+           "the benchmark needs a real face detector",
+)
+
+
 def test_scenario_specs_completeness():
     """Verify that all 13 required scenarios are present with valid configurations."""
     assert len(ALL_SCENARIOS) == 13, f"Expected 13 scenarios, found {len(ALL_SCENARIOS)}"
@@ -165,6 +185,7 @@ def test_stage_timing_aggregation():
     assert timing.p50_ms == 30.0
 
 
+@requires_face_bundle
 def test_csv_export_schema():
     """Verify that export_csv produces a valid CSV file with expected headers."""
     with tempfile.TemporaryDirectory() as tmp_dir:

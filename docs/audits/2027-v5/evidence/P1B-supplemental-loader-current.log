@@ -1,0 +1,78 @@
+numpy 1.26.4 python 3.10.20
+.............................................F..............s........... [ 14%]
+........................................................................ [ 29%]
+........sss.sss......................................................... [ 43%]
+.................................................................. [ 57%]
+...................................................................... [ 71%]
+...............................................................s........ [ 85%]
+....................s............................................. [ 99%]
+....                                                                     [100%]
+================================== FAILURES ===================================
+_________ test_codeformer_keeps_a_verified_w32_path_for_session_build _________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000018E29AE0F70>
+
+    def test_codeformer_keeps_a_verified_w32_path_for_session_build(monkeypatch):
+        module = importlib.import_module("roop.processors.Enhance_CodeFormer")
+        from roop import aux_canary, backend_manager, utilities
+        from roop.processors import codeformer_w32
+    
+        base = os.path.join(str(APP), "source.onnx")
+        derived = os.path.join(str(APP), "w32", "source.onnx")
+        seen = []
+    
+        class Session:
+            def get_inputs(self):
+                return [SimpleNamespace(type="tensor(float)"), SimpleNamespace(type="tensor(float)")]
+    
+            def get_outputs(self):
+                return [SimpleNamespace(name="output")]
+    
+        session = Session()
+    
+        def build(factory, providers, **_kwargs):
+            return factory(providers[0]), providers
+    
+        monkeypatch.setattr(module.Enhance_CodeFormer, "model_codeformer", None)
+        processor = module.Enhance_CodeFormer()
+        with (mock.patch.object(module, "resolve_relative_path", return_value=base),
+              mock.patch.object(model_integrity, "require_admitted_model_file", return_value=base),
+              mock.patch.object(codeformer_w32, "model_for", return_value=derived),
+              mock.patch.object(utilities, "get_onnx_session_options", return_value=object()),
+              mock.patch.object(module, "providers_for", return_value=(["CPUExecutionProvider"], None)),
+              mock.patch.object(backend_manager, "build_session_with_fallback", side_effect=build),
+              mock.patch("roop.strict_session.create_strictly_accelerated_session",
+                         side_effect=lambda path, **_kwargs: seen.append(path) or session),
+              mock.patch.object(aux_canary, "guard", side_effect=lambda _key, current, _path,
+                                providers, _builder: (current, providers, None)),
+              mock.patch.object(module.graph_tune, "plan_for",
+                                return_value=(SimpleNamespace(use=False), ["CPUExecutionProvider"], 0)),
+              mock.patch.object(module.session_pool, "pooling_enabled", return_value=False)):
+            processor.Initialize({"devicename": "cpu", "fp16": False})
+>       assert seen == [derived]
+E       AssertionError: assert ['G:\\pinokio...\source.onnx'] == ['G:\\pinokio...\source.onnx']
+E         
+E         At index 0 diff: 'G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\app\\source.onnx' != 'G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\app\\w32\\source.onnx'
+E         Use -v to get more diff
+
+app\tests\test_p1b_builtin_loader_admission.py:262: AssertionError
+---------------------------- Captured stdout call -----------------------------
+[Fallback] roop/processors/codeformer_w32.py:checked_path: FileNotFoundError: [Errno 2] No such file or directory: 'G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027\\app\\w32\\source.onnx' -- original float64-w model
+============================== warnings summary ===============================
+..\..\app\env\lib\site-packages\fastapi\telemetry\_api.py:10
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] app\tests\test_p1b_diagnostic_cli_admission.py:130: hardlink creation unavailable
+SKIPPED [1] app\tests\test_swapper_abstraction.py:280: hififace model files absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:290: hyperswap_1a absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:298: hififace model files absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:379: hififace model files absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:394: hyperswap_1a absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:404: hyperswap_1a absent
+SKIPPED [1] face_engine\tests\test_runtime.py:507: symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a957fcb9-cbda-439a-a492-dbf155b6512f}\\Temp\\pytest-of-rishr\\pytest-0\\test_registry_verify_rejects_s0\\outside.onnx' -> 'C:\\Users\\rishr\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a957fcb9-cbda-439a-a492-dbf155b6512f}\\Temp\\pytest-of-rishr\\pytest-0\\test_registry_verify_rejects_s0\\local.onnx'
+SKIPPED [1] face_engine\tests\test_trt_compiler.py:192: no admitted hyperswap model / compiled fp16 engine
+FAILED app/tests/test_p1b_builtin_loader_admission.py::test_codeformer_keeps_a_verified_w32_path_for_session_build
+1 failed, 484 passed, 9 skipped, 1 warning, 14 subtests passed in 67.47s (0:01:07)

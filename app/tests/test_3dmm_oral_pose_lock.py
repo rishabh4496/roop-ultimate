@@ -132,3 +132,12 @@ def test_absent_geometry_never_claims_collision_success():
     diagnostics = result[1]
     collision = diagnostics.residuals.get("collision_success")
     assert collision is None or collision == 0.0
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

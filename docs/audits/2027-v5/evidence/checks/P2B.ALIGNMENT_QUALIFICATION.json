@@ -1,0 +1,15 @@
+{
+  "stage_id": "P2B",
+  "check_id": "P2B.ALIGNMENT_QUALIFICATION",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "AlignmentQualification provenance surfaced in canonicalize_face_alignment info dict; manifest alignment suite (162 passed / 265 subtests) and supplemental tests (47 passed / 5 subtests) exit 0. No authorized real partial/profile render executed; isolated engine3d remains disabled; P2B-01 archived nose Y sign carried forward.",
+  "command_ids": [
+    "P2B.alignment-tests"
+  ],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P2B.ALIGNMENT_QUALIFICATION.json"
+  ],
+  "evidence": "AlignmentQualification provenance surfaced in canonicalize_face_alignment info dict; manifest alignment suite (162 passed / 265 subtests) and supplemental tests (47 passed / 5 subtests) exit 0. No authorized real partial/profile render executed; isolated engine3d remains disabled; P2B-01 archived nose Y sign carried forward."
+}

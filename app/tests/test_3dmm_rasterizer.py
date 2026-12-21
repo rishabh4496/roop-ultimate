@@ -118,3 +118,12 @@ def test_degenerate_and_nonfinite_faces_are_rejected_without_poisoning_buffers()
 def test_bad_indices_raise_instead_of_aliasing_numpy_negative_indices():
     with pytest.raises(ValueError, match="indices"):
         raster(((-.8, -.8, 2.), (.8, -.8, 2.), (-.8, .8, 2.)), ((-1, 1, 2),))
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

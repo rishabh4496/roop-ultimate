@@ -1,0 +1,9 @@
+{
+  "stage_id": "P7A",
+  "check_id": "P7A.security-regressions",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "The final manifest-required API, UI/API surface, offline operation and UI job recovery regression command passed with 35 tests and no skips or failures.",
+  "command_ids": ["P7A.security-tests"],
+  "supporting_artifact_paths": ["docs/audits/2027-v5/evidence/logs/P7A-security-tests-final4-20261221.log"]
+}

@@ -1,0 +1,16 @@
+{
+  "stage_id": "P1G",
+  "check_id": "P1G.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "Independent read-only re-review P1G_ReReviewer_20261220_lifecycle verified P1G-F1..P1G-F7 resolved with 0 must-fix findings.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.json",
+    "docs/audits/2027-v5/evidence/reviews/P1G-independent-review-20261220-lifecycle.md"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1G.INDEPENDENT-REVIEW.json"
+  ],
+  "evidence": "Independent read-only re-review P1G_ReReviewer_20261220_lifecycle verified P1G-F1..P1G-F7 resolved with 0 must-fix findings."
+}

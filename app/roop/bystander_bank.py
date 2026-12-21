@@ -71,6 +71,12 @@ def _unit(vector: Any) -> Optional[np.ndarray]:
     return (v / n).astype(np.float32) if n > 1e-9 else None
 
 
+def _require_embedding_space_id(value: Optional[str]) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("embedding_space_id is required")
+    return value.strip()
+
+
 class IdentityBank:
     """L2-normalised centroids of one population, merged by cosine.
 
@@ -80,9 +86,11 @@ class IdentityBank:
     centroids are merged, so a long clip cannot grow it without limit.
     """
 
-    def __init__(self, merge_sim: float = 0.55, max_entries: int = 32):
+    def __init__(self, merge_sim: float = 0.55, max_entries: int = 32,
+                 *, embedding_space_id: Optional[str] = None):
         self.merge_sim = float(merge_sim)
         self.max_entries = max(1, int(max_entries))
+        self.embedding_space_id = _require_embedding_space_id(embedding_space_id)
         self._sums: List[np.ndarray] = []      # weighted sums, un-normalised
         self._weights: List[float] = []
         self._lock = RLock()
@@ -97,8 +105,13 @@ class IdentityBank:
                 return np.zeros((0, 0), np.float32)
             return np.stack([_unit(s) for s in self._sums]).astype(np.float32)
 
-    def add(self, embedding: Any, weight: float = 1.0) -> int:
+    def add(self, embedding: Any, weight: float = 1.0,
+            *, embedding_space_id: Optional[str] = None) -> int:
         """Fold `embedding` in; returns the centroid index it landed in (-1 = unusable)."""
+        space_id = _require_embedding_space_id(embedding_space_id)
+        if space_id != self.embedding_space_id:
+            raise ValueError(
+                f"embedding namespace mismatch: bank holds '{self.embedding_space_id}', got '{space_id}'")
         v = _unit(embedding)
         if v is None or weight <= 0:
             return -1
@@ -126,17 +139,23 @@ class IdentityBank:
         self._weights[i] += self._weights[j]
         del self._sums[j], self._weights[j]
 
-    def similarities(self, embedding: Any) -> np.ndarray:
+    def similarities(self, embedding: Any,
+                     *, embedding_space_id: Optional[str] = None) -> np.ndarray:
         """Cosine similarity to every centroid (empty when the bank is empty)."""
+        space_id = _require_embedding_space_id(embedding_space_id)
+        if space_id != self.embedding_space_id:
+            raise ValueError(
+                f"embedding namespace mismatch: bank holds '{self.embedding_space_id}', got '{space_id}'")
         v = _unit(embedding)
         with self._lock:
             if v is None or not self._sums:
                 return np.zeros((0,), np.float32)
             return (np.stack([_unit(s) for s in self._sums]) @ v).astype(np.float32)
 
-    def max_similarity(self, embedding: Any) -> Tuple[float, int]:
+    def max_similarity(self, embedding: Any,
+                       *, embedding_space_id: Optional[str] = None) -> Tuple[float, int]:
         """``(best similarity, centroid index)``; ``(-1.0, -1)`` when empty."""
-        s = self.similarities(embedding)
+        s = self.similarities(embedding, embedding_space_id=embedding_space_id)
         if s.size == 0:
             return -1.0, -1
         j = int(np.argmax(s))
@@ -156,7 +175,9 @@ class TargetBank:
     Similarity is therefore the best match over the gallery.
     """
 
-    def __init__(self, embeddings: Iterable[Any] = ()):
+    def __init__(self, embeddings: Iterable[Any] = (), *,
+                 embedding_space_id: Optional[str] = None):
+        self.embedding_space_id = _require_embedding_space_id(embedding_space_id)
         self._gallery: List[np.ndarray] = []
         for e in embeddings:
             v = _unit(e)
@@ -166,7 +187,12 @@ class TargetBank:
     def __len__(self) -> int:
         return len(self._gallery)
 
-    def similarity(self, embedding: Any) -> float:
+    def similarity(self, embedding: Any, *,
+                   embedding_space_id: Optional[str] = None) -> float:
+        space_id = _require_embedding_space_id(embedding_space_id)
+        if space_id != self.embedding_space_id:
+            raise ValueError(
+                f"embedding namespace mismatch: bank holds '{self.embedding_space_id}', got '{space_id}'")
         v = _unit(embedding)
         if v is None or not self._gallery:
             return -1.0
@@ -310,6 +336,7 @@ class TrackLedger:
 def bystanders_from_tracks(tracks: Sequence[Dict[str, Any]],
                            target: TargetBank,
                            *,
+                           embedding_space_id: Optional[str] = None,
                            exclude_below: float = 0.30,
                            min_obs: int = 5,
                            merge_sim: float = 0.55,
@@ -326,17 +353,27 @@ def bystanders_from_tracks(tracks: Sequence[Dict[str, Any]],
     veto. Tracks are folded in longest-first, so a long clean track anchors the
     centroid and a short fragment of the same person merges into it.
     """
-    out = bank if bank is not None else IdentityBank(merge_sim=merge_sim)
-    ranked = sorted(tracks, key=lambda t: -int(t.get('emb_n') or 0))
+    space_id = _require_embedding_space_id(embedding_space_id)
+    if target.embedding_space_id != space_id:
+        raise ValueError(
+            f"target embedding namespace mismatch: bank holds '{target.embedding_space_id}', got '{space_id}'")
+    out = bank if bank is not None else IdentityBank(
+        merge_sim=merge_sim, embedding_space_id=space_id)
+    if out.embedding_space_id != space_id:
+        raise ValueError(
+            f"bystander embedding namespace mismatch: bank holds '{out.embedding_space_id}', got '{space_id}'")
+    count_key = 'ada_n' if embedding_key == 'ada_mean' else 'emb_n'
+    ranked = sorted(tracks, key=lambda t: -int(t.get(count_key) or 0))
     for t in ranked:
         if t.get('emb_dirty'):
             continue
-        if int(t.get('emb_n') or 0) < min_obs:
+        n_obs = int(t.get(count_key) or 0)
+        if n_obs < min_obs:
             continue
         emb = t.get(embedding_key)
         if emb is None:
             continue
-        if len(target) and target.similarity(emb) >= exclude_below:
+        if len(target) and target.similarity(emb, embedding_space_id=space_id) >= exclude_below:
             continue
-        out.add(emb, weight=float(int(t.get('emb_n') or 1)))
+        out.add(emb, weight=float(max(1, n_obs)), embedding_space_id=space_id)
     return out

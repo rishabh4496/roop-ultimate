@@ -1,0 +1,2634 @@
+{
+  "schema_version": 2,
+  "playbook_sha256": "23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c",
+  "manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+  "next_stage": "P1B",
+  "stages": [
+    {
+      "stage_id": "P0A",
+      "receipt": "docs/audits/2027-v5/P0A.json",
+      "sha256": "79816890613cc96412661ff008edd1216e1979f4dc2fa46f3c8ed74fe849171d"
+    },
+    {
+      "stage_id": "P0B",
+      "receipt": "docs/audits/2027-v5/P0B.json",
+      "sha256": "2c0a13290c432d135de44fcfcebbd6c23f144a32c05e9cdad8bc66ee18f20f28"
+    },
+    {
+      "stage_id": "P0C",
+      "receipt": "docs/audits/2027-v5/P0C.json",
+      "sha256": "9ac22b740b97418ada8c605100b23eda21b31d2155038a7e6878a48c16818384"
+    },
+    {
+      "stage_id": "P0D",
+      "receipt": "docs/audits/2027-v5/P0D.json",
+      "sha256": "e58caa294af4fc16151e5d6c61b9f96f1fe27891aaed0680778cda63a3794f93"
+    },
+    {
+      "stage_id": "P1A",
+      "receipt": "docs/audits/2027-v5/P1A.json",
+      "sha256": "6c3bbcab4defb90f45d39a3e50440db86ec9082c39687f13b05b86f603196065"
+    }
+  ],
+  "deferred_worktree_paths": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9fd950fdb6f1d8d004fc310966d319a76c669257deb90313476cff7fadf564d7"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "3583ef1d5f35cde0813b5f145738fb99e7c87f60485e1803303f7c5757a128e1"
+      }
+    },
+    {
+      "path": "app/api.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A consent/API-access owner",
+      "reason": "Changed API paths gate consent-sensitive rendering and constrain caller-controlled file reads.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ae7537c1ad3729fda0e5b7e5df88ca896e485273853b9b611b90ef0c2501a5f5"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6401c936bac93c9ec324ac54645d4d6e6d32381337ad5229aa23d0c228a5a05c"
+      }
+    },
+    {
+      "path": "app/benchmark_speed.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b75715b50b2e79046285dcd76dccc709b63da592859d80ce8c9a75d6031197a3"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cb04d8cd90414c452fe1bbb4f0a782ec0de3baf41820cb617a2dd98ce96380ac"
+      }
+    },
+    {
+      "path": "app/clip/clip.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c39022e18d4a10b4418aac594897c116f0e42aac9abcba3dca3e90edd04d455e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "2873fe711ce391e6515adfbb3a117eaabbe73ef3f95a9f71ee29ce900fea1e7b"
+      }
+    },
+    {
+      "path": "app/clip/clipseg.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "27f46e770ac73275ada66729b61f97f675fedc46171faf8279f3f0dba357eeb6"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cffb0c31662acfaa656e25fed5c25379cbc65f7140deb26ed6bf42438941c60d"
+      }
+    },
+    {
+      "path": "app/clip/vitseg.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "64b1c28b1ed1bb37e537065e7e5912785ebba6c3961cb76f6965f584ce271d54"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c27dd0b1614b39068a68e1982cb1c54585adbe0f042741deecb46f5fd1ece42e"
+      }
+    },
+    {
+      "path": "app/requirements-ci-p1b.txt",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9f747ff2e1853a4acaaeb36c023f21d73aea7dc8f10b8987e4d470efc48f8588"
+      }
+    },
+    {
+      "path": "app/roop/FaceSet.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety and faceset-v3 owner",
+      "reason": "Coded P1D safe-archive/V3/FaceSet implementation and passing archive tests; pending P1D receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "23172e9047c939c92041c49a011c2e3dd70d03748a87945a4317e11d850b4f1c"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "82adfa59e6bc8706a46b4c3c55c65ffa56d44bb827d7511a847a85aeb0204964"
+      }
+    },
+    {
+      "path": "app/roop/ProcessMgr.py",
+      "owner_stage": "P3B",
+      "owner_role": "P3B mask/protected-pixel owner",
+      "reason": "Passes the original plate to the compositor for protected-pixel restoration.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "1277cef864c674fb278bd9261d6b1cac4e6e6c119b429105a8ab97314033aa9f"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b90364a4ce5881a43ac19dece45a28b68d61a13d1211902afea5095badc3fab8"
+      }
+    },
+    {
+      "path": "app/roop/applied_face.py",
+      "owner_stage": "P4B",
+      "owner_role": "P4B applied-source and editorial-review owner",
+      "reason": "Applied-source evidence implementation or its proof-contract test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "eb68d39dedd2ba9239b33e5e0d29abaf393cc6127105e8dbaa3ee5c0e712f490"
+      }
+    },
+    {
+      "path": "app/roop/aux_canary.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4897d7d141677acf9a0f594d39b5e3be59301b2e26e12690ffd5fb70081f2889"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "df4fdee86da3a9a9831881a4be4d0d634f659cadf10a8073b3d9b02d2b77d64c"
+      }
+    },
+    {
+      "path": "app/roop/bench.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c7d164291f65f974e767fc33955b5be9d406486cc2920a855ab5a0ff7f01a2de"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "1b4af1e0b4701f59a309a40ed74070d0cf14dd9800300b279855398d1b98c1b9"
+      }
+    },
+    {
+      "path": "app/roop/core.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "0118fa0f8b36d5eb224b3d981511eff66f130de27a56504173d4127a32a9fc7d"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d02aff6e719271db8ffdb82993a19b68a7336a848f8de16d3dc6c92d043ff548"
+      }
+    },
+    {
+      "path": "app/roop/engine3d/capabilities.py",
+      "owner_stage": "P1F",
+      "owner_role": "P1F geometry/3DMM bridge owner",
+      "reason": "P1F hygiene guards and verified geometry tests; pending P1F receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "eab2927598ffb582630fabf49efb7396210e746e5fa4c5067d662ac8b3a2c26e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "2e702eaca2629b8a6a1dd3e629cbf6ca6e175587da42b8ea108a67b2bdc2c042"
+      }
+    },
+    {
+      "path": "app/roop/engine3d/pipeline_3dmm.py",
+      "owner_stage": "P1F",
+      "owner_role": "P1F geometry/3DMM bridge owner",
+      "reason": "P1F hygiene guards and verified geometry tests; pending P1F receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ebe70eb073768eda318b6fabd58567abf3ecddf5650ed4f753d11cf96343b4f2"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "91f1032218ff47c351399abc3894184880c0d36e477a3ccc60d7da11b4a21ce5"
+      }
+    },
+    {
+      "path": "app/roop/face_analyser.py",
+      "owner_stage": "P2A",
+      "owner_role": "P2A observation and rotation-rescue owner",
+      "reason": "Wave-3 P2A face roll and yaw/pitch observation helpers; ROI derotation remains pending P2A receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f9e3a89c2ac858954030a7c0d7fb5e9dd23debe12d10c34abed5ecf9318b5798"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "89c9763f8342a126b4c8030264d6ba4add867a39c2eecc681b5e0e42f91c76bd"
+      }
+    },
+    {
+      "path": "app/roop/face_util.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Shared in-progress P1B detector/model readiness and P2A ROI derotation runtime edits; pending stage receipts and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "df8b99c3d85e5813d204a778af113eaf91514485bd1a71d4b07d92aa3e49a975"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "12eb2b02e2853f2b3c094c0ddb59479400b9aee4ae60ae90233ff9d01a1c6a1d"
+      }
+    },
+    {
+      "path": "app/roop/faceset_manager.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety and faceset-v3 owner",
+      "reason": "In-progress P1D safe-archive/V3 faceset implementation and unit tests; pending P1D receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "5b8fc1ab9ad7f58426a946982d58633f5aaca0871f69196b9518fd8ece2af0d8"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6d5acb69faca22f4fa0ca46c64533b86e5f2b71cf12db7a0294232839e54d9f7"
+      }
+    },
+    {
+      "path": "app/roop/faceset_v2.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety and faceset-v3 owner",
+      "reason": "In-progress P1D safe-archive/V3 faceset implementation and unit tests; pending P1D receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9c7f1dfd251be86072799eae7bd8ceec8830da3fad1502da61bd579e22b71080"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4209a268a3cb550d34958cd1eb2be5b114a50e1de5cda434356e2dfe6d453606"
+      }
+    },
+    {
+      "path": "app/roop/finalize_output.py",
+      "owner_stage": "P6D",
+      "owner_role": "P6D final-media semantics owner",
+      "reason": "Final media output implementation or its output-semantics test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ce75a6b89db6ca92b27701d66fda2b6e52fe34a862f64131e07651071bc5f23e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e51fc2777975b27b6d28a650730a90a533baa788be870196ecf40854b35354fb"
+      }
+    },
+    {
+      "path": "app/roop/inference_optimizer.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4a5ed0b778daad26598f83e417e8ac3071be453bf6fc030b4eb978f02d5a139f"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "deeee7d9dbe149fa6807a40c9bd45b0c3b8f0180388e8c978e221f2255b1466a"
+      }
+    },
+    {
+      "path": "app/roop/job_contract.py",
+      "owner_stage": "P5A",
+      "owner_role": "P5A workflow state and truthful UI owner",
+      "reason": "Job/workflow contract or UI test for truthful render completion state.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ac233641710e2aa6c540ec768401aa723fce2afce7d08f0feca4f1ef1530f40a"
+      }
+    },
+    {
+      "path": "app/roop/model_integrity.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B model acquisition/integrity owner",
+      "reason": "Content-addressed transport and model-integrity implementation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "3da9cf31eb4513c5b7d015296c68ba814f6d193fc96b2238b156ab81393da19d"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ca670ac29334c5e018f68a566a0cd34c4dd3608a93103f8c0aba84e7b363e41e"
+      }
+    },
+    {
+      "path": "app/roop/observation_geometry.py",
+      "owner_stage": "P2A",
+      "owner_role": "P2A observation and geometry owner",
+      "reason": "Observation/geometry implementation or its rotation-rescue test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "dacff13a7646c9029dd444b8a43f691b8632e8e9eb810c5abfc9030650be7f44"
+      }
+    },
+    {
+      "path": "app/roop/optimized_processor.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "137e8b2439355b9a7fdb1a4ea17e0424589bca81d7381a53ab8b45d997c692c3"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "1785a83be838539637547830fda90e98e78d0ef549acde6cd3777f27cffb6ac6"
+      }
+    },
+    {
+      "path": "app/roop/orientation.py",
+      "owner_stage": "P2A",
+      "owner_role": "P2A observation and rotation-rescue owner",
+      "reason": "Wave-3 P2A rotation and observation geometry helpers; ROI derotation remains pending P2A receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "0282383d14bcf1c12fd917aea29b153e9b0d7a25b35fcbc75d7f8670f0d65476"
+      }
+    },
+    {
+      "path": "app/roop/processors/Enhance_CodeFormer.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b31e6eb85d690028aed2e5b327dbfebd97fa647329a89f2c2c97e22b3bde4c4c"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "60a71a0e8d11620d30ec1496d97bc8b677b53f41ff01488fd47f8113ec992f31"
+      }
+    },
+    {
+      "path": "app/roop/processors/Enhance_DMDNet.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "58aff6f6e022491e1d8ae7da4d151de327fbf3bc3609663c8a818667624bb84a"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "78d812b4ac1e8b4a2563c764a97c374ed45768ff46d905ba4ed1181901c6d5fa"
+      }
+    },
+    {
+      "path": "app/roop/processors/Enhance_GFPGAN.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "16c223b8ba00279d0784a3e795af5f66bfa7f2a345af27f1e4a94a626dabe290"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "bb5341748df57bccaa7f4773f95c3b65f8b7c57317f6168716d6b713576ffb82"
+      }
+    },
+    {
+      "path": "app/roop/processors/Enhance_GPEN.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "534b3cd609bd70b0f636fe555cc8c242ed6381fef65bbe11f331d8ef0b59a48a"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "fa938b5a287c130575fc50a17e2acdee53ffdcf6d6e93301b10cc714a90a55bb"
+      }
+    },
+    {
+      "path": "app/roop/processors/Enhance_RestoreFormerPPlus.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b33d25a78811bcf442bc4aef04b5f72b445db9a1ae2bef5159bb2e1dfad3a779"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e6c30e8836ebec84aedcd82043c41229fca8916523a0a3e3776075e87663d276"
+      }
+    },
+    {
+      "path": "app/roop/processors/Enhance_UltraMax.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6c9024f522867d7d7fb9bf88371c473c49c0293b404b3667ac9e6b6302933da4"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "19b23af3415c902a74cf1b9f89e2b6d33d422b23defd1b1ae960a0de11fa843f"
+      }
+    },
+    {
+      "path": "app/roop/processors/Frame_Colorizer.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "acf4b100ebb2365a2651ec1d73e8c5aa0c7c8530fab5ed99f3c95ab4bf6848e6"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "13877f9a428a31ac4bb43e6baf7ddadc3575a6ace4bf13b9028e1fbb9d738e94"
+      }
+    },
+    {
+      "path": "app/roop/processors/Frame_Masking.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b4c090a5376ff08d0ae03af55b259012544dea466d8f7d957aff153cd93e5423"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "382f05e000d4c805e162136083f7ea89c7e56040a833b41981a7df2c4175b630"
+      }
+    },
+    {
+      "path": "app/roop/processors/Frame_Upscale.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ef49f3605e5bfa3e65f9d894525546e1be6ee9d64d57e23a0f8c5e46122bef79"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b73b6ef62a6a4a0b3e348220f6f08df6c1cd8b7e6b8640b0916adbe33789dd73"
+      }
+    },
+    {
+      "path": "app/roop/processors/Lipsync_MuseTalk.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9c07f77b3c42a2923a65614df3f1c75f9346452faf425b3f8db8a775e0beaeed"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "eccf07f09b8f4d670808bf0bf746d71796f7043bef91deecde510d58d3990d41"
+      }
+    },
+    {
+      "path": "app/roop/processors/Lipsync_Wav2Lip.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "7d016ef74f43b1618ad2bf5203c74d3081f4a584031822516f43a7c0524fd365"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "0d5bd5a1b17da40443b3c5be404d7ef3a067b65a384cf6836f8c7e17ee9bde9f"
+      }
+    },
+    {
+      "path": "app/roop/processors/Mask_Clip2Seg.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "faee7e20b175c657b8a1a0acfb9b52448ed4072c6342184b0c288d1fe01b18cd"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ed9aaa8abbc36037302c978a942ec04cc1d5690e48dda9dbbb7991d52802fd5b"
+      }
+    },
+    {
+      "path": "app/roop/processors/Mask_XSeg.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "df029b4104925db388d1a60005057d90e26d868c63a84995d2e2800821d25fe4"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "795f83cb84329a9c32b4030c9643d1f3ed6fcbcbece91d46a0548d02cd4c695f"
+      }
+    },
+    {
+      "path": "app/roop/processors/codeformer_w32.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "53ed2ed551e6ad7fc2a578d2d5ee87a4c45debb0b70996aaa9f6ece8400c352b"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b424e5659d205fd6875427e096e93a557478f1c315df690f55ec441ef9118ac1"
+      }
+    },
+    {
+      "path": "app/roop/processors/face_enhancer.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B model acquisition/integrity owner",
+      "reason": "Current change normalizes model acquisition host casing.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6e3e10cdeb3c6296f0bc1ebc91ead8f8538597483232e937c466d94adfde465e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "5f348f5792488078a204a139e70a4d3cc326a4981b2a4817e8dc77bd06533df8"
+      }
+    },
+    {
+      "path": "app/roop/processors/face_swapper.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f6dae4ef2341a84241463820f11de82074bc81d65b87ef96e37bdbc892096f3f"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "888f115ec5a1d174a0375fe3d53e66c21d489d87c0378b5fa966c4551403e8c7"
+      }
+    },
+    {
+      "path": "app/roop/processors/frame/face_swapper.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "1f067e32bb3c04840c443e8ec6bd1d3ec25d1494f70d19465e7059bf771ab846"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ec1a11b33f5afd0d07a9b94e5f3c142e4df9e0228a91221356ea2289635a6366"
+      }
+    },
+    {
+      "path": "app/roop/processors/frame/model_registry.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "61564fbf71e3ac4be708a39077391d3456cbe4f556ea0288a9f3c40fb5f570ed"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f1ce74b24cd2c02d6e7f586f8bc2eaf5ecbd16d013d0a22b1714c4015770ef60"
+      }
+    },
+    {
+      "path": "app/roop/processors/frame/onnx_swappers.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "12f7b834d40a109bf95d46b9a4fe95eb794413878f2ba1d5630a4e280f151450"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c011e0535012bd91453eaebc090899709d54ac66f560d357bbe7450221b6763e"
+      }
+    },
+    {
+      "path": "app/roop/procmgr_masking.py",
+      "owner_stage": "P3B",
+      "owner_role": "P3B compositing and mask owner",
+      "reason": "Enhancer/mask ROI implementation or paired compositing-safety test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f2bb81707ba0bb3b3d274705f00fcdf8c1364086924e70d057d5f758db4eeb9c"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "5bce27893c9350ef9d69550e5f6189fb34d11c7bcfaeb9088671430a13a1b1dd"
+      }
+    },
+    {
+      "path": "app/roop/procmgr_tracking.py",
+      "owner_stage": "P2A",
+      "owner_role": "P2A observation and rotation-rescue owner",
+      "reason": "P2A detector ROI rotation-hint forwarding through serial and pooled tracking paths; pending P2A receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f27520d3009fccbb1aeaa23487a30afd8f68db2b324aa9804b4f0b72e816878e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e92e166945b6c42b726ddcc582017bab5fd1ea0a0e03e85c6df9fcebb28b8a0e"
+      }
+    },
+    {
+      "path": "app/roop/project_render.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A consent/API-access owner",
+      "reason": "Gates project render before render side effects.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6a1fc2d0703da0f23808a76fe6b7e3f57867a85ba96e648124973eef96dba63b"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "241ed83eae4106fb049287d0d3ae766946976b318bf2a5786285cf8a8e3cdcf1"
+      }
+    },
+    {
+      "path": "app/roop/recognition_registry.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a0ebe8a32ecf5d5baf4a72cff5b80800c30705626f0312c349f19955f7a1df07"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4957036f46e6d136f62380c21af8dd2ec67637fd59f52561afd61910e052b237"
+      }
+    },
+    {
+      "path": "app/roop/recognizer_adaface.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "71f7cbe58e478d6ae03c0abf6ccea711be85eda3b332fee855136ca48e4c9b9f"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "33bff517a7d36e0105d3ddc55952e2bebfa8b19d2cca24dfd844f30f3fd967c8"
+      }
+    },
+    {
+      "path": "app/roop/retinaface_gpu_engine.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "725a31a1597346c9ff2613a3f74794fddafc7478ab6d098c21a896e54f4f6dd9"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ffe56a3c8197a89b3acc62d959ea7dbe84f69679bd3c860bb942ec3ed07eda44"
+      }
+    },
+    {
+      "path": "app/roop/safe_archive.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety owner",
+      "reason": "Shared safe archive extraction helper carried as unaccepted candidate work for P1D.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "7576c6112decc1a34abc4b027fd357ef9e51eb1e58707409827fbd5ef383da4c"
+      }
+    },
+    {
+      "path": "app/roop/temporal_generation.py",
+      "owner_stage": "P4A",
+      "owner_role": "P4A temporal-fidelity owner",
+      "reason": "Temporal-generation implementation or its contract test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c1edefd6caa24650328f3c85a801c9069dedff21b182c99cfe65149ce88b886b"
+      }
+    },
+    {
+      "path": "app/roop/temporal_tracker.py",
+      "owner_stage": "P2A",
+      "owner_role": "P2A observation and rotation-rescue owner",
+      "reason": "P2A observed roll-action state and unanimous live-track ROI hint planning; pending P2A receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a3102f8408b2529a0897a5798ab0b61ae2889a4044bd13f3bed2812bb48b0059"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "22006a2c2f2e31e01f918088c63750af36ad50c0f4d9bab1691955cabe34ce4b"
+      }
+    },
+    {
+      "path": "app/roop/tile_diffusion.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c7bf376e194def4881a7b546ca568f6d072431aae382ae1acfe3da9e70046da2"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f4d050c40cb6c9e025c93b76824331f4ef64f9c429f0be7012fb7da0fe86d0e4"
+      }
+    },
+    {
+      "path": "app/roop/trt_native_runner.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c55d7d9c90369a160fe3be2fdf22ffa9c30e1c1526b405f4af485c3a02b7638a"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6e5a0d7d0d7a696a6c9eff8b9d61e2797b6d5512e33c555cfdb28733b720605c"
+      }
+    },
+    {
+      "path": "app/roop/trt_quant.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "34c9daddce8c0e7b31c191b6fab22ff4902d46a3202441d5ea4516da975e3649"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ebb4092e47439bbd952bdf78786645b4ab36296ab6b94fbd3eb8514d36fffe04"
+      }
+    },
+    {
+      "path": "app/roop/trt_session_builder.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9e6bd6eae2b59bdeb95cc2f900220edfa35567887f31fb21b2d27aee7122f668"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "78567621d89c74f7bda78985ec00c8f2fcb90488ce4a780b8af5cbff82db5083"
+      }
+    },
+    {
+      "path": "app/roop/ui_recognition.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f3c204ffc3ef188b58a2ceed6413888f0553a58d8177598261111625399688a9"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d37f4886a6b70ff49b1b02aff27c70b2d2ff2f362c01c019edb18d54c9df6ad6"
+      }
+    },
+    {
+      "path": "app/roop/utilities.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B/P1D ownership-resolution owner",
+      "reason": "Mixed downloader/TLS (P1B) and ZIP extraction (P1D) hunks. This is a resolution checkpoint only: split helper or settle manifest ownership before either stage accepts implementation edits.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "577a0ecf28dc68fe2a52a5e8004aa2948f8b2de89a2579f3889622d20a06d05f"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "693d532a3a2455eb1894866231e39dddd10c6e00f4781bb2fc123c112b32bd69"
+      }
+    },
+    {
+      "path": "app/routes_faceset.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety and faceset-v3 owner",
+      "reason": "In-progress P1D safe-archive/V3 faceset implementation and unit tests; pending P1D receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "116c8bb29b294fac95b9d7be4c108528bc95873c5ebc7dc5d094512b9fdefb3b"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "11ec8c5284bd20dcf2eeb294d49dcb653aed35ce22cde3b5db1db2ee703bbf3c"
+      }
+    },
+    {
+      "path": "app/routes_identity_lab.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety and faceset-v3 owner",
+      "reason": "In-progress P1D safe-archive/V3 faceset implementation and unit tests; pending P1D receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "356f463e730817308e76656c7fc12327a7c45e34ba930c1dc254d0ab40ab4f3b"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "59b2458efd79b14c2ce902eb1a5482474a4035d37bf10f8a49e33b83e93cd228"
+      }
+    },
+    {
+      "path": "app/routes_livecam.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "reason": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e90c2d7722f3c0e8ba6c8fb662bc8422e829fd4ccfaf2efede97a878f91af956"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "78e7fd1a0327fcc28b38f6190cf079dbb0a01ae6e44878956b67c2734a51fe82"
+      }
+    },
+    {
+      "path": "app/routes_projects.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "reason": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a02f358d044164ea8fa0db26ec922424102bda56e9bb75c879ebfa4c55fdd58e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d017da052091405ec9250546e6ce62b274112449bc7c82413e7276e8b4cf9d34"
+      }
+    },
+    {
+      "path": "app/routes_queue.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "reason": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "08e61ac5e217a4dff8d6175d61bb4df4d233339b48160a7a15ea497be559e8b2"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "50f3f50f6847d5d61829958f514aa74db22906e998684a08922c16373c41668a"
+      }
+    },
+    {
+      "path": "app/sidecar_keep/server.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d45f7e99f8133c987db25d922ce945172f1b407f3a28c4af9114bb5476f2f024"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "47782543da7f4c8759268251eea2382da675eafb4c2c948efb0f1981af046d11"
+      }
+    },
+    {
+      "path": "app/sidecar_keep/setup_sidecar.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "550de41c21b571813c478bbd02a993cf116025f98a0d4826cbd336eadae42aed"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "dd313980692ecdd20c9e4ccb910daa175043965e9eac6018afc327345912d778"
+      }
+    },
+    {
+      "path": "app/source_gallery.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety and faceset-v3 owner",
+      "reason": "In-progress P1D safe-archive/V3 faceset implementation and unit tests; pending P1D receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "7df31b0c1a4ea6fc883e07bb07f46bc95a1c8f6a82edb0e198dd6fdaa3b71939"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e91edf4b5d556b478606e9e89dd6e1da9e306d16925dc16c2c20372307286833"
+      }
+    },
+    {
+      "path": "app/tests/convert_faceset_library_v2.py",
+      "owner_stage": "P1E",
+      "owner_role": "P1E migration owner",
+      "reason": "Changed converter is guarded V1-to-V2 migration/publication, not P1D V3 archive integrity.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "5e0b0e651419f158706721f72e2a74659e4f6c121baa7c3526e0d8cd11745e9a"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d0f521a666bbb91c0e4d9791c853084aa50c50a19f174a93cfdd5d2f741ea1ba"
+      }
+    },
+    {
+      "path": "app/tests/test_api_access.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A consent/API-access owner",
+      "reason": "Changed tests cover intended-use gates and output-root path confinement.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cdd98239ed02f1efdd4f900dd637518a471ac25bc650a13ff74989a81481b744"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a579d2844eeec0902f853720269ca546e9e9c4ca8de6db0e04c4e5c732c1fc62"
+      }
+    },
+    {
+      "path": "app/tests/test_applied_face_contract.py",
+      "owner_stage": "P4B",
+      "owner_role": "P4B applied-source and editorial-review owner",
+      "reason": "Applied-source evidence implementation or its proof-contract test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "3ac18a25c5dc7746b828cca955db0ba3faaa0084509252a81a72dd5485013b9a"
+      }
+    },
+    {
+      "path": "app/tests/test_aux_canary.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "56d0f30c24130ac9317ba047fab5c408adc3f0152933340607db9bec72471bad"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6c58b8bdc19d1dcf47ff0b32fab2026a0df7212b8083553cf57283383d940607"
+      }
+    },
+    {
+      "path": "app/tests/test_convert_faceset_library_v2_safety.py",
+      "owner_stage": "P1E",
+      "owner_role": "P1E migration owner",
+      "reason": "Tests non-destructive faceset migration and publication behavior.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c771619d32df53819f0a2e5d36ffe55ff0d0d131151c4f4e1428eebfb19ea100"
+      }
+    },
+    {
+      "path": "app/tests/test_core_startup_offline.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4ab37b2e7790d201f5ae297b900e985f8055a172bf3523e4a08d3cf5ba778e8a"
+      }
+    },
+    {
+      "path": "app/tests/test_enhancer_pool.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "102e035d8a270ffe499e6f5056052b5a84aff05b3cdf32cb5e0720b01e1785cf"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "56ae1c2629a44b749ea0d6251e2a7d45c9a6bfafd798ea7761c5ac69eb027917"
+      }
+    },
+    {
+      "path": "app/tests/test_faceset_manager.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety and faceset-v3 owner",
+      "reason": "In-progress P1D safe-archive/V3 faceset implementation and unit tests; pending P1D receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a8d2de7ef6c811f104f8f7c3d06f4104da63a2cdf9ab1f7792df0c535eb738ba"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6d5c1d8d8f8bc4374d0fa94ceaf17a004f6b3d29bd20765b976903096ea0b7ae"
+      }
+    },
+    {
+      "path": "app/tests/test_faceset_v3_p1d.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive-safety and faceset-v3 owner",
+      "reason": "In-progress P1D safe-archive/V3 faceset implementation and unit tests; pending P1D receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e07458e7150a85441b5975d6aa6e4fcd5791b406469b06fbd6ec70536bc1c822"
+      }
+    },
+    {
+      "path": "app/tests/test_finalize_output.py",
+      "owner_stage": "P6D",
+      "owner_role": "P6D final-media semantics owner",
+      "reason": "Final media output implementation or its output-semantics test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a83ac8913246687ba664a7821fde5d7b8effe81bdff5b6fe1dc3625b1df41ad7"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "3a7c3824319d66e28906a343cfb0ad801e21b56f8c51e039b84fbd30736f1d8a"
+      }
+    },
+    {
+      "path": "app/tests/test_identity_lab.py",
+      "owner_stage": "P1G",
+      "owner_role": "P1G asset privacy and identity-cache owner",
+      "reason": "P1G regression coverage for same-stat archive replacement and corrupt legacy archive responses; pending P1G receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e4dc6cb71423c745e75295f521a0ea469c4b2d78509c567b4bfe0b496b33f70a"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "3c64ede589950649499d86ef55e7c8cd98839f67b503fc02d78ee2241cb1323e"
+      }
+    },
+    {
+      "path": "app/tests/test_job_contract.py",
+      "owner_stage": "P5A",
+      "owner_role": "P5A workflow state and truthful UI owner",
+      "reason": "Job/workflow contract or UI test for truthful render completion state.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "13e0c705987d80f61d680307b2a7363e838cbc1c07638faa1b4138c14e0a7fb1"
+      }
+    },
+    {
+      "path": "app/tests/test_launcher_activation.py",
+      "owner_stage": "P1C",
+      "owner_role": "P1C installer and runtime-closure owner",
+      "reason": "In-progress P1C reproducibility/offline implementation and unit tests; pending P1C receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "52bbbc2d283ba2e0859a2fa98a52178f67f8e19e84fc51a51579dfed31984ad5"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "92c07cb966435cdda2fb9d103b5c1a6d8929b1f83b0a4df72bf93a5ee572a705"
+      }
+    },
+    {
+      "path": "app/tests/test_matte_roi.py",
+      "owner_stage": "P3B",
+      "owner_role": "P3B compositing and mask owner",
+      "reason": "Enhancer/mask ROI implementation or paired compositing-safety test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "371b530d4b939a6d388412d5f96193d838d50466a8a99796a1f90b40c97e9edc"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c6f2f5896647806448f127ddacf706b2144c8f2573f4e7287717526944c05378"
+      }
+    },
+    {
+      "path": "app/tests/test_model_caller_urls.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B model acquisition/integrity owner",
+      "reason": "Checks caller URLs against the model manifest; transport consistency only.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4b92a96274bf8e49fb9dd96d6fd92b2715f5dd2ddfed386446ad575afaf267e0"
+      }
+    },
+    {
+      "path": "app/tests/test_model_integrity.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B model acquisition/integrity owner",
+      "reason": "Tests content-addressed acquisition and model-integrity behavior.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d96c85cbf20117288e2e26a4199a66a0dc03bcc999b4d49e5d0d7b869bdc825d"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9688eaa0aaf7ae291d89eed4d5f6d3af4b0396d248a92190d31d41e36d251085"
+      }
+    },
+    {
+      "path": "app/tests/test_new_swap_models.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "42bb6d7de70ff0952da57e0e6a268bbf48cdb8c4fff672257aecba596142c9b8"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e1387692fabdae2df1ea2e524397fdad99fed3d22abf1218a6866d075d7567f5"
+      }
+    },
+    {
+      "path": "app/tests/test_offline_operation.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "706f5abc616fb6fea4edbf026b7a6ce22d9b3d7e23bc750d1ae8626e6b2f8c00"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "7fd52231f0ac970aba272d8c4f065cbff622b54d17b4ef2ebd5530125304ecdd"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_admission_loaders.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "0f00874f0a0741e553e78dc9e5fef47ddd404c266bd24197e61ff2a66cb949bb"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_benchmark_loader_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d5d44adfdc292d4decfee2c1a9fa6a50f62296df35955fb0e8c5839fb460a5c5"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_builtin_loader_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cd6360e13b67857db485306ecde8851006176e768e1fb5549765a5f507dd13dd"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_clipseg_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "788116ccc9cb8f384c4a8dab3a9a6dc70c6e32fc657abe4295cff79af27e0333"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_dfm_route_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "02a9521e075a486efa5f76af050d0748d0e9bbdb0980cdfbb47650e34fc6db0a"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_diagnostic_cli_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d44bee3b82d02628bcb058c4d28c7e113b1900d7dc10e0b39a506f6a58799520"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_legacy_frame_loader_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "0889135a8956576297321d9eb1079074794fab5018f3d0202a7b0cb49bccefd1"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_trt_bench_native_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a2b3d6a72bfcb4c688a80c701abec21537110e3dfc0ccfd4b21198f947215da9"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_trt_model_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9f3268a82f69a3303093578df7eaa4b027d2f8e4ea1f6e8a3d35c5e577725fe6"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_trt_native_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "419deb70577204768194ad4a9997202779d652abe47f8b586235a74ac97ec1ec"
+      }
+    },
+    {
+      "path": "app/tests/test_p1b_vitseg_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f021787dfa89761ab1626e46b5888e14d90da8bd7fb0f992d390adb2bc09ae09"
+      }
+    },
+    {
+      "path": "app/tests/test_p1c_offline_bootstrap.py",
+      "owner_stage": "P1C",
+      "owner_role": "P1C installer and runtime-closure owner",
+      "reason": "In-progress P1C reproducibility/offline implementation and unit tests; pending P1C receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "87b6ee003393e4431a30a5844d88f786707eb5eb2e5b1e35cbba08c5705c68a3"
+      }
+    },
+    {
+      "path": "app/tests/test_p1e_migrate_facesets.py",
+      "owner_stage": "P1E",
+      "owner_role": "P1E non-destructive migration owner",
+      "reason": "In-progress P1E migrator CLI and temp-dir test suite; pending P1E receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "88ac96eeb6d4ca08f35afad929a9370c266afd4cfce60876823d5a1e92fff8f3"
+      }
+    },
+    {
+      "path": "app/tests/test_p1g_asset_privacy.py",
+      "owner_stage": "P1G",
+      "owner_role": "P1G asset privacy and DTO bounds owner",
+      "reason": "P1G biometric DTO stripping and upload/thumbnail bounds; pending P1G receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "1b6c1eb71ff9d827c5eb7ac97c39cf377efaa0d3e07f221b1feb8d5327799667"
+      }
+    },
+    {
+      "path": "app/tests/test_p2_rotation_geometry.py",
+      "owner_stage": "P2A",
+      "owner_role": "P2A observation and geometry owner",
+      "reason": "Observation/geometry implementation or its rotation-rescue test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cbeade3f6759431f46f666645d00abf2a60cde91800f8b988f0891992d489438"
+      }
+    },
+    {
+      "path": "app/tests/test_preview_render_lockout.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A consent/API-access owner",
+      "reason": "Tests consent refusal before preview rendering.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9d1a570a913106afec1e9a3443f70bf684a8fd96e1164d2d2e0280c62ddde8a4"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "907e89e6122d38264cbb62f6e9312164759b0f74779a6a49ea4051db5d976e81"
+      }
+    },
+    {
+      "path": "app/tests/test_project_io_nle.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A consent/API-access owner",
+      "reason": "Changed project tests cover consent refusal before render side effects.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cf8289d2aa4b54d82a7ded45d14805e115de35a501a911176019630bb58d53b7"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9199812d82013e5ac341debe49365cb9540d164c34b2ea2245e5244ce1588f58"
+      }
+    },
+    {
+      "path": "app/tests/test_queue.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A consent/API-access owner",
+      "reason": "Changed queue tests cover consent-gated dispatch and state preservation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "82366db3eaca9b616adcd1e4c51dea6586f4f168005f2cd725e35f4c1d0192a3"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9cc87787bdf6353c44c2fb8d35beaa71da4bae48476d98227f2e7808507c83c4"
+      }
+    },
+    {
+      "path": "app/tests/test_recognition_registry.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a3d1ac6d7959cd62b19fd55d7955774126fa24533262be86a2710b71727eb1ed"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cfbdb50bb5200ea310cd3382e702079862264f641b6280692616dc38fa79468a"
+      }
+    },
+    {
+      "path": "app/tests/test_recognizer_adaface.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ddda6da5dd481500aae6d51a74627d2c19cab694de905e4f11b282f23a90a03d"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "98e0493f6b0a48660eee44c48aa47f34adaeaea09f21140cd322861470aa247f"
+      }
+    },
+    {
+      "path": "app/tests/test_restorer_fp16_tools.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6da231e4b65dc8b6c1a82cd29ce54163c122ebc1e3f825cf54a97ae56c8333db"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "243b6b375f1ed32162cbf4cda5d6578f8432cee9e0ffc0bb8e55a2c4d7525edd"
+      }
+    },
+    {
+      "path": "app/tests/test_retinaface_gpu_engine.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "3060b437d0aaef9a66507612791e774319116b2645357770937946edfae2c4cf"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "8154dfb7ecb592fe701e32cbe11cb53e09839e0cb6b75ee71259f23c5d0601c8"
+      }
+    },
+    {
+      "path": "app/tests/test_safe_archive_extract.py",
+      "owner_stage": "P1D",
+      "owner_role": "P1D archive integrity owner",
+      "reason": "Adversarial ZIP tests cover unsafe paths, links, quotas, CRC failure and rollback.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e2ab775412d8b303b58ba287846ac96a63e759ca4ea94e513261600ca02f764f"
+      }
+    },
+    {
+      "path": "app/tests/test_stage19_desktop_capture.py",
+      "owner_stage": "P7A",
+      "owner_role": "P7A privacy and API-trust owner",
+      "reason": "RESUME.md contains stale cross-stage state that conflicts with current receipts/validator; no single stage is safe to propose.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a0d7f376d5704885f21fd4427303b7d57ed4019a2f8eafaf9bb811a254305a40"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6ccddd70ee9e3e2345b2ffddde4373f99f7826257c47d36560126d964c1c0730"
+      }
+    },
+    {
+      "path": "app/tests/test_stage8_roi_derotation.py",
+      "owner_stage": "P2A",
+      "owner_role": "P2A observation and rotation-rescue owner",
+      "reason": "P2A ROI derotation and non-square coordinate-mapping regression coverage; pending P2A receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "69685df5f2ef0b7fb1dfb1538eb0140fde31ce836944b34f14fbeace87b03aa0"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c8af75d9af8502ccfefd1d8e0c0948c5231eda36b876c9cf34ac1c5afec2f658"
+      }
+    },
+    {
+      "path": "app/tests/test_strict_session.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "10cbc559326e35f6ac291799127074dc3650b218c3129b04d7f85698bff6802e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f0003ff4ba6c3994747e797ac20b22abbc399f9da0d134fa73e506198aebbf1e"
+      }
+    },
+    {
+      "path": "app/tests/test_swapper_abstraction.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "261542022592920c34a5f6b6daa545ae198b9f009c7938257cf531e053b8e3b6"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a8d2e65e1763475c8c4fc863b33ff21e8645a885ce0271f7d5c832cf24954b09"
+      }
+    },
+    {
+      "path": "app/tests/test_temporal_generation_contract.py",
+      "owner_stage": "P4A",
+      "owner_role": "P4A temporal-fidelity owner",
+      "reason": "Temporal-generation implementation or its contract test.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a5d66079fae80da6a2f777962a1895f8617df1afa365e72a0320cf63b577d84d"
+      }
+    },
+    {
+      "path": "app/tests/test_ui_recognition.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b3e8b1c16cba52eee9fdfca4a2c57adae6b1eece023b6547879d398c2b45fbf5"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "8bd6751d7135e8c12dc648f45d9c0ac25f5e396174aae7c3a043b8e7ffa604f7"
+      }
+    },
+    {
+      "path": "app/tests/test_update_health.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "79cd7e9bc412e79a5a2295050f03e31292833de1696aef2266caeb5daaedbf10"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f612343de730c5fc18a3fe173f75e530b8f4a014dc4c80d05385362b7b655259"
+      }
+    },
+    {
+      "path": "app/tools/bench_stages.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "be901e52ffd2a0db27b14559f6c7244a385b25bb41c32a7a0a75ef76b8cfd53f"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e56296b63f64e15512c3698ad7803b55f53e68a73ef64413ad12706062a6b54f"
+      }
+    },
+    {
+      "path": "app/tools/stage3_trt_parity_gate.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "9013645c43a0138a1d45ac6bee8235ffd7b7ee3cf8127ef7e505e24586e25257"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e12100687336c3aa6a98f5a51e0c079016996140bb3fc87eef1abb5a2cc12718"
+      }
+    },
+    {
+      "path": "app/tools/stage5b_expression_gate.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "980c89d76d80c06a24fd9b3e1e050e24f0a8506a5d9893c71ffce6eb801acc34"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ce1a6d11a90bd9aabf9ab6d7bbe60593233647370591ea6842625bfff582ab26"
+      }
+    },
+    {
+      "path": "app/update_health.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "7e9323cee2b05a60f14b8c71970263c6904209dfffb0f64333c30f9342f1304e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c95af8cb68db6b90ecf01b58da5603efbe616c575b39c5e001f95217c3f05351"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/P1B.json",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "0c6801eca927a8b850fb11168046544f7fc3241367c40b6c281062f47af73f44"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/P1B.md",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "998a809c436c839b7ea3281a7b26c2495bda442a9129866afc4091103a981462"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-ALL-LOADER-ADMISSION.json",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "da37617c909db4544e396f9d04f6cb56a38f5ccaa648505d7d11faa83cf0409c"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-OFFLINE-FAIL-CLOSED.json",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d5e97c63b186c4ef91ae24e0034b7140a693d8b86bb73b2d2dad1a214be64822"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a9a68d36555f1e67af6f07e8ab8c6f31152763267089da058eee363daa263f27"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "b4fac76a5e2dc6f7b2c6a28651ece6056ae0eec5935824d51e347c7144863b95"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/checks/P1B-VERIFIED-TRANSPORT.json",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c19fe87f967f409a9cfc88baef73ef861287672d61838fefda4f67c6ccc9b379"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.json",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "898371ee274f2df3ee812f93a5ce9094ec2204d21e43f47e8f33eb3c741f22ad"
+      }
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/reviews/P1B-independent-review-20261220T0816Z.md",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "P1B candidate implementation, test, check, review, or log artifact; pending manifest/validator review-check reconciliation.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e64ffda3350efbbbf0d9352ca3cc3f514ade570848ac8d260e592fd4952045dd"
+      }
+    },
+    {
+      "path": "face_engine/core/execution.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "66642762db5b2c1c6a533d0a327948c2f617aaff5b837afc55c99ab33fc04104"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c2d122a2ac09a1fddcc3a07c8ea61ac491ab1a5b02a03bd2036cc9bb014897c1"
+      }
+    },
+    {
+      "path": "face_engine/core/registry.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B model acquisition/integrity owner",
+      "reason": "FaceEngine registry uses the content-addressed admission path.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "0bd9433e474ccb81e21d190ca78fecab63010638c6d4ec0c02ef95bbfbdd8b30"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "d8c7eed590029bb137040c128de4b11c6f4104547d4a543a0deb8e86bdb21f7f"
+      }
+    },
+    {
+      "path": "face_engine/core/trt_compiler.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a5fd4d3084aaaaaed847d047ba0c4b03e8820afbc567150e77a01adb500a9607"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f9e77d59938a10d1249cfb0178d29593382016a5dfbede813e78e36c54ef2d80"
+      }
+    },
+    {
+      "path": "face_engine/pipeline/hybrid_masker.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "efd74f7b4248761acba3f91dba48ec91ae03af017084cb59baed5ebd34e43402"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a6c6fd7b7562fc254dcc9061cab6e485fd8a07cc6a5ab3905eb6868d2ecb83d8"
+      }
+    },
+    {
+      "path": "face_engine/tests/test_p1b_derived_batch_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4c8158d508205389430bba22b82990e8e87206ae5e2a12f3c9983d28a2962b6d"
+      }
+    },
+    {
+      "path": "face_engine/tests/test_p1b_session_admission.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "8c6a6137a52062355c97738fe14626d32415dd38d087cfb438994b5dcea433d3"
+      }
+    },
+    {
+      "path": "face_engine/tests/test_p1b_trt_cache_integrity.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c97027e334e1f92b4ce537690abad49e15b8e2a3cf6e4c7189338092da41d737"
+      }
+    },
+    {
+      "path": "face_engine/tests/test_runtime.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B model acquisition/integrity owner",
+      "reason": "Tests FaceEngine model runtime/acquisition integrity.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "09f76b3b699fd60e0885a9e84b7cd9654a05a147e7b393740ba157cde7b534d6"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "073065fbe80a524e67cf42cf76a47e7ce84d13a8405e8f83a67ac4bb65db994c"
+      }
+    },
+    {
+      "path": "face_engine/tests/test_stage3_gpu.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "21a12150a4bbe1e534714e4360d9bf974dad62b6dd23557777c2dfde7bdf8559"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "72edfa8c20b396fd5862bbbfb00ea52b8695e9de723377db74c99216d5379c82"
+      }
+    },
+    {
+      "path": "face_engine/tests/test_trt_compiler.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "c6778a580122382ab604eed14624b2add9ae118bee28fe368da0aa33db4c9c21"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "dc061594725ed192478f7476b3d4000b30c7426ffb9375c075458e111baeb094"
+      }
+    },
+    {
+      "path": "face_engine/utils/downloads.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "Pinned acquisition, offline startup, model routing, or paired safety coverage named by the P1B contract.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "58515c421f6d72ff9c77e024b1d84e5a3570df2cb9c93f757d2dcab3b7822086"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "8e3d75daf62679e5f120d50e4f03c187a7f4780b6e72f65c759dd2af21acbb1f"
+      }
+    },
+    {
+      "path": "face_engine/utils/onnx_batch.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "7348494a220d1ffcd0f162cd608a26020c5cf8814c2dfaf161f2d96b0214bbbd"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "52ac2eb74357aac712e1f70ea192c92e8f29afd66b147b0200d39c30acbbde1f"
+      }
+    },
+    {
+      "path": "install.js",
+      "owner_stage": "P1C",
+      "owner_role": "P1C installer and runtime-closure owner",
+      "reason": "In-progress P1C reproducibility/offline implementation and unit tests; pending P1C receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6189483f8b1212aef056b038ce5e8679fd9131a40c148c1f262d3ec900b0ab8b"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "235824027496c2d8ea764d3e587d0b5023268cff3d4525c3010db4dcee2799b1"
+      }
+    },
+    {
+      "path": "portable/bootstrap.py",
+      "owner_stage": "P1C",
+      "owner_role": "P1C installer and runtime-closure owner",
+      "reason": "In-progress P1C reproducibility/offline implementation and unit tests; pending P1C receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6e3f1b82e38f24cc3bc9262f7445464f8f1c38c1f0bb6fa4482bf61e192bd1f3"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "af9c04ee4d3a43dad9caf818e44f093c7671ea7f90f2d2ee28537b5c9cb06d10"
+      }
+    },
+    {
+      "path": "react-ui-v2/e2e/run.spec.js",
+      "owner_stage": "P5A",
+      "owner_role": "P5A workflow state and truthful UI owner",
+      "reason": "Job/workflow contract or UI test for truthful render completion state.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ddc75cdd18497ddc7bbdbd34220cfbde17f825a23bd9a104664cb61ec58f97b6"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "5a52d718918abb1e4790fa350bbf05bd81ed997b8ab148d6b727d9cff59ad162"
+      }
+    },
+    {
+      "path": "react-ui-v2/src/engine/run.js",
+      "owner_stage": "P5A",
+      "owner_role": "P5A workflow state and truthful UI owner",
+      "reason": "Job/workflow contract or UI test for truthful render completion state.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "054a180377cf6a1c8f99a19f3cf8fb88c8e90d24905a30548ca52753339a2689"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f2caefcf6c90c2aa18c55b2425f90a01c2585a96cf7975e6d4e615503ef969dc"
+      }
+    },
+    {
+      "path": "react-ui-v2/src/screens/ModelExtras.jsx",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "2a4c2f3d46ced069621c3e9b3539c0493d2bd2578ebc6bcd1edb4b1a477827a2"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "2bdedf215790310fdf32e5cf19a638059a8b37de5a0d0acfbff2240d1afbebe6"
+      }
+    },
+    {
+      "path": "react-ui-v2/src/screens/Models.jsx",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "147af772611a336c0e000b853cd7e4384f4abe3351674e980d7b17924cfb5a61"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "ab5575571588f14f4ab6fadc3bd3c1964994c09cb38f08fe64c58b1bf9400c67"
+      }
+    },
+    {
+      "path": "react-ui-v2/src/screens/Tuning.jsx",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "565e7bb7812524c448c3ed7be112d5fe7951aaf93c67b3d27691f4194ded88f1"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e7ae64b1979c1ba5b46d75532f279301ea96bcfa92cec921485a97d3d76c2a04"
+      }
+    },
+    {
+      "path": "react-ui-v2/src/studio/panels/inspectorHelp.js",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "89169ab88ed70c99686e5e5261ee390d1f51592a2d00e55fa6bd3cda13bcb35e"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "f739696c352bde2dfd70eeab9b7ba4a68e2e9cf56f7d3db2643a683565cd15a4"
+      }
+    },
+    {
+      "path": "react-ui-v2/src/studio/preview/grid.js",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cdadd2c562ab117dae01be8e1eb53942b4180795dc14d4d0a8f15464c0c3ef7c"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4afada47d980f9f4e539413279e27cae0602997dc7d15820dd22b748ba123b0a"
+      }
+    },
+    {
+      "path": "react-ui/src/components/FaceSwap.jsx",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "328529c423406e22c77beec7f18d63f826cc9457acdc9ebfb0b5829a3164614b"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e46b564cfd1765a5b5f598675966a05f563fa4358522c7913359e36ce1ebcdcf"
+      }
+    },
+    {
+      "path": "react-ui/src/components/ModelSplash.jsx",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "08270f90bebae50cf246ff1359ef45cb8bdc1f76f002a1fdfa5642af00e3da20"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6400ef2542c1ae8a5aab0bc7f048e63f7ff045e6a1b3de2fb3e82cfef21e8a7c"
+      }
+    },
+    {
+      "path": "react-ui/src/components/RecognitionPanel.jsx",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "5d664fd06ad1e05144e8c031b9ded52338a81825392a1f76b9a15e97db2b9269"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "da2d3a5eb71e8466b05585eee8848a27f894c4718dc0ce72189ae3aff2b48270"
+      }
+    },
+    {
+      "path": "react-ui/src/components/faceswap/pipelineControlsInfo.js",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "6de1ab315086307521b7395bd44824bf2166d29159f8ae71aba1ba1557d22ba0"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "13fcaca6ce6f618eb7cd18e08d60de7c5d35a538a3d926639631e0bf3c6516fb"
+      }
+    },
+    {
+      "path": "react-ui/src/components/faceswap/useGridPreviewLoader.js",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "cbc06ba0a016af6a522bfdfabedcc9f9ae607cb36de8a9f3d55fe212b6e0f517"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "64257fb976498bc15d5185ef9d0dc053092f07454d05867eb35f25f5a5685964"
+      }
+    },
+    {
+      "path": "reset.js",
+      "owner_stage": "P1C",
+      "owner_role": "P1C installer and runtime-closure owner",
+      "reason": "In-progress P1C reproducibility/offline implementation and unit tests; pending P1C receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "661dbc357689590eb7d48d140ad1c45817d5db14f878dbe2eac68bf98e6df21d"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "30cc9a5f847fa5a8c52f683232cd17b374c0fd4c92cb83e20bc27f926ff67a02"
+      }
+    },
+    {
+      "path": "scripts/migrate_facesets_to_fsz3d.py",
+      "owner_stage": "P1E",
+      "owner_role": "P1E non-destructive migration owner",
+      "reason": "In-progress P1E migrator CLI and temp-dir test suite; pending P1E receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": null,
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "a546b16bbfe93aa394ee555e3c5e33b1cb897670c2214b579742b5a0c19806f6"
+      }
+    },
+    {
+      "path": "start_react.js",
+      "owner_stage": "P1C",
+      "owner_role": "P1C installer and runtime-closure owner",
+      "reason": "In-progress P1C reproducibility/offline implementation and unit tests; pending P1C receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "4d262bdebccd2e088e4067c063d59f4eea31cfb16001a41f6d0f0d6a9d768ade"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "7d50e834d1e743b3f9855fa20f4b212d2514e6668483a2ccc1bb51afdb1008ee"
+      }
+    },
+    {
+      "path": "tests/test_build_trt_engines.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "eb9568b31e59a6e721015a95959753b2b4548c1b33f73ea13f1bebf2c0b27de3"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "71e4c3506dc95703f20d0468037a44be54c723615c0041460ee9bb6c0e828436"
+      }
+    },
+    {
+      "path": "tests/test_stage13_inference_runtime.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "95a5fcc1c45f026b9e12b53a74516cef7f63a028d08ad1704ab0e8aefe6bfaef"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "366f913db32b25cf0e940eddcda2bf33003935dead7494fc673565054699fdf1"
+      }
+    },
+    {
+      "path": "tools/bench_restorer_batch.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "384d50e6171475d16fd2929234186f84f73abdd27a0a92fd6993ab121f112ceb"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "e348676e3cf987c196ddf5593077220266902ead7c1f5d441352042ea9402e95"
+      }
+    },
+    {
+      "path": "tools/build_trt_engines.py",
+      "owner_stage": "P1B",
+      "owner_role": "P1B safe-acquisition and model-integrity owner",
+      "reason": "In-progress P1B candidate source, test, CI, or UI readiness change pending P1B receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "88f3450a82f79c9960037c8800ada3207700da04b8093dce5e8b96864230fca8"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "8201aad492e545d45f984df0592747a777cee761edfc6ebb94e25585215bd5b1"
+      }
+    },
+    {
+      "path": "update.js",
+      "owner_stage": "P1C",
+      "owner_role": "P1C installer and runtime-closure owner",
+      "reason": "In-progress P1C reproducibility/offline implementation and unit tests; pending P1C receipt and review.",
+      "disposition": "DEFERRED_NOT_ACCEPTED",
+      "base_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "915ed310a887b5665285bca88d1b0f71df18aabb388b5ee5e57479613dc07cd4"
+      },
+      "worktree_state": {
+        "kind": "file",
+        "mode": "100644",
+        "sha256": "766b619e744db12a43094e3c5feba91412bfc191f17d87aca47b099dd877899a"
+      }
+    }
+  ]
+}

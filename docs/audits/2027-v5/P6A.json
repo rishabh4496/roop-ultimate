@@ -1,0 +1,46 @@
+{
+  "id": "P6A",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "docs/audits/2027-v5/P5F.json"
+  ],
+  "gates": {
+    "P6A.project-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_project_io_nle.py app/tests/test_project_checkpoint.py app/tests/test_project_provider_identity.py app/tests/test_project_target_faces_serialization.py app/tests/test_source_faceset_mapping.py app/tests/test_batch_isolation.py -q",
+      "exit": 0,
+      "passed": 52,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P6A-P6A.project-tests.log",
+      "log_sha256": "a87bdf049eca8444afc25fc44f661022916db670580456c012be42a13097416a"
+    },
+    "new-contract-tests": {
+      "decision": "PASS",
+      "command": "pytest app/tests/test_p6_render_plan.py app/tests/test_p6_queue_transitions.py app/tests/test_p6_review_events.py app/tests/test_p6_pts_rescale.py",
+      "exit": 0,
+      "passed": 43,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P6A-new-contract-tests.log",
+      "log_sha256": "9701c4c3bccb71e0bd67c1e88270d049a10241a427dc5b7b9cbff34707583993"
+    },
+    "real-project-roundtrip": {
+      "decision": "UNVERIFIED",
+      "reason": "no authorized sample project rendered through the UI and headless runner (plan_hash equality)"
+    }
+  },
+  "carried_forward_unverified": [
+    "render_plan.py (RenderPlan, snapshot hash, migrate_project, command_key/decide_command) is tested but has no caller: wiring migrate_project into project_io.load_project would reject today's project_version 0 files, so it was left out",
+    "No path allowlist/relink, fast-fingerprint vs full-digest split, journal bounding or autosave restore work"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Exact manifest suite plus 43 new P6 contract tests.",
+  "unowned_changes_claimed_at_bind": 1,
+  "recorded_utc": "2026-12-20T23:07:12Z"
+}

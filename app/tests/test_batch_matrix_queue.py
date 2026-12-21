@@ -249,7 +249,7 @@ class BatchMatrixQueue(QueueTestBase):
         q._run_swap = run
         ids = [j["id"] for j in q.queue_add_batch({"jobs": sequential_split()})["jobs"]]
         roop_globals.processing = True
-        q.queue_start()
+        q.queue_start({"consent_attested": True})
         self.assertTrue(entered.wait(2.0))
         cancelled = q.queue_cancel({"id": ids[1]})["jobs"]
         self.assertEqual([j["state"] for j in cancelled], ["PROCESSING", "CANCELLED", "QUEUED"])
@@ -281,7 +281,7 @@ class BatchMatrixQueue(QueueTestBase):
         q._run_swap = run
         ids = [j["id"] for j in q.queue_add_batch({"jobs": sequential_split()})["jobs"]]
         roop_globals.processing = True
-        q.queue_start()
+        q.queue_start({"consent_attested": True})
         self.assertTrue(entered.wait(2.0))
         q.queue_cancel({"id": ids[0]})
         deadline = time.time() + 5.0
@@ -369,7 +369,9 @@ class _EndToEndBase(Stage14Base):
             "_progress", "list_files_process", "_run_swap", "_stop_current",
             "_snapshot_outputs", "_outputs_since", "_create_project",
             "_validate_project", "_project_source_list", "_activate_target",
-            "_ensure_target_media_id", "_benchmark_running", "_selection_invalidation")}
+            "_ensure_target_media_id", "_benchmark_running", "_selection_invalidation",
+            "_terms_refusal")}
+        q._terms_refusal = lambda: None
         q._queue["jobs"] = []
         q._queue.update({"running": False, "paused": False, "current": None})
         q.pause_controller.cancel()
@@ -434,7 +436,7 @@ class _EndToEndBase(Stage14Base):
 
     def _drain(self, timeout=10.0):
         roop_globals.processing = True
-        q.queue_start()
+        q.queue_start({"consent_attested": True})
         deadline = time.time() + timeout
         while q._queue["running"] and time.time() < deadline:
             time.sleep(0.01)

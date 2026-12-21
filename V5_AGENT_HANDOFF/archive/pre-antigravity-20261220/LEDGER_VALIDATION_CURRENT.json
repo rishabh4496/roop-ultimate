@@ -1,0 +1,18 @@
+{
+  "captured_utc": "2026-12-20 17:42 UTC",
+  "exit": 0,
+  "valid": true,
+  "next_stage": "P1C",
+  "accepted_stages": [
+    "P0A",
+    "P0B",
+    "P0C",
+    "P0D",
+    "P1A",
+    "P1B"
+  ],
+  "error_count": 0,
+  "warning_count": 75,
+  "log": "logs/whole-prefix-validation-20261220T174213Z.log",
+  "log_sha256": "e0b2a7e872560c39084a7ec3a2694674cb2152b1df8fb836077919f637dae727"
+}

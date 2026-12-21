@@ -11,6 +11,7 @@ from scipy import sparse
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import eigsh, spsolve
 from .contracts import Diagnostics
+from ..degrade import swallowed as _swallowed
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +79,9 @@ def solve_dirichlet_morph(laplacian: object,boundary_indices: object,boundary_va
             if not fixed[i]: b[np.searchsorted(free,i)]+=w*v
     elif rhs_values is not None or rhs_weights is not None: raise ValueError("all weighted RHS arrays are required")
     try: out[free]=np.asarray(spsolve(A,b),dtype=np.float64).reshape(len(free),-1)
-    except Exception: return DirichletResult(out,float("inf"),0,anchored,"singular")
+    except Exception as _exc:
+        _swallowed("roop/engine3d/surface_relight.py:83", _exc, "dirichlet singular")
+        return DirichletResult(out,float("inf"),0,anchored,"singular")
     residual=float(np.linalg.norm(A@out[free]-b)/max(np.linalg.norm(b),1.)); ok=np.isfinite(out).all() and residual<=residual_tolerance
     return DirichletResult(out,residual,int(A.shape[0]) if ok else 0,anchored,"ok" if ok else "residual_failure",None)
 
@@ -118,10 +121,14 @@ def exact_boundary_morph(source: object,target: object,laplacian: object,mass: o
             largest=float(eigsh(A,k=1,which="LA",return_eigenvectors=False)[0])
             smallest=float(eigsh(A,k=1,which="SA",return_eigenvectors=False)[0])
         condition=largest/smallest if smallest>0 else float("inf")
-    except Exception: return DirichletResult(out,float("inf"),0,anchored,"conditioning_failure")
+    except Exception as _exc:
+        _swallowed("roop/engine3d/surface_relight.py:125", _exc, "conditioning failure")
+        return DirichletResult(out,float("inf"),0,anchored,"conditioning_failure")
     if not np.isfinite(condition) or condition>condition_limit: return DirichletResult(out,float("inf"),0,anchored,"ill_conditioned",condition)
     try: out[free]=np.asarray(spsolve(A,b),dtype=np.float64).reshape(-1,3)
-    except Exception: return DirichletResult(out,float("inf"),0,anchored,"singular",condition)
+    except Exception as _exc:
+        _swallowed("roop/engine3d/surface_relight.py:130", _exc, "morph singular")
+        return DirichletResult(out,float("inf"),0,anchored,"singular",condition)
     residual=float(np.linalg.norm(A@out[free]-b)/max(np.linalg.norm(b),1.)); ok=np.isfinite(out).all() and residual<=residual_tolerance
     return DirichletResult(out,residual,int(A.shape[0]) if ok else 0,anchored,"ok" if ok else "residual_failure",condition)
 

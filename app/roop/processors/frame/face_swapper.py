@@ -33,6 +33,7 @@ Features:
    - Reintroduces scene-matched Gaussian/Poisson sensor grain over skin only.
 """
 from roop.degrade import swallowed as _swallowed
+from roop.occlusion_mask import TemporalMaskSmoother as _FlowUtilities
 
 import os
 import sys
@@ -297,7 +298,7 @@ MIN_LIP_SEPARATION_PX = 8.0
 MOUTH_FEATHER_PX = 3
 
 _OCCLUDER_URL = 'https://github.com/rishabh4496/roop-sam-weights/releases/download/v1/face_occluder.onnx'
-_SWAPPER_URL = 'https://huggingface.co/countfloyd/deepfake/resolve/main/inswapper_128.onnx'
+_SWAPPER_URL = 'https://huggingface.co/CountFloyd/deepfake/resolve/main/inswapper_128.onnx'
 
 # The 5-point destination of a 128 px inswapper crop. Until Stage 3 (2026-12-12)
 # this held the 112 px arcface coordinates UNSHIFTED, so the fallback below
@@ -601,6 +602,8 @@ def get_face_swapper() -> Optional[onnxruntime.InferenceSession]:
                 os.makedirs(model_dir, exist_ok=True)
                 conditional_download(model_dir, [_SWAPPER_URL])
             if os.path.isfile(model_path):
+                from roop.model_integrity import require_admitted_model_file
+                model_path = require_admitted_model_file(model_path)
                 providers = getattr(roop.globals, 'execution_providers', ['CUDAExecutionProvider', 'CPUExecutionProvider'])
                 from roop.strict_session import create_strictly_accelerated_session
                 FACE_SWAPPER = create_strictly_accelerated_session(
@@ -611,6 +614,8 @@ def get_face_swapper() -> Optional[onnxruntime.InferenceSession]:
                         FACE_SWAPPER, int(getattr(roop.globals, 'cuda_device_id', 0) or 0))
                 else:
                     FACE_SWAPPER_IO = None
+        if FACE_SWAPPER is None:
+            raise FileNotFoundError(f'face swapper model is unavailable at {model_path}')
     return FACE_SWAPPER
 
 
@@ -651,6 +656,8 @@ def get_face_occluder() -> Optional[onnxruntime.InferenceSession]:
                 conditional_download(model_dir, [_OCCLUDER_URL])
 
             if os.path.isfile(model_path):
+                from roop.model_integrity import require_admitted_model_file
+                model_path = require_admitted_model_file(model_path)
                 providers = getattr(roop.globals, 'execution_providers', ['CUDAExecutionProvider', 'CPUExecutionProvider'])
                 from roop.strict_session import create_strictly_accelerated_session
                 FACE_OCCLUDER = create_strictly_accelerated_session(
@@ -832,6 +839,46 @@ def apply_occlusion_blend(
     return np.clip(blend, 0.0, 1.0)
 
 
+class TemporalMaskSmoother(_FlowUtilities):
+    """Per-track flow-warped EMA: Mask_t = alpha * Mask_t + (1 - alpha) * warp(Mask_{t-1}).
+
+    A large disagreement with the warped history (cut, new occluder) keeps the current mask alone."""
+
+    def __init__(self, alpha: float = DEFAULT_EMA_ALPHA):
+        super().__init__(alpha=alpha)
+        self._states: dict = {}
+        self._lock = threading.Lock()
+
+    def smooth(self, mask: np.ndarray, crop: np.ndarray, track_id: Any = 0,
+               alpha: Optional[float] = None) -> np.ndarray:
+        current = np.clip(np.asarray(mask, dtype=np.float32), 0.0, 1.0)
+        gray = self._observation(crop, self.flow_size)
+        weight = self.alpha if alpha is None else float(alpha)
+        with self._lock:
+            previous = self._states.get(track_id)
+            out = current
+            if gray is not None and previous is not None and previous[0].shape == current.shape:
+                warped = self._warp(previous[0], self._dense_flow(gray, previous[1]), current.shape)
+                smoothed = np.clip(weight * current + (1.0 - weight) * warped, 0.0, 1.0)
+                # Past the residual limit, fade toward the raw mask (at most 0.9) so it never pops in one frame.
+                residual = float(np.mean(np.abs(warped - current)))
+                reset = float(np.clip((residual - self.reset_residual) / max(1e-6, 1.0 - self.reset_residual), 0.0, 0.9))
+                out = (1.0 - reset) * smoothed + reset * current
+            if gray is not None:
+                self._states[track_id] = (out.copy(), gray)
+        return out
+
+    def reset(self, track_id: Optional[Any] = None) -> None:
+        with self._lock:
+            if track_id is None:
+                self._states.clear()
+            else:
+                self._states.pop(track_id, None)
+
+
+_GLOBAL_SMOOTHER = TemporalMaskSmoother()
+
+
 def smooth_temporal_mask(
     mask: np.ndarray,
     crop: np.ndarray,
@@ -840,10 +887,11 @@ def smooth_temporal_mask(
 ) -> np.ndarray:
     if mask is None:
         return mask
-    return np.asarray(mask, dtype=np.float32)
+    return _GLOBAL_SMOOTHER.smooth(mask, crop, track_id=track_id, alpha=alpha)
 
 
 def clear_temporal_state(track_id: Optional[Any] = None) -> None:
+    _GLOBAL_SMOOTHER.reset(track_id)
     _GLOBAL_MOTION_BLUR_HARMONIZER.reset(track_id)
     if track_id is None:
         _GLOBAL_TRACKER.reset()
@@ -1485,6 +1533,20 @@ def swap_face(
     """Core face swapping pipeline with canonical pose normalization,
     profile-aware weighted Umeyama alignment, occlusion subtraction, temporal
     smoothing, eyelid blink retention, and teeth/inner-mouth passthrough."""
+    from roop.recognition_registry import get_model_spec
+    from roop.swapper_contract import EmbeddingBoundaryError, validate_embedding_provenance
+    source_spec = get_model_spec("default")
+    try:
+        source_emb = validate_embedding_provenance(
+            _field(source_face, 'embedding'),
+            _field(source_face, 'embedding_space_id'),
+            source_spec.embedding_space_id,
+            int(source_spec.output_dim),
+            source="legacy frame swap source")
+    except EmbeddingBoundaryError as exc:
+        print(f"[face_swapper] swap refused ({exc.code}): {exc}", flush=True)
+        return temp_frame
+
     target_frame = temp_frame.copy()
     kps = getattr(target_face, 'kps', None)
     if kps is None and isinstance(target_face, dict):
@@ -1501,6 +1563,7 @@ def swap_face(
             kps_arr, swap_template_points(crop_size, "arcface").astype(np.float32))
         if M_warp is None or not np.isfinite(M_warp).all():
             return temp_frame
+        # 4. Sub-pixel bicubic sampling
         crop_frame = cv2.warpAffine(
             temp_frame, M_warp, (crop_size, crop_size),
             flags=cv2.INTER_CUBIC,
@@ -1542,12 +1605,8 @@ def swap_face(
 
     # Step 1: Face Swapper ONNX inference
     swapper = get_face_swapper()
-    embedding = getattr(source_face, 'embedding', None)
-    if embedding is None and isinstance(source_face, dict):
-        embedding = source_face.get('embedding')
 
-    if embedding is not None and swapper is not None:
-        source_emb = np.asarray(embedding, dtype=np.float32).reshape(1, -1)
+    if swapper is not None:
         crop_blob = crop_frame.astype(np.float32) / 255.0
         crop_blob = crop_blob[..., ::-1]  # BGR to RGB
         crop_blob = np.transpose(crop_blob, (2, 0, 1))

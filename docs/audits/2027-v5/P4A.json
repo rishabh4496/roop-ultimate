@@ -1,0 +1,58 @@
+{
+  "id": "P4A",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/roop/consent_record.py",
+    "app/roop/one_euro.py",
+    "app/roop/one_euro_vec.py",
+    "app/roop/processors/frame/temporal_stabilizer.py",
+    "app/roop/temporal_color.py",
+    "app/roop/temporal_compositing.py",
+    "app/roop/temporal_generation.py",
+    "app/roop/temporal_quality.py",
+    "app/roop/temporal_smoother.py",
+    "app/roop/temporal_stabilizer.py",
+    "app/tests/test_temporal_generation_contract.py",
+    "docs/audits/2027-v5/P3C.json"
+  ],
+  "gates": {
+    "P4A.temporal-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_temporal_quality.py app/tests/test_temporal_tracker.py app/tests/test_temporal_smoother.py app/tests/test_temporal_smoother_wiring.py app/tests/test_temporal_expression.py app/tests/test_temporal_occlusion.py app/tests/test_temporal_compositing.py app/tests/test_temporal_color.py app/tests/test_flow_coast.py app/tests/test_flow_gapfill.py app/tests/test_mask_flow_warp.py app/tests/test_stage1_swap_continuity.py app/tests/test_dispatch_tracker_ordering.py -q",
+      "exit": 0,
+      "passed": 235,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P4A-P4A.temporal-tests.log",
+      "log_sha256": "19b8839e8096ba2246e76113216165bd6f1548eb16c1b83d9088d7a21b6f6144"
+    },
+    "new-contract-tests": {
+      "decision": "PASS",
+      "command": "pytest app/tests/test_p4_quality_event.py app/tests/test_make_quality_lock.py app/tests/test_temporal_generation_contract.py",
+      "exit": 0,
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P4A-new-contract-tests.log",
+      "log_sha256": "6cdf2d27b4b69320ae48769f62c77f0d8acf1fe8aac506bcbe841c20878c7711"
+    },
+    "real-clips": {
+      "decision": "UNVERIFIED",
+      "reason": "no authorized held-out clips (L4)"
+    }
+  },
+  "carried_forward_unverified": [
+    "decide_temporal_step (now with a restart trigger) has no ProcessMgr/procmgr_tracking caller",
+    "One-Euro discretisation and the flow/smoother residual metrics were not reviewed or measured",
+    "Dense-flow and mask warp residual gates not run on real media"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Exact manifest suite 235 passed.",
+  "unowned_changes_claimed_at_bind": 2,
+  "recorded_utc": "2026-12-20T23:02:33Z"
+}

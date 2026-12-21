@@ -16,6 +16,21 @@ import { buildEnginePayload, readiness, renderPlan, planJobs, planBlocked } from
 import { notify } from '../ui/controls';
 import { announceRunEnd } from './runStats';
 import { termLog } from '../fx/termFeed';
+import { acceptSnapshot } from './transactions';
+import { consentScope, confirmAuthorization } from './consent';
+
+export { consentScope, confirmAuthorization } from './consent';
+
+// P5A: the highest /api/progress snapshot accepted so far. A poll that arrives after a newer one
+// (out-of-order response) is dropped instead of merged over fresher state.
+let heldSnapshot = null;
+const acceptPoll = (pr) => {
+  if (!Number.isInteger(pr.snapshot_seq)) return true; // older backend without a seq
+  const next = { seq: pr.snapshot_seq, generation: pr.snapshot_epoch };
+  if (!acceptSnapshot(heldSnapshot, next)) return false;
+  heldSnapshot = next;
+  return true;
+};
 
 // Spelled out (not `/api/${action}`) so every endpoint this client calls can be found by name.
 const CONTROL_PATH = { pause: '/api/pause', resume: '/api/resume', stop: '/api/stop' };
@@ -55,7 +70,9 @@ export const useRun = create((set, get) => ({
       const queue = await getJSON('/api/queue');
       if (queue.running) return false;
       if (queue.jobs?.some((job) => RUNNABLE_STATES.includes(jobState(job)))) {
-        await postJSON('/api/queue/start', {});
+        const jobs = queue.jobs.filter((job) => RUNNABLE_STATES.includes(jobState(job)));
+        if (!confirmAuthorization('starting the queued render(s)', jobs.map((job) => consentScope(job, st)))) return false;
+        await postJSON('/api/queue/start', { consent_attested: true });
         return true;
       }
       const why = readiness(st);
@@ -66,13 +83,20 @@ export const useRun = create((set, get) => ({
       if (plan.has) {
         const blocked = planBlocked(st, plan);
         if (blocked) { notify(blocked, 'error'); return false; }
-        await postJSON('/api/queue/add_batch', { jobs: planJobs(st, plan) });
-        await postJSON('/api/queue/start', {});
+        const jobs = planJobs(st, plan).map((job) => ({
+          ...job,
+          payload: { ...job.payload, consent_attested: true },
+        }));
+        if (!confirmAuthorization('rendering the queued pieces', jobs.map((job) => consentScope(job, st)))) return false;
+        await postJSON('/api/queue/add_batch', { jobs });
+        await postJSON('/api/queue/start', { consent_attested: true });
         termLog(`render queued as ${plan.pieces.length} piece(s) for scene overrides / curves`, 'ok', 'run');
         notify(`Rendering in ${plan.pieces.length} piece${plan.pieces.length === 1 ? '' : 's'} (scene overrides / curves) - see Batch`);
         return true;
       }
-      await postJSON('/api/swap', buildEnginePayload(st), { timeout: 0 });
+      const body = buildEnginePayload(st);
+      if (!confirmAuthorization('rendering this target', [consentScope(body, st)])) return false;
+      await postJSON('/api/swap', { ...body, consent_attested: true }, { timeout: 0 });
       get().merge({ processing: true, paused: false, pause_requested: false, stop_requested: false, error: null, desc: 'Starting…' });
       termLog(`render started · ${st.targets[st.selectedTarget]?.name || 'target'} · ${st.settings?.swap_model}`, 'ok', 'run');
       return true;
@@ -82,9 +106,15 @@ export const useRun = create((set, get) => ({
     const { busy, progress: before } = get();
     const path = CONTROL_PATH[action];
     if (busy || !before.processing || !path) return;
+    if (action === 'resume') {
+      const studio = useStudio.getState();
+      const resumeBody = buildEnginePayload(studio);
+      if (!confirmAuthorization('resuming this render', [consentScope(resumeBody, studio)])) return;
+    }
     set({ busy: action });
     try {
-      const res = await postJSON(path, {}, { timeout: timeoutFor('POST', path) });
+      const body = action === 'resume' ? { consent_attested: true } : {};
+      const res = await postJSON(path, body, { timeout: timeoutFor('POST', path) });
       const current = get().progress;
       if (!current.processing || (before.started_at && current.started_at && before.started_at !== current.started_at)) return;
       // Pause/Stop can legitimately return idle if the render just finished.
@@ -152,6 +182,7 @@ export function useRunSync() {
         if (!alive) return;
         fails = 0;
         useRun.setState({ online: true });
+        if (!acceptPoll(pr)) return;
         const current = useRun.getState().progress;
         if (revision !== telemetryRevision.current && pr.started_at === current.started_at && pr.processing === current.processing) {
           const { log, parts, runtime, output, duration_s } = pr;
@@ -202,9 +233,12 @@ export function useRunSync() {
         termLog(`render stopped${took ? ` after ${took}` : ''}`, 'info', 'run'); notify(`Render stopped${took ? ` after ${took}` : ''}`, 'info');
         announceRunEnd({ title: 'Render stopped', body: took ? `Stopped after ${took}` : 'Stopped' });
       } else {
-        termLog(`render finished${output ? ` → ${output}` : ''}`, 'ok', 'run');
-        notify(`Render finished${took ? ` in ${took}` : ''}`);
-        announceRunEnd({ title: 'Render finished', body: `${output || 'Your output is ready'}${took ? ` · ${took}` : ''}` });
+        const reported = output
+          ? `The engine reported output (not artifact-verified): ${output}`
+          : 'No output label was available to the UI when processing ended';
+        termLog(`render ended · ${reported}${took ? ` · ${took}` : ''}`, output ? 'ok' : 'info', 'run');
+        notify(`${reported}${took ? ` · ${took}` : ''}`, output ? 'success' : 'info');
+        announceRunEnd({ title: 'Render ended', body: `${reported}${took ? ` · ${took}` : ''}` });
       }
     }
     was.current = !!processing;

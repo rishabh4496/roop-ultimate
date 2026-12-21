@@ -26,13 +26,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import ntpath
 import os
 import platform
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.request
@@ -44,6 +47,7 @@ PORTABLE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(PORTABLE)
 APP = os.path.join(ROOT, "app")
 UI = os.path.join(ROOT, "react-ui")
+UI_V2 = os.path.join(ROOT, "react-ui-v2")
 RT = os.path.join(PORTABLE, "runtime")
 WHEELS = os.path.join(PORTABLE, "wheels")
 VENDOR = os.path.join(PORTABLE, "vendor")
@@ -51,23 +55,35 @@ FFMPEG_DIR = os.path.join(RT, "ffmpeg", "bin")
 STAMP = os.path.join(RT, "deps.json")
 IS_WIN = os.name == "nt"
 EXE = ".exe" if IS_WIN else ""
+_MAX_FFMPEG_BINARY_BYTES = 512 * 1024 * 1024
 
-# Pinned to the FFmpeg the app is validated against (8.1.x). Each list is tried
-# in order; ROOP_FFMPEG_URL overrides. The Windows and macOS builds are
-# immutable release tags; BtbN's Linux build tracks the 8.1 branch.
-FFMPEG_URLS = {
-    "Windows": ["https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/"
-                "ffmpeg-8.1.2-essentials_build.zip"],
-    "Linux": ["https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
-              "ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz"],
-    "Darwin": ["https://evermeet.cx/ffmpeg/ffmpeg-8.1.2.zip",
-               "https://evermeet.cx/ffmpeg/ffprobe-8.1.2.zip"],
+# FFmpeg the app is validated against (8.1.x): (url, SHA-256) per platform, tried in
+# order; ROOP_FFMPEG_URL (+ ROOP_FFMPEG_SHA256) overrides. Digests were measured on
+# 2026-12-20 from downloads of exactly these URLs. Windows (GyanD) and Linux (BtbN)
+# digests equal the sha256 GitHub publishes for the release asset; evermeet.cx
+# publishes no checksum, so its two pins are trust-on-first-download (the server
+# redirects to e.deolaha.ca:4242). BtbN prunes old autobuild tags, so the Linux
+# URL can 404 later: re-pin from a newer autobuild instead of floating on `latest`.
+FFMPEG_PINS = {
+    "Windows": [("https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/"
+                 "ffmpeg-8.1.2-essentials_build.zip",
+                 "db580001caa24ac104c8cb856cd113a87b0a443f7bdf47d8c12b1d740584a2ec")],
+    "Linux": [("https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-19-13-21/"
+               "ffmpeg-n8.1.4-43-gfc652537fd-linux64-gpl-8.1.tar.xz",
+               "7148feebc565bc7d50d7e20323a8246de80da9c17547f70e0d7061dc081ea883")],
+    "Darwin": [("https://evermeet.cx/ffmpeg/ffmpeg-8.1.2.zip",
+                "e91df72a1ee7c26606f90dd2dd4dcccc6a75140ff9ea6fdd50faae828b82ba69"),
+               ("https://evermeet.cx/ffmpeg/ffprobe-8.1.2.zip",
+                "399b93f0b9862f69767afa343e90c2f48d7e7958cadbb6deb76a012d0e3b7ce3")],
 }
+FFMPEG_URLS = {system: [url for url, _ in pins] for system, pins in FFMPEG_PINS.items()}
+_FFMPEG_PINNED_SHA256 = {url: digest for pins in FFMPEG_PINS.values() for url, digest in pins}
 
 # install.js installs these after torch, with --no-deps, so the torch / numpy
 # / OpenCV already in the env are never touched.
-SAM2_PACKAGES = ["sam2", "hydra-core", "omegaconf", "iopath", "portalocker",
+SAM2_PACKAGES = ["sam2", "hydra-core", "omegaconf==2.3.0", "iopath", "portalocker",
                  "antlr4-python3-runtime==4.9.3"]
+ONNXCONVERTER_PIN = "onnxconverter-common==1.16.0"
 NUMPY_PIN = "numpy==1.26.4"
 
 
@@ -142,16 +158,131 @@ def bundle_info() -> dict | None:
         return None
 
 
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _verify_sha256(path: str, expected_sha256: str | None) -> None:
+    expected = (expected_sha256 or "").strip().lower()
+    if not expected:
+        return
+    actual = _sha256_file(path)
+    if actual != expected:
+        raise RuntimeError(
+            "SHA-256 mismatch for %s: expected %s, got %s"
+            % (os.path.basename(path), expected, actual)
+        )
+
+
+def _bundle_files_sha256() -> dict[str, str]:
+    digests: dict[str, str] = {}
+    for folder, name, exts in (
+        (WHEELS, "wheels", (".whl",)),
+        (VENDOR, "vendor", (".zip", ".tar.gz", ".tar.xz", ".tgz")),
+    ):
+        if not os.path.isdir(folder):
+            continue
+        for entry in sorted(os.listdir(folder)):
+            path = os.path.join(folder, entry)
+            if os.path.isfile(path) and entry.endswith(exts):
+                digests["%s/%s" % (name, entry)] = _sha256_file(path)
+    dist = os.path.join(UI_V2, "dist")
+    for root, _dirs, files in os.walk(dist):
+        for entry in sorted(files):
+            path = os.path.join(root, entry)
+            digests["ui/" + os.path.relpath(path, dist).replace(os.sep, "/")] = _sha256_file(path)
+    return digests
+
+
+def _verify_bundle_files(info: dict, *, prefix: str | None = None) -> None:
+    files_sha256 = info.get("files_sha256")
+    if files_sha256 is None:
+        return
+    if not isinstance(files_sha256, dict):
+        raise RuntimeError("bundle.json files_sha256 must be a mapping")
+    roots = {"wheels": WHEELS, "vendor": VENDOR}
+    for rel, expected in sorted(files_sha256.items()):
+        norm = str(rel).replace("\\", "/")
+        if prefix and not norm.startswith(prefix):
+            continue
+        parts = norm.split("/")
+        nested = parts[0] == "ui" and len(parts) >= 2
+        if not (nested or (len(parts) == 2 and parts[0] in roots)) or any(p in ("", ".", "..") for p in parts[1:]):
+            raise RuntimeError("invalid path in bundle.json files_sha256: %r" % (rel,))
+        if (not isinstance(expected, str) or len(expected) != 64
+                or any(char not in "0123456789abcdefABCDEF" for char in expected)):
+            raise RuntimeError("invalid SHA-256 in bundle.json files_sha256: %r" % (rel,))
+        path = os.path.join(UI_V2, "dist", *parts[1:]) if nested else os.path.join(roots[parts[0]], parts[1])
+        if not os.path.isfile(path):
+            raise RuntimeError("missing bundled file listed in bundle.json: %s" % norm)
+        _verify_sha256(path, expected)
+
+
+def _verify_offline_wheels(info: dict) -> None:
+    files_sha256 = info.get("files_sha256")
+    if files_sha256 is None:
+        return
+    if not isinstance(files_sha256, dict):
+        raise RuntimeError("bundle.json files_sha256 must be a mapping")
+    listed = {
+        rel.replace("\\", "/").split("/", 1)[1]
+        for rel in files_sha256
+        if isinstance(rel, str) and rel.replace("\\", "/").startswith("wheels/")
+    }
+    unlisted = sorted(
+        name for name in os.listdir(WHEELS)
+        if name.lower().endswith(".whl") and os.path.isfile(os.path.join(WHEELS, name)) and name not in listed
+    )
+    if unlisted:
+        raise RuntimeError("offline wheelhouse contains unlisted wheel(s): " + ", ".join(unlisted))
+
+
+def _validate_bundle_host(info: dict) -> None:
+    expected = {
+        "system": platform.system(),
+        "machine": platform.machine(),
+        "python": platform.python_version(),
+    }
+    mismatches = [
+        "%s=%r (host=%r)" % (k, info.get(k), v)
+        for k, v in expected.items()
+        if str(info.get(k) or "") != v
+    ]
+    if mismatches:
+        raise SystemExit(
+            "[portable] offline bundle does not match this host: "
+            + ", ".join(mismatches)
+        )
+
+
 def install_dependencies(*, offline: bool, force: bool) -> None:
     vendor = hardware_vendor()
     wheelhouse = WHEELS if os.path.isdir(WHEELS) and os.listdir(WHEELS) else None
+    bundle_path = os.path.join(WHEELS, "bundle.json")
     key = {
         "inputs": _digest(os.path.join(APP, "requirements.txt"),
                           os.path.join(APP, "provision_runtime.py"),
                           os.path.abspath(__file__)),
         "vendor": vendor,
         "python": platform.python_version(),
+        "offline": bool(offline),
+        "bundle_sha256": _sha256_file(bundle_path) if os.path.isfile(bundle_path) else None,
     }
+    if offline and not wheelhouse:
+        raise SystemExit("[portable] --offline needs portable/wheels (run --build-bundle "
+                         "on a connected machine first)")
+    if offline:
+        info = bundle_info()
+        if info is not None:
+            # Validate the on-disk wheelhouse even when the dependency stamp
+            # matches; the bundle manifest does not change when a wheel is
+            # added or modified after installation.
+            _verify_bundle_files(info, prefix="wheels/")
+            _verify_offline_wheels(info)
     try:
         with open(STAMP, "r", encoding="utf-8") as handle:
             if json.load(handle) == key and not force:
@@ -159,9 +290,6 @@ def install_dependencies(*, offline: bool, force: bool) -> None:
                 return
     except (OSError, ValueError):
         pass
-    if offline and not wheelhouse:
-        raise SystemExit("[portable] --offline needs portable/wheels (run --build-bundle "
-                         "on a connected machine first)")
 
     log("installing dependencies for a %s machine%s" %
         (vendor, " from the offline wheelhouse" if offline else ""))
@@ -174,18 +302,17 @@ def install_dependencies(*, offline: bool, force: bool) -> None:
     source = (["--no-index"] if offline else []) + (["--find-links", wheelhouse] if wheelhouse else [])
     uv_pip = [uv_exe(), "pip", "install", "--python", sys.executable]
 
-    # The same four steps as install.js, in the same order.
+    # The same steps as install.js, in the same order.
     run(uv_pip + ["-r", os.path.join(APP, "requirements.txt")] + source, env=env)
     run([sys.executable, os.path.join(APP, "provision_runtime.py")], cwd=APP, env=env)
     run(uv_pip + [NUMPY_PIN] + source, env=env)
     run(uv_pip + ["--no-deps"] + SAM2_PACKAGES + source, env=env)
+    run(uv_pip + ["--no-deps", ONNXCONVERTER_PIN] + source, env=env)
     # The manifest goes under runtime/, not app/.runtime-verification.json:
     # that one belongs to the Pinokio install (install.js / update.js).
-    if run([sys.executable, "verify_ort.py", "--manifest-out",
-            os.path.join(RT, "runtime-verification.json")],
-           cwd=APP, env=env, check=False):
-        log("WARNING: verify_ort.py reported a problem with the ONNX Runtime providers "
-            "(see above); the app will fall back to what does load")
+    run([sys.executable, "verify_ort.py", "--manifest-out",
+         os.path.join(RT, "runtime-verification.json"), "--require-extras"],
+        cwd=APP, env=env)
 
     os.makedirs(RT, exist_ok=True)
     with open(STAMP, "w", encoding="utf-8") as handle:
@@ -203,69 +330,169 @@ def _vendored(url: str) -> str:
     return os.path.join(VENDOR, url.rstrip("/").rsplit("/", 1)[-1])
 
 
-def _download(url: str, dest: str) -> None:
+def _ffmpeg_sha256() -> str:
+    return (os.environ.get("ROOP_FFMPEG_SHA256") or "").strip().lower()
+
+
+def _expected_ffmpeg_sha256(url: str) -> str:
+    """The built-in pin for a built-in URL; the caller's ROOP_FFMPEG_SHA256 for a ROOP_FFMPEG_URL override."""
+    if (os.environ.get("ROOP_FFMPEG_URL") or "").strip():
+        return _ffmpeg_sha256()
+    return _FFMPEG_PINNED_SHA256.get(url, "")
+
+
+def _download(url: str, dest: str, expected_sha256: str | None = None) -> None:
     log("downloading " + url)
     tmp = dest + ".part"
     request = urllib.request.Request(url, headers={"User-Agent": "roop-ultimate-portable"})
-    with urllib.request.urlopen(request, timeout=60) as response, open(tmp, "wb") as out:
-        total = int(response.headers.get("Content-Length") or 0)
-        done, last = 0, 0.0
-        while True:
-            block = response.read(1 << 20)
-            if not block:
-                break
-            out.write(block)
-            done += len(block)
-            if time.monotonic() - last > 2 and total:
-                last = time.monotonic()
-                log("  %.0f / %.0f MB" % (done / 2 ** 20, total / 2 ** 20))
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response, open(tmp, "wb") as out:
+            total = int(response.headers.get("Content-Length") or 0)
+            done, last = 0, 0.0
+            while True:
+                block = response.read(1 << 20)
+                if not block:
+                    break
+                out.write(block)
+                done += len(block)
+                if time.monotonic() - last > 2 and total:
+                    last = time.monotonic()
+                    log("  %.0f / %.0f MB" % (done / 2 ** 20, total / 2 ** 20))
+        _verify_sha256(tmp, expected_sha256)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     os.replace(tmp, dest)
 
 
+def _archive_member_parts(name: str) -> list[str]:
+    normalized = name.replace("\\", "/")
+    clean = normalized[:-1] if normalized.endswith("/") else normalized
+    parts = clean.split("/")
+    if (not clean or normalized.startswith("/") or ntpath.splitdrive(normalized)[0]
+            or any(part in ("", ".", "..") for part in parts)):
+        raise RuntimeError("unsafe binary archive member path: %r" % name)
+    return parts
+
+
+def _copy_binary_member(source, target: str, declared_size: int) -> None:
+    if declared_size < 0 or declared_size > _MAX_FFMPEG_BINARY_BYTES:
+        raise RuntimeError("FFmpeg binary member exceeds the size limit: " + os.path.basename(target))
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(target) + ".", suffix=".part", dir=FFMPEG_DIR)
+    try:
+        copied = 0
+        with os.fdopen(fd, "wb") as output:
+            while True:
+                block = source.read(min(1 << 20, _MAX_FFMPEG_BINARY_BYTES + 1 - copied))
+                if not block:
+                    break
+                copied += len(block)
+                if copied > _MAX_FFMPEG_BINARY_BYTES:
+                    raise RuntimeError("FFmpeg binary member exceeds the size limit: " + os.path.basename(target))
+                output.write(block)
+        if copied != declared_size:
+            raise RuntimeError("FFmpeg binary member size mismatch: " + os.path.basename(target))
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def _extract_binaries(archive: str, names: tuple) -> list:
-    """Copy every file called ffmpeg/ffprobe (any depth) into FFMPEG_DIR."""
+    """Copy bounded, regular ffmpeg/ffprobe members into FFMPEG_DIR."""
     os.makedirs(FFMPEG_DIR, exist_ok=True)
     found = []
+    found_names = set()
     if archive.endswith(".zip"):
         with zipfile.ZipFile(archive) as zf:
-            for member in zf.namelist():
-                base = member.rsplit("/", 1)[-1]
-                if base in names:
-                    target = os.path.join(FFMPEG_DIR, base)
-                    with zf.open(member) as src, open(target, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    found.append(target)
+            for info in zf.infolist():
+                parts = _archive_member_parts(info.filename)
+                base = parts[-1]
+                if base not in names:
+                    continue
+                mode = (info.external_attr >> 16) & 0xFFFF
+                kind = stat.S_IFMT(mode)
+                dos_attrs = info.external_attr & 0xFFFF
+                if (info.is_dir() or kind not in (0, stat.S_IFREG)
+                        or dos_attrs & (0x0010 | 0x0400)):
+                    raise RuntimeError("FFmpeg archive member is not a regular file: " + info.filename)
+                if base in found_names:
+                    raise RuntimeError("FFmpeg archive contains duplicate binary: " + base)
+                target = os.path.join(FFMPEG_DIR, base)
+                with zf.open(info) as src:
+                    _copy_binary_member(src, target, info.file_size)
+                found.append(target)
+                found_names.add(base)
     else:
-        with tarfile.open(archive) as tf:
-            for member in tf.getmembers():
-                base = member.name.rsplit("/", 1)[-1]
-                if member.isfile() and base in names:
-                    target = os.path.join(FFMPEG_DIR, base)
-                    with tf.extractfile(member) as src, open(target, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    found.append(target)
+        with tarfile.open(archive, "r:*") as tf:
+            for member in tf:
+                parts = _archive_member_parts(member.name)
+                base = parts[-1]
+                if base not in names:
+                    continue
+                if not member.isfile():
+                    raise RuntimeError("FFmpeg archive member is not a regular file: " + member.name)
+                if base in found_names:
+                    raise RuntimeError("FFmpeg archive contains duplicate binary: " + base)
+                target = os.path.join(FFMPEG_DIR, base)
+                src = tf.extractfile(member)
+                if src is None:
+                    raise RuntimeError("could not read FFmpeg archive member: " + member.name)
+                with src:
+                    _copy_binary_member(src, target, member.size)
+                found.append(target)
+                found_names.add(base)
     for path in found:
         if not IS_WIN:
             os.chmod(path, 0o755)
     return found
 
 
+def _tool_starts(path: str) -> bool:
+    if not os.path.isfile(path):
+        return False
+    try:
+        return subprocess.run([path, "-version"], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def ensure_ffmpeg(*, offline: bool) -> str:
+    override = (os.environ.get("ROOP_FFMPEG_URL") or "").strip()
+    expected_sha256 = _ffmpeg_sha256()
+    if override and not expected_sha256:
+        raise SystemExit("[portable] ROOP_FFMPEG_URL override requires ROOP_FFMPEG_SHA256")
     binary = os.path.join(FFMPEG_DIR, "ffmpeg" + EXE)
-    if os.path.isfile(binary):
+    # Ready means both tools exist and start; a half-extracted pair is extracted again.
+    if all(_tool_starts(os.path.join(FFMPEG_DIR, name + EXE)) for name in ("ffmpeg", "ffprobe")):
         return binary
+    info = bundle_info() if offline else None
+    bundle_hashes = info.get("files_sha256") if isinstance(info, dict) else None
     names = ("ffmpeg" + EXE, "ffprobe" + EXE)
     for url in _ffmpeg_urls():
+        expected_sha256 = _expected_ffmpeg_sha256(url)
+        if expected_sha256 and "/download/latest/" in url:
+            raise RuntimeError(
+                "refusing floating 'latest' FFmpeg URL with ROOP_FFMPEG_SHA256 set: " + url
+            )
         archive = _vendored(url)
         if not os.path.isfile(archive):
             if offline:
                 raise SystemExit("[portable] --offline: %s is not in portable/vendor" %
                                  os.path.basename(archive))
             os.makedirs(VENDOR, exist_ok=True)
-            _download(url, archive)
+            _download(url, archive, expected_sha256=expected_sha256 or None)
+        else:
+            _verify_sha256(archive, expected_sha256 or None)
+            if isinstance(bundle_hashes, dict):
+                rel = "vendor/" + os.path.basename(archive)
+                if rel in bundle_hashes:
+                    _verify_sha256(archive, bundle_hashes[rel])
         _extract_binaries(archive, names)
-    if not os.path.isfile(binary):
-        raise SystemExit("[portable] no ffmpeg binary found in the FFmpeg archive(s)")
+    for name in names:
+        if not _tool_starts(os.path.join(FFMPEG_DIR, name)):
+            raise SystemExit("[portable] %s is missing or does not start after extraction" % name)
     out = subprocess.run([binary, "-hide_banner", "-encoders"], capture_output=True, text=True)
     nvenc = sorted({w for w in out.stdout.split() if w.endswith("_nvenc")})
     log("ffmpeg ready at %s (NVENC encoders: %s)" % (binary, ", ".join(nvenc) or "none"))
@@ -274,17 +501,28 @@ def ensure_ffmpeg(*, offline: bool) -> str:
 
 # ── UI build and config ─────────────────────────────────────────────────────
 
-def ensure_ui() -> None:
-    if os.path.isfile(os.path.join(UI, "dist", "index.html")):
+def ensure_ui(*, offline: bool = False) -> None:
+    info = bundle_info() if offline else None
+    if isinstance(info, dict) and isinstance(info.get("files_sha256"), dict):
+        if not any(str(rel).startswith("ui/") for rel in info["files_sha256"]):
+            raise SystemExit("[portable] --offline: the bundle does not inventory the built UI; "
+                             "run --build-bundle again")
+        _verify_bundle_files(info, prefix="ui/")
+    if os.path.isfile(os.path.join(UI_V2, "dist", "index.html")):
         return
+    if offline:
+        raise SystemExit(
+            "[portable] --offline: react-ui-v2/dist/index.html is missing. "
+            "Portable bundles ship the built UI: run --build-bundle on a machine "
+            "with Node.js.")
     npm = shutil.which("npm")
     if not npm:
         raise SystemExit(
-            "[portable] react-ui/dist is missing and npm is not available to build it. "
+            "[portable] react-ui-v2/dist is missing and npm is not available to build it. "
             "Portable bundles ship the built UI: run --build-bundle on a machine with "
             "Node.js, or install Node.js 20+ and run again.")
-    run([npm, "ci", "--no-audit", "--no-fund"], cwd=UI)
-    run([npm, "run", "build"], cwd=UI)
+    run([npm, "ci", "--no-audit", "--no-fund"], cwd=UI_V2)
+    run([npm, "run", "build"], cwd=UI_V2)
 
 
 def ensure_config() -> None:
@@ -297,6 +535,24 @@ def ensure_config() -> None:
 
 # ── bundle ──────────────────────────────────────────────────────────────────
 
+UV_VERSION = "0.8.22"
+# SHA-256 of each astral-sh/uv release archive; run.bat and run.sh carry the same values (test_p1c_offline_bootstrap checks they agree).
+UV_SHA256 = {
+    "uv-x86_64-pc-windows-msvc.zip":
+        "5049375aa2a5162f132b2c1cb992e25d42d47d934cab8c174dbe6f60973dcc12",
+    "uv-aarch64-pc-windows-msvc.zip":
+        "dbb3a5bd06d20c9ab8bb9a79c7c4fb5832ca1c7ba5f231a020bc92e5a3c6dcf4",
+    "uv-x86_64-unknown-linux-gnu.tar.gz":
+        "741ff1f5742c5a4a25d2f829e8395355e43f7a5ae2ebc6368e9ae2df0efb69cf",
+    "uv-aarch64-unknown-linux-gnu.tar.gz":
+        "726b72a137fda33565143325f7d31c42cd30ff9ccdf067e00d124d37b4081cb2",
+    "uv-x86_64-apple-darwin.tar.gz":
+        "76638fdcfa91357858771551a1c88de1f7c3b270b33ab1866f8a0618d9e442d8",
+    "uv-aarch64-apple-darwin.tar.gz":
+        "3f61099e261e449527141dbf125629fab33ad696468c8c90cebbac40185a306c",
+}
+
+
 def _uv_archive_name() -> str:
     machine = platform.machine().lower()
     arch = "aarch64" if machine in ("arm64", "aarch64") else "x86_64"
@@ -308,18 +564,56 @@ def _uv_archive_name() -> str:
     return "uv-%s-unknown-linux-gnu.tar.gz" % arch
 
 
+_VERSION_OPERATORS = ("==", "<", ">", "!", "~")
+
+
+def _wheel_command(group: dict, pip_wheel: list) -> list:
+    """pip wheel argv for one provisioning group (URL requirements excluded)."""
+    command = list(pip_wheel)
+    if group.get("index_url"):
+        command += ["--index-url", group["index_url"]]
+        # A no_deps group names only packages its own index carries (torch pins,
+        # xformers); PyPI would add same-named rivals, so it is left out there.
+        # Groups that resolve dependencies keep PyPI for those dependencies.
+        if not group.get("no_deps"):
+            command += ["--extra-index-url", "https://pypi.org/simple"]
+    if group.get("extra_index_url"):
+        command += ["--extra-index-url", group["extra_index_url"]]
+    if group.get("no_deps"):
+        command.append("--no-deps")
+    command += [p for p in group["packages"] if "://" not in p]
+    return command
+
+
+def _constraint_lines(groups: list) -> list:
+    """Every versioned (exact or range) requirement of every group, as constraints."""
+    return [p for group in groups for p in group["packages"]
+            if "://" not in p and any(op in p for op in _VERSION_OPERATORS)]
+
+
 def build_bundle() -> None:
     """Fill portable/wheels and portable/vendor for an offline install."""
     os.makedirs(WHEELS, exist_ok=True)
     os.makedirs(VENDOR, exist_ok=True)
-    uv_version = "0.8.22"
+    uv_version = UV_VERSION
     uv_archive = os.path.join(VENDOR, _uv_archive_name())
     if not os.path.isfile(uv_archive):
         _download("https://github.com/astral-sh/uv/releases/download/%s/%s"
-                  % (uv_version, os.path.basename(uv_archive)), uv_archive)
+                  % (uv_version, os.path.basename(uv_archive)), uv_archive,
+                  expected_sha256=UV_SHA256[os.path.basename(uv_archive)])
+    else:
+        _verify_sha256(uv_archive, UV_SHA256[os.path.basename(uv_archive)])
     for url in _ffmpeg_urls():
-        if not os.path.isfile(_vendored(url)):
-            _download(url, _vendored(url))
+        ffmpeg_sha = _expected_ffmpeg_sha256(url)
+        if ffmpeg_sha and "/download/latest/" in url:
+            raise RuntimeError(
+                "refusing floating 'latest' FFmpeg URL with ROOP_FFMPEG_SHA256 set: " + url
+            )
+        archive = _vendored(url)
+        if not os.path.isfile(archive):
+            _download(url, archive, expected_sha256=ffmpeg_sha or None)
+        else:
+            _verify_sha256(archive, ffmpeg_sha or None)
 
     # Ask provisioning which wheels THIS machine needs, without installing.
     record = os.path.join(RT, "provision-record.json")
@@ -334,15 +628,7 @@ def build_bundle() -> None:
     run([uv_exe(), "pip", "install", "--python", sys.executable, "pip"], env=env)
     pip_wheel = [sys.executable, "-m", "pip", "wheel", "--wheel-dir", WHEELS]
     for group in groups:
-        command = list(pip_wheel)
-        if group.get("index_url"):
-            command += ["--index-url", group["index_url"],
-                        "--extra-index-url", "https://pypi.org/simple"]
-        if group.get("extra_index_url"):
-            command += ["--extra-index-url", group["extra_index_url"]]
-        if group.get("no_deps"):
-            command.append("--no-deps")
-        command += [p for p in group["packages"] if "://" not in p]
+        command = _wheel_command(group, pip_wheel)
         urls = [p for p in group["packages"] if "://" in p]
         run(command + urls, env=env)
     # requirements.txt LAST, constrained to the provisioning pins and able to
@@ -351,11 +637,11 @@ def build_bundle() -> None:
     # torch==2.7.0 pinned, the local 2.7.0+cu128 wheel outranks PyPI's 2.7.0.
     constraints = os.path.join(RT, "bundle-constraints.txt")
     with open(constraints, "w", encoding="utf-8") as handle:
-        for group in groups:
-            handle.writelines(p + "\n" for p in group["packages"] if "==" in p and "://" not in p)
+        handle.writelines(line + "\n" for line in _constraint_lines(groups))
     run(pip_wheel + ["--find-links", WHEELS, "-c", constraints,
                      "-r", os.path.join(APP, "requirements.txt"), NUMPY_PIN], env=env)
     run(pip_wheel + ["--no-deps"] + SAM2_PACKAGES, env=env)
+    run(pip_wheel + ["--no-deps", ONNXCONVERTER_PIN], env=env)
 
     ensure_ui()
     info = {
@@ -363,6 +649,7 @@ def build_bundle() -> None:
         "system": platform.system(), "machine": platform.machine(),
         "python": platform.python_version(), "vendor": hardware_vendor(),
         "wheels": len([f for f in os.listdir(WHEELS) if f.endswith(".whl")]),
+        "files_sha256": _bundle_files_sha256(),
     }
     with open(os.path.join(WHEELS, "bundle.json"), "w", encoding="utf-8") as handle:
         json.dump(info, handle, indent=1)
@@ -440,10 +727,13 @@ def main(argv=None) -> int:
     if args.build_bundle:
         build_bundle()
         return 0
-    offline = args.offline or (bundle_info() is not None and not args.online)
+    info = bundle_info()
+    offline = args.offline or (info is not None and not args.online)
+    if offline and info is not None:
+        _validate_bundle_host(info)
     install_dependencies(offline=offline, force=args.reinstall)
     ensure_ffmpeg(offline=offline)
-    ensure_ui()
+    ensure_ui(offline=offline)
     ensure_config()
     if args.setup_only:
         log("setup complete")

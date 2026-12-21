@@ -1,6 +1,7 @@
 import express from 'express';
 import http from 'http';
 import path from 'path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
@@ -18,6 +19,7 @@ import { buildStages, precisionSection, IdentityBlendResponse, TrtCacheSnapshot,
 // guarantee of app/routes_queue.py is proven by anything the mock does.
 // Paths are relative to this file, not to the working directory.
 const UI_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const providerBenchmarkResult = JSON.parse(readFileSync(path.join(UI_ROOT, '.render-check', 'provider-matrix.fixture.json'), 'utf8')) as Record<string, unknown>;
 
 const upload = multer({ limits: { fileSize: 500 * 1024 * 1024 } });
 
@@ -2638,18 +2640,46 @@ async function startServer() {
   });
 
   // ── Benchmark Management ────────────────────────────────────────────
-  app.get('/api/settings/benchmark_status', (req, res) => {
-    res.json({
+  let providerBenchmarkStatus = {
+    running: false,
+    progress: 0,
+    profile: 'providers',
+    mock_sample: false,
+    status_msg: '',
+    logs: [] as string[],
+    result: null as Record<string, unknown> | null,
+    error: '',
+  };
+
+  app.post('/api/settings/benchmark_threads', (req, res) => {
+    const profile = typeof req.body?.profile === 'string' ? req.body.profile : 'full';
+    if (profile !== 'providers') {
+      return res.status(400).json({ message: 'The mock server only has a provider benchmark sample.' });
+    }
+    providerBenchmarkStatus = {
       running: false,
-      progress: 1.0,
-      current_fps: 24.5,
-      threads: 12,
-      elapsed_sec: 18,
-      logs: ['[Benchmark] completed in 18.2s', '[Benchmark] optimal threads: 12'],
-    });
+      progress: 1,
+      profile,
+      mock_sample: true,
+      status_msg: 'Mock sample complete (RTX 4070 fixture)',
+      logs: ['Mock sample only; the values come from the checked-in RTX 4070 fixture.'],
+      result: providerBenchmarkResult,
+      error: '',
+    };
+    res.json({ status: 'started', profile, est_sec: 1 });
+  });
+
+  app.get('/api/settings/benchmark_status', (req, res) => {
+    res.json(providerBenchmarkStatus);
   });
 
   app.post('/api/settings/benchmark_cancel', (req, res) => {
+    providerBenchmarkStatus = {
+      ...providerBenchmarkStatus,
+      running: false,
+      status_msg: 'Cancelled',
+      result: null,
+    };
     res.json({ status: 'cancelled' });
   });
 

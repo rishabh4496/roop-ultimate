@@ -1,0 +1,14 @@
+{
+  "stage_id": "P1B",
+  "check_id": "P1B-PINNED-ARTIFACT-SMOKE",
+  "status": "UNVERIFIED",
+  "evidence_kind": "artifact",
+  "summary": "Zero STRICT_FREE production artifacts and zero acquisition URLs exist in app/artifact_registry.json, so no real pinned-artifact download or inference smoke could run.",
+  "command_ids": [],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1B-PINNED-ARTIFACT-SMOKE.json"
+  ],
+  "owner": "P1B safe-acquisition and model-integrity owner",
+  "target_stage": "P1C"
+}

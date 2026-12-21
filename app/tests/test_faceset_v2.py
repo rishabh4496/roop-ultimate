@@ -577,12 +577,12 @@ class FaceSetV1CompatibilityTest(unittest.TestCase):
             self.assertIsNone(read_faceset_archive(legacy))
             faceset = FaceSet()
             faceset.faces = [_posed_face(70, yaw=y) for y in (-45.0, 0.0, 45.0)]
-            # `migrate_legacy_fsz` returns the metadata and rewrites the
-            # archive at `output_path or path`, so the file to read back is the
-            # original path, not the return value.
-            migrate_legacy_fsz(legacy, faceset=faceset,
+            upgraded = os.path.join(tmp, "upgraded.fsz")
+            original = open(legacy, "rb").read()
+            migrate_legacy_fsz(legacy, upgraded, faceset=faceset,
                                images=[_image(170 + i) for i in range(3)])
-            metadata = read_faceset_archive(legacy)
+            metadata = read_faceset_archive(upgraded)
+            self.assertEqual(open(legacy, "rb").read(), original)   # the legacy file is read-only
         self.assertEqual(metadata["version"], 2)
         self.assertIsNotNone(metadata["default_embedding"])
         self.assertTrue(metadata["pose_bins"])

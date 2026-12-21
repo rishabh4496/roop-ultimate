@@ -77,13 +77,61 @@ def test_feed_is_bgr_nhwc():
     sw = dfm_swapper.DFMSwapper.__new__(dfm_swapper.DFMSwapper)
     sw.signature = dfm_swapper.DFMSignature("in_face:0", "NHWC", 4, "morph_value:0", np.float32, (1,), 0, None, None)
     sw.morph_factor = 0.3
-    blob = np.arange(48, dtype=np.float32).reshape(1, 3, 4, 4)
+    blob = np.arange(48, dtype=np.float32).reshape(1, 3, 4, 4) / 47.0
     feed = sw.feed(blob)
     x = feed["in_face:0"]
     assert x.shape == (1, 4, 4, 3)
     np.testing.assert_array_equal(x[0, ..., 0], blob[0, 2])     # B first
     np.testing.assert_array_equal(x[0, ..., 2], blob[0, 0])
     np.testing.assert_allclose(feed["morph_value:0"], [0.3])
+
+
+def test_feed_and_runtime_outputs_fail_closed_on_bad_values_and_shapes():
+    class Node:
+        def __init__(self, name, shape, kind="tensor(float)"):
+            self.name, self.shape, self.type = name, shape, kind
+
+    class Session:
+        def __init__(self, outputs):
+            self.outputs = outputs
+            self.names = [Node("face", [1, 3, 4, 4])]
+
+        def get_inputs(self):
+            return [Node("in_face", [1, 3, 4, 4])]
+
+        def get_outputs(self):
+            return self.names
+
+        def run(self, _names, _feed):
+            return self.outputs
+
+    bad = dfm_swapper.DFMSwapper(Session([np.full((1, 3, 4, 4), np.nan, np.float32)]))
+    with pytest.raises(ValueError, match="NaN or Inf"):
+        bad.run(np.zeros((1, 3, 4, 4), np.float32))
+    with pytest.raises(ValueError, match=r"RGB values in \[0,1\]"):
+        bad.run(np.full((1, 3, 4, 4), 2.0, np.float32))
+    bad.session.outputs = [np.zeros((1, 3, 3, 4), np.float32)]
+    with pytest.raises(ValueError, match="face output must be float32"):
+        bad.run(np.zeros((1, 3, 4, 4), np.float32))
+    masked = dfm_swapper.DFMSwapper.__new__(dfm_swapper.DFMSwapper)
+    masked.signature = dfm_swapper.DFMSignature(
+        "in_face", "NCHW", 4, None, np.float32, (), 0, None, 1)
+    masked.morph_factor = dfm_swapper.DEFAULT_MORPH
+    masked._names = ["out_celeb_face", "out_face_mask"]
+    masked.session = Session([np.zeros((1, 3, 4, 4), np.float32),
+                              np.full((1, 1, 4, 4), np.nan, np.float32)])
+    with pytest.raises(ValueError, match="mask output contains NaN or Inf"):
+        masked.run(np.zeros((1, 3, 4, 4), np.float32))
+
+
+def test_inspect_rejects_nonmatching_output_geometry():
+    class Node:
+        def __init__(self, name, shape):
+            self.name, self.shape, self.type = name, shape, "tensor(float)"
+
+    with pytest.raises(ValueError, match="match batch-1 NCHW input size 64"):
+        dfm_swapper.inspect([Node("in_face", [1, 3, 64, 64])],
+                            [Node("out_celeb_face", [1, 3, 32, 32])])
 
 
 def test_rejects_graphs_that_are_not_dfm(tmp_path):
@@ -99,7 +147,7 @@ def test_rejects_graphs_that_are_not_dfm(tmp_path):
 def test_discovery_paths_and_keys(tmp_path):
     d = tmp_path / "dfm"; d.mkdir()
     (d / "Zed.dfm").write_bytes(b"x"); (d / "alpha.dfm").write_bytes(b"x"); (d / "notes.txt").write_text("x")
-    assert dfm_swapper.discover(str(tmp_path)) == ["dfm:Zed", "dfm:alpha"]
+    assert dfm_swapper.discover(str(tmp_path)) == []
     assert dfm_swapper.is_dfm_key("dfm:alpha") and not dfm_swapper.is_dfm_key("dfm:")
     assert not dfm_swapper.is_dfm_key("hyperswap")
     assert dfm_swapper.dfm_path("dfm:alpha", str(tmp_path)).endswith(os.path.join("dfm", "alpha.dfm"))
@@ -125,37 +173,42 @@ def test_spec_contract_and_scaled_template(tmp_path):
         face_util.swap_template_points(64, "arcface_128@9")
 
 
-def test_face_swap_processor_loads_and_runs_a_dfm(tmp_path, monkeypatch):
-    """Through FaceSwapInsightFace: the contract ProcessMgr reads, Run output, and the published mask."""
+def test_unqualified_dfm_is_blocked_before_model_load(tmp_path, monkeypatch):
     import roop.globals
     from roop.processors import FaceSwapInsightFace as fsi
     (tmp_path / "dfm").mkdir()
     make_dfm(str(tmp_path / "dfm" / "synthetic.dfm"), 128)
-    (tmp_path / "dfm" / "synthetic.dfm.json").write_text('{"morph_factor": 1.0}')
     monkeypatch.setattr(fsi, "resolve_relative_path", lambda rel: str(tmp_path))
     monkeypatch.setattr(roop.globals, "execution_providers", ["CPUExecutionProvider"], raising=False)
     p = fsi.FaceSwapInsightFace()
-    p.Initialize({"devicename": "cpu", "swap_model": "dfm:synthetic"})
-    try:
-        assert p.loaded_model_key == "dfm:synthetic"
-        assert (p.model_output_size, p.model_denormalize, p.model_template) == (128, False, "arcface_128")
-        assert p.model_has_mask and p.model_contract.identity == "none"
-        blob = np.random.default_rng(0).random((1, 3, 128, 128)).astype(np.float32)
-        out = p.Run(None, None, blob)
-        np.testing.assert_allclose(out, blob[0] * 0.5 + 0.25, atol=1e-6)
-        masks = p.take_masks()
-        assert masks is not None and np.allclose(masks[0], 0.4)
-        # The batched entry points take the sequential path and keep one mask per crop.
-        outs = p.RunBatchMulti([(None, None, blob), (None, None, blob)])
-        assert len(outs) == 2 and len(p.take_masks()) == 2
-    finally:
-        p.Release()
-    assert p._dfm is None and p.loaded_model_key is None
+    with pytest.raises(ValueError, match="rights|blocked|qualified"):
+        p.Initialize({"devicename": "cpu", "swap_model": "dfm:synthetic"})
+
+
+def test_direct_dfm_initializer_checks_exact_rights_path(tmp_path, monkeypatch):
+    from roop import artifact_registry
+    from roop.processors import FaceSwapInsightFace as fsi
+    model = tmp_path / "dfm" / "synthetic.dfm"
+    model.parent.mkdir()
+    model.write_bytes(b"unqualified")
+    monkeypatch.setattr(fsi, "resolve_relative_path", lambda rel: str(tmp_path))
+    monkeypatch.setattr(artifact_registry, "is_admitted_path", lambda path: False)
+    processor = fsi.FaceSwapInsightFace()
+    with pytest.raises(ValueError, match="not admitted with verified bytes"):
+        processor._initialize_dfm(
+            "dfm:synthetic",
+            {"devicename": "cpu"},
+        )
+    assert processor._dfm is None and processor.loaded_model_key is None
 
 
 def test_missing_dfm_is_a_clear_error(tmp_path, monkeypatch):
+    from roop import artifact_registry
+    from roop.processors.frame import dfm_swapper
     from roop.processors import FaceSwapInsightFace as fsi
+    monkeypatch.setattr(dfm_swapper, "rights_qualified", lambda: True)
     monkeypatch.setattr(fsi, "resolve_relative_path", lambda rel: str(tmp_path))
+    monkeypatch.setattr(artifact_registry, "is_admitted_path", lambda path: True)
     with pytest.raises(FileNotFoundError):
         fsi.FaceSwapInsightFace().Initialize({"devicename": "cpu", "swap_model": "dfm:nope"})
 

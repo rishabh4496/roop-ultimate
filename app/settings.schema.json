@@ -119,7 +119,7 @@
       "default": false,
       "type": "bool",
       "ui": {
-        "label": "Public server (share)",
+        "label": "Share server (HTTPS proxy required)",
         "section": "Server"
       }
     },
@@ -758,6 +758,10 @@
     "ultramax_grain_match": {
       "default": 0.3,
       "type": "float"
+    },
+    "engine3d_bridge_enabled": {
+      "default": false,
+      "type": "bool"
     },
     "ultramax_local_color": {
       "default": true,

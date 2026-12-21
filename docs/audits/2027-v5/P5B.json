@@ -1,0 +1,66 @@
+{
+  "id": "P5B",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "app/tests/test_p8_byte_budget.py",
+    "docs/audits/2027-v5/P5A.json"
+  ],
+  "gates": {
+    "lint": {
+      "decision": "PASS",
+      "command": "npm run lint (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5B-lint.log",
+      "log_sha256": "09ca7b2bce38563498dc89829b139bfda6dc92ca4c0a4330803171b50bcd55aa"
+    },
+    "render-checks": {
+      "decision": "PASS",
+      "command": "npm run test:render-checks (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5B-render-checks.log",
+      "log_sha256": "216d29f0f1aceec3edbbcb909ef0166e12a90fd21b44677a6f9beedf8b5621c8"
+    },
+    "build": {
+      "decision": "PASS",
+      "command": "npm run build (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5B-build.log",
+      "log_sha256": "fd97a12e9628bd1ca88527bb93de5ecc936ef5432f5f6c6fa5a3013e5f2b9a63"
+    },
+    "verify-offline": {
+      "decision": "PASS",
+      "command": "npm run verify:offline (react-ui-v2)",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P5B-verify-offline.log",
+      "log_sha256": "8b36fdce9d9de19a0b9c25c2f700a47ead95a8639b7d323eb5385ccf07a8b754"
+    },
+    "typecheck": {
+      "decision": "NOT_RUN",
+      "reason": "npm run typecheck cannot start: TypeScript is not installed in this worktree (installing is not authorized)"
+    },
+    "playwright-e2e": {
+      "decision": "NOT_RUN",
+      "reason": "Playwright e2e / live browser not run"
+    }
+  },
+  "carried_forward_unverified": [
+    "Added a skip-to-content link and main landmark; routes, hash deep links, Alt shortcuts, offline fonts and reduced motion already existed",
+    "Responsive docking (Split.jsx), a single semantic layout API, 4.5:1 contrast and zoom/viewport audits not done",
+    "Skip-link e2e test written but NOT_RUN; manual assistive-technology audit NOT_RUN"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Model Center registered as an 11th screen (Alt M) and the style deck mounted in the header; offline verifier scanned 208 files with no external URL.",
+  "unowned_changes_claimed_at_bind": 2,
+  "recorded_utc": "2026-12-20T23:03:38Z"
+}

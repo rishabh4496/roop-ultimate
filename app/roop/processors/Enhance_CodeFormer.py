@@ -82,6 +82,8 @@ class Enhance_CodeFormer():
             # to be the name as published, dots and all.
             name = 'codeformer.fp16.onnx' if want_fp16 else 'CodeFormerv0.1.onnx'
             model_path = resolve_relative_path(f'../models/CodeFormer/{name}')
+            from roop.model_integrity import require_admitted_model_file
+            require_admitted_model_file(model_path)
             from roop.utilities import get_onnx_session_options
             opt_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_EXTENDED if want_fp16 else None
             opts = get_onnx_session_options(optimization_level=opt_level)
@@ -94,11 +96,13 @@ class Enhance_CodeFormer():
             # cast run outside the engine, and a CUDA graph sees each new fidelity value.
             from roop.processors import codeformer_w32
             session_path = codeformer_w32.model_for(model_path)
+            require_admitted_model_file(model_path)
 
             def _create(chain):
+                require_admitted_model_file(model_path)
                 from roop.strict_session import create_strictly_accelerated_session
                 return create_strictly_accelerated_session(
-                    session_path, providers=chain, sess_options=opts, tag=tag)
+                    codeformer_w32.checked_path(model_path, session_path), providers=chain, sess_options=opts, tag=tag)
 
             # A CUDA graph when this GPU's one-time auto-tune measured it faster and
             # identical (processors/graph_tune.py). A graphed session owns a fixed slot

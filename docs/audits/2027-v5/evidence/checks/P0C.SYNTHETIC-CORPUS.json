@@ -1,0 +1,13 @@
+{
+  "stage_id": "P0C",
+  "check_id": "P0C.SYNTHETIC-CORPUS",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "Frozen synthetic scenario metadata and deterministic tests are present; no application output or real media is represented.",
+  "command_ids": [
+    "P0C.focused-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0C-synthetic-corpus.json"
+  ]
+}

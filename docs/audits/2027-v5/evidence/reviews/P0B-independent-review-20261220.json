@@ -1,0 +1,70 @@
+{
+  "reviewer_id": "p0_receipt_audit",
+  "writer_id": "orchestrator (declared in P0B.json; execution identity is not independently authenticated)",
+  "decision": "FAIL",
+  "scope": "Independent review of the current P0B receipt, report, canonical checks, linked logs, P0A dependency, V5 P0B contract, and whole-ledger validator. Companion Markdown: docs/audits/2027-v5/evidence/reviews/P0B-independent-review-20261220.md.",
+  "reviewed_artifacts": {
+    "receipt_path": "docs/audits/2027-v5/P0B.json",
+    "receipt_sha256": "84da8e1065adbaba2ea9aa2134de22d609cb89d394c589d79e5998274924011e",
+    "report_path": "docs/audits/2027-v5/P0B.md",
+    "report_sha256": "6011a5267b49d439f7325e75e186d4e85489c1e99eb4e03c111939e1308488d2",
+    "manifest_path": "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+    "manifest_sha256": "969e80884a6aa8ea6c7b996d77a7bbef87903914dbccc3cfb2c26f81bf05d5ae",
+    "ledger_path": "docs/audits/2027-v5/stage-ledger.json",
+    "ledger_sha256": "193758c14ac39952f54660d7798367e4c1fb0a60ddbd8d8dd8a43d13b9daf6fa",
+    "dependency_receipt_path": "docs/audits/2027-v5/P0A.json",
+    "dependency_receipt_sha256": "ab2a62c97119d32bc143fbf635e778489e7d435990da3bb07f530bb2a2123885",
+    "dependency_ledger_sha256": "3e61c9775100882ef9a7921831b58b78e2f34526b957c00cf8569124ee01c8ca"
+  },
+  "method": {
+    "reviewed_contract": "roop_ultimate_2027_master_upgrade_playbook_v5.md:211-215",
+    "linked_p0b_artifact_hashes_recomputed": true,
+    "p0b_command_logs_rehashed": 8,
+    "p0b_canonical_checks_rehashed": 5,
+    "validator": "scripts/verification/validate_v5_stage_ledger.py",
+    "validator_command": "C:\\Users\\rishr\\AppData\\Local\\Programs\\Python\\Python310\\python.exe scripts/verification/validate_v5_stage_ledger.py docs/audits/2027-v5/stage-ledger.json --manifest docs/audits/2027-v5/evidence/v5-stage-manifest.json --root .",
+    "validator_exit": 1,
+    "validator_result": "valid=false; 105 errors total; 15 P0B errors; next_stage=P1A",
+    "application_tests_rerun": false,
+    "files_modified_by_reviewer": [
+      "docs/audits/2027-v5/evidence/reviews/P0B-independent-review-20261220.json",
+      "docs/audits/2027-v5/evidence/reviews/P0B-independent-review-20261220.md"
+    ]
+  },
+  "command_evidence": [
+    {"id": "P0B.cleanup-tests", "exit": 0, "passed": 42, "skipped": 7, "log_path": "docs/audits/2027-v5/evidence/P0B-current-cleanup-tests-20261220T031701008.log", "log_sha256": "4aa6a2a773f6886a5d989c2ce513da20241f1f420ecc788d1fb7ee6fdf6c2663"},
+    {"id": "P0B.cleanup-help", "exit": 0, "log_path": "docs/audits/2027-v5/evidence/P0B-current-cleanup-help-20261220T031703419.log", "log_sha256": "6e07c722f887df3002669b1d78361fd6a10d554485a3af11e51dd186adb22c23"},
+    {"id": "P0B.pytest-markers", "exit": 0, "log_path": "docs/audits/2027-v5/evidence/P0B-current-pytest-markers-20261220T031703539.log", "log_sha256": "c6e2ec9264f1ddec955a81b81c827c06ba0e397203374fb93563349a97a993bd"},
+    {"id": "P0B.app-collection", "exit": 3, "log_path": "docs/audits/2027-v5/evidence/P0B-current-app-collection-20261220T031704022.log", "log_sha256": "b25df6d73e46b964c6fffbb95cdb8b192564526761426f6716a195bb12e32448"},
+    {"id": "P0B.root-typecheck", "exit": 1, "log_path": "docs/audits/2027-v5/evidence/P0B-current-root-typecheck-20261220T031712410.log", "log_sha256": "4cfbcc08acc900d46b9e768e989e7f85c49e5c0d5b76ea59227c8c7ec2f48fb1"},
+    {"id": "P0B.v2-lint", "exit": 1, "log_path": "docs/audits/2027-v5/evidence/P0B-current-v2-lint-20261220T031713608.log", "log_sha256": "036a1925240fa2bf1d9bcd8cbdeb4360882c92a6b0b29a5d02f380446f9e7dea"},
+    {"id": "P0B.v2-build", "exit": 1, "log_path": "docs/audits/2027-v5/evidence/P0B-current-v2-build-20261220T031714346.log", "log_sha256": "e803c76c9ee1e386edf9776dcb1b8b8527d11298ebfd64095ae8c87457e99c9d"},
+    {"id": "P0B.v2-offline", "exit": 1, "log_path": "docs/audits/2027-v5/evidence/P0B-current-v2-offline-20261220T031714795.log", "log_sha256": "ca759634ec40a825cefad8942174c46b6a54fdbe3147fe13e1965a51bcf1b1b7"},
+    {"id": "P0B.same-fixture-baseline", "status": "NOT_RUN", "log_path": null, "reason": "No benchmark or application render was run in the evidence refresh."}
+  ],
+  "canonical_checks": [
+    {"id": "P0B.TRACKED-OWNERSHIP", "status": "PASS_WITH_LIMITS", "path": "docs/audits/2027-v5/evidence/checks/P0B.TRACKED-OWNERSHIP.json", "sha256": "e1207259186961aedd8dc5942bb2afa4ba69822d8de5461a8408d0239a7711b0"},
+    {"id": "P0B.CLEANUP-SAFETY", "status": "PASS_WITH_LIMITS", "path": "docs/audits/2027-v5/evidence/checks/P0B.CLEANUP-SAFETY.json", "sha256": "c476a43dd65dec3a8a16ad438e73ed58c15a3c864a9340f429dd12c230d1dade"},
+    {"id": "P0B.REGRESSION-TESTS", "status": "UNVERIFIED", "path": "docs/audits/2027-v5/evidence/checks/P0B.REGRESSION-TESTS.json", "sha256": "50442095fdf7f04cd1b362dd737732db59ecc6b03c5b507e2933192f3cc60f70"},
+    {"id": "P0B.LINK-PRIVILEGE-BOUNDARY", "status": "UNVERIFIED", "path": "docs/audits/2027-v5/evidence/checks/P0B.LINK-PRIVILEGE-BOUNDARY.json", "sha256": "3702982c6fa1d74ef179252874eb4fd7bd4e1aed5e9bb5755e18965e118de676"},
+    {"id": "P0B.INDEPENDENT-REVIEW", "status": "FAIL", "path": "docs/audits/2027-v5/evidence/checks/P0B.INDEPENDENT-REVIEW.json", "sha256": "643b3457ddb3dc6cc5b420f5b509d8b4a32eb009d54fe24b18c80d47247ef101"}
+  ],
+  "findings": [
+    {
+      "status": "blocked",
+      "summary": "P0B cannot progress because its P0A dependency is not accepted. Current P0A.json hashes to ab2a62c97119d32bc143fbf635e778489e7d435990da3bb07f530bb2a2123885 while the stage ledger records 3e61c9775100882ef9a7921831b58b78e2f34526b957c00cf8569124ee01c8ca. P0A's required_checks gate is FAIL and independent-review check is UNVERIFIED. P0B's dependency hash matches current P0A bytes but cannot repair the stale ledger or failed dependency."
+    },
+    {
+      "status": "blocked",
+      "summary": "Required P0B evidence is incomplete. The manifest requires L1 and L2; current evidence establishes only the scoped L1 test/help/marker lane. Seven cleanup link/junction/hardlink cases were skipped, full app collection exited 3 after 3,830 tests collected and 161 collection errors, root typecheck and V2 lint/build/offline commands each exited 1, and the same-fixture benchmark is NOT_RUN. Therefore cleanup privilege boundaries, app integration, and regression parity are not established."
+    },
+    {
+      "status": "blocked",
+      "summary": "The current P0B reviewer/check contract is unresolved. P0B.json records status FAIL and reviewer id, evidence path, and evidence SHA are null; P0B.INDEPENDENT-REVIEW check is FAIL and states no hash-addressed review artifact existed when it was prepared. This review artifact must be bound by the stage packager and the check/receipt reconciled before any acceptance decision. The declared writer is `orchestrator` in P0B.json, but the actual execution identity is not independently authenticated."
+    },
+    {
+      "status": "blocked",
+      "summary": "The current validator rejects additional P0B receipt semantics: PASS_WITH_LIMITS checks lack stage limitations, UNVERIFIED checks do not satisfy the validator's owner/later-stage/explicit-limitation contract, L2 tier evidence is absent, skipped tests lack a recognized limitation, and optional blockers are not marked disabled with a reason. P0B also has a stale receipt SHA in the stage ledger."
+    }
+  ]
+}

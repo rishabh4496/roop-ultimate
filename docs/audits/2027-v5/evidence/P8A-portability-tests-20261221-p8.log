@@ -1,0 +1,14 @@
+﻿........................................................................ [ 62%]
+..............sss..........................                              [100%]
+============================== warnings summary ===============================
+portable\runtime\venv\lib\site-packages\fastapi\telemetry\_api.py:10
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\portable\runtime\venv\lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] app\tests\test_stage2_precision_profiles.py:109: CodeFormer\codeformer.fp16.onnx is not installed
+SKIPPED [1] app\tests\test_stage2_precision_profiles.py:97: GPEN-BFR-512.onnx is not installed
+SKIPPED [1] app\tests\test_stage2_precision_profiles.py:78: CodeFormer\codeformer.fp16.onnx is not installed
+112 passed, 3 skipped, 11 deselected, 1 warning in 24.64s
+EXIT_CODE=0

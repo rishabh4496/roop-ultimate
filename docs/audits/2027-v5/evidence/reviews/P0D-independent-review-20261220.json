@@ -1,0 +1,37 @@
+{
+  "reviewer_id": "review_p0d_evidence",
+  "writer_id": "Chief Studio Orchestrator (recorded in P0D.json; retry-log author not verifiable from artifacts)",
+  "decision": "FAIL",
+  "scope": "Independent review of current P0D receipt, report, stage ledger, pinned manifest requirements, validator output, and seven current P0D retry logs. Companion Markdown: docs/audits/2027-v5/evidence/reviews/P0D-independent-review-20261220.md.",
+  "reviewed_artifacts": {
+    "receipt_path": "docs/audits/2027-v5/P0D.json",
+    "receipt_sha256": "5209b5d90a819c09bc2e2ce4a40932965169ea66185084586ea90d80190e34b3",
+    "report_path": "docs/audits/2027-v5/P0D.md",
+    "report_sha256": "fd03aa719f17382aa6a51fe183f24a8b1457d5e011bbc950ee72a932ee4ae439",
+    "manifest_path": "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+    "manifest_sha256": "969e80884a6aa8ea6c7b996d77a7bbef87903914dbccc3cfb2c26f81bf05d5ae",
+    "ledger_path": "docs/audits/2027-v5/stage-ledger.json",
+    "ledger_sha256": "193758c14ac39952f54660d7798367e4c1fb0a60ddbd8d8dd8a43d13b9daf6fa"
+  },
+  "method": {
+    "retry_log_hashes_recomputed": 7,
+    "validator": "scripts/verification/validate_v5_stage_ledger.py",
+    "validation_setup": "Read-only whole-ledger validation against the current worktree; no receipt, report, check, manifest, or ledger was modified.",
+    "validator_result": "valid=false; 121 errors; next_stage=P1A",
+    "runtime_or_app_tests_run": false
+  },
+  "findings": [
+    {
+      "status": "blocked",
+      "summary": "P0D cannot be accepted from the current ledger: its recorded receipt digest differs from the actual P0D.json digest, the ledger's manifest digest differs from the current manifest, and the validator reports stale artifacts, missing manifest-bound check/command records, missing requirement_id fields, command-log mismatches, and no accepted hash-bound reviewer record."
+    },
+    {
+      "status": "blocked",
+      "summary": "The seven newer retry logs are hash-valid but are not reconciled into P0D.json/canonical checks. API-access and legacy-import checks are unavailable due to missing uvicorn/torch. The mandatory settings retry failed under the `python` interpreter due to missing yaml, while the older receipt-linked py -3.10 settings log reports exit 0; the two distinct outcomes require explicit reconciliation rather than silent substitution."
+    },
+    {
+      "status": "blocked",
+      "summary": "P0D.md says NOT REVALIDATED and do not advance, but P0D.json still records PASS_WITH_LIMITS and a historical prose reviewer only. The required P0D.INDEPENDENT-REVIEW check artifact is absent, and dependencies P0A-P0C are rejected by current validation; next_stage=P1A is stale."
+    }
+  ]
+}

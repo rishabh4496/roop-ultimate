@@ -305,6 +305,9 @@ class ExecutionEngine:
         self._sessions: dict[tuple[Any, ...], ManagedSession] = {}
         self._lock = threading.RLock()
         self._build_locks: dict[tuple[Any, ...], threading.Lock] = {}
+        self._session_admissions: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+        self._admission_tokens: dict[str, tuple[Any, ...]] = {}
+        self._admission_registry = None
         if self.config.register_gpu_dlls:
             register_gpu_runtime_dirs()
 
@@ -402,6 +405,88 @@ class ExecutionEngine:
         return (str(model_path), stat.st_size, stat.st_mtime_ns, tuple(chain_names),
                 profile.cache_key() if profile is not None else None, trt_fp16)
 
+    def _admit_model_file(self, path: Path) -> Path:
+        """Require a zoo declaration, strict-free rights, and exact local bytes."""
+        from face_engine.core.registry import ModelUnavailableError
+        from face_engine.models.zoo import build_default_registry
+
+        if self._admission_registry is None:
+            self._admission_registry = build_default_registry(self.config.resolved_models_dir())
+        registry = self._admission_registry
+        matches = [spec for spec in registry
+                   if registry.local_path(spec.name).absolute() == path]
+        if not matches:
+            from face_engine.utils.downloads import verify_file
+            from face_engine.utils.onnx_batch import admitted_derived_source
+
+            provenance = admitted_derived_source(path)
+            if provenance is None:
+                raise ExecutionError(
+                    f"model path is not an exact FaceEngine zoo artifact or verified derivative: {path}")
+            source, source_sha256, derived_sha256 = provenance
+            admitted_source = self._admit_model_file(source)
+            source_admission = self._admission_tokens.pop(
+                os.path.normcase(str(admitted_source)),
+                ("recheck", os.path.normcase(str(admitted_source))))
+            if not verify_file(admitted_source, source_sha256, admitted_source.stat().st_size):
+                raise ExecutionError("derived model source no longer matches its admitted bytes")
+            if not verify_file(path, derived_sha256, path.stat().st_size):
+                raise ExecutionError("derived model bytes changed after in-process verification")
+            self._admission_tokens[os.path.normcase(str(path))] = (
+                "derived", str(path), str(source), source_sha256,
+                derived_sha256, source_admission)
+            return path
+        errors = []
+        for spec in matches:
+            try:
+                admitted_path = registry.ensure(spec.name, show_progress=False)
+                self._admission_tokens[os.path.normcase(str(admitted_path))] = (
+                    "zoo", spec.name, spec.sha256, spec.size)
+                return admitted_path
+            except ModelUnavailableError as exc:
+                errors.append(str(exc))
+        raise ExecutionError("model is blocked by strict-free artifact admission: "
+                             + " | ".join(errors))
+
+    def _recheck_cached_admission(self, path: Path, admission: tuple[Any, ...]) -> None:
+        """Recheck live rights metadata without hashing bytes on a hot cache hit."""
+        from face_engine.core.registry import RegistryError
+        from face_engine.models.zoo import build_default_registry
+
+        if self._admission_registry is None:
+            self._admission_registry = build_default_registry(self.config.resolved_models_dir())
+        registry = self._admission_registry
+        if admission[0] == "recheck":
+            self._admit_model_file(path)
+            self._admission_tokens.pop(os.path.normcase(str(path)), None)
+            return
+
+        if admission[0] == "derived":
+            _, derived_path, source_path, source_sha256, _derived_sha256, source_admission = admission
+            if os.path.normcase(str(path)) != os.path.normcase(derived_path):
+                raise ExecutionError("cached derived model path no longer matches its admission")
+            source_digest = (source_admission[2] if source_admission[0] == "zoo"
+                             else source_admission[4] if source_admission[0] == "derived" else None)
+            if source_digest != source_sha256:
+                raise ExecutionError("cached derived model source digest no longer matches its admission")
+            self._recheck_cached_admission(Path(source_path), source_admission)
+            return
+
+        if admission[0] != "zoo":
+            raise ExecutionError("cached model has no recognized admission record")
+        _, name, expected_sha256, expected_size = admission
+        try:
+            spec = registry.get(name)
+        except RegistryError as exc:
+            raise ExecutionError("cached model's zoo declaration is no longer registered") from exc
+        model_path = registry.local_path(name).resolve(strict=False)
+        if (os.path.normcase(str(model_path)) != os.path.normcase(str(path))
+                or spec.sha256 != expected_sha256 or spec.size != expected_size):
+            raise ExecutionError("cached model no longer matches its admitted zoo digest")
+        admitted, reason = registry._strict_free_admission(spec)
+        if not admitted:
+            raise ExecutionError("cached model is blocked by strict-free artifact admission: " + reason)
+
     def get_session(self, model_path: os.PathLike[str] | str, *,
                     providers: Sequence[Provider] | None = None,
                     shape_profile: ShapeProfile | None = None,
@@ -421,26 +506,44 @@ class ExecutionEngine:
             SessionCreationError: every provider chain failed.
             ProviderFallbackError: strict mode and a lower provider was granted.
         """
-        path = Path(model_path).expanduser().resolve()
+        requested_path = Path(os.path.normpath(str(
+            Path(model_path).expanduser().absolute())))
+        path = requested_path.resolve()
         if not path.is_file():
             raise FileNotFoundError(f"model not found: {path}")
+        if os.path.normcase(str(requested_path)) != os.path.normcase(str(path)):
+            raise ExecutionError(f"model path contains a symlink or reparse point: {requested_path}")
         chain = self.resolve_providers(providers, shape_profile, trt_fp16)
         key = self._cache_key(path, [name for name, _ in chain], shape_profile, trt_fp16)
 
         with self._lock:
             cached = self._sessions.get(key)
-            if cached is not None:
-                return cached
-            build_lock = self._build_locks.setdefault(key, threading.Lock())
+            admission = self._session_admissions.get(key)
+            if cached is None:
+                build_lock = self._build_locks.setdefault(key, threading.Lock())
+        if cached is not None:
+            if admission is None:
+                raise ExecutionError("cached model has no bound admission record")
+            self._recheck_cached_admission(path, admission)
+            return cached
 
         with build_lock:
             with self._lock:
                 cached = self._sessions.get(key)
-                if cached is not None:
-                    return cached
+                admission = self._session_admissions.get(key)
+            if cached is not None:
+                if admission is None:
+                    raise ExecutionError("cached model has no bound admission record")
+                self._recheck_cached_admission(path, admission)
+                return cached
+            path = self._admit_model_file(path)
+            admission = self._admission_tokens.pop(
+                os.path.normcase(str(path)),
+                ("recheck", os.path.normcase(str(path))))
             handle = self._build(path, chain)
             with self._lock:
                 self._sessions[key] = handle
+                self._session_admissions[key] = admission
                 self._build_locks.pop(key, None)
             return handle
 
@@ -540,11 +643,14 @@ class ExecutionEngine:
             if model_path is None:
                 count = len(self._sessions)
                 self._sessions.clear()
+                self._session_admissions.clear()
+                self._admission_tokens.clear()
             else:
                 target = str(Path(model_path).expanduser().resolve())
                 keys = [k for k in self._sessions if k[0] == target]
                 for k in keys:
                     del self._sessions[k]
+                    self._session_admissions.pop(k, None)
                 count = len(keys)
         self.cleanup_vram()
         return count

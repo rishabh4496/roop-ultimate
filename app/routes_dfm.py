@@ -48,6 +48,11 @@ def dfm_list():
 
 def _inspect(path: str):
     """Open the graph on the CPU and read its interface; ValueError when it is not a usable DFM."""
+    if not dfm_swapper.rights_qualified():
+        raise PermissionError("DFM inspection blocked: exact artifact rights are not qualified")
+    from roop.model_integrity import require_admitted_model_file
+
+    admitted_path = require_admitted_model_file(path)
     import onnxruntime as ort
 
     options = ort.SessionOptions()
@@ -55,12 +60,35 @@ def _inspect(path: str):
     options.log_severity_level = 3
     try:
         session = create_strictly_accelerated_session(
-            path, sess_options=options, providers=["CPUExecutionProvider"], tag="dfm-import",
+            admitted_path, sess_options=options, providers=["CPUExecutionProvider"], tag="dfm-import",
         )
     except Exception as exc:
         swallowed("routes_dfm:load", exc, "the upload is refused")
         raise ValueError("not an ONNX graph this runtime can load") from None
     return dfm_swapper.inspect(session.get_inputs(), session.get_outputs())
+
+
+def _write_upload_bounded(src, dest_path: str, max_bytes: int, chunk_size: int = 4 * 1024 * 1024, on_create=None) -> int:
+    from roop.model_integrity import _reject_link_components
+
+    _reject_link_components(dest_path)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    fd = os.open(dest_path, flags, 0o600)
+    if on_create is not None:
+        on_create()
+    total = 0
+    with os.fdopen(fd, "wb") as out:
+        while True:
+            chunk = src.read(chunk_size)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise OverflowError(f"the file is larger than {max_bytes} bytes")
+            out.write(chunk)
+    return total
 
 
 @router.post("/dfm/import")
@@ -69,24 +97,34 @@ def dfm_import(file: UploadFile = File(...)):
     stem, ext = os.path.splitext(name)
     if ext.lower() != ".dfm" or not stem:
         return JSONResponse(status_code=400, content={"message": "choose a DeepFaceLab .dfm file"})
+    if not dfm_swapper.rights_qualified():
+        return JSONResponse(status_code=403, content={"message": "DFM import blocked: exact artifact rights are not qualified"})
     folder = dfm_swapper.dfm_dir(models_dir())
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, stem + ".dfm")
     if os.path.exists(path):
         return JSONResponse(status_code=409, content={"message": f"a DFM named {stem!r} is already installed"})
     part = path + ".part"
+    created_part = False
+
+    def _mark_created() -> None:
+        nonlocal created_part
+        created_part = True
+
     try:
-        with open(part, "wb") as out:
-            shutil.copyfileobj(file.file, out, 4 * 1024 * 1024)
-        if os.path.getsize(part) > MAX_DFM_BYTES:
-            return JSONResponse(status_code=400, content={"message": "the file is larger than 2 GB"})
+        try:
+            _write_upload_bounded(file.file, part, MAX_DFM_BYTES, on_create=_mark_created)
+        except OverflowError as exc:
+            return JSONResponse(status_code=400, content={"message": str(exc)})
         try:
             signature = _inspect(part)
+        except (PermissionError, RuntimeError) as exc:
+            return JSONResponse(status_code=403, content={"message": f"{name}: {exc}"})
         except ValueError as exc:
             return JSONResponse(status_code=400, content={"message": f"{name}: {exc}"})
         os.replace(part, path)
     finally:
-        if os.path.exists(part):
+        if created_part and os.path.exists(part):
             os.remove(part)
     return {**_dfm_entry(dfm_swapper.DFM_PREFIX + stem), "size": signature.size}
 

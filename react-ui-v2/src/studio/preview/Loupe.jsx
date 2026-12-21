@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { pickSource, readPixel } from './sample';
 import { usePvPrefs } from './prefs';
+import { screenToImage } from './pixelMath';
 
 // A pixel loupe (3.5x or 8x) that follows the pointer. It samples the bitmap that is on screen (never a re-fetch):
 // the magnified patch is drawn with drawImage (allowed on any image), the RGB value is read back with
@@ -36,12 +37,10 @@ export default function Loupe({ hostRef }) {
       if (!hit) { hide(); return; }
       const nw = hit.el.naturalWidth || hit.el.videoWidth || hit.el.width;
       const nh = hit.el.naturalHeight || hit.el.videoHeight || hit.el.height;
-      const r = hit.stage.getBoundingClientRect();
-      const fx = (x - r.left) / r.width;
-      const fy = (y - r.top) / r.height;
-      if (!nw || !nh || fx < 0 || fy < 0 || fx >= 1 || fy >= 1) { hide(); return; }
-      const px = Math.floor(fx * nw);
-      const py = Math.floor(fy * nh);
+      const q = nw && nh ? screenToImage({ x, y }, hit.stage.getBoundingClientRect(), nw, nh) : null;
+      if (!q) { hide(); return; }
+      const px = Math.floor(q.x);
+      const py = Math.floor(q.y);
       ctx.clearRect(0, 0, SIDE, SIDE);
       ctx.drawImage(hit.el, px - (CELLS >> 1), py - (CELLS >> 1), CELLS, CELLS, 0, 0, SIDE, SIDE);
       const c0 = (CELLS >> 1) * zoom;

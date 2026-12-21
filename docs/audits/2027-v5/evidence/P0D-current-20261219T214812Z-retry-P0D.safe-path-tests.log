@@ -1,0 +1,11 @@
+COMMAND: pytest.exe app/tests/test_safe_paths.py -k 'not Endpoints' -q
+CWD: repo root
+EXIT=0
+STDOUT:
+.....s.......                [100%]
+12 passed, 1 skipped, 11 deselected, 44 subtests passed in 0.30s
+STDERR:
+Exception ignored in: <function Console.__del__ at 0x000001A092603E20>
+Traceback (most recent call last):
+  File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pyreadline3\console\console.py", line 256, in __del__
+OSError: [WinError -1073741816] Windows Error 0xc0000008

@@ -30,6 +30,9 @@ import roop.globals as roop_globals  # noqa: E402
 class PreviewRenderLockoutTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(api.app)
+        self._terms_patch = mock.patch.object(api._intended_use, "acknowledged", return_value=True)
+        self._terms_patch.start()
+        self.addCleanup(self._terms_patch.stop)
         self._processing = api._progress.get("processing")
         self._is_preview = roop_globals.is_preview
         self._cfg = getattr(roop_globals, "CFG", None)
@@ -44,8 +47,13 @@ class PreviewRenderLockoutTests(unittest.TestCase):
         self.addCleanup(restore)
 
     def test_preview_is_refused_with_409_while_a_render_runs(self):
+        from types import ModuleType
+
         api._progress["processing"] = True
-        with mock.patch("roop.core.live_swap", side_effect=AssertionError("inference ran")) as swap, \
+        fake_core = ModuleType("roop.core")
+        fake_core.live_swap = mock.Mock(side_effect=AssertionError("inference ran"))
+        fake_core.get_processing_plugins = mock.Mock()
+        with mock.patch.dict(sys.modules, {"roop.core": fake_core}), \
                 mock.patch.object(api, "_activate_target_from_payload",
                                   side_effect=AssertionError("target context touched")):
             r = self.client.post("/api/preview", json={"frame": 1, "fake_preview": True})
@@ -53,7 +61,7 @@ class PreviewRenderLockoutTests(unittest.TestCase):
         body = r.json()
         self.assertTrue(body["render_active"])
         self.assertIn("render is in progress", body["message"])
-        swap.assert_not_called()
+        fake_core.live_swap.assert_not_called()
 
     def test_refusal_leaves_the_process_globals_alone(self):
         api._progress["processing"] = True
@@ -69,6 +77,34 @@ class PreviewRenderLockoutTests(unittest.TestCase):
                                side_effect=RuntimeError("reached")):
             with self.assertRaises(RuntimeError):
                 self.client.post("/api/preview", json={"frame": 1})
+
+    def test_stale_terms_refuse_preview_and_sweep_before_runtime_state_changes(self):
+        api._progress["processing"] = False
+        roop_globals.is_preview = False
+        with mock.patch.object(api._intended_use, "acknowledged", return_value=False) as acknowledged:
+            with mock.patch.object(api, "_activate_target_from_payload") as activate, \
+                    mock.patch.object(api, "_update_mask_offsets_from_payload") as offsets:
+                preview = self.client.post("/api/preview", json={"frame": 1})
+                sweep = self.client.post("/api/preview/sweep", json={"frame": 1})
+
+        self.assertEqual(preview.status_code, 403)
+        self.assertEqual(sweep.status_code, 403)
+        self.assertTrue(preview.json()["terms_required"])
+        self.assertTrue(sweep.json()["terms_required"])
+        self.assertEqual(acknowledged.call_count, 2)
+        activate.assert_not_called()
+        offsets.assert_not_called()
+        self.assertFalse(roop_globals.is_preview)
+
+    def test_stale_terms_refuse_preview_upscale_before_decoding(self):
+        with mock.patch.object(api._intended_use, "acknowledged", return_value=False) as acknowledged:
+            with mock.patch.object(api, "_dataurl_to_bgr") as decode:
+                response = self.client.post("/api/preview_upscale", json={"image": ""})
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(response.json()["terms_required"])
+        acknowledged.assert_called_once_with(roop_globals.CFG)
+        decode.assert_not_called()
 
     def test_cache_only_endpoints_keep_answering_during_a_render(self):
         api._progress["processing"] = True

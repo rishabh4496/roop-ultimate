@@ -1,10 +1,9 @@
 """The launcher must open the React client, and start.js must resolve onto it.
 
-WHY THIS EXISTS.  React UI 1.0 is the sole production client: `start.js`
-re-exports `start_react.js` and the Pinokio menu's default action starts it.
-React UI 2.0 was removed after its seven unique capabilities were migrated
-into V1 and verified -- see docs/development/UI_V1_V2_MIGRATION_AUDIT.md, and
-`test_default_client_capability.py` for the guard that it stays removed.
+WHY THIS EXISTS.  `start.js` re-exports `start_react.js` and the Pinokio
+menu's default action starts it.  Both `react-ui-v2` and `react-ui` are
+installed/built by the launcher scripts, and `react-ui` remains referenced for
+shared build verification and fallback compatibility.
 
 The assertions that survived the two-client era are the ones that were never
 about which client won:
@@ -107,26 +106,33 @@ class LauncherActivationTests(unittest.TestCase):
         self.assertIn('install_state.py commit --manifest', install)
         self.assertIn('fs.rm', _read("reset.js"))
 
-    def test_frontend_build_falls_back_and_is_verified_on_every_path(self):
-        """`npm ci` exits EUSAGE when the lockfile is missing or stale, and Pinokio
-        keeps running the script afterwards, so the next line used to fail with the
-        shell's "'vite' is not recognized". Every path that builds must fall back,
-        check vite before building and the output after, and stop on the marker."""
-        fallback = 'npm ci --no-audit --no-fund || npm install --no-audit --no-fund --legacy-peer-deps'
+    def test_frontend_build_is_lockfile_strict_and_verified_on_every_path(self):
+        """`npm ci` must fail closed on lockfile drift instead of falling back to
+        `npm install --legacy-peer-deps`. Every path that builds must check vite
+        before building and the output after, and stop on the marker."""
+        strict_ci = 'npm ci --no-audit --no-fund'
+        legacy_fallback = 'npm install --no-audit --no-fund --legacy-peer-deps'
         for name in ('install.js', 'update.js'):
             with self.subTest(script=name):
                 src = _read(name)
-                self.assertIn(fallback, src)
-                self.assertIn('node scripts/verify-build.mjs vite', src)
-                self.assertIn('node scripts/verify-build.mjs dist', src)
-                self.assertIn(r'\\[build-verify\\] FAIL', src)
-                self.assertLess(src.index('verify-build.mjs vite'), src.index('npm run build'))
-                self.assertLess(src.index('npm run build'), src.index('verify-build.mjs dist'))
+                vite_cmd = ('node scripts/verify-build.mjs vite' if name == 'install.js'
+                            else 'node ../react-ui/scripts/verify-build.mjs vite')
+                dist_cmd = ('node scripts/verify-build.mjs dist' if name == 'install.js'
+                            else 'node ../react-ui/scripts/verify-build.mjs dist')
+                fail_marker = r'\\[build-verify\\] FAIL' if name == 'install.js' else r'\\[update\\] FAIL'
+                self.assertIn(strict_ci, src)
+                self.assertNotIn(legacy_fallback, src)
+                self.assertIn(vite_cmd, src)
+                self.assertIn(dist_cmd, src)
+                self.assertIn(fail_marker, src)
+                self.assertLess(src.index(vite_cmd), src.index('npm run build'))
+                self.assertLess(src.index('npm run build'), src.index(dist_cmd))
                 # The marker is what unlocks Start; it must itself refuse a missing UI.
                 self.assertIn('install_state.py commit --manifest .runtime-verification.json'
                               ' --require-react-build', src)
         start = _read('start_react.js')
-        self.assertIn(fallback, start)
+        self.assertIn(strict_ci, start)
+        self.assertNotIn(legacy_fallback, start)
         self.assertIn('node scripts/verify-build.mjs dist', start)
         self.assertIn(r'\\[build-verify\\] FAIL', start)
         self.assertTrue(os.path.isfile(os.path.join(_ROOT, 'react-ui', 'scripts', 'verify-build.mjs')))
@@ -142,7 +148,7 @@ class LauncherActivationTests(unittest.TestCase):
         """A hard-coded `checkout main`/`pull origin main` pinned every device to
         a main that was 18 commits behind the working branch."""
         update = _read("update.js")
-        self.assertIn("update_manager.py sync", update)
+        self.assertIn("update_manager.py apply", update)
         self.assertNotIn("git checkout main", update)
         self.assertNotIn("origin main", update)
 

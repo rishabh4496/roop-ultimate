@@ -1,0 +1,58 @@
+{
+  "reviewer_id": "P0DIndependentReviewer_20261220T015400Z",
+  "writer_id": "P0DPackageOrchestrator_20261220",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent read-only review of the frozen P0D candidate receipt, report, manifest contracts, eight typed checks, all 12 command records and their current logs, dependency receipt hashes, changed-path ownership, and carry-forward limitations. This is a conditional PASS_WITH_LIMITS recommendation for sequential progression only. P0D remains unaccepted until the orchestrator integrates this review, removes all P0D-owned deferred-path rows from the ledger, binds the final P0D receipt hash, and the whole-prefix validator passes after integration. No app startup, installation, model, media, or hardware work was performed.",
+  "reviewed_receipt_sha256": "d7abff656b2e8799f6457af3a8a5ff021b2fe068337c30f3d611511980abcb67",
+  "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+  "reviewed_artifacts": [
+    {
+      "path": "docs/audits/2027-v5/P0D.json",
+      "sha256": "d7abff656b2e8799f6457af3a8a5ff021b2fe068337c30f3d611511980abcb67"
+    },
+    {
+      "path": "docs/audits/2027-v5/P0D.md",
+      "sha256": "9d3805fbbd3f2543718c5f018e8c159e7a46bda585e0cf25f2e3b88ce6fc65c2"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+      "sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222"
+    }
+  ],
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "All five mandatory P0D commands are recorded against manifest-allowed command strings, repo-root CWD, canonical first-three-line log headers, and current SHA-256 values. Capability: 17 passed; safe paths: 12 passed, 1 skipped, 11 deselected, 44 subtests; API schema: 9 passed; API/mock parity exits 0; generated settings are current. The safe-path and API-schema logs include ignored pyreadline3 teardown OSErrors after successful summaries and exit code 0, which the current report records."
+    },
+    {
+      "status": "resolved",
+      "summary": "All eight manifest check IDs have matching canonical typed check records and receipt rows. The mandatory schema, API/mock parity, settings generator, and lifecycle capability checks are PASS. The API access, legacy import, and UI build checks are UNVERIFIED only where the manifest permits it; no missing-tool result is represented as a pass."
+    },
+    {
+      "status": "carried_forward",
+      "summary": "UNVERIFIED P0D.API-ACCESS: the app environment is missing dependency uvicorn, so API access tests stop during collection. Required tier L2 is UNVERIFIED because runtime dependencies are unavailable; unmodeled pytest outcomes errors=1. Owner P0D integration/environment owner; target P1B; evidence: docs/audits/2027-v5/evidence/P0D.api-access-tests-current-20261220T015141Z.log.",
+      "owner": "P0D integration/environment owner",
+      "target_stage": "P1B"
+    },
+    {
+      "status": "carried_forward",
+      "summary": "UNVERIFIED P0D.LEGACY-IMPORT: the app environment is missing dependency torch, so the legacy import suite cannot import roop.core. Required tier L2 remains UNVERIFIED; unmodeled pytest outcomes errors=3 (alongside 3 failed imports). Owner P0D integration/environment owner; target P1B; evidence: docs/audits/2027-v5/evidence/P0D.legacy-import-tests-current-20261220T015141Z.log.",
+      "owner": "P0D integration/environment owner",
+      "target_stage": "P1B"
+    },
+    {
+      "status": "carried_forward",
+      "summary": "UNVERIFIED P0D.UI-BUILD: tsc and the react-ui-v2 node_modules tree are unavailable; v2 lint/build/offline commands were NOT_RUN and clean install was deferred until P1A rights admission. Owner P0D integration/environment owner; target P1B; evidence: docs/audits/2027-v5/evidence/P0D.root-typecheck-current-20261220T015141Z.log.",
+      "owner": "P0D integration/environment owner",
+      "target_stage": "P1B"
+    },
+    {
+      "status": "resolved",
+      "summary": "P0D changed-path ownership is explicit for all 60 listed paths. The receipt claims all 33 paths currently deferred to P0D and all 18 current-turn P0D logs; the later ledger integration must delete those 33 now-accepted P0D deferred rows and keep the shared ledger path under shared-ledger ownership."
+    },
+    {
+      "status": "resolved",
+      "summary": "The package is not marked accepted in the reviewed snapshot. The current BLOCKED state and P0D.INDEPENDENT-REVIEW=FAIL accurately reflect that this fresh review has not yet been integrated. No final prefix-validation pass is claimed."
+    }
+  ]
+}

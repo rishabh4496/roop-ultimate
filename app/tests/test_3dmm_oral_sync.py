@@ -98,3 +98,12 @@ def test_contact_cannot_change_stage_a_pose_or_target_shape():
     assert np.allclose(restored.jaw_components, (0.0, 0.0, 0.0))
     assert rejected_diagnostics.residuals["lip_collision_checked"] == 1.0
     assert rejected_diagnostics.residuals["lip_collision_valid"] == 0.0
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

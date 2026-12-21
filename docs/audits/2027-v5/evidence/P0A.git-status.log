@@ -1,0 +1,55 @@
+COMMAND: git status --short --branch
+CWD: repo root
+EXIT=0
+## feat/roop-ultimate-2027
+ M app/roop/core.py
+ M app/roop/model_integrity.py
+ M app/roop/processors/Enhance_GPEN.py
+ M app/roop/processors/FaceSwapInsightFace.py
+ M app/roop/processors/face_enhancer.py
+ M app/roop/processors/frame/dfm_swapper.py
+ M app/roop/processors/frame/face_swapper.py
+ M app/roop/processors/frame/model_registry.py
+ M app/roop/utilities.py
+ M app/routes_dfm.py
+ M app/tests/test_cleanup_script.py
+ M app/tests/test_model_integrity.py
+ M app/tests/test_offline_operation.py
+ M app/tests/test_stage3_dfm_adapter.py
+ M app/tests/test_swapper_abstraction.py
+ M app/tests/test_ui2_readiness_glue.py
+ M app/update_manager.py
+ M docs/development/ENVIRONMENT_CONTRACT.md
+ M docs/development/UPDATE_CONTRACT.md
+ M face_engine/core/registry.py
+ M face_engine/tests/test_runtime.py
+ M face_engine/utils/downloads.py
+ M scripts/cleanup.py
+?? app/artifact_registry.json
+?? app/roop/applied_face.py
+?? app/roop/artifact_registry.py
+?? app/roop/job_contract.py
+?? app/roop/observation_geometry.py
+?? app/roop/temporal_generation.py
+?? app/tests/test_applied_face_contract.py
+?? app/tests/test_artifact_registry.py
+?? app/tests/test_core_startup_offline.py
+?? app/tests/test_job_contract.py
+?? app/tests/test_model_caller_urls.py
+?? app/tests/test_p0c_quality_metrics.py
+?? app/tests/test_p2_rotation_geometry.py
+?? app/tests/test_temporal_generation_contract.py
+?? docs/audits/2027-v5/
+?? docs/audits/UPGRADE_CONTRACT.md
+?? docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md
+?? docs/development/FREE_INSTALL_PROFILE.md
+?? scripts/verification/validate_v5_stage_ledger.py
+?? tests/test_p0c_synthetic_corpus.py
+?? tests/test_v5_reference_ledger.py
+?? tests/test_v5_reference_license.py
+?? tests/test_v5_reference_math.py
+?? tests/test_v5_reference_performance.py
+?? tests/test_v5_reference_quality.py
+?? tests/test_v5_reference_ui.py
+?? tests/test_v5_stage_ledger.py
+?? tools/p0c_quality_metrics.py

@@ -21,6 +21,8 @@ from __future__ import annotations
 import os
 import math
 import threading
+from pathlib import Path
+from roop.artifact_registry import is_admitted
 from typing import Optional, Tuple, Dict, Any, List, Callable
 
 import cv2
@@ -40,6 +42,32 @@ def _get_torch():
         except ImportError:
             _torch = False
     return _torch if _torch is not False else None
+
+
+def _verify_local_checkpoint_tree(checkpoint_dir: str) -> str:
+    """Verify each local Diffusers file before a pipeline can consume the directory."""
+    root = Path(checkpoint_dir)
+    if not root.is_dir() or root.is_symlink():
+        raise RuntimeError("Tile Diffusion checkpoint must be an admitted local directory")
+    files = []
+    for current, directories, filenames in os.walk(root, followlinks=False):
+        current_path = Path(current)
+        for name in directories:
+            entry = current_path / name
+            if entry.is_symlink():
+                raise RuntimeError("Tile Diffusion checkpoint contains a linked directory")
+        for name in filenames:
+            entry = current_path / name
+            if entry.is_symlink() or not entry.is_file():
+                raise RuntimeError("Tile Diffusion checkpoint contains an unsafe model path")
+            files.append(entry)
+    files.sort()
+    if not files:
+        raise RuntimeError("Tile Diffusion checkpoint directory contains no model files")
+    from roop.model_integrity import require_admitted_model_file
+    for path in files:
+        require_admitted_model_file(str(path))
+    return str(root)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -384,6 +412,19 @@ class TileDiffusionEngine:
     def initialize(self):
         """Initialize pipeline or latent restoration kernels."""
         with self._lock:
+            models_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models", "diffusion"))
+            ckpt_path = os.path.join(models_dir, self.model_name)
+            if self.pipeline is not None and not is_admitted("tile-diffusion-local-pipeline"):
+                self.pipeline = None
+                self.is_initialized = False
+                raise RuntimeError("Tile Diffusion checkpoint is blocked until its exact model and dependency rights are admitted")
+            if self.pipeline is not None:
+                try:
+                    _verify_local_checkpoint_tree(ckpt_path)
+                except Exception:
+                    self.pipeline = None
+                    self.is_initialized = False
+                    raise
             if self.is_initialized:
                 return
 
@@ -395,24 +436,28 @@ class TileDiffusionEngine:
                 self.device = 'cuda'
 
             # Attempt loading diffusers pipeline if local weights exist
-            models_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models", "diffusion"))
-            ckpt_path = os.path.join(models_dir, self.model_name)
-
             if torch and os.path.exists(ckpt_path):
+                if not is_admitted("tile-diffusion-local-pipeline"):
+                    raise RuntimeError("Tile Diffusion checkpoint is blocked until its exact model and dependency rights are admitted")
+                _verify_local_checkpoint_tree(ckpt_path)
                 try:
                     from diffusers import AutoPipelineForImage2Image
                     torch_dtype = torch.float16 if self.fp16 else torch.float32
                     self.pipeline = AutoPipelineForImage2Image.from_pretrained(
                         ckpt_path,
                         torch_dtype=torch_dtype,
-                        variant="fp16" if self.fp16 else None
+                        variant="fp16" if self.fp16 else None,
+                        local_files_only=True,
                     ).to(self.device)
                     # Memory optimization
                     if hasattr(self.pipeline, "enable_attention_slicing"):
                         self.pipeline.enable_attention_slicing()
                 except Exception as e:
-                    print(f"[TileDiffusion] Fallback to built-in latent detail synthesizer: {e}")
                     self.pipeline = None
+                    self.is_initialized = False
+                    raise RuntimeError(
+                        "The selected admitted Tile Diffusion checkpoint could not be loaded locally"
+                    ) from e
 
             self.is_initialized = True
 

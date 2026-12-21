@@ -1,0 +1,147 @@
+...........ss.........................FFF............................... [ 74%]
+.........s...............                                                [100%]
+================================== FAILURES ===================================
+____________ test_batch_http_keeps_all_ui_segments_and_joins_audio ____________
+
+client = <starlette.testclient.TestClient object at 0x000001E2A619B5B0>
+ui_payloads = {'checkpoint': {'adaptive_enhancer_profile': 'BALANCED', 'ambient_shadow_match': 0, 'audio_offset_ms': 0, 'auto_bypass...profile': 'BALANCED', 'ambient_shadow_match': 0, 'audio_offset_ms': 0, 'auto_bypass_restorer_native_swap': False, ...}}
+
+    def test_batch_http_keeps_all_ui_segments_and_joins_audio(client, ui_payloads):
+        runner = queue_fixtures.SplitThroughTheRunner()
+        with patch.dict(vars(routes_queue), {"_queue": dict(routes_queue._queue),
+                                             "_cancel_requested": set()}):
+            runner.setUp()
+            try:
+                runner.entries[0].media_id = "media-contract"
+                jobs = ui_payloads["jobs"]
+                assert [(job["frame_start"], job["frame_end"]) for job in jobs] == [(1, 10), (11, 20), (21, 30)]
+                body(client.post("/api/queue/add_batch", json={"jobs": jobs}))
+>               body(client.post("/api/queue/start"))
+
+tests\test_ui_v2_api_contract.py:197: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [403 Forbidden]>
+
+    def body(response):
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"message":"Confirm authorization for every queued target, person and source before starting.","consent_required":true}
+E       assert 403 == 200
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+tests\test_ui_v2_api_contract.py:74: AssertionError
+___________ test_preview_serves_mask_overlay_and_tracker_pose[True] ___________
+
+client = <starlette.testclient.TestClient object at 0x000001E2A79AF580>
+tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{0b8d8d62-cbbd-4483-a4ff-40f61ff81022}/Temp/pytest-of-rishr/pytest-0/test_preview_serves_mask_overl0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E2A79AEB00>
+hybrid = True
+
+    @pytest.mark.parametrize("hybrid", [True, False])
+    def test_preview_serves_mask_overlay_and_tracker_pose(client, tmp_path, monkeypatch, hybrid):
+        image = np.full((96, 96, 3), 120, dtype=np.uint8)
+        target = tmp_path / "image.png"
+        assert cv2.imwrite(str(target), image)
+        api.list_files_process.append(SimpleNamespace(filename=str(target)))
+        g = api.roop_globals
+        g.INPUT_FACESETS = [FaceSet()]
+        face = Face(bbox=np.array([15, 18, 82, 91]),
+                    kps=np.array([[29, 42], [65, 42], [48, 56], [34, 71], [63, 71]], dtype=float),
+                    embedding=np.array([1, 0], dtype=float), _track_id=7)
+        monkeypatch.setattr(api, "_terms_refusal", lambda: None)
+        monkeypatch.setattr(api, "_activate_target_from_payload", lambda *_a, **_kw: (0, "diagnostic", None))
+        monkeypatch.setattr(api, "_faces_in_target_selection_order", lambda _frame: [face])
+        monkeypatch.setattr(core, "get_processing_plugins", lambda *_a, **_kw: [])
+        one = np.ones((256, 256), dtype=np.float32)
+        bundle = SimpleNamespace(boundary=one, final_alpha=one, xseg=one, semantic=one)
+    
+        def swap(frame, _options, **_kwargs):
+            sink = g.preview_diagnostics
+            if sink is not None:
+                sink.record(source_index=0, target_face=face, source_embedding=face.embedding,
+                            matrix=np.float32([[4, 0, -60], [0, 4, -72]]),
+                            bundle=bundle if hybrid else None)
+            return frame
+    
+        monkeypatch.setattr(core, "live_swap", swap)
+        request = {"fake_preview": True, "detection": "All faces"}
+>       assert body(client.post("/api/preview", json=request))["preview_diagnostics"] is None
+
+tests\test_ui_v2_api_contract.py:254: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [403 Forbidden]>
+
+    def body(response):
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"message":"preview authorization is required","consent_required":true}
+E       assert 403 == 200
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+tests\test_ui_v2_api_contract.py:74: AssertionError
+__________ test_preview_serves_mask_overlay_and_tracker_pose[False] ___________
+
+client = <starlette.testclient.TestClient object at 0x000001E2A79AFFA0>
+tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{0b8d8d62-cbbd-4483-a4ff-40f61ff81022}/Temp/pytest-of-rishr/pytest-0/test_preview_serves_mask_overl1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E2A79AE140>
+hybrid = False
+
+    @pytest.mark.parametrize("hybrid", [True, False])
+    def test_preview_serves_mask_overlay_and_tracker_pose(client, tmp_path, monkeypatch, hybrid):
+        image = np.full((96, 96, 3), 120, dtype=np.uint8)
+        target = tmp_path / "image.png"
+        assert cv2.imwrite(str(target), image)
+        api.list_files_process.append(SimpleNamespace(filename=str(target)))
+        g = api.roop_globals
+        g.INPUT_FACESETS = [FaceSet()]
+        face = Face(bbox=np.array([15, 18, 82, 91]),
+                    kps=np.array([[29, 42], [65, 42], [48, 56], [34, 71], [63, 71]], dtype=float),
+                    embedding=np.array([1, 0], dtype=float), _track_id=7)
+        monkeypatch.setattr(api, "_terms_refusal", lambda: None)
+        monkeypatch.setattr(api, "_activate_target_from_payload", lambda *_a, **_kw: (0, "diagnostic", None))
+        monkeypatch.setattr(api, "_faces_in_target_selection_order", lambda _frame: [face])
+        monkeypatch.setattr(core, "get_processing_plugins", lambda *_a, **_kw: [])
+        one = np.ones((256, 256), dtype=np.float32)
+        bundle = SimpleNamespace(boundary=one, final_alpha=one, xseg=one, semantic=one)
+    
+        def swap(frame, _options, **_kwargs):
+            sink = g.preview_diagnostics
+            if sink is not None:
+                sink.record(source_index=0, target_face=face, source_embedding=face.embedding,
+                            matrix=np.float32([[4, 0, -60], [0, 4, -72]]),
+                            bundle=bundle if hybrid else None)
+            return frame
+    
+        monkeypatch.setattr(core, "live_swap", swap)
+        request = {"fake_preview": True, "detection": "All faces"}
+>       assert body(client.post("/api/preview", json=request))["preview_diagnostics"] is None
+
+tests\test_ui_v2_api_contract.py:254: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+response = <Response [403 Forbidden]>
+
+    def body(response):
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"message":"preview authorization is required","consent_required":true}
+E       assert 403 == 200
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+tests\test_ui_v2_api_contract.py:74: AssertionError
+============================== warnings summary ===============================
+..\..\app\env\lib\site-packages\fastapi\telemetry\_api.py:10
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+..\..\app\env\lib\site-packages\starlette\testclient.py:45
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\starlette\testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_ui_v2_api_contract.py::test_batch_http_keeps_all_ui_segments_and_joins_audio
+FAILED tests/test_ui_v2_api_contract.py::test_preview_serves_mask_overlay_and_tracker_pose[True]
+FAILED tests/test_ui_v2_api_contract.py::test_preview_serves_mask_overlay_and_tracker_pose[False]
+3 failed, 91 passed, 3 skipped, 2 warnings in 17.69s
+
+EXIT=1

@@ -118,11 +118,13 @@ def main():
     if not args.model.is_file():
         raise SystemExit(f'model not found: {args.model}')
 
+    from roop.model_integrity import require_admitted_model_file
     from roop.ort_support import available_providers
+    admitted_model = require_admitted_model_file(str(args.model))
     available = available_providers()
     providers = [name for name in ('TensorrtExecutionProvider', 'CUDAExecutionProvider',
                                    'CPUExecutionProvider') if name in available]
-    session = ort.InferenceSession(str(args.model), providers=providers)
+    session = ort.InferenceSession(str(admitted_model), providers=providers)
     feed = build_feed(session, max(1, args.batch_size))
     binding = CudaOrtIOBinding(session)
     baseline = measure('standard session.run (before)', lambda: session.run(None, feed),

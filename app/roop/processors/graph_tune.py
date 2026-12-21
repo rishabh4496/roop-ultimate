@@ -234,15 +234,32 @@ class FixedIOSlot:
     def _copier(self):
         if self._cp is None:
             self._cp = False
-            if self.device_id == 0:          # cudart copies use the thread's current device
+            if self.device_id >= 0:          # cudart copies use the thread's current device
                 try:
                     import ctypes
                     from roop.processors.enhance_common import _cudart
                     lib = _cudart()
-                    stream = ctypes.c_void_p()
-                    if lib is not None and lib.cudaStreamCreateWithFlags(
-                            ctypes.byref(stream), ctypes.c_uint(1)) == 0:     # cudaStreamNonBlocking
-                        self._cp = (lib, stream)
+                    if lib is not None:
+                        prev_dev = ctypes.c_int(-1)
+                        restore_dev = False
+                        has_get = hasattr(lib, 'cudaGetDevice')
+                        has_set = hasattr(lib, 'cudaSetDevice')
+                        if self.device_id > 0 and not has_set:
+                            return None
+                        if has_set:
+                            got_prev = has_get and lib.cudaGetDevice(ctypes.byref(prev_dev)) == 0
+                            if not got_prev or prev_dev.value != self.device_id:
+                                if lib.cudaSetDevice(ctypes.c_int(self.device_id)) != 0:
+                                    return None
+                                restore_dev = got_prev
+                        try:
+                            stream = ctypes.c_void_p()
+                            if lib.cudaStreamCreateWithFlags(
+                                    ctypes.byref(stream), ctypes.c_uint(1)) == 0:     # cudaStreamNonBlocking
+                                self._cp = (lib, stream)
+                        finally:
+                            if restore_dev:
+                                lib.cudaSetDevice(prev_dev)
                 except Exception as exc:
                     _swallowed('roop/processors/graph_tune.py:copier', exc, 'default-stream copies')
         return self._cp or None
@@ -254,10 +271,22 @@ class FixedIOSlot:
         if not cp:
             return False
         lib, stream = cp
-        if lib.cudaMemcpyAsync(ctypes.c_void_p(dst), ctypes.c_void_p(src), ctypes.c_size_t(nbytes),
-                               ctypes.c_int(kind), stream) != 0:
-            return False
-        return lib.cudaStreamSynchronize(stream) == 0
+        prev_dev = ctypes.c_int(-1)
+        restore_dev = False
+        if self.device_id >= 0 and hasattr(lib, 'cudaSetDevice'):
+            got_prev = hasattr(lib, 'cudaGetDevice') and lib.cudaGetDevice(ctypes.byref(prev_dev)) == 0
+            if not got_prev or prev_dev.value != self.device_id:
+                if lib.cudaSetDevice(ctypes.c_int(self.device_id)) != 0:
+                    return False
+                restore_dev = got_prev
+        try:
+            if lib.cudaMemcpyAsync(ctypes.c_void_p(dst), ctypes.c_void_p(src), ctypes.c_size_t(nbytes),
+                                   ctypes.c_int(kind), stream) != 0:
+                return False
+            return lib.cudaStreamSynchronize(stream) == 0
+        finally:
+            if restore_dev:
+                lib.cudaSetDevice(prev_dev)
 
     def _call(self, fn):
         pin = getattr(self, '_pin', None)
@@ -377,8 +406,8 @@ class FixedIOSlot:
         allocator recycled. The slot stream is synchronised before ORT runs and again before
         the tensor is returned. Both buffers stay ORT-owned (no Torch pointer is ever bound).
 
-        Falls back to ``run_device`` when the slot has no private stream (device other than 0,
-        or no CUDA runtime). Returns None when the sizes disagree.
+        Falls back to ``run_device`` when the slot has no private stream (no CUDA runtime or
+        stream creation fails). Returns None when the sizes disagree.
         """
         import torch
         if not self._copier():
@@ -527,24 +556,55 @@ def verdict(m) -> tuple:
     return True, f'graph {graph:.2f} ms vs plain {plain:.2f} ms ({gain * 100:+.1f}%)'
 
 
-def _identity(providers, model_path, device_id) -> str:
+def _identity(providers, model_path, device_id, input_shapes=None, precision=None) -> str:
     from roop import backend_manager
     lead = list(providers or ())[:1]
     name, opts = (lead[0] if isinstance(lead[0], (tuple, list)) else (lead[0], {})) if lead else ('', {})
+    opts = opts if isinstance(opts, dict) else {}
+    if precision is not None:
+        eff_precision = str(precision).lower()
+    elif opts.get('trt_fp8_enable'):
+        eff_precision = 'fp8'
+    elif opts.get('trt_bf16_enable'):
+        eff_precision = 'bf16'
+    elif opts.get('trt_fp16_enable'):
+        eff_precision = 'fp16'
+    elif opts.get('trt_int8_enable'):
+        eff_precision = 'int8'
+    else:
+        eff_precision = 'fp32'
+    digest = None
     try:
-        stat = os.stat(model_path)
-        model = f"{os.path.basename(model_path)}:{stat.st_size}"
-    except OSError:
-        model = os.path.basename(str(model_path))
+        from roop import precision_policy
+        digest_fn = getattr(precision_policy, '_model_digest', None)
+        if callable(digest_fn):
+            candidate = digest_fn(model_path)
+            if candidate and candidate != 'missing':
+                digest = str(candidate)
+    except Exception as exc:
+        _swallowed('roop/processors/graph_tune.py:identity_digest', exc, 'falling back to file size')
+    if digest is not None:
+        model = f"{os.path.basename(str(model_path))}:{digest}"
+    else:
+        try:
+            stat = os.stat(model_path)
+            model = f"{os.path.basename(model_path)}:{stat.st_size}"
+        except (OSError, TypeError):
+            model = os.path.basename(str(model_path))
     ident = {
-        'ns': backend_manager.cache_namespace('fp32', device_id),
+        'ns': backend_manager.cache_namespace(eff_precision, device_id),
         'provider': str(name),
         'engine_cache': os.path.basename(str(opts.get('trt_engine_cache_path', ''))),
         'level': opts.get('trt_builder_optimization_level'),
         'fp16': opts.get('trt_fp16_enable'),
+        'bf16': opts.get('trt_bf16_enable'),
+        'fp8': opts.get('trt_fp8_enable'),
+        'build_heuristics': opts.get('trt_build_heuristics_enable'),
         'cudnn': opts.get('cudnn_conv_algo_search'),
         'model': model,
     }
+    if input_shapes is not None:
+        ident['input_shapes'] = input_shapes
     return hashlib.sha256(json.dumps(ident, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
@@ -641,8 +701,19 @@ def decide(model_path, providers, build_session, *, name, size=None, device_id=0
     pin = pinned(name, legacy_env, env)
     if pin == 'off' or not gpu_capable(providers):
         return Plan(False, reason='pinned off' if pin == 'off' else 'no GPU provider')
+    input_shapes = None
     try:
-        ident = _identity(providers, model_path, device_id)
+        if feeds is not None:
+            input_shapes = {str(k): list(np.shape(v)) for k, v in sorted(feeds.items())}
+        elif size is not None:
+            input_shapes = size
+        elif plain_session is not None and hasattr(plain_session, 'get_inputs'):
+            input_shapes = {str(i.name): list(i.shape) for i in plain_session.get_inputs()}
+    except Exception as exc:
+        _swallowed('roop/processors/graph_tune.py:input_shapes', exc, 'omitting input_shapes from key', strict=False)
+        input_shapes = None
+    try:
+        ident = _identity(providers, model_path, device_id, input_shapes=input_shapes)
     except Exception as exc:
         _swallowed('roop/processors/graph_tune.py:identity', exc, 'graph off')
         return Plan(False, reason='identity failed')
@@ -798,7 +869,11 @@ def attach(session, model_path, providers, build_session, *, name, feeds, primar
     try:
         if not gpu_capable(providers) or session is None or not hasattr(session, 'run_with_iobinding'):
             return session
-        if session.get_providers()[0] != _lead_name(list(providers)[0]):
+        providers_list = list(providers or ())
+        sess_providers = list(session.get_providers() or ())
+        if not providers_list or not sess_providers:
+            return session
+        if sess_providers[0] != _lead_name(providers_list[0]):
             return session          # built on a different chain (a step-down): its verdict is not ours
         plan = decide(model_path, providers, build_session, name=name, device_id=device_id,
                       tag=tag, plain_session=session, feeds=feeds, primary=primary, env=MODEL_ENV)
@@ -853,7 +928,11 @@ def attach_model(model, providers, *, name, hw, tag=None):
     try:
         if len(sess.get_inputs()) != 1 or not gpu_capable(providers):
             return False
-        if sess.get_providers()[0] != _lead_name(list(providers)[0]):
+        providers_list = list(providers or ())
+        sess_providers = list(sess.get_providers() or ())
+        if not providers_list or not sess_providers:
+            return False
+        if sess_providers[0] != _lead_name(providers_list[0]):
             return False
         inp = sess.get_inputs()[0]
         if len(inp.shape) != 4:

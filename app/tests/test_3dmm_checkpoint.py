@@ -159,3 +159,12 @@ def test_vfr_resume_uses_monotonic_pts_and_invalidates_track_cut_or_gap(tmp_path
     with pytest.raises(CheckpointMismatchError, match="identity"):
         load_checkpoint(path, identity(pts=10.0, track_id="replacement-track"), next_pts=10.037,
                         cut=False, max_gap_seconds=0.2)
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

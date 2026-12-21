@@ -144,3 +144,84 @@ def inject_occlusion_engine(processors, enabled=None, globals_module=None):
                      % (OCCLUSION_ENGINE, existing or 'no face mask'))
 
 
+class TemporalMaskSmoother:
+    """Flow-warped temporal mask smoother utilities reused by `one_euro.MaskStabilizer`."""
+
+    FLOW_SIZE = 128
+    RESET_RESIDUAL = 0.25
+
+    def __init__(self, enabled=True, flow_size=None, reset_residual=None, alpha=0.8):
+        self.enabled = bool(enabled)
+        self.flow_size = int(flow_size or self.FLOW_SIZE)
+        self.reset_residual = float(self.RESET_RESIDUAL if reset_residual is None else reset_residual)
+        self.alpha = min(1.0, max(0.0, float(alpha)))
+        self._tls = threading.local()
+        self._applied = 0
+        self._declined = 0
+        self._reset = 0
+
+    def _flow_engine(self):
+        """One DIS instance per thread (DISOpticalFlow is not thread-safe)."""
+        engine = getattr(self._tls, 'dis', None)
+        if engine is None:
+            try:
+                engine = cv2.DISOpticalFlow_create(
+                    cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+            except (AttributeError, cv2.error):
+                engine = False
+            self._tls.dis = engine
+        return engine or None
+
+    @staticmethod
+    def _observation(crop, size):
+        """Convert a BGR or grayscale crop to a uint8 `(size, size)` grayscale frame."""
+        if crop is None or crop.size == 0:
+            return None
+        s = int(size)
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+        if gray.shape[:2] != (s, s):
+            gray = cv2.resize(gray, (s, s), interpolation=cv2.INTER_LINEAR)
+        if gray.dtype != np.uint8:
+            maxv = float(np.max(gray)) if gray.size else 0.0
+            if maxv <= 1.5:
+                gray = gray * 255.0
+            gray = np.clip(gray, 0.0, 255.0).astype(np.uint8)
+        return np.ascontiguousarray(gray)
+
+    def _dense_flow(self, cur_small, prev_small):
+        """Backward optical flow: per pixel of `cur_small`, displacement to `prev_small`."""
+        engine = self._flow_engine()
+        if engine is not None:
+            return engine.calc(cur_small, prev_small, None)
+        return cv2.calcOpticalFlowFarneback(
+            cur_small, prev_small, None, 0.5, 2, 13, 2, 5, 1.1, 0)
+
+    @staticmethod
+    def _warp(image, flow, shape):
+        """Backward-warp `image` into the current frame using `flow` scaled to `shape`."""
+        h, w = int(shape[0]), int(shape[1])
+        fh, fw = flow.shape[:2]
+        if (fh, fw) != (h, w):
+            flow = cv2.resize(flow, (w, h), interpolation=cv2.INTER_LINEAR).copy()
+            flow[..., 0] *= float(w) / float(fw)
+            flow[..., 1] *= float(h) / float(fh)
+        grid_x, grid_y = np.meshgrid(
+            np.arange(w, dtype=np.float32),
+            np.arange(h, dtype=np.float32),
+        )
+        map_x = grid_x + flow[..., 0].astype(np.float32)
+        map_y = grid_y + flow[..., 1].astype(np.float32)
+        return cv2.remap(
+            image, map_x, map_y,
+            interpolation=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+
+    def summary_line(self):
+        total = self._applied + self._declined + self._reset
+        if not self.enabled or total == 0:
+            return None
+        return (f"[MaskFlow] applied {self._applied}/{total}, "
+                f"declined {self._declined}, reset {self._reset}")
+
+

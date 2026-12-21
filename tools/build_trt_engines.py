@@ -1,9 +1,11 @@
-"""Download the offline model set and pre-build TensorRT engine caches.
+"""Prepare TensorRT caches from exact model artifacts admitted by the registry.
 
-This is an explicit preparation step, not application startup work.  It downloads
-only the three models used by the calibrated TensorRT path, then constructs one
-ONNX Runtime TensorRT session per model so the engine and timing caches are
-serialized under ``models/trt_cache``.
+This is an explicit preparation step, not application startup work. It stages
+only the three models used by the calibrated TensorRT path through the shared
+size-and-digest verified transport, then constructs one ONNX Runtime TensorRT
+session per model so engine and timing caches are serialized under
+``models/trt_cache``. Artifacts without exact strict-free admission remain
+blocked before file creation or network access.
 
 Run from the repository root::
 
@@ -45,12 +47,14 @@ import logging
 import os
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Optional
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # convert_dynamic_shapes lives beside this file
+sys.path.insert(0, str(REPO_ROOT / "app"))
+
+from roop.artifact_registry import is_admitted, is_admitted_path, load_registry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("build_trt")
@@ -124,14 +128,19 @@ NATIVE_MODEL_REGISTRY: Mapping[str, Mapping[str, Any]] = {
     },
 }
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 MODELS_DIR = Path(os.environ.get("ROOP_TRT_MODELS_DIR", REPO_ROOT / "models")).resolve()
 CACHE_DIR = Path(
     os.environ.get("ROOP_TRT_CACHE_DIR", MODELS_DIR / "trt_cache")
 ).resolve()
-DOWNLOAD_TIMEOUT_S = float(os.environ.get("ROOP_TRT_DOWNLOAD_TIMEOUT", "120"))
-_USER_AGENT = "roop-ultimate-trt-builder/1"
 _OFFLINE = False
+_BUILDER_ARTIFACT_IDS = {
+    "inswapper_128.onnx": "trt-builder-inswapper-128",
+    "GPEN-BFR-512.onnx": "trt-builder-gpen-bfr-512",
+    "scrfd_2.5g_kps.onnx": "scrfd-25g-trt-builder",
+    "gpen_bfr_256.onnx": "trt-builder-gpen-bfr-256",
+    "restoreformer_plus_plus.onnx": "trt-builder-restoreformer-pp",
+    "xseg.onnx": "trt-builder-xseg",
+}
 
 
 def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -238,53 +247,45 @@ def download_file(
     dest_path: str | os.PathLike[str],
     fallback_urls: tuple[str, ...] = (),
 ) -> Path:
-    """Download one model atomically, or return the existing non-empty file.
-
-    A ``.part`` file is used so an interrupted transfer can never be mistaken
-    for a complete ONNX model on the next invocation.
-    """
+    """Acquire a builder model only through the shared verified transport."""
     destination = Path(dest_path)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.is_file() and destination.stat().st_size > 0:
-        logger.info("Model %s already present.", destination.name)
-        return destination
+    artifact_id = _BUILDER_ARTIFACT_IDS.get(destination.name)
+    records = load_registry()
+    record = records.get(artifact_id) if artifact_id else None
+    if record is None or not is_admitted(artifact_id):
+        raise RuntimeError(f"Model artifact {destination.name!r} is not admitted for strict-free use")
+    if destination.resolve(strict=False) != (REPO_ROOT / record["path"]).resolve(strict=False):
+        raise RuntimeError(f"Model artifact {destination.name!r} is not at its admitted repository path")
+    if not is_admitted_path(destination):
+        raise RuntimeError(f"Model artifact {destination.name!r} path is not admitted for strict-free use")
+    acquisition_urls = set(record["acquisition_urls"])
+    if url not in acquisition_urls or any(fallback not in acquisition_urls for fallback in fallback_urls):
+        raise RuntimeError(f"Model artifact {destination.name!r} has no admitted acquisition URL")
+
+    expected_size = record["expected_size_bytes"]
+    expected_sha256 = record["sha256"]
+    if type(expected_size) is not int or expected_size <= 0 or not expected_sha256:
+        raise RuntimeError(f"Model artifact {destination.name!r} lacks a verified size and SHA-256")
     if _OFFLINE:
-        raise RuntimeError(
-            f"Offline mode requires the model to exist locally: {destination}"
-        )
+        from roop.model_integrity import require_admitted_model_file
+        return Path(require_admitted_model_file(str(destination)))
 
     errors = []
     candidates = (url, *fallback_urls)
+    from roop import model_integrity
+
     for index, candidate_url in enumerate(candidates):
-        partial = destination.with_name(destination.name + ".part")
-        logger.info("Downloading %s ...", candidate_url)
-        request = urllib.request.Request(candidate_url, headers={"User-Agent": _USER_AGENT})
         try:
-            with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_S) as response:
-                expected = int(response.headers.get("Content-Length", "0") or 0)
-                received = 0
-                with partial.open("wb") as output:
-                    while True:
-                        chunk = response.read(1024 * 1024)
-                        if not chunk:
-                            break
-                        output.write(chunk)
-                        received += len(chunk)
-            if received <= 0:
-                raise IOError("download returned no bytes")
-            if expected and received != expected:
-                raise IOError(
-                    f"incomplete download: received {received} of {expected} bytes"
-                )
-            os.replace(partial, destination)
-            logger.info("Downloaded successfully: %s (%d bytes).", destination.name, received)
+            model_integrity.download_resumable(
+                candidate_url,
+                str(destination),
+                expected_size=expected_size,
+                expected_sha256=expected_sha256,
+                timeout=float(os.environ.get("ROOP_TRT_DOWNLOAD_TIMEOUT", "120")),
+            )
             return destination
-        except (OSError, IOError, urllib.error.URLError, TimeoutError, ValueError) as error:
+        except Exception as error:
             errors.append(f"{candidate_url}: {error}")
-            try:
-                partial.unlink()
-            except FileNotFoundError:
-                pass
             if index + 1 < len(candidates):
                 logger.warning("Download mirror failed, trying fallback: %s", error)
     raise RuntimeError(
@@ -625,9 +626,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         "config.yaml. To pre-build what the app will actually use, run "
         "tools/prebuild_engines.py instead.", CACHE_DIR)
     selected = _selected_models(args.model, native=bool(args.native))
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-
     # Stage every download before allocating GPU contexts. A later offline run
     # therefore performs no network access and starts directly at compilation.
     for model_name, config in selected.items():
@@ -637,6 +635,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             tuple(config.get("fallback_urls", ())),
         )
 
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
     if args.native:
         for model_name, config in selected.items():
             compile_native_engine(model_name, config)

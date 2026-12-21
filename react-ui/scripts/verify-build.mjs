@@ -51,6 +51,12 @@ const checks = {
     }
     console.log('[build-verify] dist/index.html present');
   },
+  // `npm ci ... || node verify-build.mjs ci-failed`. The marker has to come from a
+  // program's output: written on the command line, the terminal's echo of the
+  // command itself would match the launcher's break pattern.
+  'ci-failed'() {
+    fail(`npm ci failed in ${process.cwd()}: package-lock.json disagrees with package.json, or the registry is unreachable. To repair a lockfile run npm install there and review its diff`);
+  },
   build() {
     checks.vite();
     // Pinokio can continue after a non-zero shell exit. Emit the marker even

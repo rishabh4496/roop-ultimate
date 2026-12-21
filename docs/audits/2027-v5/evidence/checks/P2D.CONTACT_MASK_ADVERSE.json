@@ -1,0 +1,15 @@
+{
+  "stage_id": "P2D",
+  "check_id": "P2D.CONTACT_MASK_ADVERSE",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "The required P2D ownership suite passed (146 passed, 8 skipped). Synthetic contact tests cover dropped contact-junction phantoms, preservation of nearby/overlapping boxes, a small distant face between nearby faces, duplicates, and separated faces. This does not qualify real hand/object occlusion, real partial-face fixtures, or mixed/multiple authorized-person media; those support claims remain unverified.",
+  "command_ids": [
+    "P2D.ownership-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/tests/test_face_contact.py",
+    "app/tests/test_face_overlap.py",
+    "docs/audits/2027-v5/evidence/logs/P2D-ownership-tests-20261220T215321Z.log"
+  ]
+}

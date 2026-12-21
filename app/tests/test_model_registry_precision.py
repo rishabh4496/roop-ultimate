@@ -11,9 +11,12 @@ project's recurring failure of something looking wired while not running.
 tests are the only thing that reads it, and they fail when the declaration and
 the policy disagree, which is what keeps it honest.
 """
+import copy
+import ast
 import json
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -26,7 +29,7 @@ for _p in (APP, ROOT):
 pytest.importorskip("pydantic")
 from face_engine.core.registry import PRECISIONS, ModelSpec, ModelTask  # noqa: E402
 from face_engine.models.zoo import MODEL_ZOO  # noqa: E402
-from roop import precision_policy  # noqa: E402
+from roop import artifact_registry, precision_policy  # noqa: E402
 
 # The models the Stage 1 plan names, by zoo name. realswap is a composition of
 # hyperswap_256 + hififace_256, not a file, so it is represented by those two.
@@ -106,6 +109,112 @@ def test_zoo_and_app_manifest_agree_on_shared_files():
         assert spec.sha256 == m["sha256"], f"{spec.name}: zoo and manifest sha256 differ"
         assert spec.size == m["size"], f"{spec.name}: zoo and manifest size differ"
     assert checked >= 4, "expected inswapper, retinaface, xseg and codeformer.fp16 to be shared"
+
+
+def test_every_face_engine_zoo_name_has_a_rights_registry_alias():
+    aliases = {alias for row in artifact_registry.load_registry().values() for alias in row["aliases"]}
+    assert all(f"zoo:{spec.name}" in aliases for spec in MODEL_ZOO.values())
+
+
+def _strict_rights_fixture():
+    with open(os.path.join(APP, "artifact_registry.json"), encoding="utf-8") as stream:
+        data = json.load(stream)
+    record = copy.deepcopy(next(item for item in data["artifacts"] if item["id"] == "user-dfm"))
+    record.update({
+        "id": "p1a-test-rights-fixture",
+        "aliases": ["test:p1a-rights-fixture"],
+        "publisher_revision": "p1a-test-revision-1",
+        "path": "app/models/test-only/p1a-rights-fixture.onnx",
+        "expected_size_bytes": 1,
+        "size_status": "VERIFIED",
+        "sha256": "a" * 64,
+        "hash_status": "VERIFIED",
+        "checkpoint_grant": {"expression": "MIT", "evidence": ["synthetic fixture"]},
+        "training_data": {"provenance": "documented", "conditions": "documented"},
+        "dependency_ids": [],
+        "unresolved_dependencies": [],
+        "permissions": {key: "allowed" for key in
+                         ("personal_use", "commercial_use", "redistribution", "modification")},
+        "cost_access": {"fee": "zero", "account_or_credentials": "not required",
+                        "anonymous_public_access": "yes"},
+        "notices": ["retain notice"],
+        "platform_qualification": "qualified for synthetic test platforms",
+        "test_qualification": "PASS",
+        "requested_mode": "STRICT_FREE",
+        "disposition": "STRICT_FREE",
+        "evidence": ["synthetic fixture"],
+        "retrieval_date": "2026-12-20",
+        "license_review_date": "2026-12-20",
+        "rights_evidence_status": "CURRENT",
+        "test_platform": {"os": "test-os", "architecture": "x64", "hardware": "synthetic",
+                          "runtime": "unit-test", "result": "PASS"},
+        "code_license_text_locator": "synthetic test fixture",
+        "code_license_text_sha256": "b" * 64,
+        "checkpoint_license_text_locator": "synthetic test fixture",
+        "checkpoint_license_text_sha256": "c" * 64,
+    })
+    data["artifacts"] = [item for item in data["artifacts"] if item["id"] != "user-dfm"] + [record]
+    return data, record
+
+
+def test_p1a_strict_admission_rejects_restricted_paid_and_unsupported_records_without_mutation():
+    changes = (
+        lambda row: row["checkpoint_grant"].update(expression="Non-commercial use only"),
+        lambda row: row["cost_access"].update(fee="paid", account_or_credentials="required"),
+        lambda row: row.update(platform_qualification="unsupported platform"),
+        lambda row: row.update(platform_qualification="not supported on this platform"),
+    )
+    for change in changes:
+        data, record = _strict_rights_fixture()
+        baseline = copy.deepcopy(data)
+        assert artifact_registry.is_admitted(record["id"], registry_data=data)
+        assert not artifact_registry.is_admitted("test:p1a-rights-fixture", registry_data=data)
+        assert not artifact_registry.is_admitted("recognizer:default")
+        assert data == baseline
+        change(record)
+        rejected = copy.deepcopy(data)
+        assert not artifact_registry.is_admitted(record["id"], registry_data=data)
+        assert data == rejected
+
+
+def test_all_generic_clip_checkpoint_routes_are_inventory_blocked():
+    source = ast.parse(Path(APP, "clip", "clip.py").read_text(encoding="utf-8"))
+    assignment = next(
+        node for node in source.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "_MODELS" for target in node.targets)
+    )
+    routes = ast.literal_eval(assignment.value)
+    records = [row for row in artifact_registry.load_registry().values() if row["role"].startswith("CLIP ")]
+    by_url = {url: row for row in records for url in row["provenance_urls"]}
+    assert len(by_url) == len(routes)
+    for name, url in routes.items():
+        record = by_url[url]
+        assert record["sha256"] == url.rstrip("/").split("/")[-2], name
+        assert record["disposition"] == "BLOCKED_UNKNOWN", name
+        assert record["acquisition_urls"] == [], name
+
+
+def test_tensor_rt_builder_download_targets_are_inventory_blocked():
+    source = ast.parse(Path(ROOT, "tools", "build_trt_engines.py").read_text(encoding="utf-8"))
+    routes = {}
+    for node in source.body:
+        if not isinstance(node, ast.AnnAssign) or not isinstance(node.target, ast.Name):
+            continue
+        if node.target.id not in {"MODEL_REGISTRY", "NATIVE_MODEL_REGISTRY"}:
+            continue
+        for key, value in zip(node.value.keys, node.value.values):
+            if key is None:  # NATIVE_MODEL_REGISTRY inherits MODEL_REGISTRY.
+                continue
+            routes[ast.literal_eval(key)] = ast.literal_eval(value)
+
+    records = artifact_registry.load_registry()
+    for filename, config in routes.items():
+        record = next(row for row in records.values() if row["path"] == f"models/{filename}")
+        urls = {config["url"], *config.get("fallback_urls", ())}
+        assert urls <= set(record["provenance_urls"]), filename
+        assert record["disposition"] == "BLOCKED_UNKNOWN", filename
+        assert record["acquisition_urls"] == [], filename
 
 
 def load_tests(loader, tests, pattern):

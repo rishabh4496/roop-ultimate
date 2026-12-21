@@ -9,10 +9,19 @@ from __future__ import annotations
 
 from roop.degrade import swallowed as _swallowed
 import os
+import hashlib
+import json
+import re
+from pathlib import Path
 from typing import Optional
 
 
 _NATIVE_LOADED_MODELS: set[str] = set()
+
+# Independent trusted build receipts keyed by resolved absolute engine path
+# (empty by default). Adjacent mutable `<engine>.json` sidecars are never
+# accepted as a trust root for engine deserialization.
+TRUSTED_NATIVE_RECEIPTS: dict[str, dict[str, str]] = {}
 
 
 def _normalize_name(name: str) -> str:
@@ -93,8 +102,51 @@ def is_native_loaded(model_name_or_path: str) -> bool:
     return bool(query_keys & _NATIVE_LOADED_MODELS)
 
 
+def admitted_native_engine_bytes(
+    engine_path: str,
+    onnx_path: str,
+    *,
+    trusted_receipt: Optional[dict] = None,
+) -> bytes:
+    """Return native engine bytes only when an independent trusted receipt pins them.
+
+    An adjacent mutable ``<engine>.json`` sidecar can be forged alongside a
+    replacement engine file and is never used as the trust root.
+    """
+    from roop.model_integrity import _reject_link_components, require_admitted_model_file, sha256_file
+
+    source = Path(require_admitted_model_file(onnx_path))
+    engine = Path(os.path.abspath(engine_path))
+    _reject_link_components(str(engine))
+    if not engine.is_file():
+        raise RuntimeError("native engine requires a regular engine file")
+    receipt = (
+        trusted_receipt
+        if trusted_receipt is not None
+        else TRUSTED_NATIVE_RECEIPTS.get(os.path.normcase(str(engine)))
+    )
+    if not isinstance(receipt, dict):
+        raise RuntimeError(
+            "native engine adoption is disabled: no independent trusted build receipt exists"
+        )
+    engine_digest = receipt.get("engine_sha256")
+    source_digest = receipt.get("source_sha256")
+    if (not isinstance(engine_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", engine_digest)
+            or not isinstance(source_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", source_digest)):
+        raise RuntimeError("independent native engine receipt lacks pinned engine and source SHA-256 values")
+    if source_digest != sha256_file(source):
+        raise RuntimeError("native engine was built from different ONNX bytes")
+    engine_bytes = engine.read_bytes()
+    if hashlib.sha256(engine_bytes).hexdigest() != engine_digest:
+        raise RuntimeError("native engine bytes do not match their independent trusted receipt")
+    return engine_bytes
+
+
 class NativeEngine:
-    def __init__(self, engine_path: str, device_id: int = 0, primary_output: Optional[str] = None):
+    def __init__(self, engine_path: str, device_id: int = 0,
+                 primary_output: Optional[str] = None, *, engine_bytes: bytes | None = None):
+        if engine_bytes is None:
+            raise RuntimeError("native engine requires digest-verified bytes")
         import tensorrt as trt
         import torch
         self._trt, self._torch = trt, torch
@@ -110,8 +162,7 @@ class NativeEngine:
         self.device = torch.device(f"cuda:{int(device_id)}")
         with torch.cuda.device(self.device):
             runtime = trt.Runtime(trt.Logger(trt.Logger.WARNING))
-            with open(self.path, "rb") as handle:
-                self.engine = runtime.deserialize_cuda_engine(handle.read())
+            self.engine = runtime.deserialize_cuda_engine(engine_bytes)
             if self.engine is None:
                 raise RuntimeError(f"could not deserialize TensorRT engine {self.path}")
             self.context = self.engine.create_execution_context()
@@ -220,9 +271,14 @@ class NativeSession:
     """
 
     def __init__(self, engine_path: str, device_id: int = 0, input_name: str = "input",
-                 onnx_path=None, providers=()):
+                 onnx_path=None, providers=(), *, trusted_receipt: Optional[dict] = None):
         self.engine_path = engine_path      # aux_canary keys its verdict on this file's content
-        self.engine = NativeEngine(engine_path, device_id)
+        if not onnx_path:
+            raise RuntimeError("native engine requires an admitted ONNX source path")
+        engine_bytes = admitted_native_engine_bytes(
+            engine_path, onnx_path, trusted_receipt=trusted_receipt,
+        )
+        self.engine = NativeEngine(engine_path, device_id, engine_bytes=engine_bytes)
         self._in = _Meta(input_name, self.engine.in_shape)
         self._out = _Meta("output", self.engine.out_shape)
         self._onnx_path = onnx_path

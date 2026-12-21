@@ -18,6 +18,7 @@ import os
 import math
 
 import numpy as np
+from roop import orientation
 
 
 def _value(face, name, default=None):
@@ -125,8 +126,7 @@ def _cosine_distance(a, b):
 #: "succeeds badly" -- a confident upright face that is not the one there -- the
 #: rotated rescue never runs. Measured 2026-10-19 on 228 real faces rolled
 #: +90 / -90 / 180: ROI recall 70+69+67 -> 75+75+74 with the roll known.
-#: ROOP_ROI_DEROTATE=0 restores the upright-first ROI for an A/B.
-ROI_DEROTATE = os.environ.get("ROOP_ROI_DEROTATE", "1") != "0"
+ROI_DEROTATE = True
 
 
 @dataclass
@@ -169,6 +169,7 @@ class TemporalTrack:
     hits: int = 1
     status: str = "uncertain"
     current_mask: object = None
+    rotation_action: object = None
 
     def snapshot(self):
         """Return a detached, JSON/debug-friendly state snapshot."""
@@ -187,6 +188,7 @@ class TemporalTrack:
             "last_frame_index": int(self.last_frame_index),
             "predicted_bbox": (None if self.predicted_bbox is None
                                 else self.predicted_bbox.copy()),
+            "rotation_action": self.rotation_action,
             "misses": int(self.misses),
             "hits": int(self.hits),
             "status": self.status,
@@ -421,6 +423,11 @@ class TemporalFaceTracker:
             plan = DetectionPlan("roi", tuple(float(v) for v in roi),
                                  reason="uncertain_roi" if uncertain else "stable_roi",
                                  track_ids=tuple(ids))
+            if ROI_DEROTATE and live:
+                actions = [track.rotation_action for track in live]
+                if actions and actions[0] is not None and all(
+                        action == actions[0] for action in actions):
+                    plan.rotation_action = actions[0]
             self._last_requested_frame = frame_index
         self._last_plan = plan
         return plan
@@ -521,6 +528,7 @@ class TemporalFaceTracker:
 
     def _new_track(self, det, frame_index):
         box = _bbox(det)
+        roll = orientation.roll_from_face(det)
         track = TemporalTrack(
             track_id=self._next_id,
             bbox=box,
@@ -533,6 +541,7 @@ class TemporalFaceTracker:
             last_frame_index=int(frame_index),
             predicted_bbox=box.copy(),
             current_mask=_mask(det),
+            rotation_action=orientation.action_for_roll(roll),
         )
         self._next_id += 1
         self.tracks.append(track)
@@ -543,6 +552,9 @@ class TemporalFaceTracker:
 
     def _update_matched(self, track, det, frame_index):
         raw_box = _bbox(det)
+        roll = orientation.roll_from_face(det)
+        track.rotation_action = orientation.action_for_roll(
+            roll, prev_action=track.rotation_action)
         old_box = track.bbox.copy()
         old_frame = track.last_frame_index
         dt = max(1, int(frame_index) - int(old_frame))

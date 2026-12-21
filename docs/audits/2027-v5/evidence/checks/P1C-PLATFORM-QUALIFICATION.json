@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1C",
+  "check_id": "P1C-PLATFORM-QUALIFICATION",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Qualified on Windows 11 with an RTX 4070 12 GB only. Linux, macOS and the 6 GB laptop profile were not run.",
+  "command_ids": [
+    "P1C.portable-windows"
+  ],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1C-PLATFORM-QUALIFICATION.json"
+  ],
+  "evidence": "Qualified on Windows 11 with an RTX 4070 12 GB only. Linux, macOS and the 6 GB laptop profile were not run."
+}

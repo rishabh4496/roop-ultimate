@@ -3,9 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Mapping
 
 from .contracts import ModelAsset
+from .topology import TopologyError, analyze_topology
+
+
+def _topology_ok(asset: ModelAsset, *, with_uv: bool) -> bool:
+    """True only when the asset's real mesh (and UV, if asked) passes topology analysis."""
+    try:
+        if with_uv:
+            analyze_topology(asset)
+        else:
+            analyze_topology(asset.T_bar, asset.triangles)
+    except (TopologyError, ValueError):
+        return False
+    return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,20 +42,69 @@ class AssetCapability:
     provenance_status: str = "unverified"
 
 
+@dataclass(frozen=True, slots=True)
+class EngineSlot:
+    """A named optional engine. Unreviewed slots are never installed, downloaded or supported."""
+
+    name: str
+    media_kind: str
+    status: str                      # "available" | "unavailable"
+    license_status: str              # "UNREVIEWED" until the code and checkpoint licence are reviewed
+    reason: str
+    visibility_tiers: frozenset[str] = frozenset()
+    required_permissions: frozenset[str] = frozenset()
+
+
+#: Licence statuses each license profile may use. FREE_PUBLIC admits only reviewed free licences.
+_PROFILE_LICENSES = {"FREE_PUBLIC": frozenset({"FREE_PUBLIC_REVIEWED"})}
+
+_OPTIONAL_SLOTS = (
+    EngineSlot("CanonSwap", "video", "unavailable", "UNREVIEWED",
+               "research slot: code/checkpoint licence not reviewed; not installed or downloaded"),
+    EngineSlot("3DGS", "3d", "unavailable", "UNREVIEWED",
+               "research slot: code/checkpoint licence not reviewed; not installed or downloaded"),
+    EngineSlot("DreamID-V", "video", "unavailable", "UNREVIEWED",
+               "research slot: code/checkpoint licence not reviewed; not installed or downloaded"),
+)
+
+
 class CapabilityRegistry:
     """A caller-populated snapshot, intentionally not connected to the app runtime."""
 
     def __init__(self) -> None:
         self._providers: dict[str, ProviderCapability] = {}
         self._assets: dict[str, AssetCapability] = {}
+        self._slots: dict[str, EngineSlot] = {slot.name: slot for slot in _OPTIONAL_SLOTS}
+
+    @property
+    def slots(self) -> Mapping[str, EngineSlot]:
+        return MappingProxyType(self._slots.copy())
+
+    def supports(self, name: str, *, media_kind: str, permissions: frozenset[str],
+                 visibility_tier: str, license_profile: str) -> tuple[bool, str]:
+        """(True, "") only for an available slot of this media kind, licence, tier and permissions."""
+        slot = self._slots.get(name)
+        if slot is None:
+            return False, "unknown engine slot"
+        if slot.status != "available":
+            return False, slot.reason
+        if slot.media_kind != media_kind:
+            return False, "media kind not supported by this engine"
+        if slot.license_status not in _PROFILE_LICENSES.get(license_profile, frozenset()):
+            return False, f"licence {slot.license_status} not admitted under {license_profile}"
+        if visibility_tier not in slot.visibility_tiers:
+            return False, "visibility tier not supported by this engine"
+        if not slot.required_permissions <= permissions:
+            return False, "missing required permissions"
+        return True, ""
 
     @property
     def providers(self) -> Mapping[str, ProviderCapability]:
-        return self._providers.copy()
+        return MappingProxyType(self._providers.copy())
 
     @property
     def assets(self) -> Mapping[str, AssetCapability]:
-        return self._assets.copy()
+        return MappingProxyType(self._assets.copy())
 
     def record_preflight(self, preflight: Mapping[str, object]) -> None:
         """Record names listed by existing preflight, without claiming 3D readiness."""
@@ -69,13 +132,16 @@ class CapabilityRegistry:
     ) -> AssetCapability:
         if not asset_id:
             raise ValueError("asset_id must be non-empty")
+        if not isinstance(asset, ModelAsset):
+            raise TypeError("asset must be a ModelAsset")
+        geometry_ok = _topology_ok(asset, with_uv=False)
         capability = AssetCapability(
             asset_id=asset_id,
             asset_hash=asset.provenance.asset_hash,
-            geometry_validated=True,
-            uv_validated=True,
+            geometry_validated=geometry_ok,
+            uv_validated=geometry_ok and asset.uv is not None and _topology_ok(asset, with_uv=True),
             synthetic=asset.provenance.synthetic,
-            support=dict(support or {}),
+            support=MappingProxyType(dict(support or {})),
             provenance_status=provenance_status,
         )
         self._assets[asset_id] = capability

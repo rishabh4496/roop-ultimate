@@ -267,10 +267,19 @@ class Endpoints(unittest.TestCase):
         self.elsewhere = os.path.join(self.tmp, "elsewhere")
         self.result = _write(os.path.join(self.out, "result.png"))
         self.secret = _write(os.path.join(self.elsewhere, "secret.png"))
+        from pathlib import Path
+        from roop import provenance_v2
+        self._key_patch = mock.patch.object(
+            provenance_v2, "local_signing_key_path",
+            return_value=Path(self.tmp) / "test_ed25519.key")
+        self._key_patch.start()
+        provenance_v2.publish_local_receipt(
+            self.result, disclosure="Synthetic test media", generator_version="test")
         self._saved_out = getattr(self.roop_globals, "output_path", None)
         self.roop_globals.output_path = self.out
 
     def tearDown(self):
+        self._key_patch.stop()
         self.roop_globals.output_path = self._saved_out
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -358,10 +367,12 @@ class Endpoints(unittest.TestCase):
 
     def test_add_path_is_confined_in_share_mode(self):
         import api_access
+        from fastapi.testclient import TestClient
         api_access.set_policy(api_access.AccessPolicy(share=True, token="t"))
         try:
-            r = self.client.post("/api/target/add_path", json={"paths": [self.secret]},
-                                 headers={"Authorization": "Bearer t"})
+            with TestClient(self.api.app, client=("127.0.0.1", 50001)) as local:
+                r = local.post("/api/target/add_path", json={"paths": [self.secret]},
+                               headers={"Authorization": "Bearer t"})
             self.assertEqual(r.json()["added"], [])
             self.assertIn("outside the allowed folders", r.json()["rejected"][0]["why"])
         finally:

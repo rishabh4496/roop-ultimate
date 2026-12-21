@@ -1,0 +1,5 @@
+$ app/env/Scripts/python.exe scripts/verification/check_api_mock_parity.py 
+[cwd: .]
+[exit: 0]
+[parity] backend routes 199 | mock routes 164 | frame keys backend 59 / mock 19
+[parity] OK

@@ -331,9 +331,27 @@ class XSeg3MaskCache:
     """
 
     GEOM_TOLERANCE_PX = 1.8     # pixels in 256 coordinate frame
+    POSE_TOLERANCE_DEG = 2.5    # degrees delta in yaw/pitch/roll
     CONFIDENCE_TOLERANCE = 0.15 # confidence drop threshold
     FLUX_TOLERANCE = 12.0       # mean absolute intensity delta (hand/object entry)
     MAX_TRACKS = 64
+
+    @staticmethod
+    def _extract_pose(target_face: Optional[Any]) -> Tuple[float, float, float]:
+        """Extract (yaw, pitch, roll) in degrees from InsightFace `pose` ([pitch, yaw, roll])."""
+        if target_face is None:
+            return 0.0, 0.0, 0.0
+        raw = (target_face.get('pose') if isinstance(target_face, dict)
+               else getattr(target_face, 'pose', None))
+        if raw is None:
+            return 0.0, 0.0, 0.0
+        try:
+            arr = np.asarray(raw, dtype=np.float64).reshape(-1)
+            if arr.size >= 3 and np.isfinite(arr[:3]).all():
+                return float(arr[1]), float(arr[0]), float(arr[2])
+        except (TypeError, ValueError):
+            pass
+        return 0.0, 0.0, 0.0
 
     def __init__(self, enabled: bool = True):
         self.enabled = bool(enabled)
@@ -394,6 +412,15 @@ class XSeg3MaskCache:
             if dist > self.GEOM_TOLERANCE_PX:
                 self.misses += 1
                 return False, None, f"geom_delta({dist:.2f}px)"
+
+        # 2. Pose check (yaw, pitch, roll delta in degrees)
+        cur_yaw, cur_pitch, cur_roll = self._extract_pose(target_face)
+        dy = cur_yaw - state.yaw
+        dp = cur_pitch - state.pitch
+        dr = cur_roll - state.roll
+        if max(abs(dy), abs(dp), abs(dr)) > self.POSE_TOLERANCE_DEG:
+            self.misses += 1
+            return False, None, f"pose_delta(y={dy:.1f},p={dp:.1f},r={dr:.1f})"
 
         # 3. Confidence check
         cur_conf = 1.0
@@ -470,12 +497,13 @@ class XSeg3MaskCache:
                 oldest_key = min(self._cache.keys(), key=lambda k: self._cache[k].frame_idx)
                 del self._cache[oldest_key]
 
+            yaw, pitch, roll = self._extract_pose(target_face)
             self._cache[key] = CachedMaskState(
                 canonical_mask_256=mask_256.copy(),
                 landmarks=kps_copy,
-                yaw=0.0,
-                pitch=0.0,
-                roll=0.0,
+                yaw=yaw,
+                pitch=pitch,
+                roll=roll,
                 confidence=conf,
                 fingerprint=fp,
                 frame_idx=frame_idx
@@ -484,3 +512,70 @@ class XSeg3MaskCache:
 
 # Module singleton cache instance
 MASK_CACHE = XSeg3MaskCache(enabled=True)
+
+
+# ==============================================================================
+# 4. Motion-Compensated Temporal Stabilizer (XSeg3TemporalStabilizer)
+# ==============================================================================
+
+class XSeg3TemporalStabilizer:
+    """Per-track motion-compensated exponential moving average stabilizer.
+
+    Eliminates boundary chatter and edge shimmer across video frames while
+    respecting contiguity and sudden occlusion onset.
+    """
+
+    RESET_FLUX_THRESHOLD = 0.35  # Sudden mask change (hand sweep) resets filter
+
+    def __init__(self, alpha: float = 0.85, enabled: bool = True):
+        self.alpha = float(np.clip(alpha, 0.1, 1.0))
+        self.enabled = bool(enabled)
+        self._history: Dict[str, Tuple[int, np.ndarray]] = {}  # key -> (frame_idx, mask)
+        self._lock = threading.Lock()
+
+    def clear(self):
+        with self._lock:
+            self._history.clear()
+
+    def stabilize(
+        self,
+        track_id: Optional[Union[str, int]],
+        current_mask: np.ndarray,
+        frame_idx: int,
+        kps: Optional[np.ndarray] = None
+    ) -> np.ndarray:
+        """Temporally smooth mask across contiguous frames."""
+        if not self.enabled or track_id is None or current_mask is None:
+            return current_mask
+
+        key = str(track_id)
+        with self._lock:
+            prev = self._history.get(key)
+            if prev is None:
+                self._history[key] = (frame_idx, current_mask.copy())
+                return current_mask
+
+            prev_frame_idx, prev_mask = prev
+
+            # Strict contiguity guard: only blend if immediately preceding frame
+            if frame_idx != prev_frame_idx + 1 or prev_mask.shape != current_mask.shape:
+                self._history[key] = (frame_idx, current_mask.copy())
+                return current_mask
+
+            # Occlusion flux guard: if mask changed dramatically (e.g. hand entered), reset immediately
+            mad = float(np.mean(np.abs(current_mask - prev_mask)))
+            if mad > self.RESET_FLUX_THRESHOLD:
+                self._history[key] = (frame_idx, current_mask.copy())
+                return current_mask
+
+            # Motion-compensated EMA blend
+            # current_mask is fresh observation, prev_mask is smoothed history
+            smoothed = cv2.addWeighted(current_mask, self.alpha, prev_mask, 1.0 - self.alpha, 0.0)
+            smoothed = np.clip(smoothed, 0.0, 1.0)
+
+            self._history[key] = (frame_idx, smoothed)
+            return smoothed
+
+
+# Module singleton stabilizer instance
+TEMPORAL_STABILIZER = XSeg3TemporalStabilizer(alpha=0.85, enabled=True)

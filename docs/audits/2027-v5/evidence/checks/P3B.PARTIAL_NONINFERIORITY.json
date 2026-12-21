@@ -1,0 +1,20 @@
+{
+  "stage_id": "P3B",
+  "check_id": "P3B.PARTIAL_NONINFERIORITY",
+  "status": "UNVERIFIED",
+  "evidence_kind": "artifact",
+  "summary": "The P3B compositor suite passed (188 passed, 1 warning), but its component fixtures do not provide a matched partial-profile versus frontal quality, texture, and temporal comparison.",
+  "command_ids": [
+    "P3B.compositor-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/logs/P3B-compositor-tests-20261220T191212Z.log",
+    "app/tests/test_mask_occlusion.py",
+    "app/tests/test_stage5_restore_regions.py"
+  ],
+  "missing_evidence": [
+    "Matched authorized partial-profile and frontal fixtures with preserved target motion.",
+    "Frozen calibration thresholds and paired measurements for quality, texture detail, mask-boundary behavior, and temporal stability."
+  ],
+  "evidence": "Current synthetic component tests do not establish noninferiority on matched partial and frontal output. This check remains UNVERIFIED."
+}

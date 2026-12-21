@@ -1,0 +1,18 @@
+COMMAND: python ../scripts/cleanup.py --help
+CWD: app
+EXIT=0
+STDOUT:
+usage: cleanup.py [-h] [--report] [targets ...]
+
+Reclaim regenerable disk space.
+
+positional arguments:
+  targets     one or more of: dev-leftovers, project-caches, old-uploads, old-
+              renders, quality-evidence, uploads, pinokio-temp, pkg-caches,
+              pycache, trt-stale, trt-all, logs, build
+
+options:
+  -h, --help  show this help message and exit
+  --report    only show what could be freed
+
+STDERR:

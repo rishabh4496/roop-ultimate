@@ -1,0 +1,16 @@
+{
+  "stage_id": "P2B",
+  "check_id": "P2B.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "Independent read-only review and delta re-review P2B_FinalReviewer_20261220 returned PASS_WITH_LIMITS (P2B-02,03,04,06,08,09,11 resolved; P2B-01,05 remainder,07,10 carried forward).",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.json",
+    "docs/audits/2027-v5/evidence/reviews/P2B-independent-review-20261220-final.md"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P2B.INDEPENDENT-REVIEW.json"
+  ],
+  "evidence": "Independent read-only review and delta re-review P2B_FinalReviewer_20261220 returned PASS_WITH_LIMITS (P2B-02,03,04,06,08,09,11 resolved; P2B-01,05 remainder,07,10 carried forward)."
+}

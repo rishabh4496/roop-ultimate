@@ -135,7 +135,8 @@ class ThePreambleCannotWedgeTheApp(unittest.TestCase):
         def boom():
             raise RuntimeError("preamble failed")
 
-        with mock.patch.object(controller, "start", boom):
+        with mock.patch.object(api, "_terms_refusal", return_value=None), \
+                mock.patch.object(controller, "start", boom):
             api._run_swap({})
 
         self.assertFalse(api._progress["processing"],

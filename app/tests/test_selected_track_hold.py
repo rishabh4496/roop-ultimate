@@ -104,7 +104,7 @@ PERSON_1 = _unit(0, 1, 0, 0)
 
 
 def _run(faces, target_datas, groups, selected_groups, *, bindings=None,
-         hold=HOLD, selected_index=0, num_sources=1):
+         hold=HOLD, selected_index=0, num_sources=1, calibrated_margin=None):
     """`bindings` maps a face's `track` attribute to a bound source index."""
     binding = None
     if bindings is not None:
@@ -113,7 +113,9 @@ def _run(faces, target_datas, groups, selected_groups, *, bindings=None,
         faces, target_datas, groups, selected_groups, selected_index,
         num_sources, THRESHOLD,
         identity_match=_identity_match, unreliable=_unreliable,
-        track_binding=binding, hold_threshold=hold)
+        track_binding=binding, hold_threshold=hold,
+        assignment_margin=calibrated_margin,
+        assignment_margin_calibrated=calibrated_margin is not None)
 
 
 class AHardFrameOfTheSelectedPersonIsHeld(unittest.TestCase):
@@ -164,13 +166,13 @@ class AHardFrameOfTheSelectedPersonIsHeld(unittest.TestCase):
 
 
 class AHoldNeverOutranksAConfirmedMatch(unittest.TestCase):
-    """1:1 assignment still holds, and the tiers are ordered."""
+    """The tiers are ordered when a synthetic calibrated margin is supplied."""
 
     def test_the_confirmed_face_takes_the_person(self):
         confirmed = _Face(_at_distance(PERSON_0, 0.30), track=1)
         borderline = _Face(_at_distance(PERSON_0, 0.80), track=2)
         r = _run([borderline, confirmed], [_Face(PERSON_0)], [0], {0},
-                 bindings={1: 0, 2: 0})
+                 bindings={1: 0, 2: 0}, calibrated_margin=0.0)
         self.assertEqual(r.pending, [(0, 1)])
         self.assertEqual(r.reasons[1], sr.SWAPPED)
         # the held face lost the person, and says so -- it is not reported as a
@@ -180,7 +182,8 @@ class AHoldNeverOutranksAConfirmedMatch(unittest.TestCase):
     def test_one_person_still_swaps_at_most_one_face(self):
         a = _Face(_at_distance(PERSON_0, 0.80), track=1)
         b = _Face(_at_distance(PERSON_0, 0.85), track=2)
-        r = _run([a, b], [_Face(PERSON_0)], [0], {0}, bindings={1: 0, 2: 0})
+        r = _run([a, b], [_Face(PERSON_0)], [0], {0}, bindings={1: 0, 2: 0},
+                 calibrated_margin=0.0)
         self.assertEqual(len(r.pending), 1)
         self.assertEqual(r.pending[0], (0, 0))          # the closer one
 
@@ -201,7 +204,7 @@ class TheBindingHasToBeForThisPerson(unittest.TestCase):
     def test_a_track_bound_to_this_person_is_held(self):
         face = _Face(_at_distance(PERSON_0, 0.80), track=7)
         r = _run([face], self.targets, self.groups, {0, 1},
-                 bindings={7: 0}, num_sources=2)
+                 bindings={7: 0}, num_sources=2, calibrated_margin=0.0)
         self.assertEqual(r.reasons[0], sr.SWAPPED_TRACK_HOLD)
         self.assertEqual(r.source_for_face(0), 0)
 

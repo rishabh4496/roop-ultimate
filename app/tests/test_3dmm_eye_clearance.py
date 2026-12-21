@@ -90,3 +90,12 @@ def test_radial_clearance_does_not_pull_an_already_clear_vertex_inward():
 
     assert result.valid
     assert np.array_equal(result.vertices_H, vertex)
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

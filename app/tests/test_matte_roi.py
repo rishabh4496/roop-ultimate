@@ -285,6 +285,86 @@ class TestMultiFaceFrames:
                 np.testing.assert_array_equal(canvas, ref[y0:y1, x0:x1])
 
 
+
+def test_protection_exception_restores_immutable_original_plate(monkeypatch):
+    from roop.pipeline_manager import PipelineManager
+
+    frame, crop, M, landmarks, offsets = scenario(
+        np.random.default_rng(402), 1280, 720, 640, 360, 230, 0, 25)
+    target = np.full_like(frame, 19)
+    plate = np.full_like(frame, 211)
+    stub = Stub()
+    target_face = object()
+    stub._tls.frame_faces = [target_face, object()]
+    monkeypatch.setenv("ROOP_BLEND_ROI_MATTE", "0")
+    monkeypatch.setenv("ROOP_GRAIN_MATCH", "0")
+
+    def fail_protection(*args, **kwargs):
+        raise RuntimeError("synthetic protection failure")
+
+    monkeypatch.setattr(PipelineManager, "protect_frame_non_targets", fail_protection)
+    out = stub.paste_upscale(
+        crop, crop, M, target, 1, offsets, face_landmarks=landmarks,
+        target_face=target_face, original_plate=plate)
+
+    np.testing.assert_array_equal(out, plate)
+    assert out is not plate
+
+
+@pytest.mark.parametrize("bad_value", [np.nan, np.inf, -np.inf])
+def test_nonfinite_composite_pixels_restore_original_plate(monkeypatch, bad_value):
+    from roop import linear_blend
+
+    frame, crop, M, landmarks, offsets = scenario(
+        np.random.default_rng(403), 1280, 720, 640, 360, 230, 0, 25)
+    target = np.full_like(frame, 19)
+    plate = np.full_like(frame, 211)
+    stub = Stub()
+    monkeypatch.setenv("ROOP_BLEND_ROI_MATTE", "1")
+    monkeypatch.setenv("ROOP_GRAIN_MATCH", "0")
+    monkeypatch.setenv("ROOP_COMPOSITING_ENGINE", "0")
+
+    def nonfinite_blend(paste, target_roi, matte):
+        return np.full(target_roi.shape, bad_value, dtype=np.float32)
+
+    monkeypatch.setattr(linear_blend, "blend", nonfinite_blend)
+    out = stub.paste_upscale(
+        crop, crop, M, target, 1, offsets, face_landmarks=landmarks,
+        original_plate=plate)
+
+    changed = np.any(out != target, axis=2)
+    assert changed.any(), "the synthetic face ROI should have been exercised"
+    np.testing.assert_array_equal(out[changed], plate[changed])
+    np.testing.assert_array_equal(out[~changed], target[~changed])
+
+
+
+def test_nonfinite_composite_without_plate_leaves_target_untouched(monkeypatch):
+    from roop import linear_blend
+
+    frame, crop, M, landmarks, offsets = scenario(
+        np.random.default_rng(404), 1280, 720, 640, 360, 230, 0, 25)
+    target = np.full_like(frame, 19)
+    stub = Stub()
+    monkeypatch.setenv("ROOP_BLEND_ROI_MATTE", "1")
+    monkeypatch.setenv("ROOP_GRAIN_MATCH", "0")
+    monkeypatch.setenv("ROOP_COMPOSITING_ENGINE", "0")
+    monkeypatch.setattr(
+        linear_blend, "blend",
+        lambda paste, target_roi, matte: np.full(target_roi.shape, np.nan, dtype=np.float32))
+
+    out = stub.paste_upscale(
+        crop, crop, M, target, 1, offsets, face_landmarks=landmarks)
+
+    np.testing.assert_array_equal(out, target)
+
+
+def test_process_face_passes_plate_to_both_paste_paths():
+    with open(os.path.join(APP, "roop", "ProcessMgr.py"), encoding="utf-8") as fh:
+        source = fh.read()
+    assert source.count("stage4=stage4_layer, original_plate=plate)") == 2
+
+
 def load_tests(loader, tests, pattern):
     from tests.unittest_shim import load_tests_for
     return load_tests_for(globals())

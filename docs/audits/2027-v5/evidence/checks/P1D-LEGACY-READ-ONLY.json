@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1D",
+  "check_id": "P1D-LEGACY-READ-ONLY",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "Legacy archives are never written in place: migration requires a different output path, with regression tests.",
+  "command_ids": [
+    "P1D.archive-tests"
+  ],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1D-LEGACY-READ-ONLY.json"
+  ],
+  "evidence": "Legacy archives are never written in place: migration requires a different output path, with regression tests."
+}

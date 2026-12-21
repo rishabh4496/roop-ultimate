@@ -360,6 +360,11 @@ class TestRealOnnxRuntime:
 
 def _op_fake(monkeypatch, plan):
     from roop import optimized_processor as op
+    from roop import model_integrity
+
+    # These tests exercise provider fallback with a fake ORT; model admission
+    # is covered by the P1B boundary tests.
+    monkeypatch.setattr(model_integrity, "require_admitted_model_file", lambda path: str(path))
     fake = FakeOrt((TENSORRT_EP, CUDA_EP, CPU_EP), plan)
     fake.SessionOptions = lambda: types.SimpleNamespace(
         graph_optimization_level=None, intra_op_num_threads=1, inter_op_num_threads=1)

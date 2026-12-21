@@ -49,14 +49,22 @@
   "model_changes": [],
   "schema_version": 2,
   "tracked_file_hashes": {
+    "app/artifact_registry.json": "97ac9913025119bbb03b612c9d378549923f6fc162d6f079566f3a790b1da206",
+    "app/install_state.py": "cfe527b2a787190fdd63d3908a8d4066458ba221b8407c99b2c8ed0f48c9a136",
     "app/provision_runtime.py": "adc1dd66ee9bb2b995050e196c628b46c213de095e217b24df04b8dcbf7bdb7d",
-    "app/requirements.txt": "9da96b92e8018ff8ac6350b7d4f69608ee44039c51197bd5e935493d8eaf7192",
-    "app/update_health.py": "7e9323cee2b05a60f14b8c71970263c6904209dfffb0f64333c30f9342f1304e",
-    "app/update_manager.py": "1cb7e22a0b1af74d1f59dc20e91f2fa50d8ea8e4937ba3661661bf1e77cf3b9b",
+    "app/requirements.txt": "ef3f23a97ad1d7e953d1f7665df8a42ebe2f333839db52c20c70fe79c11a8606",
+    "app/roop/provenance_v2.py": "d72dc32957c663a6a7a2f848d57ea486bc9dcba72d8ae51d930f3efcc26f32bc",
+    "app/update_health.py": "e73c1c0b66194dc7954798a5a7a98487e01299f39c44abe36f8689866afd4560",
+    "app/update_lock.py": "1bb03c14574ec40047992b84cc5202f73306bfb0534dc8c7da52975b1dbb457f",
+    "app/update_manager.py": "f6e0f5f36cd3527362edff48cef96bec9094ff71c4e5ec043b1a6a05f5027265",
+    "app/verify_ort.py": "d4bd68188f6149a3feb5d617c635e4966d35bd4c309f4239b100892f5b85bb64",
+    "react-ui-v2/package-lock.json": "0c048994afc04cee72b2d4504d2529cef1b9d86ebe81dba8a8dff4e0b35a962e",
+    "react-ui-v2/package.json": "71c6619404992bf891a89c28683a3e56a9ad780ef2cc30988eeba20ff20e57e7",
     "react-ui/package-lock.json": "b4c0ca82d1fad70fdb39209ff84c8f949671ec0bc7c2739db60f8f43ca9ab87d",
     "react-ui/package.json": "67143ee4696a870b4104e8e3211e5ac89de39f00282f4704885274bdb219ca90",
+    "react-ui/scripts/verify-build.mjs": "d7c7b89886ade426690c1c522f8090b2d1d607743cf010291e2b1fb834668cf7",
     "scripts/fix_tensorrt.js": "1084ea447a5076b65469ca2b4824142245946908620c0c11d960531f5a0721ac",
     "torch.js": "fc11d982a64ed659e0fe8f40e46bb11d163afb5262ed8a6784dc9d2e4c534006",
-    "update.js": "915ed310a887b5665285bca88d1b0f71df18aabb388b5ee5e57479613dc07cd4"
+    "update.js": "0683b395139f02c434f6dae5a114ad6f9c900dc29cca63ab4f6677d32af8a549"
   }
 }

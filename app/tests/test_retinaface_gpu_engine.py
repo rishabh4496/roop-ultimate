@@ -13,6 +13,7 @@ import queue
 import sys
 import threading
 import types
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -328,15 +329,37 @@ def test_provider_order_follows_the_app_policy(monkeypatch):
     assert eng._provider_order() == [Provider.CPU]
 
 
-def test_model_resolution_prefers_the_registry_copy_and_falls_back_loudly(monkeypatch, capsys):
+def test_model_resolution_prefers_registry_and_denies_unadmitted_fallback(monkeypatch):
     eng._import_face_engine()
+    import face_engine.models.zoo as zoo
+    registry_path = os.path.join(os.path.dirname(APP), '.cache', 'models', 'retinaface_r50.onnx')
+
+    class Registry:
+        def ensure(self, _model):
+            return registry_path
+
+    monkeypatch.setattr(zoo, 'build_default_registry', Registry)
     path, from_registry = eng._resolve_model()
     # the copy the compiled engine is stamped against (<repo>/.cache/models), not app/models
-    assert from_registry and path.replace('\\', '/').endswith('.cache/models/retinaface_r50.onnx')
-    import face_engine.models.zoo as zoo
+    assert from_registry and path == registry_path
     monkeypatch.setattr(zoo, 'build_default_registry', lambda: (_ for _ in ()).throw(OSError('offline')))
-    path, from_registry = eng._resolve_model()
-    assert not from_registry and path.replace('\\', '/').endswith('app/models/retinaface_r50.onnx')
+    from roop.model_integrity import DownloadError
+    with pytest.raises(DownloadError, match='not uniquely admitted'):
+        eng._resolve_model()
+
+
+def test_unadmitted_fallback_never_reaches_detector_constructor(monkeypatch):
+    import face_engine.models.zoo as zoo
+    from roop.model_integrity import DownloadError
+
+    monkeypatch.setattr(eng, '_pool', None)
+    monkeypatch.setattr(torch.cuda, 'is_available', lambda: True)
+    monkeypatch.setattr(eng, '_import_face_engine', lambda: object())
+    monkeypatch.setattr(zoo, 'build_default_registry', lambda: (_ for _ in ()).throw(OSError('offline')))
+    with mock.patch.object(eng, '_Instance') as construct:
+        with pytest.raises(DownloadError, match='not uniquely admitted'):
+            eng._ensure_pool()
+        construct.assert_not_called()
 
 
 def test_pool_refuses_without_cuda_instead_of_returning_no_faces(monkeypatch):

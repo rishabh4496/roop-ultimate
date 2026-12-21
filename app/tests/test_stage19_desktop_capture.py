@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from unittest import mock
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -125,6 +126,7 @@ class TestLivecamApiEndpoints(unittest.TestCase):
     def setUpClass(cls):
         from starlette.testclient import TestClient
         import api
+        cls.api = api
         cls.client = TestClient(api.app)
 
     def test_livecam_sources(self):
@@ -158,8 +160,10 @@ class TestLivecamApiEndpoints(unittest.TestCase):
             "monitor_index": 0,
             "crop": {"x": 0, "y": 0, "width": 320, "height": 240},
             "detector_interval": 6,
+            "consent_attested": True,
         }
-        res_start = self.client.post("/api/livecam/start", json=payload)
+        with mock.patch.object(self.api._intended_use, "acknowledged", return_value=True):
+            res_start = self.client.post("/api/livecam/start", json=payload)
         self.assertEqual(res_start.status_code, 200)
 
         # Check status
@@ -175,6 +179,25 @@ class TestLivecamApiEndpoints(unittest.TestCase):
         self.assertEqual(res_stop.status_code, 200)
         st_after = self.client.get("/api/livecam/status").json()
         self.assertFalse(st_after.get("active"))
+
+    def test_livecam_start_refuses_stale_terms_before_camera_start(self):
+        import api_access
+        import roop
+        from types import SimpleNamespace
+
+        virtualcam = SimpleNamespace(cam_active=False, start_live_camera=mock.Mock())
+        old_policy = api_access._policy
+        try:
+            api_access.set_policy(api_access.AccessPolicy(share=False))
+            with mock.patch.object(self.api._intended_use, "acknowledged", return_value=False) as acknowledged:
+                with mock.patch.object(roop, "virtualcam", virtualcam, create=True):
+                    response = self.client.post("/api/livecam/start", json={"source_type": "monitor"})
+            self.assertEqual(response.status_code, 403)
+            self.assertTrue(response.json()["terms_required"])
+            acknowledged.assert_called_once_with(self.api.roop_globals.CFG)
+            virtualcam.start_live_camera.assert_not_called()
+        finally:
+            api_access.set_policy(old_policy)
 
 
 if __name__ == "__main__":

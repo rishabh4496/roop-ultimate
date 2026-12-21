@@ -744,7 +744,14 @@ def get_face_crop_for_mask(frame_num, files, faceset_index=None, target_face_ind
     import base64 as _b64
     import cv2 as _cv2
     import numpy as _np
-    from roop.face_util import get_first_face, get_all_faces, align_crop
+    from roop.face_util import (
+        get_first_face,
+        get_all_faces,
+        align_crop,
+        face_rotation_action,
+        rotation_improves_upright,
+    )
+    from roop.ProcessMgr import ProcessMgr
     import roop.globals
 
     if faceset_index is None:
@@ -773,6 +780,13 @@ def get_face_crop_for_mask(frame_num, files, faceset_index=None, target_face_ind
                     best_idx = i
         return best_face, best_idx
 
+    def _cutout(frame, x0, y0, x1, y1):
+        x0 = max(0, int(_np.floor(x0)))
+        y0 = max(0, int(_np.floor(y0)))
+        x1 = min(frame.shape[1], int(_np.ceil(x1)))
+        y1 = min(frame.shape[0], int(_np.ceil(y1)))
+        return frame[y0:y1, x0:x1]
+
     def _get_aligned_crop_params(frame, target_face=None):
         """Detect or use *target_face* in *frame*, return (aligned_frame, kps, swap_fn)."""
         if frame is None:
@@ -780,6 +794,32 @@ def get_face_crop_for_mask(frame_num, files, faceset_index=None, target_face_ind
         face = target_face if target_face is not None else get_first_face(frame)
         if face is None or not hasattr(face, 'kps') or face.kps is None:
             return None, None, None
+        if getattr(roop.globals, 'autorotate_faces', False) and getattr(face, 'bbox', None) is not None:
+            action = face_rotation_action(face, frame.shape[:2])
+            if action is not None:
+                x0, y0, x1, y1 = [float(v) for v in face.bbox[:4]]
+                offs = int(max(x1 - x0, y1 - y0) * 0.25)
+                x0m = max(0, int(_np.floor(x0 - offs)))
+                y0m = max(0, int(_np.floor(y0 - offs)))
+                x1m = min(frame.shape[1], int(_np.ceil(x1 + offs)))
+                y1m = min(frame.shape[0], int(_np.ceil(y1 + offs)))
+                if x1m > x0m and y1m > y0m:
+                    cut = frame[y0m:y1m, x0m:x1m]
+                    rot = ProcessMgr.apply_rotation(cut, action)
+                    rotfaces = get_all_faces(rot, rescue=False) or []
+                    rotface = ProcessMgr._match_rotated_face(
+                        face, rotfaces, action, x1m - x0m, y1m - y0m, x0m, y0m)
+                    if (rotface is not None and getattr(rotface, 'kps', None) is not None
+                            and rotation_improves_upright(face, rotface)):
+                        _x0, _y0, _x1, _y1, _offs, _act = x0, y0, x1, y1, offs, action
+                        def _swap_fn(swp, __x0=_x0, __y0=_y0, __x1=_x1, __y1=_y1,
+                                     __offs=_offs, __act=_act):
+                            c = _cutout(swp, __x0 - __offs, __y0 - __offs,
+                                        __x1 + __offs, __y1 + __offs)
+                            if not c.size:
+                                return swp
+                            return ProcessMgr.apply_rotation(c, __act)
+                        return rot, rotface.kps, _swap_fn
         return frame, face.kps, lambda swp: swp
 
     def _crop_with_kps(frame, kps):
@@ -2249,6 +2289,10 @@ def translate_swap_mode(dropdown_text):
     return "all"
 
 
+from update_lock import runtime_lease_guard
+
+
+@runtime_lease_guard
 def start_swap( output_method, enhancer, detection, keep_frames, wait_after_extraction, skip_audio, face_distance, blend_ratio,
                 selected_mask_engine, clip_text, processing_method, no_face_action, vr_mode, autorotate, restore_original_mouth, num_swap_steps, upsample, mask_json,
                 use_3d_recon=False, mask_per_frame_json="",

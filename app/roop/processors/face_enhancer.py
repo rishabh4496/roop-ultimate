@@ -24,7 +24,7 @@ from roop.trt_engine import TensorRTInferenceSession
 
 LOGGER = logging.getLogger("roop.face_enhancer")
 GPEN_MODEL_NAME = "GPEN-BFR-512.onnx"
-GPEN_MODEL_URL = "https://huggingface.co/countfloyd/deepfake/resolve/main/GPEN-BFR-512.onnx"
+GPEN_MODEL_URL = "https://huggingface.co/CountFloyd/deepfake/resolve/main/GPEN-BFR-512.onnx"
 GPEN_INPUT_SIZE = 512
 GPEN_INPUT_PROFILE = {
     "min": "input:1x3x512x512",
@@ -189,6 +189,8 @@ class GPENEnhancer:
                 conditional_download(os.path.dirname(self.model_path), [GPEN_MODEL_URL])
             except Exception as exc:
                 raise FileNotFoundError(self.model_path) from exc
+        from roop.model_integrity import require_admitted_model_file
+        self.model_path = require_admitted_model_file(self.model_path)
         cache_dir = os.path.abspath(os.environ.get(
             "ROOP_TRT_CACHE_DIR",
             os.path.join(os.path.dirname(self.model_path), "trt_cache"),

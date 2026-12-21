@@ -69,6 +69,10 @@ ok('the measured host backends carry milliseconds',
 // ── the markup ───────────────────────────────────────────────────────────────
 const markup = html(React.createElement(ProviderMatrixView, { matrix }));
 const t = text(markup);
+const sampleMarkup = html(React.createElement(ProviderMatrixView, { matrix, mockSample: true }));
+ok('mock sample result identifies the fixture and device scope',
+  text(sampleMarkup).includes('Mock sample from the checked-in RTX 4070 fixture; these are not measurements from this device.'));
+ok('real result does not receive a mock sample warning', !t.includes('Mock sample from the checked-in RTX 4070 fixture'));
 ok('the view renders every stage name', matrix.stages.every((s) => t.includes(s.stage)), t.slice(0, 300));
 ok('the view prints unavailable arms with their reasons', matrix.arms.filter((a) => !a.available).every((a) => t.includes(a.reason)));
 ok('the view carries the backend\'s caveat about serial figures', t.includes('not a pipeline fps'));

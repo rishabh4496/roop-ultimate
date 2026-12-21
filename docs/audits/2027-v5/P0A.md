@@ -1,0 +1,100 @@
+# P0A — Baseline inventory and behavior contract
+
+**Historical review: FAIL for the prior receipt/manifest. Current review: PASS_WITH_LIMITS for the P0A audit snapshot. Stage status: pending full-ledger validation.** The current independent review is [`P0A-independent-review-current-20261219.json`](evidence/reviews/P0A-independent-review-current-20261219.json), SHA-256 `65a504775adfc299d17abaf5c1ee9fbd15fdf68bd8623340521a5bca43ac91d3`; it binds receipt snapshot `dd02521fb25428ac069f71447cfdf24fe885893b4785c4f5afd91c59d06d464c` and the final manifest `04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222`. The older review SHA-256 `3b5cd80ffd2118bb4585dea9f0aa0c3bf82effbbfcf2530d4a654c8c0b121c22` remains historical only. Baseline `0a1581153bab653d8c7257df8d6b3fd2736d8c83`. Historical receipt: [`P0A-historical.json`](P0A-historical.json).
+
+
+## Current receipt evidence package
+
+| Required check ID | Current status | Canonical check record | Required command IDs | Check-record SHA-256 | Evidence scope / limitation |
+|---|---|---|---|---|---|
+| `P0A.REPO-INVENTORY` | **PASS_WITH_LIMITS** | [`P0A.REPO-INVENTORY.json`](evidence/checks/P0A.REPO-INVENTORY.json) | `P0A.git-head`, `P0A.git-status`, `P0A.git-files`, `P0A.submodules`, `P0A.gitlink-inventory`, `P0A.recent-log`, `P0A.python-version`, `P0A.node-version`, `P0A.npm-version` | `fd9ca0329c31fe03bed1068017daf994d49c5f05fadee8f04d920e20e01a5bc7` | Tracked-tree, file, ownership, LFS and gitlink inventory artifacts are recorded. The new index scan exited 0 and found zero gitlink entries. `git submodule status` exited 66 in MSYS and `npm --version` exited 127; the baseline status log is dirty, so no clean-worktree claim is made. |
+| `P0A.RUNTIME-ENTRYPOINTS` | **PASS_WITH_LIMITS** | [`P0A.RUNTIME-ENTRYPOINTS.json`](evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json) | `P0A.runtime-stage-grep`, `P0A.launcher-grep` | `db1d7f48bcdfc9c92b4af71bf67d1bae5794b4a23a2aa7d8949a4c51362ed808` | The recorded S1-S4 and launcher source-grep commands completed successfully and are linked to the static import/dynamic-loader inventories. This is source-level evidence only; no runtime path or actual S1-S4 render was verified. |
+| `P0A.API-MOCK-PARITY` | **PASS_WITH_LIMITS** | [`P0A.API-MOCK-PARITY.json`](evidence/checks/P0A.API-MOCK-PARITY.json) | — | `0f59b5db5abda714e85a6c32aeabaacd3d95351391db7c49f5bcc9d28821b31e` | The recorded parity command exited 0. Route and UI/mock coverage artifacts are source-level inventories: 329 of 330 wrapper callsites were mapped, one POST endpoint is missing, and response semantics/runtime acceptance remain unverified. |
+| `P0A.GENERATED-SETTINGS-MANIFEST` | **PASS_WITH_LIMITS** | [`P0A.GENERATED-SETTINGS-MANIFEST.json`](evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json) | — | `07d4c33fbc664f57b153739d0587abb9526c127e7f4e14add39ac4e6bd2fb6b8` | The settings generator and update-manifest re-verification logs both exited 0. Settings schema, consumer and defaults-diff inventories are attached; active/effective behavior and semantic consumer closure remain unverified. |
+| `P0A.INDEPENDENT-REVIEW` | **PASS_WITH_LIMITS** | [`P0A.INDEPENDENT-REVIEW.json`](evidence/checks/P0A.INDEPENDENT-REVIEW.json) | — | `2924a7fd3b1b9e3ab14118cad1ad44766a867618ce90b6357f56e9d405d5d4db` | Current reviewer `p0a_current_independent_review_20261220` returned PASS_WITH_LIMITS for the frozen audit package. The review is hash-bound and limits runtime, rights and hardware claims to the evidence actually inspected. |
+
+### Canonical acceptance rows
+
+| Check ID | Status | Canonical evidence path |
+|---|---|---|
+| P0A.REPO-INVENTORY | PASS_WITH_LIMITS | docs/audits/2027-v5/evidence/checks/P0A.REPO-INVENTORY.json |
+| P0A.RUNTIME-ENTRYPOINTS | PASS_WITH_LIMITS | docs/audits/2027-v5/evidence/checks/P0A.RUNTIME-ENTRYPOINTS.json |
+| P0A.API-MOCK-PARITY | PASS_WITH_LIMITS | docs/audits/2027-v5/evidence/checks/P0A.API-MOCK-PARITY.json |
+| P0A.GENERATED-SETTINGS-MANIFEST | PASS_WITH_LIMITS | docs/audits/2027-v5/evidence/checks/P0A.GENERATED-SETTINGS-MANIFEST.json |
+| P0A.INDEPENDENT-REVIEW | PASS_WITH_LIMITS | docs/audits/2027-v5/evidence/checks/P0A.INDEPENDENT-REVIEW.json |
+
+`P0A.INDEPENDENT-REVIEW` is required and now has a current hash-bound PASS_WITH_LIMITS review. The earlier `audit_p1_runtime` FAIL remains immutable historical evidence for an older receipt and manifest; it does not override the current review. The fresh review supports the P0A audit package with explicitly scoped carry-forward findings, but the stage is accepted only if the refreshed full ledger validates and advances `next_stage` to P0B.
+
+### Historical independent review (not current-snapshot approval)
+
+- Review JSON: [`P0A-independent-review-20261220.json`](evidence/reviews/P0A-independent-review-20261220.json), SHA-256 `3b5cd80ffd2118bb4585dea9f0aa0c3bf82effbbfcf2530d4a654c8c0b121c22`.
+- Companion Markdown: [`P0A-independent-review-20261220.md`](evidence/reviews/P0A-independent-review-20261220.md), SHA-256 `fff5f4f70fc2760a278eca935e19f3fa3ed90047c6860f9274a5caeff1633293`.
+- The review decision is `FAIL` and binds receipt SHA-256 `ab2a62c97119d32bc143fbf635e778489e7d435990da3bb07f530bb2a2123885` and manifest SHA-256 `969e80884a6aa8ea6c7b996d77a7bbef87903914dbccc3cfb2c26f81bf05d5ae`. The final manifest SHA-256 is `04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222`; the review did not examine the final contract or the current package. Keep it immutable as historical evidence; the current review is documented in the next section.
+
+### Current independent review
+
+- Review JSON: [`P0A-independent-review-current-20261219.json`](evidence/reviews/P0A-independent-review-current-20261219.json), SHA-256 `65a504775adfc299d17abaf5c1ee9fbd15fdf68bd8623340521a5bca43ac91d3`.
+- Companion Markdown: [`P0A-independent-review-current-20261219.md`](evidence/reviews/P0A-independent-review-current-20261219.md), SHA-256 `50d1f1ac415bb7d10cd876d729ffa5a43feaeda6c6d583c71bc284993ce6d390`.
+- The reviewer verified all 43 evidence-artifact entries and 11 command-log entries; 19 omitted P0A evidence paths have been added to `changed_paths`. The sole mutable-contract byte mismatch is explicitly bounded. This PASS_WITH_LIMITS verdict accepts the audit evidence for planning and carries later-scope gaps; it is not runtime, model-rights, hardware or release qualification.
+
+### Required read-only command evidence
+
+| Manifest command ID | Exit | Log | Log SHA-256 | Recorded outcome |
+|---|---:|---|---|---|
+| `P0A.git-head` | `0` | [`P0A.git-head.log`](evidence/P0A.git-head.log) | `448b944592704d9201853935b5b9d83a17004e32ebe4300371aec65749898432` | exit 0; baseline commit recorded |
+| `P0A.git-status` | `0` | [`P0A.git-status.log`](evidence/P0A.git-status.log) | `bb480773875a239959b7a452e752533e691a38f44545b2a44ce8da5b77034ed3` | exit 0; captured worktree is dirty |
+| `P0A.git-files` | `0` | [`P0A.git-files.log`](evidence/P0A.git-files.log) | `0a349ad94c26770195a0ecac69c3801965181f913f6cd3474efab86d3bdeb5e2` | exit 0; tracked-path inventory captured |
+| `P0A.submodules` | `66` | [`P0A.submodules.log`](evidence/P0A.submodules.log) | `dfa30298dca18697cc7a72b2194183642f6cff41103f8030419b78b89504b294` | exit 66; MSYS Named BaseObjects permission error |
+| `P0A.recent-log` | `0` | [`P0A.recent-log.log`](evidence/P0A.recent-log.log) | `ed1fb1e9f5c0e654e1c4b811d6813f73ce64580e0bd70426eb7674097514c44b` | exit 0; five commits captured |
+| `P0A.python-version` | `0` | [`P0A.python-version.log`](evidence/P0A.python-version.log) | `4c8807930bb5c57a72aa4f9e80efcbb3456106b6e65287d6a19cacf881afed67` | exit 0; Python 3.15.2 |
+| `P0A.node-version` | `0` | [`P0A.node-version.log`](evidence/P0A.node-version.log) | `651afd232a6c3af14bb3f23d188493c83c581be4970b84ff6a47714866e3ad7b` | exit 0; Node v26.13.0 |
+| `P0A.npm-version` | `127` | [`P0A.npm-version.log`](evidence/P0A.npm-version.log) | `599ee1af440a9a4a82f7fe46f04e095269168e0101eafdcaa06e8b33e0c2c026` | exit 127; npm unavailable |
+| `P0A.runtime-stage-grep` | `0` | [`P0A.runtime-stage-grep.log`](evidence/P0A.runtime-stage-grep.log) | `be2a15018e7f8f0e7481adde1d571fecbe0e195ac4d48c7c533f34c1e501941b` | exit 0; static source matches captured |
+| `P0A.launcher-grep` | `0` | [`P0A.launcher-grep.log`](evidence/P0A.launcher-grep.log) | `33ff29e7fc5c8f891bfa34c581af1ebe5db8e7f7805a687112ff28dbb8fdc86e` | exit 0; static launcher matches captured |
+| `P0A.gitlink-inventory` | `0` | [`P0A.gitlink-inventory.log`](evidence/P0A.gitlink-inventory.log) | `a24e3fc53f14b09d4945933711655b92037c7a5b4b7c3ed664bec4640add648b` | exit 0; zero mode-160000 gitlink entries |
+
+`P0A.submodules` and `P0A.npm-version` are non-mandatory commands but did not complete successfully; their failures remain explicit limitations. `P0A.gitlink-inventory` was run for this reconciliation and found no index entries with mode `160000`. The baseline `P0A.git-status` log is dirty; this packet makes no clean-worktree claim.
+
+### Supplementary re-verification logs
+
+- [`P0A-reverify-collect.log`](evidence/P0A-reverify-collect.log), SHA-256 `ff75c02426f422e0ca5a16d3bac0bc772885e9abf24602f2f8d943c5c3fc30df`: exit 3; 3,830 collected, 161 collection errors.
+- [`P0A-reverify-light.log`](evidence/P0A-reverify-light.log), SHA-256 `5351f1d45095015c0e15dc801767f76e26788de50d3f403746fc99ea66d22213`: exit 2; 40 collection errors, 291 skipped, 232 deselected.
+- [`P0A-reverify-distributed-render.log`](evidence/P0A-reverify-distributed-render.log), SHA-256 `ba782d01d618338b1711b8f9ed2c2e01dc89594d45a55674a3a009687bd5b89b`: 31 synthetic tests passed; a shutdown traceback followed the pytest summary.
+- [`P0A-reverify-api-mock-parity.log`](evidence/P0A-reverify-api-mock-parity.log), SHA-256 `cea485449e775592202588115a4ce809d158207a1ee33ab78dcb2c8e6d6cff95`: parity command exited 0.
+- [`P0A-reverify-update-manifest.log`](evidence/P0A-reverify-update-manifest.log), SHA-256 `79fc58955e7346c04e78e12cad249fb5a03e3f48a2c5e76159c45ee403126d5e`: generated update manifest check exited 0.
+- [`P0A-reverify-settings-generated.log`](evidence/P0A-reverify-settings-generated.log), SHA-256 `6a5586aa259283cb7bfcbbb6b6fcb195f76942e3a5ba6f38f1daed17f5a951ff`: generated settings check exited 0.
+
+The six supplementary re-verification transcripts above retain their original bytes and hashes. Their historical wrapper labels do not use the canonical `COMMAND:`, `CWD:`, `EXIT=` header; they remain supplementary hash-addressed artifacts and are not represented as manifest command results.
+
+### Hash-chain hold
+
+Current manifest digest is `04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222`. The shared ledger and P0B dependency must bind the final P0A receipt digest before progression. The full ledger still includes later-stage receipt/evidence gaps and unassigned candidate paths; those must be tracked without treating them as stage acceptance. This report does not itself advance `next_stage`.
+
+## Gate disposition
+
+- **Inventory:** 2,612 tracked blobs and 147 tree objects reconciled. No submodules/tracked symlinks; seven tracked LFS image pointers. Owner map covers all tracked paths, but its per-file dynamic-reference status is explicitly `UNVERIFIED`.
+- **Deletion:** `SAFE_DELETE` is empty. Keep every unverified path protected; do not advance P0B until the full ledger accepts P0A; keep hygiene reversible and do not run cleanup against owner data.
+- **S1–S4:** static call graph and actual CPU/GPU/FFmpeg handoffs documented in the contract. S4 is final output verification, not a live member of `stage_telemetry.STAGES`; extracted-frame, GIF, live-camera and distributed-render routes do not share the ordinary file path.
+- **Observed defects/risks:** queued `_run_swap` bypasses `/api/swap` intended-use refusal (queue benchmark guard exists); queue/project audit found fail-open pending-input hashing, checkpoint-controlled segment deletion without containment validation, and queue persistence failures reported as enqueue success and segment-join success despite failed duration verification; V2 source/target intake can report success after partial/all rejection; V2 TermsGate marks fetch failure acknowledged while the backend still rejects render; mock output deletion and faceset mutation contracts diverge from V2/production; FaceBank default apply imports an absent `roop.api_state.new_target_reference_face_id`; V1's provider benchmark caller POSTs a route that the mock defines only as GET, so its fallback returns 404; the V1 launcher can accept stale `dist/index.html` after a failed build; telemetry counts attempts as outcomes; distributed final remux bypasses the regular finalizer; model rights remain incomplete; V2 update/build coverage is absent; settings API accepts and persists public `config_file` updates while V1 reset-all can select the synthetic defaults path, and config-only stability settings are omitted from `Settings.save()`; API access relies on loopback by default, share-mode bearer tokens travel over HTTP, and hostname-only Origin checks leave conditional WebSocket cross-origin exposure untested; Faceset V2's writer omits pose-bank metadata that its adjacent contract comment and tests expect, with missing selector symbols found only by source search; 3DMM validation permits mutable geometry after cached certification, its fallback excludes unexpected stage exceptions, and the named setup check can install packages and report success without retrying imports. No source fix or runtime reproduction occurred.
+- **Face Engine integration findings:** the main app unconditionally imports the Face Engine model-catalog package (and ONNX Runtime) at API startup; FE also imports app/roop modules despite its standalone README claim. Its TensorRT compiler overwrites the precision-surgeon graph with the original graph. The app and FE model caches are separate, FE acquisition may try a separate download before app fallback, license metadata is not enforcement, CPU fallback is not proven, and a profiler failure can produce a fixed provenance hash reported `status: ok`. Source audit only; no runtime/network/model verification.
+- **Static coverage snapshots:** 1,445 tracked Python files parsed with zero AST parse errors; 569 JS/TS files scanned; 18,769 import edges, 6,844 resolved to tracked files; 11,925 external or unresolved; 89 dynamic-loader sites. Reviewer sampling found a false resolution at `app/roop/face_bank.py:400`; it imports absent `roop.api_state.new_target_reference_face_id`, defined instead in `app/target_person_state.py:20`. The static graph row is corrected to unresolved, but reachability is not closed; Python and JS/TS LSP lookups were unavailable because no configured language-server executable was installed. The route catalog reports 199 backend routes and 164 V1 mock routes from a scanner that omits modular registrations; 323 setting keys have schema/text indexes and direct syntax sites (53 with Python config attributes, 163 with literal config accesses, 34 with UI member/string sites; syntax only). The route inventory contains 330 HTTP-wrapper callsites: 329 are literal static source matches. The remaining callsite is the computed `POST /api/${action}` at `react-ui/src/App.jsx:313`; its action keys source-resolve to `pause`, `resume` and `stop`, whose backend POST handlers are at `app/api.py:6148`, `:6170` and `:6189`. This is source-level resolution, not a static literal match or proof the call executed. The mock source supplement records handler registrations; `POST /api/settings/benchmark_threads` remains absent. Response contracts and runtime acceptance remain unverified. These are static inventories, not proof of all active consumers, runtime routes or deletable files.
+- **Defaults comparison:** `evidence/P0A-default-settings-diff.tsv` (SHA-256 `a773da0247b74ad534c064ec8cfe6d632a9182066d9b0e70725d5065459c9fba`) records 326 union rows: 136 equal, 28 value differences, 158 synthetic API-response-only fields (including public `config_file`), two template-only keys, and two schema-only config settings. The shipped template has 166 keys; synthetic `_public_settings` returns 322 fields; the schema has 323. Shipped `use_3d_recon` and `use_source_bank` are `true`, synthetic defaults are `false`; this does not prove production 3D integration. The read-only comparison used a synthetic missing config path, made no HTTP request, and fell back to CPU with `max_threads=3` because NVIDIA/TensorRT runtime dependencies are absent.
+- **Baseline checks:** 31 synthetic distributed-render tests passed; static API/mock parity and settings/update manifest checks passed. Python collection has 160 baseline errors in the app-only probe and 40 in the light-profile probe. Finalizer tests are unavailable without `torch`. Distributed-render tests are synthetic; no multi-GPU render, V2 build, live browser, actual user-media render, or RTX 3060 Laptop validation was available.
+- **Swarm/review:** the current independent reviewer `p0a_current_independent_review_20261220` returned PASS_WITH_LIMITS for the P0A audit snapshot (JSON SHA `65a504775adfc299d17abaf5c1ee9fbd15fdf68bd8623340521a5bca43ac91d3`). The older FAIL review remains historical and is preserved. Static/settings/runtime/hardware/legal findings remain explicit; no runtime or release pass is claimed.
+
+## Carry-forward limitations (do not block unrelated stage progression)
+
+1. Per-file dynamic/build/packaging/test/docs references and semantic classification of all 323 settings remain incomplete or `UNVERIFIED`; protect uncertain paths and close only the items needed by later stages.
+2. Baseline collection failures, missing runtime dependencies/config/V2 build, authorized fixtures, and unavailable hardware remain `NOT_RUN`/`UNVERIFIED`; do not report them as passes. Qualify only the actual scope in P0D/P1/P4/P7/P8.
+3. Unknown model rights block use, acquisition, or distribution of the affected asset; unrelated software and disabled capability work may proceed. Security, privacy, data-loss, and core-correctness issues block only the affected capability and its dependent production path until fixed or disabled.
+4. The historical P0A review verdict `FAIL` is retained with exact hashes and reviewed receipt/manifest digests; the current P0A independent review is PASS_WITH_LIMITS and its carry-forward items remain open with named later owners. `end_sha` remains `null` until a reviewed final commit; no commit or push occurs before required suites and final checks.
+
+## Current review carry-forward
+
+- P0B / CI-install-runtime packaging: baseline tree is dirty; ignored data roots, resource storage and reparse points were not separately enumerated.
+- P0D / CI-install-runtime packaging: collection errors; app runtime and V2 build remain unverified. P0D / React V2-V1 contract: one V1 POST mock route is missing. P0D / settings-schema persistence: settings semantics and per-file dynamic/build/test/docs closure are incomplete.
+- P1A / model-dependency-license: model rights remain unverified. P7A / API-access security: intended-use and consent gaps remain open. P8F / queue-project-job: checkpoint deletion containment and persistence/finalization findings remain source-level. P8G / CI-install-runtime packaging: RTX 3060 and L3-L5 qualification remain unverified.
+
+## Evidence boundaries
+
+The available Python and synthetic FFmpeg checks use only repository code and test-created temporary media. Missing runtime dependencies/config/build, absent RTX 3060 hardware and unavailable authorized fixtures remain `UNVERIFIED` carry-forward limitations, not inferred passes. No install, download, update, model load, user-media access, app-config read or real render occurred. Exact command-level results and unlogged baseline attempts are disclosed in `P0A.json`; no absent test log was hashed.

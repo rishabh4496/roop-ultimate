@@ -1,0 +1,17 @@
+{
+  "stage_id": "P1F",
+  "check_id": "P1F-DISABLED-PATH-PARITY",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "command",
+  "summary": "Unqualified assets leave the 3D path disabled; no real footage parity run.",
+  "command_ids": [
+    "P1F.geometry-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/tests/test_3dmm_e2e_pipeline.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1F-DISABLED-PATH-PARITY.json"
+  ],
+  "evidence": "Unqualified assets leave the 3D path disabled; no real footage parity run."
+}

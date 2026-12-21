@@ -266,8 +266,16 @@ def compute_adaptive_scaling(
     else:
         res_factor = 1.0
 
+    # Profile damping (|yaw| > 25 deg, per the docstring). Yaw is pose index 1 (pyr order, as
+    # face_pose_label reads it). shortcut: flat 0.80 past the limit, no graded falloff; tune on footage.
     pose_eye_factor = 1.0
     pose_edge_factor = 1.0
+    try:
+        yaw = float(np.asarray(getattr(target_face, "pose", None), dtype=float).reshape(-1)[1])
+    except (TypeError, ValueError, IndexError):
+        yaw = float("nan")
+    if np.isfinite(yaw) and abs(yaw) > 25.0:
+        pose_eye_factor = pose_edge_factor = 0.80
 
     # 3. Noise factor:
     noise_factor = 1.0

@@ -1,0 +1,16 @@
+{
+  "stage_id": "P1E",
+  "check_id": "P1E.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "First two reviews failed on journal loss; the final re-check passed with limits.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.json",
+    "docs/audits/2027-v5/evidence/reviews/P1E-independent-review-20261220-ledger.md"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1E.INDEPENDENT-REVIEW.json"
+  ],
+  "evidence": "First two reviews failed on journal loss; the final re-check passed with limits."
+}

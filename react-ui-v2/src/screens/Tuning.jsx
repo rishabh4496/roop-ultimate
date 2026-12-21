@@ -307,12 +307,13 @@ export function RecognitionPanel() {
   const providers = cur.providers || [];
   const spec = models.find((m) => m.key === model);
   const chosen = providers.find((p) => p.value === provider);
+  const modelUnavailable = !spec || spec.status !== 'ready';
   const dirty = model !== cur.selection?.model || provider !== cur.selection?.provider;
   const active = cur.active;
   const apply = async () => {
     setBusy(true);
     try {
-      // May download the model and build a TensorRT engine: minutes, not seconds.
+      // The backend requires an admitted local model; a cold TensorRT engine can still take minutes.
       const r = await postJSON('/api/recognition/set', { model_name: model, provider }, { timeout: 15 * 60 * 1000 });
       if (r?.after) setCur(r.after);
       setModels((await getJSON('/api/recognition/models')).models || []);
@@ -330,7 +331,7 @@ export function RecognitionPanel() {
       <div className="mt-2 grid grid-cols-2 gap-2">
         <label className="text-[11.5px] text-[var(--fg-dim)]">Model
           <select className="select mt-1" value={model} disabled={busy} onChange={(e) => setModel(e.target.value)} data-testid="recog-model">
-            {models.map((m) => <option key={m.key} value={m.key}>{m.display_name}{m.downloaded ? '' : ' (downloads)'}</option>)}
+            {models.map((m) => <option key={m.key} value={m.key}>{m.display_name}{m.status ? (m.status === 'ready' ? '' : ` (${m.status})`) : ''}</option>)}
           </select>
         </label>
         <label className="text-[11.5px] text-[var(--fg-dim)]">Acceleration
@@ -340,9 +341,10 @@ export function RecognitionPanel() {
         </label>
       </div>
       {spec?.description && <div className="mt-1 text-[11.5px] text-[var(--fg-faint)]">{spec.description}{spec.dim ? ` · ${spec.dim}-d` : ''}</div>}
+      {modelUnavailable && spec?.status_reason && <div className="mt-1 text-[11.5px] text-[var(--warn)]">{spec.status_reason}</div>}
       {chosen && !chosen.available && <div className="mt-1 text-[11.5px] text-[var(--warn)]">{chosen.reason || 'Unavailable on this machine'}: the engine would fall back.</div>}
       <div className="mt-2 flex items-center gap-2">
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !dirty} onClick={apply} data-testid="recog-apply">{busy ? <Loader2 size={13} className="animate-spin" /> : <Fingerprint size={13} />} {busy ? 'Loading (may download or build)…' : 'Apply'}</button>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !dirty || modelUnavailable} onClick={apply} data-testid="recog-apply">{busy ? <Loader2 size={13} className="animate-spin" /> : <Fingerprint size={13} />} {busy ? 'Loading / building engine…' : 'Apply'}</button>
         <span className="text-[11.5px] text-[var(--fg-faint)]">{active ? `Loaded: ${active.model || active.model_name} on ${(active.active_providers?.[0] || 'CPU').replace('ExecutionProvider', '')}${active.degraded ? ' (CPU fallback)' : ''}` : 'Nothing loaded yet'}</span>
       </div>
     </Panel>

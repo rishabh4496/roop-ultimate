@@ -1,0 +1,127 @@
+{
+  "reviewer_id": "P2B_FinalReviewer_20261220",
+  "writer_id": "antigravity-p2b-writer",
+  "stage": "P2B",
+  "title": "Independent read-only review and delta re-review of V5 P2B visibility-qualified alignment",
+  "decision": "PASS_WITH_LIMITS",
+  "decision_basis": "Independent read-only review caught P2B-01..P2B-11. Delta fixes P2B-02, P2B-03, P2B-04, P2B-06, P2B-08, P2B-09, P2B-11 and shape/finiteness parts of P2B-05 are verified in live files with fresh EXIT=0 logs (162 passed / 265 subtests; 47 passed / 5 subtests including tests/test_angles.py). P2B-01 (archived CANONICAL_FACE_3D_5 nose Y sign), P2B-05 remainder, P2B-07, and P2B-10 are carried forward explicitly alongside unverified production-caller/real-media limitations.",
+  "scope": "Read-only review and delta re-review of G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027 covering app/roop/visibility_alignment.py, app/roop/face_analyser.py, app/roop/face_util.py, app/tests/test_p2b_visibility_alignment.py, app/tests/test_p2b_crop_consumer.py, app/tests/test_visibility_alignment.py, and saved P2B logs.",
+  "file_hashes": {
+    "app/roop/visibility_alignment.py": "4123adc3824bb316dca51925f672a391447a71203109428676d96d6da6cfaf09",
+    "app/roop/face_analyser.py": "c1125f05e89d341540347b4a551783f46f2350737ee98858cf4fe146e6c5130f",
+    "app/roop/face_util.py": "9b1e6b43bf4e5835fe70dcc5f1a274346494debf716f48806b83bc623ee2e2fb",
+    "app/tests/test_p2b_visibility_alignment.py": "1123f3c71a22a0ffddbe209feef90d648c5fb0d6a78808a9776830f07fee27f6",
+    "app/tests/test_p2b_crop_consumer.py": "7b88e849943f8b06ae6916687d36be5eb2c60506b04e663aeba4e38e25ae3bd2",
+    "app/tests/test_visibility_alignment.py": "f0985ca41316eb3c681cd11b267fb4775fb3c733b91f135c3a6248d5a3abc7b3",
+    "docs/audits/2027-v5/evidence/logs/P2B-alignment-tests-20261220T185230Z.log": "832ec5c11865d26a17018db8256babeac87e8c14b765bc25e75e06e893b95333",
+    "docs/audits/2027-v5/evidence/logs/P2B-supplemental-20261220T185301Z.log": "9d3e8054fa67888c0c3ec8bc87ce2f932a2ff7992bc8509461e71d8d22498bdf"
+  },
+  "commands": [
+    {
+      "id": "P2B.alignment-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "python -m pytest app/tests/test_head_pose.py app/tests/test_pose_canonicalization.py app/tests/test_pose_quality.py app/tests/test_pose_shape.py app/tests/test_stage3_single_resample_paste.py app/tests/test_nonfrontal_mask_path.py app/tests/test_face_pose_source.py app/tests/test_engine3d_projection.py -q",
+      "result": "162 passed, 1 warning, 265 subtests passed in 6.17s, exit 0"
+    },
+    {
+      "id": "P2B.supplemental",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "python -m pytest app/tests/test_p2b_crop_consumer.py app/tests/test_p2b_visibility_alignment.py app/tests/test_visibility_alignment.py tests/test_angles.py -q",
+      "result": "47 passed, 1 warning, 5 subtests passed in 5.03s, exit 0"
+    }
+  ],
+  "findings": [
+    {
+      "id": "P2B-01",
+      "status": "carried_forward",
+      "severity": "high",
+      "owner": "P2B independent review",
+      "target_stage": "P4C",
+      "summary": "CANONICAL_FACE_3D_5[2,1] = -0.095 is unchanged because it is the exact archived constant from angle_maths.md:1530 and pinned by tests/test_angles.py; retains -35.0 deg frontal pitch bias vs ArcFace 5pt template in estimate_head_pose_pnp and inverted Z sign relative to OpenCV +Z away (matching _REF3D_68).",
+      "paths": ["app/roop/face_analyser.py:61"]
+    },
+    {
+      "id": "P2B-02",
+      "status": "resolved",
+      "severity": "high",
+      "summary": "weighted_umeyama_alignment now sanitizes non-finite and non-positive sar to 1.0.",
+      "paths": ["app/roop/face_analyser.py:260"]
+    },
+    {
+      "id": "P2B-03",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "align_crop and canonicalize_face_alignment accept sar=None and forward it to estimate_norm.",
+      "paths": ["app/roop/face_util.py:3337", "app/roop/face_analyser.py:435"]
+    },
+    {
+      "id": "P2B-04",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "weighted_similarity returns None on non-finite src/dst coordinates.",
+      "paths": ["app/roop/visibility_alignment.py:100"]
+    },
+    {
+      "id": "P2B-05",
+      "status": "carried_forward",
+      "severity": "medium",
+      "owner": "P2B independent review",
+      "target_stage": "P8G",
+      "summary": "Shape mismatch and src/dst finiteness checks added in weighted_umeyama_alignment; collinearity check and scale=1.0 fallback remain carried forward (not on the qualify_alignment/estimate_norm crop-fit path).",
+      "paths": ["app/roop/face_analyser.py:268", "app/roop/face_analyser.py:304"]
+    },
+    {
+      "id": "P2B-06",
+      "status": "resolved",
+      "severity": "medium",
+      "summary": "estimate_norm logs qualify_alignment abstention via roop.degrade.swallowed on both square and SAR paths; canonicalize_face_alignment surfaces alignment qualification fields in info when weights is not None.",
+      "paths": ["app/roop/face_util.py:3305", "app/roop/face_analyser.py:448"]
+    },
+    {
+      "id": "P2B-07",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P2B independent review",
+      "target_stage": "P8G",
+      "summary": "Test comment fixed; scaled floor 0.05/n still lets [1,1,0.05,0,0] pass weighted_similarity at n=5 while qualify_alignment rejects it via OCCLUDED_BELOW=0.50.",
+      "paths": ["app/roop/visibility_alignment.py:67"]
+    },
+    {
+      "id": "P2B-08",
+      "status": "resolved",
+      "severity": "low",
+      "summary": "lmk_display = np.asarray(lmk, dtype=np.float64).copy() prevents UFuncTypeError on int-dtype landmarks with non-unit SAR.",
+      "paths": ["app/roop/face_util.py:3312"]
+    },
+    {
+      "id": "P2B-09",
+      "status": "resolved",
+      "severity": "low",
+      "summary": "qualify_alignment checks finiteness of k, t, and w before counting visible_support.",
+      "paths": ["app/roop/visibility_alignment.py:278"]
+    },
+    {
+      "id": "P2B-10",
+      "status": "carried_forward",
+      "severity": "low",
+      "owner": "P2B independent review",
+      "target_stage": "P8G",
+      "summary": "_lmeds_similarity docstring mentions weighted median while computing unweighted np.median(r); sample_probability lacks h<2/w<2 and NaN guards.",
+      "paths": ["app/roop/visibility_alignment.py:47", "app/roop/visibility_alignment.py:143"]
+    },
+    {
+      "id": "P2B-11",
+      "status": "resolved",
+      "severity": "low",
+      "summary": "Added unit tests for collinear dst, non-finite src/dst/w, KinematicClamp +-180 seam wrap, weighted_umeyama_alignment sar/weights/shape/NaN, int-dtype lmk with sar=1.5, and align_crop sar/weights/predicted.",
+      "paths": ["app/tests/test_p2b_visibility_alignment.py:128"]
+    }
+  ],
+  "limitations": [
+    "No production caller passes real occlusion weights= or predicted= yet: app/roop/ProcessMgr.py:5878 calls canonicalize_face_alignment before self.process_mask runs at line 6400.",
+    "No authorized real partial-occlusion or profile-footage render test was executed; evidence covers unit/synthetic-pixel tests only.",
+    "CANONICAL_FACE_3D_5[2,1]=-0.095 retains a -35.0 deg frontal pitch bias vs the ArcFace 5pt template (archived constant from angle_maths.md:1530, carried as P2B-01).",
+    "Isolated app/roop/engine3d remains disabled (zero imports across app/roop/*.py and app/roop/processors/*.py).",
+    "weighted_umeyama_alignment still substitutes scale=1.0 on degenerate scale without a collinearity guard (P2B-05 remainder)."
+  ]
+}

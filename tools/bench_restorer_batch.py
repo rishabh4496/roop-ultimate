@@ -111,6 +111,26 @@ def collect_crops(n: int = 32, clips=CROP_CLIPS, cache: str = ""):
 ENGINE_DIR = APP / "output" / "restorer_fp16" / "engines"
 
 
+class NativeArm:
+    """A benchmark native arm that delegates admission to NativeSession."""
+
+    def __init__(self, label, name, model_path, engine_dir=None):
+        from roop.trt_native_runner import NativeSession
+        self.label = label
+        engine_dir = Path(engine_dir) if engine_dir is not None else ENGINE_DIR
+        try:
+            self.e = NativeSession(str(engine_dir / f"{name}.engine"), onnx_path=model_path)
+        except RuntimeError as exc:
+            raise SystemExit(f"{label}: native engine is not admitted: {exc}") from exc
+
+    def run(self, arr):
+        return self.e.run(arr)
+
+    def time_ms(self, arr, iters):
+        import torch
+        return self.e.time_ms(torch.from_numpy(arr).cuda().contiguous(), iters)
+
+
 def arms_main(args) -> int:
     """Score engine variants of the restorer on the same real crops against a CPU-FP32 reference, timed interleaved.
 
@@ -184,17 +204,6 @@ def arms_main(args) -> int:
             torch.cuda.synchronize()
             return (time.perf_counter() - t0) / iters * 1e3
 
-    class NativeArm:
-        def __init__(self, label, name):
-            from roop.trt_native_runner import NativeEngine
-            self.label, self.e = label, NativeEngine(str(ENGINE_DIR / f"{name}.engine"))
-
-        def run(self, arr):
-            return self.e.run(arr)
-
-        def time_ms(self, arr, iters):
-            return self.e.time_ms(torch.from_numpy(arr).cuda().contiguous(), iters)
-
     arms = []
     for spec in [a for a in args.arms.split(",") if a]:
         kind, arg, path = split(spec)
@@ -219,7 +228,7 @@ def arms_main(args) -> int:
                 out.append(p)
             arms.append(OrtArm(spec, path, out))
         elif kind == "native":
-            arms.append(NativeArm(spec, arg))
+            arms.append(NativeArm(spec, arg, path))
         else:
             raise SystemExit(f"unknown arm {spec!r}")
 

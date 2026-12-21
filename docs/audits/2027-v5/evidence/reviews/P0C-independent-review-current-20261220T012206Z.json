@@ -1,0 +1,184 @@
+{
+  "reviewer_id": "P0CIndependentReviewer_20261220T012206Z",
+  "writer_id": "P0C evidence package refresh",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent review of the frozen pre-integration P0C candidate. This is a conditional review recommendation for the evidence recorded at the bound receipt and manifest hashes; it is not P0C stage acceptance. The manifest-required final prefix validation must pass after this review is integrated before P0C may be accepted or P0D work may be recorded as progression.",
+  "reviewed_receipt_sha256": "3ab779a551913dcc7ed6013febb862270a77453bfa48021d679a91ce08d605c8",
+  "reviewed_manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+  "reviewed_artifacts": [
+    {
+      "path": "docs/audits/2027-v5/P0C.json",
+      "sha256": "3ab779a551913dcc7ed6013febb862270a77453bfa48021d679a91ce08d605c8"
+    },
+    {
+      "path": "docs/audits/2027-v5/P0C.md",
+      "sha256": "29e6fc6dfa056e8c8d365baa196ce73d748c8d23b153b679d4a2327988937b30"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-manifest.json",
+      "sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222"
+    },
+    {
+      "path": "docs/audits/2027-v5/stage-ledger.json",
+      "sha256": "d358df4fe43f4259ea396a5289b5871d6fa4df07888b00ebf5c9e5834b818533"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/v5-stage-ledger.schema.json",
+      "sha256": "884ca17bfec126c4d7b3d445771e1faace17d385b0c7547cdec353a2a555d022"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-synthetic-corpus.json",
+      "sha256": "395d97e8dc2b5e1a4f8ed77656391cfec5879d066a0b93cb9437d56169921054"
+    },
+    {
+      "path": "docs/audits/2027-v5/evidence/P0C-reference-runner.py",
+      "sha256": "9c087b8f3c914325875fbc8b63027fe6433c92081e106c1c740ee5bb181a60f3"
+    },
+    {
+      "path": "scripts/verification/validate_v5_stage_ledger.py",
+      "sha256": "65ee0993de97858d9ddac1e66760bf8e4fa0e9e61f3b70ac89dad0d8c248fac4"
+    },
+    {
+      "path": "tests/test_v5_stage_ledger.py",
+      "sha256": "e888f388ba06e5ae1ee36c24c1f1d59b05274aef28d4a6eaebf679a1c736625a"
+    },
+    {
+      "path": "tests/test_p0c_synthetic_corpus.py",
+      "sha256": "9d792028b0a904c0476e3b5e297403b551237735c7fd1219e8398e9e085a9a0d"
+    },
+    {
+      "path": "tools/p0c_quality_metrics.py",
+      "sha256": "3bb47c27c293fb2ad2ba57fd8ea30427b910fb1d4a300762142800b388494935"
+    },
+    {
+      "path": "app/tests/test_p0c_quality_metrics.py",
+      "sha256": "8793f9323c0c84441d9d3d26db0589130aa2c71bbfeea27b58ed58028cd4ad7b"
+    },
+    {
+      "path": "docs/audits/2027-v5/P0A.json",
+      "sha256": "79816890613cc96412661ff008edd1216e1979f4dc2fa46f3c8ed74fe849171d"
+    },
+    {
+      "path": "docs/audits/2027-v5/P0B.json",
+      "sha256": "2c0a13290c432d135de44fcfcebbd6c23f144a32c05e9cdad8bc66ee18f20f28"
+    }
+  ],
+  "method": {
+    "reviewed_contract": "roop_ultimate_2027_master_upgrade_playbook_v5.md:216-220; pinned P0C manifest contract",
+    "reviewed_scope": [
+      "P0C receipt and report",
+      "all six P0C canonical check records",
+      "schema-v2 ledger and deferred-path records",
+      "P0C manifest commands and check contracts",
+      "P0A/P0B dependency receipt bindings",
+      "current P0C test and command evidence",
+      "quality metric helper and focused test"
+    ],
+    "artifact_hashes_recomputed": 28,
+    "artifact_hash_mismatches": 0,
+    "current_present_command_log_hashes_recomputed": 4,
+    "command_log_hash_mismatches": 0,
+    "tests_rerun_by_reviewer": false,
+    "application_started_or_rendered": false,
+    "user_media_or_model_files_accessed": false,
+    "hardware_qualification_run": false
+  },
+  "command_evidence": [
+    {
+      "id": "P0C.reference-oracles",
+      "exit": 0,
+      "passed": 105,
+      "failed": 0,
+      "skipped": 0,
+      "log_sha256": "f180d69dcd378ed5e6b86e4abd9fe56fa1527a5edc6457a28065e28077b7bf59"
+    },
+    {
+      "id": "P0C.focused-tests",
+      "exit": 0,
+      "passed": 291,
+      "failed": 0,
+      "skipped": 1,
+      "subtests_passed": 3,
+      "log_sha256": "adce78804f99aacfae4170f9e69786a8dd8389bbbb612f49b12e2fbef15ca879"
+    },
+    {
+      "id": "P0C.ledger-tests",
+      "exit": 0,
+      "passed": 83,
+      "failed": 0,
+      "skipped": 1,
+      "log_sha256": "65ce71a24fe061dd45f5e456406bb02d1fa7334e57a2f392be3703d38e93ccdd"
+    },
+    {
+      "id": "P0C.markers",
+      "exit": 0,
+      "log_sha256": "25443e1d4653eb22d5fd31c6726b54b5cddb35de5d97b284ea1278bd7ed98066"
+    },
+    {
+      "id": "P0C.app-collect",
+      "status": "NOT_RUN",
+      "mandatory": false,
+      "reason": "Optional collection was not rerun in this refresh."
+    },
+    {
+      "id": "P0C.regression-benchmark",
+      "status": "NOT_RUN",
+      "mandatory": false,
+      "reason": "No authorized fixture, model setup, or hardware profile was available."
+    },
+    {
+      "id": "P0C.prefix-validation",
+      "status": "NOT_RUN",
+      "mandatory": true,
+      "reason": "Must run after the review and final receipt/ledger integration; no pass is claimed."
+    }
+  ],
+  "current_preintegration_validator": {
+    "command": "py -3.15 scripts/verification/validate_v5_stage_ledger.py docs/audits/2027-v5/stage-ledger.json --root .",
+    "exit": 1,
+    "valid": false,
+    "errors": 19,
+    "next_stage": "P0C",
+    "disposition": "This pre-integration run confirms P0C is blocked; its errors concern the pending receipt/review/gate reconciliation, required prefix command, and status-dependent limitations. It is not the final acceptance run."
+  },
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "The P0C evidence snapshot is internally hash-consistent: all 28 receipt-listed artifact hashes and all four current present command-log hashes match the bytes reviewed. The P0A and P0B receipt hashes referenced by P0C match their current receipt files."
+    },
+    {
+      "status": "resolved",
+      "summary": "The current evidence supports the scoped L0/L1 reference and synthetic-test claims: 105 reference cases, 291 focused tests with one skip and three subtests, and 83 ledger tests with one skip passed. The corpus artifact is metadata only, and no application-output quality claim is made."
+    },
+    {
+      "status": "carried_forward",
+      "summary": "UNVERIFIED P0C.QUALITY-METRICS: no authorized real-media benchmark or held-out comparison was run; synthetic tests do not establish app output quality. Owner P0C evidence package refresh; target P8G.",
+      "owner": "P0C evidence package refresh",
+      "target_stage": "P8G"
+    },
+    {
+      "status": "carried_forward",
+      "summary": "UNVERIFIED P0C.RUNTIME-LIMITATIONS: app runtime and hardware collection were not requalified; optional collection and benchmark are not current checks. Owner P0C evidence package refresh; target P0D.",
+      "owner": "P0C evidence package refresh",
+      "target_stage": "P0D"
+    },
+    {
+      "status": "carried_forward",
+      "summary": "No user media, app config, model files, GPU render, installation or owner data was accessed; no L3/L4 production or release claim is made.",
+      "owner": "P0C evidence package refresh",
+      "target_stage": "P8G"
+    }
+  ],
+  "acceptance_conditions": [
+    "Do not mark P0C accepted or progress the V5 ledger to P0D until the manifest-required P0C.prefix-validation command is recorded complete with exit code 0, skipped=false, and a hash-bound current log after this review and the final P0C receipt/check/ledger integration.",
+    "If the final prefix validator reports any error, retain P0C as blocked, correct the specific evidence or structural issue, then rerun the exact manifest command. This PASS_WITH_LIMITS review recommendation does not supersede validator evidence."
+  ],
+  "limitations": [
+    "The review did not rerun tests; it checked the current recorded logs and their hashes. Hash integrity does not authenticate the execution environment.",
+    "The same Windows symlink-dependent test is skipped in the focused suite and the ledger-only suite; link-boundary behavior remains unverified on this host.",
+    "The ledger test process emitted an ignored pyreadline3 teardown OSError after its successful test summary; the recorded process exit code is zero.",
+    "The optional app collection and regression benchmark were not run in this refresh. No app startup, inference, render, real-media comparison, or RTX 3060/RTX 4070 hardware qualification is claimed.",
+    "The current pre-integration validator result is invalid with 19 P0C errors. Final stage acceptance requires a new successful prefix validation after integration."
+  ],
+  "stage_acceptance": "NOT_ACCEPTED_PENDING_FINAL_PREFIX_VALIDATION"
+}

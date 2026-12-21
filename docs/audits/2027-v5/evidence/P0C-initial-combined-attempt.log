@@ -1,0 +1,2036 @@
+........................................................................ [ 21%]
+........................................................................ [ 43%]
+................................................................s.....F. [ 65%]
+.........................................................F..F...FFFFF [ 85%]
+FFFFFFFF...FFFFFFF..FF.........................                          [100%]
+================================== FAILURES ===================================
+________ test_cross_stage_ownership_conflict_and_declared_shared_path _________
+
+tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0')
+
+    def test_cross_stage_ownership_conflict_and_declared_shared_path(tmp_path):
+        a = receipt(tmp_path, "P0A", ownership=[{"path":"src/a.py","owner":"one"}])
+        b = receipt(tmp_path, "P0B", deps=[{"id":"P0A","receipt_sha256":hashlib.sha256(a.read_bytes()).hexdigest()}], ownership=[{"path":"src/a.py","owner":"two"}])
+        lp = tmp_path / "ledger.json"
+        def save():
+            entries = [{"stage_id":sid,"receipt":f"receipts/{sid}.json","sha256":hashlib.sha256((tmp_path/f"receipts/{sid}.json").read_bytes()).hexdigest()} for sid in ("P0A","P0B")]
+            lp.write_text(json.dumps({"playbook_sha256":PLAYBOOK_SHA,"manifest_sha256":hashlib.sha256(MANIFEST.read_bytes()).hexdigest(),"next_stage":"P0C","stages":entries}))
+        save(); assert not run(lp).valid
+        manifest=json.loads(MANIFEST.read_text()); manifest["stages"][1]["shared_paths"]=["src/a.py"]
+        mp=tmp_path/"manifest.json"; mp.write_text(json.dumps(manifest)); bdoc=json.loads(b.read_text()); bdoc["ledger_validation"]["dependency_receipt_hashes"]={"P0A":hashlib.sha256(a.read_bytes()).hexdigest()}; bdoc["ledger_validation"]["tier_evidence"].append({"tier":"L2","status":"PASS"}); b.write_text(json.dumps(bdoc)); save()
+        data=json.loads(lp.read_text()); data["manifest_sha256"]=hashlib.sha256(mp.read_bytes()).hexdigest(); lp.write_text(json.dumps(data))
+>       assert run(lp,mp).valid
+E       AssertionError: assert False
+E        +  where False = ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C').valid
+E        +    where ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C') = run(WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0/ledger.json'), WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0/manifest.json'))
+
+tests\test_v5_stage_ledger.py:247: AssertionError
+_ FixtureHookTests.test_the_insightface_face_really_cannot_be_pickled_directly _
+
+self = <tests.test_quality_harness.FixtureHookTests testMethod=test_the_insightface_face_really_cannot_be_pickled_directly>
+
+    def test_the_insightface_face_really_cannot_be_pickled_directly(self):
+        import pickle
+>       from insightface.app.common import Face
+E       ModuleNotFoundError: No module named 'insightface'
+
+app\tests\test_quality_harness.py:402: ModuleNotFoundError
+_ BenchmarkLabellingTests.test_audit_skips_a_missing_model_rather_than_running_another_file_under_its_name _
+
+self = <tests.test_quality_harness.BenchmarkLabellingTests testMethod=test_audit_skips_a_missing_model_rather_than_running_another_file_under_its_name>
+
+    def test_audit_skips_a_missing_model_rather_than_running_another_file_under_its_name(self):
+        spec = importlib.util.spec_from_file_location("hs_audit", os.path.join(self.TOOLS, "benchmark_hyperswap_audit.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["hs_audit"] = mod
+        spec.loader.exec_module(mod)
+>       runnable, skipped = mod.availability(download_missing=False)
+
+app\tests\test_quality_harness.py:458: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tools\benchmark_hyperswap_audit.py:69: in availability
+    from roop.processors.FaceSwapInsightFace import SWAP_MODELS
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    from contextlib import nullcontext
+    from roop.degrade import swallowed as _swallowed
+    from roop.gpu_recovery import is_fatal_cuda_error
+    import os
+    import threading
+    import time
+    
+    import roop.globals
+    import cv2
+    import numpy as np
+>   import onnx
+E   ModuleNotFoundError: No module named 'onnx'
+
+app\roop\processors\FaceSwapInsightFace.py:11: ModuleNotFoundError
+---------------------------- Captured stdout call -----------------------------
+[Fallback] settings.py:_enable_tensorrt_runtime[nvidia]: ModuleNotFoundError: No module named 'nvidia' -- pip-installed NVIDIA runtime directories were not added
+__ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.0-0.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 0.0, jaw_x = 0.0
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.0-35.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 35.0, jaw_x = 0.0
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.0-70.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 70.0, jaw_x = 0.0
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+__ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.2-0.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 0.0, jaw_x = 0.2
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.2-35.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 35.0, jaw_x = 0.2
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.2-70.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 70.0, jaw_x = 0.2
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+__ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.4-0.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 0.0, jaw_x = 0.4
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.4-35.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 35.0, jaw_x = 0.4
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.4-70.0] __
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 70.0, jaw_x = 0.4
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 35.0, 70.0))
+    @pytest.mark.parametrize("jaw_x", (0.0, 0.2, 0.4))
+    def test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose(yaw_degrees, jaw_x):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (jaw_x, 0.0, 0.0))
+    
+>       state, diagnostics = solver.solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:262: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_profile_pose_uses_independently_certified_visible_rigid_contours[60.0] _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 60.0
+
+    @pytest.mark.parametrize("yaw_degrees", (60.0, 80.0, 100.0))
+    def test_profile_pose_uses_independently_certified_visible_rigid_contours(yaw_degrees):
+        asset, _, jaw_names = _asset_and_names()
+        calibration = _calibration()
+        weights = np.asarray(asset.weights, dtype=np.float64)
+        candidate_vertices = np.flatnonzero(weights[:, 1] <= 1e-7)
+        neutral = articulate(asset, np.asarray((0.35,)), np.empty(0),
+                             np.tile(np.eye(3), (2, 1, 1)))
+        common_visible = None
+        for angle in (60.0, 80.0, 100.0):
+            Q_view = so3_exp(np.asarray((0.0, np.deg2rad(angle), 0.0)))
+            R_view = head_rotation_to_camera(Q_view)
+            points_C = transform_head_points(neutral.vertices[candidate_vertices], R_view,
+                                             np.asarray((0.006, -0.004, 0.72)))
+            normals_C = neutral.vertex_normals[candidate_vertices] @ R_view.T
+            view = -points_C / np.linalg.norm(points_C, axis=1)[:, None]
+            visible_ids = set(map(int, candidate_vertices[
+                np.sum(normals_C * view, axis=1) > 0.0]))
+            common_visible = visible_ids if common_visible is None else common_visible & visible_ids
+        profile_vertices = np.asarray(sorted(common_visible), dtype=np.int32)
+        assert profile_vertices.size >= 4
+        profile_names = tuple(f"profile_rigid_{index}" for index in range(profile_vertices.size))
+        maps = dict(asset.landmark_maps)
+        maps.update({name: _vertex_map(asset.triangles, int(vertex))
+                     for name, vertex in zip(profile_names, profile_vertices)})
+        asset = replace(asset, landmark_maps=maps)
+        target = _target_identity(asset)
+        adjacency = _mesh_edges(asset)
+        triangles = np.asarray(asset.triangles, dtype=np.int64)
+        rigid_edges = np.asarray([
+            edge for edge, faces in adjacency.items()
+            if np.max(weights[triangles[np.asarray(faces, dtype=np.int64)], 1]) <= 1e-7
+        ], dtype=np.int32)
+        config = _config(profile_names, jaw_names, rigid_contour_chains={"rigid_outline": rigid_edges})
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        mesh = articulate(asset, target.beta, np.empty(0), np.tile(np.eye(3), (2, 1, 1)))
+        base_frame = _frame_for_pose(asset, target, profile_names, jaw_names, calibration,
+                                      Q, t, (0.0, 0.0, 0.0))
+        R_ch = head_rotation_to_camera(Q)
+        visible = {}
+        for name in profile_names:
+            mapping = asset.landmark_maps[name]
+            face = np.asarray(asset.triangles)[int(mapping.face_indices[0])]
+            bary = np.asarray(mapping.barycentric[0], dtype=np.float64)
+            point_H = bary @ mesh.vertices[face]
+            normal_H = bary @ mesh.vertex_normals[face]
+            point_C = transform_head_points(point_H, R_ch, t)
+            normal_C = normal_H @ R_ch.T
+            view = -point_C / np.linalg.norm(point_C)
+            if float(normal_C @ view) > 0.0:
+                visible[name] = base_frame.landmarks[name]
+        assert len(visible) >= 4
+        contours = _rigid_silhouette_oracle(asset, mesh, Q, t, calibration, rigid_edges)
+        assert contours
+        frame = PoseFrame(
+            track_id="profile-track", frame_id=0, pts=0.0,
+            image_size=calibration.image_size, landmarks=visible,
+            rigid_contours={"rigid_outline": contours}, d_face_px=130.0,
+            identity_association_confidence=1.0)
+>       state, diagnostics = PoseSolver(config).solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:336: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_profile_pose_uses_independently_certified_visible_rigid_contours[80.0] _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 80.0
+
+    @pytest.mark.parametrize("yaw_degrees", (60.0, 80.0, 100.0))
+    def test_profile_pose_uses_independently_certified_visible_rigid_contours(yaw_degrees):
+        asset, _, jaw_names = _asset_and_names()
+        calibration = _calibration()
+        weights = np.asarray(asset.weights, dtype=np.float64)
+        candidate_vertices = np.flatnonzero(weights[:, 1] <= 1e-7)
+        neutral = articulate(asset, np.asarray((0.35,)), np.empty(0),
+                             np.tile(np.eye(3), (2, 1, 1)))
+        common_visible = None
+        for angle in (60.0, 80.0, 100.0):
+            Q_view = so3_exp(np.asarray((0.0, np.deg2rad(angle), 0.0)))
+            R_view = head_rotation_to_camera(Q_view)
+            points_C = transform_head_points(neutral.vertices[candidate_vertices], R_view,
+                                             np.asarray((0.006, -0.004, 0.72)))
+            normals_C = neutral.vertex_normals[candidate_vertices] @ R_view.T
+            view = -points_C / np.linalg.norm(points_C, axis=1)[:, None]
+            visible_ids = set(map(int, candidate_vertices[
+                np.sum(normals_C * view, axis=1) > 0.0]))
+            common_visible = visible_ids if common_visible is None else common_visible & visible_ids
+        profile_vertices = np.asarray(sorted(common_visible), dtype=np.int32)
+        assert profile_vertices.size >= 4
+        profile_names = tuple(f"profile_rigid_{index}" for index in range(profile_vertices.size))
+        maps = dict(asset.landmark_maps)
+        maps.update({name: _vertex_map(asset.triangles, int(vertex))
+                     for name, vertex in zip(profile_names, profile_vertices)})
+        asset = replace(asset, landmark_maps=maps)
+        target = _target_identity(asset)
+        adjacency = _mesh_edges(asset)
+        triangles = np.asarray(asset.triangles, dtype=np.int64)
+        rigid_edges = np.asarray([
+            edge for edge, faces in adjacency.items()
+            if np.max(weights[triangles[np.asarray(faces, dtype=np.int64)], 1]) <= 1e-7
+        ], dtype=np.int32)
+        config = _config(profile_names, jaw_names, rigid_contour_chains={"rigid_outline": rigid_edges})
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        mesh = articulate(asset, target.beta, np.empty(0), np.tile(np.eye(3), (2, 1, 1)))
+        base_frame = _frame_for_pose(asset, target, profile_names, jaw_names, calibration,
+                                      Q, t, (0.0, 0.0, 0.0))
+        R_ch = head_rotation_to_camera(Q)
+        visible = {}
+        for name in profile_names:
+            mapping = asset.landmark_maps[name]
+            face = np.asarray(asset.triangles)[int(mapping.face_indices[0])]
+            bary = np.asarray(mapping.barycentric[0], dtype=np.float64)
+            point_H = bary @ mesh.vertices[face]
+            normal_H = bary @ mesh.vertex_normals[face]
+            point_C = transform_head_points(point_H, R_ch, t)
+            normal_C = normal_H @ R_ch.T
+            view = -point_C / np.linalg.norm(point_C)
+            if float(normal_C @ view) > 0.0:
+                visible[name] = base_frame.landmarks[name]
+        assert len(visible) >= 4
+        contours = _rigid_silhouette_oracle(asset, mesh, Q, t, calibration, rigid_edges)
+        assert contours
+        frame = PoseFrame(
+            track_id="profile-track", frame_id=0, pts=0.0,
+            image_size=calibration.image_size, landmarks=visible,
+            rigid_contours={"rigid_outline": contours}, d_face_px=130.0,
+            identity_association_confidence=1.0)
+>       state, diagnostics = PoseSolver(config).solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:336: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_profile_pose_uses_independently_certified_visible_rigid_contours[100.0] _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 100.0
+
+    @pytest.mark.parametrize("yaw_degrees", (60.0, 80.0, 100.0))
+    def test_profile_pose_uses_independently_certified_visible_rigid_contours(yaw_degrees):
+        asset, _, jaw_names = _asset_and_names()
+        calibration = _calibration()
+        weights = np.asarray(asset.weights, dtype=np.float64)
+        candidate_vertices = np.flatnonzero(weights[:, 1] <= 1e-7)
+        neutral = articulate(asset, np.asarray((0.35,)), np.empty(0),
+                             np.tile(np.eye(3), (2, 1, 1)))
+        common_visible = None
+        for angle in (60.0, 80.0, 100.0):
+            Q_view = so3_exp(np.asarray((0.0, np.deg2rad(angle), 0.0)))
+            R_view = head_rotation_to_camera(Q_view)
+            points_C = transform_head_points(neutral.vertices[candidate_vertices], R_view,
+                                             np.asarray((0.006, -0.004, 0.72)))
+            normals_C = neutral.vertex_normals[candidate_vertices] @ R_view.T
+            view = -points_C / np.linalg.norm(points_C, axis=1)[:, None]
+            visible_ids = set(map(int, candidate_vertices[
+                np.sum(normals_C * view, axis=1) > 0.0]))
+            common_visible = visible_ids if common_visible is None else common_visible & visible_ids
+        profile_vertices = np.asarray(sorted(common_visible), dtype=np.int32)
+        assert profile_vertices.size >= 4
+        profile_names = tuple(f"profile_rigid_{index}" for index in range(profile_vertices.size))
+        maps = dict(asset.landmark_maps)
+        maps.update({name: _vertex_map(asset.triangles, int(vertex))
+                     for name, vertex in zip(profile_names, profile_vertices)})
+        asset = replace(asset, landmark_maps=maps)
+        target = _target_identity(asset)
+        adjacency = _mesh_edges(asset)
+        triangles = np.asarray(asset.triangles, dtype=np.int64)
+        rigid_edges = np.asarray([
+            edge for edge, faces in adjacency.items()
+            if np.max(weights[triangles[np.asarray(faces, dtype=np.int64)], 1]) <= 1e-7
+        ], dtype=np.int32)
+        config = _config(profile_names, jaw_names, rigid_contour_chains={"rigid_outline": rigid_edges})
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        t = np.asarray((0.006, -0.004, 0.72), dtype=np.float64)
+        mesh = articulate(asset, target.beta, np.empty(0), np.tile(np.eye(3), (2, 1, 1)))
+        base_frame = _frame_for_pose(asset, target, profile_names, jaw_names, calibration,
+                                      Q, t, (0.0, 0.0, 0.0))
+        R_ch = head_rotation_to_camera(Q)
+        visible = {}
+        for name in profile_names:
+            mapping = asset.landmark_maps[name]
+            face = np.asarray(asset.triangles)[int(mapping.face_indices[0])]
+            bary = np.asarray(mapping.barycentric[0], dtype=np.float64)
+            point_H = bary @ mesh.vertices[face]
+            normal_H = bary @ mesh.vertex_normals[face]
+            point_C = transform_head_points(point_H, R_ch, t)
+            normal_C = normal_H @ R_ch.T
+            view = -point_C / np.linalg.norm(point_C)
+            if float(normal_C @ view) > 0.0:
+                visible[name] = base_frame.landmarks[name]
+        assert len(visible) >= 4
+        contours = _rigid_silhouette_oracle(asset, mesh, Q, t, calibration, rigid_edges)
+        assert contours
+        frame = PoseFrame(
+            track_id="profile-track", frame_id=0, pts=0.0,
+            image_size=calibration.image_size, landmarks=visible,
+            rigid_contours={"rigid_outline": contours}, d_face_px=130.0,
+            identity_association_confidence=1.0)
+>       state, diagnostics = PoseSolver(config).solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:336: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_______ test_articulated_mesh_edges_cannot_be_declared_rigid_silhouette _______
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_articulated_mesh_edges_cannot_be_declared_rigid_silhouette():
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        adjacency = _mesh_edges(asset)
+        weights = np.asarray(asset.weights, dtype=np.float64)
+        edge = next(edge for edge in adjacency
+                    if np.max(weights[np.asarray(edge), 1]) > 0.0)
+        config = _config(rigid_names, jaw_names,
+                         rigid_contour_chains={"incorrect_rigid_outline": np.asarray((edge,), dtype=np.int32)})
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration,
+                                np.eye(3), np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0))
+        with pytest.raises(ValueError, match="articulated skinning influence"):
+>           PoseSolver(config).solve(asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:353: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_ test_low_evidence_is_lost_and_short_gap_passes_through_without_inventing_pose _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_low_evidence_is_lost_and_short_gap_passes_through_without_inventing_pose():
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        config = _config(rigid_names, jaw_names)
+        solver = PoseSolver(config)
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(35.0), 0.0), dtype=np.float64))
+        t = np.asarray((0.0, 0.0, 0.72), dtype=np.float64)
+        observed = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                   (0.0, 0.0, 0.0), frame_id=1, pts=0.0)
+>       valid, _ = solver.solve(asset, target, calibration, observed)
+
+app\tests\test_3dmm_pose_solver.py:421: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+______ test_observed_full_turn_reacquires_only_from_rigid_landmarks[0.0] ______
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 0.0
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 180.0, 360.0))
+    def test_observed_full_turn_reacquires_only_from_rigid_landmarks(yaw_degrees):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        solver = PoseSolver(_config(rigid_names, jaw_names))
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        frame_id = int(yaw_degrees // 180.0)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q,
+                                np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0),
+                                frame_id=frame_id, pts=frame_id * 0.1)
+        prior = None
+        history = []
+        if frame_id:
+            previous_Q = so3_exp(np.asarray((0.0, np.deg2rad((frame_id - 1) * 180.0), 0.0)))
+            previous_frame = _frame_for_pose(
+                asset, target, rigid_names, jaw_names, calibration, previous_Q,
+                np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0),
+                frame_id=frame_id - 1, pts=(frame_id - 1) * 0.1)
+            prior, _ = solver.solve(asset, target, calibration, previous_frame)
+            history = [prior]
+            if frame_id == 2:
+                zero_Q = np.eye(3)
+                zero_frame = _frame_for_pose(
+                    asset, target, rigid_names, jaw_names, calibration, zero_Q,
+                    np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0),
+                    frame_id=0, pts=0.0)
+                first, _ = solver.solve(asset, target, calibration, zero_frame)
+                history = [first, prior]
+>       state, diagnostics = solver.solve(asset, target, calibration, frame, prior=prior, history=history)
+
+app\tests\test_3dmm_pose_solver.py:476: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_____ test_observed_full_turn_reacquires_only_from_rigid_landmarks[180.0] _____
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 180.0
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 180.0, 360.0))
+    def test_observed_full_turn_reacquires_only_from_rigid_landmarks(yaw_degrees):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        solver = PoseSolver(_config(rigid_names, jaw_names))
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        frame_id = int(yaw_degrees // 180.0)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q,
+                                np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0),
+                                frame_id=frame_id, pts=frame_id * 0.1)
+        prior = None
+        history = []
+        if frame_id:
+            previous_Q = so3_exp(np.asarray((0.0, np.deg2rad((frame_id - 1) * 180.0), 0.0)))
+            previous_frame = _frame_for_pose(
+                asset, target, rigid_names, jaw_names, calibration, previous_Q,
+                np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0),
+                frame_id=frame_id - 1, pts=(frame_id - 1) * 0.1)
+>           prior, _ = solver.solve(asset, target, calibration, previous_frame)
+
+app\tests\test_3dmm_pose_solver.py:466: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_____ test_observed_full_turn_reacquires_only_from_rigid_landmarks[360.0] _____
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+yaw_degrees = 360.0
+
+    @pytest.mark.parametrize("yaw_degrees", (0.0, 180.0, 360.0))
+    def test_observed_full_turn_reacquires_only_from_rigid_landmarks(yaw_degrees):
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        solver = PoseSolver(_config(rigid_names, jaw_names))
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(yaw_degrees), 0.0), dtype=np.float64))
+        frame_id = int(yaw_degrees // 180.0)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q,
+                                np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0),
+                                frame_id=frame_id, pts=frame_id * 0.1)
+        prior = None
+        history = []
+        if frame_id:
+            previous_Q = so3_exp(np.asarray((0.0, np.deg2rad((frame_id - 1) * 180.0), 0.0)))
+            previous_frame = _frame_for_pose(
+                asset, target, rigid_names, jaw_names, calibration, previous_Q,
+                np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0),
+                frame_id=frame_id - 1, pts=(frame_id - 1) * 0.1)
+>           prior, _ = solver.solve(asset, target, calibration, previous_frame)
+
+app\tests\test_3dmm_pose_solver.py:466: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+________ test_pose_pnp_uses_rectified_crop_and_distortion_coordinates _________
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_pose_pnp_uses_rectified_crop_and_distortion_coordinates():
+        asset, rigid_names, jaw_names, target, _ = _pose_fixture()
+        crop = np.asarray(((1.08, 0.0, -11.0), (0.0, 1.06, 7.0), (0.0, 0.0, 1.0)))
+        calibration = _calibration(rectified=False, crop=crop,
+                                   distortion=(0.015, -0.004, 0.0005, -0.0007, 0.0002))
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(35.0), 0.0), dtype=np.float64))
+        t = np.asarray((0.004, -0.002, 0.73), dtype=np.float64)
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (0.0, 0.0, 0.0))
+        noisy_landmarks = dict(frame.landmarks)
+        for index, name in enumerate(rigid_names):
+            noise = np.asarray((0.15 * (-1.0) ** index, 0.12 * ((index % 3) - 1)))
+            noisy_landmarks[name] = replace(noisy_landmarks[name],
+                                             xy=noisy_landmarks[name].xy + noise)
+        frame = PoseFrame(
+            track_id=frame.track_id, frame_id=frame.frame_id, pts=frame.pts,
+            image_size=frame.image_size, landmarks=noisy_landmarks,
+            d_face_px=frame.d_face_px, identity_association_confidence=1.0)
+>       state, diagnostics = PoseSolver(_config(rigid_names, jaw_names)).solve(
+            asset, target, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:499: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_____ test_near_plane_and_bad_rigid_observations_are_rejected_without_nan _____
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_near_plane_and_bad_rigid_observations_are_rejected_without_nan():
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        points = np.asarray(target.neutral_vertices, dtype=np.float64)
+        _, valid, camera = _camera_projection(
+            points, np.eye(3), np.asarray((0.0, 0.0, -0.1)), calibration, 0.05)
+        assert not np.any(valid)
+        assert np.isfinite(camera).all()
+    
+        good_frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration,
+                                     np.eye(3), np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0))
+        bad_landmarks = {
+            name: replace(good_frame.landmarks[name], xy=np.asarray((320.0, 240.0)))
+            for name in rigid_names
+        }
+        bad_frame = PoseFrame(
+            track_id=good_frame.track_id, frame_id=good_frame.frame_id, pts=good_frame.pts,
+            image_size=good_frame.image_size, landmarks=bad_landmarks,
+            d_face_px=good_frame.d_face_px)
+>       state, diagnostics = PoseSolver(_config(rigid_names, jaw_names)).solve(
+            asset, target, calibration, bad_frame)
+
+app\tests\test_3dmm_pose_solver.py:524: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+___ test_misdeclared_focal_length_biases_depth_and_assumed_mode_is_degraded ___
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_misdeclared_focal_length_biases_depth_and_assumed_mode_is_degraded():
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        Q = so3_exp(np.asarray((0.0, np.deg2rad(70.0), 0.0)))
+        t = np.asarray((0.006, -0.004, 0.72))
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration, Q, t,
+                                (0.0, 0.0, 0.0))
+        wrong_K = np.asarray(calibration.K).copy()
+        wrong_K[0, 0] *= 1.3
+        wrong_K[1, 1] *= 1.3
+        misdeclared = replace(calibration, K=wrong_K)
+>       biased, diagnostics = PoseSolver(_config(rigid_names, jaw_names)).solve(
+            asset, target, misdeclared, frame)
+
+app\tests\test_3dmm_pose_solver.py:542: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+___________ test_uncertain_target_prior_remains_explicitly_degraded ___________
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_uncertain_target_prior_remains_explicitly_degraded():
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        uncertain = target.__class__(
+            beta=target.beta,
+            neutral_vertices=target.neutral_vertices,
+            uv_albedo=target.uv_albedo,
+            observed_mask=target.observed_mask,
+            coverage=target.coverage,
+            reliability=target.reliability,
+            asset_hash=target.asset_hash,
+            cache_key="uncertain-target",
+            beta_uncertainty=np.ones_like(target.beta),
+            identity_id=target.identity_id,
+            identity_role="target",
+            fit_metadata={**target.fit_metadata, "target_shape_status": "uncertain_model_prior"})
+        frame = _frame_for_pose(asset, uncertain, rigid_names, jaw_names, calibration,
+                                np.eye(3), np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0))
+>       state, diagnostics = PoseSolver(_config(rigid_names, jaw_names)).solve(
+            asset, uncertain, calibration, frame)
+
+app\tests\test_3dmm_pose_solver.py:644: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+_________ test_target_identity_metadata_and_frozen_beta_are_enforced __________
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+>           from scipy import sparse
+E           ModuleNotFoundError: No module named 'scipy'
+
+app\roop\engine3d\topology.py:150: ModuleNotFoundError
+
+The above exception was the direct cause of the following exception:
+
+    def test_target_identity_metadata_and_frozen_beta_are_enforced():
+        asset, rigid_names, jaw_names, target, calibration = _pose_fixture()
+        solver = PoseSolver(_config(rigid_names, jaw_names))
+        frame = _frame_for_pose(asset, target, rigid_names, jaw_names, calibration,
+                                np.eye(3), np.asarray((0.0, 0.0, 0.72)), (0.0, 0.0, 0.0))
+        source_beta = target.beta.copy()
+        source_beta[0] -= 0.5
+>       wrong_prior = solver.solve(asset, target, calibration, frame)[0]
+
+app\tests\test_3dmm_pose_solver.py:658: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+app\roop\engine3d\pose_solver.py:1485: in solve
+    analyze_topology(asset)
+app\roop\engine3d\topology.py:280: in analyze_topology
+    system = build_cotangent_laplacian(V, F, area_epsilon=area_epsilon)
+app\roop\engine3d\topology.py:232: in build_cotangent_laplacian
+    matrix = _sparse_laplacian(V.shape[0], unique_edges, weights)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+vertex_count = 130
+edges = array([[  0,   1],
+       [  0,   2],
+       [  0,   3],
+       [  0,   4],
+       [  0,   5],
+       [  0,   6],
+    ...26],
+       [125, 129],
+       [126, 127],
+       [126, 129],
+       [127, 128],
+       [127, 129],
+       [128, 129]])
+weights = array([ 0.12374786,  0.14481531,  0.19541864,  0.24566024,  0.26636593,
+        0.24566024,  0.19541864,  0.14481531, ...132829,  0.24566024,  2.44858321,  0.26636593,  2.55866237,
+        0.24566024,  2.79116588,  0.19541864,  0.14481531])
+
+    def _sparse_laplacian(vertex_count: int, edges: NDArray, weights: NDArray) -> Any:
+        try:
+            from scipy import sparse
+        except ImportError as exc:
+>           raise RuntimeError("SciPy is required for sparse topology and harmonic-mask solves") from exc
+E           RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+
+app\roop\engine3d\topology.py:152: RuntimeError
+=========================== short test summary info ===========================
+FAILED tests/test_v5_stage_ledger.py::test_cross_stage_ownership_conflict_and_declared_shared_path - AssertionError: assert False
+ +  where False = ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C').valid
+ +    where ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C') = run(WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0/ledger.json'), WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0/manifest.json'))
+FAILED app/tests/test_quality_harness.py::FixtureHookTests::test_the_insightface_face_really_cannot_be_pickled_directly - ModuleNotFoundError: No module named 'insightface'
+FAILED app/tests/test_quality_harness.py::BenchmarkLabellingTests::test_audit_skips_a_missing_model_rather_than_running_another_file_under_its_name - ModuleNotFoundError: No module named 'onnx'
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.0-0.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.0-35.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.0-70.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.2-0.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.2-35.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.2-70.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.4-0.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.4-35.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.4-70.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_profile_pose_uses_independently_certified_visible_rigid_contours[60.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_profile_pose_uses_independently_certified_visible_rigid_contours[80.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_profile_pose_uses_independently_certified_visible_rigid_contours[100.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_articulated_mesh_edges_cannot_be_declared_rigid_silhouette - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_low_evidence_is_lost_and_short_gap_passes_through_without_inventing_pose - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_observed_full_turn_reacquires_only_from_rigid_landmarks[0.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_observed_full_turn_reacquires_only_from_rigid_landmarks[180.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_observed_full_turn_reacquires_only_from_rigid_landmarks[360.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_pose_pnp_uses_rectified_crop_and_distortion_coordinates - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_near_plane_and_bad_rigid_observations_are_rejected_without_nan - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_misdeclared_focal_length_biases_depth_and_assumed_mode_is_degraded - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_uncertain_target_prior_remains_explicitly_degraded - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+FAILED app/tests/test_3dmm_pose_solver.py::test_target_identity_metadata_and_frozen_beta_are_enforced - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves
+25 failed, 306 passed, 1 skipped, 3 subtests passed in 3.67s

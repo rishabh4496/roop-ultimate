@@ -97,6 +97,39 @@ except Exception as _degrade_error:                           # keep the module 
     linear_sum_assignment = None            # pure-geometry helpers below.
 
 
+def _linear_assignment_with_unmatched(cost_matrix: np.ndarray,
+                                      max_cost: float) -> List[Tuple[int, int]]:
+    """Return the globally best in-gate pairs, leaving other rows/columns unmatched."""
+    if linear_sum_assignment is None:
+        return []
+    try:
+        costs = np.asarray(cost_matrix, dtype=np.float64)
+        limit = float(max_cost)
+    except (TypeError, ValueError, OverflowError):
+        return []
+    if costs.ndim != 2 or not np.isfinite(limit) or limit < 0:
+        return []
+    n_tracks, n_detections = costs.shape
+    if not n_tracks or not n_detections:
+        return []
+
+    unmatched_cost = max(1.0, limit)
+    invalid_cost = 3.0 * unmatched_cost
+    if not np.isfinite(invalid_cost):
+        return []
+    usable = np.isfinite(costs) & (costs >= 0.0) & (costs <= limit)
+    size = n_tracks + n_detections
+    augmented = np.full((size, size), invalid_cost, dtype=np.float64)
+    augmented[:n_tracks, :n_detections] = np.where(usable, costs, invalid_cost)
+    augmented[np.arange(n_tracks), n_detections + np.arange(n_tracks)] = unmatched_cost
+    augmented[n_tracks + np.arange(n_detections), np.arange(n_detections)] = unmatched_cost
+    augmented[n_tracks:, n_detections:] = 0.0
+
+    rows, columns = linear_sum_assignment(augmented)
+    return sorted((int(row), int(column)) for row, column in zip(rows, columns)
+                  if row < n_tracks and column < n_detections and usable[row, column])
+
+
 # -- lifecycle constants ------------------------------------------------------
 # Named at module scope because they are the two numbers a reviewer will look
 # for, and because the harnesses import them rather than restating them.
@@ -106,6 +139,9 @@ MIN_HITS_TO_COAST = 3
 LOW_CONFIDENCE = 0.5
 FAST_MOTION_SPEED = 5.0
 FAST_MOTION_COAST_MULTIPLIER = 2
+MOTION_GATE_DOF = 4  # center-x, center-y, aspect, height
+# Theoretical chi-square(4) 99% gate; this is not an empirical camera/clip calibration.
+MOTION_GATE_CHI2_99 = 13.276704135987622
 
 # Occlusion states stamped on a face as `occlusion_state`.
 STATE_VISIBLE = 'visible'
@@ -322,18 +358,85 @@ class FaceTracker:
         track.state[3] = max(track.state[3], 1e-3)
         track.covariance = transition @ track.covariance @ transition.T + q
 
+    def _motion_innovation_squared(self, track: FaceTrack,
+                                   measurement: Sequence[float]) -> Optional[float]:
+        """Return NIS in the four-dimensional box measurement space, or refuse."""
+        try:
+            state = np.asarray(track.state, dtype=np.float64)
+            covariance = np.asarray(track.covariance, dtype=np.float64)
+            observed = np.asarray(measurement, dtype=np.float64)
+            noise = float(self.measurement_noise)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if (state.shape != (8,) or covariance.shape != (8, 8)
+                or observed.shape != (4,) or not np.isfinite(state).all()
+                or not np.isfinite(covariance).all() or not np.isfinite(observed).all()
+                or not np.isfinite(noise) or noise <= 0.0):
+            return None
+
+        measurement_covariance = covariance[:4, :4] + np.eye(4, dtype=np.float64) * noise
+        measurement_covariance = 0.5 * (measurement_covariance + measurement_covariance.T)
+        innovation = observed - state[:4]
+        if not np.isfinite(measurement_covariance).all() or not np.isfinite(innovation).all():
+            return None
+        try:
+            factor = np.linalg.cholesky(measurement_covariance)
+            whitened = np.linalg.solve(factor, innovation)
+        except (np.linalg.LinAlgError, TypeError, ValueError, FloatingPointError):
+            return None
+        value = float(np.dot(whitened, whitened))
+        return value if np.isfinite(value) and value >= 0.0 else None
+
     def _update(self, track: FaceTrack, measurement: np.ndarray,
-                embedding: Optional[np.ndarray]) -> None:
-        observation = np.zeros((4, 8), dtype=np.float32)
+                embedding: Optional[np.ndarray]) -> bool:
+        observation = np.zeros((4, 8), dtype=np.float64)
         observation[np.arange(4), np.arange(4)] = 1.0
-        innovation = measurement - observation @ track.state
-        innovation_covariance = (observation @ track.covariance @ observation.T +
-                                 np.eye(4, dtype=np.float32) * self.measurement_noise)
-        gain = track.covariance @ observation.T @ np.linalg.pinv(innovation_covariance)
-        track.state = track.state + gain @ innovation
-        track.state[2] = max(track.state[2], 1e-3)
-        track.state[3] = max(track.state[3], 1e-3)
-        track.covariance = (np.eye(8, dtype=np.float32) - gain @ observation) @ track.covariance
+        try:
+            state = np.asarray(track.state, dtype=np.float64)
+            covariance = np.asarray(track.covariance, dtype=np.float64)
+            measurement = np.asarray(measurement, dtype=np.float64)
+            noise = float(self.measurement_noise)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if (state.shape != (8,) or covariance.shape != (8, 8)
+                or measurement.shape != (4,) or not np.isfinite(state).all()
+                or not np.isfinite(covariance).all() or not np.isfinite(measurement).all()
+                or not np.isfinite(noise) or noise <= 0.0):
+            return False
+
+        covariance = 0.5 * (covariance + covariance.T)
+        measurement_noise = np.eye(4, dtype=np.float64) * noise
+        innovation = measurement - observation @ state
+        cross_covariance = covariance @ observation.T
+        innovation_covariance = observation @ cross_covariance + measurement_noise
+        innovation_covariance = 0.5 * (innovation_covariance + innovation_covariance.T)
+        if not np.isfinite(innovation_covariance).all():
+            return False
+        try:
+            factor = np.linalg.cholesky(innovation_covariance)
+            if not np.isfinite(factor).all():
+                return False
+            gain = np.linalg.solve(
+                factor.T, np.linalg.solve(factor, cross_covariance.T)).T
+        except (np.linalg.LinAlgError, TypeError, ValueError, FloatingPointError):
+            return False
+        updated_state = state + gain @ innovation
+        identity_minus_gain_observation = np.eye(8, dtype=np.float64) - gain @ observation
+        updated_covariance = (
+            identity_minus_gain_observation @ covariance @ identity_minus_gain_observation.T
+            + gain @ measurement_noise @ gain.T)
+        updated_covariance = 0.5 * (updated_covariance + updated_covariance.T)
+        if not np.isfinite(updated_state).all() or not np.isfinite(updated_covariance).all():
+            return False
+        updated_state[2] = max(updated_state[2], 1e-3)
+        updated_state[3] = max(updated_state[3], 1e-3)
+        state_out = updated_state.astype(np.float32)
+        covariance_out = updated_covariance.astype(np.float32)
+        if not np.isfinite(state_out).all() or not np.isfinite(covariance_out).all():
+            return False
+
+        track.state = state_out
+        track.covariance = covariance_out
         track.hits += 1
         track.missed = 0
         if embedding is not None:
@@ -342,6 +445,7 @@ class FaceTracker:
                 base = embedding if track.embedding is None else 0.9 * track.embedding + 0.1 * embedding
                 norm = float(np.linalg.norm(base))
                 track.embedding = (base / norm if norm > 1e-6 else base).astype(np.float32)
+        return True
 
     def _new_track(self, measurement: np.ndarray,
                    embedding: Optional[np.ndarray]) -> FaceTrack:
@@ -386,20 +490,48 @@ class FaceTracker:
     # -- association ----------------------------------------------------------
 
     def association_cost_matrix(self, detections: Sequence[Any]) -> np.ndarray:
-        """Return the specified IoU/ArcFace cost for active tracks and detections."""
+        """Return normalized IoU/ArcFace costs after the Kalman innovation gate."""
         active = [self.tracks[track_id] for track_id in sorted(self.tracks)]
-        matrix = np.empty((len(active), len(detections)), dtype=np.float32)
+        matrix = np.full((len(active), len(detections)), np.inf, dtype=np.float32)
         for row, track in enumerate(active):
-            predicted_bbox = self.measurement_to_bbox(track.state[:4])
+            try:
+                predicted_bbox = self.measurement_to_bbox(track.state[:4])
+            except (TypeError, ValueError, IndexError):
+                continue
             for column, face in enumerate(detections):
                 detection_bbox = _face_field(face, 'bbox')
                 if detection_bbox is None:
-                    matrix[row, column] = np.inf
                     continue
-                iou = _bbox_iou(predicted_bbox, detection_bbox)
-                similarity = _cosine_similarity(track.embedding, self._embedding(face))
-                matrix[row, column] = (self._MOTION_WEIGHT * (1.0 - iou) +
-                                       self._IDENTITY_WEIGHT * (1.0 - similarity))
+                try:
+                    detection_bbox = np.asarray(detection_bbox, dtype=np.float64).reshape(4)
+                    measurement = self.bbox_to_measurement(detection_bbox)
+                    iou = _bbox_iou(predicted_bbox, detection_bbox)
+                except (TypeError, ValueError, IndexError, OverflowError):
+                    continue
+                if not np.isfinite(detection_bbox).all() or not np.isfinite(iou):
+                    continue
+                innovation = self._motion_innovation_squared(track, measurement)
+                if innovation is None or innovation > MOTION_GATE_CHI2_99:
+                    continue
+
+                track_embedding = _array(track.embedding)
+                face_embedding = self._embedding(face)
+                if (track_embedding is None or face_embedding is None
+                        or track_embedding.shape != face_embedding.shape
+                        or float(np.linalg.norm(track_embedding)) <= 1e-6
+                        or float(np.linalg.norm(face_embedding)) <= 1e-6):
+                    continue
+
+                # Normalize NIS, IoU, and cosine to [0, 1]; only present evidence
+                # contributes, and the motion/overlap channel uses its existing weight.
+                motion_cost = max(1.0 - float(iou),
+                                  min(1.0, innovation / MOTION_GATE_CHI2_99))
+                identity_cost = (1.0 - _cosine_similarity(track_embedding, face_embedding)) * 0.5
+                weight = self._MOTION_WEIGHT + self._IDENTITY_WEIGHT
+                value = (self._MOTION_WEIGHT * motion_cost +
+                         self._IDENTITY_WEIGHT * identity_cost) / weight
+                if np.isfinite(value):
+                    matrix[row, column] = float(value)
         return matrix
 
     def update(self, detections: Sequence[Any],
@@ -427,20 +559,25 @@ class FaceTracker:
                 track.missed += 1
                 track.last_frame_index = frame_index
 
+            # A track with invalid innovation covariance cannot claim a detection.
+            for track_id, track in tuple(self.tracks.items()):
+                if self._motion_innovation_squared(track, track.state[:4]) is None:
+                    self.tracks.pop(track_id, None)
+                    self.stats['retired'] += 1
+
             cost = self.association_cost_matrix(faces)
             matched_detections = set()
-            if cost.size and linear_sum_assignment is not None:
-                rows, columns = linear_sum_assignment(cost)
+            if cost.size:
                 active_ids = sorted(self.tracks)
-                for row, column in zip(rows, columns):
-                    value = float(cost[row, column])
-                    if not np.isfinite(value) or value > self.max_cost:
-                        continue
+                for row, column in _linear_assignment_with_unmatched(cost, self.max_cost):
                     track = self.tracks[active_ids[int(row)]]
                     face = faces[int(column)]
                     bbox = _face_field(face, 'bbox')
-                    self._update(track, self.bbox_to_measurement(bbox),
-                                 self._embedding(face))
+                    if not self._update(track, self.bbox_to_measurement(bbox),
+                                        self._embedding(face)):
+                        if self.tracks.pop(track.track_id, None) is not None:
+                            self.stats['retired'] += 1
+                        continue
                     self._observe(track, face, frame_index)
                     _set_face_field(face, '_track_id', track.track_id)
                     matched_detections.add(int(column))
@@ -887,6 +1024,16 @@ def symmetry_inpaint_landmarks(points: np.ndarray, visible: Optional[np.ndarray]
     seen = np.asarray(visible, dtype=bool).reshape(-1)
     if seen.size != count or seen.all():
         return dense.astype(np.float32), filled
+
+    # Refuse past max_yaw (documented above). Pose order differs by source (insightface
+    # pyr keeps yaw at index 1, solve_pose_5pt ypr at 0), so either axis past the limit refuses.
+    if pose is not None:
+        try:
+            angles = np.abs(np.asarray(pose, dtype=np.float64).reshape(-1)[:2])
+        except (TypeError, ValueError):
+            return dense.astype(np.float32), filled
+        if (angles > max_yaw).any():
+            return dense.astype(np.float32), filled
 
     partner = mirror_map
     if partner is None:

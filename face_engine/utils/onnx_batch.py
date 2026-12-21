@@ -28,14 +28,17 @@ GPEN is StyleGAN2: its modulated convolutions fold the batch into the
 ``Conv`` ``group`` attribute (``groups = batch``), a static attribute no
 reshape rewrite can reach. Those models run once per face.
 
-Derived files live next to the source model (``<stem>.batch.onnx``,
-``<stem>.fp16.onnx``) with a sidecar recording the source's size and mtime,
-so an updated source model is re-derived.
+Derived files live in a process-private temporary directory. A derived graph
+is session-loadable only while this process holds its exact source and output
+digests; old sidecars and model-directory cache files are ignored and left
+untouched.
 """
 from __future__ import annotations
 
-import json
+import hashlib
 import logging
+import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -45,28 +48,85 @@ logger = logging.getLogger(__name__)
 
 BATCH_DIM = "batch"
 # Bump when the rewrite or its verification changes, so derived files are rebuilt.
-_RULE = 5
+_RULE = 6
+_DERIVED_TEMP = tempfile.TemporaryDirectory(prefix="roop-ultimate-derived-")
+_DERIVED_ROOT = Path(_DERIVED_TEMP.name)
+_DERIVED_LOCK = threading.RLock()
+_DERIVED_PROVENANCE: dict[str, dict[str, Any]] = {}
 
 
-def _sidecar(path: Path) -> Path:
-    return path.with_suffix(path.suffix + ".derived.json")
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
-def _stamp(source: Path) -> dict[str, Any]:
-    st = source.stat()
-    return {"source": source.name, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+def _admitted_source(source: Path | str) -> Path:
+    """Resolve only an exact FaceEngine zoo model with current P1A rights and bytes."""
+    from face_engine.models.zoo import build_default_registry
+
+    source = Path(source).resolve(strict=True)
+    registry = build_default_registry(source.parent)
+    matches = [spec for spec in registry
+               if registry.local_path(spec.name).resolve(strict=False) == source]
+    if len(matches) != 1:
+        raise RuntimeError(f"derived graph source is not an exact FaceEngine zoo artifact: {source}")
+    return registry.ensure(matches[0].name, show_progress=False).resolve()
+
+
+def _derived_path(source: Path, kind: str, source_sha256: str) -> Path:
+    return _DERIVED_ROOT / f"{source.stem}.{source_sha256}.{kind}.onnx"
+
+
+def _remember_derived(source: Path, derived: Path, source_sha256: str,
+                      metadata: dict[str, Any], *, verified: bool) -> None:
+    if _sha256(source) != source_sha256:
+        raise RuntimeError("admitted source model changed while its derived graph was being built")
+    key = str(derived.resolve())
+    _DERIVED_PROVENANCE[key] = {
+        "source": str(source.resolve()),
+        "source_sha256": source_sha256,
+        "derived_sha256": _sha256(derived),
+        "metadata": dict(metadata),
+        "verified": verified,
+    }
+
+
+def _derived_record(path: Path | str, *, allow_unverified: bool = False) -> dict[str, Any] | None:
+    path = Path(path).resolve(strict=False)
+    key = str(path)
+    with _DERIVED_LOCK:
+        record = _DERIVED_PROVENANCE.get(key)
+        if record is None or (not allow_unverified and not record["verified"]):
+            return None
+        try:
+            source = Path(record["source"])
+            if (_sha256(source) != record["source_sha256"]
+                    or _sha256(path) != record["derived_sha256"]):
+                _DERIVED_PROVENANCE.pop(key, None)
+                return None
+        except (OSError, ValueError, KeyError):
+            _DERIVED_PROVENANCE.pop(key, None)
+            return None
+        return record
+
+
+def admitted_derived_source(path: Path | str) -> tuple[Path, str, str] | None:
+    """Return process-held provenance only while both source and derived bytes match."""
+    record = _derived_record(path)
+    if record is None:
+        return None
+    return Path(record["source"]), record["source_sha256"], record["derived_sha256"]
 
 
 def _fresh(derived: Path, source: Path, extra: dict[str, Any]) -> dict[str, Any] | None:
-    side = _sidecar(derived)
-    if not (derived.exists() and side.exists()):
+    record = _derived_record(derived)
+    if (record is None or Path(record["source"]) != source.resolve()
+            or any(record["metadata"].get(k) != v for k, v in extra.items())):
         return None
-    try:
-        record = json.loads(side.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    wanted = {**_stamp(source), **extra}
-    return record if all(record.get(k) == v for k, v in wanted.items()) else None
+    return record["metadata"]
 
 
 def make_batch_dynamic(model: Any) -> int:
@@ -235,6 +295,10 @@ def verify_batch_equivalence(original: Path, batched: Path, batch: int = 4,
     """
     import onnxruntime as ort
 
+    original = _admitted_source(original)
+    record = _derived_record(batched, allow_unverified=True)
+    if record is None or Path(record["source"]) != original.resolve():
+        raise RuntimeError("batch candidate has no process-held source and byte provenance")
     providers = providers or _verification_providers()
     cpu = ort.InferenceSession(str(original), providers=["CPUExecutionProvider"])
     one = ort.InferenceSession(str(original), providers=providers)
@@ -284,12 +348,9 @@ def _verification_providers() -> list[str]:
 
 
 def decomposed_norms(batched: Path) -> int:
-    """InstanceNorms the batch rewrite replaced (from its sidecar); 0 if unknown."""
-    try:
-        return int(json.loads(_sidecar(batched).read_text(encoding="utf-8"))
-                   .get("instance_norms", 0))
-    except (OSError, ValueError):
-        return 0
+    """InstanceNorms replaced in this process; untrusted disk sidecars are ignored."""
+    record = _derived_record(batched)
+    return int(record["metadata"].get("instance_norms", 0)) if record else 0
 
 
 def named_spatial_dims(source: Path | str) -> Path:
@@ -309,26 +370,28 @@ def named_spatial_dims(source: Path | str) -> Path:
     """
     import onnx
 
-    source = Path(source)
-    derived = source.with_name(f"{source.stem}.dims.onnx")
-    if _fresh(derived, source, {"kind": "dims", "rule": 3}) is not None:
+    with _DERIVED_LOCK:
+        source = _admitted_source(source)
+        source_sha256 = _sha256(source)
+        derived = _derived_path(source, "dims-r3", source_sha256)
+        if _fresh(derived, source, {"kind": "dims", "rule": 3}) is not None:
+            return derived
+        model = onnx.load(str(source))
+        for inp in model.graph.input:
+            dims = inp.type.tensor_type.shape.dim
+            if len(dims) == 4:
+                dims[0].dim_param = "batch"  # replaces a fixed 1 (dim_value / dim_param are a oneof)
+                for i, name in ((2, "height"), (3, "width")):
+                    if not dims[i].dim_value:
+                        dims[i].dim_param = name
+        for k, out in enumerate(model.graph.output):
+            dims = out.type.tensor_type.shape.dim
+            if dims:
+                dims[0].dim_param = f"n{k}"  # anchors: depends on the canvas
+        onnx.save(model, str(derived))
+        _remember_derived(source, derived, source_sha256,
+                          {"kind": "dims", "rule": 3}, verified=True)
         return derived
-    model = onnx.load(str(source))
-    for inp in model.graph.input:
-        dims = inp.type.tensor_type.shape.dim
-        if len(dims) == 4:
-            dims[0].dim_param = "batch"  # replaces a fixed 1 (dim_value / dim_param are a oneof)
-            for i, name in ((2, "height"), (3, "width")):
-                if not dims[i].dim_value:
-                    dims[i].dim_param = name
-    for k, out in enumerate(model.graph.output):
-        dims = out.type.tensor_type.shape.dim
-        if dims:
-            dims[0].dim_param = f"n{k}"  # anchors: depends on the canvas
-    onnx.save(model, str(derived))
-    _sidecar(derived).write_text(json.dumps({**_stamp(source), "kind": "dims", "rule": 3},
-                                            indent=1), encoding="utf-8")
-    return derived
 
 
 def batched_model(source: Path | str, *, fp16: bool = False) -> Path | None:
@@ -341,36 +404,44 @@ def batched_model(source: Path | str, *, fp16: bool = False) -> Path | None:
     222 real-clip faces: HyperSwap identity 0.588 -> 0.334 and RestoreFormer++
     identity kept 0.808 -> 0.033, while the ORIGINAL graphs at FP16 matched
     FP32 (0.587, and see the README). FP16 callers run the original graph,
-    one face per call.
+    one face per call. Derived caches are rebuilt per process because a mutable
+    on-disk sidecar cannot authorize executable model bytes.
     """
     import onnx
 
-    source = Path(source)
-    derived = source.with_name(f"{source.stem}.batch.onnx")
-    record = _fresh(derived, source, {"kind": "batch", "rule": _RULE})
-    if record is not None:
-        if fp16 and record.get("instance_norms"):
+    with _DERIVED_LOCK:
+        source = _admitted_source(source)
+        source_sha256 = _sha256(source)
+        derived = _derived_path(source, f"batch-r{_RULE}", source_sha256)
+        extra = {"kind": "batch", "rule": _RULE}
+        record = _fresh(derived, source, extra)
+        if record is not None:
+            if fp16 and record.get("instance_norms"):
+                return None
+            return derived if record.get("ok") else None
+        model = onnx.load(str(source))
+        rewritten = make_batch_dynamic(model)
+        instance_norms = decompose_instance_norm(model)
+        onnx.save(model, str(derived))
+        metadata = {**extra, "ok": False, "rewritten": rewritten,
+                    "instance_norms": instance_norms, "verified_on": _verification_providers()[0],
+                    "detail": "batch equivalence verification pending"}
+        _remember_derived(source, derived, source_sha256, metadata, verified=False)
+        ok, detail = True, ""
+        try:
+            detail = f"max rel error vs CPU reference {verify_batch_equivalence(source, derived):.2e}"
+        except Exception as exc:  # noqa: BLE001 - any failure means "not batchable"
+            ok, detail = False, f"{type(exc).__name__}: {str(exc)[:300]}"
+            logger.info("%s is not batchable: %s", source.name, detail)
+        metadata.update({"ok": ok, "detail": detail})
+        if ok:
+            _remember_derived(source, derived, source_sha256, metadata, verified=True)
+        else:
+            _DERIVED_PROVENANCE.pop(str(derived.resolve()), None)
+            derived.unlink(missing_ok=True)
+        if fp16 and instance_norms:
             return None
-        return derived if record.get("ok") else None
-    model = onnx.load(str(source))
-    rewritten = make_batch_dynamic(model)
-    instance_norms = decompose_instance_norm(model)
-    onnx.save(model, str(derived))
-    ok, detail = True, ""
-    try:
-        detail = f"max rel error vs CPU reference {verify_batch_equivalence(source, derived):.2e}"
-    except Exception as exc:  # noqa: BLE001 - any failure means "not batchable"
-        ok, detail = False, f"{type(exc).__name__}: {str(exc)[:300]}"
-        logger.info("%s is not batchable: %s", source.name, detail)
-    _sidecar(derived).write_text(json.dumps(
-        {**_stamp(source), "kind": "batch", "ok": ok, "rewritten": rewritten,
-         "instance_norms": instance_norms, "verified_on": _verification_providers()[0],
-         "detail": detail, "rule": _RULE}, indent=1), encoding="utf-8")
-    if not ok:
-        derived.unlink(missing_ok=True)
-    if fp16 and instance_norms:
-        return None
-    return derived if ok else None
+        return derived if ok else None
 
 
 def fp16_model(source: Path | str) -> Path:
@@ -378,14 +449,16 @@ def fp16_model(source: Path | str) -> Path:
     import onnx
     from onnxruntime.transformers.float16 import convert_float_to_float16
 
-    source = Path(source)
-    derived = source.with_name(f"{source.stem}.fp16.onnx")
-    if _fresh(derived, source, {"kind": "fp16"}) is None:
-        model = convert_float_to_float16(onnx.load(str(source)), keep_io_types=True)
-        onnx.save(model, str(derived))
-        _sidecar(derived).write_text(json.dumps({**_stamp(source), "kind": "fp16"}, indent=1),
-                                     encoding="utf-8")
-    return derived
+    with _DERIVED_LOCK:
+        source = _admitted_source(source)
+        source_sha256 = _sha256(source)
+        derived = _derived_path(source, "fp16", source_sha256)
+        if _fresh(derived, source, {"kind": "fp16"}) is None:
+            model = convert_float_to_float16(onnx.load(str(source)), keep_io_types=True)
+            onnx.save(model, str(derived))
+            _remember_derived(source, derived, source_sha256,
+                              {"kind": "fp16"}, verified=True)
+        return derived
 
 
 
@@ -408,6 +481,8 @@ def batch_shape_profile(model_path: Path | str, *, opt: int = 4, max_batch: int 
     from face_engine.core.execution import ShapeProfile
 
     path = Path(model_path)
+    if _derived_record(path) is None:
+        raise RuntimeError("batch profile requires a process-verified derived model")
     key = (str(path.resolve()), path.stat().st_mtime_ns, opt, max_batch)
     if key in _PROFILES:
         return _PROFILES[key]

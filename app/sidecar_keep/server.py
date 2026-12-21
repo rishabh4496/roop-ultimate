@@ -20,6 +20,12 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+APP_ROOT = os.path.dirname(HERE)
+if APP_ROOT not in sys.path:
+    sys.path.insert(0, APP_ROOT)
+
+from roop.artifact_registry import is_admitted, is_admitted_path
+
 REPO = os.path.join(HERE, "KEEP")
 WEIGHT = os.path.join(HERE, "weights", "KEEP-b76feb75.pth")
 
@@ -29,8 +35,14 @@ _device = "cpu"
 
 def _load_model():
     global _model, _device
+    if not is_admitted("keep-sidecar-runtime"):
+        raise RuntimeError("KEEP sidecar is blocked until its exact source, weights, and rights are admitted")
     if _model is not None:
         return _model
+    if not is_admitted_path(WEIGHT):
+        raise RuntimeError("KEEP sidecar is blocked until its exact source, weights, and rights are admitted")
+    from roop.model_integrity import require_admitted_model_file
+    require_admitted_model_file(WEIGHT)
     import torch
     sys.path.insert(0, REPO)
     # Importing the repo's archs package registers 'KEEP' in ARCH_REGISTRY.
@@ -52,7 +64,7 @@ def _load_model():
         num_uncertainty_layers=3, cfa_list=["16", "32"], cfa_nhead=4, cfa_dim=256,
         cond=1,
     ).to(_device)
-    ckpt = torch.load(WEIGHT, map_location="cpu")
+    ckpt = torch.load(WEIGHT, map_location="cpu", weights_only=True)
     state = ckpt.get("params_ema") or ckpt.get("params") or ckpt
     model.load_state_dict(state, strict=False)
     model.eval()
@@ -136,7 +148,8 @@ def main():
         print(f"[KEEP sidecar] model ready on {_device}", flush=True)
     except Exception:
         traceback.print_exc()
-        print("[KEEP sidecar] model failed to load — /enhance will 500", flush=True)
+        print("[KEEP sidecar] model failed to load — refusing to report ready", flush=True)
+        raise SystemExit(1)
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"[KEEP sidecar] listening on 127.0.0.1:{port}", flush=True)
     srv.serve_forever()

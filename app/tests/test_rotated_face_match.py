@@ -35,10 +35,10 @@ CUT_W, CUT_H, SX, SY = 200, 100, 100, 50
 
 
 def _rotated_box(frame_box):
-    """Where a frame-space box lands inside the 180-degree-rotated cut."""
+    """Where a frame-space half-open box lands inside the 180-degree-rotated cut."""
+    from roop.observation_geometry import rotate_box
     x0, y0, x1, y1 = frame_box
-    return [CUT_W - 1 - (x1 - SX), CUT_H - 1 - (y1 - SY),
-            CUT_W - 1 - (x0 - SX), CUT_H - 1 - (y0 - SY)]
+    return list(rotate_box((x0 - SX, y0 - SY, x1 - SX, y1 - SY), CUT_W, CUT_H, 180))
 
 
 class MatchRotatedFaceTest(unittest.TestCase):

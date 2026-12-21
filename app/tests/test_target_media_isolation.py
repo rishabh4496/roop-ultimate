@@ -241,16 +241,20 @@ class TargetMediaIsolation(unittest.TestCase):
             api._unavailable_target_entries = lambda _payload: []
             api._selection_diagnostic_for_mode = lambda *_args: None
             api._create_processing_project = lambda payload, job_id=None: {'id': 'stage11-job'}
-            def start(project_id, payload):
+            def start(project_id, payload, runtime_lease=None):
+                if runtime_lease is not None:
+                    runtime_lease.release()
                 captured.update(payload)
                 return {'accepted': True, 'project_id': project_id}
             api._start_existing_project = start
             roop_globals.INPUT_FACESETS[:] = [object()]
-            result = api.trigger_swap({
-                'target_index': 1,
-                'target_media_id': b,
-                'face_mapping': [3],
-            })
+            with mock.patch.object(api, '_terms_refusal', return_value=None):
+                result = api.trigger_swap({
+                    'target_index': 1,
+                    'target_media_id': b,
+                    'face_mapping': [3],
+                    'consent_attested': True,
+                })
             self.assertEqual(result['project_id'], 'stage11-job')
             self.assertEqual(captured['target_media_id'], b)
             self.assertEqual(captured['normalized_request']['target_media_id'], b)

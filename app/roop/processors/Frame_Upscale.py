@@ -100,6 +100,8 @@ class Frame_Upscale():
                 model_path = resolve_relative_path('../models/Frame/real_esrgan_x2.onnx')
                 self.scale = 2
 
+            from roop.model_integrity import require_admitted_model_file
+            require_admitted_model_file(model_path)
             from roop.utilities import get_onnx_session_options
             session_providers, _precision = providers_for(
                 f'frame_upscaler:{self.prev_type}', _upscale_providers(), model_path)

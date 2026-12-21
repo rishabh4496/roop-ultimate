@@ -1,0 +1,9 @@
+[Fallback] settings.py:_enable_tensorrt_runtime[nvidia]: ModuleNotFoundError: No module named 'nvidia' -- pip-installed NVIDIA runtime directories were not added
+[Fallback] roop/runtime_optimizer.py:886: ModuleNotFoundError: No module named 'torch' -- fallback continued
+[Provider] Downgrade: requested 'auto' -> active 'cpu' (provider_not_compiled): TensorrtExecutionProvider is not compiled into this onnxruntime build
+[Fallback] roop/runtime_optimizer.py:934: ModuleNotFoundError: No module named 'psutil' -- fallback continued
+[Fallback] roop/runtime_optimizer.py:623: ModuleNotFoundError: No module named 'psutil' -- fallback continued
+[Fallback] roop/runtime_optimizer.py:659: ModuleNotFoundError: No module named 'psutil' -- fallback continued
+[Fallback] settings.py:528: ModuleNotFoundError: No module named 'psutil' -- fallback continued
+generated settings files are up to date
+exit_code=0

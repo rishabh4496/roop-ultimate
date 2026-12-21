@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1D",
+  "check_id": "P1D-AUTHORIZED-ACTIVE-LOAD",
+  "status": "UNVERIFIED",
+  "evidence_kind": "artifact",
+  "summary": "No owner faceset was loaded in the running app.",
+  "command_ids": [],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1D-AUTHORIZED-ACTIVE-LOAD.json"
+  ],
+  "evidence": "No owner faceset was loaded in the running app.",
+  "owner": "P1D independent review",
+  "target_stage": "P8G"
+}

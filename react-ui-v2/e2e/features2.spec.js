@@ -221,13 +221,17 @@ test('live: start opens the camera after the engine confirms it, shows the previ
   await page.keyboard.press('Alt+0');
   await page.getByTestId('live').waitFor();
   await page.getByTestId('live-cam').fill('1');
+  page.once('dialog', (dialog) => dialog.accept());
   await page.getByTestId('live-start').click();
   await expect(page.getByTestId('live-stop')).toBeVisible({ timeout: 10_000 });
-  expect(v2.bodiesOf('/api/livecam/start')[0]).toMatchObject({ cam_number: 1, resolution: '1280x720' });
+  expect(v2.bodiesOf('/api/livecam/start')[0]).toMatchObject({ cam_number: 1, resolution: '1280x720', consent_attested: true });
   await expect(page.locator('[data-testid="live-preview"] img')).toHaveAttribute('src', /\/api\/livecam\/frame\?t=\d+/);
   await page.getByTestId('live-stop').click();
   await expect(page.getByTestId('live-start')).toBeVisible();
   expect(v2.posted('/api/livecam/stop')).toBe(true);
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByTestId('live-start').click();
+  expect(v2.bodiesOf('/api/livecam/start')).toHaveLength(1);
   expect(v2.errors.filter((e) => !/livecam\/frame/.test(e))).toEqual([]);
 });
 

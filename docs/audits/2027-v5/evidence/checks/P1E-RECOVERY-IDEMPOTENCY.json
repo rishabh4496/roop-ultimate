@@ -1,0 +1,17 @@
+{
+  "stage_id": "P1E",
+  "check_id": "P1E-RECOVERY-IDEMPOTENCY",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "Resume, publish-then-crash recovery and repeated apply keep the backup record.",
+  "command_ids": [
+    "P1E.migration-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/tests/test_p1e_migrate_facesets.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1E-RECOVERY-IDEMPOTENCY.json"
+  ],
+  "evidence": "Resume, publish-then-crash recovery and repeated apply keep the backup record."
+}

@@ -1,0 +1,5 @@
+Command: portable/runtime/venv/Scripts/python.exe -c "inject empty kornia module; pytest.main(test_angle_resilience.py -k CPU geometry/tracker selection)"
+..............                                                           [100%]
+14 passed, 12 deselected in 7.39s
+No-op kornia module is injected only to bypass the fixture import gate; the selected CPU tests do not call kornia. GPU/model tests were deselected.
+Exact command: $env:PYTHONPATH='C:\Users\rishr\AppData\Local\Temp\roop-v5-test-deps-p7b-rerun-20261221'; & '.\portable\runtime\venv\Scripts\python.exe' -c "import sys,types,pytest;sys.modules['kornia']=types.ModuleType('kornia');raise SystemExit(pytest.main(['face_engine/tests/test_angle_resilience.py','-q','-rs','--tb=short','-k','unrotate or guarded_similarity or profile_guard or fully_collapsed or bytetrack or without_the_second or low_detections or lost_track or motion_compensated or on_lost']))"

@@ -36,6 +36,15 @@ test('every screen also opens by its hash route, and none links back into 1.0', 
   expect(v2.errors).toEqual([]);
 });
 
+test('the skip link is the first tab stop and moves focus to the main content', async ({ page }) => {
+  await openScreen(page, 'studio');
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('button', { name: 'Skip to content' });
+  await expect(skip).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main')).toBeFocused();
+});
+
 test('the terminal opens and closes with Ctrl+`', async ({ page }) => {
   await openScreen(page, 'studio');
   await page.keyboard.press('Control+Backquote');
@@ -71,7 +80,7 @@ test('all dock actions remain on screen at phone width', async ({ page }) => {
       return { id: button.dataset.testid, left, right, width };
     }),
   );
-  expect(bounds.map((b) => b.id)).toEqual([...SCREENS.map(({ route }) => `dock-${route}`), 'dock-terminal']);
+  expect(bounds.map((b) => b.id)).toEqual([...SCREENS.map(({ route }) => `dock-${route}`), 'dock-model-center', 'dock-terminal']);
   for (const { id, left, right, width } of bounds) {
     expect(left, `${id} left`).toBeGreaterThanOrEqual(0);
     expect(right, `${id} right`).toBeLessThanOrEqual(390);

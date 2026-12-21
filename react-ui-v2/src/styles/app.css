@@ -77,7 +77,7 @@ code, kbd, .mono { font-family: var(--font-mono); font-variant-ligatures: none; 
    The light follows the pointer (Panel sets --mx/--my on pointermove). */
 .panel {
   position: relative;
-  border-radius: 14px;
+  border-radius: var(--ws-radius, 14px);
   border: 1px solid var(--rule);
   background:
     radial-gradient(380px circle at var(--mx, -999px) var(--my, -999px), color-mix(in oklab, var(--accent) 9%, transparent), transparent 60%),
@@ -113,9 +113,9 @@ code, kbd, .mono { font-family: var(--font-mono); font-variant-ligatures: none; 
 /* ── Buttons ───────────────────────────────────────────────────────────── */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
-  height: 2.25rem; padding: 0 0.95rem; border-radius: 10px; font-size: 13px; font-weight: 600;
+  height: 2.25rem; padding: 0 0.95rem; border-radius: var(--ws-radius-ctl, 10px); font-size: 13px; font-weight: 600;
   border: 1px solid var(--rule-strong); background: rgba(255, 255, 255, 0.04); color: var(--fg);
-  transition: background 0.2s, border-color 0.2s, transform 0.15s var(--ease), box-shadow 0.25s, color 0.2s;
+  transition: background var(--ws-dur, 0.2s), border-color var(--ws-dur, 0.2s), transform 0.15s var(--ease), box-shadow 0.25s, color 0.2s;
   white-space: nowrap; user-select: none;
 }
 .btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.24); }
@@ -541,3 +541,64 @@ html.no-sunray .sunray { animation: none; background: none; color: inherit; }
 .tl-scene-row input[type="range"] { flex: 1; min-width: 80px; accent-color: var(--accent); }
 .tl-scene-label { font-size: 11.5px; color: var(--fg-dim); }
 @media (max-width: 640px) { .tl-scene-row { grid-template-columns: 1fr; } }
+
+/* ── Workstation styles (ui/workstations.js). Each block sets neutrals, geometry, type and motion
+   tokens and a few panel/control rules; the accent stays the palette's. 01 is the current design. */
+[data-workstation="02"] { --bg: #07080b; --ws-radius: 18px; --ws-radius-ctl: 999px; --ws-dur: 0.26s; }
+[data-workstation="02"] .panel { background: rgba(255, 255, 255, 0.06); backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%); }
+[data-workstation="03"] { --bg: #14110d; --ink-2: #1d1914; --fg-dim: #d6c7a8; --ws-radius: 6px; --ws-radius-ctl: 6px; --ws-dur: 0.12s; }
+[data-workstation="03"] .panel { box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.6); }
+[data-workstation="04"] { --bg: #0a0a0a; --ws-radius: 0px; --ws-radius-ctl: 0px; --ws-dur: 0.14s; --ease: linear; }
+[data-workstation="04"] .panel-title { text-transform: uppercase; font-weight: 700; }
+[data-workstation="05"] { --bg: #050505; --ink-1: #070707; --ink-2: #0b0b0b; --ws-radius: 4px; --ws-radius-ctl: 4px; --ws-dur: 0.18s; }
+[data-workstation="06"] { --bg: #02080c; --rule: rgba(120, 220, 255, 0.18); --rule-strong: rgba(120, 220, 255, 0.32); --fg-dim: #9fd8e8; --ws-radius: 0px; --ws-radius-ctl: 0px; --ws-dur: 0.11s; }
+[data-workstation="06"] .panel { clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); backdrop-filter: none; }
+[data-workstation="06"] .v2-grain { display: none; }
+[data-workstation="07"] { --bg: #16181b; --ink-1: #1b1d21; --ink-2: #202328; --ws-radius: 24px; --ws-radius-ctl: 999px; --ws-dur: 0.34s; }
+[data-workstation="07"] .panel { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px), linear-gradient(180deg, rgba(40, 44, 50, 0.85), rgba(22, 24, 28, 0.9)); }
+[data-workstation="08"] { --bg: #1f1b17; --ink-1: #26211c; --ink-2: #2e2822; --fg: #f1e9dc; --fg-dim: #cdbfa9; --fg-faint: #958774; --ws-radius: 22px; --ws-radius-ctl: 14px; --ws-dur: 0.32s; }
+[data-workstation="08"] .panel-title { font-family: Georgia, 'Times New Roman', serif; text-transform: none; letter-spacing: 0; font-size: 14px; }
+[data-workstation="09"] { --bg: #0c0f0d; --ws-radius: 2px; --ws-radius-ctl: 2px; --ws-dur: 0.16s; }
+[data-workstation="09"] .panel { border-left: 3px solid var(--accent-2); }
+[data-workstation="10"] { --bg: #000000; --ws-radius: 0px; --ws-radius-ctl: 0px; --ws-dur: 0.09s; }
+[data-workstation="10"] .panel { border: 2px solid #fff; box-shadow: 4px 4px 0 #fff; }
+[data-workstation="10"] .btn { border-width: 2px; box-shadow: 4px 4px 0 rgba(255, 255, 255, 0.9); }
+[data-workstation="10"] .btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: none; }
+[data-workstation="11"] { --bg: #15130f; --ink-2: #1b1915; --fg: #ebe4d6; --fg-dim: #b9ae99; --ws-radius: 10px; --ws-radius-ctl: 8px; --ws-dur: 0.5s; }
+[data-workstation="11"] .panel-title { font-family: Georgia, 'Times New Roman', serif; text-transform: none; letter-spacing: 0; font-size: 13px; }
+[data-workstation="12"] { --bg: #1b2a3a; --ink-1: #1f3145; --ink-2: #243a52; --fg: #e4eefb; --fg-dim: #a9c0d8; --rule: rgba(160, 200, 255, 0.16); --rule-strong: rgba(160, 200, 255, 0.3); --ws-radius: 2px; --ws-radius-ctl: 2px; --ws-dur: 0.22s; }
+[data-workstation="12"] body { background-image: linear-gradient(rgba(160, 200, 255, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(160, 200, 255, 0.06) 1px, transparent 1px); background-size: 24px 24px; }
+
+/* The style curtain: one directional sweep, 320 ms at most; a new change restarts it. Reduced
+   motion gets a brief non-spatial fade instead. */
+html.ws-curtain::after { content: ''; position: fixed; inset: 0; z-index: 200; pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--accent) 16%, transparent) 50%, transparent);
+  animation: ws-sweep 0.32s var(--ease) both; }
+html.ws-curtain[data-ws-dir="prev"]::after { animation-name: ws-sweep-back; }
+@keyframes ws-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes ws-sweep-back { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
+@keyframes ws-fade { from { opacity: 0.55; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  html.ws-curtain::after { display: none; }
+  html.ws-curtain body { animation: ws-fade 0.16s linear; }
+}
+html[data-motion="instant"].ws-curtain::after { display: none; }
+html[data-motion="instant"] *, html[data-motion="instant"] *::before, html[data-motion="instant"] *::after { animation: none !important; transition: none !important; }
+html[data-motion="quiet"] .v2-grain, html[data-motion="quiet"] .btn-primary::before { display: none; animation: none; }
+
+/* The style deck: fixed bottom-right, above the status bar when it is shown. */
+.ws-deck { position: fixed; right: 12px; bottom: calc(var(--sh-status-h, 0px) + 12px); z-index: 70;
+  display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 24px); }
+.ws-drawer { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(320px, calc(100vw - 24px));
+  display: grid; gap: 4px; padding: 10px; border-radius: var(--ws-radius, 14px); border: 1px solid var(--rule-strong);
+  background: var(--ink-2); box-shadow: 0 24px 60px -30px #000; max-height: 70vh; overflow: auto; }
+.ws-option { display: flex; align-items: center; gap: 8px; padding: 5px 6px; text-align: left; font-size: 12px; color: var(--fg);
+  border-radius: var(--ws-radius-ctl, 10px); border: 1px solid var(--rule); background: var(--bg); }
+.ws-option[aria-pressed="true"] { border-color: var(--accent-2); }
+.ws-option-name { font-family: var(--font-mono); }
+.ws-thumb { display: grid; grid-template-columns: 18% 1fr 22%; grid-template-rows: 1fr 22%; gap: 2px; flex: none;
+  width: 56px; height: 36px; padding: 3px; border-radius: var(--ws-radius-ctl, 10px); border: 1px solid var(--rule-strong); background: var(--bg); }
+.ws-thumb i { background: var(--ink-3); border-radius: var(--ws-radius-ctl, 10px); }
+.ws-thumb i:nth-child(4) { grid-column: 1 / -1; }
+.ws-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-dim); }
+.ws-row .select { width: auto; flex: 1; }

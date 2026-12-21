@@ -1,0 +1,16 @@
+{
+  "stage_id": "P1C",
+  "check_id": "P1C.INDEPENDENT-REVIEW",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "review",
+  "summary": "First review failed; the re-review passed with limits carried to P8G.",
+  "command_ids": [],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+    "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.md"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1C.INDEPENDENT-REVIEW.json"
+  ],
+  "evidence": "First review failed; the re-review passed with limits carried to P8G."
+}

@@ -1,0 +1,17 @@
+{
+  "stage_id": "P0A",
+  "check_id": "P0A.RUNTIME-ENTRYPOINTS",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "The recorded S1-S4 and launcher source-grep commands completed successfully and are linked to the static import/dynamic-loader inventories. This is source-level evidence only; no runtime path or actual S1-S4 render was verified.",
+  "command_ids": [
+    "P0A.runtime-stage-grep",
+    "P0A.launcher-grep"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/P0A.runtime-stage-grep.log",
+    "docs/audits/2027-v5/evidence/P0A.launcher-grep.log",
+    "docs/audits/2027-v5/evidence/P0A-static-import-graph.tsv",
+    "docs/audits/2027-v5/evidence/P0A-dynamic-loader-sites.tsv"
+  ]
+}

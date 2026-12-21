@@ -1,0 +1,316 @@
+COMMAND: git grep -n "S1\|S2\|S3\|S4" -- app/roop app/tests
+CWD: repo root
+EXIT=0
+app/roop/ProcessMgr.py:5423:            from roop.mask_engine import SIZE as _S4
+app/roop/ProcessMgr.py:5451:                matrix=(M * (_S4 / aligned_img.shape[1])) if stage4_bundle is not None else None,
+app/roop/distributed_render.py:57:# rebuild, a cold Stage 2 tracker and teardown, paid again per chunk, against ~45-55 ms of work per frame (S1 + S2 + S3
+app/roop/flow_backend.py:201:    NVOF returns S10.5 fixed-point vectors; `convertToFloat` brings them to float pixels. The engine sees the
+app/roop/processors/Enhance_DMDNet.py:791:        FS256 = {'LE256F':fs['le256'], 'RE256F':fs['re256'], 'MO256F':fs['mo256']}
+app/roop/processors/Enhance_DMDNet.py:792:        FS128 = {'LE128F':fs['le128'], 'RE128F':fs['re128'], 'MO128F':fs['mo128']}
+app/roop/processors/Enhance_GPEN256Pro.py:572:                                         interpolation=cv2.INTER_LANCZOS4)
+app/roop/processors/FaceSwapInsightFace.py:1670:        LANCZOS4, not the obvious INTER_LINEAR, because a routed face is
+app/roop/processors/FaceSwapInsightFace.py:1678:            INTER_LANCZOS4  81.6%
+app/roop/processors/FaceSwapInsightFace.py:1697:        # high-detail LANCZOS4 contract.  It avoids a CPU-bound 256x256 warp on
+app/roop/processors/FaceSwapInsightFace.py:1705:            out = cv2.warpAffine(img, M, (size, size), flags=cv2.INTER_LANCZOS4,
+app/roop/processors/FaceSwapInsightFace.py:2289:                # resampled image, and LANCZOS4 (9cd9263) reduced that damage
+app/roop/processors/FaceSwapInsightFace.py:2403:        # work (blob prep, the compose, the LANCZOS4 warp back).
+app/roop/processors/Lipsync_MuseTalk.py:26:    transform), resized to 256x256 with INTER_LANCZOS4.
+app/roop/processors/Lipsync_MuseTalk.py:83:INPUT_SIZE = 256  # cv2.resize(crop, (256, 256), interpolation=cv2.INTER_LANCZOS4)
+app/roop/processors/Lipsync_MuseTalk.py:140:    resized = cv2.resize(crop, (INPUT_SIZE, INPUT_SIZE), interpolation=cv2.INTER_LANCZOS4)
+app/roop/processors/Lipsync_Wav2Lip.py:133:        resized = cv2.resize(crop, (self.input_size, self.input_size), interpolation=cv2.INTER_LANCZOS4)
+app/roop/procmgr_masking.py:58:_PASTE_INTERP = {'cubic': cv2.INTER_CUBIC, 'lanczos4': cv2.INTER_LANCZOS4}
+app/roop/terminal_dashboard.py:24:(active-range pre-pass) are both "Pre-scan, scene cuts & face tracking" here (S2); the registry has no "audio/demux/GOP
+app/roop/terminal_dashboard.py:25:probe" phase (audio is muxed at the end), so S1 is a short stepped phase this module owns. Keys are `S1..S4`, never the
+app/roop/terminal_dashboard.py:73:# id, short name, long title, colour. S1 cyan, S2 magenta, S3 emerald (percent in gold), S4 blue.
+app/roop/terminal_dashboard.py:75:    ("S1", "Probe", "Audio, demux & GOP/segment probe", "\033[38;5;45m"),
+app/roop/terminal_dashboard.py:76:    ("S2", "Analysis", "Pre-scan, scene cuts & face tracking", "\033[38;5;201m"),
+app/roop/terminal_dashboard.py:77:    ("S3", "Swap", "Core swap & restoration", "\033[38;5;42m"),
+app/roop/terminal_dashboard.py:78:    ("S4", "Finalize", "Custody, lossless concat & remux", "\033[38;5;33m"),
+app/roop/terminal_dashboard.py:87:S1_STEPS = ("media probe", "audio stream", "segment/GOP probe", "source identity")
+app/roop/terminal_dashboard.py:88:S4_STEPS = ("segment custody & concat", "audio remux", "output verification")
+app/roop/terminal_dashboard.py:587:    out = [f"{STAGE_COLOR['S2']}╭─ {BOLD}SWAP PROFILE{RESET}{STAGE_COLOR['S2']} " + "─" * max(0, inner - 16) + f"╮{RESET}"]
+app/roop/terminal_dashboard.py:589:        out.append(f"{STAGE_COLOR['S2']}│{RESET} {BOLD}{STAGE_COLOR['S1']}{sec}{RESET}")
+app/roop/terminal_dashboard.py:592:            out.append(f"{STAGE_COLOR['S2']}│{RESET}{body}")
+app/roop/terminal_dashboard.py:593:    out.append(f"{STAGE_COLOR['S2']}╰" + "─" * (inner - 1) + f"╯{RESET}")
+app/roop/terminal_dashboard.py:863:        if cur_row.get("eta_s") is not None and live.get("stage") == "S3":
+app/roop/terminal_dashboard.py:1108:        s3 = stages.get("S3") or {}
+app/roop/terminal_dashboard.py:1401:            s3 = (snap.get("stages") or {}).get("S3") or {}
+app/roop/terminal_dashboard.py:1587:            s3_done = int(self._snap.get("stages", {}).get("S3", {}).get("done") or 0)
+app/roop/terminal_dashboard.py:1632:                "checkpoint": self._snap.get("stages", {}).get("S3", {}),
+app/roop/terminal_dashboard.py:1676:                for n in S4_STEPS:
+app/roop/terminal_dashboard.py:1737:            S1n, S2n, S3n = st.STAGE_1_SPARSE_PRESCAN, st.STAGE_2_ACTIVE_PREPASS, st.STAGE_3_MAIN_SWAP
+app/roop/terminal_dashboard.py:1739:                                                    for n in (S1n, S2n, S3n)):
+app/roop/terminal_dashboard.py:1747:            # S1: named steps
+app/roop/terminal_dashboard.py:1750:            stage1 = self._stage_dict("S1", self._s1["state"], pct=100.0 if self._s1["state"] == DONE else 100.0 * n1 / len(S1_STEPS),
+app/roop/terminal_dashboard.py:1751:                                      done=len(S1_STEPS) if self._s1["state"] == DONE else n1, total=len(S1_STEPS), unit="steps",
+app/roop/terminal_dashboard.py:1754:            # S2: registry stages 1 + 2
+app/roop/terminal_dashboard.py:1755:            s3_started = tel.get(S3n, {}).get("state") in (RUNNING, DONE, RESTORED, FAILED)
+app/roop/terminal_dashboard.py:1757:            for key, label, unit in ((S1n, "Pre-scan", "samples"), (S2n, "Tracking", "frames")):
+app/roop/terminal_dashboard.py:1788:                    ema2 = self._ema_for("S2:" + key)
+app/roop/terminal_dashboard.py:1790:                "S2", s2_state, pct=pct, done=done, total=total, unit=unit,
+app/roop/terminal_dashboard.py:1796:            # S3: retired frames (writer-accepted) first, the attached bar's processed count until one is retired
+app/roop/terminal_dashboard.py:1798:            s3 = tel.get(S3n)
+app/roop/terminal_dashboard.py:1842:            stage3 = self._stage_dict("S3", s3_state, pct=pct3, done=done3, total=total3, unit="frames", since=since3, ended=ended3,
+app/roop/terminal_dashboard.py:1843:                                      ema=self._ema_for("S3:processed" if chunk_writes else "S3"),
+app/roop/terminal_dashboard.py:1848:            # S4: named steps
+app/roop/terminal_dashboard.py:1851:            stage4 =self._stage_dict("S4", s4_state, pct=100.0 if s4_state == DONE else (100.0 * n4 / len(S4_STEPS) if s4_state != PENDING else 0.0),
+app/roop/terminal_dashboard.py:1852:                                      done=len(S4_STEPS) if s4_state == DONE else n4, total=len(S4_STEPS), unit="steps",
+app/roop/terminal_dashboard.py:1856:            stages = {"S1": stage1, "S2": stage2, "S3": stage3, "S4": stage4}
+app/roop/terminal_dashboard.py:1857:            current = next((k for k in ("S4", "S3", "S2", "S1") if stages[k]["state"] == RUNNING), None)
+app/roop/terminal_dashboard.py:1908:        s3 = stages["S3"]
+app/roop/terminal_dashboard.py:1910:        if s3["state"] in (DONE, RESTORED) or stages["S4"]["state"] in (RUNNING, DONE):
+app/roop/terminal_dashboard.py:1911:            job_frac = 1.0 if (stages["S4"]["state"] == DONE or s3["state"] in (DONE, RESTORED)) else 0.99
+app/roop/terminal_dashboard.py:2067:    if s["id"] == "S2":
+app/roop/terminal_dashboard.py:2075:    elif s["id"] == "S3":
+app/roop/terminal_dashboard.py:2087:    elif s["id"] == "S1" and d.get("steps"):
+app/roop/terminal_dashboard.py:2089:    elif s["id"] == "S4" and d.get("steps"):
+app/roop/terminal_dashboard.py:2103:    for sid in ("S1", "S2", "S3", "S4"):
+app/roop/terminal_dashboard.py:2114:        pct_c = (GOLD if sid == "S3" else c) if color else ""
+app/roop/terminal_dashboard.py:2140:    for (head, has_bar, pct, tail), sid in zip(rows, ("S1", "S2", "S3", "S4")):
+app/roop/terminal_dashboard.py:2316:    for sid in ("S1", "S2", "S3", "S4"):
+app/tests/angle_bench.py:429:    return cv2.warpAffine(img, M, (d, d), flags=cv2.INTER_LANCZOS4,
+app/tests/compare_colour_fixes.py:144:                      interpolation=cv2.INTER_LANCZOS4)
+Binary file app/tests/data/synthetic_face_jitter.npz matches
+app/tests/frontal_roll_video.py:112:    return cv2.warpAffine(square, M, (d, d), flags=cv2.INTER_LANCZOS4,
+app/tests/test_enhancer_gpen256_pro.py:54:    rest_scaled = (cv2.resize(restored, T, interpolation=cv2.INTER_LANCZOS4)
+app/tests/test_paste_interp.py:58:        assert cv2.INTER_CUBIC in flags and cv2.INTER_LANCZOS4 not in flags
+app/tests/test_paste_interp.py:64:        assert cv2.INTER_LANCZOS4 not in flags
+app/tests/test_paste_interp.py:70:        assert cv2.INTER_LANCZOS4 in flags and cv2.INTER_CUBIC not in flags       # the face warp changed filter
+app/tests/test_pipeline_3stage_sync_and_fps.py:306:        S1, S2, S3 = ('STAGE_1_SPARSE_PRESCAN', 'STAGE_2_ACTIVE_PREPASS', 'STAGE_3_MAIN_SWAP')
+app/tests/test_pipeline_3stage_sync_and_fps.py:316:        s2 = rep['stages'][S2]
+app/tests/test_pipeline_3stage_sync_and_fps.py:338:        s3 = rep['stages'][S3]
+app/tests/test_prepass_report.py:20:S2 = st.STAGE_2_ACTIVE_PREPASS
+app/tests/test_prepass_report.py:35:        st.enter(S2)
+app/tests/test_prepass_report.py:36:        st.put(S2, detect_interval=4, detector_calls=233, scan_frames=900, coast_frames=667, flow_backend="cv",
+app/tests/test_prepass_report.py:38:        st.leave(S2)
+app/tests/test_prepass_report.py:39:        stage2 = st.end_run(ok=True)["stages"][S2]
+app/tests/test_prepass_report.py:46:        st.enter(S2)
+app/tests/test_prepass_report.py:47:        st.leave(S2)
+app/tests/test_prepass_report.py:48:        stage2 = st.end_run(ok=True)["stages"][S2]
+app/tests/test_realswap.py:173:        # detail of a real profile crop and shipped as a visible blur; LANCZOS4
+app/tests/test_retired_frame_telemetry.py:23:S1, S2, S3 = st.STAGE_1_SPARSE_PRESCAN, st.STAGE_2_ACTIVE_PREPASS, st.STAGE_3_MAIN_SWAP
+app/tests/test_retired_frame_telemetry.py:50:        st.skip(S1)
+app/tests/test_retired_frame_telemetry.py:51:        st.skip(S2)
+app/tests/test_retired_frame_telemetry.py:52:        st.enter(S3, total)
+app/tests/test_retired_frame_telemetry.py:60:        st.enter(S3, 10)
+app/tests/test_retired_frame_telemetry.py:62:        st.leave(S3)
+app/tests/test_retired_frame_telemetry.py:69:        st.leave(S3, ok=False)
+app/tests/test_retired_frame_telemetry.py:71:        s3 = rep["stages"][S3]
+app/tests/test_retired_frame_telemetry.py:80:        st.leave(S3)
+app/tests/test_retired_frame_telemetry.py:81:        s3 = st.end_run(ok=True)["stages"][S3]
+app/tests/test_retired_frame_telemetry.py:90:        s3 = st.build_summary()["stages"][S3]
+app/tests/test_retired_frame_telemetry.py:97:        st.leave(S3)
+app/tests/test_retired_frame_telemetry.py:100:        self.assertIn("retired", rep["stages"][S3]["fps_basis"])
+app/tests/test_retired_frame_telemetry.py:106:        st.enter(S3, 1000)
+app/tests/test_retired_frame_telemetry.py:122:        s3 = st.snapshot()["stages"][S3]
+app/tests/test_retired_frame_telemetry.py:131:        st.add(S3, "neural_inferences", 75)
+app/tests/test_retired_frame_telemetry.py:132:        st.add(S3, "smart_skip_faces", 25)
+app/tests/test_retired_frame_telemetry.py:134:        st.leave(S3)
+app/tests/test_retired_frame_telemetry.py:135:        s3 = st.end_run(ok=True)["stages"][S3]
+app/tests/test_retired_frame_telemetry.py:146:        st.leave(S3)
+app/tests/test_retired_frame_telemetry.py:147:        s3 = st.end_run(ok=True)["stages"][S3]
+app/tests/test_retired_frame_telemetry.py:154:        st.add(S3, "smart_skip_faces", 8)
+app/tests/test_retired_frame_telemetry.py:156:        st.leave(S3)
+app/tests/test_retired_frame_telemetry.py:157:        self.assertEqual(st.end_run(ok=True)["stages"][S3]["smart_skip_ratio_pct"], 100.0)
+app/tests/test_retired_frame_telemetry.py:168:        st.leave(S3)
+app/tests/test_retired_frame_telemetry.py:169:        s3 = st.end_run(ok=True)["stages"][S3]
+app/tests/test_retired_frame_telemetry.py:186:        st.add(S3, "neural_inferences", 75)
+app/tests/test_retired_frame_telemetry.py:187:        st.add(S3, "smart_skip_faces", 25)
+app/tests/test_retired_frame_telemetry.py:189:        st.leave(S3)
+app/tests/test_retired_frame_telemetry.py:198:        st.add(S3, "neural_inferences", 50)
+app/tests/test_retired_frame_telemetry.py:200:        st.leave(S3)
+app/tests/test_stage14_trt_vram_queues.py:443:        stages = {sid: {"state": "PENDING"} for sid in ("S1", "S2", "S3", "S4")}
+app/tests/test_stage15_features_regression.py:53:        stages = {sid: {"state": "PENDING"} for sid in ("S1", "S2", "S3", "S4")}
+app/tests/test_stage_hud_telemetry.py:22:S1, S2, S3 = st.STAGE_1_SPARSE_PRESCAN, st.STAGE_2_ACTIVE_PREPASS, st.STAGE_3_MAIN_SWAP
+app/tests/test_stage_hud_telemetry.py:50:        st.enter(S3, 10)
+app/tests/test_stage_hud_telemetry.py:56:        st.leave(S3)
+app/tests/test_stage_hud_telemetry.py:59:        ops = st.build_summary()["stages"][S3]["ops"]
+app/tests/test_stage_hud_telemetry.py:66:        st.enter(S3, 10)
+app/tests/test_stage_hud_telemetry.py:86:        st.enter(S3, 10)
+app/tests/test_stage_hud_telemetry.py:89:        st.leave(S3)
+app/tests/test_stage_hud_telemetry.py:90:        st.enter(S3, 10)
+app/tests/test_stage_hud_telemetry.py:95:        st.enter(S3, 10)
+app/tests/test_stage_hud_telemetry.py:99:        st.enter(S3, 10)
+app/tests/test_stage_hud_telemetry.py:126:        self.assertNotIn("ops", st.snapshot()["stages"][S3])
+app/tests/test_stage_hud_telemetry.py:127:        st.enter(S3, 10)
+app/tests/test_stage_hud_telemetry.py:130:        live = st.snapshot()["stages"][S3]["ops"]
+app/tests/test_stage_hud_telemetry.py:141:        st.enter(S1)
+app/tests/test_stage_hud_telemetry.py:142:        st.put(S1, sampled_frames=40, samples_total=40, scene_cuts=3, scan_mode="hardware-keyframe")
+app/tests/test_stage_hud_telemetry.py:144:        st.leave(S1)
+app/tests/test_stage_hud_telemetry.py:145:        s1 = self._summary_stage(S1)
+app/tests/test_stage_hud_telemetry.py:152:        st.enter(S1)
+app/tests/test_stage_hud_telemetry.py:154:        st.leave(S1)
+app/tests/test_stage_hud_telemetry.py:155:        self.assertIsNone(self._summary_stage(S1)["keyframes_per_sec"])
+app/tests/test_stage_hud_telemetry.py:159:        st.enter(S2)
+app/tests/test_stage_hud_telemetry.py:160:        st.put(S2, detector_calls=25, coast_frames=75, scan_frames=100)
+app/tests/test_stage_hud_telemetry.py:162:        st.leave(S2)
+app/tests/test_stage_hud_telemetry.py:163:        s2 = self._summary_stage(S2)
+app/tests/test_stage_hud_telemetry.py:176:        st.enter(S2)
+app/tests/test_stage_hud_telemetry.py:177:        st.put(S2, detector_calls=10, coast_frames=30)
+app/tests/test_stage_hud_telemetry.py:178:        st.progress(S2, 80, 200)
+app/tests/test_stage_hud_telemetry.py:180:        live = st.snapshot()["stages"][S2]
+app/tests/test_stage_hud_telemetry.py:183:        self.assertIsNone(st.snapshot()["stages"][S3]["fps"])      # a pending stage has no rate
+app/tests/test_stage_hud_telemetry.py:188:        st.enter(S2)
+app/tests/test_stage_hud_telemetry.py:189:        st.put(S2, detector_calls=10, coast_frames=30)
+app/tests/test_stage_hud_telemetry.py:190:        self.assertIsNone(st.snapshot()["stages"][S2]["flow_backend"])
+app/tests/test_stage_hud_telemetry.py:191:        st.put(S2, flow_backend="nvof")
+app/tests/test_stage_hud_telemetry.py:192:        self.assertEqual(st.snapshot()["stages"][S2]["flow_backend"], "nvof")
+app/tests/test_stage_hud_telemetry.py:193:        self.assertEqual(st.build_summary()["stages"][S2]["flow_backend"], "nvof")   # the finished report agrees
+app/tests/test_stage_report.py:24:S1, S2, S3 = st.STAGE_1_SPARSE_PRESCAN, st.STAGE_2_ACTIVE_PREPASS, st.STAGE_3_MAIN_SWAP
+app/tests/test_stage_report.py:54:        st.enter(S1)
+app/tests/test_stage_report.py:57:        st.put(S1, sampled_frames=21, samples_total=21, stride=30, workers=4, worker_utilization_pct=63.5)
+app/tests/test_stage_report.py:58:        st.leave(S1)
+app/tests/test_stage_report.py:59:        st.enter(S2)
+app/tests/test_stage_report.py:62:        st.put(S2, grab_calls=410, set_calls=2, seek_walks=1)
+app/tests/test_stage_report.py:63:        st.leave(S2)
+app/tests/test_stage_report.py:64:        st.enter(S3, total)
+app/tests/test_stage_report.py:66:            st.add(S3, "passthrough_frames")
+app/tests/test_stage_report.py:68:            st.add(S3, "gpu_frames")
+app/tests/test_stage_report.py:70:            st.add(S3, "swapped_frames")
+app/tests/test_stage_report.py:74:        st.put(S3, faces_swapped=190)
+app/tests/test_stage_report.py:75:        st.leave(S3)
+app/tests/test_stage_report.py:83:        self.assertEqual(stages[S1]["wall_s"], 2.0)
+app/tests/test_stage_report.py:84:        self.assertEqual(stages[S2]["wall_s"], 10.0)
+app/tests/test_stage_report.py:85:        self.assertEqual(stages[S3]["wall_s"], 30.0)
+app/tests/test_stage_report.py:91:        st.enter(S2)
+app/tests/test_stage_report.py:93:        self.assertEqual(st.snapshot()["stages"][S2]["wall_s"], 4.5)
+app/tests/test_stage_report.py:97:        st.skip(S1)
+app/tests/test_stage_report.py:98:        st.skip(S2)
+app/tests/test_stage_report.py:99:        st.enter(S3, 100)
+app/tests/test_stage_report.py:101:        st.leave(S3)
+app/tests/test_stage_report.py:103:        self.assertIsNone(rep["stages"][S1]["wall_s"])
+app/tests/test_stage_report.py:104:        self.assertIsNone(rep["stages"][S1]["sampled_frames"])
+app/tests/test_stage_report.py:105:        self.assertIsNone(rep["stages"][S2]["grab_calls"])
+app/tests/test_stage_report.py:106:        self.assertIsNone(rep["stages"][S2]["set_calls"])
+app/tests/test_stage_report.py:107:        self.assertIsNone(rep["stages"][S4_KEY])      # no finalize recorded
+app/tests/test_stage_report.py:110:S4_KEY = st.STAGE_4_FINALIZE
+app/tests/test_stage_report.py:116:        st.add(S3, "passthrough_frames")                 # stage 3 PENDING: ignored (a preview swap)
+app/tests/test_stage_report.py:117:        st.enter(S3, 10)
+app/tests/test_stage_report.py:118:        st.add(S3, "passthrough_frames", 3)
+app/tests/test_stage_report.py:119:        st.leave(S3)
+app/tests/test_stage_report.py:120:        st.add(S3, "passthrough_frames")                 # a late worker after the stage: ignored
+app/tests/test_stage_report.py:121:        self.assertEqual(st.build_summary()["stages"][S3]["passthrough_frames"], 3)
+app/tests/test_stage_report.py:125:        s3 = st.end_run(ok=True)["stages"][S3]
+app/tests/test_stage_report.py:135:        self.assertEqual((stages[S1]["sampled_frames"], stages[S1]["workers"],
+app/tests/test_stage_report.py:136:                          stages[S1]["worker_utilization_pct"]), (21, 4, 63.5))
+app/tests/test_stage_report.py:137:        self.assertEqual(stages[S1]["active_ranges_count"], 2)
+app/tests/test_stage_report.py:138:        self.assertEqual(stages[S1]["skipped_frames_pct"], round(100.0 * 400 / 600, 1))
+app/tests/test_stage_report.py:139:        self.assertEqual((stages[S2]["grab_calls"], stages[S2]["set_calls"]), (410, 2))
+app/tests/test_stage_report.py:140:        self.assertEqual(stages[S2]["verified_target_frames"], 180)
+app/tests/test_stage_report.py:184:        stage = {"v": S2}
+app/tests/test_stage_report.py:188:        stage["v"] = S3
+app/tests/test_stage_report.py:193:        self.assertEqual(rep["by_stage_gb"], {S2: 7.0, S3: 10.0})
+app/tests/test_stage_report.py:215:            st.enter(S3, 10)
+app/tests/test_stage_report.py:218:            st.leave(S3)
+app/tests/test_stage_report.py:221:        self.assertEqual(rep["stages"][S3]["peak_vram_gb"], 9.0)
+app/tests/test_stage_report.py:263:        s4 = rep["stages"][S4_KEY]
+app/tests/test_stage_report.py:274:        self.assertEqual(rep["stages"][S4_KEY]["state"], "FAILED")
+app/tests/test_stage_report.py:275:        self.assertEqual(rep["stages"][S4_KEY]["problems"], ["the audio mux failed"])
+app/tests/test_stage_report.py:282:        self.assertEqual(a["stages"][S3], b["stages"][S3])
+app/tests/test_stage_report.py:299:        st.enter(S3, 100)
+app/tests/test_stage_report.py:303:        self.assertEqual(rep["stages"][S3]["state"], st.FAILED)
+app/tests/test_stage_report.py:304:        self.assertEqual(rep["stages"][S3]["wall_s"], 2.0)
+app/tests/test_stage_report.py:330:        st.enter(S3, 300)
+app/tests/test_stage_report.py:331:        st.add(S3, "gpu_frames", 300)
+app/tests/test_stage_report.py:332:        st.leave(S3)
+app/tests/test_stage_report.py:342:        self.assertEqual(hello["summary"]["stages"][S3]["gpu_frames"], 300)
+app/tests/test_stage_report.py:343:        self.assertEqual(hello["summary"]["stages"][S4_KEY]["frames"], 300)
+app/tests/test_stage_report.py:359:        self.assertEqual(entries[0]["report"]["stages"][S3]["gpu_frames"], 300)
+app/tests/test_stage_report.py:405:        st.enter(S3, 10)
+app/tests/test_stage_report.py:408:        return (st.build_summary()["stages"][S3].get("passthrough_frames") or 0)
+app/tests/test_terminal_dashboard.py:30:S1, S2, S3 = st.STAGE_1_SPARSE_PRESCAN, st.STAGE_2_ACTIVE_PREPASS, st.STAGE_3_MAIN_SWAP
+app/tests/test_terminal_dashboard.py:179:        self.assertEqual(s["stages"]["S1"]["state"], td.RUNNING)
+app/tests/test_terminal_dashboard.py:180:        self.assertEqual([s["stages"][k]["state"] for k in ("S2", "S3", "S4")], [td.PENDING] * 3)
+app/tests/test_terminal_dashboard.py:183:        self.assertEqual(self.tick()["stages"]["S1"]["pct"], 50.0)
+app/tests/test_terminal_dashboard.py:186:        st.skip(S1)
+app/tests/test_terminal_dashboard.py:187:        st.enter(S2, 300)
+app/tests/test_terminal_dashboard.py:188:        st.progress(S2, 150, 300)
+app/tests/test_terminal_dashboard.py:190:        self.assertEqual((s["stages"]["S1"]["state"], s["stages"]["S1"]["pct"]), (td.DONE, 100.0))
+app/tests/test_terminal_dashboard.py:191:        self.assertEqual((s["stages"]["S2"]["state"], s["stages"]["S2"]["pct"]), (td.RUNNING, 50.0))
+app/tests/test_terminal_dashboard.py:192:        self.assertEqual(s["current"], "S2")
+app/tests/test_terminal_dashboard.py:193:        st.leave(S2)
+app/tests/test_terminal_dashboard.py:194:        st.enter(S3, 600)
+app/tests/test_terminal_dashboard.py:196:        self.assertEqual((s["stages"]["S2"]["state"], s["stages"]["S3"]["state"]), (td.DONE, td.RUNNING))
+app/tests/test_terminal_dashboard.py:197:        st.leave(S3)
+app/tests/test_terminal_dashboard.py:203:        self.assertEqual((s["stages"]["S3"]["state"], s["stages"]["S4"]["state"], s["stages"]["S4"]["pct"]), (td.DONE, td.DONE, 100.0))
+app/tests/test_terminal_dashboard.py:209:        st.enter(S3, 100)
+app/tests/test_terminal_dashboard.py:210:        self.assertEqual(self.tick()["stages"]["S1"]["state"], td.DONE)
+app/tests/test_terminal_dashboard.py:215:        st.enter(S1, 100)
+app/tests/test_terminal_dashboard.py:216:        st.progress(S1, 25, 100)
+app/tests/test_terminal_dashboard.py:218:        self.assertEqual(scan["stages"]["S2"]["pct"], 25.0)
+app/tests/test_terminal_dashboard.py:219:        self.assertIn("S2 Pre-scan", td.render_stage_lines(scan, color=False)[1])
+app/tests/test_terminal_dashboard.py:221:        st.progress(S1, 100, 100)
+app/tests/test_terminal_dashboard.py:222:        st.leave(S1)
+app/tests/test_terminal_dashboard.py:223:        st.enter(S2, 200)
+app/tests/test_terminal_dashboard.py:226:            st.progress(S2, done, 200)
+app/tests/test_terminal_dashboard.py:228:        s2 = tracking["stages"]["S2"]
+app/tests/test_terminal_dashboard.py:232:        self.assertIn("S2 Tracking", live)
+app/tests/test_terminal_dashboard.py:235:        log = td.render_log_lines(tracking, ("S2",))[0]
+app/tests/test_terminal_dashboard.py:236:        self.assertIn("stage=S2(Tracking)", log)
+app/tests/test_terminal_dashboard.py:238:        st.leave(S2)
+app/tests/test_terminal_dashboard.py:239:        finished = self.tick()["stages"]["S2"]
+app/tests/test_terminal_dashboard.py:245:        st.skip(S1)
+app/tests/test_terminal_dashboard.py:246:        st.enter(S3, 100)
+app/tests/test_terminal_dashboard.py:247:        s2 = self.tick()["stages"]["S2"]
+app/tests/test_terminal_dashboard.py:253:        st.enter(S3, 600)
+app/tests/test_terminal_dashboard.py:257:        s3 = self.tick()["stages"]["S3"]
+app/tests/test_terminal_dashboard.py:264:        st.enter(S3, 600)
+app/tests/test_terminal_dashboard.py:269:        st.leave(S3)                                                      # leave() forces the registry's own counter to 600
+app/tests/test_terminal_dashboard.py:270:        s3 = self.tick()["stages"]["S3"]
+app/tests/test_terminal_dashboard.py:277:        st.enter(S3, 600)
+app/tests/test_terminal_dashboard.py:282:            s3 = self.tick(1.0)["stages"]["S3"]
+app/tests/test_terminal_dashboard.py:292:        st.enter(S3, 2000)
+app/tests/test_terminal_dashboard.py:301:                s3 = snap["stages"]["S3"]
+app/tests/test_terminal_dashboard.py:307:                s3 = snap["stages"]["S3"]
+app/tests/test_terminal_dashboard.py:315:        st.enter(S3, 600)
+app/tests/test_terminal_dashboard.py:321:        before = self.mgr.snapshot()["stages"]["S3"]["rate"]
+app/tests/test_terminal_dashboard.py:324:                after = self.tick(1.0)["stages"]["S3"]
+app/tests/test_terminal_dashboard.py:334:        self.assertEqual((s["S2"]["state"], s["S4"]["state"], s["S3"]["state"]), (td.SKIPPED, td.SKIPPED, td.RUNNING))
+app/tests/test_terminal_dashboard.py:335:        self.assertEqual((s["S3"]["done"], s["S3"]["total"], s["S3"]["detail"]["fps_basis"]), (3, 10, "processed"))
+app/tests/test_terminal_dashboard.py:338:        self.assertEqual(self.tick()["stages"]["S3"]["state"], td.DONE)
+app/tests/test_terminal_dashboard.py:348:        st.enter(S3, 1000)
+app/tests/test_terminal_dashboard.py:401:        st.enter(S3, 100)
+app/tests/test_terminal_dashboard.py:410:        st.enter(S3, 10000)
+app/tests/test_terminal_dashboard.py:426:        st.leave(S3)
+app/tests/test_terminal_dashboard.py:434:        st.enter(S3, 1000)
+app/tests/test_terminal_dashboard.py:435:        st.add(S3, "neural_inferences", 90)
+app/tests/test_terminal_dashboard.py:436:        st.add(S3, "smart_skip_faces", 10)
+app/tests/test_terminal_dashboard.py:450:        st.skip(S1)
+app/tests/test_terminal_dashboard.py:451:        st.enter(S2, 450)
+app/tests/test_terminal_dashboard.py:452:        st.progress(S2, 450, 450)
+app/tests/test_terminal_dashboard.py:453:        st.leave(S2)
+app/tests/test_terminal_dashboard.py:454:        st.enter(S3, 600)
+app/tests/test_terminal_dashboard.py:471:        self.assertIn("stage=S3(Swap) state=RUNNING", text)
+app/tests/test_terminal_dashboard.py:476:        s3 = snap["stages"]["S3"]
+app/tests/test_terminal_dashboard.py:491:        self.assertEqual([td.STAGE_COLOR[k] in lines[i] for i, k in enumerate(("S1", "S2", "S3", "S4"))], [True] * 4)
+app/tests/test_terminal_dashboard.py:492:        self.assertEqual(len({td.STAGE_COLOR[k] for k in ("S1", "S2", "S3", "S4")}), 4)
+app/tests/test_terminal_dashboard.py:523:        self.assertEqual(a["stages"]["S3"]["state"], td.RUNNING if False else a["stages"]["S3"]["state"])
+app/tests/test_terminal_dashboard.py:564:        self.assertTrue(boxed[0].lstrip(td.STAGE_COLOR["S2"]).startswith("╭"))
+app/tests/test_terminal_dashboard.py:746:            st.enter(S3, 10)
+app/tests/test_terminal_dashboard.py:796:            st.skip(S1)
+app/tests/test_terminal_dashboard.py:797:            st.enter(S3, 40)
+app/tests/test_terminal_dashboard.py:804:            st.leave(S3)
+app/tests/test_terminal_dashboard.py:809:        self.assertEqual(text.count("S3 Swap"), 1)                           # the block was left ONCE, as the final lines
+app/tests/test_terminal_dashboard.py:896:            st.enter(S3, 100)
+app/tests/test_terminal_dashboard.py:907:        self.assertEqual(frame["stages"]["S3"]["done"], 40)
+app/tests/test_terminal_dashboard.py:908:        self.assertIn(f"{frame['stages']['S3']['pct']:.1f}%", console)
+app/tests/test_terminal_dashboard_batch.py:24:S1, S2, S3 = st.STAGE_1_SPARSE_PRESCAN, st.STAGE_2_ACTIVE_PREPASS, st.STAGE_3_MAIN_SWAP
+app/tests/test_terminal_dashboard_batch.py:45:        live = {"stage": "S3", "eta_s": 30.0, "frames_done": 100, "frames_total": 400, "fps": 10.0, "job_frac": 0.25}
+app/tests/test_terminal_dashboard_batch.py:61:        v = td.build_batch_view(queue_src(extra=[old]), {}, T0, {"stage": "S3", "eta_s": 30.0})
+app/tests/test_terminal_dashboard_batch.py:69:        v = td.build_batch_view(src, {}, T0, {"stage": "S3", "eta_s": 30.0})
+app/tests/test_terminal_dashboard_batch.py:78:        v = td.build_batch_view(src, {}, T0, {"stage": "S2", "eta_s": 5.0})
+app/tests/test_terminal_dashboard_batch.py:96:        v = td.build_batch_view(queue_src(), hist, T0, {"stage": "S3", "eta_s": 1.0})
+app/tests/test_terminal_dashboard_batch.py:106:                                   {"stage": "S3", "eta_s": 30.0, "frames_done": 100, "frames_total": 400, "pct": 25.0})
+app/tests/test_terminal_dashboard_batch.py:134:                                {}, T0, {"stage": "S3", "eta_s": 1.0})
+app/tests/test_terminal_dashboard_batch.py:174:            st.enter(S3, 400)
+app/tests/test_terminal_dashboard_batch.py:254:            st.enter(S3, frames)
+app/tests/test_terminal_dashboard_batch.py:260:            st.leave(S3)
+app/tests/test_terminal_dashboard_batch.py:382:        v = td.build_batch_view(src, {}, 100.0, {"stage": "S3", "eta_s": 10.0})
+app/tests/verify_stage0_identity.py:24:  S1  exact        every face-frame of T0 and T1: the vector handed to the swapper == the live path's, bit for
+app/tests/verify_stage0_identity.py:26:  S2  armed        T0/T1 printed "[Stage0] source 0: 9 of 9 pose cells" and the table was HIT for (nearly)
+app/tests/verify_stage0_identity.py:28:  S3  not re-derived   `pose_embedding_for_target` and `ResolvedBlend.transform` were called 0 times AFTER
+app/tests/verify_stage0_identity.py:31:  S4  same swaps   T0 swapped the same frames as L0, T1 the same as L1, with the same face counts
+app/tests/verify_stage0_identity.py:313:    inv['S1_exact'] = {
+app/tests/verify_stage0_identity.py:317:    inv['S2_armed'] = {
+app/tests/verify_stage0_identity.py:324:    inv['S3_not_rederived'] = {
+app/tests/verify_stage0_identity.py:332:    inv['S4_same_swaps'] = {

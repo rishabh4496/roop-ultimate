@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1E",
+  "check_id": "P1E-BACKUP-ATOMIC-PUBLISH",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "Exclusive backup with hash check, candidate verified before a no-replace publish, source re-hashed first.",
+  "command_ids": [
+    "P1E.migration-tests"
+  ],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1E-BACKUP-ATOMIC-PUBLISH.json"
+  ],
+  "evidence": "Exclusive backup with hash check, candidate verified before a no-replace publish, source re-hashed first."
+}

@@ -117,6 +117,7 @@ export interface SwapPipelineConfig {
   ultramax_detail_weight: number;
   ultramax_texture_detail: number;
   ultramax_grain_match: number;
+  engine3d_bridge_enabled: boolean;
   ultramax_local_color: boolean;
   ultramax_eye_protect: number;
   stabilize_landmarks: boolean;

@@ -45,6 +45,13 @@ WIDE_GAP_RATIO = 0.22                # inner-lip gap / mouth width above which t
 MICRO_GAIN = 1.6
 
 
+def _head_fade(yaw: float, pitch: float) -> float:
+    """1 up to 25 degrees, 0 from 38 - the fade the eye and mouth restores use, for the same
+    reason: past it the far eye is an edge and the plate's features land on the nose bridge."""
+    a = max(abs(float(yaw or 0.0)), abs(float(pitch or 0.0)))
+    return 1.0 if a <= 25.0 else max(0.0, min(1.0, (38.0 - a) / 13.0))
+
+
 def _own(region, x0, y0, x1, y1, shape):
     """The ownership field of this face over the ROI (None when it has the frame to itself)."""
     if region is None:
@@ -122,7 +129,8 @@ def retain_iris_pupil(result: np.ndarray, plate: np.ndarray, kps, strength: floa
         d = float(np.linalg.norm(eyes[1] - eyes[0]))
     except (TypeError, ValueError):
         return result
-    if d < 12.0:
+    fade = _head_fade(yaw, pitch)
+    if d < 12.0 or fade <= 0.0:
         return result
 
     h, w = result.shape[:2]
@@ -267,7 +275,8 @@ def restore_micro_expression(result: np.ndarray, plate: np.ndarray, kps, strengt
         d = float(np.linalg.norm(k[1] - k[0]))
     except (TypeError, ValueError, IndexError):
         return result
-    if d < 12.0 or not np.isfinite(k[:5]).all():
+    fade = _head_fade(yaw, pitch)
+    if d < 12.0 or fade <= 0.0 or not np.isfinite(k[:5]).all():
         return result
     h, w = result.shape[:2]
     pad = int(d * 0.9) + 4

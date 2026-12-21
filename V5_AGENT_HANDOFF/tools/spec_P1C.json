@@ -1,0 +1,27 @@
+{
+ "stage": "P1C",
+ "summary": "Portable installer with a runtime profile record, an offline bundle (140 wheels, uv, FFmpeg, built V2 UI) with per-file SHA-256, offline-by-default launchers and a bundle SBOM. The first review failed; the re-review after fixes passed with limits. Carried limits have not been accepted by the project owner.",
+ "owner": "P1C installer owner",
+ "changed_paths": [
+  "portable/bootstrap.py", "portable/run.bat", "portable/run.sh", "app/install_state.py", "install.js", "update.js", "start_react.js",
+  "react-ui/scripts/verify-build.mjs", "app/roop/model_integrity.py", "app/roop/backend_manager.py",
+  "app/tests/test_p1c_offline_bootstrap.py", "app/tests/test_p1c_review_fixes.py", "app/tests/test_install_state.py",
+  "app/tests/test_fresh_install_tensorrt.py", "docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json"
+ ],
+ "consumers": ["portable/run.bat", "portable/run.sh", "portable/bootstrap.py:main", "app/install_state.py:commit"],
+ "checks": {
+  "P1C-PROFILE-LOCK-SBOM": {"status": "PASS_WITH_LIMITS", "summary": "The completion manifest records a runtime profile; the bundle hashes every file and a CycloneDX list of its 140 Python packages and 2 archives was generated from that inventory. There is no hash-locked requirements closure; npm packages and binaries inside wheels are not enumerated.", "paths": ["docs/audits/2027-v5/evidence/P1C-bundle-sbom.cdx.json", "app/install_state.py"]},
+  "P1C-CLEAN-INSTALL": {"status": "PASS_WITH_LIMITS", "summary": "Offline setup installed 123 packages into the portable venv from the bundle and verified the CUDA and TensorRT providers. Run on the development host, not a clean machine.", "paths": ["portable/bootstrap.py"]},
+  "P1C-V2-BUILD-AND-LAUNCH": {"status": "PASS_WITH_LIMITS", "summary": "react-ui-v2 ci, lint, build and offline verification pass and the portable setup completes. The app was not launched in a browser.", "paths": ["portable/bootstrap.py"]},
+  "P1C-OFFLINE-BUNDLE-EGRESS": {"status": "PASS_WITH_LIMITS", "summary": "Setup ran with --offline from the bundle. Outbound traffic was not blocked at the OS level or counted.", "paths": ["portable/bootstrap.py", "portable/run.bat"]},
+  "P1C-PLATFORM-QUALIFICATION": {"status": "PASS_WITH_LIMITS", "summary": "Qualified on Windows 11 with an RTX 4070 12 GB only. Linux, macOS and the 6 GB laptop profile were not run.", "paths": []},
+  "P1C.INDEPENDENT-REVIEW": {"status": "PASS_WITH_LIMITS", "summary": "First review failed; the re-review passed with limits carried to P8G.", "paths": []}
+ },
+ "review": "docs/audits/2027-v5/evidence/reviews/P1C-independent-review-20261220-fixed.json",
+ "limitations": [
+  "P1C was not run on a clean machine and outbound network traffic was not blocked or counted.",
+  "No hash-locked dependency closure; the SBOM covers bundled wheels and archives only."
+ ],
+ "fallback": "If setup fails the completion manifest is not written and the app reports an incomplete install.",
+ "rollback": "All changes are uncommitted in the feature worktree; omegaconf 2.3.0 in the shared venv can be reverted with pip."
+}

@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "V5 stage ledger",
+  "type": "object",
+  "required": ["schema_version", "playbook_sha256", "manifest_sha256", "next_stage", "stages", "deferred_worktree_paths"],
+  "properties": {
+    "playbook_sha256": {"$ref": "#/$defs/sha256"},
+    "manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "next_stage": {"type": ["string", "null"], "pattern": "^P[0-8][A-G]$"},
+    "stages": {"type": "array", "items": {"$ref": "#/$defs/stageRef"}},
+    "schema_version": {"type": "integer", "const": 2},
+    "deferred_worktree_paths": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/deferredWorktreePath"}
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "deferredPathState": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["kind", "mode", "sha256"],
+          "properties": {
+            "kind": {"enum": ["file", "symlink"]},
+            "mode": {"enum": ["100644", "100755", "120000"]},
+            "sha256": {"$ref": "#/$defs/sha256"}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "deferredWorktreePath": {
+      "type": "object",
+      "required": ["path", "owner_stage", "owner_role", "reason", "disposition", "base_state", "worktree_state"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "owner_stage": {"type": "string", "pattern": "^P[0-8][A-G]$"},
+        "owner_role": {"type": "string", "minLength": 1},
+        "reason": {"type": "string", "minLength": 1},
+        "disposition": {"const": "DEFERRED_NOT_ACCEPTED"},
+        "base_state": {"$ref": "#/$defs/deferredPathState"},
+        "worktree_state": {"$ref": "#/$defs/deferredPathState"}
+      },
+      "allOf": [{
+        "not": {
+          "properties": {"base_state": {"type": "null"}, "worktree_state": {"type": "null"}},
+          "required": ["base_state", "worktree_state"]
+        }
+      }],
+      "additionalProperties": false
+    },
+    "manifest": {
+      "type": "object",
+      "required": ["schema_version", "playbook_sha256", "stage_order", "stages"],
+      "properties": {
+        "schema_version": {"type": "integer", "const": 1},
+        "playbook_sha256": {"$ref": "#/$defs/sha256"},
+        "stage_order": {"type": "array", "minItems": 42, "maxItems": 42, "items": {"type": "string", "pattern": "^P[0-8][A-G]$"}},
+        "stages": {"type": "array", "minItems": 42, "maxItems": 42, "items": {"$ref": "#/$defs/stageSpec"}}
+      },
+      "additionalProperties": true
+    },
+    "stageSpec": {
+      "type": "object",
+      "required": ["id", "title", "depends_on", "required_tiers", "conditional_tiers", "shared_paths", "required_gates", "required_check_ids", "check_contracts", "required_commands"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^P[0-8][A-G]$"},
+        "title": {"type": "string", "minLength": 1},
+        "depends_on": {"type": "array", "items": {"type": "string", "pattern": "^P[0-8][A-G]$"}},
+        "required_tiers": {"type": "array", "items": {"type": "string"}},
+        "conditional_tiers": {"type": "array", "items": {"type": "string"}},
+        "shared_paths": {"type": "array", "items": {"type": "string"}},
+        "required_gates": {"type": "array", "items": {"type": "string"}},
+        "required_check_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "check_contracts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/checkContract"}},
+        "required_commands": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/commandRequirement"}}
+      },
+      "additionalProperties": true
+    },
+    "commandRequirement": {
+      "type": "object", "required": ["id", "allowed_commands", "mandatory", "cwd"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "allowed_commands": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "mandatory": {"type": "boolean"},
+        "cwd": {"type": "string", "minLength": 1}
+      }, "additionalProperties": true
+    },
+    "checkContract": {
+      "type": "object",
+      "required": ["id", "playbook_anchor", "evidence_kind", "evidence_path", "required_command_ids", "allow_unverified"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "playbook_anchor": {"type": "string", "minLength": 1},
+        "evidence_kind": {"enum": ["artifact", "command", "browser", "media", "hardware", "review", "policy"]},
+        "evidence_path": {"type": "string", "minLength": 1},
+        "required_command_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "allow_unverified": {"type": "boolean"}
+      }, "additionalProperties": true
+    },
+    "checkEvidence": {
+      "$comment": "Schema for each JSON file referenced by a check contract evidence_path; that file is also listed in receipt.evidence_artifacts.",
+      "type": "object",
+      "required": ["stage_id", "check_id", "status", "evidence_kind", "summary", "command_ids", "supporting_artifact_paths"],
+      "properties": {
+        "stage_id": {"type": "string", "pattern": "^P[0-8][A-G]$"},
+        "check_id": {"type": "string", "minLength": 1},
+        "status": {"enum": ["PASS", "PASS_WITH_LIMITS", "UNVERIFIED", "FAIL"]},
+        "evidence_kind": {"enum": ["artifact", "command", "browser", "media", "hardware", "review", "policy"]},
+        "summary": {"type": "string", "minLength": 1},
+        "command_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "supporting_artifact_paths": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "owner": {"type": "string", "minLength": 1},
+        "target_stage": {"type": "string", "pattern": "^P[0-8][A-G]$"}
+      },
+      "allOf": [{
+        "if": {"properties": {"status": {"const": "UNVERIFIED"}}, "required": ["status"]},
+        "then": {"required": ["owner", "target_stage"]}
+      }],
+      "additionalProperties": true
+    },
+    "independentReviewFinding": {
+      "type": "object",
+      "required": ["status", "summary"],
+      "properties": {
+        "status": {"enum": ["resolved", "carried_forward", "blocked"]},
+        "summary": {"type": "string", "minLength": 1},
+        "owner": {"type": "string", "minLength": 1},
+        "target_stage": {"type": "string", "pattern": "^P[0-8][A-G]$"}
+      },
+      "allOf": [{
+        "if": {"properties": {"status": {"const": "carried_forward"}}, "required": ["status"]},
+        "then": {"required": ["owner", "target_stage"]}
+      }],
+      "additionalProperties": true
+    },
+    "independentReview": {
+      "$comment": "Schema for the JSON file referenced by receipt.reviewer.evidence_path.",
+      "type": "object",
+      "required": ["reviewer_id", "writer_id", "decision", "scope", "findings"],
+      "properties": {
+        "reviewer_id": {"type": "string", "minLength": 1},
+        "writer_id": {"type": "string", "minLength": 1},
+        "decision": {"enum": ["PASS", "PASS_WITH_LIMITS", "FAIL"]},
+        "scope": {"type": "string", "minLength": 1},
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/independentReviewFinding"}}
+      },
+      "allOf": [{
+        "if": {"properties": {"decision": {"const": "PASS"}}, "required": ["decision"]},
+        "then": {"properties": {"findings": {"items": {"not": {
+          "properties": {"status": {"enum": ["carried_forward", "blocked"]}}, "required": ["status"]
+        }}}}}
+      }, {
+        "if": {"properties": {"decision": {"const": "FAIL"}}, "required": ["decision"]},
+        "then": {"properties": {"findings": {
+          "contains": {"properties": {"status": {"const": "blocked"}}, "required": ["status"]},
+          "minContains": 1
+        }}}
+      }, {
+        "if": {"properties": {"decision": {"not": {"const": "FAIL"}}}, "required": ["decision"]},
+        "then": {"properties": {"findings": {"items": {"not": {
+          "properties": {"status": {"const": "blocked"}}, "required": ["status"]
+        }}}}}
+      }],
+      "additionalProperties": true
+    },
+    "evidenceArtifact": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "minLength": 1},
+        "mutable": {"type": "boolean"}
+      },
+      "allOf": [{
+        "if": {"properties": {"mutable": {"const": true}}, "required": ["mutable"]},
+        "then": {},
+        "else": {
+          "required": ["sha256"],
+          "properties": {"sha256": {"$ref": "#/$defs/sha256"}}
+        }
+      }],
+      "additionalProperties": true,
+      "$comment": "Immutable artifacts require a verifiable SHA-256. Mutable shared artifacts may omit a historical digest; runtime validation requires a path-specific limitation and shared-path declaration."
+    },
+    "stageRef": {
+      "type": "object", "required": ["stage_id", "receipt", "sha256"],
+      "properties": {
+        "stage_id": {"type": "string", "pattern": "^P[0-8][A-G]$"},
+        "receipt": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }, "additionalProperties": true
+    },
+    "optionalBlocker": {
+      "type": "object", "required": ["enabled", "reason"],
+      "properties": {
+        "enabled": {"const": false},
+        "reason": {"type": "string", "pattern": "\\S"}
+      }, "additionalProperties": true
+    },
+    "receipt": {
+      "type": "object", "required": ["id", "status", "playbook_sha256", "base_sha", "end_sha", "contract_sha256", "dependencies", "actual_agent_assignments", "changed_paths", "current_callsite_consumer", "fixture_sha256", "artifact_sha256", "effective_config_sha256", "actual_platform_provider", "command_results", "baseline", "candidate", "gates", "optional_blockers", "fallback", "rollback", "reviewer", "chief_approval", "evidence_artifacts", "ledger_validation"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^P[0-8][A-G]$"},
+        "status": {"enum": ["PASS", "PASS_WITH_LIMITS", "PASS_CORE_WITH_OPTIONAL_BLOCKERS", "BLOCKED", "FAIL"]},
+        "playbook_sha256": {"$ref": "#/$defs/sha256"},
+        "base_sha": {"type": "string", "pattern": "^[a-f0-9]{40,64}$"},
+        "contract_sha256": {"$ref": "#/$defs/sha256"},
+        "end_sha": {"type": ["string", "null"], "pattern": "^[a-f0-9]{40,64}$"},
+        "dependencies": {"type": "array", "items": {"oneOf": [{"type": "string", "pattern": "^P[0-8][A-G]$"}, {"type": "object", "required": ["id", "receipt_sha256"], "properties": {"id": {"type": "string"}, "receipt_sha256": {"$ref": "#/$defs/sha256"}}}]}},
+        "actual_agent_assignments": {"type": "array", "items": {"type": "object", "required": ["role", "model", "effort", "worktree", "paths"], "properties": {"role": {"type": "string"}, "model": {"type": "string"}, "effort": {"type": "string"}, "worktree": {"type": "string"}, "paths": {"type": "array", "items": {"type": "string"}}}}},
+        "changed_paths": {"type": "array", "items": {"type": "string"}},
+        "current_callsite_consumer": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "fixture_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "artifact_sha256": {"oneOf": [{"type": "array", "items": {"type": "object", "required": ["path", "sha256"], "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"}}}}, {"type": "null"}]},
+        "effective_config_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "actual_platform_provider": {"type": "object", "required": ["platform"], "properties": {"platform": {"type": "string", "minLength": 1}}, "additionalProperties": true},
+        "command_results": {"type": "array", "items": {"$ref": "#/$defs/commandResult"}},
+        "baseline": {"type": "object", "minProperties": 1}, "candidate": {"type": "object", "minProperties": 1},
+        "gates": {"type": "array", "items": {"type": "object", "required": ["name", "evidence", "decision"], "properties": {"name": {"type": "string", "minLength": 1}, "evidence": {"type": "string", "minLength": 1}, "decision": {"enum": ["PASS", "PASS_WITH_LIMITS", "UNVERIFIED", "FAIL"]}}}},
+        "optional_blockers": {"type": "array", "items": {"$ref": "#/$defs/optionalBlocker"}}, "fallback": {"type": "string", "minLength": 1}, "rollback": {"type": "string", "minLength": 1},
+        "reviewer": {"type": "object", "required": ["id", "writer", "decision", "evidence_path", "evidence_sha256"], "properties": {"id": {"type": "string", "minLength": 1}, "writer": {"type": "string", "minLength": 1}, "decision": {"enum": ["PASS", "PASS_WITH_LIMITS", "FAIL"]}, "evidence_path": {"type": "string", "minLength": 1}, "evidence_sha256": {"$ref": "#/$defs/sha256"}}},
+        "chief_approval": {"type": "string", "minLength": 1},
+        "evidence_artifacts": {"type": "array", "items": {"$ref": "#/$defs/evidenceArtifact"}},
+        "ledger_validation": {"$ref": "#/$defs/ledgerValidation"}
+      }, "allOf": [{
+        "if": {"properties": {"status": {"const": "PASS_CORE_WITH_OPTIONAL_BLOCKERS"}}, "required": ["status"]},
+        "then": {"properties": {"optional_blockers": {"minItems": 1}}}
+      }, {
+        "if": {"properties": {"status": {"const": "PASS"}}, "required": ["status"]},
+        "then": {"properties": {"optional_blockers": {"maxItems": 0}}}
+      }], "additionalProperties": true
+    },
+    "commandResult": {
+      "type": "object", "required": ["cwd", "command", "level", "exit", "passed", "failed", "skipped", "log_path", "log_sha256", "complete", "mandatory", "requirement_id"],
+      "properties": {
+        "cwd": {"type": "string", "minLength": 1}, "command": {"type": "string", "minLength": 1},
+        "level": {"type": "string", "minLength": 1}, "exit": {"type": ["integer", "null"]},
+        "passed": {"type": ["integer", "null"], "minimum": 0}, "failed": {"type": ["integer", "null"], "minimum": 0},
+        "skipped": {"type": ["integer", "null"], "minimum": 0}, "complete": {"type": "boolean"},
+        "mandatory": {"type": "boolean"}, "requirement_id": {"type": ["string", "null"]},
+        "log_path": {"type": ["string", "null"]}, "log_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}
+      }, "allOf": [
+        {"if": {"properties": {"complete": {"const": true}}, "required": ["complete"]}, "then": {"required": ["exit"], "properties": {"exit": {"type": "integer"}}}},
+        {"if": {"anyOf": [{"properties": {"complete": {"const": true}}, "required": ["complete"]}, {"properties": {"exit": {"type": "integer"}}, "required": ["exit"]}]}, "then": {"properties": {"log_path": {"type": "string", "minLength": 1}, "log_sha256": {"$ref": "#/$defs/sha256"}}}}
+      ], "additionalProperties": true
+    },
+    "ledgerValidation": {
+      "type": "object", "required": ["gate_evidence", "tier_evidence", "required_commands", "acceptance_evidence", "reviewer", "ownership", "blockers", "limitations", "claims", "dependency_receipt_hashes"],
+      "properties": {
+        "gate_evidence": {"type": "array", "items": {"type": "object", "required": ["gate", "status", "evidence", "artifact_paths", "command_ids", "check_ids"], "properties": {"gate": {"type": "string"}, "status": {"enum": ["PASS", "PASS_WITH_LIMITS", "UNVERIFIED", "FAIL"]}, "evidence": {"type": "string", "minLength": 1}, "artifact_paths": {"type": "array", "items": {"type": "string"}}, "command_ids": {"type": "array", "items": {"type": "string"}}, "check_ids": {"type": "array", "items": {"type": "string"}}, "required": {"type": "boolean"}, "conditional": {"type": "boolean"}, "external": {"type": "boolean"}, "tier": {"type": "string"}}}},
+        "tier_evidence": {"type": "array", "items": {"type": "object", "required": ["tier", "status"], "properties": {"tier": {"type": "string"}, "status": {"enum": ["PASS", "UNVERIFIED", "FAIL"]}}}},
+        "required_commands": {"type": "array", "items": {"type": "object", "required": ["requirement_id", "command", "complete", "exit_code", "skipped", "skipped_count", "passed", "failed", "log_path", "log_sha256", "mandatory"], "properties": {"requirement_id": {"type": ["string", "null"]}, "command": {"type": "string"}, "complete": {"type": "boolean"}, "exit_code": {"type": ["integer", "null"]}, "skipped": {"type": "boolean"}, "skipped_count": {"type": "integer", "minimum": 0}, "passed": {"type": ["integer", "null"], "minimum": 0}, "failed": {"type": ["integer", "null"], "minimum": 0}, "log_path": {"type": ["string", "null"]}, "log_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}, "mandatory": {"type": "boolean"}}, "allOf": [{"if": {"properties": {"complete": {"const": true}}, "required": ["complete"]}, "then": {"required": ["exit_code"], "properties": {"exit_code": {"type": "integer"}}}}]}},
+        "acceptance_evidence": {"type": "array", "items": {"type": "object", "required": ["id", "status", "evidence", "artifact_paths", "command_ids"], "properties": {"id": {"type": "string"}, "status": {"enum": ["PASS", "PASS_WITH_LIMITS", "UNVERIFIED", "FAIL"]}, "evidence": {"type": "string", "minLength": 1}, "artifact_paths": {"type": "array", "items": {"type": "string"}}, "command_ids": {"type": "array", "items": {"type": "string"}}, "owner": {"type": "string", "minLength": 1}, "target_stage": {"type": "string", "pattern": "^P[0-8][A-G]$"}}, "allOf": [{"if": {"properties": {"status": {"const": "UNVERIFIED"}}, "required": ["status"]}, "then": {"required": ["owner", "target_stage"]}}]}},
+        "reviewer": {"type": "object", "required": ["id", "writer"], "properties": {"id": {"type": "string"}, "writer": {"type": "string"}}},
+        "ownership": {"type": "array", "items": {"type": "object", "required": ["path", "owner"], "properties": {"path": {"type": "string"}, "owner": {"type": "string"}}}},
+        "dependency_receipt_hashes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/sha256"}},
+        "blockers": {"type": "array"}, "limitations": {"type": "array", "items": {"type": "string"}},
+        "claims": {"type": "array", "items": {"type": "object", "required": ["level", "origin"], "properties": {"level": {"type": "string"}, "origin": {"type": "string"}, "artifacts": {"type": "array", "items": {"type": "object", "properties": {"kind": {"type": "string"}, "path": {"type": "string"}, "license_evidence": {"type": "string"}, "rights_evidence": {"type": "string"}}}}}}}
+      }, "additionalProperties": true
+    }
+  }, "additionalProperties": true
+}

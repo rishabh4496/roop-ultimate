@@ -1,0 +1,18 @@
+....                                                                     [100%]
+============================== warnings summary ===============================
+face_engine/tests/test_guardrails.py::test_valid_landmarks_rejects_non_finite_and_collapsed_points
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\core\guardrails.py:102: RuntimeWarning: Mean of empty slice
+    centred = np.nan_to_num(pts - np.nanmean(pts, axis=1, keepdims=True))
+
+face_engine/tests/test_guardrails.py::test_valid_landmarks_rejects_non_finite_and_collapsed_points
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\core\guardrails.py:102: RuntimeWarning: invalid value encountered in subtract
+    centred = np.nan_to_num(pts - np.nanmean(pts, axis=1, keepdims=True))
+
+face_engine/tests/test_guardrails.py::test_valid_landmarks_rejects_non_finite_and_collapsed_points
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\numpy\linalg\linalg.py:2582: RuntimeWarning: overflow encountered in multiply
+    s = (x.conj() * x).real
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+4 passed, 7 deselected, 3 warnings in 1.86s
+
+EXIT=0

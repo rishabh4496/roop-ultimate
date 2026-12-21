@@ -3,6 +3,7 @@ import ClipFrame from '../ui/ClipFrame';
 import { Upload, Scissors, Trash2, Eraser, PackageCheck, Download, Loader2, Sparkles, FlaskConical, Save, Eye, ShieldOff, FolderInput, CheckCheck, Check } from 'lucide-react';
 import { getJSON, postFile, postFiles, postJSON, fileUrl } from '@engine/api';
 import { useStudio } from '../engine/studio';
+import { confirmAuthorization } from '../engine/consent';
 import { Panel, SplitText, NumberTicker } from '../fx/effects';
 import { Select, Slider, Switch, notify } from '../ui/controls';
 import { SplitPane, ResizeBox } from './b/Splitter';
@@ -344,9 +345,11 @@ function MorphLab() {
       )}
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <button type="button" className="btn btn-sm" disabled={!usable || !!busy} onClick={async () => {
+          const labels = picked.map((id) => byId[id]?.label || id);
+          if (!confirmAuthorization('previewing this identity morph', [labels.join(', ')])) return;
           setBusy('preview');
           try {
-            await postJSON('/api/facemgr/morph/preview', body, { timeout: 0 });
+            await postJSON('/api/facemgr/morph/preview', { ...body, consent_attested: true }, { timeout: 0 });
             await useStudio.getState().refresh();
             notify('Blend set as the live identity - open the Studio to see it', 'info');
           }
@@ -354,8 +357,10 @@ function MorphLab() {
         }}><Eye size={13} /> Preview in Studio</button>
         <input className="input !h-8 flex-1 text-[12px]" placeholder="blend name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Blend name" />
         <button type="button" className="btn btn-primary btn-sm" disabled={!usable || !name.trim() || !!busy} onClick={async () => {
+          const labels = picked.map((id) => byId[id]?.label || id);
+          if (!confirmAuthorization('saving this blended identity', [labels.join(', ')])) return;
           setBusy('save');
-          try { const r = await postJSON('/api/facemgr/morph/save', { ...body, name: name.trim() }); notify(`Saved “${r.saved}.fsz” to the faceset library`); setName(''); load(); }
+          try { const r = await postJSON('/api/facemgr/morph/save', { ...body, name: name.trim(), consent_attested: true }); notify(`Saved “${r.saved}.fsz” to the faceset library`); setName(''); load(); }
           catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
         }}><Save size={13} /> Save</button>
       </div>

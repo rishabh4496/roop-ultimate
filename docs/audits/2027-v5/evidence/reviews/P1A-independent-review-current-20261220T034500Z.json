@@ -1,0 +1,68 @@
+{
+  "reviewer_id": "P1AIndependentReviewer_20261220T034500Z",
+  "writer_id": "/root",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "P1A inventory and policy evidence only: manifest check contracts, current rights overlay, loader crosswalk, required command logs, focused negative tests, and the documented runtime enforcement boundary. This is not legal advice, exact-byte verification, runtime qualification, or release certification.",
+  "reviewed_snapshot": {
+    "manifest_sha256": "04339cf870925ff0723783651bdf36ec0bd90e257041d85f002dd5df6b598222",
+    "report": {
+      "path": "docs/audits/2027-v5/P1A.md",
+      "sha256": "f5bbe810b5682f4759e7f5d9539c1b5df53c77b030ffa6897b1eddebaf5830b8"
+    },
+    "checks": {
+      "P1A-ARTIFACT-RECORDS": "c15e93db899f6644be204f2afc849fd630ca843b8e65a6732b0e4932d7307e01",
+      "P1A-DEPENDENCY-CLOSURE": "0d53b75cd9f8e89abfb3fc68c78947a55e4e66765e6f5361254f32da7b5ddef6",
+      "P1A-LOADER-CROSSWALK": "30bd6a90e1a8b0e75bc64731fd7418cc905656b41d29c47f4c43d9fd4ff48ee3",
+      "P1A-STRICT-ADMISSION-NEGATIVES": "b8b802a9b419686837caa32e986320a4c2fa7ad49cc25e8b8df1f8c1668fba83"
+    },
+    "command_logs": {
+      "P1A.model-tests": "1d26da7789c1d97eca4dd9e43c396c57de009d19e212fb4bc37d0afe38785737",
+      "P1A.loader-census": "8eb1d8fc6da39c5843dd67e2bc73c6bafe644982026231e94c8ef7054e825214",
+      "P1A-registry-closure-tests": "dd82a20e962867e7d06fb149fc9f9377abe0f34981e19757be4cf4827e998df9",
+      "P1A-dfm-negative-tests": "83bb39a6b37cd83d49817501eb33638256e00356215fc9022729e2e52853ba8e",
+      "P1A-dfm-ui-negative-tests": "934e04a55e1493ce6e36b6aad6fb2a6e62b840d178c9e2a562294f3d54017bba"
+    },
+    "registry_sha256": "bb4f73e88764db8f0e1ba18c0c3331baf1c153e1a49153b7a16202ce0dab3d1c"
+  },
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "The rights overlay has 126 records (103 BLOCKED_UNKNOWN, 15 BLOCKED_INCOMPATIBLE, 8 CANDIDATE, zero STRICT_FREE, zero acquisition URLs). The 324-line census has 96 raw path tokens and 95 after excluding the generated app/--help false positive. The inventory and crosswalk correctly distinguish recorded routes from qualified or enforced runtime behavior."
+    },
+    {
+      "status": "resolved",
+      "summary": "The mandatory model command is hash-bound and records 67 passed with exit 0; the census command is hash-bound and exited 0. The current registry negative suite records 19 passed, DFM adapter records 11 passed, and DFM UI readiness records 3 passed with 16 deselected; the focused tests do not assert real model rights or local artifact bytes."
+    },
+    {
+      "status": "carried_forward",
+      "owner": "Chief orchestrator / P1A inventory and sequential P1B owner",
+      "target_stage": "P1B",
+      "summary": "MuseTalk and KEEP snapshot/package closure, arbitrary Tile Diffusion bundles, and runtime/FFmpeg per-platform closure remain unresolved. They are recorded as blocked/unqualified and no strict admission depends on them. P1A's check is acceptable only as inventory/policy completion; strict availability and release remain blocked until the exact closures qualify."
+    },
+    {
+      "status": "carried_forward",
+      "owner": "Chief orchestrator / P1A inventory and sequential P1B owner",
+      "target_stage": "P1B",
+      "summary": "app/roop/recognition_registry.py still calls requests.get() without rights-overlay admission. The crosswalk says this accurately and does not claim the route is technically blocked. P1B must close this legacy acquisition route and test fail-closed behavior before any strict-free release claim."
+    }
+  ],
+  "primary_source_spot_checks": [
+    {
+      "url": "https://github.com/deepinsight/insightface#license",
+      "observation": "The official project distinguishes MIT-licensed code from non-commercial-research model/training-data terms and asks users to contact the project for inswapper and Buffalo licensing; the registry's blocked dispositions are conservative."
+    },
+    {
+      "url": "https://github.com/sczhou/CodeFormer",
+      "observation": "The official repository identifies the NTU S-Lab License 1.0; the current inventory does not infer an unrestricted commercial grant for a checkpoint."
+    },
+    {
+      "url": "https://github.com/facebookresearch/sam2",
+      "observation": "The official README identifies Apache 2.0 for SAM 2 checkpoints/code, while the candidate remains unqualified for exact bytes and full runtime/platform closure."
+    },
+    {
+      "url": "https://huggingface.co/facefusion/models-3.3.0",
+      "observation": "The model repository has no model card or displayed license on the current page; public visibility alone does not support a strict-free grant."
+    }
+  ],
+  "recommendation": "PASS_WITH_LIMITS is justified for P1A only because the V5 playbook defines P1A as a complete inventory and policy stage, explicitly permits the strict swap core to remain blocked, and does not require a positive grant for every artifact. Do not read this decision as a qualified dependency closure or working rights enforcement. The integrated ledger validator must still pass before P1A is accepted."
+}

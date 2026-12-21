@@ -11,19 +11,21 @@ hands the detected faces to `write_faceset_v2`.
 
 Safety contract, in order:
 
-  1. nothing is written until the replacement archive has been built AND
-     verified (V2 schema, validates, identity detail readable for every
+  1. no final output archive is published until the candidate has been built
+     AND verified (V2 schema, validates, identity detail readable for every
      selected source);
-  2. the replacement lands on a temp path that does NOT end in `.fsz`, so a
+  2. the candidate lands on a temp path that does NOT end in `.fsz`, so a
      half-written file can never appear in the library listing;
-  3. `os.replace` swaps it in atomically, on the same filesystem;
-  4. an archive that fails at any step is LEFT EXACTLY AS IT WAS and reported.
+  3. `--apply` requires an explicit output directory outside the source library;
+  4. verified output is published without replacing any existing destination;
+  5. source archives are never changed, so they remain the recovery copy.
 
 `--dry-run` performs every step including the build and verify, and skips only
-the replace, so a rehearsal exercises the same code the real run does.
+publication, so a rehearsal exercises the same code the real run does. Source
+archives are never modified by either mode.
 
     app/env/Scripts/python.exe app/tests/convert_faceset_library_v2.py --dry-run
-    app/env/Scripts/python.exe app/tests/convert_faceset_library_v2.py --apply
+    app/env/Scripts/python.exe app/tests/convert_faceset_library_v2.py --apply --output-dir "converted-facesets"
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 import traceback
 import zipfile
 
@@ -42,6 +45,58 @@ for _p in (APP, HERE):
         sys.path.insert(0, _p)
 
 LIB = os.path.join(APP, "facesets")
+
+
+def _is_within(path, root):
+    path = os.path.normcase(os.path.realpath(os.path.abspath(path)))
+    root = os.path.normcase(os.path.realpath(os.path.abspath(root)))
+    try:
+        return os.path.normcase(os.path.commonpath((path, root))) == root
+    except ValueError:
+        return False
+
+
+def validate_output_dir(output_dir, library_dir):
+    """Require an explicit destination outside the source library tree."""
+    if not isinstance(output_dir, str) or not output_dir.strip():
+        raise ValueError("--apply requires an explicit --output-dir; source archives are never overwritten")
+    output = os.path.realpath(os.path.abspath(output_dir))
+    library = os.path.realpath(os.path.abspath(library_dir))
+    if _is_within(output, library) or _is_within(library, output):
+        raise ValueError("--output-dir must be separate from the source faceset library")
+    return output
+
+
+def _safe_archive_stem(name):
+    if (not isinstance(name, str) or not name or name in {".", ".."}
+            or any(sep in name for sep in ("/", "\\", ":"))
+            or name.endswith((".", " "))):
+        raise ValueError(f"unsafe faceset name: {name!r}")
+    return name
+
+
+def destination_path(name, output_dir, source_path):
+    """Return a new output path, rejecting source aliases and existing files."""
+    name = _safe_archive_stem(name)
+    if not output_dir:
+        raise ValueError("an explicit output directory is required")
+    destination = os.path.abspath(os.path.join(output_dir, name + ".fsz"))
+    if os.path.normcase(os.path.realpath(destination)) == os.path.normcase(os.path.realpath(source_path)):
+        raise ValueError("output path aliases the source archive")
+    if os.path.lexists(destination):
+        raise FileExistsError(f"refusing to overwrite existing destination: {destination}")
+    return destination
+
+
+def publish_new_file(candidate, destination):
+    """Atomically publish a verified file only when the destination is absent."""
+    if os.name == "nt":
+        # Windows rename is atomic on the same volume and fails if destination exists.
+        os.rename(candidate, destination)
+    else:
+        # POSIX rename replaces an existing destination; a hard link is atomic/no-clobber.
+        os.link(candidate, destination)
+        os.remove(candidate)
 
 
 def archive_state(path):
@@ -93,24 +148,28 @@ def verify(path):
     return metadata
 
 
-def convert(name, dry_run):
-    """Build, verify and (unless `dry_run`) swap in one archive."""
+def convert(name, dry_run, output_dir=None):
+    """Build and verify one archive; apply writes a separate new copy."""
     import two_face_video as tfv
     from roop.faceset_v2 import write_faceset_v2
 
+    name = _safe_archive_stem(name)
     src = os.path.join(LIB, name + ".fsz")
-    # Deliberately not a `.fsz` suffix: the library listing globs `*.fsz`, so a
-    # temp with that extension would surface as a phantom entry if this died
-    # between write and replace.
-    tmp = os.path.join(LIB, name + ".v2-pending")
+    target_root = output_dir or LIB
+    dest = destination_path(name, target_root, src) if not dry_run else None
+    if dry_run and output_dir:
+        target_root = output_dir
+    os.makedirs(target_root, exist_ok=True)
+    # Keep dry-run scratch out of the library directory completely; apply stages
+    # beside the destination so atomic publication stays on the same filesystem.
+    stage_dir = tempfile.gettempdir() if dry_run else target_root
+    fd, tmp = tempfile.mkstemp(prefix=f".{name}.", suffix=".v2-pending", dir=stage_dir)
+    os.close(fd)
 
-    before_version, before_pngs, _ = archive_state(src)
-    faceset = tfv.load_library_faceset(name)
-    detected = len(faceset.faces)
-
-    if os.path.exists(tmp):
-        os.remove(tmp)
     try:
+        before_version, before_pngs, _ = archive_state(src)
+        faceset = tfv.load_library_faceset(name)
+        detected = len(faceset.faces)
         metadata = write_faceset_v2(tmp, faceset, faceset.ref_images, source_name=name)
         verify(tmp)
         selected = len(metadata.get("sources") or [])
@@ -118,7 +177,7 @@ def convert(name, dry_run):
         if dry_run:
             os.remove(tmp)
         else:
-            os.replace(tmp, src)
+            publish_new_file(tmp, dest)
     except Exception:
         if os.path.exists(tmp):
             try:
@@ -144,13 +203,25 @@ def main():
     ap.add_argument("--names", default="",
                     help="comma-separated stems; default is every .fsz in the library")
     ap.add_argument("--apply", action="store_true",
-                    help="actually replace the archives (default is a rehearsal)")
+                    help="write verified copies to --output-dir (default is a rehearsal; originals are never replaced)")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--output-dir", default=None,
+                    help="explicit separate directory for verified output copies; required with --apply")
     ap.add_argument("--provider", default=None, help="default: config.yaml's provider")
     ap.add_argument("--cuda-device-id", type=int, default=0)
     args = ap.parse_args()
 
     dry_run = not args.apply
+    if args.apply and not args.output_dir:
+        ap.error("--apply requires --output-dir; source archives are never overwritten")
+    output_dir = None
+    if args.output_dir:
+        try:
+            output_dir = validate_output_dir(args.output_dir, LIB)
+            os.makedirs(output_dir, exist_ok=True)
+            output_dir = validate_output_dir(output_dir, LIB)
+        except (OSError, ValueError) as exc:
+            ap.error(str(exc))
     os.chdir(APP)
 
     from settings import Settings
@@ -158,7 +229,7 @@ def main():
     provider = args.provider or str(cfg.provider)
 
     if args.names.strip():
-        names = [s.strip() for s in args.names.split(",") if s.strip()]
+        names = [_safe_archive_stem(s.strip()) for s in args.names.split(",") if s.strip()]
     else:
         names = sorted(os.path.splitext(f)[0] for f in os.listdir(LIB)
                        if f.lower().endswith(".fsz"))
@@ -168,7 +239,9 @@ def main():
 
     print(f"library : {LIB}")
     print(f"archives: {len(names)}")
-    print(f"mode    : {'DRY RUN (nothing is replaced)' if dry_run else 'APPLY (archives replaced in place)'}")
+    print(f"mode    : {'DRY RUN (no output archive is published)' if dry_run else 'APPLY (source archives preserved)'}")
+    if output_dir:
+        print(f"output  : {output_dir}")
     print(f"provider: {provider}\n")
 
     import angle_bench as ab
@@ -180,7 +253,7 @@ def main():
     done, failed = [], []
     for i, name in enumerate(names, 1):
         try:
-            row = convert(name, dry_run)
+            row = convert(name, dry_run, output_dir=output_dir)
             done.append(row)
             flag = "" if row["selected"] == row["detected"] else f"  <-- dropped {row['detected'] - row['selected']}"
             print(f"[{i:2d}/{len(names)}] {name:24s} v{row['before_version']} -> v2  "
@@ -205,7 +278,7 @@ def main():
         for r in failed:
             print(f"  {r['name']:24s} {r['error']}")
     if dry_run:
-        print("\nrehearsal only - nothing was replaced. Re-run with --apply.")
+        print("\nrehearsal only - nothing was published. Re-run with --apply --output-dir <separate-directory>.")
     return 1 if failed else 0
 
 

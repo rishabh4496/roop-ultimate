@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { postJSON } from '@engine/api';
 import { buildPreviewPayload } from '../../engine/payload';
+import { authorizePreview } from '../../engine/consent';
 import { useStudio } from '../../engine/studio';
 
 // ── The 3x3 parameter sweep (1.0's "Parameter Sweep (3×3 Grid)") ────────────
@@ -89,11 +90,12 @@ export const useSweepPrefs = create((set, get) => ({
 }));
 
 /** The /api/preview/sweep body: the preview body for this frame plus the two axes. Exported for tests. */
-export function sweepRequest(s, frame, x, y) {
+export function sweepRequest(s, frame, x, y, previewConsentId = null) {
   const px = paramOf(x.id);
   const py = paramOf(y.id);
   return {
     ...buildPreviewPayload(s, { frame, swap: true }),
+    ...(previewConsentId ? { preview_consent_id: previewConsentId } : {}),
     x_param: wireOf(px), x_values: x.values,
     y_param: wireOf(py), y_values: y.values,
   };
@@ -135,7 +137,20 @@ export function useSweep({ enabled, frame, deps }) {
     const ctrl = new AbortController();
     const live = () => run.current === id && !ctrl.signal.aborted;
     const timer = setTimeout(async () => {
-      const body = sweepRequest(useStudio.getState(), frame, x, y);
+      const studio = useStudio.getState();
+      const body = sweepRequest(studio, frame, x, y);
+      let previewConsentId;
+      try { previewConsentId = await authorizePreview(buildPreviewPayload(studio, { frame, swap: true }), studio); }
+      catch (e) {
+        if (live()) setSt((p) => ({ ...p, loading: false, error: errorText(e) }));
+        return;
+      }
+      if (!live()) return;
+      if (!previewConsentId) {
+        setSt((p) => ({ ...p, loading: false, error: 'Preview authorization cancelled' }));
+        return;
+      }
+      body.preview_consent_id = previewConsentId;
       // Every tile overrides the two swept keys, so their base values cannot change a tile: leave them out
       // of the key, or applying a tile (which sets exactly those) would re-run nine identical swaps.
       const keyBody = { ...body };

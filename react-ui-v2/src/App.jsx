@@ -10,6 +10,7 @@ import HorizonCanvas from './fx/HorizonCanvas';
 import TerminalDock from './fx/TerminalDock';
 import BootSequence from './fx/BootSequence';
 import FxPanel from './fx/FxPanel';
+import StyleDeck from './ui/StyleDeck';
 import { Dock, SplitText } from './fx/effects';
 import { useFxStore } from './fx/fxStore';
 import { variantsFor } from './fx/transitions';
@@ -46,6 +47,7 @@ const Editor = lazy(() => import('./screens/Editor'));
 const History = lazy(() => import('./screens/History'));
 const FaceManager = lazy(() => import('./screens/FaceManager'));
 const Live = lazy(() => import('./screens/Live'));
+const ModelCenter = lazy(() => import('./screens/ModelCenter'));
 
 const SCREENS = [
   { id: 'studio', label: 'Studio', icon: Clapperboard, kbd: 'Alt 1', render: (p) => <Studio {...p} /> },
@@ -58,6 +60,7 @@ const SCREENS = [
   { id: 'history', label: 'History', icon: HistoryIcon, kbd: 'Alt 8', render: () => <History /> },
   { id: 'settings', label: 'Settings', icon: Settings2, kbd: 'Alt 9', render: () => <Settings /> },
   { id: 'live', label: 'Live', icon: Video, kbd: 'Alt 0', render: () => <Live /> },
+  { id: 'model-center', label: 'Model Center', icon: Boxes, kbd: 'Alt M', render: () => <ModelCenter /> },
 ];
 const ids = SCREENS.map((s) => s.id);
 const fromHash = () => {
@@ -145,6 +148,7 @@ export default function App() {
       // Alt 1-9 are the first nine screens, Alt 0 the tenth.
       const i = e.key === '0' ? 9 : Number(e.key) - 1;
       if (/^[0-9]$/.test(e.key) && i >= 0 && i < SCREENS.length) { e.preventDefault(); go(SCREENS[i].id); }
+      else if (e.code === 'KeyM' && !e.shiftKey) { e.preventDefault(); go('model-center'); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -169,6 +173,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion={lite ? 'always' : 'user'}>
+      <button type="button" className="sr-only panel px-3 py-2 text-[13px] focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60]" onClick={() => mainRef.current?.focus()}>Skip to content</button>
       <HorizonCanvas busy={!!processing} lite={lite} />
       {grain && !lite && <div className="v2-grain" aria-hidden="true" />}
       <BootSequence meta={meta} settings={settings} error={error} />
@@ -194,6 +199,7 @@ export default function App() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             <EngineChip />
+            <StyleDeck />
             <RunControls compact />
             <button type="button" className="btn btn-sm sh-palette-btn" onClick={() => emitShell('palette')} aria-label="Open the command palette" title={`Command palette (${HINTS.palette()})`} data-testid="open-palette">
               <Search size={14} /> <span className="max-lg:hidden">Search</span> <kbd className="sh-kbd max-lg:hidden">{HINTS.palette()}</kbd>
@@ -209,7 +215,7 @@ export default function App() {
           {nav === 'rail' && !gated && (
             <NavRail items={navItems} active={screen} onSelect={onNav} collapsed={railCollapsed} onToggle={() => setPref({ railCollapsed: !railCollapsed })} />
           )}
-          <main ref={mainRef} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3" style={{ paddingBottom: bottomPad }}>
+          <main id="main" ref={mainRef} tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3" style={{ paddingBottom: bottomPad }}>
             {error && !booted ? (
               <div className="mx-auto mt-16 max-w-lg panel p-6 text-center" role="alert">
                 <WifiOff size={28} className="mx-auto text-[var(--danger)]" />

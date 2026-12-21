@@ -1,9 +1,9 @@
-"""Face-recognition model registry and asset resolver.
+"""Face-recognition model registry and local strict-admission resolver.
 
-One table says, for every recogniser the app can load: where the ONNX comes from, the
-SHA-256 it must have, and how a crop must be preprocessed before it is fed in
-(colour order, mean/std, input size, output width). Nothing here imports onnxruntime
-or touches a session -- it only answers "where is the file, and is it the right file".
+One table says, for every recogniser the app can load: its provenance URL, expected
+SHA-256, and how a crop must be preprocessed (colour order, mean/std, input size,
+output width). Runtime use is gated by the artifact rights overlay and exact local
+bytes. This module does not acquire models or import onnxruntime.
 
 Provenance rule: an entry exists ONLY if its URL answered and its hash was taken from
 the host's own metadata (Hugging Face LFS oid / git-LFS pointer) and re-checked by
@@ -17,27 +17,27 @@ carries ``extract_quality_score`` for the MagFace case.
 Two registry facts that are easy to miss:
   * ``antelopev2`` and ``glintr100`` are the SAME network. The antelopev2 pack's
     recogniser is ``glintr100.onnx``; there is no separate "glacr100". Both keys
-    resolve to one file on disk so it is stored (and downloaded) once.
+    resolve to one file on disk and share one rights record.
   * ``default`` resolves to ``buffalo_l/w600k_r50.onnx`` -- the path the rest of the
-    app already reads -- so an existing install is reused, not downloaded again.
+    app already reads. Its file is usable only when the rights overlay admits that
+    exact path and its bytes.
 """
 
 import hashlib
+import json
 import os
-import threading
-import uuid
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
-import requests
-from tqdm import tqdm
+from roop import artifact_registry
 
 
 @dataclass(frozen=True)
 class RecognitionModelSpec:
     name: str                                   # unique registry key
     display_name: str                           # human-readable UI title
-    url: str                                    # direct download endpoint
+    url: str                                    # provenance reference; not fetched here
     filename: str                               # path under models_dir ('/' allowed)
     sha256: str                                 # lowercase hex digest of the file
     input_size: Tuple[int, int] = (112, 112)    # (height, width)
@@ -47,6 +47,25 @@ class RecognitionModelSpec:
     output_dim: int = 512
     extract_quality_score: bool = False         # True: embedding norm is a quality score
     description: str = ""                      # one or two plain sentences for the UI
+    alignment_mode: str = "arcface_112_v2"
+
+    @property
+    def embedding_space_id(self) -> str:
+        """Stable identity for the exact weights and embedding-affecting contract."""
+        contract = {
+            "weights_sha256": self.sha256,
+            "alignment_mode": self.alignment_mode,
+            "input_size": self.input_size,
+            "color_space": self.color_space,
+            "mean": self.mean,
+            "std": self.std,
+            "output_dim": self.output_dim,
+            "extract_quality_score": self.extract_quality_score,
+            "output_dtype": "float32",
+            "output_normalization": "unit_l2",
+        }
+        payload = json.dumps(contract, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 _HF = "https://huggingface.co"
@@ -146,88 +165,106 @@ def compute_file_sha256(filepath: str, block_size: int = 1 << 20) -> str:
     return digest.hexdigest()
 
 
-# (abs path) -> (size, mtime_ns, sha256) of a file already proven to match its spec.
-# Re-hashing a 260 MB model on every resolve costs ~0.3 s; stat is free.
-_verified: Dict[str, Tuple[int, int, str]] = {}
-_lock = threading.Lock()
-
-
-def _is_verified(path: str, expected: str) -> bool:
-    """True when `path` exists and its bytes hash to `expected`."""
-    st = os.stat(path)
-    stamp = (st.st_size, st.st_mtime_ns, expected)
-    if _verified.get(path) == stamp:
-        return True
-    if compute_file_sha256(path) != expected:
-        return False
-    _verified[path] = stamp
-    return True
-
-
-def _download(spec: RecognitionModelSpec, destination: str) -> None:
-    """Stream spec.url to `destination`, verifying before it becomes visible.
-
-    The bytes land in a private temp file and are renamed over `destination` only
-    after the hash matches, so a failed or interrupted download never leaves a
-    truncated file where a model is expected -- and a mismatching file already
-    sitting at `destination` is replaced, never deleted first.
-    """
-    temp = f"{destination}.{uuid.uuid4().hex[:8]}.part"
-    digest = hashlib.sha256()
+def _artifact_record(spec: RecognitionModelSpec, destination: str):
+    """The unique rights record whose exact path and digest match this spec."""
+    root = Path(__file__).resolve().parents[2]
+    candidate = Path(os.path.abspath(destination))
     try:
-        try:
-            response = requests.get(spec.url, stream=True, timeout=30)
-            response.raise_for_status()
-        except requests.RequestException as exc:
-            raise RuntimeError(f"Could not download {spec.filename} from {spec.url}: {exc}") from exc
+        resolved = candidate.resolve(strict=False)
+        relative = resolved.relative_to(root).as_posix()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise RuntimeError(
+            f"Recognition model {spec.name!r} is unavailable: its path is outside the repository "
+            "or traverses a link; no network request was made.") from exc
+    if os.path.normcase(str(candidate)) != os.path.normcase(str(resolved)):
+        raise RuntimeError(
+            f"Recognition model {spec.name!r} is unavailable: its path traverses a link; "
+            "no network request was made.")
 
-        total = int(response.headers.get("content-length", 0))
-        received = 0
-        with response, open(temp, "wb") as f, tqdm(
-            total=total or None, unit="B", unit_scale=True,
-            desc=f"Fetching {spec.filename}", ncols=80,
-        ) as bar:
-            try:
-                for chunk in response.iter_content(chunk_size=1 << 20):
-                    if chunk:
-                        f.write(chunk)
-                        digest.update(chunk)
-                        received += len(chunk)
-                        bar.update(len(chunk))
-            except requests.RequestException as exc:
-                raise RuntimeError(f"Download of {spec.filename} was interrupted: {exc}") from exc
+    try:
+        records = artifact_registry.load_registry()
+    except artifact_registry.RegistryError as exc:
+        raise RuntimeError(
+            f"Recognition model {spec.name!r} is unavailable: the artifact rights registry "
+            "could not be validated; no network request was made.") from exc
+    path_key = os.path.normcase(relative)
+    matches = [record for record in records.values()
+               if isinstance(record.get("path"), str)
+               and os.path.normcase(record["path"].replace(chr(92), "/")) == path_key]
+    if len(matches) != 1:
+        raise RuntimeError(
+            f"Recognition model {spec.name!r} is unavailable: no unique exact-path rights "
+            "record exists; no network request was made.")
+    record = matches[0]
+    registry_snapshot = {"schema_version": "2.0.0", "artifacts": list(records.values())}
+    if record["disposition"] != "STRICT_FREE":
+        raise RuntimeError(
+            f"Recognition model {spec.name!r} is blocked by rights status "
+            f"{record['disposition']}; no network request was made.")
+    if not artifact_registry.is_admitted_path(destination, registry_data=registry_snapshot):
+        raise RuntimeError(
+            f"Recognition model {spec.name!r} is unavailable: its strict-free record does not "
+            "satisfy the complete rights and dependency admission check; no network request was made.")
+    if (record["hash_status"] != "VERIFIED" or record["sha256"] != spec.sha256.lower()
+            or record["size_status"] != "VERIFIED"
+            or type(record["expected_size_bytes"]) is not int
+            or record["expected_size_bytes"] <= 0):
+        raise RuntimeError(
+            f"Recognition model {spec.name!r} is unavailable: its rights record does not bind "
+            "the exact expected size and SHA-256; no network request was made.")
+    return record
 
-        if total and received != total:
-            raise RuntimeError(
-                f"Truncated download of {spec.filename}: got {received} of {total} bytes.")
-        actual = digest.hexdigest()
-        if actual != spec.sha256.lower():
-            raise RuntimeError(
-                f"Cryptographic hash mismatch for {spec.filename}! "
-                f"Expected: {spec.sha256}, calculated: {actual}.")
-        os.replace(temp, destination)
-    finally:
-        if os.path.exists(temp):
-            os.remove(temp)
+
+def _path_status(spec: RecognitionModelSpec, models_dir: str) -> dict:
+    destination = os.path.abspath(os.path.join(models_dir, spec.filename))
+    record = _artifact_record(spec, destination)
+    expected_size = record["expected_size_bytes"]
+    status = {
+        "status": "missing",
+        "reason": "Admitted artifact is not installed; add it through an explicitly reviewed, pinned setup flow.",
+        "rights_profile": "STRICT_FREE",
+        "artifact_id": record["id"],
+        "expected_size_bytes": expected_size,
+        "installed_size_bytes": None,
+    }
+    try:
+        info = os.lstat(destination)
+    except FileNotFoundError:
+        return status
+    if not os.path.isfile(destination) or os.path.islink(destination):
+        status.update(status="corrupt", reason="Installed path is not a regular model file; it was not loaded.")
+        return status
+    status["installed_size_bytes"] = info.st_size
+    if info.st_size != expected_size:
+        status.update(status="corrupt", reason="Installed model size does not match the admitted artifact; it was not loaded.")
+    elif compute_file_sha256(destination) != record["sha256"]:
+        status.update(status="corrupt", reason="Installed model SHA-256 does not match the admitted artifact; it was not loaded.")
+    else:
+        status.update(status="ready", reason="Exact artifact rights, size, and SHA-256 are admitted and verified.")
+    return status
+
+
+def model_status(model_name: str, models_dir: str) -> dict:
+    """Return truthful admission and byte status without any network access."""
+    spec = get_model_spec(model_name)
+    try:
+        return _path_status(spec, models_dir)
+    except (OSError, RuntimeError) as exc:
+        return {
+            "status": "blocked",
+            "reason": str(exc),
+            "rights_profile": "STRICT_FREE",
+            "artifact_id": None,
+            "expected_size_bytes": None,
+            "installed_size_bytes": None,
+        }
 
 
 def resolve_model_path(model_name: str, models_dir: str) -> str:
-    """Absolute path of the recogniser's ONNX, downloading + verifying it if needed.
-
-    An existing file is reused only if its SHA-256 matches the registry; otherwise it
-    is replaced by a verified download. Raises RuntimeError on a download failure or a
-    hash mismatch (nothing is left at the destination in that case beyond what was
-    already there), ValueError for an unknown `model_name`.
-    """
+    """Return only an exact, admitted local ONNX; acquisition is never implicit."""
     spec = get_model_spec(model_name)
-    expected = spec.sha256.lower()
     destination = os.path.abspath(os.path.join(models_dir, spec.filename))
-    os.makedirs(os.path.dirname(destination), exist_ok=True)
-
-    with _lock:
-        if os.path.isfile(destination) and _is_verified(destination, expected):
-            return destination
-        _download(spec, destination)
-        st = os.stat(destination)
-        _verified[destination] = (st.st_size, st.st_mtime_ns, expected)
+    status = _path_status(spec, models_dir)
+    if status["status"] != "ready":
+        raise RuntimeError(f"Recognition model {model_name!r} is unavailable: {status['reason']}")
     return destination

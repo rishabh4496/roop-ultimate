@@ -1,16 +1,8 @@
-"""Declarative model registry.
-
-A :class:`ModelSpec` declares *what* a model is (task, file name, input
-shapes, where to get it, its SHA256 and size). A :class:`ModelRegistry` maps
-names to specs and resolves them against a models directory: is it present,
-does it verify, fetch it if not.
-
-Hashes are never guessed. A spec with ``sha256=None`` is either a model with
-no public release located (``urls`` empty -> :class:`ModelUnavailableError`
-on fetch) or one the caller registered deliberately unpinned.
-"""
+"""Declarative model registry with offline, rights-aware local adoption."""
 from __future__ import annotations
 
+import importlib.util
+import os
 import threading
 from collections.abc import Iterable, Iterator
 from enum import Enum
@@ -19,7 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from face_engine.utils.downloads import download_file, verify_file
+from face_engine.utils.downloads import verify_file
 
 Shape = tuple[object, ...]  # ints for fixed dims, str for symbolic ones
 
@@ -46,7 +38,7 @@ class RegistryError(KeyError):
 
 
 class ModelUnavailableError(RuntimeError):
-    """The model has no declared download source."""
+    """The model is missing, unverified, or not admitted for this profile."""
 
 
 class ModelSpec(BaseModel):
@@ -124,14 +116,11 @@ class ModelSpec(BaseModel):
 
     @property
     def pinned(self) -> bool:
-        return self.sha256 is not None
+        return self.sha256 is not None and self.size is not None
 
 
 class ModelRegistry:
-    """Name -> :class:`ModelSpec` map bound to a models directory.
-
-    Thread-safe; concurrent :meth:`ensure` calls for one model download once.
-    """
+    """Name -> :class:`ModelSpec` map with offline, admitted local resolution."""
 
     def __init__(self, models_dir: Path, specs: Iterable[ModelSpec] = ()) -> None:
         self.models_dir = Path(models_dir).expanduser().resolve()
@@ -177,55 +166,102 @@ class ModelRegistry:
     def verify(self, name: str) -> bool:
         """True when the local file exists and matches the declared size/hash."""
         spec = self.get(name)
-        return verify_file(self.local_path(name), spec.sha256, spec.size)
+        path = self.local_path(name)
+        try:
+            if os.path.normcase(str(path.absolute())) != os.path.normcase(str(path.resolve())):
+                return False
+            return verify_file(path, spec.sha256, spec.size)
+        except (OSError, RuntimeError):
+            return False
+
+    @staticmethod
+    def _strict_free_admission(spec: ModelSpec) -> tuple[bool, str]:
+        """Bind the zoo declaration to the exact P1A artifact and rights record."""
+        if spec.sha256 is None or spec.size is None:
+            return False, "the model has no exact size and SHA-256 pin"
+        registry_dir = Path(__file__).resolve().parents[2] / "app" / "roop"
+        registry_path = registry_dir.parent / "artifact_registry.json"
+        module_path = registry_dir / "artifact_registry.py"
+        try:
+            import json
+
+            module_spec = importlib.util.spec_from_file_location(
+                "_roop_artifact_registry", module_path)
+            if module_spec is None or module_spec.loader is None:
+                return False, "the artifact rights registry helper is unavailable"
+            module = importlib.util.module_from_spec(module_spec)
+            module_spec.loader.exec_module(module)
+            if module.owner_local_approved(spec.sha256, spec.size) is not None:
+                return True, ""                       # the owner approved these exact bytes, locally
+            data = json.loads(registry_path.read_text(encoding="utf-8"))
+            records = module.validate_registry(data)
+        except (ImportError, OSError, ValueError) as exc:
+            return False, f"the artifact rights registry is unavailable or invalid: {exc}"
+
+        alias = f"zoo:{spec.name}"
+        matches = [record for record in records.values() if alias in record["aliases"]]
+        if len(matches) != 1:
+            return False, f"no unique P1A record admits {alias}"
+        record = matches[0]
+        if record["sha256"] != spec.sha256 or record["expected_size_bytes"] != spec.size:
+            return False, "the P1A digest or size does not match the model declaration"
+        if not module.is_admitted(record["id"], registry_data=data):
+            return False, f"P1A disposition is {record['disposition']}; strict-free rights are not qualified"
+        return True, ""
 
     def ensure(self, name: str, *, show_progress: bool = True) -> Path:
-        """Return a verified local path, downloading if needed.
+        """Return a verified local path; never fetch implicitly.
 
-        Raises:
-            ModelUnavailableError: absent locally and no URL declared.
-            face_engine.utils.downloads.DownloadError: every URL failed.
+        Missing or invalid local assets raise :class:`ModelUnavailableError`.
+        Explicit acquisition is currently unavailable through this registry
+        interface; obtain assets through the managed offline installation flow.
         """
         spec = self.get(name)
         path = self.local_path(name)
+        admitted, reason = self._strict_free_admission(spec)
+        if not admitted:
+            raise ModelUnavailableError(f"{name}: blocked by strict-free artifact admission: {reason}")
         with self._lock:
             lock = self._fetch_locks.setdefault(name, threading.Lock())
         with lock:
             if verify_file(path, spec.sha256, spec.size):
                 return path
-            if not spec.downloadable:
-                raise ModelUnavailableError(
-                    f"{name}: no download source is declared and {path} is missing or does "
-                    f"not verify. {spec.notes}".strip())
-            return download_file(spec.urls, path, sha256=spec.sha256, size=spec.size,
-                                 show_progress=show_progress)
+            raise ModelUnavailableError(
+                f"{name}: admitted model bytes are missing or invalid at {path}. "
+                "Registry.ensure is offline; use the managed acquisition flow. "
+                f"{spec.notes}".strip())
 
     def status(self) -> list[dict[str, object]]:
-        """One row per model: name, task, present, pinned, downloadable (no hashing)."""
-        return [{"name": s.name, "task": s.task.value, "file": s.filename,
-                 "native_resolution": s.native_resolution,
-                 "parameters_schema": s.parameters_schema,
-                 "present": self.local_path(s.name).is_file(), "pinned": s.pinned,
-                 "downloadable": s.downloadable} for s in self._specs.values()]
+        """Show on-disk presence, byte integrity, rights admission, and readiness separately."""
+        rows = []
+        for spec in self._specs.values():
+            path = self.local_path(spec.name)
+            admitted, reason = self._strict_free_admission(spec)
+            verified = self.verify(spec.name) if admitted else None
+            rows.append({"name": spec.name, "task": spec.task.value, "file": spec.filename,
+                         "native_resolution": spec.native_resolution,
+                         "parameters_schema": spec.parameters_schema,
+                         "present": path.is_file(), "integrity_verified": verified,
+                         "rights_admitted": admitted, "ready": admitted and verified is True,
+                         "block_reason": reason or (None if verified else
+                                                      "admitted file is missing or fails size/SHA-256"),
+                         "pinned": spec.pinned,
+                         "source_declared": spec.downloadable, "downloadable": False})
+        return rows
 
     def catalog(self) -> dict[str, dict[str, Any]]:
         """Structured dictionary for React UI and API consumers."""
+        statuses = {row["name"]: row for row in self.status()}
         return {
-            s.name: {
-                "name": s.name,
-                "task": s.task.value,
-                "filename": s.filename,
-                "native_resolution": s.native_resolution,
-                "parameters_schema": s.parameters_schema,
-                "present": self.local_path(s.name).is_file(),
-                "pinned": s.pinned,
-                "downloadable": s.downloadable,
-                "description": s.description,
-                "sha256": s.sha256,
-                "size": s.size,
-                "license": s.license,
-                "default_precision": s.default_precision,
-                "inputs": {k: list(v) for k, v in s.inputs.items()},
+            spec.name: {
+                **statuses[spec.name],
+                "filename": spec.filename,
+                "description": spec.description,
+                "sha256": spec.sha256,
+                "size": spec.size,
+                "license": spec.license,
+                "default_precision": spec.default_precision,
+                "inputs": {k: list(v) for k, v in spec.inputs.items()},
             }
-            for s in self._specs.values()
+            for spec in self._specs.values()
         }

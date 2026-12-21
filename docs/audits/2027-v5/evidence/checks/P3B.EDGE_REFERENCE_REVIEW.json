@@ -1,0 +1,19 @@
+{
+  "stage_id": "P3B",
+  "check_id": "P3B.EDGE_REFERENCE_REVIEW",
+  "status": "UNVERIFIED",
+  "evidence_kind": "review",
+  "summary": "The P3B compositor suite passed (188 passed, 1 warning), but no current independent edge-reference review or annotated known double-edge comparison is available.",
+  "command_ids": [
+    "P3B.compositor-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/logs/P3B-compositor-tests-20261220T191212Z.log",
+    "app/tests/test_stage3_single_resample_paste.py"
+  ],
+  "missing_evidence": [
+    "An approved calibration fixture with an annotated known double-edge case and paired reference/candidate edge-band measurements.",
+    "A current independent reviewer report that checks edge improvement, preserved high-frequency detail, target motion, and temporal behavior."
+  ],
+  "evidence": "The single-resample synthetic test compares a simulated double-pass and single-pass sample; it is not an annotated production edge review. No independent review is claimed by this record."
+}

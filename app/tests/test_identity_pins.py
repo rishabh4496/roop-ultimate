@@ -116,6 +116,13 @@ class PinBindingTest(unittest.TestCase):
         self.assertEqual(list(mgr._pinned_tracks), [2])
         self.assertEqual(mgr._pin_report, {'pins': 1, 'bound': 1, 'unresolved': 0})
 
+    def test_explicit_track_id_does_not_fall_back_to_a_nearby_track(self):
+        pins = [{'frame': 171, 'bbox': [270.0, 90.0, 330.0, 150.0], 'centre': (300.0, 120.0),
+                 'source_index': 1, 'person_id': 'tp_1', 'track_id': 3}]
+        mgr, src = self._bind(self._tracks(), pins)
+        self.assertIsNone(src[2])
+        self.assertEqual(mgr._pin_report, {'pins': 1, 'bound': 0, 'unresolved': 1})
+
     def test_a_pinned_person_still_cannot_be_in_two_places(self):
         # track 3 sits right on person 1 (0.30) and runs the same frames as the pinned track 2.
         # Unpinned, the automatic gates hand it to person 1; with track 2 pinned to person 1 the

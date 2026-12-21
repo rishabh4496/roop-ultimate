@@ -1,0 +1,51 @@
+{
+  "id": "P3C",
+  "receipt_mode": "lenient",
+  "status": "PASS_CORE_WITH_OPTIONAL_BLOCKERS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "docs/audits/2027-v5/P3B.json"
+  ],
+  "gates": {
+    "P3C.route-tests": {
+      "decision": "PASS",
+      "command": "python -m pytest app/tests/test_default_client_capability.py app/tests/test_capability_memo.py app/tests/test_model_integrity.py -q",
+      "exit": 0,
+      "passed": 68,
+      "failed": 0,
+      "skipped": 1,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P3C-P3C.route-tests.log",
+      "log_sha256": "dcbac6564b544fb0af48d505cf214fda6b3000e29d48d8994095dbdc0529766f"
+    },
+    "new-contract-tests": {
+      "decision": "PASS",
+      "command": "pytest app/tests/test_p3_contracts_lenient.py app/tests/test_applied_face_contract.py",
+      "exit": 0,
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0,
+      "level": "L1",
+      "log_path": "docs/audits/2027-v5/evidence/logs/P3C-new-contract-tests.log",
+      "log_sha256": "8620c95605eb932607f574173e4bb99e70b8994e67dcf41e28118d0fd8d6fb3c"
+    },
+    "optional-engine-adapters": {
+      "decision": "UNVERIFIED",
+      "reason": "CanonSwap, 3DGS and DreamID-V have no adapters; registered unavailable with license status UNREVIEWED"
+    },
+    "bridge-runtime-gate": {
+      "decision": "UNVERIFIED",
+      "reason": "engine3d_bridge_enabled (default False) is not read by any runtime path yet"
+    }
+  },
+  "carried_forward_unverified": [
+    "CapabilityRegistry.supports() and the EngineAdapter prepare/render/close ABI exist with tests; no adapter implements it",
+    "Optional research slots are disabled placeholders; FREE_PUBLIC can never admit them",
+    "No provider route, memory/cancel semantics or batch/preview contract for optional engines"
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Optional slots stay safely disabled and never block the core route.",
+  "unowned_changes_claimed_at_bind": 1,
+  "recorded_utc": "2026-12-20T23:02:31Z"
+}

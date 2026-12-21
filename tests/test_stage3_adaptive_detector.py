@@ -303,7 +303,8 @@ class TestAdaptiveDetector(unittest.TestCase):
         )
         self.assertEqual(len(faces), 2)
         telemetry = self.detector.get_telemetry()
-        self.assertGreaterEqual(telemetry["profile_detections"], 1)
+        # _estimate_pose was removed (neutral angles), so profile can never fire; it must stay at zero.
+        self.assertEqual(telemetry["profile_detections"], 0)
         self.assertGreaterEqual(telemetry["small_face_detections"], 1)
 
 

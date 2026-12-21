@@ -1,0 +1,46 @@
+{
+  "reviewer_id": "P1FGReviewer_20261220_fixed",
+  "writer_id": "claude-p1f-writer",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Independent re-review of V5 stage P1F (geometry/UV research bridge) after the writer's fixes; read-only on source. The earlier FAIL record P1F-independent-review-20261220.json/.md is kept unchanged. SHA-256 of reviewed files: app/roop/engine3d/pipeline_3dmm.py d830fab27166d036ad0cf882de271f337a6f72171a8b6b499f6765f7e74e9f14; app/roop/engine3d/contracts.py fdcb7316896cf8ef0f035356ad675c1aaf59d3c9eecdd88b5b43aab743fd320c; app/roop/engine3d/capabilities.py 597801b7412d529bccf9d7e6f4d62d0636ca9cf8789fb7f01dfc73029920d56f; app/tests/test_3dmm_e2e_pipeline.py 3f299e4138f3fdd5d4160414bb379983bdd6d7486ec1c6e2f41bfdfed0476a69. Commands: P1F.geometry-tests (cwd app, run_pytest.py: test_engine3d_projection, test_3dmm_pose_solver, test_3dmm_rasterizer, test_3dmm_uv_baker, test_3dmm_surface_relight, test_3dmm_e2e_pipeline) -> 87 passed, exit 0 (was 85 at the FAIL record; the new gate tests are included). Test cases read: test_3dmm_e2e_pipeline.py:400 (unrecorded rights and non-metric units), :417 (free-text rights strings and bad records), :449 (calibration metric flag alone).",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "P1F-R1 (must-fix) is fixed for the free-text and self-declared-flag bypass. _qualified now refuses unless the asset rights record loads through _verified_record (sha256 of the file must equal the declared digest, the record must name a verifier) and its asset_hash, license_id, rights_status and model_units match the asset (pipeline_3dmm.py:232-247, :272-281). Calibration needs a verified evidence record whose shot_id, image_size and K match the shot (pipeline_3dmm.py:250-263, :311-313). AssetProvenance and Calibration gained the record fields (contracts.py:55-57, :109-111). Free-text licence strings alone and a metric_quality flag alone are now refused (test_3dmm_e2e_pipeline.py:417, :449).",
+      "paths": ["app/roop/engine3d/pipeline_3dmm.py:232-263", "app/roop/engine3d/pipeline_3dmm.py:272-288", "app/roop/engine3d/pipeline_3dmm.py:311-313", "app/roop/engine3d/contracts.py:55-57", "app/roop/engine3d/contracts.py:109-111", "app/tests/test_3dmm_e2e_pipeline.py:400-449"]
+    },
+    {
+      "status": "resolved",
+      "summary": "Geometry and UV validation flags are no longer self-declared. CapabilityRegistry.register_asset derives geometry_validated and uv_validated from analyze_topology on the real mesh (capabilities.py:86-99, helper at :14-22). Asset support maps and the capability table are read-only (capabilities.py:51-56, :96).",
+      "paths": ["app/roop/engine3d/capabilities.py:14-22", "app/roop/engine3d/capabilities.py:51-56", "app/roop/engine3d/capabilities.py:86-99"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1F independent review",
+      "target_stage": "P8G",
+      "summary": "Limit (accepted for carry): the rights and calibration records prove integrity, not authority. The digest and the record path are supplied by the caller, and any non-empty 'verifier' string qualifies (pipeline_3dmm.py:245-246). A caller who writes its own record with the matching digest is admitted. The authority of a licence or calibration still needs an asset registry or reviewer signature checked by a trusted party. Until then, qualification is only as strong as whoever can write the record and register the asset.",
+      "paths": ["app/roop/engine3d/pipeline_3dmm.py:232-247", "app/roop/engine3d/contracts.py:109-111"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1F independent review",
+      "target_stage": "P8G",
+      "summary": "Limit: the record is hashed and then re-opened (pipeline_3dmm.py:238 hashes the path, :241 opens it again), so the bytes parsed can differ from the bytes hashed if the file changes in between. Fix when convenient: read the bytes once, hash those bytes, and parse them. Low risk for a local file.",
+      "paths": ["app/roop/engine3d/pipeline_3dmm.py:236-244"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1F independent review",
+      "target_stage": "P8G",
+      "summary": "Limit: two qualification inputs are still caller-set. capabilities.register_asset takes provenance_status and support as plain arguments (capabilities.py:82-96), and the gate checks provenance_status == 'qualified' and support flags against them (pipeline_3dmm.py:305-310). metric_quality == 'calibrated' is still required at render (pipeline_3dmm.py:361). These are authority points of the same kind as the first carried item.",
+      "paths": ["app/roop/engine3d/capabilities.py:82-96", "app/roop/engine3d/pipeline_3dmm.py:305-310", "app/roop/engine3d/pipeline_3dmm.py:361"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1F independent review",
+      "target_stage": "P8G",
+      "summary": "Held-out qualification is UNVERIFIED, carried as allowed by the manifest (allow_unverified true for this check). No qualification artifact exists under docs/audits/2027-v5/evidence/checks/, and the only held-out evidence is the synthetic five-view oracle (app/tests/test_3dmm_uv_baker.py:435). No real held-out or authorized calibrated shot was run.",
+      "paths": ["app/tests/test_3dmm_uv_baker.py:435", "docs/audits/2027-v5/evidence/v5-stage-manifest.json"]
+    }
+  ]
+}

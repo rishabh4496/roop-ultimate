@@ -1,0 +1,96 @@
+....FEEFFFF                                                              [100%]
+=================================== ERRORS ====================================
+___ ERROR at setup of test_processor_survives_unusable_landmarks[balanced] ____
+face_engine\tests\test_guardrails.py:130: in sample
+    faces = SCRFDDetector(engine, registry.ensure("scrfd_10g_bnkps")).detect(image)
+face_engine\core\registry.py:221: in ensure
+    raise ModelUnavailableError(f"{name}: blocked by strict-free artifact admission: {reason}")
+E   face_engine.core.registry.ModelUnavailableError: scrfd_10g_bnkps: blocked by strict-free artifact admission: P1A disposition is BLOCKED_UNKNOWN; strict-free rights are not qualified
+---------------------------- Captured stdout setup ----------------------------
+Skip loading CUDA and cuDNN DLLs since torch is imported.
+____ ERROR at setup of test_processor_survives_unusable_landmarks[cinema] _____
+face_engine\tests\test_guardrails.py:130: in sample
+    faces = SCRFDDetector(engine, registry.ensure("scrfd_10g_bnkps")).detect(image)
+face_engine\core\registry.py:221: in ensure
+    raise ModelUnavailableError(f"{name}: blocked by strict-free artifact admission: {reason}")
+E   face_engine.core.registry.ModelUnavailableError: scrfd_10g_bnkps: blocked by strict-free artifact admission: P1A disposition is BLOCKED_UNKNOWN; strict-free rights are not qualified
+================================== FAILURES ===================================
+______ test_warps_survive_singular_matrices_and_keep_the_good_face_exact ______
+face_engine\tests\test_guardrails.py:104: in test_warps_survive_singular_matrices_and_keep_the_good_face_exact
+    crops = warp_face_cuda(frame, m, 256)  # raised linalg.inv before the guard
+face_engine\pipeline\aligner.py:615: in warp_face_cuda
+    from kornia.geometry.transform import warp_affine
+E   ModuleNotFoundError: No module named 'kornia'
+________________ test_zero_face_frames_pass_through_bit_exact _________________
+face_engine\tests\test_guardrails.py:197: in test_zero_face_frames_pass_through_bit_exact
+    a = CUDAStreamPipeline().run(clip, tmp_path / "a.mp4", NoFaces())
+face_engine\core\cuda_streams.py:256: in run
+    total = src.frame_count if max_frames is None else min(src.frame_count, max_frames)
+face_engine\media\capturer.py:284: in frame_count
+    return int(self.index.pts.shape[0])
+face_engine\media\capturer.py:268: in index
+    with self._open() as container:
+face_engine\media\capturer.py:255: in _open
+    import av
+E   ModuleNotFoundError: No module named 'av'
+_________________ test_ntsc_render_keeps_exact_rate_and_audio _________________
+face_engine\tests\test_guardrails.py:213: in test_ntsc_render_keeps_exact_rate_and_audio
+    stats = CUDAStreamPipeline().run(clip, out, None)
+face_engine\core\cuda_streams.py:256: in run
+    total = src.frame_count if max_frames is None else min(src.frame_count, max_frames)
+face_engine\media\capturer.py:284: in frame_count
+    return int(self.index.pts.shape[0])
+face_engine\media\capturer.py:268: in index
+    with self._open() as container:
+face_engine\media\capturer.py:255: in _open
+    import av
+E   ModuleNotFoundError: No module named 'av'
+____________________ test_vfr_render_uses_the_average_rate ____________________
+face_engine\tests\test_guardrails.py:225: in test_vfr_render_uses_the_average_rate
+    stats = CUDAStreamPipeline().run(clip, out, None)
+face_engine\core\cuda_streams.py:256: in run
+    total = src.frame_count if max_frames is None else min(src.frame_count, max_frames)
+face_engine\media\capturer.py:284: in frame_count
+    return int(self.index.pts.shape[0])
+face_engine\media\capturer.py:268: in index
+    with self._open() as container:
+face_engine\media\capturer.py:255: in _open
+    import av
+E   ModuleNotFoundError: No module named 'av'
+____________________ test_av_check_reports_a_short_render _____________________
+face_engine\tests\test_guardrails.py:235: in test_av_check_reports_a_short_render
+    stats = CUDAStreamPipeline().run(clip, out, None, max_frames=30)
+face_engine\core\cuda_streams.py:256: in run
+    total = src.frame_count if max_frames is None else min(src.frame_count, max_frames)
+face_engine\media\capturer.py:284: in frame_count
+    return int(self.index.pts.shape[0])
+face_engine\media\capturer.py:268: in index
+    with self._open() as container:
+face_engine\media\capturer.py:255: in _open
+    import av
+E   ModuleNotFoundError: No module named 'av'
+============================== warnings summary ===============================
+face_engine/tests/test_guardrails.py::test_valid_landmarks_rejects_non_finite_and_collapsed_points
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\core\guardrails.py:102: RuntimeWarning: Mean of empty slice
+    centred = np.nan_to_num(pts - np.nanmean(pts, axis=1, keepdims=True))
+
+face_engine/tests/test_guardrails.py::test_valid_landmarks_rejects_non_finite_and_collapsed_points
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\core\guardrails.py:102: RuntimeWarning: invalid value encountered in subtract
+    centred = np.nan_to_num(pts - np.nanmean(pts, axis=1, keepdims=True))
+
+face_engine/tests/test_guardrails.py::test_valid_landmarks_rejects_non_finite_and_collapsed_points
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\numpy\linalg\linalg.py:2582: RuntimeWarning: overflow encountered in multiply
+    s = (x.conj() * x).real
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED face_engine/tests/test_guardrails.py::test_warps_survive_singular_matrices_and_keep_the_good_face_exact
+FAILED face_engine/tests/test_guardrails.py::test_zero_face_frames_pass_through_bit_exact
+FAILED face_engine/tests/test_guardrails.py::test_ntsc_render_keeps_exact_rate_and_audio
+FAILED face_engine/tests/test_guardrails.py::test_vfr_render_uses_the_average_rate
+FAILED face_engine/tests/test_guardrails.py::test_av_check_reports_a_short_render
+ERROR face_engine/tests/test_guardrails.py::test_processor_survives_unusable_landmarks[balanced]
+ERROR face_engine/tests/test_guardrails.py::test_processor_survives_unusable_landmarks[cinema]
+5 failed, 4 passed, 3 warnings, 2 errors in 3.90s
+
+EXIT=1

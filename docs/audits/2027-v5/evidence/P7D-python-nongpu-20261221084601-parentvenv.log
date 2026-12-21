@@ -1,0 +1,33 @@
+
+=================================== ERRORS ====================================
+_________ ERROR collecting face_engine/tests/test_angle_resilience.py _________
+ImportError while importing test module 'G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\tests\test_angle_resilience.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+face_engine\tests\test_angle_resilience.py:26: in <module>
+    from face_engine.pipeline.detector import (
+E   ImportError: cannot import name 'AngleResilientSCRFD' from 'face_engine.pipeline.detector' (G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\pipeline\detector.py)
+____________ ERROR collecting face_engine/tests/test_guardrails.py ____________
+ImportError while importing test module 'G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\tests\test_guardrails.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+face_engine\tests\test_guardrails.py:20: in <module>
+    from face_engine.core.guardrails import (
+E   ImportError: cannot import name 'DENSE_MAX_YAW_DEG' from 'face_engine.core.guardrails' (G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\core\guardrails.py)
+============================== warnings summary ===============================
+..\..\app\env\lib\site-packages\fastapi\telemetry\_api.py:10
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+..\..\app\env\lib\site-packages\starlette\testclient.py:45
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\starlette\testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+ERROR face_engine/tests/test_angle_resilience.py
+ERROR face_engine/tests/test_guardrails.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 2 errors during collection !!!!!!!!!!!!!!!!!!!
+4 skipped, 457 deselected, 2 warnings, 2 errors in 22.71s
+
+EXIT=2

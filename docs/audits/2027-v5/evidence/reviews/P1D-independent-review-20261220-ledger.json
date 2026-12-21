@@ -1,0 +1,31 @@
+{
+  "reviewer_id": "P1DEReviewer_20261220_fixed",
+  "writer_id": "claude-p1d-writer",
+  "stage": "P1D",
+  "decision": "PASS_WITH_LIMITS",
+  "scope": "Ledger-shape restatement of the P1D re-review after fixes (P1D-independent-review-20261220-fixed.json, PASS_WITH_LIMITS). The original FAIL record (P1D-independent-review-20261220.json) and the -fixed record are kept unchanged. Judgements are copied from the -fixed record; this file adds no new finding. Branch feat/roop-ultimate-2027. SHA-256 (sha256sum) re-checked against the working tree for this ledger: app/roop/faceset_v2.py f62e1131b02b8a6af27f5ccfb7151bea4e89f24f896143572cec79440228c1e0; app/tests/test_faceset_v2.py 8019b5df4bac8f93656b5597cf37dacada7226a464783a74fe1f519b7d96b83b; app/roop/safe_archive.py 51a600b0ad82deafbc96bf2f9b6b2a095236f529469e39f8d8ab77f5dd3f7997. Required command P1D.archive-tests (cwd app): 102 passed, 1 warning, 3 subtests passed, exit 0.",
+  "findings": [
+    {
+      "status": "resolved",
+      "summary": "P1D-R1 (must-fix): migrate_legacy_fsz could write its output over the legacy source archive. Fixed: it now raises ValueError when output_path is None or resolves (normcase/realpath) to the source path, on both the faceset= and zip branches. Covered by test_legacy_migration_refuses_to_overwrite_its_source, which asserts both refusals and that the source bytes are unchanged. Residual: hard links to the source are not detected by realpath; a write to a hard-linked name replaces only that name, so the source inode is intact. Not flagged.",
+      "paths": ["app/roop/faceset_v2.py:1373-1375", "app/tests/test_p1e_migrate_facesets.py:561"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1D independent review",
+      "target_stage": "P1F",
+      "summary": "P1D-R2 (should-fix, open): V2 checksum verification is skipped for any member without an integrity digest (the 'if expected and' guard). Corruption detection only, since digests live in the writer-controlled metadata. V3 is not affected. No omitted-digest test exists.",
+      "paths": ["app/roop/faceset_v2.py:1350", "app/roop/faceset_v2.py:1457"]
+    },
+    {
+      "status": "carried_forward",
+      "owner": "P1D independent review",
+      "target_stage": "P1F",
+      "summary": "P1D-R3 (should-fix, open): _zip_publish moves the destination to a backup, then moves the new file in. A crash between the two leaves no file at the destination, and nothing restores it automatically. The original is kept in the backup directory, so recovery is manual. Narrow window; the path runs only when unzip replaces an existing target.",
+      "paths": ["app/roop/safe_archive.py:299", "app/roop/safe_archive.py:301"]
+    }
+  ],
+  "must_fix_count": 0,
+  "should_fix_count": 2,
+  "carried_count": 2
+}

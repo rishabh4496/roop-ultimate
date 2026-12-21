@@ -1,0 +1,52 @@
+{
+ "stage": "P5A",
+ "status": "PASS_WITH_LIMITS",
+ "gates": {
+  "lint": {
+   "decision": "PASS",
+   "command": "npm run lint (react-ui-v2)",
+   "exit": 0,
+   "failed": 0,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/p5/lint.log"
+  },
+  "render-checks": {
+   "decision": "PASS",
+   "command": "npm run test:render-checks (react-ui-v2)",
+   "exit": 0,
+   "failed": 0,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/p5/test_render-checks.log"
+  },
+  "build": {
+   "decision": "PASS",
+   "command": "npm run build (react-ui-v2)",
+   "exit": 0,
+   "failed": 0,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/p5/build.log"
+  },
+  "verify-offline": {
+   "decision": "PASS",
+   "command": "npm run verify:offline (react-ui-v2)",
+   "exit": 0,
+   "failed": 0,
+   "level": "L1",
+   "log_src": "G:/pinokio/api/roop-ultimate/V5_AGENT_HANDOFF/logs/p5/verify_offline.log"
+  },
+  "typecheck": {
+   "decision": "NOT_RUN",
+   "reason": "npm run typecheck cannot start: TypeScript is not installed in this worktree (installing is not authorized)"
+  },
+  "playwright-e2e": {
+   "decision": "NOT_RUN",
+   "reason": "Playwright e2e / live browser not run"
+  }
+ },
+ "carried_forward_unverified": [
+  "Transaction rules (engine/transactions.js: jobPhase, acceptSnapshot, previewIsCurrent) are tested and previewIsCurrent is consumed by studio.js requestPreview; acceptSnapshot has no consumer because the engine sends no snapshot seq/generation yet",
+  "Idempotency keys with fingerprint conflict, a durable backend ledger, a verifier receipt and a server-validated command envelope are not built (backend work)",
+  "Live multi-tab / reload browser runs NOT_RUN"
+ ],
+ "note": "Preview staleness now keyed by target+frame+selection+generation; COMPLETED shown as completed_unverified until a verifier receipt exists."
+}

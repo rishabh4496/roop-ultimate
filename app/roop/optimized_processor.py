@@ -1364,6 +1364,9 @@ def create_onnx_session(
 
     if ort is None:
         raise ImportError("onnxruntime is required for OnnxBatchRunner")
+    from roop.model_integrity import require_admitted_model_file
+
+    model_path = require_admitted_model_file(model_path)
     if providers is None:
         from roop.backend_manager import canonical_provider_decision
         requested: List[Any] = list(
@@ -1424,7 +1427,7 @@ def create_onnx_session(
     for candidate in candidates:
         try:
             session = ort.InferenceSession(
-                str(model_path), options, providers=candidate
+                model_path, options, providers=candidate
             )
             active = [str(name) for name in session.get_providers()]
             requested_gpu = any(
@@ -1444,7 +1447,7 @@ def create_onnx_session(
                 del session
                 continue
             from roop.trt_health import guard_session
-            return guard_session(session, str(model_path), candidate)
+            return guard_session(session, model_path, candidate)
         except Exception as error:
             _swallowed("roop/optimized_processor.py:1058", error, "fallback continued")
             last_error = error

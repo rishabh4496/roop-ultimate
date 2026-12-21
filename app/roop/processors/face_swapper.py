@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 import threading
 from pathlib import Path
 from typing import Optional
@@ -52,13 +53,14 @@ def _static_batch(model_path: str) -> bool:
         return False
 
 
-def _dynamic_model_copy(model_path: str) -> str:
-    """Create a cached batch-dynamic inswapper graph when needed.
+def _dynamic_model_copy(model_path: str, output_directory: str) -> str:
+    """Create a temporary batch-dynamic graph derived from an admitted source.
 
     The released inswapper graph is commonly exported with batch=1.  Passing a
     TensorRT profile alone cannot change that graph.  This private copy changes
     only the leading runtime dimensions and the leading batch value of constant
-    Reshape shapes.  The source model is never modified.
+    Reshape shapes. The output directory must be private to this load so an old
+    cache cannot substitute unverified model bytes. The source is never modified.
     """
     if not os.path.isfile(model_path) or not _static_batch(model_path):
         return model_path
@@ -70,11 +72,10 @@ def _dynamic_model_copy(model_path: str) -> str:
         import onnx
 
         source = Path(model_path)
-        cache_dir = source.parent / ".stage3"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        cached = cache_dir / f"{source.stem}.batch.onnx"
-        if cached.exists() and cached.stat().st_mtime >= source.stat().st_mtime:
-            return str(cached)
+        output_dir = Path(output_directory)
+        cached = output_dir / f"{source.stem}.batch.onnx"
+        if cached.exists():
+            raise FileExistsError(cached)
 
         model = onnx.load(str(source), load_external_data=False)
         initializers = {item.name for item in model.graph.initializer}
@@ -138,14 +139,39 @@ class TensorRTFaceSwapper:
     max_batch = 8
 
     def __init__(self, model_path: str, device_id: int = 0):
+        from roop.model_integrity import require_admitted_model_file, sha256_file
+
+        model_path = require_admitted_model_file(model_path)
         if torch is None:
             raise RuntimeError("PyTorch is required for TensorRT face swapping")
         self.original_model_path = os.path.abspath(model_path)
-        self.model_path = _dynamic_model_copy(self.original_model_path)
         self.device_id = int(device_id)
         self.device = torch.device(f"cuda:{self.device_id}")
         if not torch.cuda.is_available():
             raise RuntimeError("TensorRTFaceSwapper requires a CUDA device")
+
+        self.model_path = self.original_model_path
+        self._derived_model_dir = None
+        derived_sha256 = None
+        try:
+            self._derived_model_dir = tempfile.TemporaryDirectory(
+                prefix=".roop-stage3-", dir=os.path.dirname(self.original_model_path)
+            )
+            derived_path = _dynamic_model_copy(
+                self.original_model_path, self._derived_model_dir.name
+            )
+            if derived_path == self.original_model_path:
+                self._derived_model_dir.cleanup()
+                self._derived_model_dir = None
+            else:
+                self.model_path = derived_path
+                # Derived graphs have no registry entry: pin their bytes now, re-check them after the engine has loaded them.
+                derived_sha256 = sha256_file(derived_path)
+        except Exception:
+            if self._derived_model_dir is not None:
+                self._derived_model_dir.cleanup()
+                self._derived_model_dir = None
+            raise
 
         cache_dir = os.path.abspath(
             os.environ.get(
@@ -153,13 +179,24 @@ class TensorRTFaceSwapper:
                 os.path.join(os.path.dirname(self.model_path), "trt_cache"),
             )
         )
-        self.engine = TensorRTInferenceSession(
-            model_path=self.model_path,
-            device_id=self.device_id,
-            enable_fp16=True,
-            cache_dir=cache_dir,
-            dynamic_shape_profile=self.shape_profile,
-        )
+        try:
+            self.engine = TensorRTInferenceSession(
+                model_path=self.model_path,
+                device_id=self.device_id,
+                enable_fp16=True,
+                cache_dir=cache_dir,
+                dynamic_shape_profile=self.shape_profile,
+            )
+            # The engine opens the path by name, so the pin is checked AFTER the load: a file swapped
+            # before the engine read it no longer matches the digest taken when we wrote it.
+            if derived_sha256 is not None and sha256_file(self.model_path) != derived_sha256:
+                raise RuntimeError("derived TensorRT swapper graph changed while it was being loaded; refusing to use it")
+        except Exception:
+            self.engine = None  # drop the loaded engine before its graph directory goes away
+            if self._derived_model_dir is not None:
+                self._derived_model_dir.cleanup()
+                self._derived_model_dir = None
+            raise
         self.session = self.engine.get_session()
         self.io_binding = self.session.io_binding()
         self._lock = threading.RLock()
@@ -328,6 +365,9 @@ class TensorRTFaceSwapper:
         self.io_binding = None
         self.session = None
         self.engine = None
+        if self._derived_model_dir is not None:
+            self._derived_model_dir.cleanup()
+            self._derived_model_dir = None
 
     Release = close
 

@@ -1,0 +1,83 @@
+"""P6C: review / QC / correction event contract, review queue ordering, append-only log.
+
+Pure stdlib, no I/O. Events are immutable; a log is a tuple that only grows. The studio UI and the job
+runner must consume events through `append_event` and `review_queue`, never by editing stored events.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fractions import Fraction
+
+KINDS = ("review", "qc", "correction")
+REASON_CODES = frozenset({
+    "observation_uncertainty", "missed_eligible_frame", "protected_occlusion", "track_reset",
+    "target_ambiguity", "candidate_reference_diff", "export_failure",
+})
+RESOLUTIONS = frozenset({"approved_selection", "abstain", "original"})
+
+
+@dataclass(frozen=True)
+class ReviewEvent:
+    seq: int
+    kind: str
+    job_id: str
+    generation: int
+    frame: int
+    timebase: Fraction
+    track: str
+    reason: str
+    resolution: str = ""
+    ref_seq: int = 0  # correction events point at the review event they resolve
+
+
+def make_event(seq, kind, job_id, generation, frame, timebase, track, reason,
+               resolution="", ref_seq=0) -> ReviewEvent:
+    """Validate and build one event. Malformed or unknown values are refused, never coerced."""
+    for name, v in (("seq", seq), ("generation", generation), ("frame", frame), ("ref_seq", ref_seq)):
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            raise ValueError(f"{name} must be a non-negative int")
+    if kind not in KINDS:
+        raise ValueError(f"unknown kind {kind!r}")
+    if not isinstance(job_id, str) or not job_id or not isinstance(track, str) or not track:
+        raise ValueError("job_id and track must be non-empty strings")
+    if isinstance(timebase, bool) or not isinstance(timebase, (int, Fraction)) or timebase <= 0:
+        raise ValueError("timebase must be a positive int or Fraction")
+    if reason not in REASON_CODES:
+        raise ValueError(f"unknown reason {reason!r}")
+    if kind == "correction":
+        if resolution not in RESOLUTIONS or ref_seq < 1:
+            raise ValueError("correction needs a resolution and a ref_seq to a review event")
+    elif resolution or ref_seq:
+        raise ValueError("only correction events carry a resolution or ref_seq")
+    return ReviewEvent(seq, kind, job_id, generation, frame, Fraction(timebase), track, reason,
+                       resolution, ref_seq)
+
+
+def append_event(log: tuple, event: ReviewEvent) -> tuple:
+    """Append-only: seq must be the next number, and generation may not go backwards for a job."""
+    if event.seq != len(log) + 1:
+        raise ValueError(f"seq {event.seq} is not the next sequence number {len(log) + 1}")
+    for prev in reversed(log):
+        if prev.job_id == event.job_id:
+            if event.generation < prev.generation:
+                raise ValueError("stale generation for this job")
+            break
+    if event.kind == "correction":
+        target = log[event.ref_seq - 1] if event.ref_seq <= len(log) else None
+        if target is None or target.kind == "correction" or target.job_id != event.job_id \
+                or target.generation != event.generation:
+            raise ValueError("correction must resolve a review event of the same job and generation")
+    return log + (event,)
+
+
+def review_queue(log: tuple) -> tuple:
+    """Open review items: newest event per (job, generation, frame, track, reason), ordered by frame then track.
+
+    An item is closed when a correction resolves its review event. Identical duplicates are collapsed.
+    """
+    resolved = {e.ref_seq for e in log if e.kind == "correction"}
+    latest = {}
+    for e in log:
+        if e.kind != "correction" and e.seq not in resolved:
+            latest[(e.job_id, e.generation, e.frame, e.track, e.reason)] = e
+    return tuple(sorted(latest.values(), key=lambda e: (e.frame, e.track, e.reason, e.seq)))

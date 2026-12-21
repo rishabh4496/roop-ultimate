@@ -249,11 +249,20 @@ class InstallAndUpdateProduceABuild(unittest.TestCase):
                     ? await cfg({{ port: async () => 42003 }}) : cfg));
                 """
                 steps = _node(script, ROOT)['run']
-                build, = [s['params'] for s in steps if
-                          s.get('params', {}).get('path') == 'react-ui-v2'
-                          and any('verify-build.mjs build' in m for m in s['params']['message'])]
-                self.assertTrue(any(o.get('break') and 'build-verify' in o.get('event', '')
-                                    for o in build['on']))
+                if name == 'update.js':
+                    build, = [s['params'] for s in steps if
+                              s.get('params', {}).get('path') == 'app'
+                              and any('cd ../react-ui-v2' in m and 'verify-build.mjs build' in m
+                                      for m in s['params']['message'])]
+                    self.assertTrue(any(o.get('break') and 'update' in o.get('event', '')
+                                        and 'FAIL' in o.get('event', '')
+                                        for o in build['on']))
+                else:
+                    build, = [s['params'] for s in steps if
+                              s.get('params', {}).get('path') == 'react-ui-v2'
+                              and any('verify-build.mjs build' in m for m in s['params']['message'])]
+                    self.assertTrue(any(o.get('break') and 'build-verify' in o.get('event', '')
+                                        for o in build['on']))
 
     @unittest.skipUnless(NODE, 'node is not on PATH')
     def test_pinokio_opens_v2_first_and_preserves_shared_access(self):

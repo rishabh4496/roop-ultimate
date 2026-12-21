@@ -63,6 +63,40 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
         'enhancer_stabilizer': False,
     }
 
+    def _flush_manager_engine(attr, name, method):
+        if mgr is None:
+            return False
+        targets = []
+        shared = getattr(mgr, attr, None)
+        if shared is not None:
+            targets.append(shared)
+        complete = True
+        current_engine = getattr(mgr, '_temporal_engine', None)
+        if callable(current_engine):
+            try:
+                current = current_engine(name)
+            except Exception as _exc:
+                _swallowed("scene_detector.py:flush_temporal_engine", _exc,
+                           "fallback continued")
+                complete = False
+            else:
+                if current is not None and all(current is not item for item in targets):
+                    targets.append(current)
+        if not targets:
+            return False
+        for target in targets:
+            flush = getattr(target, method, None)
+            if not callable(flush):
+                complete = False
+                continue
+            try:
+                flush()
+            except Exception as _exc:
+                _swallowed("scene_detector.py:flush_%s" % name, _exc,
+                           "fallback continued")
+                complete = False
+        return complete
+
     # 1. Flush face_swapper's global smoother, motion blur, and injected maskers
     try:
         from roop.processors.frame.face_swapper import clear_temporal_state
@@ -79,15 +113,47 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
     except Exception as _exc:
         _swallowed("scene_detector.py:flush_smart_skip", _exc, "fallback continued")
 
-    # 3. Reset target appearance stats when present.
+    # 3. Flush active and shared per-track engines so a block clone cannot carry a shot across a cut.
+    flushed['landmark_smoother'] = _flush_manager_engine(
+        '_landmark_smoother', 'landmark_smoother', 'flush_state')
+    flushed['hf_stabilizer'] = _flush_manager_engine(
+        '_hf_stabilizer', 'hf_stabilizer', 'flush_state')
+    flushed['target_appearance'] = _flush_manager_engine(
+        '_target_appearance', 'target_appearance', 'reset')
+    flushed['occlusion_mask'] = _flush_manager_engine(
+        '_temporal_occlusion', 'temporal_occlusion', 'reset')
+
+    # 4. The colour EMA is keyed per track, so a cut must not blend the previous shot's transform.
+    colour = getattr(mgr, '_temporal_color', None) if mgr is not None else None
+    if colour is not None:
+        try:
+            colour.reset()
+            flushed['temporal_color'] = True
+        except Exception as _exc:
+            _swallowed("scene_detector.py:flush_temporal_color", _exc, "fallback continued")
+
+    # 5. Reset enhancer stabilizer (shared and calling thread's clone) so a cut never blends across shots.
     if mgr is not None:
-        target_app = getattr(mgr, '_target_appearance', None)
-        if target_app is not None and hasattr(target_app, 'reset'):
+        _enh_targets = []
+        _shared_enh = getattr(mgr, 'enh_stabilizer', None)
+        if _shared_enh is not None:
+            _enh_targets.append(_shared_enh)
+        _cur_enh_fn = getattr(mgr, '_cur_enh_stab', None)
+        if callable(_cur_enh_fn):
             try:
-                target_app.reset()
-                flushed['target_appearance'] = True
+                _local_enh = _cur_enh_fn()
+                if _local_enh is not None and _local_enh is not _shared_enh:
+                    _enh_targets.append(_local_enh)
             except Exception as _exc:
-                _swallowed("scene_detector.py:flush_target_appearance", _exc, "fallback continued")
+                _swallowed("scene_detector.py:flush_cur_enh_stab", _exc, "fallback continued")
+        if _enh_targets:
+            for _st in _enh_targets:
+                try:
+                    if hasattr(_st, 'reset'):
+                        _st.reset()
+                        flushed['enhancer_stabilizer'] = True
+                except Exception as _exc:
+                    _swallowed("scene_detector.py:flush_enh_stabilizer", _exc, "fallback continued")
 
     return flushed
 

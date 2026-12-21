@@ -58,17 +58,17 @@ pooling only once real per-frame timings exist; this is already a 3-model
 pipeline (VAE encode x2, UNet, VAE decode) plus a one-time Whisper pass, so
 guessing at a pool size ahead of measurement risks tuning against nothing.
 
-Verified end-to-end on this machine (RTX 4070): Initialize() downloads +
-loads all three models, build_audio_cache() produces the expected chunk count
-and (50, 384) per-frame feature shape, and infer() returns a real
-(256, 256, 3) uint8 crop with no NaN/degenerate output — not just imports
-cleanly, an actual forward pass through VAE->UNet->VAE ran and produced a
-plausible image.
+Historical local inference was exercised on an RTX 4070. The current P1B
+runtime requires an admitted artifact closure and reads only complete local
+Hugging Face caches; it does not download models during initialization or
+render. The current rights register has no admitted MuseTalk closure, so the
+live model path is blocked and has not been revalidated under this policy.
 """
 
 import json
 import math
 import os
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -79,6 +79,7 @@ from roop.degrade import swallowed as _swallowed
 from roop.lipsync_audio import AudioFeatureCache
 from roop.typing import Frame
 from roop.utilities import resolve_relative_path
+from roop.artifact_registry import is_admitted
 
 INPUT_SIZE = 256  # cv2.resize(crop, (256, 256), interpolation=cv2.INTER_LANCZOS4)
 _MUSETALK_REPO = "TMElyralab/MuseTalk"
@@ -93,6 +94,46 @@ _AUDIO_FEATURE_DIM = 384
 _PAD_LEFT = 2
 _PAD_RIGHT = 2
 _WINDOW = 2 * (_PAD_LEFT + _PAD_RIGHT + 1)
+
+
+def _load_local_only(loader, *args, **kwargs):
+    """Load a MuseTalk component from the existing local cache without fallback I/O."""
+    try:
+        return loader(*args, local_files_only=True, **kwargs)
+    except Exception as exc:
+        raise RuntimeError(
+            "MuseTalk assets are unavailable in the local model cache; "
+            "automatic network acquisition is disabled"
+        ) from exc
+
+
+def _require_admitted_local_file(path):
+    from roop.model_integrity import require_admitted_model_file
+    return require_admitted_model_file(path)
+
+
+def _verify_local_snapshot(snapshot_path):
+    """Verify every concrete file in a local HF snapshot before from_pretrained."""
+    root = Path(snapshot_path)
+    if not root.is_dir() or root.is_symlink():
+        raise RuntimeError("MuseTalk local model snapshot is missing or is not a regular directory")
+    files = []
+    for current, directories, filenames in os.walk(root, followlinks=False):
+        current_path = Path(current)
+        for name in directories:
+            if (current_path / name).is_symlink():
+                raise RuntimeError("MuseTalk local model snapshot contains a linked directory")
+        for name in filenames:
+            path = current_path / name
+            if path.is_symlink() or not path.is_file():
+                raise RuntimeError("MuseTalk local model snapshot contains an unsafe model path")
+            files.append(path)
+    files.sort()
+    if not files:
+        raise RuntimeError("MuseTalk local model snapshot contains no files")
+    for path in files:
+        _require_admitted_local_file(str(path))
+    return str(root)
 
 
 def resolve_device(devicename, cuda_available: bool) -> str:
@@ -206,12 +247,13 @@ class Lipsync_MuseTalk:
 
     # ── setup ────────────────────────────────────────────────────────────
     def Initialize(self, plugin_options: dict):
+        if not is_admitted("musetalk-v15-pipeline"):
+            raise RuntimeError("MuseTalk is blocked until its exact model and dependency rights are admitted")
         if self._ready:
             return
         from diffusers import AutoencoderKL, UNet2DConditionModel
-        from huggingface_hub import hf_hub_download
+        from huggingface_hub import hf_hub_download, snapshot_download
         from transformers import AutoFeatureExtractor, WhisperModel
-        from roop.utilities import is_online
 
         devicename = resolve_device((plugin_options or {}).get('devicename'),
                                     torch.cuda.is_available())
@@ -219,41 +261,32 @@ class Lipsync_MuseTalk:
         cache_dir = resolve_relative_path('../models/musetalk_hf_cache')
         os.makedirs(cache_dir, exist_ok=True)
 
-        def cached_or_download(loader, *args, **kwargs):
-            """Use a complete local Hugging Face cache without network I/O."""
-            try:
-                return loader(*args, local_files_only=True, **kwargs)
-            except Exception as cached_error:
-                if not is_online(hosts=("huggingface.co",)):
-                    raise RuntimeError(
-                        "MuseTalk is not available in the local Hugging Face "
-                        "cache and huggingface.co cannot be reached. Connect "
-                        "once to download the selected lip-sync models, then "
-                        "the feature can run offline.") from cached_error
-                return loader(*args, local_files_only=False, **kwargs)
-
-        vae = cached_or_download(AutoencoderKL.from_pretrained,
-                                 _VAE_REPO, cache_dir=cache_dir)
+        vae_snapshot = _verify_local_snapshot(
+            _load_local_only(snapshot_download, _VAE_REPO, cache_dir=cache_dir))
+        vae = _load_local_only(AutoencoderKL.from_pretrained, vae_snapshot)
         self.vae = vae.to(self.device, dtype=self.dtype).eval()
         self.vae.requires_grad_(False)
         self.scaling_factor = self.vae.config.scaling_factor
 
-        config_path = cached_or_download(hf_hub_download, _MUSETALK_REPO,
-                                         _UNET_CONFIG_FILE, cache_dir=cache_dir)
-        weights_path = cached_or_download(hf_hub_download, _MUSETALK_REPO,
-                                          _UNET_WEIGHTS_FILE, cache_dir=cache_dir)
+        config_path = _load_local_only(hf_hub_download, _MUSETALK_REPO,
+                                       _UNET_CONFIG_FILE, cache_dir=cache_dir)
+        weights_path = _load_local_only(hf_hub_download, _MUSETALK_REPO,
+                                        _UNET_WEIGHTS_FILE, cache_dir=cache_dir)
+        _require_admitted_local_file(config_path)
+        _require_admitted_local_file(weights_path)
         with open(config_path, 'r', encoding='utf-8') as f:
             unet_config = json.load(f)
         unet = UNet2DConditionModel(**unet_config)
-        state = torch.load(weights_path, map_location=self.device)
+        state = torch.load(weights_path, map_location=self.device, weights_only=True)
         unet.load_state_dict(state)
         self.unet = unet.to(self.device, dtype=self.dtype).eval()
         self.unet.requires_grad_(False)
 
-        self.feature_extractor = cached_or_download(
-            AutoFeatureExtractor.from_pretrained, _WHISPER_REPO, cache_dir=cache_dir)
-        whisper = cached_or_download(WhisperModel.from_pretrained,
-                                     _WHISPER_REPO, cache_dir=cache_dir)
+        whisper_snapshot = _verify_local_snapshot(
+            _load_local_only(snapshot_download, _WHISPER_REPO, cache_dir=cache_dir))
+        self.feature_extractor = _load_local_only(
+            AutoFeatureExtractor.from_pretrained, whisper_snapshot)
+        whisper = _load_local_only(WhisperModel.from_pretrained, whisper_snapshot)
         self.whisper = whisper.to(self.device, dtype=self.dtype).eval()
         self.whisper.requires_grad_(False)
 
@@ -290,6 +323,8 @@ class Lipsync_MuseTalk:
         trims/starts clips mid-video, so the caller needs to index by
         absolute frame_time rather than assume index 0 is frame 0.
         """
+        if not is_admitted("musetalk-v15-pipeline"):
+            raise RuntimeError("MuseTalk is blocked until its exact model and dependency rights are admitted")
         import librosa
 
         if not self._ready:

@@ -1,0 +1,19 @@
+{
+  "stage_id": "P1B",
+  "check_id": "P1B-SAFE-MODEL-ADOPTION",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "summary": "Test-only synthetic admitted ONNX/CPU-ORT adoption checks pass; mutable adjacent TensorRT sidecars are no longer accepted as trust roots in trt_compiler, trt_native_runner, or trt_quant. No production model readiness is implied.",
+  "command_ids": [
+    "P1B.safe-acquisition-tests"
+  ],
+  "supporting_artifact_paths": [
+    "app/roop/model_lifecycle.py",
+    "app/roop/artifact_registry.py",
+    "tests/test_stage2_model_lifecycle.py",
+    "app/tests/test_artifact_registry.py"
+  ],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1B-SAFE-MODEL-ADOPTION.json"
+  ]
+}

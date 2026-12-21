@@ -1,0 +1,15 @@
+{
+  "stage_id": "P1D",
+  "check_id": "P1D-NAMESPACE-REJECTION",
+  "status": "PASS",
+  "evidence_kind": "artifact",
+  "summary": "Embedding namespace and geometry tier mismatches are rejected by the required tests.",
+  "command_ids": [
+    "P1D.archive-tests"
+  ],
+  "supporting_artifact_paths": [],
+  "artifact_paths": [
+    "docs/audits/2027-v5/evidence/checks/P1D-NAMESPACE-REJECTION.json"
+  ],
+  "evidence": "Embedding namespace and geometry tier mismatches are rejected by the required tests."
+}

@@ -166,3 +166,12 @@ def test_fractional_occluder_is_applied_once_after_candidate_blend():
     eligible = np.full((5, 5), 0.4, dtype=np.float32)
     result = protected_composite(candidate, target, masks, eligible)
     assert np.allclose(result, 0.4, atol=1e-6)
+
+
+def load_tests(loader, tests, pattern):
+    """Expose this module's bare `test_*` functions to `unittest discover`."""
+    try:
+        from tests.unittest_shim import load_tests_for
+    except ImportError:  # discovery started from inside tests/
+        from unittest_shim import load_tests_for
+    return load_tests_for(globals())

@@ -1,0 +1,11 @@
+numpy 1.26.4 python 3.10.20
+........................................................................ [ 24%]
+........................................................................ [ 49%]
+........................................................................ [ 73%]
+.......................................s................................ [ 98%]
+.....                                                                 [100%]
+292 passed, 1 skipped, 3 subtests passed in 14.25s
+Exception ignored in: <function Console.__del__ at 0x000002C69D9497E0>
+Traceback (most recent call last):
+  File "G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\pyreadline3\console\console.py", line 256, in __del__
+OSError: [WinError -1073741816] Windows Error 0xc0000008

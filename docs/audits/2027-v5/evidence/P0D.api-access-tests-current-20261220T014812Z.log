@@ -1,0 +1,23 @@
+COMMAND: pytest.exe app/tests/test_api_access.py -q
+CWD: repo root
+
+
+=================================== ERRORS ====================================
+________________ ERROR collecting app/tests/test_api_access.py ________________
+ImportError while importing test module 'G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_api_access.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+app\tests\test_api_access.py:30: in <module>
+    import api  # noqa: E402
+app\api.py:31: in <module>
+    import uvicorn
+E   ModuleNotFoundError: No module named 'uvicorn'
+=========================== short test summary info ===========================
+ERROR app/tests/test_api_access.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 0.51s
+Exception ignored in: <function Console.__del__ at 0x0000020B6ABE3E20>
+Traceback (most recent call last):
+  File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pyreadline3\console\console.py", line 256, in __del__
+OSError: [WinError -1073741816] Windows Error 0xc0000008
+EXIT=2

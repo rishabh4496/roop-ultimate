@@ -15,6 +15,7 @@ be a real photo of the dominant identity rather than a bare vector.)
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import time
 import traceback
@@ -33,6 +34,8 @@ from roop import identity_lab as lab
 from roop import utilities as util
 from roop.degrade import swallowed as _swallowed
 from roop.identity_algebra import BLEND_MODES, DEFAULT_BLEND_MODE, DEFAULT_PRIVACY_COSINE, MAX_BLEND_SOURCES
+from roop.recognition_registry import RECOGNITION_REGISTRY, get_model_spec
+from roop.safe_archive import open_validated_zip, read_member_bounded
 
 router = APIRouter()
 
@@ -103,14 +106,52 @@ def facemgr_auto_prune(payload: dict = Body(default=None)):
 
 # ── Embedding Mixer & Morph Lab ─────────────────────────────────────────────
 
-_embedding_cache = {}          # (abspath, mtime_ns, size) -> unit embedding
+_embedding_cache = {}          # (abspath, device, inode, size, mtime_ns) -> unit embedding
+_SPACE_ID = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _valid_space_id(value):
+    if not isinstance(value, str) or not _SPACE_ID.fullmatch(value):
+        raise ValueError("identity has no verified full recognition namespace")
+    if value not in {spec.embedding_space_id for spec in RECOGNITION_REGISTRY.values()}:
+        raise ValueError("identity recognition namespace is not registered")
+    return value
+
+
+def _face_space_id(face):
+    values = []
+    for key in ("embedding_space_id", "_normed_embedding_space_id"):
+        value = face.get(key) if isinstance(face, dict) else getattr(face, key, None)
+        if value is not None:
+            values.append(_valid_space_id(value))
+    if len(set(values)) > 1:
+        raise ValueError("face has conflicting recognition namespaces")
+    return values[0] if values else None
+
+
+def _faceset_space_id(faceset):
+    metadata = getattr(faceset, "faceset_metadata", None)
+    if isinstance(metadata, dict):
+        identity = metadata.get("identity") or {}
+        return _valid_space_id(metadata.get("embedding_space_id") or identity.get("embedding_space_id"))
+    faces = list(getattr(faceset, "faces", None) or [])
+    spaces = [_face_space_id(face) for face in faces if _face_vector(face) is not None]
+    if not spaces or any(space is None for space in spaces) or len(set(spaces)) != 1:
+        raise ValueError("FaceSet faces have unknown or mixed recognition namespaces")
+    return spaces[0]
+
+
+def _archive_revision(path):
+    with open_validated_zip(path) as zf:
+        st = os.fstat(zf.fp.fileno())
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
 
 
 def _is_v2(path):
     """Does the archive carry V2 metadata (cached embeddings)? Cheap: reads the member list only."""
     from roop.faceset_v2 import METADATA_MEMBER
     try:
-        with zipfile.ZipFile(path) as zf:
+        with open_validated_zip(path) as zf:
             return METADATA_MEMBER in zf.namelist()
     except zipfile.BadZipFile as exc:
         raise ValueError("invalid or corrupt .fsz ZIP archive") from exc
@@ -135,6 +176,8 @@ def _legacy_detect(path):
             img = cv2.imdecode(np.fromfile(full, np.uint8), cv2.IMREAD_COLOR)
             for found in extract_face_images(full, (False, 0)):
                 out.append((found[0], img))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("invalid or corrupt .fsz ZIP archive") from exc
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return out
@@ -152,35 +195,53 @@ def _library_embedding(path):
     detector finds in its images (what V1 loading does), computed once per file version and cached."""
     from roop.faceset_v2 import read_faceset_archive
     from roop.identity_algebra import blend_embeddings
-    st = os.stat(path)
-    key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+    revision = _archive_revision(path)
+    key = (os.path.abspath(path), *revision)
     if key in _embedding_cache:
         return _embedding_cache[key]
     if _is_v2(path):
         md = read_faceset_archive(path)
+        space_id = _valid_space_id(
+            md.get("embedding_space_id") or (md.get("identity") or {}).get("embedding_space_id"))
         vectors = [v for v in ((md.get("index") or {}).get("normalized_embeddings") or []) if v]
         if not vectors:
             vectors = [((s.get("identity") or {}).get("normalized_embedding")) for s in md.get("sources", [])]
             vectors = [v for v in vectors if v]
     else:
-        vectors = [v for v in (_face_vector(f) for f, _ in _legacy_detect(path)) if v is not None]
+        detected = _legacy_detect(path)
+        space_id = get_model_spec("default").embedding_space_id
+        for face, _ in detected:
+            observed_space = _face_space_id(face)
+            if observed_space is not None and observed_space != space_id:
+                raise ValueError("legacy FaceSet was detected in a different recognition namespace")
+        vectors = [v for v in (_face_vector(f) for f, _ in detected) if v is not None]
     if not vectors:
         raise ValueError(f"no face found in '{os.path.basename(path)}'")
     vec = blend_embeddings(vectors, [1.0] * len(vectors))
-    _embedding_cache[key] = vec
-    return vec
+    if _archive_revision(path) != revision:
+        raise ValueError("FaceSet archive changed while its identity was being read")
+    value = (vec, space_id)
+    _embedding_cache[key] = value
+    return value
 
 
 def _library_anchor(path):
     """(reference BGR image, reference face) a blend of this identity can be anchored to."""
     from roop.faceset_v2 import read_faceset_archive
+    revision = _archive_revision(path)
     if _is_v2(path):
         img = None
-        with zipfile.ZipFile(path) as zf:
-            members = sorted(n for n in zf.namelist() if n.lower().endswith(".png") and "/" not in n)
-            if members:
-                img = cv2.imdecode(np.frombuffer(zf.read(members[0]), np.uint8), cv2.IMREAD_COLOR)
+        try:
+            with open_validated_zip(path) as zf:
+                members = sorted(n for n in zf.namelist() if n.lower().endswith(".png") and "/" not in n)
+                if members:
+                    raw = read_member_bounded(zf, zf.getinfo(members[0]))
+                    img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        except zipfile.BadZipFile as exc:
+            raise ValueError("invalid or corrupt .fsz ZIP archive") from exc
         src0 = ((read_faceset_archive(path) or {}).get("sources") or [{}])[0]
+        if _archive_revision(path) != revision:
+            raise ValueError("FaceSet archive changed while its anchor was being read")
         bbox = (src0.get("geometry") or {}).get("bbox")
         face = ({"bbox": np.asarray(bbox, np.float32), "det_score": 1.0, "pose": [0.0, 0.0, 0.0]}
                 if bbox is not None else None)
@@ -190,6 +251,8 @@ def _library_anchor(path):
         return None, None
     face, img = max(found, key=lambda t: float((t[0].get("det_score") if isinstance(t[0], dict)
                                                  else getattr(t[0], "det_score", 0.0)) or 0.0))
+    if _archive_revision(path) != revision:
+        raise ValueError("FaceSet archive changed while its anchor was being read")
     return img, face
 
 
@@ -197,34 +260,53 @@ def _candidates():
     """Every identity the lab can mix, with an ``available`` flag and the reason when it is not."""
     import ui.globals as ui_globals
     from routes_faceset import _library_entries
+    from roop.faceset_v2 import read_faceset_archive
     from roop.identity_algebra import faceset_identity_vector
     out = []
     for i, fs in enumerate(roop_globals.INPUT_FACESETS):
         vec = faceset_identity_vector(fs)
+        try:
+            space_id = _faceset_space_id(fs)
+            reason = None if vec is not None else "no embedding"
+        except ValueError as exc:
+            space_id, reason = None, str(exc)
         thumb = ui_globals.ui_input_thumbs[i] if i < len(ui_globals.ui_input_thumbs) else None
         # The cast face's own name, as the source gallery shows it (source_gallery._get_source_faces_info):
         # three cast faces all read "Source face N" in the Morph Lab, so it was blind which was which.
         name = os.path.basename(str(getattr(fs, "_source_path", "") or ""))
         out.append({"id": f"src:{i}", "kind": "source", "label": name or f"Source face {i + 1}",
                     "thumb": _rgb_to_dataurl(thumb) if thumb is not None else "",
-                    "available": vec is not None, "reason": None if vec is not None else "no embedding"})
+                    "available": vec is not None and reason is None, "reason": reason,
+                    "embedding_space_id": space_id})
     for entry in _library_entries():
         try:
             legacy = not _is_v2(entry["path"])
+            if legacy:
+                space_id = get_model_spec("default").embedding_space_id
+            else:
+                md = read_faceset_archive(entry["path"])
+                space_id = _valid_space_id(
+                    md.get("embedding_space_id") or (md.get("identity") or {}).get("embedding_space_id"))
             reason = None
         except ValueError as exc:
-            legacy, reason = False, str(exc)
+            legacy, space_id, reason = False, None, str(exc)
         # A legacy archive is usable: its identity is computed from its images the first time it is
         # blended (see _legacy_detect), not here, so listing a library of fifty never runs the detector.
         out.append({"id": f"lib:{entry['filename']}", "kind": "library", "label": entry["name"],
                     "thumb": entry.get("thumb", ""), "faces": entry.get("faces"), "legacy": legacy,
-                    "available": reason is None, "reason": reason})
+                    "available": reason is None, "reason": reason, "embedding_space_id": space_id})
     if fm.fm_faces:
-        ready = fm.fm_mean_embedding is not None
+        try:
+            spaces = [_face_space_id(face) for face in fm.fm_faces if _face_vector(face) is not None]
+            space_id = spaces[0] if spaces and all(s == spaces[0] and s is not None for s in spaces) else None
+        except ValueError:
+            space_id = None
+        ready = fm.fm_mean_embedding is not None and space_id is not None
         out.append({"id": "fm:set", "kind": "facemgr", "label": "Face Manager set",
                     "thumb": _rgb_to_dataurl(fm.fm_thumbs[0]) if fm.fm_thumbs else "",
                     "faces": len(fm.fm_faces), "available": ready,
-                    "reason": None if ready else "no embedding"})
+                    "reason": None if ready else "no embedding or recognition namespace",
+                    "embedding_space_id": space_id})
     return out
 
 
@@ -238,7 +320,7 @@ def _library_path(ref):
 
 
 def _identity(cid):
-    """(unit embedding, label) for a candidate id. Cheap after the first use of a legacy archive; touches
+    """(unit embedding, label, recognition namespace) for one candidate id. Cheap after the first use of a legacy archive; touches
     no images, so the live blend readout (one request per slider pause) never re-runs a detector."""
     from roop.identity_algebra import faceset_identity_vector
     kind, _, ref = str(cid).partition(":")
@@ -246,13 +328,18 @@ def _identity(cid):
         idx = int(ref)
         if not 0 <= idx < len(roop_globals.INPUT_FACESETS):
             raise ValueError(f"no source face {ref}")
-        return faceset_identity_vector(roop_globals.INPUT_FACESETS[idx]), f"Source face {idx + 1}"
+        fs = roop_globals.INPUT_FACESETS[idx]
+        return faceset_identity_vector(fs), f"Source face {idx + 1}", _faceset_space_id(fs)
     if kind == "lib":
         fn, path = _library_path(ref)
-        return _library_embedding(path), os.path.splitext(fn)[0]
+        embedding, space_id = _library_embedding(path)
+        return embedding, os.path.splitext(fn)[0], space_id
     if kind == "fm" and fm.fm_faces:
         mean = fm.fm_mean_embedding
-        return (np.asarray(mean, np.float32) if mean is not None else None), "Face Manager set"
+        spaces = [_face_space_id(face) for face in fm.fm_faces if _face_vector(face) is not None]
+        if not spaces or any(space != spaces[0] for space in spaces):
+            raise ValueError("Face Manager set has unknown or mixed recognition namespaces")
+        return (np.asarray(mean, np.float32) if mean is not None else None), "Face Manager set", spaces[0]
     raise ValueError(f"unknown identity '{cid}'")
 
 
@@ -288,7 +375,7 @@ def _components(payload):
     return ids, [_identity(i) for i in ids], weights
 
 
-def _options(payload):
+def _options(payload, embedding_space_id):
     """(mode, deid) from a morph request: the blend mode and the optional de-identification
     ``{"references": [candidate ids], "max_cosine", "min_primary_cosine"}`` with the references
     resolved to unit vectors. ``deid`` is None unless ``deidentify.enabled`` and it names references."""
@@ -310,9 +397,11 @@ def _options(payload):
         raise ValueError("de-identification thresholds must be numbers") from exc
     vectors = []
     for ref in refs:
-        vec = _identity(ref)[0]
+        vec, _label, ref_space = _identity(ref)
         if vec is None:
             raise ValueError(f"de-identification reference '{ref}' has no usable embedding")
+        if ref_space != embedding_space_id:
+            raise ValueError(f"de-identification reference '{ref}' uses a different recognition namespace")
         vectors.append(vec)
     return mode, {"references": vectors, "max_cosine": max_cosine, "min_primary_cosine": floor}
 
@@ -320,8 +409,13 @@ def _options(payload):
 def _summarise(payload):
     """(ids, resolved, summary) for a morph request, validated."""
     ids, resolved, weights = _components(payload)
-    mode, deid = _options(payload)
-    return ids, resolved, lab.morph_summary([r[0] for r in resolved], weights, mode=mode, deid=deid)
+    spaces = [r[2] for r in resolved]
+    if any(space is None for space in spaces) or len(set(spaces)) != 1:
+        raise ValueError("morph identities must share one verified recognition namespace")
+    mode, deid = _options(payload, spaces[0])
+    summary = lab.morph_summary([r[0] for r in resolved], weights, mode=mode, deid=deid,
+                                embedding_space_ids=spaces)
+    return ids, resolved, summary
 
 
 @router.get("/api/facemgr/morph/candidates")
@@ -341,10 +435,11 @@ def morph_blend(payload: dict = Body(...)):
     return summary
 
 
-def write_blended_fsz(path, embedding, base_image, base_face, name):
+def write_blended_fsz(path, embedding, base_image, base_face, name, embedding_space_id=None):
     """Write a V2 .fsz whose cached identity is ``embedding``, keeping ``base_face``'s geometry."""
     from roop.FaceSet import FaceSet
     from roop.faceset_v2 import write_faceset_v2
+    embedding_space_id = _valid_space_id(embedding_space_id or _face_space_id(base_face))
     if base_image is None:
         raise ValueError("the dominant identity has no reference image to anchor the blend to")
     h, w = base_image.shape[:2]
@@ -363,6 +458,8 @@ def write_blended_fsz(path, embedding, base_image, base_face, name):
     # read-only property (so the unit vector below is its normed form too), and a plain dict stands in for
     # a Face in tests, where both keys are just keys.
     face["embedding"] = vec
+    face["embedding_space_id"] = embedding_space_id
+    face["_normed_embedding_space_id"] = embedding_space_id
     if type(face) is dict:
         face["normed_embedding"] = vec
     fs = FaceSet()
@@ -379,12 +476,26 @@ def save_blended_to_library(name, embedding, image, face, extra):
     """Write ``embedding`` into the faceset library as a new V2 .fsz (plus a thumbnail) and return the library
     payload with ``saved`` and ``extra``. Raises ValueError when there is no anchor image. Shared by the Morph Lab
     (``/api/facemgr/morph/save``) and the Face Swap blender's export (``/api/identity/export_fsz``)."""
-    from routes_faceset import _faceset_library_payload, _imwrite_unicode, _unique_fsz_path
-    from source_gallery import _shrink_for_thumb
-    path = _unique_fsz_path(name)
-    write_blended_fsz(path, embedding, image, face, name)
+    from routes_faceset import (
+        _faceset_library_payload,
+        _publish_fsz_no_replace,
+        _temporary_fsz_path,
+        _write_library_thumb,
+    )
+    embedding_space_id = _valid_space_id(extra.get("embedding_space_id"))
+    tmp = _temporary_fsz_path(name)
+    try:
+        write_blended_fsz(tmp, embedding, image, face, name, embedding_space_id)
+        path = _publish_fsz_no_replace(tmp, name)
+        tmp = None
+    finally:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     if image is not None:
-        _imwrite_unicode(os.path.splitext(path)[0] + ".png", _shrink_for_thumb(image))
+        _write_library_thumb(path, images=[image])
     return _faceset_library_payload({"saved": os.path.splitext(os.path.basename(path))[0], **extra})
 
 
@@ -398,13 +509,24 @@ def _prepared(payload):
 @router.post("/api/facemgr/morph/save")
 def morph_save(payload: dict = Body(...)):
     """Save the blend to the faceset library as a new .fsz."""
+    from api import _terms_refusal
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    if not isinstance(payload, dict) or payload.get("consent_attested") is not True:
+        return JSONResponse(status_code=403, content={
+            "message": "Confirm rights and informed consent for the selected source faces before saving a blend.",
+            "consent_required": True})
+    payload = dict(payload)
+    payload.pop("consent_attested", None)
     try:
         summary, image, face = _prepared(payload)
         name = str(payload.get("name") or "Blended identity").strip() or "Blended identity"
         return save_blended_to_library(name, summary["embedding"], image, face,
                                        {"weights": summary["weights"], "mode": summary["mode"],
                                         "deidentify": summary["deidentify"],
-                                        "cosine_to_each": summary["cosine_to_each"]})
+                                        "cosine_to_each": summary["cosine_to_each"],
+                                        "embedding_space_id": summary["embedding_space_id"]})
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"message": str(exc)})
     except Exception:
@@ -416,6 +538,16 @@ def morph_save(payload: dict = Body(...)):
 def morph_preview(payload: dict = Body(...)):
     """Load the blend as a Face Swap source (not added to the library) and select it, so the Face Swap
     preview on the active frame renders it."""
+    from api import _terms_refusal
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    if not isinstance(payload, dict) or payload.get("consent_attested") is not True:
+        return JSONResponse(status_code=403, content={
+            "message": "Confirm rights and informed consent for the selected source faces before previewing a blend.",
+            "consent_required": True})
+    payload = dict(payload)
+    payload.pop("consent_attested", None)
     from routes_faceset import _faceset_library_dir
     from source_gallery import _ingest_faceset, _source_faces_payload
     try:
@@ -423,7 +555,8 @@ def morph_preview(payload: dict = Body(...)):
         folder = os.path.join(_faceset_library_dir(), ".morph_preview")   # hidden: not a library entry
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "blend_%d.fsz" % int(time.time() * 1000))
-        write_blended_fsz(path, summary["embedding"], image, face, "morph preview")
+        write_blended_fsz(path, summary["embedding"], image, face, "morph preview",
+                          summary["embedding_space_id"])
         _ingest_faceset(path)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"message": str(exc)})

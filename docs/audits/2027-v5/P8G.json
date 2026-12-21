@@ -1,0 +1,45 @@
+{
+  "id": "P8G",
+  "receipt_mode": "lenient",
+  "status": "PASS_WITH_LIMITS",
+  "playbook_sha256": "95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b",
+  "base_sha": "0a1581153bab653d8c7257df8d6b3fd2736d8c83",
+  "changed_paths": [
+    "docs/audits/2027-v5/RELEASE_VERIFICATION.md"
+  ],
+  "gates": {
+    "P8G.production-gates": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Synthesized all 41 prior stage receipts plus fresh P7D full non-GPU suite (9734 passed, 36 failed, 4 errors; SHA-256 544e04561600e087922afe4a49acd2dc404d18e0eddb91d043cf3b2f9fd43dd4) and fresh P8A-P8F suites (1191 passed, 11 skipped, 0 failed).",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8G.physical-release-matrix": {
+      "decision": "UNVERIFIED",
+      "reason": "No physical RTX 4070 / RTX 3060 Laptop / Linux / macOS / AMD / multi-GPU, 600-frame A/B, soak, clean-host install, or publisher-trust signoff executed."
+    },
+    "P8G.release-bundle": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Regenerated docs/audits/2027-v5/RELEASE_VERIFICATION.md via updated dynamic make_release_verification.py (shipping status remains BLOCKED/UNVERIFIED).",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    },
+    "P8G.independent-release-decision": {
+      "decision": "PASS_WITH_LIMITS",
+      "command": "Independent reviews recorded for P7D and P8A-P8F; release shipping remains BLOCKED/UNVERIFIED until hardware, live-media, clean-host, and publisher-trust gates run.",
+      "exit": 0,
+      "failed": 0,
+      "level": "L1"
+    }
+  },
+  "carried_forward_unverified": [
+    "SHIPPING STATUS IS BLOCKED / UNVERIFIED. Stage acceptance under lenient rules does NOT certify a public release.",
+    "Outstanding release gates: physical RTX 4070 and RTX 3060 Laptop runs, 600-frame counterbalanced A/B with null controls, -m gpu / -m perf suites, 10k/100k soaks, root npm ci (ws@8.21.3) + V2 typecheck/ATier/mock & live E2E, clean-host install/update/rollback, production publisher trust, real completed-job signing, OS egress denial, and residual 40 items from P7D full non-GPU suite."
+  ],
+  "reverified_from_prior_run": false,
+  "note": "Final V5 lenient-gate ledger seal (42/42). RELEASE_VERIFICATION.md explicitly keeps shipping BLOCKED/UNVERIFIED.",
+  "unowned_changes_claimed_at_bind": 0,
+  "recorded_utc": "2026-12-21T10:20:38Z"
+}

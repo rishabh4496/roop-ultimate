@@ -1,0 +1,26 @@
+numpy 1.26.4 python 3.10.20
+............................................................s........... [ 14%]
+........................................................................ [ 29%]
+........sss.sss......................................................... [ 43%]
+.................................................................. [ 57%]
+...................................................................... [ 71%]
+...............................................................s........ [ 85%]
+....................s............................................. [ 99%]
+....                                                                     [100%]
+============================== warnings summary ===============================
+..\..\app\env\lib\site-packages\fastapi\telemetry\_api.py:10
+  G:\pinokio\api\roop-ultimate\app\env\lib\site-packages\fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] app\tests\test_p1b_diagnostic_cli_admission.py:130: hardlink creation unavailable
+SKIPPED [1] app\tests\test_swapper_abstraction.py:280: hififace model files absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:290: hyperswap_1a absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:298: hififace model files absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:379: hififace model files absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:394: hyperswap_1a absent
+SKIPPED [1] app\tests\test_swapper_abstraction.py:404: hyperswap_1a absent
+SKIPPED [1] face_engine\tests\test_runtime.py:507: symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{0e3ddf36-b4a1-4496-8655-f0fadfdc50d7}\\Temp\\pytest-of-rishr\\pytest-0\\test_registry_verify_rejects_s0\\outside.onnx' -> 'C:\\Users\\rishr\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{0e3ddf36-b4a1-4496-8655-f0fadfdc50d7}\\Temp\\pytest-of-rishr\\pytest-0\\test_registry_verify_rejects_s0\\local.onnx'
+SKIPPED [1] face_engine\tests\test_trt_compiler.py:192: no admitted hyperswap model / compiled fp16 engine
+485 passed, 9 skipped, 1 warning, 14 subtests passed in 66.07s (0:01:06)

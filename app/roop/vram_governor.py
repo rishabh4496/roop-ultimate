@@ -44,6 +44,7 @@ wrong prior is visible on the first run rather than trusted silently.
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import time
@@ -187,6 +188,9 @@ class JobSpec:
     # (its models load only then: ProcessMgr builds it on the first face that needs it).
     restorer_2: str = 'None'
     expression: bool = False
+    # NVDEC decode surfaces: nominal NV12 is 1.5 B/px; 10-bit (P010) is 3.0 B/px,
+    # and driver pitch alignment can allocate more bytes per surface than width * height.
+    nvdec_bytes_per_px: float = 1.5
 
     def signature(self, gpen_size: Optional[int] = None) -> str:
         """What the learned ratio is keyed by. Batch and GPEN size are left out
@@ -279,7 +283,12 @@ def estimate_budget_mb(job: JobSpec, batch_cap: int, gpen_size: Optional[int]) -
     parts = {k: v * _PRIOR_SCALE for k, v in parts.items()}
     parts['process'] = _PROCESS_OVERHEAD_MB
     if job.nvdec:
-        parts['nvdec'] = job.width * job.height * 1.5 * _NVDEC_SURFACES / (1024.0 ** 2)
+        bpp = float(job.nvdec_bytes_per_px)
+        if not math.isfinite(bpp) or bpp <= 0.0:
+            raise ValueError(
+                f"nvdec_bytes_per_px must be a finite positive number, got {job.nvdec_bytes_per_px!r}"
+            )
+        parts['nvdec'] = job.width * job.height * bpp * _NVDEC_SURFACES / (1024.0 ** 2)
     return parts
 
 
@@ -314,8 +323,14 @@ def plan_job(job: JobSpec, free_mb: float, total_mb: float,
 
     "Leaves free" is the larger of the margin and the ceiling's own 10% of the card,
     so a small slider setting cannot plan a peak past CEILING_FRACTION."""
+    free_mb = float(free_mb)
+    total_mb = float(total_mb)
+    if not math.isfinite(free_mb) or not math.isfinite(total_mb):
+        raise ValueError(
+            f"free_mb and total_mb must be finite numbers, got free_mb={free_mb!r}, total_mb={total_mb!r}"
+        )
     margin_mb = max(clamp_margin_gb(margin_gb) * 1024.0,
-                    (1.0 - CEILING_FRACTION) * float(total_mb or 0.0))
+                    (1.0 - CEILING_FRACTION) * total_mb)
     ratio = max(_RATIO_BAND[0], min(_RATIO_BAND[1], float(ratio or 1.0)))
     requested_gpen = gpen_size_for(job.enhancer)
     batch = max(1, int(job.batch_cap))
@@ -383,7 +398,7 @@ _store_lock = threading.Lock()
 def _signature_family(signature: str) -> Optional[Tuple[str, ...]]:
     """A signature with its three context counts (fields 3-5) removed, or None."""
     parts = str(signature).split('|')
-    return tuple(parts[:3] + parts[6:]) if len(parts) == 7 else None
+    return tuple(parts[:3] + parts[6:]) if len(parts) >= 7 else None
 
 
 def load_ratio(signature: str, path: str = _CALIBRATION_FILE) -> float:
@@ -437,7 +452,7 @@ def record_peak(signature: str, estimate_mb: float, peak_mb: float,
                            'last_peak_mb': round(peak_mb, 1),
                            'last_estimate_mb': round(estimate_mb, 1),
                            'updated': time.strftime('%Y-%m-%dT%H:%M:%S')}
-        tmp = path + '.tmp'
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, 'w', encoding='utf-8') as handle:
             json.dump(data, handle, indent=2, sort_keys=True)
         os.replace(tmp, path)

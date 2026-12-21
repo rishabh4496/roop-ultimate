@@ -27,6 +27,9 @@ regex
 pyvirtualcam
 sounddevice>=0.4.6
 pydantic==2.10.6
+# P7B: audited Ed25519 signatures and RFC 8785 canonical JSON for media receipts.
+cryptography==51.0.1
+rfc8785==0.1.4
 # Lip-sync (MuseTalk) — torch/onnxruntime/insightface/huggingface_hub above
 # are already present; these three are new for this one processor.
 diffusers==0.30.2

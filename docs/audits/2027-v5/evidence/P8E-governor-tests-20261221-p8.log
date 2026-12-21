@@ -1,0 +1,14 @@
+﻿........................................................................ [ 28%]
+............................s........................................... [ 57%]
+........................................................................ [ 85%]
+....................................                                     [100%]
+============================== warnings summary ===============================
+app/tests/test_full_benchmark_e2e.py::HttpJourneyTests::test_starting_a_benchmark_during_a_render_is_refused
+  G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\portable\runtime\venv\lib\site-packages\starlette\testclient.py:45: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+SKIPPED [1] app\tests\test_full_benchmark_e2e.py:815: set ROOP_E2E_REAL_BENCHMARK=1 to render for real
+251 passed, 1 skipped, 1 warning in 13.69s
+EXIT_CODE=0

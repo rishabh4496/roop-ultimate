@@ -1,0 +1,4 @@
+COMMAND: git submodule status
+CWD: repo root
+EXIT=66
+      0 [main] sh (48636) C:\Program Files\Git\usr\bin\sh.exe: *** fatal error - NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-1888ae32e00d56aa): 0xC0000022

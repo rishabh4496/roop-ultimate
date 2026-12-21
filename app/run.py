@@ -224,6 +224,8 @@ parser.add_argument('--source', '--source-path', dest='source_reference_path', d
                     help='source image or folder of same-identity reference images')
 parser.add_argument('--resume', dest='resume', default=None,
                     help='resume an interrupted job by job_id or project_id')
+parser.add_argument('--consent-attested', dest='consent_attested', action='store_true',
+                    help='attest that you have project-specific rights and subject consent')
 parser.add_argument('--project', dest='project', default=None,
                     help='portable .roop project session to load')
 parser.add_argument('--render', action='store_true', default=False,
@@ -275,6 +277,8 @@ args = parser.parse_args()
 _project_flags = ('render', 'output', 'export_fcpxml', 'export_edl', 'scene_detect')
 if not getattr(args, 'project', None) and any(getattr(args, flag, None) for flag in _project_flags):
     parser.error('--render, --output, --export-fcpxml, --export-edl, and --scene-detect require --project')
+if getattr(args, 'consent_attested', False) and not getattr(args, 'project', None) and not getattr(args, 'resume', None):
+    parser.error('--consent-attested requires --project or --resume')
 if getattr(args, 'diagnose_runtime', False):
     from roop.runtime_diagnostics import run_diagnose_runtime
     sys.exit(run_diagnose_runtime())
@@ -309,7 +313,19 @@ def _run_cli_benchmark(faces: str, mode: str, apply_result: bool) -> int:
     for the same run.
     """
     from roop.benchmark.ui_dashboard import run_cli_benchmark
-    return run_cli_benchmark(faces=faces, mode=mode, apply_result=apply_result)
+    from update_lock import try_acquire_runtime_lease
+    try:
+        runtime_lease = try_acquire_runtime_lease()
+    except Exception as exc:
+        print(f"benchmark refused: updater state could not be verified: {exc}", file=sys.stderr)
+        return 2
+    if runtime_lease is None:
+        print("benchmark refused: update transaction is active or awaiting recovery", file=sys.stderr)
+        return 2
+    try:
+        return run_cli_benchmark(faces=faces, mode=mode, apply_result=apply_result)
+    finally:
+        runtime_lease.release()
 
 
 def _announce_react_backend_when_ready(api_thread, api_port):
@@ -332,33 +348,26 @@ def _announce_react_backend_when_ready(api_thread, api_port):
 if __name__ == '__main__':
     if getattr(args, 'resume', None):
         import project_checkpoint as pc
-        from roop.journal import verify_and_recover_segments
         target_id = args.resume
         print(f"[Resume] CLI resuming render for job/project: {target_id}", flush=True)
-        project_file = None
+        project_id = None
         record = None
         try:
             record = pc.load(target_id)
-            project_file = pc.project_path(target_id)
+            project_id = str(record["id"])
         except Exception:
             for p in pc.list_projects():
                 if str(p.get("job_id")) == str(target_id) or str(p.get("id")) == str(target_id):
                     record = p
-                    project_file = pc.project_path(p["id"])
+                    project_id = str(p["id"])
                     break
         if record is not None:
-            checkpoint_data = record.get("checkpoint") or {}
-            segs = list(checkpoint_data.get("segments") or [])
-            output_dir = (record.get("output") or {}).get("directory") or pc.PROJECTS_DIR
-            verified, done, discarded = verify_and_recover_segments(output_dir, segs, discard_truncated_tail=True)
-            if discarded:
-                print(f"[Resume] Verified with ffprobe: discarded {len(discarded)} truncated tail file(s).", flush=True)
-                checkpoint_data["segments"] = verified
-                record["checkpoint"] = checkpoint_data
-                pc.save(record)
+            if not project_id:
+                print(f"[Resume] Error: project id is missing for '{target_id}'", file=sys.stderr)
+                sys.exit(2)
             os.environ['ROOP_HEADLESS_PROJECT'] = '1'
-            args.project = project_file
-            args.render = True
+            from roop.project_render import core_argv_for_resume
+            sys.argv = core_argv_for_resume(sys.argv, project_id)
             core.run()
             raise SystemExit(0)
         else:
@@ -366,7 +375,15 @@ if __name__ == '__main__':
             sys.exit(1)
     if getattr(args, 'benchmark', False) and args.benchmark_mode == 'regression':
         from roop.benchmark.regression import run_regression_from_args
-        sys.exit(run_regression_from_args(args))
+        from update_lock import try_acquire_runtime_lease
+        runtime_lease = try_acquire_runtime_lease()
+        if runtime_lease is None:
+            print("benchmark refused: update transaction is active or awaiting recovery", file=sys.stderr)
+            sys.exit(2)
+        try:
+            sys.exit(run_regression_from_args(args))
+        finally:
+            runtime_lease.release()
     if getattr(args, 'benchmark', False):
         import time
         sys.exit(_run_cli_benchmark(args.benchmark_faces, args.benchmark_mode,

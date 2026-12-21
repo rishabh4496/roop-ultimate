@@ -257,10 +257,13 @@ class WaveformFromRealFfmpeg(unittest.TestCase):
 class FaceBankRecordsWhereEachPersonWasSeen(unittest.TestCase):
     def test_characters_carry_their_sampled_frames(self):
         from roop.face_bank import FaceBank
+        from roop.recognition_registry import get_model_spec
         bank = FaceBank()
+        space_id = get_model_spec("default").embedding_space_id
 
         def member(frame, emb):
             return {'face': object(), 'embedding': np.asarray(emb, np.float32), 'frame_idx': frame, 'det_score': 0.9,
+                    'embedding_space_id': space_id,
                     'off_axis': 5.0, 'crop': np.zeros((8, 8, 3), np.uint8), 'yaw': 0.0, 'pitch': 0.0}
         collected = [member(0, [1, 0]), member(10, [1, 0]), member(10, [1, 0.01]), member(40, [0, 1]), member(50, [0, 1])]
         chars = bank._aggregate_characters(collected, [0, 0, 0, 1, 1])

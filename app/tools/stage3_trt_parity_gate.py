@@ -169,11 +169,14 @@ def run_model(key, crops, source_face, args):
     canary = getattr(p, "swap_canary", None)
     latent = p._compute_source_input(source_face)
     model_path = os.path.join(APP, "models", spec["file"])
+    from roop.model_integrity import require_admitted_model_file
+
+    admitted_model_path = require_admitted_model_file(model_path)
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    ref = ort.InferenceSession(model_path, so, providers=[("CUDAExecutionProvider", {"device_id": 0, "use_tf32": 0}),
+    ref = ort.InferenceSession(admitted_model_path, so, providers=[("CUDAExecutionProvider", {"device_id": 0, "use_tf32": 0}),
                                                           "CPUExecutionProvider"])
-    cpu = ort.InferenceSession(model_path, so, providers=["CPUExecutionProvider"]) if args.cpu_check else None
+    cpu = ort.InferenceSession(admitted_model_path, so, providers=["CPUExecutionProvider"]) if args.cpu_check else None
     natives = {}
     native_info = {}
     if args.native:
@@ -183,9 +186,9 @@ def run_model(key, crops, source_face, args):
             try:
                 os.environ["ROOP_QUANT_ENGINE_DIR"] = os.path.join(args.out, "native_engines", arm)
                 t_b = time.time()
-                engine, _tier, why = trt_quant.ensure_engine(model_path, tier="fp16", precision_guard=guard)
-                summary = trt_quant.engine_precision_summary(engine)
-                natives[arm] = trt_quant.NativeTRTRunner(engine)
+                engine, _tier, why = trt_quant.ensure_engine(admitted_model_path, tier="fp16", precision_guard=guard)
+                summary = trt_quant.engine_precision_summary(engine, source_path=admitted_model_path)
+                natives[arm] = trt_quant.NativeTRTRunner(engine, source_path=admitted_model_path)
                 native_info[arm] = dict(engine=str(engine), build_s=round(time.time() - t_b, 1),
                                         rebuilt=why, layer_precisions=summary)
                 print(f"[gate] {arm} {key}: {'rebuilt: ' + ', '.join(why) if why else 'cached'} "

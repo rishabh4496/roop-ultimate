@@ -120,9 +120,10 @@ class TestFlagRouting:
         assert mr.resolve_swap_model_key(name, KNOWN) == key
 
     @pytest.mark.parametrize("junk", [None, "", "not_a_model", 7])
-    def test_unknown_falls_back_like_before(self, junk):
-        assert mr.canonical_swap_model(junk) == junk      # untouched
-        assert mr.resolve_swap_model_key(junk, KNOWN) == "inswapper"
+    def test_unknown_model_is_rejected_without_fallback(self, junk):
+        assert mr.canonical_swap_model(junk) == junk
+        with pytest.raises(ValueError, match="unknown swap model"):
+            mr.resolve_swap_model_key(junk, KNOWN)
 
     def test_against_the_real_table(self):
         pytest.importorskip("onnx")
@@ -233,6 +234,62 @@ class TestContract:
         assert np.array_equal(S().to_crop(out), want)
         assert np.array_equal(S().to_crop(out[None]), want)
 
+    def test_to_crop_refuses_nonfinite_and_non_square_outputs(self):
+        class S(BaseFaceSwapper):
+            initialize_session = pre_process = infer = post_process = None
+        S.__abstractmethods__ = frozenset()
+        with pytest.raises(ValueError, match="NaN or Inf"):
+            S().to_crop(np.full((3, 8, 8), np.nan, np.float32))
+        with pytest.raises(ValueError, match="swap_crop"):
+            S().to_crop(np.zeros((3, 8, 7), np.float32))
+
+    def test_onnx_infer_rejects_malformed_or_nonfinite_graph_output(self):
+        from roop.processors.frame.onnx_swappers import HyperSwapSwapper
+
+        class Session:
+            def __init__(self, output):
+                self.output = output
+
+            def run(self, _names, _feed):
+                return [self.output]
+
+        sw = HyperSwapSwapper()
+        sw.model_output_size = 2
+        sw.image_input_name, sw.embed_input_name = "target", "source"
+        sw.input_specs = {
+            "target": TensorSpec("target", (1, 3, 2, 2), np.float32),
+            "source": TensorSpec("source", (1, 512), np.float32),
+        }
+        sw.output_specs = (TensorSpec("output", (1, 3, 2, 2), np.float32),)
+        feed = {"target": np.zeros((1, 3, 2, 2), np.float32), "source": np.ones((1, 512), np.float32)}
+        sw.session = Session(np.full((1, 3, 2, 2), np.nan, np.float32))
+        with pytest.raises(ValueError, match="NaN or Inf"):
+            sw.infer(feed)
+        assert sw.last_mask is None
+        sw.session = Session(np.zeros((1, 3, 1, 2), np.float32))
+        with pytest.raises(ValueError, match="static 2"):
+            sw.infer(feed)
+
+    def test_converted_latent_rejects_zero_or_nonfinite_converter_output(self):
+        from roop.processors.frame.onnx_swappers import HyperSwapSwapper
+
+        class Converter:
+            def __init__(self, output):
+                self.output = output
+
+            def run(self, _names, _feed):
+                return [self.output]
+
+        sw = HyperSwapSwapper()
+        sw.embedding_mode = "converted_norm"
+        sw.converter_input = "input"
+        sw.converter = Converter(np.zeros((1, 512), np.float32))
+        with pytest.raises(ValueError, match="usable norm"):
+            sw.prepare_latent(np.ones(512, np.float32))
+        sw.converter = Converter(np.full((1, 512), np.inf, np.float32))
+        with pytest.raises(ValueError, match="finite floats"):
+            sw.prepare_latent(np.ones(512, np.float32))
+
 
 # ── Paste ───────────────────────────────────────────────────────────────────────
 
@@ -321,6 +378,8 @@ def _production(swapper):
     import threading
     from roop.processors.FaceSwapInsightFace import FaceSwapInsightFace
     p = FaceSwapInsightFace()
+    from roop.swapper_contract import contract_for
+    p.model_contract = contract_for(swapper.spec_key, swapper.spec)
     p.model_swap_insightface = swapper.session
     p.loaded_model_key = swapper.spec_key
     p.embedding_mode = swapper.embedding_mode
@@ -336,7 +395,10 @@ def _production(swapper):
 
 def _source_face(embedding):
     from insightface.app.common import Face
-    return Face(embedding=embedding)
+    from roop.recognition_registry import get_model_spec
+    face = Face(embedding=embedding)
+    face.embedding_space_id = get_model_spec("default").embedding_space_id
+    return face
 
 
 @pytest.mark.gpu
@@ -350,7 +412,8 @@ class TestEquivalence:
         sw.initialize_session(None, "cpu")
         crop = rng.integers(0, 256, (256, 256, 3), dtype=np.uint8)
         emb = rng.normal(0, 1, 512).astype(np.float32) * 20.0     # raw ArcFace-scale
-        feed = sw.pre_process(crop, emb)
+        face = _source_face(emb)
+        feed = sw.pre_process(crop, face)
         for name_, arr in feed.items():
             assert arr.flags["C_CONTIGUOUS"] and arr.dtype == np.float32
             assert arr.shape[0] == 1 and name_ in sw.input_specs
@@ -359,7 +422,6 @@ class TestEquivalence:
         assert sw.last_mask is not None and sw.last_mask.shape == (1, 1, 256, 256)
 
         prod = _production(sw)
-        face = _source_face(emb)
         np.testing.assert_array_equal(sw.prepare_latent(emb), prod._compute_latent(face))
         from roop.procmgr_tiling import to_blob
         want = prod.Run(face, None, to_blob(crop, sw.model_mean, sw.model_standard_deviation))
@@ -381,20 +443,21 @@ class TestEquivalence:
         assert sw.model_template == "mtcnn_512"
         # batch-dynamic graph; the contract still pins pre_process to one crop
         crop = np.zeros((256, 256, 3), np.uint8)
+        face = _source_face(np.ones(512, np.float32))
         with pytest.raises(ValueError):
-            sw.pre_process(crop[:255], np.ones(512, np.float32))
+            sw.pre_process(crop[:255], face)
         with pytest.raises(ValueError):
-            sw.pre_process(crop.astype(np.float32), np.ones(512, np.float32))
+            sw.pre_process(crop.astype(np.float32), face)
         with pytest.raises(ValueError):
-            sw.pre_process(crop, np.ones(511, np.float32))
+            sw.pre_process(crop, _source_face(np.ones(511, np.float32)))
         with pytest.raises(ValueError):
-            sw.pre_process(crop, np.zeros(512, np.int64))
+            sw.pre_process(crop, _source_face(np.ones(512, np.int64)))
 
     @needs_hyperswap
     def test_hyperswap_matches_production(self):
         sw = self._check("hyperswap_1a_256", np.random.default_rng(2))
         assert sw.model_template == "arcface" and sw.model_denormalize
-        feed = sw.pre_process(np.zeros((256, 256, 3), np.uint8), np.ones(512, np.float32))
+        feed = sw.pre_process(np.zeros((256, 256, 3), np.uint8), _source_face(np.ones(512, np.float32)))
         feed[sw.image_input_name] = np.concatenate([feed[sw.image_input_name]] * 2)
         feed[sw.embed_input_name] = np.concatenate([feed[sw.embed_input_name]] * 2)
         with pytest.raises(ValueError, match="static 1"):
@@ -404,7 +467,7 @@ class TestEquivalence:
     def test_infer_repairs_non_contiguous_feed(self):
         sw = mr.create_swapper("hyperswap_1a_256")
         sw.initialize_session(str(HYPERSWAP_1A), "CPUExecutionProvider")
-        feed = sw.pre_process(np.full((256, 256, 3), 90, np.uint8), np.ones(512, np.float32))
+        feed = sw.pre_process(np.full((256, 256, 3), 90, np.uint8), _source_face(np.ones(512, np.float32)))
         want = sw.infer(dict(feed))
         feed[sw.image_input_name] = np.asfortranarray(feed[sw.image_input_name])
         assert not feed[sw.image_input_name].flags["C_CONTIGUOUS"]

@@ -1,13 +1,8 @@
-"""Recognition model registry: integrity of the table and of the resolver.
+"""Recognition specs and fail-closed local artifact admission."""
 
-Offline -- the network is replaced by a fake `requests.get`. The one thing this file
-cannot prove is that the live URLs still serve the pinned bytes; that was checked by
-downloading every entry when the registry was written (see the module docstring).
-"""
-
-import hashlib
 import os
-import re
+import copy
+import json
 import sys
 import tempfile
 import unittest
@@ -15,29 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import requests                                          # noqa: E402
 from roop import recognition_registry as reg             # noqa: E402
-
-
-class _FakeResponse:
-    def __init__(self, payload, content_length=None, status=200):
-        self._payload = payload
-        self.headers = {"content-length": str(len(payload) if content_length is None else content_length)}
-        self._status = status
-
-    def raise_for_status(self):
-        if self._status >= 400:
-            raise requests.HTTPError(f"{self._status}")
-
-    def iter_content(self, chunk_size=1):
-        for i in range(0, len(self._payload), 7):          # odd chunking on purpose
-            yield self._payload[i:i + 7]
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
 
 
 class TestRegistryTable(unittest.TestCase):
@@ -85,82 +58,118 @@ class TestResolver(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.dir = self._tmp.name
-        p = mock.patch.object(reg, "_verified", {})
-        p.start()
-        self.addCleanup(p.stop)
+    def test_rights_blocked_models_are_reported_unavailable_without_fetching(self):
+        import requests
 
-    def _use_spec(self, payload, sha=None, filename="m.onnx"):
+        models_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
+        with mock.patch.object(requests, "get", side_effect=AssertionError("network must not be used")) as get:
+            status = reg.model_status("default", models_dir)
+            self.assertEqual(status["status"], "blocked")
+            self.assertIn("blocked by rights status", status["reason"])
+            self.assertFalse(status.get("downloaded", False))
+            with self.assertRaisesRegex(RuntimeError, "blocked by rights status"):
+                reg.resolve_model_path("default", models_dir)
+            get.assert_not_called()
+
+    def test_unlisted_local_file_is_never_reused_or_modified(self):
+        import requests
+
         spec = reg.RecognitionModelSpec(
-            name="t", display_name="t", url="http://example.invalid/m.onnx", filename=filename,
-            sha256=sha or hashlib.sha256(payload).hexdigest())
+            name="t", display_name="t", url="https://example.invalid/m.onnx", filename="m.onnx",
+            sha256="a" * 64)
         p = mock.patch.dict(reg.RECOGNITION_REGISTRY, {"t": spec})
         p.start()
         self.addCleanup(p.stop)
+        path = os.path.join(self.dir, "m.onnx")
+        with open(path, "wb") as handle:
+            handle.write(b"user-supplied")
+        with mock.patch.object(requests, "get", side_effect=AssertionError("network must not be used")) as get:
+            with self.assertRaisesRegex(RuntimeError, "outside the repository"):
+                reg.resolve_model_path("t", self.dir)
+            get.assert_not_called()
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), b"user-supplied")
 
-    def _serve(self, response):
-        p = mock.patch.object(reg.requests, "get", lambda *a, **k: response)
-        p.start()
-        self.addCleanup(p.stop)
+    def test_model_directory_outside_repository_is_unavailable_without_download(self):
+        status = reg.model_status("default", os.path.join(self.dir, "models"))
+        self.assertEqual(status["status"], "blocked")
+        self.assertIn("outside the repository", status["reason"])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "models")))
 
-    def _path(self, *parts):
-        return os.path.join(self.dir, *parts)
+    def test_admitted_local_model_is_hashed_again_even_with_unchanged_stat(self):
+        import hashlib
 
-    def test_existing_matching_file_is_reused_without_network(self):
-        payload = b"model-bytes"
-        self._use_spec(payload)
-        with open(self._path("m.onnx"), "wb") as f:
-            f.write(payload)
-        with mock.patch.object(reg.requests, "get",
-                               side_effect=AssertionError("network used for a verified file")):
-            self.assertEqual(reg.resolve_model_path("t", self.dir), os.path.abspath(self._path("m.onnx")))
+        app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        model_temp = tempfile.TemporaryDirectory(dir=app_dir)
+        self.addCleanup(model_temp.cleanup)
+        model_dir = model_temp.name
+        path = os.path.join(model_dir, "m.onnx")
+        payload = b"admitted-model-bytes"
+        with open(path, "wb") as handle:
+            handle.write(payload)
+        relative = os.path.relpath(path, os.path.dirname(app_dir)).replace(os.sep, "/")
+        digest = hashlib.sha256(payload).hexdigest()
+        registry_path = os.path.join(app_dir, "artifact_registry.json")
+        with open(registry_path, encoding="utf-8") as handle:
+            registry_data = json.load(handle)
+        record = copy.deepcopy(next(row for row in registry_data["artifacts"] if row["id"] == "user-dfm"))
+        record.update({
+            "id": "synthetic-recognizer", "aliases": ["synthetic-recognizer-alias"],
+            "publisher_revision": "synthetic-test-revision", "path": relative,
+            "expected_size_bytes": len(payload), "size_status": "VERIFIED",
+            "sha256": digest, "hash_status": "VERIFIED",
+            "code_license": {"expression": "Apache-2.0 synthetic test license", "evidence": ["test-license"]},
+            "checkpoint_grant": {"expression": "Apache-2.0 synthetic test grant", "evidence": ["test-grant"]},
+            "training_data": {"provenance": "documented synthetic fixture", "conditions": "test-only"},
+            "unresolved_dependencies": [],
+            "permissions": {key: "allowed" for key in
+                             ("personal_use", "commercial_use", "redistribution", "modification")},
+            "cost_access": {"fee": "zero", "account_or_credentials": "not required",
+                            "anonymous_public_access": "yes"},
+            "notices": ["synthetic test notice"], "platform_qualification": "qualified",
+            "test_qualification": "PASS", "requested_mode": "STRICT_FREE",
+            "disposition": "STRICT_FREE", "evidence": ["test-grant", "test-qualification"],
+            "retrieval_date": "2027-01-10", "license_review_date": "2027-01-10",
+            "rights_evidence_status": "CURRENT",
+            "test_platform": {"os": "test-os", "architecture": "x64", "hardware": "synthetic",
+                              "runtime": "unit-test", "result": "PASS"},
+            "code_license_text_locator": "test/LICENSE", "code_license_text_sha256": "b" * 64,
+            "checkpoint_license_text_locator": "test/CHECKPOINT-LICENSE",
+            "checkpoint_license_text_sha256": "c" * 64,
+        })
+        registry_data["artifacts"] = [row for row in registry_data["artifacts"] if row["id"] != "user-dfm"]
+        registry_data["artifacts"].append(record)
+        admitted_records = reg.artifact_registry.validate_registry(registry_data)
+        path_admission = reg.artifact_registry.is_admitted_path
+        spec = reg.RecognitionModelSpec(
+            name="t", display_name="t", url="https://example.invalid/m.onnx", filename="m.onnx",
+            sha256=digest)
+        patch_spec = mock.patch.dict(reg.RECOGNITION_REGISTRY, {"t": spec})
+        patch_records = mock.patch.object(reg.artifact_registry, "load_registry", return_value=admitted_records)
+        patch_admission = mock.patch.object(
+            reg.artifact_registry, "is_admitted_path",
+            side_effect=lambda candidate, **kwargs: path_admission(candidate, **kwargs))
+        for patcher in (patch_spec, patch_records, patch_admission):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_missing_file_is_downloaded_and_verified(self):
-        payload = os.urandom(1000)
-        self._use_spec(payload, filename="sub/m.onnx")
-        self._serve(_FakeResponse(payload))
-        out = reg.resolve_model_path("t", self.dir)
-        self.assertEqual(out, os.path.abspath(self._path("sub", "m.onnx")))
-        with open(out, "rb") as f:
-            self.assertEqual(f.read(), payload)
-        self.assertEqual(os.listdir(self._path("sub")), ["m.onnx"])      # no .part left
+        self.assertEqual(reg.model_status("t", model_dir)["status"], "ready")
+        self.assertEqual(reg.resolve_model_path("t", model_dir), os.path.abspath(path))
 
-    def test_hash_mismatch_raises_and_leaves_nothing(self):
-        self._use_spec(b"x", sha="0" * 64)
-        self._serve(_FakeResponse(b"served-bytes"))
-        with self.assertRaisesRegex(RuntimeError, "hash mismatch"):
-            reg.resolve_model_path("t", self.dir)
-        self.assertEqual(os.listdir(self.dir), [])
+        mismatched_spec = reg.RecognitionModelSpec(
+            name="t", display_name="t", url="https://example.invalid/m.onnx", filename="m.onnx",
+            sha256="e" * 64)
+        with mock.patch.dict(reg.RECOGNITION_REGISTRY, {"t": mismatched_spec}):
+            with self.assertRaisesRegex(RuntimeError, "exact expected size and SHA-256"):
+                reg.resolve_model_path("t", model_dir)
 
-    def test_bad_download_does_not_destroy_the_existing_file(self):
-        payload = b"good"
-        self._use_spec(payload)
-        with open(self._path("m.onnx"), "wb") as f:
-            f.write(b"user-supplied")
-        self._serve(_FakeResponse(b"also-bad"))
-        with self.assertRaises(RuntimeError):
-            reg.resolve_model_path("t", self.dir)
-        with open(self._path("m.onnx"), "rb") as f:
-            self.assertEqual(f.read(), b"user-supplied")
-        self.assertEqual(os.listdir(self.dir), ["m.onnx"])
-
-        self._serve(_FakeResponse(payload))                  # a good download replaces it
-        reg.resolve_model_path("t", self.dir)
-        with open(self._path("m.onnx"), "rb") as f:
-            self.assertEqual(f.read(), payload)
-
-    def test_truncated_download_is_rejected(self):
-        payload = b"0123456789" * 10
-        self._use_spec(payload)
-        self._serve(_FakeResponse(payload, content_length=len(payload) + 50))
-        with self.assertRaisesRegex(RuntimeError, "Truncated"):
-            reg.resolve_model_path("t", self.dir)
-        self.assertEqual(os.listdir(self.dir), [])
-
-    def test_http_error_is_a_runtimeerror(self):
-        self._use_spec(b"x")
-        self._serve(_FakeResponse(b"", status=404))
-        with self.assertRaisesRegex(RuntimeError, "Could not download"):
-            reg.resolve_model_path("t", self.dir)
+        before = os.stat(path)
+        with open(path, "wb") as handle:
+            handle.write(bytes(byte ^ 1 for byte in payload))
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(reg.model_status("t", model_dir)["status"], "corrupt")
+        with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+            reg.resolve_model_path("t", model_dir)
 
 
 if __name__ == "__main__":

@@ -128,7 +128,17 @@ def identity_export_fsz(payload: dict = Body(...)):
     The vector is blend (at ``frame_index`` when the recipe is keyframed; the base weights otherwise) -> dials ->
     de-identification, over the sources' centroids (a preset is pose-agnostic). It is anchored to a photo of the
     heaviest source, like the Morph Lab's save. ``frame_index`` is 0-based and absolute."""
-    from routes_identity_lab import _anchor, save_blended_to_library
+    from api import _terms_refusal
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
+    if not isinstance(payload, dict) or payload.get("consent_attested") is not True:
+        return JSONResponse(status_code=403, content={
+            "message": "Confirm rights and informed consent for the loaded source faces before exporting a blend.",
+            "consent_required": True})
+    payload = dict(payload)
+    payload.pop("consent_attested", None)
+    from routes_identity_lab import _anchor, _faceset_space_id, save_blended_to_library
     recipe = _body_recipe(payload)
     recipe.enabled = True
     name = str(payload.get("name") or "Blended identity").strip() or "Blended identity"
@@ -139,6 +149,16 @@ def identity_export_fsz(payload: dict = Body(...)):
         resolved = resolve_recipe(recipe, facesets)
         if resolved is None:
             raise ValueError("nothing to export: add a loaded source to the blender")
+        if resolved.missing_ids:
+            raise ValueError("cannot export a recipe with missing source identities")
+        # Resolve every component and de-identification reference to one admitted
+        # recognition space before saving. Equal-width vectors alone are not
+        # sufficient provenance, and the dominant anchor cannot stand in for all
+        # of the recipe's inputs.
+        namespaces = {_faceset_space_id(fs) for fs in (*resolved.facesets, *resolved.deid_refs)}
+        if len(namespaces) != 1:
+            raise ValueError("recipe identities must share one verified recognition namespace")
+        embedding_space_id = next(iter(namespaces))
         by_sid = {str(getattr(fs, "_source_id", "") or ""): fs for fs in facesets}
         bound = [(c, by_sid.get(c["source_id"])) for c in recipe.components]
         bound = [(c, fs) for c, fs in bound if fs is not None]
@@ -154,7 +174,7 @@ def identity_export_fsz(payload: dict = Body(...)):
         return save_blended_to_library(
             name, vector, image, face,
             {"mode": recipe.mode, "frame_index": frame_index, "keyframed": resolved.time_varying,
-             "deidentified": bool(resolved.deid_refs)})
+             "deidentified": bool(resolved.deid_refs), "embedding_space_id": embedding_space_id})
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"message": str(exc)})
     except Exception:

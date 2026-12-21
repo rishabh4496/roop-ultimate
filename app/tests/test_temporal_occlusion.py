@@ -12,6 +12,7 @@ from roop.temporal_occlusion import (  # noqa: E402
     TemporalOcclusionEngine,
     build_face_support,
 )
+from roop.scene_detector import flush_pipeline_temporal_buffers  # noqa: E402
 
 
 class TemporalOcclusionTest(unittest.TestCase):
@@ -112,6 +113,112 @@ class TemporalOcclusionTest(unittest.TestCase):
         self.assertEqual(decision.mode, "disabled")
         self.assertIs(engine.observe(1, 0, self.support, self.occluded),
                       self.occluded)
+
+    def test_scene_cut_flushes_shared_and_active_occlusion_state(self):
+        shared = TemporalOcclusionEngine(enabled=True, stable_frames=1, refresh_frames=10)
+        active = TemporalOcclusionEngine(enabled=True, stable_frames=1, refresh_frames=10)
+
+        def seed(engine):
+            for index in range(5):
+                decision = engine.prepare(
+                    7, index, self.support,
+                    observation=np.zeros((32, 32, 3), np.uint8), confidence=1.0)
+                if decision.mode == "propagate":
+                    engine.propagate(7, index, decision, confidence=1.0)
+                else:
+                    engine.observe(7, index, self.support, self.occluded,
+                                   confidence=1.0)
+            decision = engine.prepare(7, 5, self.support,
+                                      observation=np.zeros((32, 32, 3), np.uint8),
+                                      confidence=1.0)
+            self.assertEqual(decision.mode, "propagate")
+            engine.propagate(7, 5, decision, confidence=1.0)
+
+        seed(shared)
+        seed(active)
+        self.assertIn(7, shared.states)
+        self.assertIn(7, active.states)
+
+        class Manager:
+            _temporal_occlusion = shared
+
+            @staticmethod
+            def _temporal_engine(name):
+                return active if name == "temporal_occlusion" else None
+
+        flushed = flush_pipeline_temporal_buffers(Manager())
+        self.assertTrue(flushed["occlusion_mask"])
+        self.assertEqual(shared.states, {})
+        self.assertEqual(active.states, {})
+        fresh = active.prepare(7, 6, self.support,
+                               observation=np.zeros((32, 32, 3), np.uint8),
+                               confidence=1.0)
+        self.assertEqual(fresh.mode, "analyze")
+        self.assertEqual(fresh.reason, "initial_analysis")
+
+    def test_process_mask_consumes_analyzed_and_propagated_masks_before_ownership(self):
+        from types import SimpleNamespace
+
+        from roop.face_overlap import FaceRegion
+        from roop.procmgr_masking import MaskingMixin
+
+        class Harness(MaskingMixin):
+            def __init__(self, engine):
+                self.engine = engine
+                self.options = SimpleNamespace(masking_text="", show_face_masking=False)
+                self._tls = SimpleNamespace(frame_idx=0)
+                self.processors = []
+
+            def _temporal_engine(self, name):
+                return self.engine if name == "temporal_occlusion" else None
+
+        class Processor:
+            processorname = "test_mask"
+            type = "mask"
+
+            def __init__(self):
+                self.mask = None
+
+            def Run(self, _frame, _masking_text):
+                return self.mask.copy()
+
+        engine = TemporalOcclusionEngine(
+            enabled=True, stable_frames=1, refresh_frames=10,
+            event_threshold=0.12, leave_alpha=0.35)
+        harness = Harness(engine)
+        primary_processor = Processor()
+        processor = Processor()
+        harness.processors = [primary_processor, processor]
+        frame = np.zeros((32, 32, 3), dtype=np.uint8)
+        target_face = SimpleNamespace(
+            kps=np.asarray([[8, 8], [24, 8], [16, 16], [10, 24], [22, 24]], np.float32),
+            landmark_2d_106=np.asarray(
+                [[8, 8], [24, 8], [24, 24], [8, 24]], dtype=np.float32),
+            _track_id=7, det_score=1.0)
+        matrix = np.asarray([[1, 0, 0], [0, 1, 0]], dtype=np.float32)
+        masks = [np.ones((32, 32), np.float32), np.zeros((32, 32), np.float32),
+                 np.ones((32, 32), np.float32), np.zeros((32, 32), np.float32)]
+        outputs = []
+
+        for index, mask in enumerate(masks):
+            harness._tls.frame_idx = index
+            primary_processor.mask = mask
+            harness.process_mask(
+                primary_processor, frame, frame.copy(), orig_frame=frame,
+                target_face=target_face, M=matrix, defer_composite=True)
+            processor.mask = mask
+            region = (FaceRegion(0, 0, 8, 32, np.zeros((32, 8), np.float32))
+                      if index == 1 else None)
+            _, output = harness.process_mask(
+                processor, frame, frame.copy(), orig_frame=frame,
+                target_face=target_face, M=matrix, region=region,
+                defer_composite=True)
+            outputs.append(output)
+
+        self.assertAlmostEqual(float(outputs[1][16, 20]), 0.65, places=4)
+        self.assertEqual(float(outputs[1][16, 3]), 1.0)
+        self.assertTrue(np.allclose(outputs[3], 1.0))
+        self.assertEqual(engine.snapshot(7)["analysis_mode"], "cheap_propagation")
 
     def test_runtime_hooks_are_present_without_changing_default_switch(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

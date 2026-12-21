@@ -39,6 +39,8 @@ class Mask_XSeg():
         self.plugin_options = plugin_options
         if self.model_xseg is None:
             model_path = resolve_relative_path('../models/xseg.onnx')
+            from roop.model_integrity import require_admitted_model_file
+            require_admitted_model_file(model_path)
             from roop.utilities import (get_onnx_session_options,
                                         get_small_card_safe_providers)
             _sess_opts = get_onnx_session_options()
@@ -57,6 +59,7 @@ class Mask_XSeg():
             from roop import openvino_runner
 
             def _build_ort(_i=0):
+                require_admitted_model_file(model_path)
                 if _bmode:
                     try:
                         _in = onnxruntime.InferenceSession(model_path, _sess_opts, providers=providers).get_inputs()[0].name
@@ -81,6 +84,7 @@ class Mask_XSeg():
                 return sess
 
             def _build(_i=0):
+                require_admitted_model_file(model_path)
                 # Opt-in native OpenVINO AsyncInferQueue runner (ROOP_OPENVINO_NATIVE) for the Intel iGPU / Arc /
                 # NPU; None - and the ORT chain above, unchanged - unless it routes this model to a usable device.
                 _native = openvino_runner.maybe_session('xseg', model_path)
@@ -95,9 +99,14 @@ class Mask_XSeg():
                 # hash. On a failed verdict the session is rebuilt on TensorRT FP32, then CUDA/CPU; `providers` is rebound
                 # so the pool extras below are built on whatever the primary now runs on.
                 from roop import aux_canary
+
+                def _build_canary_reference(chain):
+                    require_admitted_model_file(model_path)
+                    return onnxruntime.InferenceSession(model_path, _sess_opts, providers=chain)
+
                 self.model_xseg, providers, _verdict = aux_canary.guard(
                     'xseg', self.model_xseg, model_path, providers,
-                    lambda chain: onnxruntime.InferenceSession(model_path, _sess_opts, providers=chain))
+                    _build_canary_reference)
             # With ROOP_OPENVINO_RECORD set, wrap the ORT session so real inputs are captured for INT8 calibration.
             self.model_xseg = openvino_runner.adopt(model_path, self.model_xseg)
             # Per-GPU CUDA-graph auto-tune (graph_tune); a no-op for a native / bound / recorded session.

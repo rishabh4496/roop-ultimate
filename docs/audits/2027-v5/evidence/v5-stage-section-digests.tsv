@@ -1,0 +1,42 @@
+191	210	9cb897dae30d26eb43fb62ded1d93dd81fd1ea6f971c37370735df3621904920	### P0A — Read-only complete repository and behavior audit
+211	215	e5d403c16ae8fa669b6936a0a2f39906cb3e26f5858f69d3ae476369b9b1cdfd	### P0B — Baseline capture, conservative hygiene and cleanup
+216	221	90c6ec5dc2540a11df70fb872403cdd2d50eae5460a37d1958455ff831b3dd9d	### P0C — Frozen quality/evidence corpus, numerical oracles, stage ledger and independent review
+222	228	6f1100088064f0ad438abb8d99a3f1833fb9f1b385094a1b996ecc914ac93575	### P0D — Reproducible environment, integration contracts, test lanes and release discipline
+229	274	8bf1305dae2b16b21631b6133393da24acbd8023dcf18b8aaaaa392e04eda64c	### P1A — Rights-first supply-chain inventory and Zero-Paid-Dependency policy
+275	300	bcf21e3e39e93d7d794038249a60e5274f8286ad56c8eef441f852fc510f7dbe	### P1B — Content-addressed safe model and dependency acquisition (no secret keys or hidden downloads)
+301	330	21628d7f435e7ab96477b9153e9c79e74f16b87923681503226d1863255184b1	### P1C — Reproducible GitHub-first installer, profile lock, offline bundle and lawful no-fee defaults
+331	337	25e1f665faeb5b76ea88f4c1b21ebe6c844d1d5974f364eb6d374d703b39facb	### P1D — Versioned source archive and multi-view evidence, without identity-space corruption
+338	349	652bc3834050775c92ac85a3b1f59bd9683b967d6813e387ed5508b5666fb29c	### P1E — Non-destructive local migration with audit and recovery
+350	356	eecc7d83a8a25cfdba6b15642d2f8fd10175d80c74754534367c2031ef8b310b	### P1F — Geometry/UV research bridge: qualification first, not mandatory model installation
+357	382	d90ce6f03a0ed8a51a9a607c665d95e7b2e878f5bca9b51e512ff6a272786a85	### P1G — New asset management, review and offline portability handoff
+383	395	08fbdcb0d6a675044f9624e6d42ab1b09b0e94ef14c3dbd6dfeb6ffce68d4b1c	### Stage P2A — Observation protocol, forensic detector baseline, and safe rotation / scale rescue
+396	407	07282bbaa46712154655ba1121524bb9efa6c8bc6384dcfa6c9202ad7630e464	### Stage P2B — Visibility-qualified alignment and observed-versus-predicted facial geometry
+408	420	613e9842acb6d019aacc5bf88ee348b26bd424cabb66aef207691e61c0c4f987	### Stage P2C — Recognition namespaces, target lock, user intent and reacquisition
+421	435	ea256e7325b4169781f768a144ab73016eced0a3568e7cf0c4db92b559a4e1d5	### Stage P2D — Multi-person, object occlusion, and certified pixel ownership
+436	447	cddd3d5e81e8167aac37ab6eaf8dbc4482fe1fe9de6dab597660743604930997	### Stage P3A — Swapper adapter contract and pose/appearance isolation across all actual models
+448	462	93dda392694b34de0874664852abd33dacff488d55a11ae0226910b04cd170e1	### Stage P3B — Anti-halo, anti-double-edge and mouth/occluder-safe compositing
+463	477	aef62994c38f83edfda7b94ce847139e23c52ebb2f12c36c50d2febdf5233a19	### Stage P3C — Qualified engine capability routing and optional cinema / 3D slots
+478	490	4608fd31c7fdf2e7e542bf45c774322e439b50b2ed9da4bb33f19f5b61b17969	### Stage P4A — Temporal fidelity, shot-aware resets and real target-motion preservation
+491	502	ddd9c1c95b3afe07b0e4c7134185519dd6dab1004ae9fd8286670e6b31c330a1	### Stage P4B — New: Applied-source proof, manual review and failure-aware editorial controls
+503	730	43331c1e67719efe67c37ced65b05925e10ad1ee62e700708505111e09409c81	### Stage P4C — Frozen cross-pillar challenge matrix and evidence lock before acceleration
+731	744	dc93e4850292eeae57e414cef572f94217e3a36afe84ffebc84406d5bec2c87a	### Stage P5A — Canonical project/job/selection transactions, truthful state, reliable previews
+745	757	975aef236594ee6422a11f4ce23abf5049ad3e4044c7c20eef9c23a5f5176ed3	### Stage P5B — Original offline shell, accessible docking, route completeness and visual foundation
+758	784	25940e81ff0217fee93bbfc384414c0d3f763e4651e9fdfbbf2defffa0f621bf	### Stage P5C — All 12 structural workstations and deterministic style deck
+785	798	e5b340d1881bcd1b4fae92ad17ddd4f49ef95b35a0e9f17411ad94abfaf1eae0	### Stage P5D — Kinetic instrumentation, diagnostic sweep, two-step actions and safe motion governor
+799	822	06e9a57cc43329ed7b725a7210a598d05e2b42e3b2300b8828c99cc6779e6800	### Stage P5E — New essential workflow tools: Model Center, Render Observatory, recovery and review desk
+823	935	dcc7e580d5237d846907446d93528d07f2cf9961683e53842ef79911ae425dcf	### Stage P5F — Independent UI verification, numerical oracles and release handoff
+936	941	c8f6cd2f2b72a4dd236befbeae0f745197a5bd84c75eba9fa9408eb7513c2cf5	### P6A — Portable project schema, deterministic editor state and headless parity
+942	947	7cee9eafb45fb5c4de12181c6ab5460cc3f050c4dbf6f78204cf2cc4413c3be5	### P6B — Reliable queue, per-job lifecycle, partial results and recovery ownership
+948	953	ab09848d834f62911159757c9347a076107f4d91f12e23733b7307b2546990d6	### P6C — New studio review/QC workbench and private human correction workflow
+954	971	2aa1411c5a75ee8217a65578bb249ebe7002475bfa5b5a5d013e654c9cdcfb29	### P6D — Final media semantics before optimization: frame-exact export, audio, color, disclosed provenance
+972	983	7dfb54edc7ee60283ecbf0147b6681bb01d95186b089a2047c341e7b606c7535	### P7A — Consent scope, data privacy, process isolation and API trust
+984	995	b2fabbfecbb8e5628a26cbbdd630078deab44a251e28b7407d222a5f4ec94ee0	### P7B — Verifiable synthetic-media disclosure and content binding
+996	1004	5a8699f703a9ec49bb8485bcd7bbe317ffa28515053e5d4aa858c396875aa31e	### P7C — Transactional update, rollback, SBOM, release manifest and change detection
+1005	1151	d6d9aad96f0b72859d9a065fd6a22d7b8904bbf01c71bb7dc6449b201bfab39e	### P7D — Release-candidate assurance, CI, benchmark provenance and explicit support matrix
+1152	1183	9ddc880f36c89c59befad921682901f95ae2f87880a7485213f11fed2ce447f9	### Stage P8A — Hardware capability fingerprint, provider/precision admission, automatic install and pinned profiles
+1184	1208	6c5b6818a71c92aa47b09ace5181a187570829e9e6be2297047b6f97a020352b	### Stage P8B — Unified byte-budget admission, CPU/GPU overlap and memory-safe resource planner
+1209	1227	4f29f708b466922a07d1b6e13f13be2581208dec32670e1be92b23725bb70161	### Stage P8C — Terminal S1 and S2: lossless-in-decision prescan, active-range scheduling, bounded trajectory prepass
+1228	1248	3d9ec4dc79deab8abe3adb18a655abe263938ebbffec2d84b36559b69472a6a1	### Stage P8D — Terminal S3: device-resident minimum-copy swap/composite pipeline, parity-locked kernels
+1249	1272	c2c7b5a27ad9f54b99d83e53430fb0ba67374b1da867493a47461321798c15de	### Stage P8E — Sustained performance governor, bottleneck detection, automatic tuning without manual changes
+1273	1295	cbad0d51fbb18c37b85339f6405ce57a05aee8e9ea90821f165d312159e18a79	### Stage P8F — Terminal S4: durable segment recovery, heterogeneous dispatch, frame-exact media and final verification
+1296	1484	fbe086612ca4dd745c20360323b831aaf9940f006b98879400f67268f7c9c0df	### Stage P8G — Final optimization integration, physical validation and release decision (last stage / no subsequent pillar)

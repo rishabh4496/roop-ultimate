@@ -121,8 +121,9 @@ class StartupFallbackHardeningTest(unittest.TestCase):
                 missing = os.path.join(tmp, "deleted-upload.mp4")
                 api.list_files_process.append(SimpleNamespace(filename=missing))
                 with patch.object(api, "_configuration_ready", return_value=True), \
+                        patch.object(api, "_terms_refusal", return_value=None), \
                         patch.object(api, "_create_processing_project") as checkpoint:
-                    response = api.trigger_swap({"target_index": 0})
+                    response = api.trigger_swap({"target_index": 0, "consent_attested": True})
 
                 self.assertEqual(response.status_code, 409)
                 body = json.loads(response.body.decode("utf-8"))

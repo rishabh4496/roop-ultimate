@@ -11,6 +11,7 @@ from roop.degrade import swallowed as _swallowed
 
 from collections import deque
 from dataclasses import dataclass, field
+import math
 import os
 from threading import RLock
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
@@ -221,7 +222,9 @@ class ReferenceSample:
     image: Any
     path: str
     embedding: np.ndarray
-    weight: float
+    yaw: float = 0.0
+    pitch: float = 0.0
+    weight: float = 1.0
 
 
 @dataclass
@@ -233,6 +236,21 @@ class ClusteredReferences:
     @property
     def embeddings(self) -> List[np.ndarray]:
         return [sample.embedding for sample in self.samples]
+
+    def embedding_for_pose(self, yaw: float, pitch: float) -> np.ndarray:
+        """Embedding of the nearest pose; between two poses, a distance-weighted blend."""
+        ranked = sorted(self.samples, key=lambda s: math.hypot(s.yaw - yaw, s.pitch - pitch))
+        near = ranked[0]
+        if len(ranked) == 1:
+            return near.embedding
+        da = math.hypot(near.yaw - yaw, near.pitch - pitch)
+        other = ranked[1]
+        db = math.hypot(other.yaw - yaw, other.pitch - pitch)
+        if da + db <= 1e-8:
+            blend = 0.5 * (near.embedding + other.embedding)
+        else:
+            blend = (db * near.embedding + da * other.embedding) / (da + db)
+        return (blend / max(float(np.linalg.norm(blend)), 1e-8)).astype(np.float32)
 
 
 def cluster_references(samples: Iterable[ReferenceSample],
@@ -272,6 +290,8 @@ def clustered_faceset(samples: Sequence[Tuple[Any, Any, str]],
         if embedding is None:
             continue
         valid.append(ReferenceSample(face, image, str(path), embedding,
+                                     float(_field(face, "yaw", 0.0) or 0.0),
+                                     float(_field(face, "pitch", 0.0) or 0.0),
                                      reference_weight(face)))
     return cluster_references(valid, min_cosine=min_cosine)
 

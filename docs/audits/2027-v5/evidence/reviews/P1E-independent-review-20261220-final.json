@@ -1,0 +1,66 @@
+{
+  "reviewer_id": "P1DEReviewer_20261220_final",
+  "writer_id": "claude-p1e-writer",
+  "stage": "P1E",
+  "supersedes_decision_in": "P1E-independent-review-20261220-fixed.json (FAIL, kept unchanged)",
+  "decision": "PASS_WITH_LIMITS",
+  "decision_basis": "All must-fix findings are resolved. P1E-R1 (CONVERTED_2D and BACKED_UP) is fixed and tested. Required P1E.migration-tests is green (18 passed, exit 0). Two should-fix items are carried with owner 'P1E independent review' and target_stage P1F: P1E-R2 and the report-status residual. No must-fix remains open.",
+  "scope": "Final re-check of P1E-R1b after the guard change. Branch feat/roop-ultimate-2027. SHA-256 (sha256sum) of files re-read: scripts/migrate_facesets_to_fsz3d.py e2752ae57f88985161516f27f23a681dd32eb04352c6f63621c7af2e7f359e79; app/tests/test_p1e_migrate_facesets.py b5c3c21db630f4d18304e80ac21b9df1f914078e262d07780f02340acb570c22. Source was not edited by this review.",
+  "commands": [
+    {
+      "id": "P1E.migration-tests",
+      "cwd": "G:\\pinokio\\api\\roop-ultimate\\.worktrees\\feat-roop-ultimate-2027",
+      "command": "G:\\pinokio\\api\\roop-ultimate\\app\\env\\Scripts\\python.exe G:\\pinokio\\api\\roop-ultimate\\V5_AGENT_HANDOFF\\tools\\run_pytest.py app/tests/test_p1e_migrate_facesets.py -q -p no:cacheprovider",
+      "result": "18 passed, exit 0"
+    },
+    {
+      "id": "P1E.repro-plain-rerun-backed-up",
+      "command": "repro2.py (journal set to BACKED_UP to simulate crash after publish, then plain apply without --resume)",
+      "result": "FIXED. rc 0, journal remains BACKED_UP with backup_path kept."
+    }
+  ],
+  "fix_verification": [
+    {
+      "finding": "P1E-R1b (BACKED_UP journal overwrite on plain re-run)",
+      "status": "FIXED",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:1090",
+      "evidence": "The SKIPPED branch now writes the journal only when the prior entry has no backup_path: `not entries.get(rel, {}).get(\"backup_path\")`. That covers CONVERTED_2D and BACKED_UP, and any other entry that carries a backup. Regression test test_a_plain_apply_keeps_the_backed_up_entry_left_by_a_crash (app/tests/test_p1e_migrate_facesets.py:570) sets the journal to BACKED_UP, re-runs apply, and asserts the entry is unchanged. Repro confirms it."
+    },
+    {
+      "finding": "P1E-R1 (CONVERTED_2D case)",
+      "status": "FIXED (unchanged)",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:1090",
+      "evidence": "Covered by the same guard and by test_a_plain_second_apply_keeps_the_converted_journal_entry (app/tests/test_p1e_migrate_facesets.py:550)."
+    }
+  ],
+  "carried_findings": [
+    {
+      "id": "P1E-R2",
+      "severity": "should-fix",
+      "status": "OPEN, carried",
+      "owner": "P1E independent review",
+      "target_stage": "P1F",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:679-681 and inspect_legacy_fsz :375-442",
+      "summary": "The 2D wrapper drops non-root legacy members and the report does not count or list them. Still present (copy_names at line 679). Not destructive: the verbatim source remains in the backup.",
+      "carry_reason": "Report completeness only. No data is lost."
+    },
+    {
+      "id": "P1E-R1-report",
+      "severity": "should-fix",
+      "status": "OPEN, carried",
+      "owner": "P1E independent review",
+      "target_stage": "P1F",
+      "file_line": "scripts/migrate_facesets_to_fsz3d.py:1104",
+      "summary": "On a plain re-run, the actions list still records an item whose journal entry is CONVERTED_2D or BACKED_UP as status SKIPPED (reason destination_exists_conflict). The journal is correct now, but the report misstates the outcome.",
+      "carry_reason": "Journal integrity is fixed. Only the report is inaccurate, and the backup is retained."
+    }
+  ],
+  "behaviour_note": "After a crash-then-plain-rerun, the journal keeps BACKED_UP until a --resume run recognises the published destination and records CONVERTED_2D. The file is not lost, and the record is accurate about the backup. A plain re-run does not promote it.",
+  "not_checked": [
+    "The new BACKED_UP test was not mutation-checked against the unfixed code (source edits are out of scope for review).",
+    "Power-loss durability (directory fsync for the state file) is still not performed."
+  ],
+  "must_fix_count": 0,
+  "should_fix_count": 2,
+  "carried_count": 2
+}

@@ -1,0 +1,21 @@
+{
+  "stage_id": "P5F",
+  "check_id": "P5F.UI_ORACLE",
+  "status": "PASS_WITH_LIMITS",
+  "evidence_kind": "artifact",
+  "generated_utc": "2026-12-20T23:10:42+00:00",
+  "command": "python tests/test_ui_v5_oracle.py",
+  "python": "3.10.20",
+  "source": "scripts/verification/ui_v5_oracle.py (port of V5_UI_PY, playbook v5 Stage P5F)",
+  "counts": {
+    "tests_run": 25,
+    "passed": 25,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "limitations": [
+    "Pure numerical oracle only: no browser, no rendered UI, no device run.",
+    "Browser/live/visual P5F gates are not covered by this file and are UNVERIFIED here."
+  ]
+}

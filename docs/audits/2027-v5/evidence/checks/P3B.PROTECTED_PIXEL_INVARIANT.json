@@ -1,0 +1,19 @@
+{
+  "stage_id": "P3B",
+  "check_id": "P3B.PROTECTED_PIXEL_INVARIANT",
+  "status": "UNVERIFIED",
+  "evidence_kind": "artifact",
+  "summary": "The P3B compositor suite passed (188 passed, 1 warning), including exact protected-pixel assertions for an isolated guided-compositor helper. It does not verify the required invariant on the actual composed ProcessMgr output after all mask, restoration, expression, relight, reshape, and final handoff stages.",
+  "command_ids": [
+    "P3B.compositor-tests"
+  ],
+  "supporting_artifact_paths": [
+    "docs/audits/2027-v5/evidence/logs/P3B-compositor-tests-20261220T191212Z.log",
+    "app/tests/test_3dmm_guided_compositor.py"
+  ],
+  "missing_evidence": [
+    "A production-path fixture that feeds hard-protected and outside-allowed pixels through the complete composed output and asserts exact original-pixel preservation after every output-changing stage.",
+    "Current-target and no-selection cases asserted on the actual composed output."
+  ],
+  "evidence": "The existing isolated helper tests and passing suite are useful component evidence, but do not establish the playbook's actual-output invariant. This check remains UNVERIFIED."
+}

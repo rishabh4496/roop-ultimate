@@ -9,12 +9,9 @@ Two jobs:
 
 2. `canonical_swap_model(name)` / `resolve_swap_model_key(name)` route the
    existing `swap_model` flag (config.yaml, the React UI's payloads, the CLI and
-   bench harnesses) through the registry. Every name that worked before still
-   resolves to itself -- 'hyperswap', 'hififace', 'realswap', ... are
-   SWAP_MODELS keys and pass straight through -- and the file-style names
-   ('hyperswap_1a_256', 'hififace_256') now resolve to the same entries. An
-   unknown name keeps its old behaviour: FaceSwapInsightFace falls back to
-   inswapper.
+   bench harnesses) through the registry. Existing model names and aliases
+   resolve to their matching `SWAP_MODELS` entries; unknown names are rejected
+   instead of silently substituting another model.
 
 The render itself still runs through FaceSwapInsightFace; see swapper_base's
 module docstring for why the registry's classes do not replace its paste.
@@ -26,7 +23,6 @@ import threading
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, Optional, Tuple
 
-FALLBACK_SWAP_MODEL = "inswapper"
 
 
 @dataclass(frozen=True)
@@ -182,13 +178,12 @@ def canonical_swap_model(name):
 
 
 def resolve_swap_model_key(name, known: Optional[Iterable[str]] = None) -> str:
-    """The SWAP_MODELS key a `swap_model` flag loads; the fallback when unknown.
-
-    `known` defaults to SWAP_MODELS itself (imported lazily).
-    """
+    """Resolve a registered swapper name; reject unknown selections."""
     if known is None:
         from roop.processors.FaceSwapInsightFace import SWAP_MODELS as known
     if isinstance(name, str) and name in known:
         return name
     key = canonical_swap_model(name)
-    return key if isinstance(key, str) and key in known else FALLBACK_SWAP_MODEL
+    if isinstance(key, str) and key in known:
+        return key
+    raise ValueError(f"unknown swap model {name!r}")
