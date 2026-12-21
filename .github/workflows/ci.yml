@@ -208,9 +208,7 @@ jobs:
       - name: generated accessibility tier is current
         run: npm run atier:check
         working-directory: react-ui-v2
-      - name: accessibility tier round trip
-        run: npm run verify:atier
-        working-directory: react-ui-v2
+      # npm run verify:atier needs a RUNNING real backend (:7860); CI has only the mock server, so it is a local gate.
       - name: production build
         run: npm run build
         working-directory: react-ui-v2

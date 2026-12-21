@@ -8,3 +8,5 @@ insightface==0.7.3
 scikit-image==0.25.2
 timm==1.0.32
 gradio==5.50.0
+ftfy
+regex
