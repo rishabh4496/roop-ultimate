@@ -25,6 +25,7 @@ def _make_v3_manifest(members, *, model_id="default", output_dim=512, geometry_t
         "schema": fv2.FORMAT_NAME_V3,
         "version": fv2.FORMAT_VERSION_V3,
         "geometry_tier": geometry_tier,
+        "scope": "local-only",
         "embedding_namespace": {"model_id": model_id, "output_dim": output_dim},
         "integrity": {
             "members": {
@@ -230,3 +231,70 @@ def load_tests(loader, tests, pattern):
     except ImportError:  # discovery started from inside tests/
         from unittest_shim import load_tests_for
     return load_tests_for(globals())
+
+
+def test_v3_without_a_local_only_scope_is_rejected():
+    for scope in (None, "public"):
+        manifest = _make_v3_manifest({"0.png": b"x"})
+        manifest.pop("scope") if scope is None else manifest.update(scope=scope)
+        with pytest.raises(ValueError, match="scope"):
+            fv2.validate_v3_manifest(manifest)
+
+
+def test_slerp_rejects_antipodal_vectors():
+    a = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    with pytest.raises(ValueError, match="antipodal"):
+        fv2.slerp_vectors(a, -a, 0.5)
+
+
+def test_pose_match_skips_entries_with_no_recorded_pose():
+    bank = {"sources": [
+        {"identity": {"normalized_embedding": [0, 1, 0, 0]}, "geometry": {}},
+        {"identity": {"normalized_embedding": [1, 0, 0, 0]}, "geometry": {"yaw": 2.0, "pitch": 0.0}},
+    ]}
+    assert fv2.get_pose_matched_embedding(bank, 0.0, 0.0, device="cpu").tolist() == [1, 0, 0, 0]
+
+
+@pytest.mark.parametrize("space, stored, used", [
+    (None, [0.0, 1.0, 0.0, 0.0], True),
+    ("default", [0.0, 1.0, 0.0, 0.0], True),
+    ("adaface", [0.0, 1.0, 0.0, 0.0], False),
+    (None, [0.0, 1.0], False),
+])
+def test_stored_vectors_are_used_only_in_the_swap_space(space, stored, used):
+    from roop.FaceSet import FaceSet
+    from roop.recognition_registry import get_model_spec
+    faces = FaceSet()
+    faces.faces = [{"embedding": np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)}]
+    faces.attach_v2_metadata({
+        "embedding_space_id": get_model_spec(space).embedding_space_id if space else None,
+        "sources": [{"identity": {}, "geometry": {}}],
+        "default_embedding": stored,
+        "mean_embedding": stored,
+        "pose_bins": {"center_center": {"embedding": stored}},
+    })
+    expected = stored if used else [1.0, 0.0, 0.0, 0.0]
+    assert faces.pose_bin_embedding((0.0, 0.0)).tolist() == expected
+    assert faces.default_embedding.tolist() == expected
+
+
+def test_a_foreign_archive_never_supplies_vectors_even_after_an_earlier_attach():
+    from roop.FaceSet import FaceSet
+    from roop.recognition_registry import get_model_spec
+    faces = FaceSet()
+    faces.faces = [{"embedding": np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)}]
+    source = {"identity": {"normalized_embedding": [0, 1, 0, 0]}, "geometry": {"yaw": 0.0, "pitch": 0.0}}
+    faces.attach_v2_metadata({"sources": [source], "default_embedding": [0, 1, 0, 0]})
+    assert faces.default_embedding.tolist() == [0, 1, 0, 0]
+    faces.attach_v2_metadata({"embedding_space_id": get_model_spec("adaface").embedding_space_id,
+                              "sources": [source], "default_embedding": [0, 1, 0, 0]})
+    assert faces.default_embedding.tolist() == [1, 0, 0, 0]
+    assert faces.get_pose_matched_embedding(0.0, 0.0, device="cpu").tolist() == [1, 0, 0, 0]
+
+
+def test_pose_match_uses_detected_faces_when_the_archive_has_poses_but_no_vectors():
+    from roop.FaceSet import FaceSet
+    faces = FaceSet()
+    faces.faces = [{"embedding": np.eye(4, dtype=np.float32)[i]} for i in (0, 1)]
+    faces.attach_v2_metadata({"sources": [{"geometry": {"yaw": y, "pitch": 0.0}} for y in (0.0, 30.0)]})
+    assert faces.get_pose_matched_embedding(30.0, 0.0, device="cpu").tolist() == [0, 1, 0, 0]

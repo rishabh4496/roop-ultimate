@@ -28,6 +28,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+from roop.recognition_registry import get_model_spec  # noqa: E402  (stdlib-only)
+
 MANIFEST_MEMBER = "manifest.json"
 LEGACY_MANIFEST_MEMBER = "fsz3d_manifest.json"
 LEGACY_METADATA_MEMBER = "metadata.json"
@@ -372,6 +375,16 @@ def _is_safe_member_name(name: str) -> bool:
     return True
 
 
+def _foreign_recognition_space(metadata: Dict[str, Any]) -> bool:
+    """True when the archive records a recognition space other than the one the manifest claims."""
+    blocks = [metadata]
+    sources = metadata.get("sources")
+    if isinstance(sources, list):
+        blocks += [s.get("identity") for s in sources if isinstance(s, dict)]
+    allowed = (None, get_model_spec(EMBEDDING_MODEL_ID).embedding_space_id)
+    return any(isinstance(b, dict) and b.get("embedding_space_id") not in allowed for b in blocks)
+
+
 def inspect_legacy_fsz(path: Path) -> Tuple[bool, str, Dict[str, Any]]:
     """Validate a legacy ``.fsz`` ZIP archive without modifying it."""
     try:
@@ -424,6 +437,8 @@ def inspect_legacy_fsz(path: Path) -> Tuple[bool, str, Dict[str, Any]]:
                         parsed = json.loads(payload.decode("utf-8"))
                         if not isinstance(parsed, dict):
                             return False, "invalid_metadata_json", {}
+                        if _foreign_recognition_space(parsed):
+                            return False, "recognition_namespace_mismatch", {}
                     except (UnicodeDecodeError, json.JSONDecodeError):
                         return False, "invalid_metadata_json", {}
                     has_metadata = True

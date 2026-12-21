@@ -7,6 +7,9 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **Faceset identity safety:** vectors stored in a `.fsz` are now used for swapping only if they are in the default recognition space and the same size as the detected faces'; otherwise the detected faces are used. The `.fsz3d` migrator refuses (and leaves untouched) an archive recorded under another recognition model, and a `.fsz3d` manifest must declare `scope: local-only`. Opposite identity vectors are no longer blended to zero, and an entry with no recorded pose no longer counts as frontal in pose matching (not called by the render path).
+- **Faceset archives:** corrupt, empty, wrongly typed or too deeply nested archives are refused with a clear error instead of crashing or loading as an empty faceset, and reference images that would decode to more than 400 megapixels are refused.
+
 - **Offline mode is now enforced at runtime.** `run.py --offline` (or `ROOP_OFFLINE=1`) refuses non-loopback access from Python sockets, including LAN workers. The portable launcher sets it for `--offline` and for an offline bundle. It is not a firewall: native code such as ffmpeg is not covered.
 - **`run.py --check-assets`** hashes the manifest models, prints a JSON report and exits 1 if any is unusable. **`--repair-assets`** also fetches, but only rights-admitted artifacts; none is admitted today.
 - Removed the unused benchmark-clip downloader, which fetched a URL with no size or hash check.

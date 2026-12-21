@@ -625,3 +625,13 @@ def test_plain_rerun_reports_already_converted_not_conflict_skip(tmp_path: Path)
     assert "destination_exists_conflict" not in json.dumps(rep["actions"])
     assert state_path.read_text(encoding="utf-8") == journal_before
     assert (faces / "ivy.fsz3d").read_bytes() == dest_before
+
+
+def test_another_recognition_space_is_refused_not_relabelled(tmp_path: Path) -> None:
+    from roop.recognition_registry import get_model_spec
+    for name, expected in (("default", "ok"), ("adaface", "recognition_namespace_mismatch")):
+        space = get_model_spec(name).embedding_space_id
+        for metadata in ({"embedding_space_id": space},
+                         {"sources": [{"identity": {"embedding_space_id": space}}]}):
+            archive = _write_fsz(tmp_path / f"{name}.fsz", metadata=metadata)
+            assert migrator.inspect_legacy_fsz(archive)[1] == expected
