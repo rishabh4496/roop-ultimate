@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import ntpath
 import os
@@ -259,6 +260,23 @@ def _validate_bundle_host(info: dict) -> None:
         )
 
 
+# Measured: the NVIDIA profile's venv is 9.5 GB. shortcut: other profiles are not
+# measured, so they are not gated; add a figure when one is.
+_MIN_FREE_GB = {"nvidia": 12}
+
+
+def _require_disk_space(vendor: str) -> None:
+    """Refuse a first install that cannot fit, before anything is downloaded."""
+    need = _MIN_FREE_GB.get(vendor)
+    if not need or importlib.util.find_spec("torch") is not None:
+        return  # unmeasured profile, or already installed: a re-check needs little space
+    free = shutil.disk_usage(ROOT).free / 1e9
+    if free < need:
+        raise SystemExit("[portable] not enough disk space: the %s install needs about "
+                         "%d GB and %.1f GB is free on the drive holding %s"
+                         % (vendor, need, free, ROOT))
+
+
 def install_dependencies(*, offline: bool, force: bool) -> None:
     vendor = hardware_vendor()
     wheelhouse = WHEELS if os.path.isdir(WHEELS) and os.listdir(WHEELS) else None
@@ -291,6 +309,7 @@ def install_dependencies(*, offline: bool, force: bool) -> None:
     except (OSError, ValueError):
         pass
 
+    _require_disk_space(vendor)
     log("installing dependencies for a %s machine%s" %
         (vendor, " from the offline wheelhouse" if offline else ""))
     extra = {}
@@ -458,6 +477,20 @@ def _tool_starts(path: str) -> bool:
         return False
 
 
+def _smoke_ffmpeg(binary: str) -> None:
+    """Encode and decode one second of H.264, the app's default output codec."""
+    with tempfile.TemporaryDirectory() as folder:
+        clip = os.path.join(folder, "smoke.mp4")
+        for command in (
+                [binary, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=5:duration=1",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p", clip],
+                [binary, "-v", "error", "-xerror", "-i", clip, "-f", "null", "-"]):
+            out = subprocess.run(command, capture_output=True, text=True, timeout=60)
+            if out.returncode != 0:
+                raise SystemExit("[portable] ffmpeg failed its H.264 encode/decode check: %s"
+                                 % (out.stderr.strip()[-300:] or out.returncode))
+
+
 def ensure_ffmpeg(*, offline: bool) -> str:
     override = (os.environ.get("ROOP_FFMPEG_URL") or "").strip()
     expected_sha256 = _ffmpeg_sha256()
@@ -493,6 +526,7 @@ def ensure_ffmpeg(*, offline: bool) -> str:
     for name in names:
         if not _tool_starts(os.path.join(FFMPEG_DIR, name)):
             raise SystemExit("[portable] %s is missing or does not start after extraction" % name)
+    _smoke_ffmpeg(binary)
     out = subprocess.run([binary, "-hide_banner", "-encoders"], capture_output=True, text=True)
     nvenc = sorted({w for w in out.stdout.split() if w.endswith("_nvenc")})
     log("ffmpeg ready at %s (NVENC encoders: %s)" % (binary, ", ".join(nvenc) or "none"))

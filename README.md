@@ -91,6 +91,25 @@ install, a missing `config.yaml` message, TensorRT missing from a custom environ
 a failed NVIDIA runtime check -- are covered in
 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md#install-and-startup).
 
+### Without Pinokio: the portable launcher (recommended)
+
+Clone, then run one command. It downloads pinned, checksum-verified `uv` and
+FFmpeg, its own Python 3.10, and the dependencies for the detected hardware into
+`portable/runtime/`, then opens React UI 2.0. A fresh clone also needs Node.js
+20+ to build the UI.
+
+```bat
+git clone https://github.com/rishabh4496/roop-ultimate.git
+cd roop-ultimate
+portable\run.bat
+```
+
+Linux / macOS: `./portable/run.sh`. `--setup-only` installs without starting.
+The NVIDIA profile needs about 12 GB of free disk. Offline bundles and every
+option: [`portable/README.md`](portable/README.md). Model files are not included,
+and no model is currently admitted under the strict rights profile; see the
+[rights register](docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md).
+
 ### Manually
 
 Toolchain: **Python 3.10**, **Node `^20.19 || >=22.12`** (declared in both

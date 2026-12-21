@@ -17,6 +17,26 @@ spec.loader.exec_module(bootstrap)
 
 
 class PortableTests(unittest.TestCase):
+    def test_a_first_install_without_disk_space_is_refused(self):
+        low = mock.Mock(free=1e9)
+        with mock.patch.object(bootstrap.shutil, "disk_usage", return_value=low):
+            with mock.patch.object(bootstrap.importlib.util, "find_spec", return_value=None):
+                with self.assertRaisesRegex(SystemExit, "not enough disk space"):
+                    bootstrap._require_disk_space("nvidia")
+                bootstrap._require_disk_space("cpu")  # unmeasured profile: not gated
+            with mock.patch.object(bootstrap.importlib.util, "find_spec", return_value=object()):
+                bootstrap._require_disk_space("nvidia")  # installed already
+
+    def test_a_broken_ffmpeg_fails_the_encode_decode_check(self):
+        broken = mock.Mock(returncode=1, stderr="Unknown encoder 'libx264'")
+        with mock.patch.object(bootstrap.subprocess, "run", return_value=broken):
+            with self.assertRaisesRegex(SystemExit, "Unknown encoder"):
+                bootstrap._smoke_ffmpeg("ffmpeg")
+
+    @unittest.skipUnless(bootstrap.shutil.which("ffmpeg"), "no ffmpeg on PATH")
+    def test_the_encode_decode_check_passes_a_real_ffmpeg(self):
+        bootstrap._smoke_ffmpeg(bootstrap.shutil.which("ffmpeg"))
+
     def test_a_url_override_without_a_digest_is_refused_online_too(self):
         with mock.patch.dict(os.environ, {"ROOP_FFMPEG_URL": "https://example.invalid/f.zip",
                                           "ROOP_FFMPEG_SHA256": ""}):

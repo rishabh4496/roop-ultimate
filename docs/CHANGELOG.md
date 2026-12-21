@@ -10,6 +10,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 - **Offline mode is now enforced at runtime.** `run.py --offline` (or `ROOP_OFFLINE=1`) refuses non-loopback access from Python sockets, including LAN workers. The portable launcher sets it for `--offline` and for an offline bundle. It is not a firewall: native code such as ffmpeg is not covered.
 - **`run.py --check-assets`** hashes the manifest models, prints a JSON report and exits 1 if any is unusable. **`--repair-assets`** also fetches, but only rights-admitted artifacts; none is admitted today.
 - Removed the unused benchmark-clip downloader, which fetched a URL with no size or hash check.
+- **Portable installer:** a freshly extracted FFmpeg must encode and decode H.264, and a first NVIDIA install is refused with under 12 GB free. The README now leads with `portable/run.bat` / `run.sh`.
 
 ## 2026-12-15
 
