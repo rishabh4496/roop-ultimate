@@ -21,3 +21,6 @@ hydra-core>=1.3
 orjson>=3.9
 requests>=2.31         # roop/recognition_registry.py and its test import it at module top
 pytest>=8.0
+# 3D-geometry tests: sparse topology solves need SciPy and the pose solver needs OpenCV PnP.
+scipy==1.15.3
+opencv-python-headless==4.11.0.86
