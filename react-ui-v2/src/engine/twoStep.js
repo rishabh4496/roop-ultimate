@@ -13,7 +13,7 @@ export const ARM_TIMEOUT_MS = 8000;
 export const initialTwoStep = { state: IDLE, digest: null, armedAt: 0, error: null };
 
 /**
- * actions: arm {digest, now} | confirm {digest, now} | cancel | tick {now} | ack | fail {error} | reset.
+ * actions: arm {digest, now, ttl?} | confirm {digest, now} | cancel | tick {now} | ack | fail {error} | reset.
  * confirm proceeds only if the digest equals the armed digest and the arm has not expired;
  * otherwise the arm is dropped to IDLE (stale) and nothing is committed.
  */
@@ -21,15 +21,15 @@ export function twoStepReducer(s, a) {
   switch (a.type) {
     case 'arm':
       if (s.state === SUBMITTING) return s;
-      return { state: ARMED, digest: a.digest, armedAt: a.now, error: null };
+      return { state: ARMED, digest: a.digest, armedAt: a.now, error: null, ...(a.ttl ? { ttl: a.ttl } : {}) };
     case 'confirm':
       if (s.state !== ARMED) return s;
-      if (a.digest !== s.digest || a.now - s.armedAt > ARM_TIMEOUT_MS) return { ...initialTwoStep };
+      if (a.digest !== s.digest || a.now - s.armedAt > (s.ttl || ARM_TIMEOUT_MS)) return { ...initialTwoStep };
       return { ...s, state: SUBMITTING };
     case 'cancel':
       return s.state === ARMED || s.state === ERROR ? { ...initialTwoStep } : s;
     case 'tick':
-      return s.state === ARMED && a.now - s.armedAt > ARM_TIMEOUT_MS ? { ...initialTwoStep } : s;
+      return s.state === ARMED && a.now - s.armedAt > (s.ttl || ARM_TIMEOUT_MS) ? { ...initialTwoStep } : s;
     case 'ack':
       return s.state === SUBMITTING ? { ...s, state: ACK } : s;
     case 'fail':
@@ -43,14 +43,14 @@ export function twoStepReducer(s, a) {
  * React wrapper. `now` is injected (defaults to Date.now) and read only at event time.
  * While ARMED, an expiry timer sends `tick` so the arm clears on its own.
  */
-export function useTwoStep(now = Date.now) {
+export function useTwoStep(now = Date.now, ttl = ARM_TIMEOUT_MS) {
   const [s, dispatch] = useReducer(twoStepReducer, initialTwoStep);
   useEffect(() => {
     if (s.state !== ARMED) return undefined;
-    const id = setTimeout(() => dispatch({ type: 'tick', now: now() }), ARM_TIMEOUT_MS + 1);
+    const id = setTimeout(() => dispatch({ type: 'tick', now: now() }), ttl + 1);
     return () => clearTimeout(id);
-  }, [s.state, s.armedAt, now]);
-  const arm = useCallback((digest) => dispatch({ type: 'arm', digest, now: now() }), [now]);
+  }, [s.state, s.armedAt, now, ttl]);
+  const arm = useCallback((digest) => dispatch({ type: 'arm', digest, now: now(), ttl }), [now, ttl]);
   const confirm = useCallback((digest) => dispatch({ type: 'confirm', digest, now: now() }), [now]);
   const cancel = useCallback(() => dispatch({ type: 'cancel' }), []);
   const ack = useCallback(() => dispatch({ type: 'ack' }), []);

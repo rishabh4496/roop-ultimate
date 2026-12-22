@@ -4,6 +4,7 @@ import { useStudio } from '../engine/studio';
 import { sourceNameAt } from '../engine/payload';
 import { Panel, SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
 import { isTyping } from '../shell/shortcuts';
 import { BulkBar, CheckBox, Empty, SearchBox, SizeSlider, ViewToggle } from './a/Controls';
 import FacesetDrawer from './a/FacesetDrawer';
@@ -58,17 +59,32 @@ export default function Library() {
   const sel = useSelection(keys);
   const focused = (lib.entries || []).find((e) => e.filename === focus) || null;
 
-  const removeMany = async (list) => {
+  const entriesNow = useRef([]);
+  entriesNow.current = lib.entries || [];
+  const removeMany = (list) => {
     if (!list.length) return;
-    const what = list.length === 1 ? `“${list[0].name}”` : `${list.length} facesets`;
-    if (!window.confirm(`Delete ${what} from the library? This removes the file${list.length === 1 ? '' : 's'} on disk.`)) return;
+    const names = list.map((e) => e.filename);
+    askFirst({
+      title: list.length === 1 ? `Delete “${list[0].name}” from the library?` : `Delete ${list.length} facesets from the library?`,
+      facts: [
+        list.length > 1 && `${list.slice(0, 3).map((e) => e.name).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`,
+        `${bytes(list.reduce((n, e) => n + (e.size || 0), 0))} on disk, ${list.reduce((n, e) => n + (e.faces || 0), 0)} face(s)`,
+        'The file is removed from disk. This cannot be undone.',
+      ],
+      verb: 'Delete',
+      digest: () => JSON.stringify(entriesNow.current.filter((e) => names.includes(e.filename)).map((e) => [e.filename, e.size, e.mtime])),
+      run: () => deleteAll(list),
+    });
+  };
+  const deleteAll = async (list) => {
     let deleted = 0;
     for (const e of list) {
       if (!await lib.remove(e, list.length > 1)) continue;
       deleted += 1;
       setFocus((open) => open === e.filename ? '' : open);
     }
-    if (list.length > 1 && deleted) notify(`Deleted ${deleted}${deleted < list.length ? ` of ${list.length}` : ''} facesets`, deleted < list.length ? 'warn' : undefined);
+    if (deleted < list.length) throw new Error(list.length === 1 ? 'The engine did not delete it.' : `Deleted ${deleted} of ${list.length}. The engine did not delete the rest.`);
+    if (list.length > 1) notify(`Deleted ${deleted} facesets`);
   };
   const renameTo = async (e, name) => {
     const before = new Set((lib.entries || []).map((x) => x.filename));

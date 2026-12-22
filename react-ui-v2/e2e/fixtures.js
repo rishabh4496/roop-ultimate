@@ -152,6 +152,15 @@ export async function readyStudio(page, v2) {
   await expect(page.locator('[data-testid="people"] select').first(), 'a target person exists').toBeVisible();
 }
 
+// The question before anything that cannot be undone (ui/TwoStep.jsx): read it, then answer.
+export async function answer(page, go, text) {
+  const box = page.getByTestId('two-step');
+  await expect(box).toBeVisible();
+  if (text) await expect(box).toContainText(text);
+  await page.getByTestId(go ? 'two-step-go' : 'two-step-cancel').click();
+  await expect(box).toBeHidden();
+}
+
 // Leave the shared mock idle for the next test: no render, no queue run.
 export async function stopEverything(page) {
   await page.evaluate(async () => {

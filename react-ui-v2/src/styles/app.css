@@ -565,7 +565,9 @@ html.ws-curtain[data-ws-dir="prev"]::after { animation-name: ws-sweep-back; }
 }
 html[data-motion="instant"].ws-curtain::after { display: none; }
 html[data-motion="instant"] *, html[data-motion="instant"] *::before, html[data-motion="instant"] *::after { animation: none !important; transition: none !important; }
-html[data-motion="quiet"] .v2-grain, html[data-motion="quiet"] .btn-primary::before { display: none; animation: none; }
+html[data-motion="quiet"] :is(.v2-grain, .meteor), html[data-motion="quiet"] .btn-primary::before { display: none; animation: none; }
+/* Quiet keeps what says that something is working (bars, spinners, the scan line) and stops every loop that only decorates. */
+html[data-motion="quiet"] :is(.beam, .brand-mark)::after, html[data-motion="quiet"] :is(.sunray, .marquee-track, .beam-flow, .live-dot, .v2-dot-live) { animation: none; }
 
 /* The style deck sits in the top bar; its drawer hangs from the bar's right edge, whatever is next to the button. */
 .ws-deck { display: flex; flex: none; align-items: center; gap: 6px; }
@@ -585,6 +587,7 @@ html[data-motion="quiet"] .v2-grain, html[data-motion="quiet"] .btn-primary::bef
 .ws-thumb [data-area="st"] { height: 6px; margin-bottom: 2px; }
 .ws-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-dim); }
 .ws-row .select { width: auto; flex: 1; }
+.ws-why { font-size: 11.5px; color: var(--fg-dim); }
 
 /* High-contrast mode replaces every background, which is all that some controls are drawn with. */
 @media (forced-colors: active) {

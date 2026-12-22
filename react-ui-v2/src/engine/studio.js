@@ -729,6 +729,7 @@ export const useStudio = create((set, get) => ({
           loading: false, error: null, audit: res?.swap_audit || null,
           diagnostic: res?.selection_diagnostic || (res?.target_required ? 'target_required' : null),
           message: res?.message || null, swapped: swap, diagnostics: res?.preview_diagnostics || null,
+          from: { source: body.selected_source_name || null, model: body.swap_model || null, restorer: body.enhancer || null, mask: body.mask_engine || null, setup: s.previewRevision },
         },
       });
     } catch (e) {

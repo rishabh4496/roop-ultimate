@@ -244,6 +244,7 @@
 .pv-inspect .chip { height: 24px; gap: 4px; padding: 0 9px; font-size: 11.5px; }
 .pv-diag-legend { left: 50%; top: 46px; transform: translateX(-50%); flex-wrap: wrap; justify-content: center; max-width: calc(100% - 24px); gap: 8px; }
 .pv-diag-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.pv-diag-legend .pv-diag-from { display: block; width: 100%; text-align: center; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-dim); }
 .pv-diag-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
 .pv-idle .pv-inspect { opacity: 0.35; }
 .pv-fs .pv-inspect { top: 56px; }

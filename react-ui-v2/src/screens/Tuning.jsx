@@ -5,6 +5,7 @@ import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
 import { Spark } from './b/Chart';
 import { useHardware, deviceLabel } from './b/hardware';
 import TelemetryPanel from './b/TelemetryPanel';
@@ -363,17 +364,25 @@ export function TrtCachePanel() {
   const [busy, setBusy] = useState('');
   const load = useCallback(async () => { try { setD(await getJSON('/api/trt_cache', { timeout: 20000 })); } catch (e) { notify(`TensorRT cache: ${e.message}`, 'error'); } }, []);
   useEffect(() => { load(); }, [load]);
+  const now = useRef(d);
+  now.current = d;
+  const ask = (scope) => askFirst({
+    title: scope === 'all' ? 'Clear ALL TensorRT engines?' : `Clear ${d?.stale_mb ?? 0} MB of stale engines?`,
+    facts: scope === 'all'
+      ? [`${d.total_mb} MB on disk`, 'Every engine is rebuilt on the next render: 2-18 minutes before the first frame, per model set.']
+      : ['Built for settings or versions this app no longer uses. The active namespace is kept.'],
+    verb: 'Clear',
+    digest: () => JSON.stringify([now.current?.active_namespace, now.current?.total_mb, now.current?.stale_mb]),
+    blocked: () => (useRun.getState().progress.processing ? 'A render is running and uses these engines.' : null),
+    run: () => clear(scope),
+  });
   const clear = async (scope) => {
-    const msg = scope === 'all'
-      ? 'Clear ALL TensorRT engines?\n\nEvery engine is rebuilt on the next render: 2-18 minutes before the first frame, per model set.'
-      : `Clear ${d?.stale_mb ?? 0} MB of stale engines (built for settings or versions this app no longer uses)?\n\nThe active namespace is kept.`;
-    if (!window.confirm(msg)) return;
     setBusy(scope);
     try {
       const r = await postJSON('/api/trt_cache/clear', { scope }, { timeout: 0 });
       notify(`Freed ${r.freed_mb} MB${r.failed?.length ? `, ${r.failed.length} in use (retry after a restart)` : ''}`);
       if (r.after) setD(r.after); else load();
-    } catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
+    } finally { setBusy(''); }
   };
   if (!d) return <Panel title="TensorRT engines" data-testid="trt-cache"><div className="bar indeterminate"><i /></div></Panel>;
   const [label, tone] = TRT_STATUS[d.status] || [d.status, 'var(--fg-dim)'];
@@ -397,10 +406,10 @@ export function TrtCachePanel() {
         </table>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className="btn btn-sm" disabled={!!busy || !d.active_namespace || !(d.stale_mb > 0)} onClick={() => clear('stale')} data-testid="trt-clear-stale">
+        <button type="button" className="btn btn-sm" disabled={!!busy || !d.active_namespace || !(d.stale_mb > 0)} onClick={() => ask('stale')} data-testid="trt-clear-stale">
           {busy === 'stale' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear stale TRT engines ({d.stale_mb} MB)
         </button>
-        <button type="button" className="btn btn-danger btn-sm" disabled={!!busy} onClick={() => clear('all')} data-testid="trt-clear-all">
+        <button type="button" className="btn btn-danger btn-sm" disabled={!!busy} onClick={() => ask('all')} data-testid="trt-clear-all">
           {busy === 'all' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear all
         </button>
       </div>

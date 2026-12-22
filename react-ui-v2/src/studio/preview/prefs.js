@@ -7,7 +7,7 @@ const KEY = 'roop.v2.preview.prefs';
 
 export const ASPECTS = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:5': 4 / 5, '2.39:1': 2.39 };
 export const BACKDROPS = ['void', 'checker', 'black', 'grey'];
-export const FLICKER_HZ = [1, 2, 4];
+export const FLICKER_HZ = [1, 2, 3];   // never more than three flashes a second (WCAG 2.3.1)
 export const COMPARE_STYLES = ['wipe', 'blend', 'diff'];
 export const LOUPE_ZOOMS = [3.5, 8];
 

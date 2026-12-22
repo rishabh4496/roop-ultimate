@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Trash2, Loader2, Cpu, CloudDownload, ShieldAlert } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
 import { useHardware } from './b/hardware';
 import TelemetryPanel from './b/TelemetryPanel';
 import { ProfilePanel, HealthPanel, RuntimeReportPanel } from './b/HardwareCards';
@@ -47,14 +48,22 @@ export function StoragePanel() {
   const items = Array.isArray(review?.items) ? review.items : [];
   const safe = items.filter((i) => i.classification === 'SAFE_TO_DELETE');
   const shown = filter === 'all' ? items : items.filter((i) => i.classification === filter);
-  const remove = async (item) => {
-    if (!window.confirm(`Delete ${item.relative_path} (${formatBytes(item.size_bytes)})?\n\nThe engine can regenerate it, but this cannot be undone.`)) return;
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  const remove = (item) => askFirst({
+    title: `Delete ${item.relative_path}?`,
+    facts: [`${formatBytes(item.size_bytes)} on disk`, 'The engine can make it again, but this cannot be undone.'],
+    verb: 'Delete',
+    digest: () => JSON.stringify(itemsNow.current.filter((i) => i.id === item.id).map((i) => [i.id, i.size_bytes, i.classification])),
+    run: () => deleteItem(item),
+  });
+  const deleteItem = async (item) => {
     setBusy(item.id);
     try {
       await postJSON('/api/storage/delete', { item_id: item.id, confirm: true }, { timeout: 0 });
       notify(`Deleted ${item.relative_path}`);
-      await load();
-    } catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
+      load();   // not awaited: a rescan can take minutes, the delete is done
+    } finally { setBusy(''); }
   };
 
   return (

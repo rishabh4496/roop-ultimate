@@ -13,6 +13,8 @@ import { UPSCALERS } from './upscalers';
 //
 //   * enhancer / mask / swapper: one /api/preview per pane, the varied key overridden on top of the
 //     settings in force at this frame (scene override + curves), see buildPreviewPayload's `override`;
+//   * stages: the same swap stopped early, as the engine itself does it (/api/preview solo_stage): the untouched frame, the raw
+//     swap (no mask engine, restorer or lighting), the restored swap (no lighting) and the final preview. Nothing to choose, so no Use;
 //   * upscale: the swap is NOT re-run per pane. The pane upscales the viewport's own swap preview with
 //     /api/preview_upscale (one swap + N upscales), which isolates the upscaler, as 1.0 did.
 //
@@ -33,20 +35,23 @@ export const GRID_KINDS = [
   { id: 'enhancer', label: 'Enhancer', key: 'selected_enhancer', list: 'enhancers', defaults: ['None', 'GPEN', 'Restoreformer++', 'GFPGAN'] },
   { id: 'mask', label: 'Mask', key: 'mask_engine', list: 'mask_engines', defaults: ['None', 'DFL XSeg', 'Face Occluder', 'Face Parser (BiSeNet)'] },
   { id: 'swapper', label: 'Swapper', key: 'swap_model', list: 'swap_models', defaults: ['inswapper', 'reswapper', 'hyperswap', 'simswap'] },
+  { id: 'stages', label: 'Stages', key: null, list: null, defaults: ['original', 'swap', 'restore', 'final'] },
   { id: 'upscale', label: 'Upscale', key: null, list: null, defaults: ['esrganx2', 'esrganx4'] },
   // Two settings x three values on the face crop, in one request: see sweep.js. It has no variant list.
   { id: 'sweep', label: 'Sweep 3×3', key: null, list: null, defaults: [] },
 ];
+const STAGE_LABEL = { original: 'Original', swap: 'Swap only', restore: 'Restored', final: 'Final preview' };
 export const kindOf = (id) => GRID_KINDS.find((k) => k.id === id) || GRID_KINDS[0];
 
 /** The values a kind may take: the engine's own list from /api/meta (upscale: the fixed table above). */
 export function optionsFor(kind, meta) {
   if (kind.id === 'sweep') return [];
+  if (kind.id === 'stages') return kind.defaults;
   if (kind.id === 'upscale') return UPSCALER_VALUES;
   const list = meta?.[kind.list];
   return Array.isArray(list) && list.length ? list : kind.defaults;
 }
-export const labelOf = (kind, value) => (kind.id === 'upscale' ? UPSCALERS.find((u) => u.value === value)?.label || value : value);
+export const labelOf = (kind, value) => (kind.id === 'stages' ? STAGE_LABEL[value] || value : kind.id === 'upscale' ? UPSCALERS.find((u) => u.value === value)?.label || value : value);
 
 // ── persisted choice (localStorage `roop.v2.preview.grid`) ──────────────────
 const KEY = 'roop.v2.preview.grid';
@@ -58,8 +63,9 @@ function sanitize(raw) {
   if (GRID_KINDS.some((k) => k.id === raw.kind)) out.kind = raw.kind;
   for (const k of GRID_KINDS) {
     const v = raw.sel?.[k.id];
-    // A stale upscaler id from an older build would make a pane that can never resolve.
-    if (validSel(v) && (k.id !== 'upscale' || v.every((x) => UPSCALER_VALUES.includes(x)))) out.sel[k.id] = v;
+    // An id this build does not know (an upscaler from an older one) would make a pane that can never resolve.
+    const known = k.id === 'upscale' ? UPSCALER_VALUES : k.id === 'stages' ? k.defaults : null;
+    if (validSel(v) && (!known || v.every((x) => known.includes(x)))) out.sel[k.id] = v;
   }
   return out;
 }
@@ -115,7 +121,10 @@ export function paneRequest(kind, value, s, frame, base, previewConsentId = null
     if (!base) return null;
     return { path: '/api/preview_upscale', body: { image: base, subtype: value, preview_consent_id: previewConsentId }, key: `u|${value}|${baseId(base)}|${previewConsentId || ''}` };
   }
-  const body = buildPreviewPayload(s, { frame, swap: s.sources.length > 0, override: { [kind.key]: value } });
+  const stages = kind.id === 'stages';
+  if (stages && value !== 'original' && !s.sources.length) return null;   // without a source every stage would be the original again
+  const body = buildPreviewPayload(s, { frame, swap: s.sources.length > 0 && !(stages && value === 'original'), override: stages ? undefined : { [kind.key]: value } });
+  if (stages && (value === 'swap' || value === 'restore')) body.solo_stage = value;
   if (previewConsentId) body.preview_consent_id = previewConsentId;
   return { path: '/api/preview', body, key: `p|${kind.id}|${value}|${fnv(JSON.stringify(body))}` };
 }
@@ -182,7 +191,10 @@ export function useGridPanes({ enabled, kind, values, frame, deps, base }) {
           const res = await postJSON(req.path, req.body, { timeout: 0, signal: ctrl.signal });
           if (!live()) return;
           const ms = Math.round(performance.now() - startedAt);
-          if (res?.image) {
+          // An engine that does not stop at the stage would show the finished preview under its name.
+          if (req.body.solo_stage && res?.solo_stage !== req.body.solo_stage) {
+            setPanes((p) => ({ ...p, [value]: { ...p[value], src: null, loading: false, error: 'the engine did not return this stage' } }));
+          } else if (res?.image) {
             remember(req.key, { src: res.image, ms });
             setPanes((p) => ({ ...p, [value]: { src: res.image, ms, cached: false, loading: false, error: null } }));
           } else {

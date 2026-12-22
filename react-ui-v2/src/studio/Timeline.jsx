@@ -3,6 +3,7 @@ import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, Play, Pause, Fl
 import { getJSON, postJSON } from '@engine/api';
 import { cutListDocument, downloadText } from '../engine/interchange';
 import { notify } from '../ui/controls';
+import { dragPointer } from '../ui/drag';
 import { useStudio, currentTarget, isVideoTarget } from '../engine/studio';
 import { timecode, frameUrl, hueOf } from './people';
 import FrameImg from '../ui/FrameImg';
@@ -132,17 +133,19 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
   const endScrub = () => { if (scrubbing) { setScrubbing(false); onScrub?.(false); } };
 
   const dragHandle = (which) => (e) => {
+    if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
-    const move = (ev) => {
-      const f = fOf(ev.clientX);
-      setRangeLocal((r) => (which === 'start' ? { ...r, a: Math.min(f, r.b) } : { ...r, b: Math.max(f, r.a) }));
-    };
-    const up = (ev) => {
-      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
-      const f = fOf(ev.clientX);
-      setRange(which, which === 'start' ? Math.min(f, range.b) : Math.max(f, range.a));
-    };
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    dragPointer(e, {
+      move: ({ x }) => {
+        const f = fOf(x);
+        setRangeLocal((r) => (which === 'start' ? { ...r, a: Math.min(f, r.b) } : { ...r, b: Math.max(f, r.a) }));
+      },
+      end: ({ x }) => {
+        const f = fOf(x);
+        setRange(which, which === 'start' ? Math.min(f, range.b) : Math.max(f, range.a));
+      },
+      cancel: () => setRangeLocal(range),
+    });
   };
 
   // Playback over raw frames (cheap GETs), swap preview when it stops.
@@ -157,7 +160,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
     const h = setInterval(() => {
       const f = useStudio.getState().frame;
       const end = range.b || total;
-      if (f >= end) { setPlaying(false); return; }
+      if (f >= end || document.hidden) { setPlaying(false); return; }
       if (f !== sent) { from = f; t0 = performance.now(); }    // the playhead was moved while playing
       sent = playbackFrame(from, performance.now() - t0, fps, end);
       setFrame(sent);

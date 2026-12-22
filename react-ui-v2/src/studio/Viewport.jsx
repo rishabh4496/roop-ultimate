@@ -21,6 +21,7 @@ import Toolbar from './preview/Toolbar';
 import { InspectorBar, MaskOverlay, TrackerHud, DiagLegend } from './preview/Diagnostics';
 import Guides from './preview/Guides';
 import Loupe from './preview/Loupe';
+import { RAW_WIDTH, frameSize } from './preview/pixelMath';
 import Scopes from './preview/Scopes';
 import Minimap from './preview/Minimap';
 import Rulers from './preview/Rulers';
@@ -143,7 +144,7 @@ function Loaded({ scrubbing, target }) {
     if (t0.current) { setLatency(preview.error ? null : Math.round(performance.now() - t0.current)); t0.current = 0; }
   }, [preview.loading, preview.error]);
 
-  const rawUrl = frameUrl(selectedTarget, frame, 1280) + (rawNonce ? `&r=${rawNonce}` : '');
+  const rawUrl = frameUrl(selectedTarget, frame, RAW_WIDTH) + (rawNonce ? `&r=${rawNonce}` : '');
   const showRaw = scrubbing || !preview.image;
   const mainSrc = showRaw ? rawUrl : preview.image;
   const { rulers } = useStyle();
@@ -175,8 +176,10 @@ function Loaded({ scrubbing, target }) {
   const sweep = useSweep({ enabled: sweepOn && !processing, frame, deps });
 
   const onNat = (e) => {
-    const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-    if (!w || !h) return;
+    const { naturalWidth, naturalHeight } = e.currentTarget;
+    if (!naturalWidth || !naturalHeight) return;
+    // Everything drawn over the picture is in frame pixels, also while the picture is a reduced raw frame.
+    const { w, h } = frameSize(naturalWidth, naturalHeight, target);
     setNat((n) => (n.w === w && n.h === h ? n : { w, h }));
     view.setNat(w, h);
   };
@@ -424,14 +427,15 @@ function Loaded({ scrubbing, target }) {
             <span className="text-[var(--accent-2)]">F</span><span className="tnum">{frame}</span>
             <span className="text-[var(--fg-faint)]">/ {target.frames || 1}</span>
             <span className="pv-hud-more text-[var(--fg-faint)]">·</span>
-            <span className="tnum pv-hud-more">{timecode(frame, target.fps)}</span>
+            <span className="tnum pv-hud-more" title="Counted at the clip's average frame rate. In a clip with a variable frame rate the real time can differ.">{timecode(frame, target.fps)}</span>
             {nat.w > 0 && <><span className="pv-hud-more text-[var(--fg-faint)]">·</span><span className="pv-hud-more">{nat.w}×{nat.h}</span></>}
             <span className="text-[var(--fg-faint)]">·</span><ZoomText view={view} />
             {latency != null && <><span className="pv-hud-more text-[var(--fg-faint)]">·</span><span className="pv-hud-more tnum" title="Time the last swap preview took">{latency} ms</span></>}
           </div>
         )}
         {!grid && !sweepOn && <InspectorBar />}
-        {diagOn && <DiagLegend view={s.diagView} diagnostics={preview.diagnostics} loading={preview.loading} />}
+        {diagOn && <DiagLegend view={s.diagView} diagnostics={preview.diagnostics} loading={preview.loading}
+          from={preview.from && { ...preview.from, frame: preview.frame, time: timecode(preview.frame, target.fps), size: `${nat.w}×${nat.h}` }} />}
         {(style === 'wipe' || refView) && (
           <span className="hud pv-ab" data-testid="pv-ab">{previewMode === 'reference' ? 'ref' : 'original'} {prefs.orient === 'h' ? '↕' : '↔'} {previewMode === 'reference' ? 'live' : 'swap'}</span>
         )}
@@ -462,7 +466,7 @@ function Loaded({ scrubbing, target }) {
         </div>}
 
         {prefs.minimap && pannable && nat.w > 0 && !sweepOn && <Minimap view={view} src={mainSrc} nat={nat} />}
-        {prefs.loupe && <Loupe hostRef={canvasRef} />}
+        {prefs.loupe && <Loupe hostRef={canvasRef} nat={nat} />}
         {prefs.scopes && !grid && !sweepOn && <Scopes swapSrc={preview.image && preview.frame === frame ? preview.image : null} origSrc={rawUrl} />}
       </div>
     </div>

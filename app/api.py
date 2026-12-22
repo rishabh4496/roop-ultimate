@@ -3122,10 +3122,19 @@ def _refresh_target_frames(idx):
         total = 1
         entry.fps = 0
     entry.total_frames = total
+    entry.width = entry.height = 0
+    if os.path.isfile(entry.filename) and not util.is_video(entry.filename):
+        try:
+            from PIL import Image
+            with Image.open(entry.filename) as img:  # the header only
+                entry.width, entry.height = img.size
+        except Exception as _degrade_error:
+            _swallowed("api.py:target_size", _degrade_error, "size unknown")
     if os.path.isfile(entry.filename) and util.is_video(entry.filename):
         try:
             from roop.capturer import _probe_video
             pinfo = _probe_video(entry.filename) or {}
+            entry.width, entry.height = int(pinfo.get("w") or 0), int(pinfo.get("h") or 0)
             entry.color_badge = pinfo.get("color_badge", "")
             entry.bit_depth = pinfo.get("bit_depth", 8)
             entry.pix_fmt = pinfo.get("pix_fmt", "")
@@ -3168,6 +3177,10 @@ def _target_entry_dict(entry):
         "end_frame": entry.endframe,
         "frames": total,
         "fps": entry.fps or 0,
+        # The media's own size, 0 when unknown. /api/target/frame may send a reduced picture; masks and zones are
+        # read in these pixels, so the client needs the real size to place them.
+        "width": getattr(entry, "width", 0) or 0,
+        "height": getattr(entry, "height", 0) or 0,
         "color_badge": getattr(entry, "color_badge", None) or "",
         "bit_depth": getattr(entry, "bit_depth", 8),
         "pix_fmt": getattr(entry, "pix_fmt", ""),

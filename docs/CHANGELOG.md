@@ -7,6 +7,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **Zones and brush masks on clips wider than 1280 px are saved where you draw them.** Drawn before the first preview or during a render, they used to land in the wrong place, on a 4K clip at a third of the distance. Redraw zones you made that way.
+- **The render panel says when Start will empty the output folder,** with a button to keep your files. That setting is on by default.
+- **Deleting asks in the page itself,** with what is affected and its size, and does nothing if it changed in the meantime. Clearing the queue or the TensorRT engines works the same way.
+- **The interface quiets down while the engine works** and says why in the style drawer; it follows your system's reduced-motion setting at once.
+- **Grid has a Stages view:** the original, the swap alone, the restored swap and the final preview of one frame.
+- **When the engine stops answering during a render,** the panel says that its numbers are old and when it was last heard.
 - **Each of the 12 styles now has its own layout,** not only its own colours: for example the timeline on top (04, 07), side panels as drawers over the picture (11), or the engine's stages as modules (09). Switching keeps your clip, frame, focus and a running render (`docs/audits/2027-v5/P5C.md`).
 - **Panel sizes and folds are remembered per style.** The sizes you already had belong to 01.
 - **The navigation moves with the style** (dock or side rail) unless you chose a place for it. "Follow the style" is a new choice under Appearance.

@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Palette } from 'lucide-react';
 import { WORKSTATIONS, useWorkstation } from './workstations';
 import { useFxStore } from '../fx/fxStore';
-import { MOTION_MODES, useEffectiveMotion } from '../fx/motionGovernor';
+import { MOTION_MODES, useEffectiveMotion, useMotionReason } from '../fx/motionGovernor';
 import { isTyping } from '../shell/shortcuts';
 import { playDetent } from '../fx/detent';
 
@@ -29,7 +29,8 @@ export default function StyleDeck() {
   const detentAudio = useFxStore((s) => s.detentAudio);
   const motion = useFxStore((s) => s.motionMode);
   const setFx = useFxStore((s) => s.setFx);
-  useEffectiveMotion(); // keeps <html data-motion> in step with the requested mode and reduced motion
+  const effective = useEffectiveMotion();
+  const why = useMotionReason();
 
   useEffect(() => {
     const onKey = (e) => {
@@ -83,6 +84,9 @@ export default function StyleDeck() {
               {MOTION_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           </label>
+          {why && (
+            <p className="ws-why" role="status" data-testid="motion-why">Now {MOTION_MODES.find((m) => m.id === effective).label}. {why}.</p>
+          )}
           <label className="ws-row">
             <input type="checkbox" checked={detentAudio} onChange={(e) => setFx({ detentAudio: e.target.checked })} />
             <span>Detent sound (off by default)</span>

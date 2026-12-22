@@ -68,6 +68,16 @@ html.sh-has-status { --sh-status-h: 26px; }
 .sh-keys-caps { display: inline-flex; align-items: center; gap: 0.35rem; flex: none; }
 .sh-keys-caps > i { font-style: normal; color: var(--fg-faint); font-size: 11px; }
 
+/* ── The question before something that cannot be undone (ui/TwoStep.jsx) ─────────────────── */
+.ts-scrim { z-index: 170; }
+.ts-box { width: min(440px, 94vw); padding: 1.1rem 1.2rem 1rem; }
+.ts-title { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 15px; font-weight: 600; color: #fff; overflow-wrap: anywhere; }
+.ts-title svg { flex: none; margin-top: 3px; color: var(--warn); }
+.ts-facts { margin: 0.7rem 0 0; padding-left: 1.1rem; list-style: disc; font-size: 13px; line-height: 1.55; color: var(--fg-dim); overflow-wrap: anywhere; }
+.ts-note { min-height: 1.4em; margin-top: 0.6rem; font-size: 12.5px; color: var(--warn); }
+.ts-box[data-state="ERROR"] .ts-note { color: var(--danger); }
+.ts-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.6rem; }
+
 /* ── Notification center ───────────────────────────────────────────────────────────────── */
 .sh-bell { position: relative; }
 .sh-bell.is-on { color: #fff; background: rgba(255, 255, 255, 0.06); }

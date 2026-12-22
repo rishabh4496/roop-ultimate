@@ -74,7 +74,8 @@ export const useFxStore = create((set, get) => ({
   resetFx: () => { set({ ...DEFAULT_FX }); save(get()); },
 }));
 
-/** The OS asked for less motion. Effects that MOVE honour it; static styling does not change. */
+/** The OS, or the user with the Instant mode, asked for no motion. Effects that MOVE honour it; static styling does not change. */
 export const prefersReducedMotion = () => {
+  if (useFxStore.getState().motionMode === 'instant') return true;
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
 };

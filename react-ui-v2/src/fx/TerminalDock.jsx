@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getJSON } from '@engine/api';
 import { useTelemetryStore, selectRenderProgress } from '@engine/store/telemetryStore';
 import { useFxStore, TRANSITIONS } from './fxStore';
+import { dragPointer } from '../ui/drag';
 import { termLog, termLines, onTermLines, clearTermLines } from './termFeed';
 import { FILTERS, foldEngineLog, matchesFilter } from './termModel';
 
@@ -145,13 +146,12 @@ export default function TerminalDock({ progress, onNavigate, tabs, onOpenPalette
 
   // Drag the top edge to resize.
   const startResize = (e) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     const y0 = e.clientY;
     const h0 = height;
-    const move = (ev) => setFx({ terminalHeight: Math.max(140, Math.min(window.innerHeight * 0.8, h0 + (y0 - ev.clientY))) });
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    const move = ({ y }) => setFx({ terminalHeight: Math.max(140, Math.min(window.innerHeight * 0.8, h0 + (y0 - y))) });
+    dragPointer(e, { move, end: move, cancel: () => setFx({ terminalHeight: h0 }) });
   };
 
   const copyAll = async () => {

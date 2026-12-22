@@ -1,6 +1,6 @@
 // Second batch of 1.0 features brought to 2.0: split-render segments (Batch) and persistent
 // projects (History), plus the extras added with them.
-import { test, expect, openScreen } from './fixtures.js';
+import { test, expect, openScreen, answer } from './fixtures.js';
 
 const post = (page, path, body = {}) => page.evaluate(([p, b]) => fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), [path, body]);
 const get = (page, path) => page.evaluate((p) => fetch(p).then((r) => r.json()), path);
@@ -55,12 +55,11 @@ test.describe('split renders', () => {
     await page.getByTestId('seg-pill-2').click();
     await expect(page.getByTestId('seg-detail')).toContainText('frames 61-120');
     // Dismiss: nothing is sent.
-    page.once('dialog', (d) => d.dismiss());
     await page.getByTestId('seg-rerender').click();
-    await page.waitForTimeout(300);
+    await answer(page, false);
     expect(v2.posted('/api/queue/segments/rerender')).toBe(false);
-    page.once('dialog', (d) => { expect(d.message()).toContain('other slices are not touched'); d.accept(); });
     await page.getByTestId('seg-rerender').click();
+    await answer(page, true, 'other slices are not touched');
     await expect.poll(() => v2.bodiesOf('/api/queue/segments/rerender')).toEqual([expect.objectContaining({ start: true })]);
     const seen = new Set();
     await expect.poll(async () => {
@@ -182,12 +181,11 @@ test('settings → tuning: TRT cache clear, recognition apply, benchmark run + a
 
   await expect(page.getByTestId('trt-status')).toBeVisible();
   await expect(page.getByTestId('trt-ns').first()).toBeVisible();
-  page.once('dialog', (d) => d.dismiss());
   await page.getByTestId('trt-clear-all').click();
-  await page.waitForTimeout(200);
+  await answer(page, false, 'rebuilt on the next render');
   expect(v2.posted('/api/trt_cache/clear')).toBe(false);
-  page.once('dialog', (d) => d.accept());
   await page.getByTestId('trt-clear-stale').click();
+  await answer(page, true);
   await expect.poll(() => v2.bodiesOf('/api/trt_cache/clear')).toEqual([{ scope: 'stale' }]);
 
   const model = page.getByTestId('recog-model');

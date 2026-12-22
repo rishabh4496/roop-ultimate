@@ -54,9 +54,13 @@ export function outputPath(o) {
   return '';
 }
 
+// When the engine last answered, by the poll or the socket. Kept outside the store: it changes with every message.
+let heard = 0;
+
 export const useRun = create((set, get) => ({
   progress: IDLE,
   online: true,
+  heardAt: 0,             // set when the engine goes silent: when it was last heard
   socket: false,
   busy: '',
 
@@ -156,6 +160,7 @@ export function useRunSync() {
   const telemetryRevision = useRef(0);
   const onFrame = useCallback((frame) => {
     if (!frame || !['progress', 'hello', 'heartbeat'].includes(frame.event)) return;
+    heard = Date.now();
     if (!isNewest(frame)) return;
     telemetryRevision.current += 1;
     setRunTelemetry(frame);
@@ -192,6 +197,7 @@ export function useRunSync() {
         const pr = await getJSON('/api/progress', { timeout: 8000 });
         if (!alive) return;
         fails = 0;
+        heard = Date.now();
         useRun.setState({ online: true });
         const current = useRun.getState().progress;
         const behind = !isNewest(pr) || revision !== telemetryRevision.current;
@@ -212,7 +218,7 @@ export function useRunSync() {
       } catch {
         if (!alive) return;
         fails += 1;
-        if (fails >= 3) useRun.setState({ online: false });
+        if (fails >= 3) useRun.setState({ online: false, heardAt: heard });
       } finally {
         polling = false;
       }

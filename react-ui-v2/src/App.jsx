@@ -13,10 +13,12 @@ import FxPanel from './fx/FxPanel';
 import StyleDeck from './ui/StyleDeck';
 import { Dock, SplitText } from './fx/effects';
 import { useFxStore } from './fx/fxStore';
+import { useMotionGovernor } from './fx/motionGovernor';
 import { variantsFor } from './fx/transitions';
 import { termLog } from './fx/termFeed';
 import { Toasts, notify } from './ui/controls';
 import TermsGate, { useTerms } from './ui/TermsGate';
+import TwoStepDialog from './ui/TwoStep';
 import CommandPalette from './ui/CommandPalette';
 import ScreenBoundary from './shell/ScreenBoundary';
 import StatusBar from './shell/StatusBar';
@@ -109,6 +111,7 @@ export default function App() {
 
   const lite = useLite(!!processing);
   useApplyPrefs(lite);
+  const motionMode = useMotionGovernor(lite);
 
   const termsState = useTerms(booted);
   const gated = !!termsState.terms && !termsState.terms.acknowledged;
@@ -117,7 +120,6 @@ export default function App() {
   useStatusPolls({ enabled: booted && !gated, processing: !!processing, telemetry: statusbar });
   useEffect(() => setFailureToast((msg, type) => notify(msg, type === 'warning' ? 'warn' : type)), []);
   useEffect(() => { document.documentElement.dataset.palette = palette; }, [palette]);
-  useEffect(() => { document.documentElement.classList.toggle('is-rendering', !!processing); }, [processing]);
   useEffect(() => { document.documentElement.classList.toggle('no-sunray', !sunray || lite); }, [sunray, lite]);
 
   const boot = useCallback(async () => {
@@ -175,7 +177,7 @@ export default function App() {
   const bottomPad = `calc(${reserve} + ${nav === 'dock' ? '86px' : '12px'})`;
 
   return (
-    <MotionConfig reducedMotion={lite ? 'always' : 'user'}>
+    <MotionConfig reducedMotion={lite || motionMode === 'instant' ? 'always' : 'user'}>
       <button type="button" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:border focus:border-[var(--rule-strong)] focus:bg-[var(--ink-2)] focus:px-3 focus:py-2 focus:text-[13px]" onClick={() => mainRef.current?.focus()}>Skip to content</button>
       <HorizonCanvas busy={!!processing} lite={lite || !style.ambient} />
       {grain && !lite && <div className="v2-grain" aria-hidden="true" />}
@@ -238,7 +240,7 @@ export default function App() {
               // scrolls itself (Settings ?q=, History #run) still wins.
               <AnimatePresence mode="wait" onExitComplete={() => { if (mainRef.current) mainRef.current.scrollTop = 0; }}>
                 <motion.div key={screen} variants={variantsFor(lite ? 'none' : transition)} initial="initial" animate="animate" exit="exit"
-                  data-transition={lite ? 'none' : transition} className={screen === 'studio' ? 'lg:h-full lg:min-h-[640px]' : ''}>
+                  data-transition={lite || motionMode !== 'signature' ? 'none' : transition} className={screen === 'studio' ? 'lg:h-full lg:min-h-[640px]' : ''}>
                   <ScreenBoundary key={screen} name={screen} onHome={() => go('studio')}>
                     <Suspense fallback={<div className="grid h-[40vh] place-items-center" role="status" aria-label={`Loading ${current.label}`}><div className="bar indeterminate w-64"><i /></div></div>}>
                       {current.render({ onOpenLibrary: () => go('library'), meta })}
@@ -254,6 +256,7 @@ export default function App() {
       {!gated && nav === 'dock' && <Dock items={navItems} active={screen} onSelect={onNav} />}
       {!gated && booted && <CommandPalette screens={SCREENS} screen={screen} go={go} toggleTerminal={toggleTerminal} />}
       {!gated && <ShortcutsOverlay screens={SCREENS} />}
+      {!gated && <TwoStepDialog />}
       {!gated && booted && <DropOverlay />}
       {terminal && !gated && <TerminalDock progress={progress} tabs={SCREENS} onNavigate={go} onOpenPalette={() => emitShell('palette')} />}
       {statusbar && !gated && booted && <StatusBar go={go} lite={lite} />}

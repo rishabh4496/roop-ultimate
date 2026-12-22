@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getJSON } from '@engine/api';
 import { useTelemetryStore, engineTextOf, videoIoTextOf } from '@engine/store/telemetryStore';
+import { useRun } from '../../engine/run';
 import { useRunStats, summarise } from '../../engine/runStats';
 import { Sparkline, Gauge } from './ui';
 import { STAGE_NAME, stageStatus } from './stageStatus';
@@ -26,6 +27,7 @@ function useSystemPoll(active) {
     if (!active) return undefined;
     let alive = true;
     const tick = async () => {
+      if (document.hidden) return;
       try { const r = await getJSON('/api/system/telemetry', { timeout: 8000 }); if (alive) setSys(r); } catch { /* the gauges just hold their last reading */ }
     };
     tick();
@@ -87,7 +89,7 @@ export function LiveStats() {
   const load = useLoadHistory(sys);
   const stat = summarise(samples);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => { const h = setInterval(() => setNow(Date.now() / 1000), 1000); return () => clearInterval(h); }, []);
+  useEffect(() => { const h = setInterval(() => { if (!document.hidden && useRun.getState().online) setNow(Date.now() / 1000); }, 1000); return () => clearInterval(h); }, []);
   const elapsed = startedAt > 1e9 && startedAt < 4e9 ? now - startedAt : 0;
 
   const stages = dashboard?.active ? ['S1', 'S2', 'S3', 'S4'].map((id) => ({ id, ...dashboard.stages?.[id] })).filter((s) => s.state) : [];

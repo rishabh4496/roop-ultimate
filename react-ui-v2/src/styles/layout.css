@@ -159,7 +159,7 @@ html[data-lay-drag="y"], html[data-lay-drag="y"] * { cursor: row-resize !importa
 .lay-stages li + li::before { content: ''; position: absolute; right: 100%; top: 50%; width: 14px; height: 2px; background: var(--rule-strong); }
 .lay-stages li[data-state="running"] { border-color: var(--accent); }
 .lay-stages li[data-state="running"] + li::before { background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 14px 100% var(--accent-2); }
-html[data-motion="signature"]:not(.sh-lite) .lay-stages li[data-state="running"] + li::before { animation: lay-trace 0.9s linear infinite; }
+html[data-motion="signature"]:not(.sh-lite) .lay-stages li[data-state="running"] + li::before { animation: lay-trace 2.4s linear infinite; }
 @keyframes lay-trace { to { background-position: 14px 0, 0 0; } }
 
 @media (prefers-reduced-motion: reduce) {

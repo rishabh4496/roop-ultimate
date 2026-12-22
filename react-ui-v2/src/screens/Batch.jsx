@@ -1,12 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Play, Pause, Square, Trash2, RotateCcw, Copy, Ban, ListPlus, GripVertical, Eraser, Layers, Scissors, CheckCircle2, XCircle, Clock, Loader2, ArrowUp, ArrowDown, PanelRight } from 'lucide-react';
-import useQueue, { jobState, QUEUE_STATE_LABEL, ACTIVE_STATES } from '@engine/components/faceswap/useQueue';
+import useQueue, { jobState, QUEUE_STATE_LABEL, ACTIVE_STATES, TERMINAL_STATES } from '@engine/components/faceswap/useQueue';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { MAX_SPLIT, buildQueueJob, planBlocked, readiness, renderPlan, splitSegmentJobs } from '../engine/payload';
 import { currentTarget, isVideoTarget } from '../engine/studio';
 import { Panel, NumberTicker } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
 import UltraMaxRealismSection from '../ui/UltraMaxRealismSection';
 import { BulkBar, CheckBox, Empty } from './a/Controls';
 import JobDrawer from './a/JobDrawer';
@@ -35,6 +36,8 @@ const FILTER_LABELS = [['all', 'All'], ['queued', 'Queued'], ['running', 'Runnin
 
 export default function Batch() {
   const q = useQueue({ notify });
+  const qNow = useRef(q);
+  qNow.current = q;
   const studio = useStudio();
   const processing = useRun((r) => r.progress.processing);
   const [drag, setDrag] = useState(null);
@@ -112,6 +115,17 @@ export default function Batch() {
   const picked = shown.filter((j) => sel.has(j.id));
   const pickedBy = (pred) => picked.filter((j) => pred(states.get(j.id)));
   const cancellable = pickedBy((s) => CANCELLABLE.includes(s));
+  const clearQueue = () => {
+    const waiting = jobs.filter((j) => !TERMINAL_STATES.includes(jobState(j))).length;
+    askFirst({
+      title: `Remove all ${jobs.length} jobs from the queue?`,
+      facts: [waiting ? `${waiting} not rendered yet: their frozen setups are lost` : 'Every job has already ended', 'Finished videos stay in the output folder.', 'This cannot be undone.'],
+      verb: 'Remove all',
+      digest: () => JSON.stringify((qNow.current.jobs || []).map((j) => [j.id, jobState(j)])),
+      blocked: () => (qNow.current.running ? 'The queue is running.' : null),
+      run: async () => { if (!await qNow.current.clear()) throw new Error('The engine did not clear the queue.'); },
+    });
+  };
   const retryable = pickedBy((s) => FILTERS.failed(s));
   const removable = pickedBy((s) => !ACTIVE_STATES.includes(s));
 
@@ -130,7 +144,7 @@ export default function Batch() {
             {q.running && q.paused && <button type="button" className="btn btn-warn btn-sm" disabled={busy} onClick={() => q.resume()} data-testid="queue-resume"><Play size={14} /> Resume</button>}
             {q.running && <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => q.stop()} data-testid="queue-stop"><Square size={13} /> Stop</button>}
             {q.retryable?.length > 0 && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => q.retry()}><RotateCcw size={14} /> Retry failed</button>}
-            {jobs.length > 0 && !q.running && <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy} aria-label="Clear the queue" title="Clear the queue" onClick={() => { if (window.confirm(`Remove all ${jobs.length} jobs from the queue?`)) q.clear(); }}><Eraser size={14} /></button>}
+            {jobs.length > 0 && !q.running && <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy} aria-label="Clear the queue" title="Clear the queue" onClick={clearQueue}><Eraser size={14} /></button>}
           </>}>
           {jobs.length === 0 ? (
             <Empty icon={Layers} title="The queue is empty" testid="queue-empty">
