@@ -195,6 +195,15 @@ class ItRefusesWhenItShould(unittest.TestCase):
             _track(1, 36, 60, (100.0, 100.0), emb=PROFILE),
         ]), 1)
 
+    def test_a_fragment_that_is_recognisably_somebody_else_is_not_chained(self):
+        # They changed places in an unnoticed cut: the face now standing where track 0 stood reads as track 2.
+        other = _at_distance(TARGET, 0.85)
+        self.assertEqual(self._stitched([
+            _track(0, 0, 24, (100.0, 100.0)),
+            {**_track(2, 0, 60, (600.0, 400.0), emb=other), 'emb_n': 61},
+            _track(1, 36, 60, (100.0, 100.0), emb=other),
+        ]), 0)
+
     def test_two_people_on_screen_at_once_are_never_chained(self):
         """One person cannot be in two places. Overlapping spans leave no gap for
         a link to span, which is why concurrency needs no separate gate here."""

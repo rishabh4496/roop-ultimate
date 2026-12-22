@@ -83,7 +83,7 @@ from roop.target_selection import (normalize_target_selection, resolve_processin
                                    selection_group_ids)
 from roop import live_preview as _live_preview
 from roop.procmgr_runtime import selected_hold_dist as _selected_hold_dist
-from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, audit_faces_end, last_refusal, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_WITHHELD, AUDIT_STATUS, AUDIT_CONF_BY_TRACK, AUDIT_OCC_CARRY, LOCK_MIN_DET, VERIFY_SWAP, VERIFY_MIN_OFFAXIS, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, set_runtime_monitor, set_detailed_profiler
+from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_ASSIGN_MARGIN, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, audit_faces_end, last_refusal, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_WITHHELD, AUDIT_STATUS, AUDIT_CONF_BY_TRACK, AUDIT_OCC_CARRY, LOCK_MIN_DET, VERIFY_SWAP, VERIFY_MIN_OFFAXIS, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, set_runtime_monitor, set_detailed_profiler
 from roop.stage_profiler import StageProfiler
 from roop.runtime_optimizer import RuntimeOptimizer, RuntimeMonitor, SafeAdaptiveController
 from roop.runtime_scheduler import UnifiedRuntimeScheduler
@@ -5199,6 +5199,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 g: tis for g, tis in persons.items()
                                 if (self.options.selected_index if single_person
                                     else rank.get(g, 0)) == vetoed_track_src}
+                        # A look-alike seen beside this face fits these people better over the whole clip.
+                        outmatched = {g: gap for (t, g), gap in (getattr(self, '_outmatched_tracks', None) or {}).items()
+                                      if t == tid and g in candidate_persons}
+                        candidate_persons = {g: tis for g, tis in candidate_persons.items() if g not in outmatched}
                         best_g, best_d = None, id_threshold
                         if (tid is not None
                                 and tid in (getattr(self, '_over_gate_tracks', None) or ())):
@@ -5333,6 +5337,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 nearer = nearer or mine is None or held is None or mine <= held
                             _audit_hit("fallback missed (this person's source already used this frame)" if nearer
                                        else "fallback missed (a closer match already has this person's source)")
+                        elif outmatched and min(outmatched.values()) < _TRACK_ASSIGN_MARGIN:
+                            _audit_hit('refused: the face beside it is as close to this person')
                         elif candidate_persons and n_unmapped == len(candidate_persons):
                             # Every candidate person resolved to no allowed source
                             # (mapped to Skip, or a mapping that did not resolve).
@@ -8032,6 +8038,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self._track_assignments = None
         self._track_source_map = None
         self._over_gate_tracks = None
+        self._outmatched_tracks = None
         self._over_gate_fallback_cap = None
         self._precomputed_kps = None
         self._lipsync_audio = None

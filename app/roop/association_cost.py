@@ -98,6 +98,27 @@ def legacy_cost(box_iou: float, cos_dist: float, dirty: bool,
     return (1.0 - box_iou) if dirty else ((1.0 - box_iou) + cos_dist)
 
 
+def uncross_shared_crops(assigned: Dict[int, int], cost: np.ndarray, distance: np.ndarray,
+                         dirty: Sequence[bool], min_gain: float) -> Dict[int, int]:
+    """Undo a position-only pairing in which two shared crops each read as the OTHER one's track.
+
+    A single such reading proves nothing: a shared crop reads as the neighbour one time in seven. Two at once, adding
+    up to more than `min_gain`, are two people who changed sides while one hid the other. `cost` >= INF_COST marks a
+    pair position does not allow; those are never made.
+    """
+    out = dict(assigned)
+    rows = [r for r in out if dirty[r]]
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            ta, tb = out[a], out[b]
+            if cost[a, tb] >= INF_COST or cost[b, ta] >= INF_COST:
+                continue
+            gain_a, gain_b = distance[a, ta] - distance[a, tb], distance[b, tb] - distance[b, ta]
+            if gain_a > 0 and gain_b > 0 and gain_a + gain_b > min_gain:
+                out[a], out[b] = tb, ta
+    return out
+
+
 @dataclass(frozen=True)
 class CostWeights:
     identity: float = 1.0

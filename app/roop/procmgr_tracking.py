@@ -80,7 +80,7 @@ from roop.procmgr_runtime import (_DEBUG_MATCH, _TRACK_EMB_MAX, _TRACK_ASSIGN_MA
                                   _COAST_MIN_HITS,
                                   _FLOW_COAST, _FLOW_MAX_GAP, _FLOW_ALIGN,
                                   _BYSTANDER_VETO, _BYSTANDER_MIN_OBS)
-from roop.association_cost import legacy_cost
+from roop.association_cost import legacy_cost, uncross_shared_crops
 from roop.flow_coast import (FlowCoaster, bridge_gap, spread_residual, chain_policy,
                              SUBSTITUTE, REFRESH, CONTINUE, REANCHOR)
 from roop.bystander_bank import TargetBank, bystanders_from_tracks
@@ -921,6 +921,7 @@ class TrackingMixin:
             best_assignments = {}
             if active and faces:
                 cost_matrix = np.full((len(faces), len(active)), 1e5, dtype=np.float32)
+                dist_matrix = np.zeros_like(cost_matrix)
                 for fi, face in enumerate(faces):
                     bb = np.asarray(face.bbox, dtype=np.float32)
                     e = np.asarray(face.embedding, dtype=np.float32)
@@ -930,7 +931,7 @@ class TrackingMixin:
                         iou = self._bbox_iou(bb, pred_bb)
                         if iou < IOU_MIN:
                             continue
-                        cos_dist = compute_cosine_distance(t['emb_mean'], e)
+                        cos_dist = dist_matrix[fi, ti] = compute_cosine_distance(t['emb_mean'], e)
                         # Source binding later consumes these track observations.
                         # Keep the historical cost here until composite terms have
                         # subject-disjoint calibration. Stage 16 measured contact-case
@@ -938,8 +939,9 @@ class TrackingMixin:
                         cost = legacy_cost(iou, cos_dist, is_dirty, IOU_MIN, EMB_MAX)
                         if cost is not None:
                             cost_matrix[fi, ti] = cost
-                for r, c in _linear_assignment_with_unmatched(cost_matrix):
-                    best_assignments[r] = active[c]
+                pairs = uncross_shared_crops(dict(_linear_assignment_with_unmatched(cost_matrix)), cost_matrix,
+                                             dist_matrix, [face_contact.unreliable(f) for f in faces], EMB_MAX)
+                best_assignments = {r: active[c] for r, c in pairs.items()}
 
             for face_idx, face in enumerate(faces):
                 bbox = np.asarray(face.bbox, dtype=np.float32)
@@ -1924,6 +1926,15 @@ class TrackingMixin:
             bb = np.asarray(bb, np.float32)
             return max(1.0, float(bb[2] - bb[0]))
 
+        def _claimed_by_another(a, b):
+            """Recognisably somebody else? The rule `_absorb_occlusion_fragments` applies: another established track
+            explains the fragment better, and within association range."""
+            if a.get('emb_mean') is None or b.get('emb_mean') is None:
+                return False
+            limit = min(compute_cosine_distance(a['emb_mean'], b['emb_mean']), _TRACK_EMB_MAX or 0.7)
+            return any(o is not a and o is not b and int(o.get('emb_n') or 0) >= 3 and o.get('emb_mean') is not None
+                       and compute_cosine_distance(o['emb_mean'], b['emb_mean']) < limit for o in tracks)
+
         # Earliest first, so a fragment only ever looks BACKWARD for a
         # predecessor and every candidate it could take has already been placed.
         order = sorted(tracks, key=lambda t: (int(t.get('first_seen', 0)),
@@ -1985,6 +1996,8 @@ class TrackingMixin:
                 # appearance has collapsed — which is the wrong instinct here,
                 # where appearance is all there is. Require a real appearance
                 # match, on the same scale the tracker's own Re-ID uses.
+                if _claimed_by_another(a, b):
+                    continue
                 if _cut_in(a_last, b_first):
                     if a.get('emb_mean') is None or b.get('emb_mean') is None:
                         continue
@@ -2741,6 +2754,22 @@ class TrackingMixin:
                 break
 
         self._identity_assignment_ambiguous_tracks = frozenset(ambiguous_tracks)
+        # Tracks left unbound here are matched frame by frame while rendering, where whichever of two look-alikes
+        # reads closer on that one frame took the source. The whole clip already says which of two people seen side
+        # by side fits better, so the other one may never take it: {(track, person): how much worse it fits}.
+        self._outmatched_tracks = {}
+        for tid in ambiguous_tracks:
+            mine = self._track_frames(track_map[tid], frames_of)
+            if not mine:
+                continue
+            for g in persons:
+                gaps = [photo_d[(tid, g)] - photo_d[(rival, g)] for rival in ambiguous_tracks
+                        if (tid, g) in photo_d and (rival, g) in photo_d
+                        and photo_d[(rival, g)] < photo_d[(tid, g)]
+                        and len(mine.intersection(self._track_frames(track_map[rival], frames_of) or ()))
+                        > _TRACK_OVERLAP_FRAC * len(mine)]
+                if gaps:
+                    self._outmatched_tracks[(tid, g)] = max(gaps)
         self._identity_assignment_no_source_tracks = frozenset(no_source_tracks)
 
         # ── Second pass: judge the leftovers against the TRACK, not the photo ──

@@ -237,6 +237,7 @@ class TemporalFaceTracker:
         self._next_id = 0
         self._last_full_frame = -self.full_interval
         self._full_pending_frame = None
+        self._cut_pending_frame = None      # a cut whose own detections have not been consumed yet
         self._last_requested_frame = -self.roi_interval
         self._lost_recovery_wait = False
         self._last_plan = None
@@ -367,6 +368,7 @@ class TemporalFaceTracker:
             plan = DetectionPlan("full", reason="scene_cut",
                                  track_ids=tuple(t.track_id for t in live))
             _reserve_full(frame_index)
+            self._cut_pending_frame = frame_index
         elif not live:
             plan = DetectionPlan(
                 "full",
@@ -392,6 +394,11 @@ class TemporalFaceTracker:
         elif frame_index - self._last_requested_frame < self.roi_interval:
             plan = DetectionPlan("coast", reason="roi_cadence",
                                  track_ids=tuple(t.track_id for t in live))
+        elif self._cut_pending_frame is not None:
+            # The tracks are still those of the old shot. A region around them would miss anyone the new one adds.
+            plan = DetectionPlan("full", reason="scene_cut_pending",
+                                 track_ids=tuple(t.track_id for t in live))
+            _reserve_full(frame_index)
         else:
             boxes = []
             uncertain = False
@@ -637,6 +644,8 @@ class TemporalFaceTracker:
         self._frame_index = int(frame_index)
         self.events = []
         had_lost = any(t.status == "lost" for t in self.tracks)
+        if self._cut_pending_frame is not None and int(frame_index) >= self._cut_pending_frame:
+            self._cut_pending_frame = None
         self.stats["frames"] += 1
         if detection_mode == "full":
             self.stats["full_detections"] += 1

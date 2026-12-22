@@ -266,6 +266,35 @@ class OcclusionSurvivesTest(unittest.TestCase):
         self.assertEqual(len(tracks), 1)
 
 
+class CrossingFacesKeepTheirTracksTest(unittest.TestCase):
+    """One person comes out from behind another. Both recognition crops are mostly shared, so position alone decided,
+    and each took over the other's track and with it the other's source."""
+
+    def _track_at_the_end(self, left, right):
+        """Which person's track the left and the right face are on once they have changed sides."""
+        other = _emb(0.0, 1.0, 0.0, 0.0, 0.0)
+        reading = {'target': TARGET, 'other': other}
+
+        class Shared(_Face, dict):
+            def __init__(self, embedding, at):
+                _Face.__init__(self, embedding, at)
+                self['_emb_contam'] = 0.6
+        script = [[_Face(TARGET, (100.0, 100.0)), _Face(other, (140.0, 100.0))] for _ in range(10)]
+        script.append([Shared(reading[left], (100.0, 100.0)), Shared(reading[right], (140.0, 100.0))])
+        _mgr, tracks = _run_scan(script, captured=(TARGET, other))
+        owner = {id(t['obs'][10]): ('target' if t['obs'][0].embedding is TARGET else 'other')
+                 for t in tracks if 10 in t['obs']}
+        return [owner[id(face)] for face in script[10]]
+
+    def test_two_faces_that_each_read_as_the_other_change_tracks(self):
+        self.assertEqual(self._track_at_the_end('other', 'target'), ['other', 'target'])
+
+    def test_position_still_decides_when_only_one_of_them_reads_as_the_other(self):
+        # A shared crop reads as the neighbour one time in seven; one such reading proves nothing.
+        self.assertEqual(self._track_at_the_end('target', 'target'), ['target', 'other'])
+        self.assertEqual(self._track_at_the_end('other', 'other'), ['target', 'other'])
+
+
 class GateRelationTest(unittest.TestCase):
 
     def test_fallback_gate_is_tighter_than_the_primary_one(self):

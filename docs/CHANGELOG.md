@@ -7,6 +7,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **Two people who pass in front of each other keep their own new face.** For a few frames after one came out from behind the other, both could get the other's source, because overlapping faces were matched by position alone.
+- **A look-alike beside the selected person no longer takes the swap on single frames.** The one who fits better over the whole clip gets it. If they are almost equal, the other one's frames are listed for review.
+- **A piece of a face track is no longer joined to a person when it clearly belongs to somebody else in the clip,** for example after people change places in a cut that was not detected.
+- **A face that comes into view at a cut is swapped from its first frame.** The next few frames were searched only around the people already tracked, so somebody new could be missed for two or three frames.
+- **The signed record of an output now names the swap model that made it.** Batch renders started with options were always signed as `inswapper`.
+- **New quality lock** (`docs/APPLIED_SOURCE.md`): `scripts/verification/make_quality_lock.py --check` names every changed file that decides who is swapped or how it looks.
 - **With one of several people selected, another person no longer takes that person's new face.** On a frame where someone the scan had tied to an unselected person read close to the selected one, they could be swapped instead, and the selected person was skipped. A track tied to somebody else is now never matched to the selected person.
 - **A render now records what was painted on each face,** and lists the frames where a face was or may have been wrongly left alone, with the reason (`docs/APPLIED_SOURCE.md`). The list is in the job log and at `GET /api/quality/exceptions`; one frame's detail is at `GET /api/quality/events`. A swap whose mask kept every original pixel no longer counts as swapped, and a skipped face keeps its real reason instead of `no_source_assignment`.
 - **A slowly moving face is no longer pulled off position beside a cut.** The smoothing lagged at the start and end of every shot by a few pixels (`docs/TEMPORAL_POLICY.md`).

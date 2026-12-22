@@ -1589,6 +1589,7 @@ def batch_process_with_options(files:list[ProcessEntry], options, progress):
     if process_mgr is None:
         process_mgr = ProcessMgr(progress)
     process_mgr.initialize(roop.globals.INPUT_FACESETS, roop.globals.TARGET_FACES, options)
+    roop.globals._batch_swap_model = options.swap_model     # signed into the output's provenance
     roop.globals.keep_frames = False
     roop.globals.wait_after_extraction = False
     roop.globals.skip_audio = False

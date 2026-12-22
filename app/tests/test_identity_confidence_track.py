@@ -223,7 +223,7 @@ class AnUnselectedPersonsTrackNeverTakesTheSelectedSource(unittest.TestCase):
     """Two people, only the first selected. The scan tied track 8 to the second person; on a frame where that
     face reads close enough to the first person, it used to be served first and take their source."""
 
-    def _pasted(self, other_source):
+    def _pasted(self, other_source, outmatched=None):
         from insightface.app.common import Face
         selected, other = _face(0.30, track_id=7), _face(0.20, track_id=8)
         other.bbox = other.bbox + np.array([200, 0, 200, 0], np.float32)
@@ -236,6 +236,7 @@ class AnUnselectedPersonsTrackNeverTakesTheSelectedSource(unittest.TestCase):
         pm.target_face_datas = pm.target_face_datas + [Face(embedding=np.array([0, 1, 0, 0], np.float32))]
         pm.target_face_groups = [0, 1]
         pm.input_face_datas = pm.input_face_datas * 2
+        pm._outmatched_tracks = outmatched
         pasted, audit = run(pm)
         self.reasons = {row.track: row.reason for row in pm._tls.face_rows}
         return [(source, face['_track_id']) for source, face in pasted], audit
@@ -250,6 +251,20 @@ class AnUnselectedPersonsTrackNeverTakesTheSelectedSource(unittest.TestCase):
         self.assertEqual(pasted, [(0, 8)], audit)
         # ... and the loser is not reported as a possible miss, because it fits less well (0.30 against 0.20).
         self.assertEqual(audit.get("fallback missed (a closer match already has this person's source)"), 1, audit)
+
+
+class ALookAlikeNeverTakesTheSourceOnOneCloserFrame(AnUnselectedPersonsTrackNeverTakesTheSelectedSource):
+    """The scan bound neither of two look-alikes, but over the whole clip track 8 fits the selected person worse. On
+    this frame it reads closer (0.20 against 0.30)."""
+    test_the_selected_person_gets_it = test_a_track_tied_to_nobody_may_still_be_matched_by_frame = None
+
+    def test_the_better_fitting_track_gets_it_and_a_near_tie_is_listed(self):
+        from roop import face_ledger
+        for gap, status in ((0.02, face_ledger.S.AMBIGUOUS_ID), (0.40, face_ledger.S.NO_TARGET)):
+            with self.subTest(gap=gap):
+                pasted, audit = self._pasted(other_source=None, outmatched={(8, 0): gap})
+                self.assertEqual(pasted, [(0, 7)], audit)
+                self.assertEqual(face_ledger.status_for(self.reasons[8]), status, self.reasons)
 
 
 class TrackIdentityDistance(unittest.TestCase):
