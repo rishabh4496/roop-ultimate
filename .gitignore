@@ -63,6 +63,7 @@ app/.runtime-verification.json
 /.roop/
 # Persisted batch queue (per-machine; jobs reference locally loaded targets)
 app/queue.json
+app/command_ledger.json
 app/projects/
 app/facesets/
 # Root-level copy too. This holds .fsz face libraries and preview PNGs for real,

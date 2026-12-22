@@ -245,3 +245,16 @@ test('a Selected people job shows the facesets it maps, not the one selected whe
   await expect(page.locator('dl').filter({ hasText: 'People' }).first()).toContainText('Person 1 → alice.fsz · Person 2 → untouched · Person 3 → bob.fsz');
   expect(v2.errors).toEqual([]);
 });
+
+test('an open tab follows the engine again after it restarts', async ({ page }) => {
+  let status = { processing: false, desc: 'Before the restart', snapshot_seq: 5000, snapshot_epoch: 1000, log: ['before'] };
+  await page.routeWebSocket('**/ws/telemetry', () => {});
+  await page.route('**/api/progress', (route) => route.fulfill({ json: status }));
+  await openScreen(page);
+  await expect(page.getByTestId('run-controls-compact')).toHaveCount(0);
+  // A new engine process counts from 1 again.
+  let seq = 0;
+  await page.unroute('**/api/progress');
+  await page.route('**/api/progress', (route) => { seq += 1; return route.fulfill({ json: { processing: true, paused: false, started_at: Date.now() / 1000, desc: 'Processing frame 1 / 100', progress: 0.01, snapshot_seq: seq, snapshot_epoch: 2000, log: [] } }); });
+  await expect(page.getByTestId('run-controls-compact')).toHaveCount(1, { timeout: 15_000 });
+});

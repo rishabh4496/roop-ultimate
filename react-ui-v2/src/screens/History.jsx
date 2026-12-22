@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileJson, FileSpreadsheet, GitCompare, History as HistoryIcon, X } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
+import { sendOnce } from '@engine/sendOnce';
 import { useStudio } from '../engine/studio';
 import { buildQueueJob, clipKeyOf, readiness } from '../engine/payload';
 import { NumberTicker, Panel, SplitText } from '../fx/effects';
@@ -122,7 +123,7 @@ export default function History() {
     if (why) { notify(`Cannot queue a re-render: ${why}`, 'error'); return; }
     try {
       const job = buildQueueJob(merged, { label: `Re-render of ${runName(e)}` });
-      await postJSON('/api/queue/add', job);
+      await sendOnce('/api/queue/add', job, (b) => postJSON('/api/queue/add', b));
       notify(`Queued “${job.target_name}” with that run's settings — see Batch`);
     } catch (err) { notify(err.message, 'error'); }
   };

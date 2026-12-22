@@ -30,7 +30,18 @@ const initialSlots = loadSlots();
 // Per-clip tool state (roto zones, pins, scene overrides, curves), kept per browser and keyed by the
 // target's media id, so a zone drawn round a microphone in one clip never rides into another's render.
 const CLIP_FX_KEY = 'roop_v2_clipfx';
-const loadClipFx = () => { try { return JSON.parse(localStorage.getItem(CLIP_FX_KEY) || '{}') || {}; } catch { return {}; } };
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const loadClipFx = () => {
+  try {
+    const clips = Object.entries(JSON.parse(localStorage.getItem(CLIP_FX_KEY) || '{}')).filter(([, fx]) => isObject(fx));
+    return Object.fromEntries(clips.map(([id, fx]) => [id, {
+      ...fx,
+      ...Object.fromEntries(['roto', 'pins', 'overrides', 'markers'].map((k) => [k, Array.isArray(fx[k]) ? fx[k] : []])),
+      curves: isObject(fx.curves) ? fx.curves : {},
+      audio: isObject(fx.audio) ? fx.audio : {},
+    }]));
+  } catch { return {}; }
+};
 const saveClipFx = (v) => { try { localStorage.setItem(CLIP_FX_KEY, JSON.stringify(v)); } catch { /* quota / private: in-memory only */ } };
 import { notify } from '../ui/controls';
 import { termLog } from '../fx/termFeed';
@@ -97,6 +108,9 @@ export const useStudio = create((set, get) => ({
   boot: async () => {
     const [meta, settings] = await Promise.all([getJSON('/api/meta'), getJSON('/api/settings')]);
     set({ meta, settings });
+    // The screen shows the engine's settings again, so an edit it never took is over.
+    Object.keys(unsaved).forEach((k) => delete pendingPatch[k]);
+    unsaved = {};
     // The engine's live identity blend is the state to restore (a reload must not drop it).
     getJSON('/api/identity/blend').then((r) => { if (r?.recipe) set({ identityBlend: normalizeBlend(r.recipe) }); }).catch(() => {});
     await get().refresh();
@@ -104,7 +118,9 @@ export const useStudio = create((set, get) => ({
     return { meta, settings };
   },
   refresh: async () => {
+    const asked = latestSwitch;
     const st = await getJSON('/api/state');
+    if (asked !== latestSwitch) return get().refresh();       // read before the clip was switched
     get().applyState(st);
     return st;
   },
@@ -159,6 +175,16 @@ export const useStudio = create((set, get) => ({
   },
   /** Send any debounced settings edit now, and wait for every write in flight. */
   flushSettings: () => { flushSettings(); return settingsWrites; },
+  /**
+   * Save every pending edit, retry the ones that failed, and wait for the engine's answers.
+   * Returns the settings it still does not have ([] = the engine matches the screen).
+   */
+  settle: async () => {
+    pendingPatch = { ...unsaved, ...pendingPatch };
+    flushSettings();
+    await Promise.all([settingsWrites, ...contextWrites]);
+    return Object.keys(unsaved);
+  },
   /** Fetch the machine's defaults once (for the "changed" markers and per-control reset). */
   loadDefaults: async () => {
     if (get().settingsDefaults || defaultsPending) return get().settingsDefaults;
@@ -313,13 +339,21 @@ export const useStudio = create((set, get) => ({
       notify(`Added ${list.length} target${list.length > 1 ? 's' : ''} by path`);
     } catch (e) { notify(e.message, 'error'); } finally { set({ busy: '' }); }
   },
-  selectTarget: async (index) => {
+  /** One switch at a time, so the engine ends on the clip chosen last; a switch overtaken by another is skipped. */
+  selectTarget: (index) => {
     const t = get().targets[index];
-    if (!t) return;
+    if (!t) return Promise.resolve();
+    latestSwitch += 1;
+    const mine = latestSwitch;
+    targetSwitch = targetSwitch.then(() => (mine === latestSwitch ? get().openTarget(index, t, () => mine === latestSwitch) : undefined));
+    return targetSwitch;
+  },
+  openTarget: async (index, t, wanted) => {
     try {
       const res = await postJSON('/api/target/select', {
         index, target_media_id: t.media_id || t.id, selected_target_face_index: get().selTargetFace,
       });
+      if (!wanted()) return;
       const targets = res.targets || get().targets;
       const sel = res.selected_target_index ?? index;
       set((s) => ({
@@ -412,6 +446,7 @@ export const useStudio = create((set, get) => ({
         index: s.selectedTarget, frame: s.frame, target_media_id: s.targetMediaId,
         ...(all ? { capture_all: true } : { face_index: faceIndex }),
       }, { timeout: 0 });
+      if (leftClip(s.targetMediaId)) return null;
       set({ ...contextPatch(res), selTargetFace: Math.max(0, (res.target_faces || []).length - 1) });
       const people = new Set((res.target_person_ids || []).filter(Boolean));
       // As 1.0 does: one captured person previews that person; several preview all of them.
@@ -444,18 +479,21 @@ export const useStudio = create((set, get) => ({
         target_media_id: s.targetMediaId, name: String(name || '').trim().slice(0, 40),
         ...(p.legacy ? { person: p.rank } : { target_person_id: p.id }),
       });
+      if (leftClip(s.targetMediaId)) return true;
       set(contextPatch(res));
       return true;
     } catch (e) { notify(e.message, 'error'); return false; }
   },
   /** Forget person `p`: every captured angle of them, highest face index first so the rest keep theirs. */
   removePerson: async (p) => {
+    const mediaId = get().targetMediaId;
     const indices = [...(p.faceIndices || [p.faceIndex])].sort((a, b) => b - a);
     try {
       let res = null;
       for (const face_index of indices) {
-        res = await postJSON('/api/target/remove_face', { target_media_id: get().targetMediaId, face_index, index: face_index });
+        res = await postJSON('/api/target/remove_face', { target_media_id: mediaId, face_index, index: face_index });
       }
+      if (leftClip(mediaId)) return true;
       // The engine's own mapping wins; the mock sends none, so drop the person from ours.
       const patch = contextPatch(res);
       const next = { ...get().faceMapping };
@@ -472,6 +510,7 @@ export const useStudio = create((set, get) => ({
     set({ busy: 'people' });
     try {
       const res = await postJSON('/api/target/auto_capture', { index: s.selectedTarget, replace: true, target_media_id: s.targetMediaId }, { timeout: 0 });
+      if (leftClip(s.targetMediaId)) return null;
       set({ ...contextPatch(res), selTargetFace: 0 });
       if (!res.count) { notify(res.message || 'Auto-capture found nobody in this clip', 'warn'); return res; }
       const people = new Set((res.target_person_ids || []).filter(Boolean));
@@ -495,6 +534,7 @@ export const useStudio = create((set, get) => ({
     set({ busy: 'people' });
     try {
       const res = await postJSON('/api/target/face_bank', { index: s.selectedTarget, target_media_id: s.targetMediaId, clustering_method: 'dbscan', apply: true }, { timeout: 0 });
+      if (leftClip(s.targetMediaId)) return null;
       set({ ...contextPatch(res), selTargetFace: 0 });
       if (!res.count) { notify(res.message || 'Face Bank found no faces in this clip', 'warn'); return res; }
       const n = Array.isArray(res.characters) && res.characters.length ? res.characters.length : res.count;
@@ -506,9 +546,11 @@ export const useStudio = create((set, get) => ({
   },
   /** Re-group every captured face into people by embedding. */
   autoGroup: async () => {
+    const mediaId = get().targetMediaId;
     set({ busy: 'people' });
     try {
-      const res = await postJSON('/api/target/autocluster', { target_media_id: get().targetMediaId }, { timeout: 0 });
+      const res = await postJSON('/api/target/autocluster', { target_media_id: mediaId }, { timeout: 0 });
+      if (leftClip(mediaId)) return null;
       set(contextPatch(res));
       const n = res.people ?? new Set((res.target_person_ids?.some(Boolean) ? res.target_person_ids : res.target_groups || []).filter((x) => x !== null && x !== '')).size;
       notify(`Grouped into ${n} ${n === 1 ? 'person' : 'people'}`);
@@ -523,6 +565,7 @@ export const useStudio = create((set, get) => ({
         index: s.selectedTarget, frame: s.frame, target_media_id: s.targetMediaId,
         ...(p.legacy ? { person: p.rank } : { target_person_id: p.id }),
       }, { timeout: 0 });
+      if (leftClip(s.targetMediaId)) return null;
       set(contextPatch(res));
       if (res?.message && !res.count && !(res.target_faces || []).length) notify(res.message, 'warn');
       else notify(`Added an angle of ${p.name} from frame ${s.frame}`);
@@ -538,6 +581,7 @@ export const useStudio = create((set, get) => ({
         index: s.selectedTarget, target_media_id: s.targetMediaId,
         ...(p.legacy ? { person: p.rank } : { target_person_id: p.id }),
       }, { timeout: 0 });
+      if (leftClip(s.targetMediaId)) return null;
       set(contextPatch(res));
       const detail = res.scanned ? ` (scanned ${res.scanned} frames${res.bins ? `, ${res.bins} pose bins` : ''})` : '';
       if (res.count) {
@@ -561,6 +605,7 @@ export const useStudio = create((set, get) => ({
       : { target_person_ids: (s.targetPersonIds || []).map((id) => (id === from.id ? into.id : id)) };
     try {
       const res = await postJSON('/api/target/group', { target_media_id: s.targetMediaId, ...body });
+      if (leftClip(s.targetMediaId)) return res;
       const patch = contextPatch(res);
       // The engine sends the regrouped context; the mock's legacy answer is the groups we sent.
       set({ ...patch, ...(legacy && !patch.targetGroups ? { targetGroups: body.groups } : {}) });
@@ -571,8 +616,10 @@ export const useStudio = create((set, get) => ({
     } catch (e) { notify(e.message, 'error'); return null; }
   },
   clearPeople: async () => {
+    const mediaId = get().targetMediaId;
     try {
-      const res = await postJSON('/api/target/clear_faces', { target_media_id: get().targetMediaId });
+      const res = await postJSON('/api/target/clear_faces', { target_media_id: mediaId });
+      if (leftClip(mediaId)) return;
       set({ ...contextPatch(res), faceMapping: {}, selTargetFace: 0, selectedTargetPersonId: null });
     } catch (e) { notify(e.message, 'error'); }
   },
@@ -583,9 +630,10 @@ export const useStudio = create((set, get) => ({
     if (!mediaId) return null;
     const version = nextSelectionVersion(get().selectionVersion);
     set({ selectionVersion: version });
-    try {
-      return await postJSON('/api/target/context', { target_media_id: mediaId, selection_version: version, ...patch });
-    } catch (e) { notify(e.message, 'error'); return null; }
+    const write = postJSON('/api/target/context', { target_media_id: mediaId, selection_version: version, ...patch })
+      .catch((e) => { notify(e.message, 'error'); return null; });
+    contextWrites.add(write);
+    try { return await write; } finally { contextWrites.delete(write); }
   },
 
   // ── tools ────────────────────────────────────────────────────────────────
@@ -643,7 +691,14 @@ export const useStudio = create((set, get) => ({
     const ctrl = new AbortController();
     previewCtrl = ctrl;
     const frame = s.frame;
-    const asked = previewKey(s);
+    const asked = previewStamp(s);
+    let outdated = false;
+    // True when this answer must not be shown. If only the setup moved on, nobody else asked again: ask once more.
+    const dropped = () => {
+      if (previewCtrl !== ctrl) return true;
+      outdated = !previewIsCurrent(asked, previewStamp(get()));
+      return outdated;
+    };
     const swap = s.previewMode !== 'original' && s.sources.length > 0;
     set((x) => ({ preview: { ...x.preview, loading: true, error: null } }));
     try {
@@ -652,21 +707,21 @@ export const useStudio = create((set, get) => ({
       if (swap) {
         previewConsentId = await authorizePreview(body, s);
         if (!previewConsentId) {
-          if (previewCtrl === ctrl && previewIsCurrent(asked, previewKey(get()))) {
+          if (!dropped()) {
             set((x) => ({ preview: { ...x.preview, loading: false, error: null, message: 'Preview authorization cancelled' } }));
           }
           return;
         }
-        if (previewCtrl !== ctrl || !previewIsCurrent(asked, previewKey(get()))) return;
+        if (dropped()) return;
         body.preview_consent_id = previewConsentId;
       } else {
         await revokePreviewAuthorization();
-        if (previewCtrl !== ctrl || !previewIsCurrent(asked, previewKey(get()))) return;
+        if (dropped()) return;
       }
       // The engine records the mattes / identity decision only when asked (roop/preview_diagnostics.py).
       if (swap && s.diagView !== 'none') body.diagnostics = true;
       const res = await postJSON('/api/preview', body, { timeout: 0, signal: ctrl.signal });
-      if (previewCtrl !== ctrl || !previewIsCurrent(asked, previewKey(get()))) return;
+      if (dropped()) return;
       lastModelToast = '';
       set({
         preview: {
@@ -677,7 +732,7 @@ export const useStudio = create((set, get) => ({
         },
       });
     } catch (e) {
-      if (e?.name === 'AbortError' || previewCtrl !== ctrl || !previewIsCurrent(asked, previewKey(get()))) return;
+      if (e?.name === 'AbortError' || dropped()) return;
       // 409 render_active: the engine refuses a preview beside a running render (it would share the GPU).
       if (e?.status === 409 && e?.body?.render_active) {
         set((x) => ({ preview: { ...x.preview, loading: false, error: null, message: 'Render in progress - the swap preview resumes when it ends' } }));
@@ -690,10 +745,27 @@ export const useStudio = create((set, get) => ({
         notify(e.message, 'error');
       }
     } finally {
-      if (previewCtrl === ctrl) previewCtrl = null;
+      if (previewCtrl === ctrl) {
+        previewCtrl = null;
+        if (outdated) get().requestPreview();
+      }
     }
   },
 }));
+
+/** What the engine is asked to draw, without the ids that change on every build. */
+function previewStamp(s) {
+  const swap = s.previewMode !== 'original' && s.sources.length > 0;
+  const body = s.settings ? buildPreviewPayload(s, { frame: s.frame, swap }) : null;
+  return previewKey(s, JSON.stringify([body, s.diagView], (key, value) => (key === 'request_id' ? undefined : value)));
+}
+
+/** True when the clip an action ran on is no longer open: its answer describes that clip, not the one on screen. */
+function leftClip(mediaId) {
+  if (useStudio.getState().targetMediaId === mediaId) return false;
+  notify('Done on the clip you left. Open it again to see its people.', 'info');
+  return true;
+}
 
 let previewCtrl = null;
 let lastModelToast = '';
@@ -704,6 +776,10 @@ let defaultsPending = false;
 let settingsVersion = 0;
 const optimisticVersions = new Map();
 let settingsWrites = Promise.resolve();
+let unsaved = {};                       // edits the engine refused or never answered
+const contextWrites = new Set();        // person / mapping writes in flight
+let targetSwitch = Promise.resolve();
+let latestSwitch = 0;
 
 const previewIdentityScopeKey = (s) => JSON.stringify({
   target_media_id: s.targetMediaId || null,
@@ -728,6 +804,7 @@ useStudio.subscribe((state) => {
 function writeSettings(patch) {
   const write = settingsWrites.then(async () => {
     await postJSON('/api/settings', patch);
+    Object.keys(patch).forEach((k) => delete unsaved[k]);
     termLog(`saved ${Object.keys(patch).join(', ')}`, 'info', 'settings');
   });
   settingsWrites = write.catch(() => {});
@@ -742,6 +819,7 @@ function flushSettings() {
   writeSettings(patch).catch((e) => {
     // Nothing answered: keep the edit (a newer one of the same key wins) and send it on reconnect.
     const unreachable = !e?.status;
+    unsaved = { ...unsaved, ...patch };
     if (unreachable) pendingPatch = { ...patch, ...pendingPatch };
     notify(unreachable ? 'The engine is unreachable: this change is sent when it answers again' : `Saving settings failed: ${e.message}`, unreachable ? 'warn' : 'error');
   });

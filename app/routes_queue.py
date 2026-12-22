@@ -479,6 +479,16 @@ def _validate_job_payload(payload) -> str | None:
 @router.post("/api/queue/add")
 def queue_add(payload: dict = Body(...)):
     """Append a job. `payload.payload` is the /api/swap body to replay."""
+    return _once("queue_add", payload, _add_job)
+
+
+def _once(action, payload, execute):
+    import command_ledger
+    answer = command_ledger.ledger.run(action, payload, execute)
+    return {**_snapshot(), **answer} if isinstance(answer, dict) and answer.get("replayed") else answer
+
+
+def _add_job(payload):
     error = _validate_job_payload(payload)
     if error:
         return JSONResponse(status_code=400, content={"message": error})
@@ -492,7 +502,11 @@ def queue_add(payload: dict = Body(...)):
 @router.post("/api/queue/add_batch")
 def queue_add_batch(payload: dict = Body(...)):
     """Append multiple jobs in one atomic transaction."""
-    raw_jobs = payload.get("jobs") if isinstance(payload, dict) else None
+    return _once("queue_add_batch", payload, _add_jobs)
+
+
+def _add_jobs(payload):
+    raw_jobs = payload.get("jobs")
     if not isinstance(raw_jobs, list):
         return JSONResponse(status_code=400, content={"message": "jobs must be a list"})
     errors = [error for error in (_validate_job_payload(item) for item in raw_jobs) if error]

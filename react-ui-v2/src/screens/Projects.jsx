@@ -120,7 +120,7 @@ export default function Projects() {
     if (kind === 'load' && !window.confirm(`Load “${label}” into the Studio?\n\nIts media, sources, settings and timeline replace the current ones.`)) return;
     setBusy(`${kind}:${p.id}`);
     // A settings edit still waiting for its debounce would otherwise land on top of the project's values.
-    if (kind !== 'validate') await useStudio.getState().flushSettings();
+    if (kind !== 'validate') await useStudio.getState().settle();
     const path = `/api/projects/${encodeURIComponent(p.id)}/${kind}`;
     try {
       const res = await postJSON(path, {}, { timeout: timeoutFor('POST', path) });

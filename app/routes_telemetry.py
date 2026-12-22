@@ -263,7 +263,7 @@ class TelemetryHub:
                 stale = (now - last_sent) >= HEARTBEAT_S
                 if not changed and not stale:
                     continue
-                frame = dict(current)
+                frame = stamped(current)
                 frame["event"] = "progress" if changed else "heartbeat"
                 frame["ts"] = now
                 await self.broadcast(frame)
@@ -284,6 +284,12 @@ hub = TelemetryHub()
 # module attribute rather than an import so this module has no dependency on
 # api.py, which would be circular.
 progress_snapshot: Optional[Callable[[], dict[str, Any]]] = None
+snapshot_stamp: Callable[[], dict[str, Any]] = dict      # the sequence /api/progress uses too
+
+
+def stamped(state: dict[str, Any]) -> dict[str, Any]:
+    """`state` plus its place in the status sequence. Kept out of the state itself, which is compared for change."""
+    return {**state, **snapshot_stamp()}
 
 
 @router.websocket("/ws/telemetry")
@@ -309,7 +315,7 @@ async def websocket_telemetry(websocket: WebSocket) -> None:
         # renders the right thing without waiting for the first change.
         if progress_snapshot is not None:
             try:
-                hello = dict(progress_snapshot())
+                hello = stamped(progress_snapshot())
             except Exception as error:
                 swallowed('telemetry.hello', error, 'greeted with empty state')
                 hello = {}

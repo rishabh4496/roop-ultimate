@@ -115,7 +115,7 @@ function Loaded({ scrubbing, target }) {
 
   // One scheduler for target changes, scrubbing and the end of a render.
   const deps = JSON.stringify([s.previewRevision, frame, selectedTarget, previewMode, s.targetMediaId, s.faceMapping, s.selectedTargetPersonId, s.selTargetFace,
-    s.selectedSource, s.sources.length, s.targetPersonIds, s.settings, mask.version, clipFxOf(s), s.identityBlend, s.diagView]);
+    s.selectedSource, s.sources.length, s.sourcesInfo.map((i) => i.id), s.targetPersonIds, s.settings, mask.version, clipFxOf(s), s.identityBlend, s.diagView]);
   useEffect(() => {
     // The sweep makes its own nine swaps; the frame's swap preview would only queue in front of them.
     if (scrubbing || processing || sweepOn) return undefined;

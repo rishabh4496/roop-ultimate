@@ -4,6 +4,7 @@
 // the reason instead of being hidden.
 import { useMemo } from 'react';
 import { postJSON } from '@engine/api';
+import { sendOnce } from '@engine/sendOnce';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { readiness, buildQueueJob } from '../engine/payload';
@@ -71,7 +72,7 @@ export function useCommands({ screens, screen, go, toggleTerminal }) {
       cmd('Render', 'run-start', 'Start render', () => { go('studio'); start(); }, { disabled: p.processing ? 'a render is running' : why || '' }),
       cmd('Render', 'run-queue', 'Add the current setup to the batch', async () => {
         const job = buildQueueJob(studio);
-        try { await postJSON('/api/queue/add', job); notify(`Queued “${job.target_name}”`); } catch (e) { notify(e.message, 'error'); }
+        try { await sendOnce('/api/queue/add', job, (b) => postJSON('/api/queue/add', b)); notify(`Queued “${job.target_name}”`); } catch (e) { notify(e.message, 'error'); }
       }, { disabled: why || '' }),
       cmd('Render', 'run-pause', p.paused ? 'Resume render' : 'Pause render', () => control(p.paused ? 'resume' : 'pause'), { disabled: p.processing ? '' : 'no render is running' }),
       cmd('Render', 'run-stop', 'Stop render', () => control('stop'), { disabled: p.processing ? '' : 'no render is running' }),

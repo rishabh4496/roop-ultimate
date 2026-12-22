@@ -7,6 +7,11 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **An open tab follows the engine again after it restarts.** It used to ignore every status until the page was reloaded.
+- **Pressing Start or Add to queue again after a lost answer no longer runs it twice.** The engine remembers the last 200 commands by id (`docs/audits/2027-v5/P5A.md`).
+- **Start saves pending settings first.** If the engine refuses one, nothing starts and the setting is named. Before, the render ran with the old value.
+- **People found on one clip no longer appear on another** when you switch clips before the answer arrives, and the clip chosen last is the one that opens.
+- **A preview is shown only for the sources and settings it was made with.**
 - **Two people who pass in front of each other keep their own new face.** For a few frames after one came out from behind the other, both could get the other's source, because overlapping faces were matched by position alone.
 - **A look-alike beside the selected person no longer takes the swap on single frames.** The one who fits better over the whole clip gets it. If they are almost equal, the other one's frames are listed for review.
 - **A piece of a face track is no longer joined to a person when it clearly belongs to somebody else in the clip,** for example after people change places in a cut that was not detected.

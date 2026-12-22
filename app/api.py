@@ -6416,6 +6416,11 @@ def trigger_swap(payload: dict = Body(...)):
         return JSONResponse(status_code=403, content={
             "message": "Confirm project-specific rights and subject consent before rendering.",
             "consent_required": True})
+    import command_ledger
+    return command_ledger.ledger.run("swap", payload, _admit_swap, remember=("status", "project_id"))
+
+
+def _admit_swap(payload):
     if _progress["processing"]:
         return JSONResponse(status_code=409, content={"message": "already processing"})
     # The benchmark holds several pools of TensorRT contexts and is timing them.
@@ -6430,7 +6435,6 @@ def trigger_swap(payload: dict = Body(...)):
         return JSONResponse(status_code=400, content={"message": "no target media"})
     if len(roop_globals.INPUT_FACESETS) < 1:
         return JSONResponse(status_code=400, content={"message": "no source faces"})
-    payload = dict(payload)
     _mouth_error = _normalize_mouth_custody(payload)
     if _mouth_error is not None:
         return _mouth_error
@@ -7321,7 +7325,7 @@ def resume_swap(payload: dict = Body(default={})):
     return {"status": "resumed", "pause": state}
 
 
-# P5A: one process-wide counter stamps every status and preview response. The UI keeps the
+# P5A: one process-wide counter stamps every status poll, telemetry frame and preview response. The UI keeps the
 # highest seq it has accepted and drops older ones (transactions.js acceptSnapshot). The epoch
 # changes on every backend start, so a restart is never mistaken for a stale snapshot.
 _snapshot_lock = threading.Lock()
@@ -8214,6 +8218,7 @@ _telemetry_rate = _routes_telemetry.RateWindow(30.0)
 
 
 _routes_telemetry.progress_snapshot = _telemetry_snapshot
+_routes_telemetry.snapshot_stamp = lambda: {"snapshot_seq": _next_snapshot_seq(), "snapshot_epoch": _SNAPSHOT_EPOCH}
 
 
 @contextlib.asynccontextmanager

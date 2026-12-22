@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { timeoutFor } from '../../api';
 import { useApi, abortJobRequests } from '../../useApi';
 import { reportFailure } from '../../failureLog';
+import { sendOnce } from '../../sendOnce';
 
 // The batch queue, as owned by the backend (see app/routes_queue.py).
 //
@@ -21,6 +22,7 @@ import { reportFailure } from '../../failureLog';
 
 const IDLE = { jobs: [], running: false, paused: false, current: null };
 const POLL_MS = 2000;
+const ADDS = ['/api/queue/add', '/api/queue/add_batch'];
 
 export default function useQueue({ notify } = {}) {
   const { getJSON, postJSON } = useApi();
@@ -57,7 +59,8 @@ export default function useQueue({ notify } = {}) {
     // A deliberate wipe: a read that was already in flight describes the queue as it WAS.
     if (path === '/api/queue/clear') abortJobRequests('Queue cleared');
     try {
-      const snap = await postJSON(path, body || {}, { timeout: timeoutFor('POST', path) });
+      const send = (b) => postJSON(path, b, { timeout: timeoutFor('POST', path) });
+      const snap = await (ADDS.includes(path) ? sendOnce(path, body, send) : send(body || {}));
       commit(snap, Date.now());
       return snap;
     } catch (e) {
