@@ -263,6 +263,8 @@ def delete_output(payload: dict = Body(...)):
             entry = next((e for e in entries if e.name == filename and e.is_file(follow_symlinks=False)), None)
         if entry is None:
             return JSONResponse(status_code=404, content={"message": "file not found"})
+        from roop.capturer import release_video
+        release_video()         # the review screen may still hold it open
         os.remove(entry.path)
         sidecar = entry.path + ".provenance.json"
         if os.path.isfile(sidecar) and safe_paths.confine_file(sidecar, roots=[root]):

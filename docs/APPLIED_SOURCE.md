@@ -41,7 +41,7 @@ original pixels put back. It holds no image, embedding, name or path, lives in m
 - `GET /api/quality/events?video=0&frame=N`: the events of one frame.
 - The same ranges go to the job log as `NOT SWAPPED (...)`.
 
-The list is read-only. Nothing in it can force a swap. To try a range again, render that range as a new job, which passes every gate again.
+These two answers are read-only. The saved reviews (`docs/REVIEW_WORKFLOW.md`) can be answered and repaired. Neither can force a swap: a range rendered again passes every gate again.
 
 ## Checking the output file
 
@@ -66,4 +66,4 @@ or were rendered with other code is `UNVERIFIED`. Nothing runs the check automat
 - Renders through frame files (`keep_frames`, per-frame masks) and distributed workers leave no record; the endpoint returns an empty list.
 - After a resume only the frames of the resumed run are recorded.
 - If a neighbour is painted across a face's box, that counts as change in it.
-- The V5 screens do not show the list yet (P5).
+- Outputs shows the list, and `docs/REVIEW_WORKFLOW.md` describes how to answer it and repair a range.

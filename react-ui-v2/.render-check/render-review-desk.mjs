@@ -10,6 +10,7 @@
  *   * a saved report holds no folder and no file name.
  */
 import { deriveReviewItems, reviewReceipt, targetFor, videosToReview } from '../src/screens/reviewDesk.js';
+import { itemsFor, loopOf, nextOpen, planFacts, repairOf, statusText, summaryOf } from '../src/screens/reviewBench.js';
 import { redact } from '../src/screens/redact.js';
 import { matchesText } from '../src/fx/termModel.js';
 
@@ -19,6 +20,20 @@ const ok = (name, cond) => {
   failures += 1;
   console.log(`  FAIL  ${name}`);
 };
+
+const bench = { first_frame: 11, frames: 200, output: { name: 'a.mp4' }, events: [
+  { seq: 1, kind: 'review', reason: 'target_ambiguity', frame: 60, last_frame: 70, answer: 'abstain', answers: ['approved_selection', 'abstain'] },
+  { seq: 2, kind: 'review', reason: 'protected_occlusion', frame: 20, last_frame: 20, answer: '', answers: ['approved_selection', 'abstain'] },
+  { seq: 3, kind: 'qc', reason: 'candidate_reference_diff', frame: 11, last_frame: 210, answer: 'original', answers: ['approved_selection', 'original'] },
+  { seq: 4, kind: 'qc', reason: 'export_failure', frame: 11, last_frame: 11, answer: '', answers: [] }] };
+ok('what was left alone and what was swapped are two lists, in clip order', itemsFor(bench, 'left').map((e) => e.seq).join() === '4,2,1' && itemsFor(bench, 'swapped').map((e) => e.seq).join() === '3');
+ok('the next open item goes round, skips what has no question, and ends', nextOpen(itemsFor(bench, 'left'), 1)?.seq === 2 && nextOpen(itemsFor(bench, 'swapped'), 3) === null);
+ok('a loop stays inside the clip and is bounded', loopOf(bench, bench.events[1]).join() === '14,26' && loopOf(bench, bench.events[2]).join() === '11,130');
+ok('only a decision can be acted on', repairOf(bench.events[1]) === null && repairOf(bench.events[0]) === null && repairOf(bench.events[2]).mode === 'original');
+ok('the plan says what else is encoded and what stays', planFacts({ mode: 'original', owned: [11, 60], render: [11, 60], changed_settings: [] }, bench).join(' ').includes('Frames 11–60 are encoded once more'));
+ok('the plan names settings that differ', planFacts({ mode: 'swap', owned: [11, 60], render: [11, 160], changed_settings: ['swap_model'] }, bench).some((f) => f.includes('swap_model')));
+ok('nothing to divide by reads as not known, never as 0%', summaryOf({ answered: 0, items: 0, coverage: null, eligible: 0, abstention_eligible: null, false_additions: 0 }).includes('not known'));
+ok('an unknown status is never shown as swapped', statusText('NEW_ONE') === 'left alone (new one)');
 
 const clean = { ok: true, state: 'DONE', frames: 10, expected_frames: 10, problems: [], orphans: [], color_preserved: true, output: 'C:\\out\\a.mp4' };
 const bad = { ok: false, state: 'FAILED', frames: 8, expected_frames: 10, problems: ['short write'], orphans: ['x.part'], color_preserved: false, output: 'b.mp4' };

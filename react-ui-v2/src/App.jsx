@@ -197,7 +197,8 @@ export default function App() {
           {nav === 'hidden' && (
             <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Show navigation" title="Show navigation" onClick={() => setPref({ nav: 'style' })} data-testid="show-nav"><PanelLeftOpen size={16} /></button>
           )}
-          <a href="#/studio" className="flex items-center gap-2.5" aria-label="Roop Ultimate 2.0, Studio">
+          {/* On a phone, Pause and Stop need the room of the logo; the navigation still leads to the Studio. */}
+          <a href="#/studio" className={`flex items-center gap-2.5 ${processing ? 'max-sm:hidden' : ''}`} aria-label="Roop Ultimate 2.0, Studio">
             <span className="brand-mark"><Zap size={15} /></span>
             <span className="hidden leading-tight sm:block">
               <span className="block text-[13.5px] font-semibold tracking-tight"><span className="sunray">Roop Ultimate</span> <span className="font-mono text-[11px] text-[var(--accent-2)]">2.0</span></span>

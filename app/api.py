@@ -7058,6 +7058,7 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             _stage_telemetry.set_finalize(_fin_result)
         _failed_finalize = [f for f in (getattr(roop_globals, "last_finalize", None) or []) if not f.get("ok")]
         if _failed_finalize:
+            _routes_review.record(payload, project=_project_checkpoint.load(project_id) if project_id else None)
             raise RuntimeError("Output verification failed: " + "; ".join(_failed_finalize[0].get("problems") or ["unknown"])
                                + (f" (the intermediate video is kept at {_failed_finalize[0]['kept_intermediate']})"
                                   if _failed_finalize[0].get("kept_intermediate") else ""))
@@ -7128,6 +7129,8 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         if not media_outputs:
             raise RuntimeError("No final media output was produced; the job cannot be published.")
         _commit_output_provenance(media_outputs, payload)
+        _routes_review.record(payload, project=_project_checkpoint.load(project_id) if project_id else None, changed_after=(
+            "given more frames" if interp_mode != "off" else "upscaled" if getattr(roop_globals, "upscale_after_swap", False) else ""))
 
         _progress["progress"] = 1.0
         _progress["desc"] = "Done with detector failures" if detector_failure_signatures() else "Done"
@@ -7142,7 +7145,7 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
                     _project_checkpoint.file_identity(path) for path in produced
                     if os.path.isfile(path)], state="COMPLETED")
             _set_processing_project_state(project_id, "COMPLETED")
-        if not payload.get("_autotune"):
+        if not payload.get("_autotune") and getattr(roop_globals, "_segment_spec", None) is None:       # a slice is no result yet
             _record_run_history(payload, produced, target=(
                 files_to_process[0].filename if len(files_to_process) == 1 else None))
             _record_last_output(
@@ -7870,6 +7873,7 @@ import routes_quality as _routes_quality
 import routes_extras as _routes_extras
 import routes_queue as _routes_queue
 import routes_projects as _routes_projects
+import routes_review as _routes_review
 import routes_export as _routes_export
 import routes_storage as _routes_storage
 import routes_benchmark as _routes_benchmark
@@ -7891,6 +7895,7 @@ app.include_router(_routes_quality.router)
 app.include_router(_routes_extras.router)
 app.include_router(_routes_queue.router)
 app.include_router(_routes_projects.router)
+app.include_router(_routes_review.router)
 app.include_router(_routes_export.router)
 app.include_router(_routes_storage.router)
 app.include_router(_routes_benchmark.router)
@@ -8097,6 +8102,12 @@ _routes_queue._ensure_target_media_id = _ensure_target_media_id
 _routes_queue._benchmark_running = lambda: bool(_benchmark_state["running"])
 _routes_queue._selection_invalidation = _selection_invalidation_for_active_context
 _routes_queue._source_digests = source_digests
+_routes_queue._restore_original = _routes_review.restore_original
+_routes_queue._finish_repair = _routes_review.finish_repair
+_routes_review.list_files_process = list_files_process
+_routes_review._ensure_target_media_id = _ensure_target_media_id
+_routes_review._sign = _commit_output_provenance
+_routes_review._note_output = _record_last_output
 _routes_queue.load()
 
 # Helpers that left with their route groups but are still called by code that

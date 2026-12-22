@@ -217,6 +217,7 @@ class SegmentedVideoWriter:
     a resume manifest, and final lossless concatenation."""
 
     tag = ""
+    cuts = ()
     _output_lock = None
 
     @property
@@ -276,6 +277,7 @@ class SegmentedVideoWriter:
             "lut_bake": lut_bake,
         }
         self._checkpoint_callback = checkpoint_callback
+        self.cuts = getattr(getattr(roop.globals, "_segment_spec", None), "cuts", ())
         self._write_lock = threading.RLock()
 
         # Everything a resume must match on — resuming into a run with different
@@ -514,7 +516,7 @@ class SegmentedVideoWriter:
         self._cur_frames += 1
         if _current is not None:
             _current["_written"] = self._cur_frames
-        if self._cur_frames >= self.chunk:
+        if self._cur_frames >= self.chunk or self.total_encoded in self.cuts:
             self._finalize_segment()
 
     def _finalize_segment(self):

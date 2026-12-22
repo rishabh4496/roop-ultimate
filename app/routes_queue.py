@@ -46,6 +46,7 @@ from roop.degrade import swallowed as _swallowed
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
+import copy
 import json
 import os
 import shutil
@@ -91,6 +92,8 @@ _benchmark_running = lambda: False           # noqa: E731
 # Called AFTER the job's target is activated, so the person/reference ids it
 # compares against belong to that media.  None (tests) skips validation.
 _selection_invalidation = None
+_restore_original = None    # routes_review.restore_original
+_finish_repair = None       # routes_review.finish_repair
 # api.py's () -> {source id: SHA-256 of the loaded archive}. None (tests) skips the content check.
 _source_digests = None
 
@@ -461,6 +464,9 @@ def _picks(selection):
             if key not in ("request_id", "selection_version", "mapping_version")}
 
 
+_REPAIR_FIXED = "a repair belongs to one range of one finished video; make a new one from its review"
+
+
 def _clean_segment(value):
     """A well-formed segment marker or None. Never raises: a bad marker is an ordinary job."""
     if not isinstance(value, dict):
@@ -485,7 +491,7 @@ def _normalize_job(payload: dict) -> dict:
         "source_index": int(payload.get("source_index") or 0),
         "source_name": str(payload.get("source_name") or ""),
         "source_id": str(payload.get("source_id") or selection.get("source_identity_id") or ""),
-        "payload": payload.get("payload") or {},
+        "payload": copy.deepcopy(payload.get("payload") or {}),
         # Immutable from here on. queue_update replaces it wholesale when the
         # client explicitly edits the job; nothing else touches it.
         "processing_selection": selection,
@@ -644,6 +650,8 @@ def queue_update(payload: dict = Body(...)):
             return JSONResponse(status_code=404, content={"message": "no such job"})
         if _state(job) in ACTIVE_STATES:
             return JSONResponse(status_code=409, content={"message": "job is running"})
+        if job.get("repair"):
+            return JSONResponse(status_code=409, content={"message": _REPAIR_FIXED})
         for key in ("payload", "target_name", "target_media_id", "source_index", "source_name",
                     "source_id", "label", "frame_start", "frame_end"):
             if key in payload:
@@ -676,6 +684,8 @@ def queue_duplicate(payload: dict = Body(...)):
         job = _find(job_id)
         if job is None:
             return JSONResponse(status_code=404, content={"message": "no such job"})
+        if job.get("repair"):
+            return JSONResponse(status_code=409, content={"message": _REPAIR_FIXED})
         clone = dict(job)
         clone.update({"id": uuid.uuid4().hex[:12], "state": "QUEUED", "status": "pending", "error": "",
                       "added": time.time(), "started": 0.0, "finished": 0.0})
@@ -750,11 +760,11 @@ def _segment_spec_for(job):
         return None
     seg = job.get("segment")
     if seg:
-        return SegmentSpec(seg["group"], seg["index"], seg["count"], int(fs), int(fe))
+        return SegmentSpec(seg["group"], seg["index"], seg["count"], int(fs), int(fe), tuple(seg.get("cuts") or ()))
     key = job.get("target_media_id") or job.get("target_name")
     peers = sorted((j for j in _queue["jobs"]
                     if (j.get("target_media_id") or j.get("target_name")) == key
-                    and j.get("frame_start") is not None and j.get("frame_end") is not None),
+                    and j.get("frame_start") is not None and j.get("frame_end") is not None and not j.get("repair")),
                    key=lambda j: (int(j["frame_start"]), j.get("added", 0)))
     if len(peers) < 2:
         return None
@@ -904,6 +914,59 @@ def _is_terms_refusal(response) -> bool:
     return bool(isinstance(body, dict) and body.get("terms_required"))
 
 
+def queue_repair(job, *, attested):
+    """Queue a job routes_review built, and start it when nothing else is waiting: the confirmation is for this job alone."""
+    answer = _accept([job])
+    if isinstance(answer, JSONResponse):
+        return answer
+    with _lock:
+        if attested:
+            _fresh_attested_job_ids.add(job["id"])
+        alone = not _queue["running"] and not any(_state(j) in RUNNABLE_STATES and j["id"] != job["id"] for j in _queue["jobs"])
+        if alone:       # under the lock, so no other job can slip in unconfirmed
+            alone = not isinstance(_start_queue(None, consent_checked=True), JSONResponse)
+    return {"job": job["id"], "started": alone}
+
+
+def _run_original(job):
+    """A repair that puts original frames back renders nothing, so it needs no source, person or engine."""
+    pause_controller.start()
+    with _lock:
+        if job.get("cancel_requested"):
+            return "CANCELLED", "cancelled before processing"
+        _set_state(job, "PROCESSING", persist=True)
+        job.update(processing_started=True, progress=_empty_progress())
+        _progress.update({"processing": True, "paused": False, "pause_requested": False, "progress": 0.0,
+                          "desc": "Putting original frames back…", "error": ""})
+        roop_globals.processing = True
+
+    def keep_going(share):
+        _progress["progress"] = share
+        return roop_globals.processing and not job.get("cancel_requested")
+
+    try:
+        piece = _restore_original(job, keep_going)
+        if piece is None:
+            return ("CANCELLED", "cancelled by user") if job.get("cancel_requested") else ("INTERRUPTED", "processing stopped before completion")
+        return _publish_repair(job, piece)
+    finally:
+        roop_globals.processing = False
+        _progress.update({"processing": False, "stop_requested": False})
+
+
+def _publish_repair(job, piece):
+    with _lock:
+        if job.get("cancel_requested"):
+            return "CANCELLED", "cancelled by user"
+        _set_state(job, "VERIFYING", persist=True)
+    output = _finish_repair(job, piece, lambda: bool(job.get("cancel_requested")))
+    if output is None:
+        return "CANCELLED", "cancelled by user"
+    job["outputs"] = [output]
+    _progress["progress"] = 1.0
+    return "COMPLETED", ""
+
+
 def _run_one(job, runtime_lease=None):
     """Dispatch one job and block until it finishes. Returns (state, error)."""
     refused = _terms_refusal()
@@ -940,6 +1003,8 @@ def _run_one(job, runtime_lease=None):
             return "FAILED", f'legacy target "{job["target_name"]}" is ambiguous; requeue it'
         idx = matches[0]
 
+    if (job.get("repair") or {}).get("mode") == "original":
+        return _run_original(job)
     state.selected_target_index = idx
     if (_activate_target is not None and
             (_project_source_list is None or list_files_process is _project_source_list)):
@@ -1121,6 +1186,12 @@ def _run_one(job, runtime_lease=None):
                     project_checkpoint.restart(project_id, {"enhancer": "None"})
                     job["fallback"] = True
                 _invoke_run_swap(payload, runtime_lease=runtime_lease)
+        if before is not None and _outputs_since:       # while `_segment_spec` says where a slice went
+            try:
+                job["outputs"] = list(_outputs_since(before))
+            except Exception as _degrade_error:
+                _swallowed("routes_queue.py:534", _degrade_error, "the job is not reported as finished")
+                job["outputs"] = []
     finally:
         roop_globals._segment_spec = None
         roop_globals._dashboard_job = None
@@ -1130,13 +1201,6 @@ def _run_one(job, runtime_lease=None):
     report = stage_telemetry.summary()
     job["telemetry"] = (dict(report["telemetry"])
                         if report.get("telemetry") and report.get("finished_at", 0) >= run_started else None)
-
-    if before is not None and _outputs_since:
-        try:
-            job["outputs"] = list(_outputs_since(before))
-        except Exception as _degrade_error:
-            _swallowed("routes_queue.py:534", _degrade_error, "the job is not reported as finished")
-            job["outputs"] = []
 
     if job.get("cancel_requested") or job["id"] in _cancel_requested:
         return "CANCELLED", "cancelled by user"
@@ -1157,6 +1221,8 @@ def _run_one(job, runtime_lease=None):
         if missing or not job["outputs"]:
             return "FAILED", ("the finished video is not on disk: " + ", ".join(os.path.basename(p) for p in missing)
                               if missing else "the render ended without a finished video")
+    if job.get("repair"):
+        return _publish_repair(job, _segment_path(job, spec))
     return "COMPLETED", ""
 
 
@@ -1333,7 +1399,7 @@ def _loop(gen):
             _say(f'[Queue] "{job["target_name"]}" -> {status}' + (f" ({error})" if error else ""))
             with _lock:
                 final_job = _find(job["id"])
-                spec = _segment_spec_for(final_job) if final_job else None
+                spec = _segment_spec_for(final_job) if final_job and not final_job.get("repair") else None
             if spec is not None:
                 if status == "COMPLETED":
                     try:
@@ -1814,7 +1880,7 @@ def _segment_groups_snapshot():
         groups = {}
         for job in _queue["jobs"]:
             spec = _segment_spec_for(job)
-            if spec is None:
+            if spec is None or job.get("repair"):
                 continue
             path = _segment_path(job, spec)
             try:

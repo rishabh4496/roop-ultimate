@@ -7,6 +7,9 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **You can go through a finished video and repair one range of it.** Outputs > Review shows the original and the finished file frame by frame (wipe, changes, face boxes, loop), keeps your answers,
+  and renders a missed range again or puts the original back. The result is a new file in which every other frame is proven unchanged (`docs/REVIEW_WORKFLOW.md`).
+- **A split render finishes again.** Every slice was reported as failed, because its finished file was looked for in the wrong folder, so the slices were never joined.
 - **A stopped or crashed render continues from its finished parts,** also when it stopped while they were being merged. Each part is checked first (`docs/JOB_LIFECYCLE.md`).
 - **Two jobs on the same clip no longer overwrite each other's parts,** and a changed or copied job starts a render of its own.
 - **One job that cannot resume no longer holds up the queue,** and a damaged queue file no longer loses the other jobs.

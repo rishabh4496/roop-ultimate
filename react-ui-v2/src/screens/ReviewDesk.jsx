@@ -1,13 +1,14 @@
 // What needs a look before a render is called finished: the frame ranges of the last render where a face was left alone and may not
 // have been meant to be, and problems the engine found in the files it wrote. It changes no file. Hidden while there is nothing on record.
-import React, { useEffect, useState } from 'react';
-import { Download, Eye } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Download, Eye, ScanEye } from 'lucide-react';
 import { getJSON } from '@engine/api';
 import { useStudio } from '../engine/studio';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
 import { ago, downloadText } from './a/format';
 import { useEngines } from './engineInventory';
+import ReviewWorkbench from './ReviewWorkbench.jsx';
 import { deriveReviewItems, reviewReceipt, targetFor, videosToReview } from './reviewDesk';
 
 const TONE = { high: 'var(--danger)', medium: 'var(--warn)', low: 'var(--fg-dim)' };
@@ -23,10 +24,16 @@ async function showInStudio(video, frame) {
   window.location.hash = '#/studio';
 }
 
+const NOTHING = { review: deriveReviewItems([]), videos: [] };
+
 export default function ReviewDesk({ processing }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
+  const [saved, setSaved] = useState([]);
+  const [open, setOpen] = useState('');
   const engines = useEngines(processing);
+  const readSaved = useCallback(() => getJSON('/api/reviews', { timeout: 30000 }).then((r) => setSaved(Array.isArray(r?.reviews) ? r.reviews : []), () => setSaved([])), []);
+  useEffect(() => { if (!processing) readSaved(); }, [processing, readSaved]);
   useEffect(() => {
     if (processing) return undefined;
     let live = true;
@@ -36,10 +43,10 @@ export default function ReviewDesk({ processing }) {
     return () => { live = false; };
   }, [processing]);
 
-  if (processing) return null;
+  if (processing && !saved.length) return null;       // a saved review stays open while the engine works
   if (error) return <Panel title="Review" data-testid="review-desk"><p className="text-[12px] text-[var(--warn)]" role="status">Could not read what needs review: {error}.</p></Panel>;
-  if (!state || (!state.review.runs && !state.videos.length)) return null;
-  const { review, videos } = state;
+  if (!saved.length && (!state || (!state.review.runs && !state.videos.length))) return null;
+  const { review, videos } = state || NOTHING;
   const ranges = videos.reduce((n, v) => n + v.exceptions.reduce((m, e) => m + e.ranges.length, 0), 0);
   const save = () => {
     const { settings, meta } = useStudio.getState();
@@ -81,10 +88,22 @@ export default function ReviewDesk({ processing }) {
           ))}
         </ul>
       </div>
+      {saved.length > 0 && (
+        <ul className="mt-2 max-h-[220px] overflow-y-auto pr-1" aria-label="Saved reviews" data-testid="saved-reviews">
+          {saved.map((r) => (
+            <li key={r.id} className="mc-choice mc-row flex-wrap">
+              <span className="min-w-[120px] flex-1 truncate text-white" title={r.output.name}>{r.output.name}</span>
+              <span className="text-[var(--fg-dim)]">{r.open ? `${r.open} left alone to look at` : 'nothing left open'} · {r.metrics.answered} of {r.metrics.items} answered · {ago(r.created)}</span>
+              <button type="button" className="btn btn-sm shrink-0" aria-expanded={open === r.id} aria-label={`Go through ${r.output.name}`} onClick={() => setOpen(open === r.id ? '' : r.id)}><ScanEye size={13} /> {open === r.id ? 'Close' : 'Go through'}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <ReviewWorkbench key={open} id={open} onClose={() => setOpen('')} onChanged={readSaved} />}
       <p className="mt-2 text-[12px] text-[var(--fg-dim)]">
         “Swapped” means pixels were changed; how it looks is yours to judge.
         {review.unverifiedRuns > 0 && ` ${review.unverifiedRuns} earlier run${review.unverifiedRuns === 1 ? ' has' : 's have'} no file report, so ${review.unverifiedRuns === 1 ? 'it is' : 'they are'} unverified, not clean.`}
-        {!videos.length && ' Frame ranges are kept for the last render only, until the engine restarts.'}
+        {saved.length > 0 && ' The last 50 videos can be gone through, until you delete their review.'}
       </p>
     </Panel>
   );

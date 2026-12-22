@@ -47,11 +47,17 @@ _make_frame_processor = None
 # and the main pipeline's FFMPEG_VideoWriter + restore_audio encode path, so it
 # never touches the (fragile, concurrent) swap pipeline itself.
 
+def _output_folders():
+    """The output folder, and while a slice of a split render or a repair runs the folder of its own it is written to."""
+    out, spec = roop_globals.output_path, getattr(roop_globals, "_segment_spec", None)
+    from roop.segment_output import segments_dir
+    return [path for path in (out, segments_dir(out, spec.group) if out and spec else None) if path and os.path.isdir(path)]
+
+
 def _snapshot_output_mtimes():
     """path -> mtime for every file currently in the output dir."""
-    out = roop_globals.output_path
     snap = {}
-    if out and os.path.isdir(out):
+    for out in _output_folders():
         for f in os.listdir(out):
             full = os.path.join(out, f)
             if os.path.isfile(full):
@@ -70,9 +76,8 @@ def _outputs_since(before):
     render, so without the internal-file filter it was the FIRST "output" of each
     run: History titled runs "journal.json" and queue jobs listed it as a result."""
     from routes_output import _is_internal_output
-    out = roop_globals.output_path
     produced = []
-    if out and os.path.isdir(out):
+    for out in _output_folders():
         for f in os.listdir(out):
             if f.startswith(".") or _is_internal_output(f):
                 continue

@@ -13,7 +13,7 @@ REASON_CODES = frozenset({
     "observation_uncertainty", "missed_eligible_frame", "protected_occlusion", "track_reset",
     "target_ambiguity", "candidate_reference_diff", "export_failure",
 })
-RESOLUTIONS = frozenset({"approved_selection", "abstain", "original"})
+RESOLUTIONS = frozenset({"approved_selection", "abstain", "original", "reopened"})     # reopened takes the last answer back
 
 
 @dataclass(frozen=True)
@@ -28,14 +28,19 @@ class ReviewEvent:
     reason: str
     resolution: str = ""
     ref_seq: int = 0  # correction events point at the review event they resolve
+    last_frame: int = 0  # of the range that begins at `frame`
+    detail: str = ""
 
 
 def make_event(seq, kind, job_id, generation, frame, timebase, track, reason,
-               resolution="", ref_seq=0) -> ReviewEvent:
+               resolution="", ref_seq=0, last_frame=None, detail="") -> ReviewEvent:
     """Validate and build one event. Malformed or unknown values are refused, never coerced."""
-    for name, v in (("seq", seq), ("generation", generation), ("frame", frame), ("ref_seq", ref_seq)):
+    for name, v in (("seq", seq), ("generation", generation), ("frame", frame), ("ref_seq", ref_seq),
+                    ("last_frame", last_frame := frame if last_frame is None else last_frame)):
         if isinstance(v, bool) or not isinstance(v, int) or v < 0:
             raise ValueError(f"{name} must be a non-negative int")
+    if last_frame < frame or not isinstance(detail, str):
+        raise ValueError("last_frame must not be before frame, and detail must be text")
     if kind not in KINDS:
         raise ValueError(f"unknown kind {kind!r}")
     if not isinstance(job_id, str) or not job_id or not isinstance(track, str) or not track:
@@ -50,7 +55,7 @@ def make_event(seq, kind, job_id, generation, frame, timebase, track, reason,
     elif resolution or ref_seq:
         raise ValueError("only correction events carry a resolution or ref_seq")
     return ReviewEvent(seq, kind, job_id, generation, frame, Fraction(timebase), track, reason,
-                       resolution, ref_seq)
+                       resolution, ref_seq, last_frame, detail)
 
 
 def append_event(log: tuple, event: ReviewEvent) -> tuple:
@@ -73,9 +78,10 @@ def append_event(log: tuple, event: ReviewEvent) -> tuple:
 def review_queue(log: tuple) -> tuple:
     """Open review items: newest event per (job, generation, frame, track, reason), ordered by frame then track.
 
-    An item is closed when a correction resolves its review event. Identical duplicates are collapsed.
+    An item is closed while the latest correction of its review event answers it. Identical duplicates are collapsed.
     """
-    resolved = {e.ref_seq for e in log if e.kind == "correction"}
+    given = {e.ref_seq: e.resolution for e in log if e.kind == "correction"}
+    resolved = {seq for seq, answer in given.items() if answer != "reopened"}
     latest = {}
     for e in log:
         if e.kind != "correction" and e.seq not in resolved:

@@ -2612,6 +2612,7 @@ async function startServer() {
     media: { codec: 'h264', width: 1920, height: 1080, fps: 30, frames: 180, rotation: 0, duration_s: 6, audio_codec: 'aac' },
   }));
   app.get('/api/quality/exceptions', (_req, res) => res.json({ videos: [] }));
+  app.get('/api/reviews', (_req, res) => res.json({ reviews: [], keep: 50 }));
 
   // ── Models Integrity ────────────────────────────────────────────────
   app.get('/api/models/integrity', (req, res) => {

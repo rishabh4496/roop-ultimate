@@ -2014,6 +2014,9 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         elif _fin['orphans']:
                             update_status('[Finalize] leftover files of this render: '
                                           + ', '.join(os.path.basename(o) for o in _fin['orphans']))
+                    _ledgers = getattr(roop.globals, 'last_face_ledgers', None)
+                    if _ledgers and 'output' not in _ledgers[-1]:       # the review list needs to know which file it is about
+                        _ledgers[-1].update(output=destination, source=v.filename)
                     # Synthetic-media tag on the file the user receives (after the
                     # A/V remux, which maps the ORIGINAL's metadata and would drop it),
                     # unless Stage 4's mux already wrote it (`labelled`).

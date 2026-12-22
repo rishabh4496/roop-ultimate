@@ -1,6 +1,7 @@
 // P5E: what can run, what is running, what needs a look, and what stopped - each told from the engine's own answers.
 import { readFile } from 'node:fs/promises';
-import { test, expect, answer, openScreen, readyStudio, stopEverything } from './fixtures.js';
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, answer, openScreen, readyStudio, stopEverything, PNG_1X1 } from './fixtures.js';
 
 test('Model Center says what the current setup can run, why a choice cannot, and which file it needs', async ({ page, v2 }) => {
   await openScreen(page, 'model-center');
@@ -102,6 +103,94 @@ test('Review lists the frames left alone, opens one in the Studio, and saves a r
   await desk.getByRole('button', { name: 'frames 21–30' }).click();
   await expect(page.getByTestId('studio')).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Timeline' })).toHaveAttribute('aria-valuenow', '21');
+  expect(v2.errors).toEqual([]);
+});
+
+test('the review workbench goes through what was left open, keeps answers, and repairs one range only after a yes', async ({ page, v2 }) => {
+  const review = {
+    id: 'abcabcabcabc', created: Date.now() / 1000, revision: 1, generation: 1, first_frame: 1, frames: 200, fps: 30, parent: '', unrepairable: '', left_out: 0, size: [640, 360],
+    target: { name: 'clip.mp4' }, output: { name: 'clip_out.mp4', exists: true }, open: 2,
+    metrics: { items: 3, answered: 0, eligible: 200, accepted: 0, coverage: 0, left_alone_eligible: 12, abstention_eligible: 0.06, ineligible: 0, abstention_ineligible: null, false_additions: 0, unknown_frames: 0 },
+    events: [
+      { seq: 1, kind: 'review', frame: 61, last_frame: 70, track: '1', reason: 'target_ambiguity', detail: 'over match threshold', seconds: 2, answer: '', answers: ['approved_selection', 'abstain'] },
+      { seq: 2, kind: 'review', frame: 101, last_frame: 102, track: '1', reason: 'protected_occlusion', detail: 'occluded', seconds: 3.3, answer: '', answers: ['approved_selection', 'abstain'] },
+      { seq: 3, kind: 'qc', frame: 71, last_frame: 100, track: '1', reason: 'candidate_reference_diff', detail: 'swapped with source 1', seconds: 2.3, answer: '', answers: ['approved_selection', 'original'] },
+    ],
+  };
+  const sent = { frames: new Set(), repair: [], resolve: [] };
+  await page.route((u) => u.pathname.startsWith('/api/reviews'), async (r) => {
+    const url = new URL(r.request().url());
+    const body = r.request().method() === 'POST' ? r.request().postDataJSON() : null;
+    if (url.pathname === '/api/reviews') return r.fulfill({ json: url.searchParams.get('id') ? review : { reviews: [{ ...review, events: undefined }], keep: 50 } });
+    if (url.pathname.endsWith('/frame')) { sent.frames.add(`${url.searchParams.get('view')}:${url.searchParams.get('frame')}`); return r.fulfill({ contentType: 'image/png', body: PNG_1X1 }); }
+    if (url.pathname.endsWith('/faces')) return r.fulfill({ json: { faces: [{ track: 1, status: 'NO_TARGET', x0: 10, y0: 10, x1: 90, y1: 90, protected: 0 }] } });
+    if (url.pathname.endsWith('/resolve')) {
+      sent.resolve.push(body);
+      review.revision += 1;
+      review.events.find((e) => e.seq === body.seqs[0]).answer = body.resolution === 'reopened' ? '' : body.resolution;
+      review.metrics.answered = review.events.filter((e) => e.answer).length;
+      return r.fulfill({ json: review });
+    }
+    if (url.pathname.endsWith('/plan')) return r.fulfill({ json: { mode: 'original', owned: [51, 100], render: [51, 100], whole: false, changed_settings: [] } });
+    if (url.pathname.endsWith('/repair')) { sent.repair.push(body); return r.fulfill({ json: { job: 'j', started: true } }); }
+    return r.fulfill({ status: 404, json: { message: 'not in this test' } });
+  });
+  const state = { processing: false, paused: false, progress: 0, desc: '', live_seq: 1 };
+  await page.route('**/api/progress', (r) => r.fulfill({ json: state }));
+  await page.routeWebSocket('**/ws/telemetry', () => {});
+  await openScreen(page, 'outputs');
+  await page.getByRole('button', { name: 'Go through clip_out.mp4' }).click();
+  const bench = page.getByTestId('review-bench');
+  await expect(bench.getByTestId('review-item')).toContainText('Not sure this is the person you chose, face track 1, frames 61–70');
+  await expect(bench.getByTestId('review-stage').getByRole('img')).toHaveCount(2);
+  await expect(bench.getByTestId('review-faces')).toContainText('Face track 1: not chosen, left alone');
+
+  await page.keyboard.press('ArrowRight');
+  await expect(bench.getByTestId('review-frame')).toContainText('frame 62');
+  await page.keyboard.press('ArrowDown');
+  await expect(bench.getByTestId('review-frame')).toContainText('frame 101');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('2');                 // right to leave alone, and on to the next open one
+  await expect(bench.getByTestId('review-item')).toContainText('Something covered the face');
+  Object.assign(state, { processing: true, started_at: Date.now() / 1000, progress: 0.1, desc: 'Processing frame 10 / 100' });
+  await expect(page.locator('html')).toHaveClass(/is-rendering/, { timeout: 15_000 });
+  await expect(bench.getByTestId('review-frame')).toContainText('frame 101');       // a render that starts does not lose the place
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'a phone during a render').toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  Object.assign(state, { processing: false, progress: 1, desc: 'Done' });
+  await expect(bench.getByTestId('review-summary')).toContainText('1 of 3 looked at');
+  expect(sent.resolve[0]).toMatchObject({ revision: 1, seqs: [1], resolution: 'abstain' });
+
+  await bench.getByRole('button', { name: 'Loop' }).click();
+  await expect.poll(() => sent.frames.has('output:106')).toBe(true);
+  await bench.getByRole('button', { name: 'Loop' }).click();
+  await bench.getByRole('button', { name: 'Changes' }).click();
+  await expect(bench.getByRole('img', { name: /Changed pixels/ })).toBeVisible();
+
+  await bench.getByRole('button', { name: /^Swapped/ }).click();
+  await expect(bench.getByTestId('review-repair')).toHaveCount(0);        // nothing to do before a decision
+  await bench.getByRole('button', { name: /Should not be swapped/ }).click();
+  await bench.getByTestId('review-repair').click();
+  const ask = page.getByTestId('two-step');
+  await expect(ask).toContainText('Frames 51–100 are encoded once more');
+  await page.getByTestId('two-step-cancel').click();
+  expect(sent.repair).toEqual([]);
+  await bench.getByTestId('review-repair').click();
+  await page.getByTestId('two-step-go').click();
+  await expect.poll(() => sent.repair.length).toBe(1);
+  expect(sent.repair[0]).toMatchObject({ id: review.id, revision: 3, seq: 3 });
+  expect(sent.repair[0].consent_attested).toBeUndefined();
+  await expect(page.getByTestId('two-step')).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).include('[data-testid="review-bench"]').analyze()).violations.map((v) => `${v.id}: ${v.nodes[0].html}`)).toEqual([]);
+  for (const width of [360, 768, 1600]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await bench.evaluate((el) => el.scrollWidth - el.clientWidth), `${width} px wide`).toBeLessThanOrEqual(0);
+    const go = await page.getByRole('button', { name: 'Go through clip_out.mp4' }).boundingBox();
+    expect(go.x + go.width, `the button at ${width} px`).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `page at ${width} px`).toBeLessThanOrEqual(0);
+  }
+  await bench.screenshot({ path: test.info().outputPath('bench.png') });
   expect(v2.errors).toEqual([]);
 });
 
