@@ -7,6 +7,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **Renders no longer fail at the last step.** The final signing step used two values it was never given (`defer_provenance`, `swap_model`), so every image and video render ended in an error.
+- **Hands and objects in front of a face stay sharp.** With the DFL XSeg, occluder, SAM2 and text masks, a hidden object was rebuilt from the 256 or 512 px swap crop. It is now copied from the original frame. Causes and limits: `docs/COMPOSITING_EDGES.md`.
+- **Restoring the mouth, eyes, gaze, creases or teeth, and lip-sync, no longer recolour a hand that covers them.**
+- **A face mostly hidden by a hand is no longer swapped over the hand** when occlusion masking is off. The mask-size floor now widens a mask only when the occluder also runs.
+- Restored mouths, eyes and teeth are mixed in linear light and rounded, so their soft edge no longer darkens.
+- With frontalization on, masks are now made from the crop that is actually pasted.
 - **A swap no longer changes the face of someone who was not selected.** The blend band used to lie half on their side, and a big swapped face could take skin that only a small face beside it covers. Their own pixels are now put back exactly after painting. The same holds for a selected face that is held back at the last moment. Where two outlines overlap, the pixel still goes to whichever face it lies deeper in. "First face" mode now protects the other faces too, when the tracking scan ran. Contract and limits: `docs/PIXEL_OWNERSHIP.md`.
 - **Mask pixels a model could not compute (NaN or infinite) now keep the original picture.** They were read as "nothing in the way", so the swap was painted there.
 - A face skipped because its faceset is empty now counts as not painted in the swap counts.

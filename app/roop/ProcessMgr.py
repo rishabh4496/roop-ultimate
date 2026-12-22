@@ -56,7 +56,7 @@ import roop.vr_util as vr
 
 from typing import Any, List, Callable
 from roop.typing import Frame, Face
-from roop.procmgr_masking import MaskingMixin, nonfrontal_routing_enabled
+from roop.procmgr_masking import EditSupport, MaskingMixin, keep_union, nonfrontal_routing_enabled
 from roop.nonfrontal import NonFrontalRouter
 from roop.procmgr_color import ColorTransferMixin
 from roop.procmgr_merger import MergerMixin
@@ -3742,7 +3742,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             v_op = getattr(audio_cache, 'viseme_openness_for_time', lambda t: 0.0)(t_s)
             from roop.oral_cavity import coarticulate_jawline_frame
             result = coarticulate_jawline_frame(result, target_face, phoneme_energy=p_en,
-                                               viseme_openness=v_op,
+                                               viseme_openness=v_op, region=region,
                                                strength=float(getattr(roop.globals, 'jaw_coarticulation_strength', 0.6) or 0.6))
         if getattr(roop.globals, 'oral_cavity_restore', True):
             from roop.oral_cavity import reconstruct_inner_mouth_geometry
@@ -6150,6 +6150,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # the same worker and get trimmed to someone else's geometry.
         self._tls.swap_model_mask = None
         self._tls._last_rux_occ = None
+        self._tls._floor_widened = None
 
         # ── Model output size (inswapper uses 128 × 128) ─────────────────────
         stage4 = getattr(self, 'stage4_settings', None)
@@ -6159,6 +6160,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         stage4_bundle = None
         stage4_keep = None
         stage4_brush = None
+        # Crop-space maps, 1 = keep the original. `plate_keep`: everything the older path composited
+        # back. `object_keep`: only objects and brushed exclusions, which later edits must also respect
+        # (a mask that keeps the mouth or eyes must not switch off lip-sync or an eye restore).
+        plate_keep = None
+        object_keep = None
         swap_p = next((p for p in self.processors if p.type == 'swap'), None)
         model_output_size = getattr(swap_p, 'model_output_size', 128)
 
@@ -6353,6 +6359,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
 
         # ── Option 2: Target frontalization ───────────────────────────────────
         M_frontal = None
+        _plain_aligned = aligned_img
         if (getattr(self.options, 'use_frontalization', False)
                 and tgt_lm68_crop is not None
                 and inputface is not None):
@@ -6648,6 +6655,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     try:
                         from roop.face_frontalize import defrontalize_crop
                         fake_frame = defrontalize_crop(fake_frame, M_frontal)
+                        aligned_img = _plain_aligned    # the masks below must see the crop that is pasted
                         _mm = getattr(self._tls, 'swap_model_mask', None)
                         if _mm is not None:
                             self._tls.swap_model_mask = defrontalize_crop(np.ascontiguousarray(_mm), M_frontal)
@@ -6735,6 +6743,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             border_fade=stage4.border_fade, gaussian_blur=stage4.gaussian_blur,
                             occluder_size=stage4.occluder_size, stabilize=stabilize)
                     _img_mask = 1.0 - stage4_bundle.final_alpha
+                    object_keep = keep_union(object_keep, xseg_keep)
                     continue
 
                 if (not _enh_stab_done and enhanced_frame is not None
@@ -6779,6 +6788,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     except Exception as _degrade_error:
                         _swallowed("roop/ProcessMgr.py:roto_inclusion", _degrade_error,
                                    "inclusion zone skipped for this face")
+                if _img_mask is not None:
+                    plate_keep = keep_union(plate_keep, _img_mask)
+                    if p.processorname not in ('mask_realityux', 'mask_faceparser'):
+                        object_keep = keep_union(object_keep, _img_mask)
                 # The mask calls above deliberately returned the raw targets.
                 # Composite exactly once per target, after optional temporal
                 # filtering, so no quality path observes the pre-filter mask.
@@ -7251,6 +7264,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         combined_can = np.maximum(combined_can, exc_can)
                     if inc_can is not None:
                         combined_can = combined_can * (1.0 - inc_can)
+                    object_keep = keep_union(object_keep, combined_can)
+                    plate_keep = keep_union(plate_keep, combined_can)
 
                     if stage4 is not None:
                         stage4_brush = combined_can
@@ -7302,6 +7317,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         combined_can = np.maximum(combined_can, exc_can)
                     if inc_can is not None:
                         combined_can = combined_can * (1.0 - inc_can)
+                    object_keep = keep_union(object_keep, combined_can)
+                    plate_keep = keep_union(plate_keep, combined_can)
 
                     if stage4 is not None:
                         stage4_brush = combined_can
@@ -7496,9 +7513,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 # M maps the frame onto the crop at orig_width; a crop that was
                 # not resized above pastes at scale 1.
                 scale_factor = 1 if _single_resample else int(upscale / orig_width)
-                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer, original_plate=plate)
+                result = self.paste_upscale(fake_frame, fake_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer, original_plate=plate,
+                                            plate_keep=plate_keep if stage4 is None else None)
             else:
-                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer, original_plate=plate)
+                result = self.paste_upscale(fake_frame, enhanced_frame, target_face.matrix, frame, scale_factor, mask_offsets, face_landmarks=face_lm, face_kps=face_kps, region=region, model_mask=model_mask, model_mask_weight=model_mask_weight, inplace=destination_is_private, target_face=target_face, appearance=_target_appearance, temporal_compositor=_compositor, track_id=_composite_tid, frame_index=_composite_frame_idx, occlusion_score=_composite_occlusion, motion=_composite_motion, stage4=stage4_layer, original_plate=plate,
+                                            plate_keep=plate_keep if stage4 is None else None)
         # Stage 6 Diagnostic View: None except inside a `/api/preview` asked for
         # diagnostics (roop/preview_diagnostics.py), so a render pays one read.
         _diag_sink = getattr(roop.globals, 'preview_diagnostics', None)
@@ -7548,6 +7567,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             except Exception as _e:
                 print(f'[debugdump] {_e!r}')
 
+        edit_region = (region if object_keep is None else
+                       EditSupport(region, object_keep, target_face.matrix, aligned_img.shape[1]))
         # Lip-sync and restore_original_mouth write the same bounding box, so at
         # most one of them may run. Decided once, here, ahead of both: the UI
         # hides the mouth-restore toggle while lip-sync is on and its tooltip
@@ -7591,7 +7612,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             if _mar >= _thresh:
                 mouth_cutout, mouth_bb, mouth_polygon = self.create_mouth_mask(target_face, plate, mask_offsets)
                 _hy, _hp = _head_angles()
-                result = self.apply_mouth_area(result, mouth_cutout, mouth_bb, mouth_polygon, mask_offsets[5], yaw=_hy, pitch=_hp, region=region)
+                result = self.apply_mouth_area(result, mouth_cutout, mouth_bb, mouth_polygon, mask_offsets[5], yaw=_hy, pitch=_hp, region=edit_region)
 
         # Eye restore. Read off globals rather than threaded through
         # ProcessOptions like restore_original_mouth is: that parameter is
@@ -7607,7 +7628,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 size=float(getattr(roop.globals, 'eyes_size_factor', 1.0) or 1.0),
                 rx=float(getattr(roop.globals, 'eyes_radius_x', 1.0) or 1.0),
                 ry=float(getattr(roop.globals, 'eyes_radius_y', 1.0) or 1.0),
-                yaw=_hy, pitch=_hp, region=region)
+                yaw=_hy, pitch=_hp, region=edit_region)
 
         # Phase 8: restore only the target regions during an expression event.
         # This is intentionally separate from whole-face temporal blending:
@@ -7627,7 +7648,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     size=float(getattr(roop.globals, 'eyes_size_factor', 1.0) or 1.0),
                     rx=float(getattr(roop.globals, 'eyes_radius_x', 1.0) or 1.0),
                     ry=float(getattr(roop.globals, 'eyes_radius_y', 1.0) or 1.0),
-                    yaw=_hy, pitch=_hp, region=region,
+                    yaw=_hy, pitch=_hp, region=edit_region,
                     eye_strengths=_eye_strengths)
             _mouth_strength = float(_expression_plan.get('mouth_strength', 0.0) or 0.0)
             if (not _restore_mouth and not lipsync_wins and not _mouth_fallback
@@ -7637,7 +7658,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 _hy, _hp = _head_angles()
                 result = self.apply_mouth_area(
                     result, mouth_cutout, mouth_bb, mouth_polygon,
-                    mask_offsets[5], yaw=_hy, pitch=_hp, region=region,
+                    mask_offsets[5], yaw=_hy, pitch=_hp, region=edit_region,
                     strength=_mouth_strength)
 
         # Stage 11 Expression & Gaze Fidelity (roop/expression_fidelity.py). Both are bit-exact no-ops at 0.
@@ -7649,9 +7670,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 _kps = getattr(target_face, 'kps', None)
                 _hy, _hp = _head_angles()
                 if _pgr > 0.0:
-                    result = _ef.retain_iris_pupil(result, plate, _kps, _pgr, yaw=_hy, pitch=_hp, region=region)
+                    result = _ef.retain_iris_pupil(result, plate, _kps, _pgr, yaw=_hy, pitch=_hp, region=edit_region)
                 if _mer > 0.0:
-                    result = _ef.restore_micro_expression(result, plate, _kps, _mer, yaw=_hy, pitch=_hp, region=region)
+                    result = _ef.restore_micro_expression(result, plate, _kps, _mer, yaw=_hy, pitch=_hp, region=edit_region)
             except Exception as e:
                 bar_write(f"[ProcessMgr] expression fidelity failed: {e}")
 
@@ -7692,8 +7713,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             _hy, _hp = _head_angles()
                             result = self.apply_mouth_area(result, lipsync_cutout, mouth_bb, mouth_polygon,
                                                            mask_offsets[5], yaw=_hy, pitch=_hp,
-                                                           region=region)
-                            result = self._finish_lipsync_coart(result, plate, target_face, audio_cache, t_s, coart_mode, region)
+                                                           region=edit_region)
+                            result = self._finish_lipsync_coart(result, plate, target_face, audio_cache, t_s, coart_mode, edit_region)
 
             except Exception as e:
                 bar_write(f"[ProcessMgr] lip-sync failed: {e}")
@@ -7719,11 +7740,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 # `repair=_oral`: with the automatic repair OFF, the opt-in wide-mouth mode must not
                 # smuggle it back in on ordinary frames.
                 result = reconstruct_inner_mouth_geometry(result, plate, target_face,
-                                                         region=region, force_wide=_force_mouth,
+                                                         region=edit_region, force_wide=_force_mouth,
                                                          repair=_oral)
             else:
                 result = self.preserve_visible_teeth(result, plate, target_face,
-                                                      region=region)
+                                                      region=edit_region)
 
 
         # ── Face-shape reshape (post-composite) ───────────────────────────────
