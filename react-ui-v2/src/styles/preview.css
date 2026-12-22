@@ -91,13 +91,13 @@
 .pv-item-on { color: var(--accent-2); }
 
 /* ── Overlays on the canvas ────────────────────────────────────────────── */
-.pv-hud { left: 12px; top: 12px; max-width: calc(100% - 24px); flex-wrap: wrap; transition: opacity 0.25s; }
+.pv-hud { left: 12px; top: 12px; max-width: calc(50% - 160px); flex-wrap: wrap; transition: opacity 0.25s; }
 .pv-ab { right: 12px; top: 12px; }
 .pv-blend { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.78); border: 1px solid var(--rule-strong); font-size: 11px; color: #fff; }
 .pv-blend input { width: 180px; accent-color: var(--accent-2); }
 .pv-status { left: 12px; bottom: 12px; max-width: calc(100% - 200px); transition: opacity 0.25s; }
 .pv-status:empty { display: none; }
-@container pvc (max-width: 520px) { .pv-hud-more { display: none; } }
+@container pvc (max-width: 1000px) { .pv-hud-more { display: none; } }
 
 .pv-skel {
   position: absolute; inset: 0; z-index: 5; pointer-events: none;
@@ -242,4 +242,12 @@
 .pv-idle .pv-inspect { opacity: 0.35; }
 .pv-fs .pv-inspect { top: 56px; }
 .pv-fs .pv-diag-legend { top: 92px; }
-@container pvc (max-width: 620px) { .pv-inspect .chip span { display: none; } }
+/* Too narrow for both in one row: the frame line first, the view switch under it. */
+@container pvc (max-width: 680px) {
+  .pv-inspect .chip span { display: none; }
+  .pv-hud { max-width: calc(100% - 24px); }
+  .pv-inspect { left: 12px; top: 46px; transform: none; }
+  .pv-diag-legend { top: 82px; }
+  .pv-fs .pv-inspect { top: 90px; }
+  .pv-fs .pv-diag-legend { top: 126px; }
+}

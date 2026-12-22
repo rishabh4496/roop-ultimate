@@ -120,6 +120,7 @@ export const SCREENS = [
   { route: 'history', root: 'history' },
   { route: 'settings', root: 'settings' },
   { route: 'live', root: 'live' },
+  { route: 'model-center', root: 'model-center' },
 ];
 const rootOf = (route) => SCREENS.find((s) => s.route === route)?.root || route;
 

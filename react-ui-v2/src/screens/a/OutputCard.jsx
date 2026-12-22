@@ -52,8 +52,8 @@ export function GridCard({ f, selected, anySelected, duration, run, onActivate, 
       onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <button type="button" className="sa-card-media" aria-label={`View ${f.name}`} onClick={(e) => onActivate(f, e)}>
         <Thumb f={f} hover={hover} />
-        <span className="absolute bottom-2 left-2 badge badge-dim bg-black/65">{video ? <Film size={11} /> : f.kind === 'image' ? <ImageIcon size={11} /> : <File size={11} />} {f.kind}</span>
-        {video && duration ? <span className="absolute bottom-2 right-2 badge badge-dim bg-black/65 tnum">{clock(duration)}</span> : null}
+        <span className="absolute bottom-2 left-2 badge badge-dim !bg-black/80">{video ? <Film size={11} /> : f.kind === 'image' ? <ImageIcon size={11} /> : <File size={11} />} {f.kind}</span>
+        {video && duration ? <span className="absolute bottom-2 right-2 badge badge-dim !bg-black/80 tnum">{clock(duration)}</span> : null}
       </button>
       <CheckBox className={`sa-card-check ${anySelected || selected ? 'sa-show' : ''}`} checked={selected} label={`Select ${f.name}`} onToggle={(e) => onToggle(f, e)} />
       <div className="sa-card-acts">

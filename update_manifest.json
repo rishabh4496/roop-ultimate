@@ -59,7 +59,7 @@
     "app/update_manager.py": "f6e0f5f36cd3527362edff48cef96bec9094ff71c4e5ec043b1a6a05f5027265",
     "app/verify_ort.py": "d4bd68188f6149a3feb5d617c635e4966d35bd4c309f4239b100892f5b85bb64",
     "react-ui-v2/package-lock.json": "0c048994afc04cee72b2d4504d2529cef1b9d86ebe81dba8a8dff4e0b35a962e",
-    "react-ui-v2/package.json": "71c6619404992bf891a89c28683a3e56a9ad780ef2cc30988eeba20ff20e57e7",
+    "react-ui-v2/package.json": "25a31b52467649a84ac476eb2b05e8e036cf0ac8e89915eaae773b3f2df85a85",
     "react-ui/package-lock.json": "b4c0ca82d1fad70fdb39209ff84c8f949671ec0bc7c2739db60f8f43ca9ab87d",
     "react-ui/package.json": "67143ee4696a870b4104e8e3211e5ac89de39f00282f4704885274bdb219ca90",
     "react-ui/scripts/verify-build.mjs": "d7c7b89886ade426690c1c522f8090b2d1d607743cf010291e2b1fb834668cf7",

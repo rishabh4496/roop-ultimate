@@ -22,7 +22,7 @@
   --ink-3: #18181c;
   --fg: #f5f5f5;
   --fg-dim: #c3c4c7;
-  --fg-faint: #7d7e85;
+  --fg-faint: #92939a;
   --rule: rgba(255, 255, 255, 0.08);
   --rule-strong: rgba(255, 255, 255, 0.15);
   --ok: #4ade80;
@@ -133,7 +133,7 @@ code, kbd, .mono { font-family: var(--font-mono); font-variant-ligatures: none; 
 .btn-warn:hover:not(:disabled) { background: color-mix(in oklab, var(--warn) 85%, white); }
 /* Shimmer: the primary action. A sheen sweeps across; a glow breathes underneath. */
 .btn-primary {
-  position: relative; overflow: hidden; color: #fff; border-color: transparent;
+  position: relative; overflow: hidden; color: #14040f; border-color: transparent;
   background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent) 55%, var(--accent-2)));
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent), 0 10px 30px -8px color-mix(in oklab, var(--accent) 70%, transparent);
 }
@@ -162,7 +162,7 @@ code, kbd, .mono { font-family: var(--font-mono); font-variant-ligatures: none; 
 .input:hover, .select:hover { border-color: rgba(255, 255, 255, 0.24); }
 .input:focus, .select:focus { border-color: var(--accent-2); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent-2) 20%, transparent); }
 
-.range { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent; }
+.range { -webkit-appearance: none; appearance: none; width: 100%; height: 24px; background: transparent; }
 .range::-webkit-slider-runnable-track {
   height: 4px; border-radius: 99px;
   background: linear-gradient(90deg, var(--accent) 0 var(--fill, 50%), rgba(255, 255, 255, 0.12) var(--fill, 50%) 100%);
@@ -183,7 +183,7 @@ code, kbd, .mono { font-family: var(--font-mono); font-variant-ligatures: none; 
 .switch.on i { transform: translateX(15px); background: #fff; box-shadow: 0 0 10px var(--accent); }
 
 .chip {
-  display: inline-flex; align-items: center; gap: 0.3rem; height: 1.45rem; padding: 0 0.5rem; border-radius: 7px;
+  display: inline-flex; align-items: center; gap: 0.3rem; height: 1.5rem; padding: 0 0.5rem; border-radius: 7px;
   font-family: var(--font-mono); font-size: 11px; color: var(--fg-dim); border: 1px solid var(--rule);
   background: rgba(255, 255, 255, 0.025); white-space: nowrap; transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
@@ -320,6 +320,7 @@ html.no-sunray .sunray { animation: none; background: none; color: inherit; }
 .tl-tick { position: absolute; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.18); }
 .tl-tick.major { background: rgba(255, 255, 255, 0.4); }
 .tl-tick span { position: absolute; bottom: 8px; left: 4px; white-space: nowrap; }
+.tl-track { position: relative; }
 .tl-strip { position: relative; height: 58px; border-radius: 10px; overflow: hidden; background: #050507; border: 1px solid var(--rule-strong); cursor: crosshair; }
 .tl-strip img { height: 100%; object-fit: cover; flex: 1 1 0; min-width: 0; opacity: 0.85; transition: opacity 0.3s; }
 .tl-out { position: absolute; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.62); backdrop-filter: grayscale(1); -webkit-backdrop-filter: grayscale(1); pointer-events: none; }
@@ -328,6 +329,7 @@ html.no-sunray .sunray { animation: none; background: none; color: inherit; }
   position: absolute; top: -2px; bottom: -2px; width: 12px; z-index: 4; cursor: ew-resize; border-radius: 4px;
   background: var(--accent-2); box-shadow: 0 0 12px var(--accent-2);
 }
+.tl-handle::before { content: ''; position: absolute; inset: 0 -6px; }
 .tl-handle::after { content: ''; position: absolute; inset: 18px 4px; border-left: 1px solid rgba(0,0,0,.5); border-right: 1px solid rgba(0,0,0,.5); }
 .tl-playhead { position: absolute; top: -8px; bottom: -6px; width: 2px; z-index: 5; background: #fff; box-shadow: 0 0 10px var(--accent), 0 0 24px var(--accent); pointer-events: none; }
 .tl-playhead::before { content: ''; position: absolute; top: -2px; left: 50%; width: 12px; height: 12px; transform: translateX(-50%) rotate(45deg); border-radius: 3px; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
@@ -411,7 +413,7 @@ html.no-sunray .sunray { animation: none; background: none; color: inherit; }
 .v2-term-resize { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: ns-resize; z-index: 2; }
 .v2-term-bar { display: flex; align-items: center; gap: 0.6rem; min-height: 32px; padding: 0 0.75rem; border-bottom: 1px solid var(--rule); min-width: 0; }
 .v2-term.is-closed .v2-term-bar { border-bottom: 0; }
-.v2-term-toggle { display: flex; align-items: center; gap: 0.6rem; flex: none; color: rgba(255, 255, 255, 0.75); }
+.v2-term-toggle { display: flex; align-items: center; gap: 0.6rem; flex: none; min-height: 24px; color: rgba(255, 255, 255, 0.75); }
 .v2-term-toggle:hover { color: #fff; }
 .v2-term-dots { display: inline-flex; gap: 5px; }
 .v2-term-dots i { width: 9px; height: 9px; border-radius: 999px; background: #ff5f57; display: block; }
@@ -423,11 +425,11 @@ html.no-sunray .sunray { animation: none; background: none; color: inherit; }
 .v2-term-filters { display: flex; gap: 0.3rem; flex-wrap: wrap; min-width: 0; }
 .v2-term-tick { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 11px; color: rgba(255, 255, 255, 0.7); white-space: nowrap; }
 .v2-term-tick b { color: var(--fx-sky); }
-.v2-term-tick.is-idle { color: rgba(255, 255, 255, 0.4); }
+.v2-term-tick.is-idle { color: var(--fg-faint); }
 @media (max-width: 640px) { .v2-term-tick { display: none; } }
 .v2-dot-live { width: 7px; height: 7px; border-radius: 999px; background: var(--ok); animation: live 1.6s ease-out infinite; }
 .v2-term-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0.4rem 0.75rem; position: relative; }
-.v2-term-empty { color: rgba(255, 255, 255, 0.35); padding: 0.5rem 0; }
+.v2-term-empty { color: var(--fg-faint); padding: 0.5rem 0; }
 .v2-term-line { display: grid; grid-template-columns: 4.6rem 1rem 6rem minmax(0, 1fr); align-items: baseline; gap: 0.25rem; padding: 1px 0; white-space: pre-wrap; word-break: break-word; }
 .v2-term-line:hover { background: rgba(255, 255, 255, 0.025); }
 .v2-term-t { color: rgba(255, 255, 255, 0.3); font-variant-numeric: tabular-nums; }
@@ -522,8 +524,8 @@ html.no-sunray .sunray { animation: none; background: none; color: inherit; }
 }
 
 /* Stage 6 scene keyframe markers (studio/SceneMarkers.jsx): the scene-cut line plus a clickable diamond. */
-.tl-scene-lane { position: relative; height: 14px; margin-top: 2px; }
-.tl-scene-mark { position: absolute; top: 1px; width: 12px; height: 12px; margin-left: -6px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.tl-scene-lane { position: relative; height: 24px; }
+.tl-scene-mark { position: absolute; top: 0; width: 24px; height: 24px; margin-left: -12px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
 .tl-scene-mark svg { color: var(--warn); fill: rgba(0, 0, 0, 0.6); }
 .tl-scene-mark:hover svg { color: #fff; }
 .tl-scene-mark.keyed svg { color: var(--accent-2); fill: var(--accent-2); }
@@ -586,10 +588,9 @@ html[data-motion="instant"].ws-curtain::after { display: none; }
 html[data-motion="instant"] *, html[data-motion="instant"] *::before, html[data-motion="instant"] *::after { animation: none !important; transition: none !important; }
 html[data-motion="quiet"] .v2-grain, html[data-motion="quiet"] .btn-primary::before { display: none; animation: none; }
 
-/* The style deck: fixed bottom-right, above the status bar when it is shown. */
-.ws-deck { position: fixed; right: 12px; bottom: calc(var(--sh-status-h, 0px) + 12px); z-index: 70;
-  display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 24px); }
-.ws-drawer { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(320px, calc(100vw - 24px));
+/* The style deck sits in the top bar; its drawer hangs from the bar's right edge, whatever is next to the button. */
+.ws-deck { display: flex; flex: none; align-items: center; gap: 6px; }
+.ws-drawer { position: absolute; right: 12px; top: calc(100% + 8px); width: min(320px, calc(100vw - 24px));
   display: grid; gap: 4px; padding: 10px; border-radius: var(--ws-radius, 14px); border: 1px solid var(--rule-strong);
   background: var(--ink-2); box-shadow: 0 24px 60px -30px #000; max-height: 70vh; overflow: auto; }
 .ws-option { display: flex; align-items: center; gap: 8px; padding: 5px 6px; text-align: left; font-size: 12px; color: var(--fg);
@@ -602,3 +603,12 @@ html[data-motion="quiet"] .v2-grain, html[data-motion="quiet"] .btn-primary::bef
 .ws-thumb i:nth-child(4) { grid-column: 1 / -1; }
 .ws-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-dim); }
 .ws-row .select { width: auto; flex: 1; }
+
+/* High-contrast mode replaces every background, which is all that some controls are drawn with. */
+@media (forced-colors: active) {
+  .range { appearance: auto; -webkit-appearance: auto; }
+  .switch i { background: ButtonText; }
+  .switch.on i { background: Highlight; }
+  .lay-gutter::before, .sb-handle::before, .tl-playhead, .tl-handle, .bar > i { background: Highlight; }
+  .chip.on, .tile.selected, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

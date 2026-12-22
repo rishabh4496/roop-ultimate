@@ -57,7 +57,8 @@ export function NumberTicker({ value, decimals = 0, className = '', suffix = '' 
 export function SplitText({ text, className = '', stagger = 22 }) {
   const chars = useMemo(() => Array.from(String(text ?? '')), [text]);
   return (
-    <span className={className} aria-label={text} key={text}>
+    <span className={className} key={text}>
+      <span className="sr-only">{text}</span>
       {chars.map((c, i) => (
         <span key={i} aria-hidden="true" className="split-char"
           style={{ animationDelay: `${i * stagger}ms`, '--p': `${chars.length > 1 ? (i / (chars.length - 1)) * 100 : 0}%` }}>

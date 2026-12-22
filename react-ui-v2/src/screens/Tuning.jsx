@@ -381,7 +381,7 @@ export function TrtCachePanel() {
     <Panel title="TensorRT engines" accent={`${d.total_mb} MB`} data-testid="trt-cache"
       actions={<button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Refresh" onClick={load} disabled={!!busy}><RefreshCw size={13} /></button>}>
       <div className="flex flex-wrap items-center gap-2 text-[12px]"><Cpu size={13} style={{ color: tone }} /><span style={{ color: tone }} data-testid="trt-status">{label}</span>{d.active_engines > 0 && <span className="text-[var(--fg-faint)]">· {d.active_engines} active engine(s)</span>}</div>
-      <div className="mt-2 max-h-48 overflow-y-auto">
+      <div className="mt-2 max-h-48 overflow-y-auto" role="region" aria-label="Engine files" tabIndex={0}>
         <table className="w-full text-left font-mono text-[11px]">
           <tbody>
             {(d.namespaces || []).filter((r) => r.size_mb > 0).map((r) => (

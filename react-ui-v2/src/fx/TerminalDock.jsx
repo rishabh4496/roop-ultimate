@@ -245,7 +245,7 @@ export default function TerminalDock({ progress, onNavigate, tabs, onOpenPalette
           aria-expanded={open} aria-label={open ? 'Collapse terminal (Ctrl `)' : 'Expand terminal (Ctrl `)'}
           title="Terminal (Ctrl `)">
           <span className="v2-term-dots" aria-hidden="true"><i /><i /><i /></span>
-          <span className="v2-term-title">roop<span className="text-[var(--fx-sky)]">@</span>ultimate<span className="opacity-50">:~$</span> tail -f engine.log</span>
+          <span className="v2-term-title">roop<span className="text-[var(--fx-sky)]">@</span>ultimate<span className="opacity-70">:~$</span> tail -f engine.log</span>
         </button>
 
         {!open && latest && (

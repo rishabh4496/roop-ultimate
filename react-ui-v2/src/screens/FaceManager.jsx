@@ -146,7 +146,7 @@ function Builder({ detectors, onChanged, focus, setFocus, buckets }) {
       <SplitPane id="facemgr-detail" side="second" initial={280} min={200} max={560} label="Resize the face grid and the face view" className="mt-2">
         <div className="min-w-0">
           <ResizeBox id="facemgr-grid" initial={300} min={140} max={900} label="Resize the face grid">
-            <div ref={grid} className="sb-facegrid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${thumb}px, 1fr))` }} role="listbox" aria-multiselectable="true" aria-label="Faces in the faceset" tabIndex={0}
+            <div ref={grid} className="sb-facegrid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${thumb}px, 1fr))` }} {...(faces.length ? { role: 'listbox', 'aria-multiselectable': true, 'aria-label': 'Faces in the faceset', tabIndex: 0 } : {})}
               aria-activedescendant={focusIdx >= 0 ? `fm-face-${focusIdx}` : undefined} onKeyDown={onGridKey} data-testid="facemgr-grid">
               {faces.map((src, i) => {
                 const s = scores[i];

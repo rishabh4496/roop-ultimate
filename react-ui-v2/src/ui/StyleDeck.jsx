@@ -1,7 +1,7 @@
 // The workstation style deck: previous / next, and a drawer of twelve static thumbnails.
-// Alt+[ and Alt+] step, Alt+S opens the drawer; all three are also visible buttons. Thumbnails are
+// Alt+[ and Alt+] step, Alt+S opens the drawer; the drawer is always a button, the steps are from 1536 px up. Thumbnails are
 // static (no running workstation), so the drawer costs nothing while it is closed.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Palette } from 'lucide-react';
 import { WORKSTATIONS, useWorkstation } from './workstations';
 import { useFxStore } from '../fx/fxStore';
@@ -14,6 +14,8 @@ export default function StyleDeck() {
   const go = useWorkstation((s) => s.go);
   const choose = useWorkstation((s) => s.choose);
   const [open, setOpen] = useState(false);
+  const wrap = useRef(null);
+  const button = useRef(null);
   const detentAudio = useFxStore((s) => s.detentAudio);
   const motion = useFxStore((s) => s.motionMode);
   const setFx = useFxStore((s) => s.setFx);
@@ -22,7 +24,11 @@ export default function StyleDeck() {
   useEffect(() => {
     const onKey = (e) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || isTyping(e.target)) return;
-      if (open && e.key === 'Escape') { setOpen(false); return; }
+      if (open && e.key === 'Escape') {
+        if (wrap.current?.contains(document.activeElement)) button.current?.focus();
+        setOpen(false);
+        return;
+      }
       if (!e.altKey || e.shiftKey) return;
       if (e.code === 'BracketLeft') { e.preventDefault(); go(-1); }
       else if (e.code === 'BracketRight') { e.preventDefault(); go(1); }
@@ -32,18 +38,25 @@ export default function StyleDeck() {
     return () => window.removeEventListener('keydown', onKey);
   }, [go, open]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
   const current = WORKSTATIONS.find((w) => w.id === id);
   const pick = (fn) => { fn(); playDetent(); };
 
   return (
-    <section className="ws-deck" aria-label="Workstation style">
-      <button type="button" className="btn btn-sm btn-icon" aria-label="Previous style" title="Previous style (Alt+[)"
+    <section ref={wrap} className="ws-deck" aria-label="Workstation style">
+      <button type="button" className="btn btn-sm btn-icon max-2xl:!hidden" aria-label="Previous style" title="Previous style (Alt+[)"
         onClick={() => pick(() => go(-1))}><ChevronLeft size={14} /></button>
-      <button type="button" className="btn btn-sm" aria-expanded={open} aria-controls="ws-drawer"
-        title="Style drawer (Alt+S)" onClick={() => setOpen((o) => !o)}>
-        <Palette size={13} /> <span className="tnum">{current.id}</span> {current.name}
+      <button ref={button} type="button" className="btn btn-sm" aria-expanded={open} aria-controls={open ? 'ws-drawer' : undefined}
+        aria-label={`Style drawer: ${current.id} ${current.name}`} title={`${current.name} - style drawer (Alt+S)`} onClick={() => setOpen((o) => !o)}>
+        <Palette size={14} /> <span className="max-2xl:hidden"><span className="tnum">{current.id}</span> {current.name}</span>
       </button>
-      <button type="button" className="btn btn-sm btn-icon" aria-label="Next style" title="Next style (Alt+])"
+      <button type="button" className="btn btn-sm btn-icon max-2xl:!hidden" aria-label="Next style" title="Next style (Alt+])"
         onClick={() => pick(() => go(1))}><ChevronRight size={14} /></button>
       {open && (
         <div id="ws-drawer" className="ws-drawer" role="group" aria-label="Workstation styles">

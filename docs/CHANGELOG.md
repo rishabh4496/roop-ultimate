@@ -7,6 +7,11 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **The style switcher is in the top bar, and its list opens inside the window.** Its fixed corner position put it off the top of the page, or under the terminal bar when effects were off.
+- **The timeline and its In and Out handles work from the keyboard:** arrow keys, Shift for 10 frames, Home and End. The picture of the hovered frame is visible again; the strip used to cut it off.
+- **Text is easier to read in every style.** "Start render" was white on pink at about 2.5:1 and is now dark; faint text, the terminal bar and the output badges are lighter or have a darker backing.
+- **On a phone or at 200% zoom** the Models screen no longer runs off the side, small buttons are at least 24 px, and the frame line and view switch no longer overlap.
+- **The empty band above the page header is gone.**
 - **An open tab follows the engine again after it restarts.** It used to ignore every status until the page was reloaded.
 - **Pressing Start or Add to queue again after a lost answer no longer runs it twice.** The engine remembers the last 200 commands by id (`docs/audits/2027-v5/P5A.md`).
 - **Start saves pending settings first.** If the engine refuses one, nothing starts and the setting is named. Before, the render ran with the old value.
