@@ -2,6 +2,7 @@ from roop.degrade import swallowed as _swallowed
 from roop import gpu_recovery as _gpu_recovery
 from roop import stage_telemetry as _stage_telemetry
 import gc
+import math
 import os
 from copy import copy
 import cv2
@@ -74,14 +75,15 @@ from roop.one_euro import _MAX_WARMUP as _MAX_STAB_WARMUP, StreamingStabilizatio
 from roop.face_overlap import actor_territory, build_regions as build_face_regions, FaceRegion
 from roop.ownership_receipt import (CONFIDENTLY_PROTECTED, OBSERVED_VISIBLE, UNCERTAIN,
                                     build_ownership_receipt, restore_protected)
-from roop import face_contact
+from roop import face_contact, face_ledger
 from roop import recognizer_adaface as _ada
+from roop.quality_event import QualityStatus
 from roop.track_permission import TrackPermission, TrackStatusBook, get_track_permission
 from roop.target_selection import (normalize_target_selection, resolve_processing_selection,
                                    selection_group_ids)
 from roop import live_preview as _live_preview
 from roop.procmgr_runtime import selected_hold_dist as _selected_hold_dist
-from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_WITHHELD, AUDIT_STATUS, AUDIT_CONF_BY_TRACK, AUDIT_OCC_CARRY, LOCK_MIN_DET, VERIFY_SWAP, VERIFY_MIN_OFFAXIS, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, set_runtime_monitor, set_detailed_profiler
+from roop.procmgr_runtime import AUDIT_BOUND_CHILD as _BOUND_CHILD, AUDIT_UNBOUND_CHILD as _UNBOUND_CHILD, _PROFILE, _SELECTED_HOLD_DIST, _UNBOUND_SAME_PERSON, _TRACK_VETO_DIST, _TRACK_VETO_MARGIN, _TRACK_VETO_SINGLE, _TRACK_EMB_MAX, _DEBUG_MATCH, COLOR_RESET, COLOR_CYAN, COLOR_YELLOW, COLOR_PURPLE, _prof, _prof_report, _prof_reset, _gpu_guard, PROGRESS_BAR_FORMAT, wait_while_paused, pause_controller, pause_scope, pause_aware, ChunkedProgress, bar_write, publish_eta as _publish_eta, _audit_hit, audit_over_threshold as _audit_over_threshold, audit_frame_seen, audit_detect_frame_begin, audit_detect_miss, audit_face_begin, audit_faces_end, last_refusal, _audit_swapped_gapfill, _audit_reset, _audit_report, audit_frame_failed, VETO_SOURCE_REUSED, VETO_SINGLE_ABS, VETO_OTHER_FITS, VETO_FAR_FROM_OWN, AUDIT_SWAP_MOVED, AUDIT_WITHHELD, AUDIT_STATUS, AUDIT_CONF_BY_TRACK, AUDIT_OCC_CARRY, LOCK_MIN_DET, VERIFY_SWAP, VERIFY_MIN_OFFAXIS, VERIFY_AWAY_YAW, VERIFY_AWAY_MOVED_TOL, VERIFY_AWAY_SHAPE_TOL, set_runtime_monitor, set_detailed_profiler
 from roop.stage_profiler import StageProfiler
 from roop.runtime_optimizer import RuntimeOptimizer, RuntimeMonitor, SafeAdaptiveController
 from roop.runtime_scheduler import UnifiedRuntimeScheduler
@@ -147,6 +149,26 @@ def _owned_fallback_frame(frame):
     except Exception as _degrade_error:
         _swallowed("roop/ProcessMgr.py:71", _degrade_error, "fallback continued")
         return frame
+
+
+def _whole_box(bbox):
+    """`bbox` as four ints, or () when there is none or it is not finite."""
+    box = () if bbox is None else tuple(float(v) for v in bbox)
+    return tuple(int(round(v)) for v in box) if all(math.isfinite(v) for v in box) else ()
+
+
+def _changed_share(image, plate, bbox):
+    """Share (0..1) of the values inside `bbox` that differ from the original."""
+    height, width = plate.shape[:2]
+    box = _whole_box(bbox)
+    if not box:
+        return 0.0
+    x0, y0, x1, y1 = box
+    window = slice(max(0, y0), max(0, min(height, y1))), slice(max(0, x0), max(0, min(width, x1)))
+    if image.shape != plate.shape or plate[window].size == 0:
+        return 0.0
+    diff = cv2.absdiff(image[window], plate[window])
+    return cv2.countNonZero(diff.reshape(diff.shape[0], -1)) / float(diff.size)
 
 
 def _face_occluded_frac(face):
@@ -758,6 +780,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # learned runtime estimator to derive average faces/frame (density).
         self.total_swaps = 0
         self.total_withheld = 0
+        self.face_ledger = None     # roop.face_ledger.FaceLedger of the running video; None outside one
         # Latches the profile/occluded mask route per face (ROOP_NONFRONTAL_MASK=auto).
         self._nonfrontal_router = NonFrontalRouter()
         # Set by core.live_swap on the shared preview ProcessMgr: preview
@@ -1954,6 +1977,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     # array. This also covers CUDA/ORT, OpenCV, and model errors.
                     err_str = str(exc)
                     audit_frame_failed(exc)
+                    self._void_faces(frame_idx, *self._failure(exc))
                     if _gpu_recovery.is_fatal_cuda_error(exc):
                         roop.globals.processing = False
                         bar_write(
@@ -2165,6 +2189,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             except Exception as exc:
                 message = str(exc)
                 audit_frame_failed(exc)
+                self._void_faces(frame_idx, *self._failure(exc))
                 if _gpu_recovery.is_fatal_cuda_error(exc):
                     roop.globals.processing = False
                     bar_write('[ProcessMgr] fatal GPU error at scheduler frame %s '
@@ -2518,6 +2543,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             if 0 <= frame_idx < len(active_mask):
                 if not active_mask[frame_idx]:
                     self._count_stage3('passthrough_frames')
+                    self._tls.face_rows = ()
+                    self._record_faces(frame_idx)
                     return frame
                 # Active range entry: flush temporal buffers if previous frame was inactive
                 if frame_idx > 0 and not active_mask[frame_idx - 1]:
@@ -2553,8 +2580,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self._tls.zero_swap_expected = None
         self._tls.withheld = 0
         self._tls.ownership_receipts = ()
+        self._tls.face_rows = ()
         num_swapped, resimg = self.swap_faces(
             frame, None, stabilize=getattr(self, '_stab_active', False), frame_idx=frame_idx)
+        self._record_faces(frame_idx)
+        if num_swapped == 0 and any(row.changed for row in self._tls.face_rows):
+            self._void_faces(frame_idx, 'the frame was dropped after swapping')     # VR: one eye only
         # `num_swapped` stays the planned count: it picks the no-face policy, and a
         # withheld face keeps its original pixels rather than triggering a retry.
         committed = self._committed_swaps(num_swapped)
@@ -2574,8 +2605,15 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             if committed > 0:
                 self._count_stage3('swapped_frames')
             temp_frame = self._apply_roto_exclusions(resimg, frame, frame_idx)
+            if getattr(roop.globals, 'roto_polygons', None):
+                self._tls.face_rows = tuple(
+                    row._replace(status=QualityStatus.NO_TARGET, reason=face_ledger.EXCLUDED_ZONE, changed=0.0)
+                    if row.changed and not _changed_share(temp_frame, frame, row.box) else row
+                    for row in self._tls.face_rows)
+                self._record_faces(frame_idx)
             if roop.globals.no_face_action == eNoFaceAction.SKIP_FRAME_IF_DISSIMILAR:
                 if len(self.input_face_datas) > num_swapped:
+                    self._void_faces(frame_idx, 'the frame was skipped by the no-face setting')
                     return None
             self.num_frames_no_face = 0
             # A last-frame copy is only observable for USE_LAST_SWAPPED. Avoid
@@ -2603,6 +2641,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             if self.last_swapped_frame is not None and self.num_frames_no_face < self.options.max_num_reuse_frame:
                 self.num_frames_no_face += 1
                 ret = self.last_swapped_frame.copy()
+                self._void_faces(frame_idx, 'an earlier swapped frame was repeated', QualityStatus.STALE_GENERATION)
                 self._publish_live(ret)
                 return ret
             self._publish_live(frame)
@@ -2637,6 +2676,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             self._publish_live(frame)
             return frame
         result = self.retry_rotated(frame)          # RETRY_ROTATED
+        self._record_faces(frame_idx)               # boxes are the turned frame's
         # Already enforced, but on the turned frame: not this frame's coordinates.
         self._tls.ownership_receipts = None
         self._publish_live(result)
@@ -3054,7 +3094,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     finally:
                         self._tls.stage_count_off = False
                 if pristine is None:
-                    result = _once(frame, counted=False)   # warm-up priming: its frames are discarded, nothing to rescue
+                    self._tls.pass_is_discarded = True
+                    try:
+                        result = _once(frame, counted=False)   # warm-up priming: its frames are discarded, nothing to rescue
+                    finally:
+                        self._tls.pass_is_discarded = False
                 else:
                     # A device out-of-memory error reruns the frame alone after the caches are flushed
                     # (roop/gpu_recovery.py). `pristine` is the caller's untouched snapshot - the failed
@@ -3493,6 +3537,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 return
                         except Exception as _degrade_error:
                             audit_frame_failed(_degrade_error)
+                            self._void_faces(gi, *self._failure(_degrade_error))
                             if _gpu_recovery.is_fatal_cuda_error(_degrade_error):
                                 roop.globals.processing = False
                                 bar_write(
@@ -4053,9 +4098,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         state = 'no permission record' if permission is None else (
             permission.refusal_reason or permission.visibility_state)
         _audit_hit(AUDIT_WITHHELD + state)
-        self._count_unpainted()
+        # Visible and permitted, yet not for this frame: the permission is an old one.
+        self._count_unpainted(face_ledger.OLD_PERMISSION if state == 'visible' else state)
 
-    def _count_unpainted(self):
+    def _count_unpainted(self, reason=face_ledger.DISCARDED):
+        self._tls.unpainted_reason = reason
         self.total_withheld = getattr(self, 'total_withheld', 0) + 1
         self._tls.withheld = getattr(self._tls, 'withheld', 0) + 1
 
@@ -4063,7 +4110,46 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         """Of this frame's planned swaps, how many reached the output."""
         return max(0, planned - getattr(self._tls, 'withheld', 0))
 
+    def _note_faces(self, faces):
+        """Leave one FaceRow per face of this frame in `_tls.face_rows`, from its permission and what was painted."""
+        paint = getattr(self._tls, 'paint_outcomes', None) or {}
+        rows = []
+        for face in faces:
+            permission = get_track_permission(face)
+            reason, changed, protected = paint.get(id(face)) or (
+                getattr(permission, 'refusal_reason', None) or 'no permission record', 0.0, 0)
+            status = face_ledger.status_for(reason) if reason else QualityStatus.APPLIED_UNVERIFIED
+            rows.append(face_ledger.FaceRow(
+                getattr(permission, 'track_id', None), getattr(permission, 'source_index', None),
+                status, reason or 'pixels changed', _whole_box(self._permission_face_value(face, 'bbox')),
+                changed, protected))
+        self._tls.face_rows, self._tls.paint_outcomes = tuple(rows), None
+
+    def _record_faces(self, frame_idx):
+        ledger = self._ledger_for(frame_idx)
+        if ledger is not None:
+            ledger.put(frame_idx, getattr(self._tls, 'face_rows', None) or ())
+
+    def _ledger_for(self, frame_idx):
+        """The record this frame goes to; None outside a video render and in a warm-up pass, whose frames are discarded."""
+        if frame_idx is None or getattr(self._tls, 'pass_is_discarded', False):
+            return None
+        return getattr(self, 'face_ledger', None)
+
+    def _void_faces(self, frame_idx, reason, status=QualityStatus.INVALID_OUTPUT):
+        """This frame's own swap is not what was written."""
+        ledger = self._ledger_for(frame_idx)
+        if ledger is not None:
+            ledger.void(frame_idx, status, reason)
+
+    @staticmethod
+    def _failure(exc):
+        out_of_memory = _gpu_recovery.classify(exc) == 'oom'
+        return ('out of GPU memory, original written' if out_of_memory else f'{type(exc).__name__}, original written',
+                QualityStatus.RESOURCE_LIMIT if out_of_memory else QualityStatus.INVALID_OUTPUT)
+
     def _observe_track_status(self, faces, frame_index, cut=False):
+        self._note_faces(faces)
         if type(frame_index) is not int:
             return
         book = getattr(self._tls, 'track_status', None)
@@ -4287,12 +4373,14 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     run_generation=getattr(self, '_dispatch_epoch', None),
                     frame_index=permission_frame,
                     source_index=self.options.selected_index):
+                self._note_faces([face])
                 return 0, frame
             # Only the tracking scan knows who else is in the frame here: `get_first_face`
             # returns one face and drops the rest.
             temp_frame = self._composite_faces(
                 [(self.options.selected_index, face)], frame, temp_frame,
                 [other for other in _tfaces or () if other is not face])
+            self._note_faces([face])
             del face
 
         else:
@@ -4642,8 +4730,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 if len(faces) > 1:
                     faces = sorted(faces, key=_claim_priority)
 
+                decisions = {}
                 for detected_index, face in enumerate(faces):
-                    audit_face_begin(frame_idx, face)
+                    decisions[id(face)] = audit_face_begin(frame_idx, face)
                     _audit_hit('faces seen')
                     # Same isinstance guard the claim-ordering sort above uses —
                     # a Face is a dict subclass, but the sort does not assume it.
@@ -4701,6 +4790,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     known_unbound = (tid is not None
                                      and tid in track_source_map
                                      and exact is None)
+                    # The scan tied this track to a person nobody selected. One frame that reads close to the
+                    # selected person must not hand them that person's source.
+                    # shortcut: a track that changes person midway is refused throughout, split such tracks if
+                    # real clips show it.
+                    bound_elsewhere = exact is not None and exact not in allowed_source_indices
                     if exact not in allowed_source_indices:
                         exact = None
                     if exact is not None and tid in claimed_track_ids:
@@ -4713,7 +4807,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     # person's entry (especially when contact contamination
                     # waives the appearance gate below). It falls through cleanly
                     # to the per-frame threshold matcher (which skips dirty crops).
-                    if exact is None and not known_unbound and entries:
+                    if exact is None and not known_unbound and not bound_elsewhere and entries:
                         bb = face.bbox
                         c = np.array([(bb[0] + bb[2]) * 0.5, (bb[1] + bb[3]) * 0.5], np.float32)
                         for j, entry in enumerate(entries):
@@ -5098,7 +5192,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         # positive evidence for someone else, so the free
                         # search stays free there.
                         candidate_persons = persons
-                        if dirty:
+                        if dirty or bound_elsewhere:
                             candidate_persons = {}
                         elif vetoed_track_src is not None:
                             candidate_persons = {
@@ -5228,7 +5322,17 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             # a threshold problem — it means two detections are
                             # competing for one person, so the question is which
                             # of them is real, not how far apart they are.
-                            _audit_hit("fallback missed (this person's source already used this frame)")
+                            holders = dict(pending)
+                            nearer = False      # this face fits the person at least as well as the one served
+                            for g, tis in candidate_persons.items():
+                                r_src = self._resolve_target_person_source(g, rank.get(g, 0))
+                                if r_src not in holders:
+                                    continue
+                                mine, held = (min((d for d in (_id_dist(ti, f) for ti in tis) if d is not None),
+                                                  default=None) for f in (face, holders[r_src]))
+                                nearer = nearer or mine is None or held is None or mine <= held
+                            _audit_hit("fallback missed (this person's source already used this frame)" if nearer
+                                       else "fallback missed (a closer match already has this person's source)")
                         elif candidate_persons and n_unmapped == len(candidate_persons):
                             # Every candidate person resolved to no allowed source
                             # (mapped to Skip, or a mapping that did not resolve).
@@ -5246,6 +5350,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             # person was filtered out, so nothing was even a
                             # candidate.
                             _audit_hit('fallback missed (no candidate person left)')
+
+                audit_faces_end()
+                swapping = {id(face) for _, face in pending}
+                for face in faces:
+                    reason = None if id(face) in swapping else last_refusal(decisions[id(face)])
+                    if reason:
+                        permission_refusals.setdefault(id(face), reason)
 
             elif self.options.swap_mode in ("selected", "selected_multi"):
                 # Multi-angle 1:1 assignment: each SELECTED person is given the
@@ -5565,6 +5676,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                                 _suppressed.add(i)
                                 break
                 if _suppressed:
+                    for idx in _suppressed:
+                        permission_refusals.setdefault(id(pending[idx][1]), face_ledger.DUPLICATE)
                     pending = [p for idx, p in enumerate(pending) if idx not in _suppressed]
 
             # Attach the final source assignment before ownership. Visibility
@@ -5734,7 +5847,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             bar_write(f"[Regions] n_pending={len(pending)} n_bystanders={len(bystanders or ())} "
                       f"order={list(order)} regions={'None' if regions is None else sorted(regions.keys())} "
                       f"bboxes={[[round(float(v),0) for v in f.bbox] for f in claimants]}")
-        painted = []
+        painted, unpainted_reason, protected_px = [], {}, {}
         for k in order:
             src_index, face = pending[k]
             unpainted_before = getattr(_tls, 'withheld', 0)
@@ -5743,6 +5856,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 region=None if regions is None else regions.get(k))
             if getattr(_tls, 'withheld', 0) == unpainted_before:
                 painted.append(k)
+            else:
+                unpainted_reason[k] = getattr(_tls, 'unpainted_reason', None) or 'no permission record'
 
         receipts = []
         for i, face in enumerate(claimants):
@@ -5766,8 +5881,22 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             restore_protected(receipt, temp_frame, plate, frame_id=self._permission_frame(),
                               generation=self._dispatch_epoch)
             receipts.append(receipt)
+            protected_px[i] = receipt.protected_count + receipt.uncertain_count
         if _tls is not None:
             _tls.ownership_receipts = tuple(receipts)
+            outcomes = {}
+            for i, face in enumerate(claimants):
+                if i >= len(pending):
+                    permission = get_track_permission(face)
+                    outcomes[id(face)] = (getattr(permission, 'refusal_reason', None) or 'no_source_assignment',
+                                          0.0, protected_px.get(i, 0))
+                    continue
+                # Read back from the composite. shortcut: a neighbour painted across this box counts too; use
+                # the face's own region if two overlapping faces ever need separate shares.
+                share = _changed_share(temp_frame, plate, face.bbox) if i in painted else 0.0
+                outcomes[id(face)] = (unpainted_reason.get(i) or (None if share else face_ledger.MASKED_OUT),
+                                      share, protected_px.get(i, 0))
+            _tls.paint_outcomes = outcomes
         return temp_frame
 
 
@@ -6300,7 +6429,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         _swallowed("roop/ProcessMgr.py:select_reference", _degrade_error, "fallback continued")
 
         if inputface is None:
-            self._count_unpainted()     # an empty faceset: matched, never painted
+            self._count_unpainted(face_ledger.EMPTY_SOURCE)     # matched, never painted
             return frame
 
         _swap_is_image = (getattr(swap_p, 'embedding_mode', 'normed_emap') == 'image')

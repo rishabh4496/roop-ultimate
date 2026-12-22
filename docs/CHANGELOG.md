@@ -7,6 +7,8 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **With one of several people selected, another person no longer takes that person's new face.** On a frame where someone the scan had tied to an unselected person read close to the selected one, they could be swapped instead, and the selected person was skipped. A track tied to somebody else is now never matched to the selected person.
+- **A render now records what was painted on each face,** and lists the frames where a face was or may have been wrongly left alone, with the reason (`docs/APPLIED_SOURCE.md`). The list is in the job log and at `GET /api/quality/exceptions`; one frame's detail is at `GET /api/quality/events`. A swap whose mask kept every original pixel no longer counts as swapped, and a skipped face keeps its real reason instead of `no_source_assignment`.
 - **A slowly moving face is no longer pulled off position beside a cut.** The smoothing lagged at the start and end of every shot by a few pixels (`docs/TEMPORAL_POLICY.md`).
 - **A hand the colour of the face is protected on its first frame.** Mask smoothing used to leave part of the swap on it for about three frames.
 - **Variable-rate clips are smoothed by real frame times,** and nothing is blended across a stall of more than 0.25 s. A face missed for a few frames is placed by time.

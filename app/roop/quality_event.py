@@ -40,8 +40,8 @@ class QualityEvent:
     selection_intent: str
     active_source_ref: str
     evidence_level: str
-    visibility_certainty: float
-    ownership_certainty: float
+    visibility_certainty: float | None      # None = not measured
+    ownership_certainty: float | None
     status: QualityStatus
     protected_count: int
     diagnostic_id: str
@@ -68,8 +68,8 @@ def build_quality_event(
     selection_intent: str,
     active_source_ref: str,
     evidence_level: str,
-    visibility_certainty: float,
-    ownership_certainty: float,
+    visibility_certainty: float | None,
+    ownership_certainty: float | None,
     status: QualityStatus | str,
     protected_count: int,
     diagnostic_id: str,
@@ -89,8 +89,8 @@ def build_quality_event(
         raise ValueError("pts_den must be a positive integer")
     if evidence_level not in _EVIDENCE_LEVELS:
         raise ValueError("evidence_level must be one of L0-L5")
-    if not (_unit(visibility_certainty) and _unit(ownership_certainty)):
-        raise ValueError("certainties must be finite floats in [0, 1]")
+    if not all(c is None or _unit(c) for c in (visibility_certainty, ownership_certainty)):
+        raise ValueError("certainties must be finite floats in [0, 1], or None when not measured")
     if type(protected_count) is not int or protected_count < 0:
         raise ValueError("protected_count must be a non-negative integer")
     for digest in (source_transform_sha256, target_transform_sha256):

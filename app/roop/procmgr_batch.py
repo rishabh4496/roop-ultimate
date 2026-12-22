@@ -61,6 +61,29 @@ def should_emit_frame(window, index):
     return window is None or window[0] <= index < window[1]
 
 
+def _publish_faces(mgr, video, frame_start, fps):
+    """Keep this video's per-face record for the review list and say in the job log what was left unswapped."""
+    ledger, mgr.face_ledger = mgr.face_ledger, None
+    if ledger is None:
+        return
+    import roop.globals
+    from roop import face_ledger
+    from roop.degrade import swallowed as _swallowed
+    try:
+        ledger.generation = mgr._dispatch_epoch
+        times = mgr._frame_times
+        report = face_ledger.build_report(ledger, video, frame_start, int(mgr.total_frames or 0), fps, times)
+        kept = getattr(roop.globals, 'last_face_ledgers', None) or []
+        roop.globals.last_face_ledgers = [*kept, {
+            'report': report, 'ledger': ledger, 'frame_start': frame_start, 'fps': fps, 'times': times}]
+        lines = face_ledger.review_lines(report)
+        for line in lines:
+            print(f'[Review] {line}', flush=True)
+        roop.globals.last_needs_review = [*(getattr(roop.globals, 'last_needs_review', None) or []), *lines]
+    except Exception as exc:
+        _swallowed('roop/procmgr_batch.py:publish_faces', exc, 'review list left out for this video')
+
+
 class BatchProcessingMixin:
     """Own the per-clip batch lifecycle separately from face operations."""
 
@@ -136,6 +159,7 @@ class BatchProcessingMixin:
         # Real frame times of a variable-rate clip (set once its timestamps are read); None = evenly spaced.
         self._frame_times = self._frame_rates = None
         self._time_breaks = frozenset()
+        self.face_ledger = None
         # fps is otherwise a local parameter never retained on self — lip-sync
         # needs it alongside self._tls.frame_idx to map a frame to a timestamp
         # in the driving audio (see roop.lipsync_audio.frame_time).
@@ -1110,6 +1134,8 @@ class BatchProcessingMixin:
         print(f"[Pipeline] === Stage {_main_lbl}: Main Processing ===", flush=True)
         _st.enter(_st.STAGE_3_MAIN_SWAP, self.total_frames)
         _swaps_at_stage3 = self.total_swaps - self.total_withheld
+        from roop.face_ledger import FaceLedger
+        self.face_ledger = FaceLedger(mode=self.options.swap_mode)
         # The sequential writer thread increments this per frame and nothing cleared it, so a second render on the
         # same ProcessMgr compared 2N encoded frames against N expected in the parity assertion below. None, not 0:
         # the other paths never touch it and the assertion falls back to the writer's own count for None.
@@ -1282,6 +1308,7 @@ class BatchProcessingMixin:
             self._track_assignments = None
             self._track_source_map = None
             self._lipsync_audio = None
+            _publish_faces(self, source_video, frame_start, fps)
             _st.put(_st.STAGE_3_MAIN_SWAP, faces_swapped=int(self.total_swaps - self.total_withheld - _swaps_at_stage3))
             _st.leave(_st.STAGE_3_MAIN_SWAP, ok=sys.exc_info()[1] is None and self._writer_error is None)
             try:

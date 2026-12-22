@@ -927,26 +927,37 @@ _face_ctx = _threading.local()
 
 
 def audit_face_begin(frame_idx, face):
-    """Start attributing bucket hits to this face. No-op unless FACE_LOG is set."""
+    """Start attributing bucket hits to this face; returns the list they go to. Kept only when FACE_LOG is set."""
     if FACE_LOG is None or frame_idx is None:
-        _face_ctx.cur = None
-        return
+        _face_ctx.cur = []
+        return _face_ctx.cur
     try:
         entry = ([float(v) for v in face.bbox], [])
     except Exception as _degrade_error:
         _swallowed("roop/procmgr_runtime.py:706", _degrade_error, "fallback continued")
-        _face_ctx.cur = None
-        return
+        _face_ctx.cur = []
+        return _face_ctx.cur
     FACE_LOG.setdefault(frame_idx, []).append(entry)
     _face_ctx.cur = entry[1]
+    return entry[1]
+
+
+def audit_faces_end():
+    """The per-face decisions of this frame are made; later hits belong to no single face."""
+    if FACE_LOG is None:
+        _face_ctx.cur = None
+
+
+def last_refusal(hits):
+    """The decision that settled an unswapped face, from its own bucket hits."""
+    return next((h for h in reversed(hits) if not h.startswith((' ', 'swapped', 'faces seen', 'identity lock held'))), None)
 
 
 def _audit_hit(key, n=1):
     _audit[key] += n
-    if FACE_LOG is not None:
-        cur = getattr(_face_ctx, 'cur', None)
-        if cur is not None:
-            cur.append(key)
+    cur = getattr(_face_ctx, 'cur', None)
+    if cur is not None:
+        cur.append(key)
 
 
 # The bucket below is a SUB-COUNT of the swap buckets, not a fourth one, so it

@@ -219,6 +219,39 @@ class TheSettingStillProtectsAgainstAWrongTrack(unittest.TestCase):
                 self.assertEqual(len(pasted), expected, audit)
 
 
+class AnUnselectedPersonsTrackNeverTakesTheSelectedSource(unittest.TestCase):
+    """Two people, only the first selected. The scan tied track 8 to the second person; on a frame where that
+    face reads close enough to the first person, it used to be served first and take their source."""
+
+    def _pasted(self, other_source):
+        from insightface.app.common import Face
+        selected, other = _face(0.30, track_id=7), _face(0.20, track_id=8)
+        other.bbox = other.bbox + np.array([200, 0, 200, 0], np.float32)
+        other.kps = other.kps + np.array([200, 0], np.float32)
+        pm = _manager(selected, d_track=0.05, threshold=0.0)
+        pm._temporal_faces = {0: [other, selected]}
+        pm._track_assignments = {0: []}
+        mean = _at_distance(0.05).astype(np.float32)
+        pm._track_source_map = {7: (None, mean), 8: (other_source, mean)}
+        pm.target_face_datas = pm.target_face_datas + [Face(embedding=np.array([0, 1, 0, 0], np.float32))]
+        pm.target_face_groups = [0, 1]
+        pm.input_face_datas = pm.input_face_datas * 2
+        pasted, audit = run(pm)
+        self.reasons = {row.track: row.reason for row in pm._tls.face_rows}
+        return [(source, face['_track_id']) for source, face in pasted], audit
+
+    def test_the_selected_person_gets_it(self):
+        pasted, audit = self._pasted(other_source=1)
+        self.assertEqual(pasted, [(0, 7)], audit)
+        self.assertEqual(self.reasons[8], 'fallback missed (no candidate person left)')
+
+    def test_a_track_tied_to_nobody_may_still_be_matched_by_frame(self):
+        pasted, audit = self._pasted(other_source=None)
+        self.assertEqual(pasted, [(0, 8)], audit)
+        # ... and the loser is not reported as a possible miss, because it fits less well (0.30 against 0.20).
+        self.assertEqual(audit.get("fallback missed (a closer match already has this person's source)"), 1, audit)
+
+
 class TrackIdentityDistance(unittest.TestCase):
 
     def test_reads_both_binding_shapes(self):
