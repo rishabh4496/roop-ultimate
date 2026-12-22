@@ -2,6 +2,7 @@
 
 import os
 import sys
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -105,6 +106,36 @@ def test_projection_uses_distortion_then_crop_chain():
     center = np.rint(px.mean(axis=0) - 0.5).astype(int)
     assert out.coverage[center[1], center[0]]
     assert np.linalg.norm(out.view_direction[center[1], center[0]]) == pytest.approx(1.)
+
+
+@pytest.mark.parametrize("vertices", (
+    ((-.9, -.8, 1.2), (1.6, -1.3, 4.), (-.9, 1.4, 3.)),
+    ((-.9, -.8, -.5), (1.6, -1.3, 4.), (-.9, 1.4, 3.)),  # one vertex behind the camera
+))
+@pytest.mark.parametrize("cal", (
+    calibration(),
+    calibration(distortion=np.array((-.25, .05, .001, -.001, 0.)), rectified=False),
+    calibration(crop=np.array(((1., 0., 0.), (0., 1., 0.), (.02, .005, 1.)))),
+    calibration(crop=np.array(((1., 0., 0.), (0., 1., 0.), (-.05, 0., 1.)))),  # horizon inside the image
+))
+def test_depth_and_coverage_match_exact_ray_intersections(cal, vertices):
+    from scipy.optimize import fsolve
+
+    vertices = np.array(vertices)
+    out = raster(vertices, cal=cal)
+    lens = replace(cal, K=np.eye(3), crop_transform=np.eye(3))
+    expected = np.full((32, 32), np.nan)
+    for y, x in np.ndindex(32, 32):
+        q = np.linalg.inv(cal.crop_transform @ cal.K) @ (x + .5, y + .5, 1.)
+        ray = q[:2] / q[2]
+        if not cal.rectified:
+            ray = fsolve(lambda n: project_camera_points((*n, 1.), lens, .1).pixels - ray, ray, xtol=1e-13)
+        scaled = np.linalg.solve(vertices.T, (*ray, 1.))
+        depth = 1. / scaled.sum()
+        if depth > .1 and np.all(scaled * depth >= 0.):
+            expected[y, x] = depth
+    assert np.isfinite(expected).sum() > 20
+    np.testing.assert_allclose(out.camera_z, expected, rtol=1e-9)
 
 
 def test_degenerate_and_nonfinite_faces_are_rejected_without_poisoning_buffers():

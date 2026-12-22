@@ -7,6 +7,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **3D geometry reference (off, not used by renders):** depth and surface interpolation are now exact under lens distortion and projective crops, UV sampling is no longer half a pixel off, and a calibration record must match the shot's lens. Details in `docs/3dmm_stage_status.md`. Turning on `engine3d_bridge_enabled` now logs why the bridge is not used, instead of doing nothing silently; renders stay 2D.
 - **Faceset identity safety:** vectors stored in a `.fsz` are now used for swapping only if they are in the default recognition space and the same size as the detected faces'; otherwise the detected faces are used. The `.fsz3d` migrator refuses (and leaves untouched) an archive recorded under another recognition model, and a `.fsz3d` manifest must declare `scope: local-only`. Opposite identity vectors are no longer blended to zero, and an entry with no recorded pose no longer counts as frontal in pose matching (not called by the render path).
 - **Faceset archives:** corrupt, empty, wrongly typed or too deeply nested archives are refused with a clear error instead of crashing or loading as an empty faceset, and reference images that would decode to more than 400 megapixels are refused.
 

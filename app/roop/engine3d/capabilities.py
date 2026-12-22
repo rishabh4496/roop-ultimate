@@ -43,6 +43,24 @@ class AssetCapability:
 
 
 @dataclass(frozen=True, slots=True)
+class BridgeCapability:
+    """What one render job may use of the optional 3D geometry bridge."""
+
+    version: int
+    requested: bool
+    active: bool
+    engine: str
+    reason: str
+
+
+def bridge_capability(requested: bool) -> BridgeCapability:
+    """The bridge never activates: no head asset, UV map or shot calibration is qualified (docs/3dmm_stage_status.md)."""
+    reason = ("no qualified head asset, UV map or calibrated shot is available" if requested
+              else "disabled in settings")
+    return BridgeCapability(version=1, requested=requested, active=False, engine="2d", reason=reason)
+
+
+@dataclass(frozen=True, slots=True)
 class EngineSlot:
     """A named optional engine. Unreviewed slots are never installed, downloaded or supported."""
 

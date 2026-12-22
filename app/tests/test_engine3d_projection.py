@@ -20,6 +20,7 @@ from roop.engine3d.projection import (  # noqa: E402
     interpolate_perspective,
     normalize_vectors,
     origin_translation_from_pivot,
+    pixel_center_rays,
     pivot_translation_from_origin,
     project_camera_points,
     projection_jacobian,
@@ -110,6 +111,25 @@ def test_brown_conrady_projection_is_consistent_and_rectified_path_is_pinhole():
 def test_unrectified_unknown_distortion_is_rejected():
     with pytest.raises(ValueError, match="known distortion"):
         project_camera_points(np.array((0.0, 0.0, 1.0)), _calibration(rectified=False), 0.05)
+
+
+def test_points_past_the_lens_fold_are_invalid_instead_of_landing_inside_the_image():
+    calibration = _calibration(rectified=False, distortion=np.array((-0.3, 0.0, 0.0, 0.0, 0.0)))
+    result = project_camera_points(np.array(((0.2, 0.0, 1.0), (1.0, 0.0, 1.0), (1.7, 0.0, 1.0))), calibration, 0.05)
+    np.testing.assert_array_equal(result.valid, (True, True, False))  # the fold is at r = 1/sqrt(0.9)
+    assert np.isnan(result.pixels[2]).all()
+
+
+def test_undistortion_finds_the_ray_inside_the_fold_under_a_projective_crop():
+    calibration = Calibration(
+        image_size=(46, 26), K=np.array(((27.58, 0.0, 22.0), (0.0, 27.58, 13.0), (0.0, 0.0, 1.0))),
+        distortion=np.array((0.3092, 0.079, -0.0035, 0.0047, -0.028)), distortion_model="brown_conrady_5",
+        crop_transform=np.array(((-1.397, 0.1356, 20.6485), (0.1431, 1.9243, 7.6929), (-0.0264, -0.0038, 1.0))),
+        rectified=False, shot_id="synthetic-shot", metric_quality="assumed",
+    )
+    ray = pixel_center_rays(calibration, (46, 26))[0, 39]
+    assert np.linalg.norm(ray[:2]) == pytest.approx(1.54, abs=0.01)
+    np.testing.assert_allclose(project_camera_points(ray, calibration, 0.05).pixels, (39.5, 0.5), atol=1e-9)
 
 
 def test_near_plane_points_are_marked_invalid_without_dividing_by_z():

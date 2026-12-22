@@ -97,7 +97,7 @@ def _texture(uv: np.ndarray) -> np.ndarray:
 def _texture_atlas(size: tuple[int, int]) -> np.ndarray:
     width, height = size
     y, x = np.mgrid[:height, :width]
-    uv = np.stack(((x + 0.5) / (width - 1), 1.0 - (y + 0.5) / (height - 1)), axis=-1)
+    uv = np.stack(((x + 0.5) / width, 1.0 - (y + 0.5) / height), axis=-1)
     return _texture(uv)
 
 
@@ -271,6 +271,32 @@ def test_robust_landmark_weights_perspective_interpolation_and_sh_oracle():
         _fit_sh_coefficients(normals, albedo, albedo * low_energy, np.ones(normals.shape[0]),
                              lambda_l1=0.0, lambda_l2=0.0, condition_limit=1e8,
                              fixed_mean=None, e_min=0.03)
+
+
+def test_image_samples_use_pixel_centres_at_half_coordinates():
+    from roop.engine3d.uv_baker import _interpolate_image, _nearest_image
+
+    image = np.arange(12, dtype=np.float64).reshape((3, 4, 1))
+    pixels = np.array(((0.5, 0.5), (2.5, 1.5), (2.0, 1.5)))
+    np.testing.assert_allclose(_interpolate_image(image, pixels)[0][:, 0], (0.0, 6.0, 5.5))
+    np.testing.assert_allclose(_nearest_image(image, np.array(((0.1, 0.9), (2.9, 1.1))))[:, 0], (0.0, 6.0))
+
+
+def test_uv_square_fills_every_texel_and_unknown_occlusion_is_not_measured(tmp_path):
+    from roop.engine3d.uv_baker import _triangle_grid, _uv_to_atlas
+
+    halves = (((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)), ((1.0, 0.0), (1.0, 1.0), (0.0, 1.0)))
+    hit = [_triangle_grid(_uv_to_atlas(np.array(half), 5, 4), 5, 4)[0] for half in halves]
+    np.testing.assert_array_equal(np.unique(np.concatenate(hit)), np.arange(20))
+
+    asset, calibration = _metric_asset(), _calibration()
+    observation = _render_observation(asset, calibration, 0.0, _lighting(0))
+    baker = UVBaker(tmp_path, UVBakeConfig(atlas_size=(40, 40), gutter_pixels=1))
+    known = baker.bake(asset, calibration, [observation], identity_id="known", model_prior=_texture_atlas((40, 40)))
+    assert np.any(known.observed_mask > 0.0)
+    del observation["face_mask"]
+    unknown = baker.bake(asset, calibration, [observation], identity_id="unknown", model_prior=_texture_atlas((40, 40)))
+    assert not np.any(unknown.observed_mask > 0.0)
 
 
 def test_linear_rgb_transfer_range_matrix_and_exposure_are_explicit():

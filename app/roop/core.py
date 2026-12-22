@@ -1448,6 +1448,11 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
     roop.globals.is_preview = False
     release_resources()
     limit_resources()
+    if getattr(roop.globals.CFG, 'engine3d_bridge_enabled', False):
+        from roop.engine3d.capabilities import bridge_capability
+        bridge = bridge_capability(True)
+        print(f"[Engine3D] bridge v{bridge.version} requested but not used: {bridge.reason}. "
+              f"Rendering with the {bridge.engine.upper()} engine.", flush=True)
     # Do this before ProcessMgr.initialize() creates ONNX/TensorRT sessions.
     # When another process owns almost all VRAM, engine construction can look
     # like a deadlock for minutes and may leave a partial temp video behind.

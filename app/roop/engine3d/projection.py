@@ -143,6 +143,36 @@ def _brown_conrady(points: NDArray, coefficients: NDArray) -> NDArray:
     return distorted
 
 
+def _brown_conrady_jacobian(points: NDArray, coefficients: NDArray) -> NDArray:
+    x, y = points[:, 0], points[:, 1]
+    k1, k2, p1, p2, k3 = coefficients
+    r2 = x * x + y * y
+    radial = 1.0 + k1 * r2 + k2 * r2**2 + k3 * r2**3
+    slope = 2.0 * (k1 + 2.0 * k2 * r2 + 3.0 * k3 * r2**2)
+    off_diagonal = x * y * slope + 2.0 * p1 * x + 2.0 * p2 * y
+    jacobian = np.empty((points.shape[0], 2, 2), dtype=np.float64)
+    jacobian[:, 0, 0] = radial + x * x * slope + 2.0 * p1 * y + 6.0 * p2 * x
+    jacobian[:, 0, 1] = jacobian[:, 1, 0] = off_diagonal
+    jacobian[:, 1, 1] = radial + y * y * slope + 6.0 * p1 * y + 2.0 * p2 * x
+    return jacobian
+
+
+def _lens_fold_r2(coefficients: NDArray) -> float:
+    """Squared radius where the radial lens map stops being one-to-one; infinity if it never does."""
+    k1, k2, _, _, k3 = np.asarray(coefficients, dtype=np.float64)
+    roots = np.roots((7.0 * k3, 5.0 * k2, 3.0 * k1, 1.0))  # d(r * radial)/dr as a polynomial in r^2
+    folds = roots.real[(np.abs(roots.imag) <= 1e-9 * np.abs(roots)) & (roots.real > 0.0)]
+    return float(folds.min(initial=np.inf))
+
+
+def _inside_lens_domain(points: NDArray, coefficients: NDArray) -> NDArray:
+    """True where the lens map is one-to-one; past its fold, far points land back inside the image."""
+    # shortcut: the fold ignores tangential terms, so pixels next to it can be misjudged; trace it if p1/p2 are large.
+    r2 = np.sum(np.square(points, dtype=np.float64), axis=1)
+    jacobian = _brown_conrady_jacobian(np.asarray(points, dtype=np.float64), coefficients)
+    return (r2 < _lens_fold_r2(coefficients)) & (np.linalg.det(jacobian) > 0.0)
+
+
 def project_camera_points(points_C: object, calibration: Calibration, z_near: float) -> ProjectionResult:
     """Project only finite points with camera Z greater than ``z_near``.
 
@@ -168,7 +198,9 @@ def project_camera_points(points_C: object, calibration: Calibration, z_near: fl
         with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
             normalized = flat[valid, :2] / flat[valid, 2:3]
             if not calibration.rectified:
+                in_domain = _inside_lens_domain(normalized, calibration.distortion)
                 normalized = _brown_conrady(normalized, calibration.distortion)
+                normalized[~in_domain] = np.nan
             finite_normalized = np.isfinite(normalized).all(axis=1)
             valid_indices = np.flatnonzero(valid)
             valid[valid_indices[~finite_normalized]] = False
@@ -213,20 +245,9 @@ def projection_jacobian(points_C: object, calibration: Calibration, z_near: floa
     normalized = np.array((X / Z, Y / Z), dtype=np.float64)
     J_distortion = np.eye(2, dtype=np.float64)
     if not calibration.rectified:
-        k1, k2, p1, p2, k3 = np.asarray(calibration.distortion, dtype=np.float64)
-        x, y = normalized
-        r2 = x * x + y * y
-        radial = 1.0 + k1 * r2 + k2 * r2**2 + k3 * r2**3
-        radial_slope = k1 + 2.0 * k2 * r2 + 3.0 * k3 * r2**2
-        dr_dx, dr_dy = 2.0 * x * radial_slope, 2.0 * y * radial_slope
-        J_distortion = np.array(
-            ((radial + x * dr_dx + 2.0 * p1 * y + 6.0 * p2 * x,
-              x * dr_dy + 2.0 * p1 * x + 2.0 * p2 * y),
-             (y * dr_dx + 2.0 * p1 * x + 2.0 * p2 * y,
-              radial + y * dr_dy + 6.0 * p1 * y + 2.0 * p2 * x)),
-            dtype=np.float64,
-        )
-        normalized = _brown_conrady(normalized.reshape((1, 2)), np.asarray(calibration.distortion, dtype=np.float64))[0]
+        coefficients = np.asarray(calibration.distortion, dtype=np.float64)
+        J_distortion = _brown_conrady_jacobian(normalized[None], coefficients)[0]
+        normalized = _brown_conrady(normalized[None], coefficients)[0]
 
     P = np.asarray(calibration.crop_transform, dtype=np.float64) @ np.asarray(calibration.K, dtype=np.float64)
     q = P @ np.array((normalized[0], normalized[1], 1.0), dtype=np.float64)
@@ -270,6 +291,103 @@ def clip_triangle_near(triangle_C: object, z_near: float) -> NDArray:
             intersection[2] = clip_z
             clipped.append(intersection)
     return np.asarray(clipped, dtype=dtype).reshape((-1, 3))
+
+
+def pixel_center_rays(calibration: Calibration, image_size: tuple[int, int]) -> NDArray:
+    """Rectified ``(X/Z, Y/Z, 1)`` through each pixel centre ``(i+0.5, j+0.5)``; NaN where the lens has no inverse."""
+    if not calibration.rectified and calibration.distortion is None:
+        raise ValueError("unrectified projection requires a known distortion model")
+    width, height = image_size
+    yy, xx = np.mgrid[:height, :width]
+    pixels = np.stack((xx + 0.5, yy + 0.5, np.ones_like(xx, dtype=np.float64)), axis=-1).reshape((-1, 3))
+    K_crop = np.asarray(calibration.crop_transform, dtype=np.float64) @ np.asarray(calibration.K, dtype=np.float64)
+    homogeneous = pixels @ np.linalg.inv(K_crop).T
+    with np.errstate(all="ignore"):
+        observed = homogeneous[:, :2] / homogeneous[:, 2:3]
+        points = observed.copy()
+        if not calibration.rectified:
+            coefficients = np.asarray(calibration.distortion, dtype=np.float64)
+            fold = np.sqrt(_lens_fold_r2(coefficients))
+            if np.isfinite(fold):  # start inside the fold, or Newton can settle on a root beyond it
+                radii = np.stack((np.linspace(0.0, fold, 1024), np.zeros(1024)), axis=-1)
+                radial_only = coefficients * (1.0, 1.0, 0.0, 0.0, 1.0)
+                observed_radius = np.linalg.norm(observed, axis=1)
+                start = np.interp(observed_radius, _brown_conrady(radii, radial_only)[:, 0], radii[:, 0])
+                points *= (start / np.maximum(observed_radius, 1e-300))[:, None]
+            for _ in range(20):
+                residual = _brown_conrady(points, coefficients) - observed
+                a, b, c, d = _brown_conrady_jacobian(points, coefficients).reshape((-1, 4)).T
+                step = np.stack((d * residual[:, 0] - b * residual[:, 1],
+                                 a * residual[:, 1] - c * residual[:, 0]), axis=-1) / (a * d - b * c)[:, None]
+                points -= step
+                if not np.any(np.abs(step) > 1e-14):
+                    break
+            points[~(np.linalg.norm(_brown_conrady(points, coefficients) - observed, axis=1) <= 1e-9)] = np.nan
+            known = np.isfinite(points).all(axis=1)
+            known[known] = _inside_lens_domain(points[known], coefficients)
+            points[~known] = np.nan
+    rays = np.ones((points.shape[0], 3), dtype=np.float64)
+    rays[:, :2] = points
+    return rays.reshape((height, width, 3))
+
+
+def triangle_pixels(
+    triangle_C: NDArray, rays: NDArray, calibration: Calibration, z_near: float
+) -> tuple[NDArray, NDArray, NDArray, NDArray]:
+    """Pixels whose centre ray hits one camera-space triangle beyond ``z_near``.
+
+    Returns ``(rows, columns, camera_z, weights)``. Intersecting rays with the plane is exact for any lens
+    and crop; screen-space barycentrics are linear only in the rectified pinhole image.
+    """
+    empty = (np.empty(0, dtype=np.intp), np.empty(0, dtype=np.intp), np.empty(0), np.empty((0, 3)))
+    vertices = np.asarray(triangle_C, dtype=np.float64)
+    polygon = vertices if vertices[:, 2].min() > z_near else clip_triangle_near(vertices, z_near)
+    scale = float(np.prod(np.linalg.norm(vertices, axis=1)))
+    if polygon.shape[0] < 3 or abs(float(np.linalg.det(vertices))) <= 1e-13 * scale:
+        return empty  # behind the camera, degenerate, or edge-on
+    height, width = rays.shape[:2]
+    outline = polygon
+    margin = 0.0
+    if not calibration.rectified:
+        # shortcut: curved edges are bounded by 8 samples plus 1 px, which misses pixels from about k1=1; raise the count there.
+        fraction = np.linspace(0.0, 1.0, 8, endpoint=False)[:, None, None]
+        outline = (polygon + fraction * (np.roll(polygon, -1, axis=0) - polygon)).reshape((-1, 3))
+        margin = 1.0
+    projected = project_camera_points(outline, calibration, z_near)
+    x0, x1, y0, y1 = 0, width - 1, 0, height - 1
+    if np.all(projected.valid):
+        pixels = projected.pixels
+        bounded = not np.any(calibration.crop_transform[2, :2])
+        if not bounded:  # an outline that wraps through a projective crop's horizon has no bounding box
+            horizon = np.linalg.inv(calibration.crop_transform)[2]
+            side = pixels @ horizon[:2] + horizon[2]
+            bounded = np.all(side > 0.0) or np.all(side < 0.0)
+        if bounded:
+            low = np.ceil(pixels.min(axis=0) - 0.5 - margin)
+            high = np.floor(pixels.max(axis=0) - 0.5 + margin)
+            x0, y0 = (int(v) for v in np.clip(low, 0, (width, height)))
+            x1, y1 = (int(v) for v in np.clip(high, -1, (width - 1, height - 1)))
+    if x0 > x1 or y0 > y1:
+        return empty
+    scaled = rays[y0:y1 + 1, x0:x1 + 1] @ np.linalg.inv(vertices)
+    with np.errstate(all="ignore"):
+        depth = 1.0 / scaled.sum(axis=-1)
+        weights = scaled * depth[..., None]
+        inside = np.all(weights >= -1e-9, axis=-1) & (depth > z_near) & np.isfinite(depth)
+    rows, columns = np.nonzero(inside)
+    return rows + y0, columns + x0, depth[inside], weights[inside]
+
+
+def screen_zbuffer(
+    vertices_C: NDArray, triangles: NDArray, calibration: Calibration, image_size: tuple[int, int], z_near: float
+) -> NDArray:
+    """Nearest camera Z at every pixel centre; infinity where no triangle is hit."""
+    rays = pixel_center_rays(calibration, image_size)
+    zbuffer = np.full(rays.shape[:2], np.inf, dtype=np.float64)
+    for face in np.asarray(triangles, dtype=np.int64):
+        rows, columns, depth, _ = triangle_pixels(vertices_C[face], rays, calibration, z_near)
+        zbuffer[rows, columns] = np.minimum(zbuffer[rows, columns], depth)
+    return zbuffer
 
 
 def camera_depth_order(points_C: object) -> NDArray:

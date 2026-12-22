@@ -22,10 +22,10 @@ from .projection import (
     CAMERA_FROM_HEAD,
     apply_homography,
     assert_rotation,
-    clip_triangle_near,
     head_rotation_to_camera,
     project_camera_points,
     projection_jacobian,
+    screen_zbuffer,
     transform_head_points,
 )
 from .topology import analyze_topology, barycentric_landmarks
@@ -897,46 +897,6 @@ def _articulated_points(asset: ModelAsset, beta: NDArray, psi: NDArray,
     return _mapped_points(asset, result.vertices, names), result
 
 
-def _raster_zbuffer(vertices_C: NDArray, triangles: NDArray, calibration: Calibration,
-                    image_size: tuple[int, int], z_near: float) -> NDArray:
-    width, height = image_size
-    zbuffer = np.full((height, width), np.inf, dtype=np.float64)
-    faces = np.asarray(triangles, dtype=np.int64)
-    for face in faces:
-        polygon = clip_triangle_near(vertices_C[face], z_near)
-        if polygon.shape[0] < 3:
-            continue
-        for corner in range(1, polygon.shape[0] - 1):
-            tri = polygon[[0, corner, corner + 1]]
-            projected = project_camera_points(tri, calibration, z_near)
-            if not np.all(projected.valid):
-                continue
-            screen = np.asarray(projected.pixels, dtype=np.float64)
-            x0 = max(int(np.floor(np.min(screen[:, 0]))), 0)
-            x1 = min(int(np.ceil(np.max(screen[:, 0]))), width - 1)
-            y0 = max(int(np.floor(np.min(screen[:, 1]))), 0)
-            y1 = min(int(np.ceil(np.max(screen[:, 1]))), height - 1)
-            if x1 < x0 or y1 < y0:
-                continue
-            p0, p1, p2 = screen
-            denominator = (p1[1] - p2[1]) * (p0[0] - p2[0]) + (p2[0] - p1[0]) * (p0[1] - p2[1])
-            if abs(denominator) <= 1e-12:
-                continue
-            yy, xx = np.mgrid[y0:y1 + 1, x0:x1 + 1]
-            px, py = xx + 0.5, yy + 0.5
-            b0 = ((p1[1] - p2[1]) * (px - p2[0]) + (p2[0] - p1[0]) * (py - p2[1])) / denominator
-            b1 = ((p2[1] - p0[1]) * (px - p2[0]) + (p0[0] - p2[0]) * (py - p2[1])) / denominator
-            b2 = 1.0 - b0 - b1
-            inside = (b0 >= -1e-8) & (b1 >= -1e-8) & (b2 >= -1e-8)
-            if not np.any(inside):
-                continue
-            reciprocal = b0 / tri[0, 2] + b1 / tri[1, 2] + b2 / tri[2, 2]
-            depth = 1.0 / np.maximum(reciprocal, 1e-12)
-            roi = zbuffer[y0:y1 + 1, x0:x1 + 1]
-            roi[inside] = np.minimum(roi[inside], depth[inside])
-    return zbuffer
-
-
 def _mesh_edges(asset: ModelAsset) -> dict[tuple[int, int], list[int]]:
     adjacency: dict[tuple[int, int], list[int]] = {}
     for face_index, face in enumerate(np.asarray(asset.triangles, dtype=np.int64)):
@@ -966,7 +926,7 @@ def _select_contour_matches(asset: ModelAsset, vertices_H: NDArray, face_normals
     R_ch = head_rotation_to_camera(Q)
     vertices_C = transform_head_points(vertices_H, R_ch, t)
     normals_C = np.asarray(face_normals_H, dtype=np.float64) @ R_ch.T
-    zbuffer = _raster_zbuffer(vertices_C, asset.triangles, calibration, frame.image_size, config.z_near)
+    zbuffer = screen_zbuffer(vertices_C, asset.triangles, calibration, frame.image_size, config.z_near)
     adjacency = _mesh_edges(asset)
     candidates: dict[str, list[_ContourCandidate]] = {}
     for chain, raw_edges in chains.items():
@@ -990,7 +950,7 @@ def _select_contour_matches(asset: ModelAsset, vertices_H: NDArray, face_normals
             if not bool(projection.valid):
                 continue
             screen_mid = np.asarray(projection.pixels, dtype=np.float64)
-            px, py = int(round(screen_mid[0])), int(round(screen_mid[1]))
+            px, py = int(np.floor(screen_mid[0])), int(np.floor(screen_mid[1]))
             width, height = frame.image_size
             if not (0 <= px < width and 0 <= py < height):
                 continue
