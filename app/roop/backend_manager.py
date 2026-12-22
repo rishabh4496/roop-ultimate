@@ -224,6 +224,7 @@ def canonical_provider_decision(requested: Optional[str] = None, device_id: int 
         if cache_key in _CANONICAL_STATE_CACHE:
             return _CANONICAL_STATE_CACHE[cache_key]
 
+    from roop.device_profile import verify_route
     from roop.gpu_preflight import get_preflight_result
     preflight = get_preflight_result()
     available_providers = tuple(preflight.get("available_providers", []))
@@ -234,7 +235,13 @@ def canonical_provider_decision(requested: Optional[str] = None, device_id: int 
     degradation_reason = None
     degradation_stage = None
 
-    if req in ("auto", "tensorrt"):
+    # Without an NVIDIA route, auto takes the first provider in its list that works here.
+    other_gpu = req == "auto" and not (
+        preflight.get("cuda_available", False) and "CUDAExecutionProvider" in available_providers)
+
+    if other_gpu:
+        pass
+    elif req in ("auto", "tensorrt"):
         # TensorRT admission has a 7 GiB floor. Below that, use the CUDA EP
         # chain and keep the requested/active downgrade visible to callers.
         if is_trt_allowed_for_device(device_id):
@@ -284,12 +291,15 @@ def canonical_provider_decision(requested: Optional[str] = None, device_id: int 
             elif not degradation_reason and req in ("auto", "tensorrt", "cuda"):
                 degradation_reason = preflight.get("failure_reason") or "CUDA is not available"
                 degradation_stage = preflight.get("failure_stage") or "cuda_unavailable"
-        elif cand_lower.startswith("rocm"):
-            if "ROCMExecutionProvider" in available_providers:
-                usable_chain.append(candidate)
-        elif cand_lower.startswith("dml"):
-            if "DmlExecutionProvider" in available_providers:
-                usable_chain.append(candidate)
+        elif cand_lower.startswith(("rocm", "dml", "coreml")):
+            # Listing proves only that the library is installed.
+            if candidate in available_providers and not usable_chain:
+                check = verify_route(candidate, device_id)
+                if check["ok"]:
+                    usable_chain.append(candidate)
+                else:
+                    degradation_reason = check["reason"]
+                    degradation_stage = "verification_failure"
         elif cand_lower.startswith("cpu"):
             if "CPUExecutionProvider" in available_providers:
                 usable_chain.append(candidate)
@@ -305,6 +315,11 @@ def canonical_provider_decision(requested: Optional[str] = None, device_id: int 
     # steps down, record it too.  Only an explicit CPU request is inherently
     # non-degrading when it binds to CPU.
     preferred_short = _name(candidates[0]).replace("ExecutionProvider", "").lower()
+    if other_gpu:
+        admitted = active_short
+        if active_short not in ("cpu", "none"):
+            degradation_reason = degradation_stage = None
+            preferred_short = active_short
     degraded = bool(degradation_reason) or active_short != preferred_short
     if degraded:
         degraded = True
@@ -425,7 +440,9 @@ def clear_probe_cache() -> None:
         _PROVIDER_DEGRADATIONS.clear()
         _DRIVER_SMI_CACHE.clear()
     try:
+        from roop.device_profile import forget_checks
         from roop.gpu_preflight import clear_preflight_cache
+        forget_checks()
         clear_preflight_cache()
     except Exception:
         pass

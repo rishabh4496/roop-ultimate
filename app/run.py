@@ -31,6 +31,10 @@ if __name__ == "__main__" and sys.platform == "win32":
     if _segment_heap_rc is not None:
         sys.exit(_segment_heap_rc)
 
+if __name__ == "__main__":
+    from roop.gpu_identity import pin_chosen_card
+    pin_chosen_card(sys.argv)     # after the relaunch above, before anything loads CUDA
+
 import numpy as np
 
 

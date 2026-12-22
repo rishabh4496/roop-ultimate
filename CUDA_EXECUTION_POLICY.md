@@ -331,3 +331,19 @@ Second run, slot route WITHOUT the graph:
 - Output video: 0 difference on all 600 frames, new vs new, old vs old and old vs new.
 - Not measured: why the ungraphed slot route beats the graphed pinned-thread route. A plausible cause is that every
   graphed call queued through the single pinned thread; it is unverified.
+
+## Provider admission (P8A, 2026-12-23)
+
+A provider in ONNX Runtime's list is a hint. It is used only after `roop/device_profile.py:verify_route` built a small
+convolution network on it, ran it, saw every operator execute there and got the CPU's numbers (within 1e-2; healthy
+TensorRT is 1.5e-4 away). `gpu_preflight` asks this for TensorRT and CUDA, `backend_manager.canonical_provider_decision`
+for ROCm, DirectML and CoreML. That function is the only place that decides a provider.
+
+- A pass is stored in `models/runtime_profiles/device_checks.json`, keyed by GPU UUID, compute capability, VRAM, driver,
+  ORT, TensorRT, CUDA, cuDNN, torch and Python versions. A failure gets one more try and is never stored; nor is a pass
+  whose driver version could not be read.
+- `auto` takes TensorRT, then CUDA, then the first of ROCm and DirectML that passes, then the CPU with the reason shown.
+- `--cuda_device_id N` makes card N the only visible one before CUDA loads, so device 0 is that card everywhere.
+- This proves the provider, not a model. Precision and fidelity per model stay with `precision_policy` and `aux_canary`.
+
+Tests: `app/tests/test_p8a_device_profile.py`.

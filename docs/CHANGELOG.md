@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **A GPU is used only after it proves it works (P8A).** The app used to trust the list of installed libraries. It now runs a small network on the GPU and compares the answer with the CPU's. A pass is remembered until the card, driver or libraries change, so the first start after a change takes up to about 15 seconds longer. The System screen shows the result.
+- **AMD and DirectML PCs no longer end up on the CPU in `auto`.** `auto` tried only NVIDIA. Not yet run on real AMD or DirectML hardware.
+- **AMD, DirectML and CoreML requests no longer end on the CPU unnoticed.** A model that cannot load there now reports it, as with CUDA.
+- **`--cuda_device_id` applies to the whole app.** Settings and memory limits were still taken from the first card.
 - **The updater no longer reads Windows line-ending conversion as changed files.** It compared converted files on disk with git's copies, so no update could be judged safe.
 - **Update refuses while work is waiting, even with no new code (P7C).** Pinokio reinstalls packages after the check, so paused or queued jobs and locally changed files now block it too. An update cut off while being applied is no longer reported as recovered.
 - **Opening the System screen no longer contacts GitHub.** It shows the last check and its time; only "Check now" looks again. Offline, it shows that same record.

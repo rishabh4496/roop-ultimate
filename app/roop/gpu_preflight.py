@@ -226,7 +226,9 @@ def run_gpu_preflight(force_probe: bool = False) -> Dict[str, Any]:
         result["failure_stage"] = "provider_not_compiled"
         result["failure_reason"] = "TensorrtExecutionProvider is not compiled into this onnxruntime build"
 
-    # G & H. Test actual session construction with tiny deterministic ONNX probe
+    # G & H. Test actual session construction with tiny deterministic ONNX probe,
+    # then that the provider computes the right answer (remembered per device).
+    from roop.device_profile import verify_route
     # Try TensorRT first if supported and DLLs are present
     session_probed = False
     if has_trt_ep and cuda_device_ok and trt_dlls_ok:
@@ -241,15 +243,16 @@ def run_gpu_preflight(force_probe: bool = False) -> Dict[str, Any]:
             active = [str(p) for p in sess.get_providers()]
             session_probed = True
             if "TensorrtExecutionProvider" in active:
+                check = verify_route("TensorrtExecutionProvider")
                 result["tensorrt_available"] = True
-                result["tensorrt_session_usable"] = True
-                result["active_provider"] = "TensorrtExecutionProvider"
-                result["failure_stage"] = None
-                result["failure_reason"] = None
+                result["tensorrt_session_usable"] = check["ok"]
+                if check["ok"]:
+                    result["active_provider"] = "TensorrtExecutionProvider"
+                result["failure_stage"] = None if check["ok"] else "tensorrt_verification_failure"
+                result["failure_reason"] = check["reason"] or None
             elif "CUDAExecutionProvider" in active:
                 result["tensorrt_available"] = False
                 result["tensorrt_session_usable"] = False
-                result["active_provider"] = "CUDAExecutionProvider"
                 result["failure_stage"] = "tensorrt_initialization_failure"
                 result["failure_reason"] = "TensorRT failed to initialize and session dropped to CUDA"
             else:
@@ -276,7 +279,13 @@ def run_gpu_preflight(force_probe: bool = False) -> Dict[str, Any]:
             )
             active = [str(p) for p in sess.get_providers()]
             if "CUDAExecutionProvider" in active:
-                result["active_provider"] = "CUDAExecutionProvider"
+                check = verify_route("CUDAExecutionProvider")
+                if check["ok"]:
+                    result["active_provider"] = "CUDAExecutionProvider"
+                else:
+                    result["active_provider"] = "CPUExecutionProvider"
+                    result["failure_stage"] = "cuda_verification_failure"
+                    result["failure_reason"] = check["reason"]
             elif active:
                 result["active_provider"] = active[0]
             else:

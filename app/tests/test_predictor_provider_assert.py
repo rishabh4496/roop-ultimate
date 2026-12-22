@@ -95,9 +95,12 @@ class ProviderAssertionTest(unittest.TestCase):
         session = StubSession([CPU])
         self.assertEqual(
             predictor.assert_session_providers(session, [CPU], "m"), [CPU])
-        self.assertEqual(
-            predictor.assert_session_providers(session, ["DmlExecutionProvider", CPU],
-                                               "m"), [CPU])
+
+    def test_any_gpu_requested_but_cpu_only_raises(self):
+        """P8A: AMD, DirectML and CoreML follow CUDA's rule instead of running on the CPU unnoticed."""
+        for provider in ("DmlExecutionProvider", "ROCMExecutionProvider", "CoreMLExecutionProvider"):
+            with self.subTest(provider), self.assertRaises(predictor.ProviderAssertionError):
+                predictor.assert_session_providers(StubSession([CPU]), [provider, CPU], "m")
 
     def test_cuda_requested_but_cpu_only_raises(self):
         """The case the TensorRT-only check could not see.

@@ -122,7 +122,8 @@ class TestGpuPreflight(unittest.TestCase):
         with patch.dict(sys.modules, {"onnxruntime": mock_ort}):
             with patch("torch.cuda.is_available", return_value=True):
                 with patch("torch.cuda.device_count", return_value=1):
-                    with patch.object(gpu_preflight, "_check_tensorrt_dlls", return_value=True):
+                    with patch.object(gpu_preflight, "_check_tensorrt_dlls", return_value=True), \
+                            patch("roop.device_profile.verify_route", return_value={"ok": True, "reason": ""}):
                         res = gpu_preflight.run_gpu_preflight(force_probe=True)
                         self.assertFalse(res["tensorrt_session_usable"])
                         self.assertEqual(res["active_provider"], "CUDAExecutionProvider")

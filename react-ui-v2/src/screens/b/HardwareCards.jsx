@@ -71,6 +71,12 @@ export function buildChecks({ hw, tele, meta, runtime }) {
   add('gpu', 'GPU detected', hw ? (hwKnown ? 'ok' : 'warn') : 'unknown', hw ? (hwKnown ? deviceLabel(hw) : (hw.message || 'No GPU: the engine runs on CPU')) : 'hardware probe has not answered');
   if (hw && hw.cuda_available !== undefined) add('cuda', 'CUDA runtime', hw.cuda_available ? 'ok' : 'warn', hw.cuda_available ? `CUDA ${hw.cuda_version || ''} · driver ${hw.driver_version || '?'}` : 'CUDA is not available to the engine');
   if (hw && (hw.tensorrt_available !== undefined || hw.tensorrt_version)) add('trt', 'TensorRT', hw.tensorrt_available || hw.tensorrt_version ? 'ok' : 'warn', hw.tensorrt_available || hw.tensorrt_version ? `TensorRT ${hw.tensorrt_version || ''}` : 'not available: the engine uses CUDA or CPU providers');
+  for (const [name, c] of Object.entries(hw?.device_profile?.checks || {})) {
+    const label = name.replace('ExecutionProvider', '');
+    add(`proof-${label}`, `${label} test on this device`, c.ok ? 'ok' : 'warn', c.ok
+      ? `ran ${c.ops_on_provider} of ${c.ops_total} operations and matched the CPU${c.remembered ? ' · saved result for this GPU and driver' : ' · checked at this start'}`
+      : c.reason);
+  }
   if (meta?.requested_provider || meta?.active_provider || meta?.provider_status) {
     const status = meta.provider_status;
     const requested = meta.requested_provider || status?.requested;

@@ -29,7 +29,7 @@ Recorded 2026-12-23 on branch `v5-p7d-readiness`. This replaces the 2026-12-21 v
 | Providers available | TensorRT, CUDA, CPU. Available is not the same as admitted: see `PRECISION_POLICY.md` |
 | Video encode | ffmpeg 2026-05-13 build with h264_nvenc, hevc_nvenc, av1_nvenc, libx264 |
 | Model / licence profile | Owner-local approvals (20 files) for this PC only |
-| Actual provider fallback | not measured in this stage |
+| Actual provider fallback | none: the P8A check ran on TensorRT and CUDA ([P8A.md](P8A.md)) |
 
 ## Models and licence profile
 

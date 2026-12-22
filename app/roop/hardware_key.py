@@ -1,7 +1,7 @@
-"""P8A pure hardware/software identity, provider admission and profile cache (stdlib only).
+"""P8A hardware/software identity and the profile cache (stdlib only).
 
-Unknown fields are None and never imply capacity. A route is admitted only when every
-probe step is exactly True; anything missing or False falls back and is never claimed.
+Unknown fields are None and never imply capacity. The live values, and the check that admits a provider, are in
+`device_profile`; the decision itself is `backend_manager.canonical_provider_decision`.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import json
 import os
 import tempfile
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, replace  # noqa: F401 - `replace` re-exported for the keys
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Tuple
 
@@ -48,7 +48,7 @@ class HardwareKey:
     sm: Optional[str] = None
     dedicated_bytes: Optional[int] = None
     integrated: Optional[bool] = None
-    codecs: Tuple[str, ...] = ()
+    codecs: Optional[Tuple[str, ...]] = None
 
     def __post_init__(self) -> None:
         _opt_nonneg_int("cpu_quota", self.cpu_quota)
@@ -105,48 +105,6 @@ def profile_key(
             "plan": plan,
         }
     )
-
-
-@dataclass(frozen=True)
-class ProviderStatus:
-    """requested / admitted / active / fallback model. `fallback` is None unless a CPU route ran."""
-
-    requested: str
-    admitted: bool
-    active: bool
-    fallback: Optional[str]
-    reason: str
-
-
-def admit_provider(
-    hardware: HardwareKey,
-    requested: str,
-    probe: Mapping[str, Optional[bool]],
-    *,
-    explicit_gpu: bool,
-    cpu_route_qualified: bool = False,
-) -> ProviderStatus:
-    """Admit a provider only if every probe step is True and the GPU identity is stable."""
-    if requested != "cpu" and not hardware.has_stable_gpu_identity():
-        reason = "GPU identity unknown (no stable UUID/PCI); not admitted"
-    else:
-        failed = [step for step in PROBE_STEPS if probe.get(step) is not True]
-        if not failed:
-            return ProviderStatus(requested, True, False, None, "admitted; not yet active")
-        reason = "probe not passed: " + ", ".join(failed)
-    if explicit_gpu:
-        return ProviderStatus(requested, False, False, None, reason + "; explicit GPU, no CPU substitution")
-    fallback = "cpu" if cpu_route_qualified else None
-    return ProviderStatus(requested, False, False, fallback, reason)
-
-
-def confirm_active(status: ProviderStatus, ops_on_requested: int, ops_total: int) -> ProviderStatus:
-    """Active only when the real operator assignment covers every op on the admitted provider."""
-    if not status.admitted:
-        return status
-    if ops_total > 0 and 0 <= ops_on_requested == ops_total:
-        return replace(status, active=True)
-    return replace(status, active=False, fallback="operator_fallback", reason="operators not all on provider")
 
 
 class ProfileCache:

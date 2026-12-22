@@ -233,6 +233,7 @@ def normalize_provider(value: Any) -> str:
 
 
 def runtime_identity(payload: Mapping[str, Any], cfg: Any, effective_provider: Any = None) -> dict:
+    from roop import device_profile
     hardware = dict(getattr(cfg, "hardware", {}) or {})
     provider = normalize_provider(
         effective_provider or payload.get("provider") or getattr(cfg, "provider", ""))
@@ -256,6 +257,7 @@ def runtime_identity(payload: Mapping[str, Any], cfg: Any, effective_provider: A
             "vram_tier": hardware.get("vram_tier"),
             "vram_gb": hardware.get("vram_gb") or hardware.get("vram_total_gb"),
             "ram_gb": hardware.get("ram_gb") or hardware.get("ram_total_gb"),
+            "device_profile": device_profile.recorded_digest(provider),
         },
         "platform": platform.platform(),
     }

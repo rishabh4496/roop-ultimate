@@ -92,8 +92,9 @@ def wants_tensorrt(providers: Optional[Iterable]) -> bool:
 
 
 def _is_gpu_name(name: str) -> bool:
+    from roop.backend_manager import _ACCELERATED_TOKENS
     lowered = str(name).lower()
-    return "tensorrt" in lowered or "cuda" in lowered
+    return any(token in lowered for token in _ACCELERATED_TOKENS)
 
 
 def wants_gpu(providers: Optional[Iterable]) -> bool:
