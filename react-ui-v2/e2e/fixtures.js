@@ -107,6 +107,9 @@ export const test = base.extend({
       posted: (path) => posts.some((p) => p.path === path),
       bodiesOf: (path) => posts.filter((p) => p.path === path).map((p) => p.body),
     };
+    // One mock serves the whole run: a job an earlier test left waiting would turn Start into "Start batch".
+    for (const path of ['/api/queue/stop', '/api/stop']) await page.request.post(path, { data: {} });
+    await page.request.post('/api/queue/clear', { data: { keep_running: false } });
     await use(v2);
   }, { auto: true }],
 });

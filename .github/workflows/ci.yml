@@ -174,12 +174,54 @@ jobs:
           tests/test_stage13_inference_runtime.py
           tests/test_build_trt_engines.py
           -q -ra
+      # The serving and UI-contract tests need both built UIs, Node and OpenCV together. The light
+      # profile blocks OpenCV, so without this step they skip everywhere in CI.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: build both React UIs for the serving tests
+        run: >-
+          npm --prefix react-ui ci --no-audit --no-fund && npm --prefix react-ui run build &&
+          npm --prefix react-ui-v2 ci --no-audit --no-fund && npm --prefix react-ui-v2 run build
+      - name: serving, UI contract and updater tests against the built UIs
+        env:
+          ROOP_REACT_CLIENT: "1"
+          ROOP_REQUIRE_UI_BUILDS: "1"
+        run: >-
+          python -m pytest
+          app/tests/test_backend_serves_ui_v2.py
+          app/tests/test_ui2_integration.py
+          app/tests/test_ui2_readiness_glue.py
+          tests/test_ui_v2_api_contract.py
+          app/tests/test_update_manager.py
+          app/tests/test_update_health.py
+          -q -rs
+      # Also in the light suite, but that profile skips what needs the CPU stack: run them here in full.
+      - name: run P1 rights coverage and P7 security, provenance and release-integrity tests
+        run: >-
+          python -m pytest -m "not gpu"
+          app/tests/test_owner_local_rights.py
+          app/tests/test_p7_consent_record.py
+          app/tests/test_p7_gen_sbom.py
+          app/tests/test_p7_provenance_v2.py
+          app/tests/test_p7a_trust.py
+          app/tests/test_p7b_outputs.py
+          app/tests/test_p7c_update.py
+          app/tests/test_update_manager.py
+          app/tests/test_update_check_route.py
+          app/tests/test_update_manifest_head.py
+          -q -rs
       - name: run required P1B compileall check
         run: python -m compileall -q app/roop face_engine
 
   react-ui-v2:
-    name: React UI V2 checks + mock E2E
-    runs-on: ubuntu-latest
+    name: React UI V2 checks + mock E2E (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is the primary target; the mock browser tests run once, on Linux.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -196,6 +238,7 @@ jobs:
         run: npm ci --no-audit --no-fund
         working-directory: react-ui-v2
       - name: install Chromium for mock browser tests
+        if: runner.os == 'Linux'
         run: npx playwright install --with-deps chromium
         working-directory: react-ui-v2
       - name: lint
@@ -222,5 +265,6 @@ jobs:
         working-directory: react-ui-v2
       # Mock E2E uses the built V2 UI plus a local mock API; it is not live engine/GPU evidence.
       - name: mock Playwright E2E
+        if: runner.os == 'Linux'
         run: npm run test:e2e
         working-directory: react-ui-v2
