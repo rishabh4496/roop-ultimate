@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from types import ModuleType
 from unittest import mock
 import unittest
@@ -157,6 +158,39 @@ class Persistence(QueueTestBase):
         q.QUEUE_FILE = os.path.join(self._tmp, "no-such-dir", "queue.json")
         self._add("a.mp4")              # must not raise
         self.assertEqual(len(q._snapshot()["jobs"]), 1)
+
+
+class SourceContentSnapshot(QueueTestBase):
+    """A job names its source by id, and the id is a path: the bytes behind it can change while it waits."""
+
+    def setUp(self):
+        super().setUp()
+        self.loaded = {"C:/f/a.fsz": "one", "C:/f/b.fsz": "other"}
+        old = getattr(q, "_source_digests", None)
+        q._source_digests = lambda: self.loaded
+        self.addCleanup(setattr, q, "_source_digests", old)
+        self.entries.append(types.SimpleNamespace(filename="a.mp4", media_id="m", startframe=0, endframe=1))
+        self._add("a.mp4", target_media_id="m", source_id="C:/f/a.fsz")
+
+    def _run(self):
+        self._drain()
+        return q._snapshot()["jobs"][0]
+
+    def test_an_unchanged_source_renders(self):
+        self.loaded["C:/f/b.fsz"] = "a source this job does not use"
+        self.assertEqual(self._run()["state"], "COMPLETED")
+
+    def test_a_source_replaced_under_the_same_id_fails_the_job(self):
+        self.loaded["C:/f/a.fsz"] = "two"
+        job = self._run()
+        self.assertEqual(job["state"], "FAILED")
+        self.assertIn("content changed", job["error"])
+        self.assertEqual(self.ran, [])
+
+    def test_editing_the_job_takes_a_new_snapshot(self):
+        self.loaded["C:/f/a.fsz"] = "two"
+        q.queue_update({"id": q._queue["jobs"][0]["id"], "payload": {"swap_model": "inswapper"}})
+        self.assertEqual(self._run()["state"], "COMPLETED")
 
 
 class TheRealQueueFileIsNeverWritten(QueueTestBase):

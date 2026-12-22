@@ -87,3 +87,27 @@ No existing `.fsz` is overwritten automatically, no user configuration is
 rewritten, and V2 remains readable by the current application because its root
 PNG members are unchanged. A corrupt V2 archive is rejected rather than
 silently downgraded to V1.
+
+## Source inventory (`roop-source-inventory`, version 1)
+
+`GET /api/source/inventory` lists the loaded sources without a path, vector or
+landmark. It hashes each archive, so call it on demand instead of polling it.
+
+| Field | Meaning |
+|---|---|
+| `local_id` | Hash of the source id, the same key consent records use. Not the `id` in `/api/state`, which is still a local path. |
+| `poses` | Detector pose label per face; `unknown` when none was measured. |
+| `quality` | Scores stored in a V2 archive; empty when nothing was measured. |
+| `supported_engines` | `["2d"]`, or empty when the file cannot be read back. |
+| `missing_reason` | `no_file`, `missing_file`, `content_changed`, `unreadable_file` or null. |
+| `content_pinned` | True when the archive's SHA-256 was recorded at load. False for photos: only their presence is checked here. |
+| `authorization` | Number of projects with a live consent record naming this source. Information only: every render still checks its own record. |
+| `thumbnail` | A URL with a random token for that loaded entry, at most 256 px a side, never cached. It stops working when the source is removed or rebaked. |
+
+The top-level `geometry` is `tier: none`, `active: false`: no 3D geometry is qualified.
+
+A source with a `missing_reason` can still be listed, revoked or relinked (relink
+needs an identical copy), but a render of it is refused. A project records the digest of the archive that was loaded, and a
+queued job records the digests of the sources it uses; if either no longer matches,
+the job fails with the reason instead of rendering another face. A `.roop` file holds
+references and digests, never the source archives.

@@ -127,9 +127,33 @@ def _sources_desync():
     print(f"[SOURCES] BUG: {msg}", flush=True)
     return msg
 
+def _source_thumbs():
+    return [_rgb_to_dataurl(t if t is None else _shrink_for_thumb(t)) for t in ui_globals.ui_input_thumbs]
+
+
+def source_digests():
+    """Source id -> SHA-256 of the archive bytes loaded under it (archives only)."""
+    return {fs._source_id: fs._source_sha256 for fs in list(roop_globals.INPUT_FACESETS)
+            if getattr(fs, "_source_sha256", None) and getattr(fs, "_source_id", None)}
+
+
+def missing_reason(fs):
+    """Why a loaded source can no longer be read back from its file, or None. Photos carry no digest."""
+    path = str(getattr(fs, "_source_path", "") or "")
+    if not path:
+        return "no_file"
+    if not os.path.isfile(path):
+        return "missing_file"
+    loaded = getattr(fs, "_source_sha256", None)
+    try:
+        return "content_changed" if loaded and sha256_file(path) != loaded else None
+    except OSError:
+        return "unreadable_file"
+
+
 def _source_faces_payload():
     payload = {
-        "source_faces": [_rgb_to_dataurl(t) for t in ui_globals.ui_input_thumbs],
+        "source_faces": _source_thumbs(),
         "source_faces_info": _get_source_faces_info(),
         "faceset_count": len(roop_globals.INPUT_FACESETS),
     }
