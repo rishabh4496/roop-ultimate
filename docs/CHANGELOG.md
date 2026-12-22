@@ -7,6 +7,9 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **Update refuses while work is waiting, even with no new code (P7C).** Pinokio reinstalls packages after the check, so paused or queued jobs and locally changed files now block it too. An update cut off while being applied is no longer reported as recovered.
+- **Opening the System screen no longer contacts GitHub.** It shows the last check and its time; only "Check now" looks again. Offline, it shows that same record.
+- **Releases can be signed:** `tools/release_manifest.py` signs a commit for the updater and builds a signed record of a release with its SBOM (`docs/RELEASE_SIGNING.md`).
 - **Exported, transformed, upscaled and joined videos open again.** Since receipts became required, a copy made by Export, Editor transform or upscale, or a join had no receipt and the app refused to show it. Each now gets one, if every file it was made from still checks out.
 - **Signing keys can be rotated and revoked,** and a damaged key no longer stops the app from checking older files (`docs/EXPORT_CONTRACT.md`).
 - **Checking a file never removes its receipt,** and a crafted job record can no longer break the output list.

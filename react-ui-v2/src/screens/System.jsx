@@ -201,10 +201,11 @@ export function UpdatePanel() {
         <>
           <div className="flex items-center gap-2">
             <CloudDownload size={16} style={{ color: u.available ? 'var(--accent-2)' : 'var(--fg-faint)' }} />
-            <span className="text-[13.5px] font-semibold text-white" data-testid="update-status">{u.available ? 'An update is available' : u.classification === 'SAFE' ? 'Up to date' : 'Could not verify update availability'}</span>
+            <span className="text-[13.5px] font-semibold text-white" data-testid="update-status">{u.available ? 'An update is available' : u.classification === 'SAFE' ? 'Up to date' : u.checked_at === null ? 'Not checked yet' : 'Could not verify update availability'}</span>
             <span className="badge ml-auto" style={{ color: UPDATE_TONE[u.classification] || 'var(--fg-dim)' }}>{u.classification}</span>
           </div>
           <Row k="Installed" v={`${short(u.current?.sha)}${u.current?.branch ? ` · ${u.current.branch}` : ''}`} />
+          {u.checked_at && <Row k="Last checked" v={new Date(u.checked_at * 1000).toLocaleString()} />}
           {u.available && <Row k="Available" v={`${short(u.candidate_sha)}${u.candidate_date ? ` · ${String(u.candidate_date).slice(0, 10)}` : ''}`} />}
           {u.available && u.candidate_manifest && !u.candidate_manifest.present && (
             <p className="mt-2 text-[12px] text-[var(--warn)]">The newer commit carries no compatibility manifest: nothing has checked it on any machine yet.</p>

@@ -78,6 +78,11 @@ SENSITIVE_FILES = (
     "react-ui-v2/package-lock.json",
     "react-ui/scripts/verify-build.mjs",
     "app/artifact_registry.json",
+    "app/model_manifest.json",
+    # Launchers: they decide what Pinokio runs after an update.
+    "install.js",
+    "pinokio.js",
+    "start_react.js",
 )
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_ROOT = ROOT / ".update-snapshots"
@@ -488,13 +493,13 @@ def _canonical_https_origin(value: Any) -> str | None:
     return f"https://{host}{port_text}{path}"
 
 
-def _load_trusted_key_store() -> dict[str, Any]:
+def _load_trusted_key_store(store: Path | None = None) -> dict[str, Any]:
     """Read publisher keys and exact HTTPS remote allowlist from an external trust root.
 
     The environment variable must point to an absolute JSON file outside the
     repository. Candidate files cannot add or replace their own trust roots.
     """
-    raw_path = os.environ.get(TRUSTED_KEY_STORE_ENV, "").strip()
+    raw_path = str(store or os.environ.get(TRUSTED_KEY_STORE_ENV, "")).strip()
     if not raw_path:
         raise UpdateError(f"{TRUSTED_KEY_STORE_ENV} is not configured")
     path = Path(raw_path).expanduser()
@@ -1153,6 +1158,12 @@ def _recover_interrupted_transaction() -> dict[str, Any]:
                   "detail": "source remained at the recorded commit; environment mutation may be partial"}
         return _environment_recovery_result(
             state, result, "update process stopped after Python/Node package mutation started")
+    if (current_sha == prior_sha and phase == "ACTIVATING"
+            and _git("status", "--porcelain", "--untracked-files=no")):
+        # HEAD moves last, so a cut-off merge leaves new files under the old
+        # commit. Restoring them could destroy local edits: leave it to the owner.
+        raise UpdateError("the update stopped part-way through activation and tracked files differ from "
+                          f"commit {prior_sha}; review them with git status, restore them, then run recover again")
     if current_sha == prior_sha and phase not in {"ROLLING_BACK", "ROLLBACK_FAILED"}:
         _transaction("ABORTED_PRE_ACTIVATION", current_sha=prior_sha, candidate_sha=candidate_sha,
                      snapshot=state.get("snapshot"), reason="recovered before candidate activation")
@@ -1225,10 +1236,12 @@ def _create_snapshot(current: dict[str, Any]) -> Path:
         }
     else:
         absent_files.append("app/config.yaml")
+    registry = ROOT / "app" / "artifact_registry.json"
     metadata = {
         "schema_version": 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "SNAPSHOT_READY",
+        "rights_registry_sha256": _sha256_file(registry) if registry.is_file() else None,
         "prior_commit": sha,
         "backup_ref": backup_ref,
         "current_identity": current,
@@ -1363,6 +1376,10 @@ def _rollback(snapshot: Path, prior_sha: str) -> dict[str, Any]:
             config.unlink()
         else:
             config_warning = "configuration appeared during the transaction and was not removed"
+    registry = ROOT / "app" / "artifact_registry.json"
+    recorded = metadata.get("rights_registry_sha256")
+    if recorded and (not registry.is_file() or _sha256_file(registry) != recorded):
+        config_warning = "rights registry does not match the snapshot after rollback"
     health = _run_health(ROOT, ROOT, skip_launch=False)
     ok = bool(health.get("healthy")) and not config_warning
     return {"ok": ok, "detail": config_warning or "prior source and configuration restored",
@@ -1392,6 +1409,14 @@ def _apply_locked() -> int:
         if report.get("classification") == "SAFE":
             current = report.get("current") or {}
             current_sha = current.get("sha") if isinstance(current, dict) else None
+            # Pinokio reinstalls packages after this even with no new source,
+            # so waiting work and local edits block it like a real update.
+            blockers = list(current.get("active_work") or []) if isinstance(current, dict) else []
+            if isinstance(current, dict) and current.get("dirty"):
+                blockers.append("tracked files have local changes")
+            if blockers:
+                print("[update] FAIL nothing was changed: " + "; ".join(str(item) for item in blockers))
+                return 2
             if not isinstance(current_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", current_sha):
                 print("[update] FAIL current source identity is unavailable; no-op post-update transaction was not created")
                 return 3

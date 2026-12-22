@@ -2,6 +2,40 @@
 
 **Evidence-backed status: `PASS_WITH_LIMITS`**
 
+## Follow-up, 2026-12-23 (branch `v5-p7c-update`)
+
+**Status: `PASS_WITH_LIMITS`.** The stage below was already built. This pass compared it with the packet again. No second agent reviewed it.
+
+### Fixed
+
+| Finding | Severity | Fix |
+|---|---|---|
+| With no new code, Update reinstalled packages while jobs were queued or paused, or with local edits | high | refused, nothing changed |
+| An update cut off during activation was reported recovered although tracked files were half-changed | high | stays fenced until the owner restores the files; nothing is reset for them |
+| Nothing could produce the signature the updater requires | gap | `sign-update` (`docs/RELEASE_SIGNING.md`) |
+| No release record: file inventory, contracts, tools, SBOM, device receipts | gap | `tools/release_manifest.py` build / sign / verify |
+| SBOM had declared inputs only | gap | fonts, source commit and, for a release, installed Python packages, ffmpeg and node |
+| Opening the System screen contacted GitHub; offline showed nothing recorded | gap | only "Check now" contacts it; the last check and its time are shown |
+| Stale V2 generated types were not checked before activation | gap | health check `generated-types` |
+| Launchers and the model manifest could change without review | gap | added to the gated files |
+| Rollback did not check the rights registry it started from | low | recorded in the snapshot and compared |
+
+The statement below that the SBOM covers declared inputs only is superseded for release builds.
+
+### Checks
+
+- Backend suite (non-GPU): 10,344 passed in 28 parallel parts; 8 failures there, all in two files that collide on the render lock or the Windows temporary folder. Those files pass when run alone (88 passed with the new tests).
+- `test_p7c_update.py`: 21 tests, each seen failing before its fix.
+- `gen_update_manifest.py --check` / `--check-working-tree`: run after the commit.
+
+### Still open
+
+- **No publisher key or trust store exists on any machine, so Update refuses.** Unchanged from the 12-21 review (P7C-R8); the command to make one now exists.
+- The V2 and V1 builds still run after activation, not in staging; package changes are not rolled back (`RECOVERY_REQUIRED` until repaired).
+- A power cut during staging can leave a temporary checkout under `.update-staging/`.
+- `verify` does not check installed packages or model files; model digests are recorded only with `--hash-models`.
+- `UNVERIFIED`: vulnerability scan, license audit, clean-host install and live update, real power cut, device receipts for both GPU profiles.
+
 ## Implementation
 
 - The Pinokio update launcher applies the verified candidate before marking the install incomplete. A refused update preserves the previous ready state.

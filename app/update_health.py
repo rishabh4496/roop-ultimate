@@ -175,6 +175,24 @@ def _node_dependencies_check(source_root: Path, data_root: Path) -> dict[str, An
                    else "; ".join(failures), checked=checked, failures=failures)
 
 
+def _generated_types_check(source_root: Path) -> dict[str, Any]:
+    """The V2 settings types must match the engine's schema in the same tree."""
+    script = source_root / "react-ui-v2" / "scripts" / "types-export.mjs"
+    npm = _resolve_npm()
+    node = shutil.which("node") or (shutil.which("node", path=str(Path(npm).parent)) if npm else None)
+    if not node or not script.is_file():
+        return _result("generated-types", False, "node or the V2 type generator is missing",
+                       classification="UNVERIFIED")
+    try:
+        result = subprocess.run([node, str(script), "--check"], cwd=str(source_root),
+                                capture_output=True, text=True, check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return _result("generated-types", False, f"generated types could not be checked: {exc}")
+    return _result("generated-types", result.returncode == 0,
+                   "V2 generated types match the settings schema" if result.returncode == 0
+                   else (result.stderr or result.stdout or "type check failed").strip()[-500:])
+
+
 def _read_config(data_root: Path) -> tuple[dict[str, Any] | None, str | None]:
     path = data_root / "app" / "config.yaml"
     if not path.is_file():
@@ -501,7 +519,8 @@ def run_health(source_root: Path, data_root: Path, skip_launch: bool = False) ->
         sys.path.insert(0, str(app_path))
     results: list[dict[str, Any]] = []
     dependency = _requirements_check(source_root)
-    results.extend([dependency, _node_dependencies_check(source_root, data_root)])
+    results.extend([dependency, _node_dependencies_check(source_root, data_root),
+                    _generated_types_check(source_root)])
     config, config_error = _read_config(data_root)
     if config_error:
         results.append(_result("configuration", False, config_error))

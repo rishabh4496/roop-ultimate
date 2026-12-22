@@ -15,6 +15,9 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
+from pathlib import Path
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -121,7 +124,9 @@ class ReportShape(unittest.TestCase):
         sys.modules["update_manager"] = Fake
         try:
             routes_diagnostics._UPDATE_CHECK_CACHE.update({"at": 0.0, "value": None})
-            return routes_diagnostics.update_check(refresh=True)
+            with tempfile.TemporaryDirectory() as scratch, mock.patch.object(
+                    routes_diagnostics, "_UPDATE_CHECK_RECORD", Path(scratch) / "check.json"):
+                return routes_diagnostics.update_check(refresh=True)
         finally:
             if original is None:
                 sys.modules.pop("update_manager", None)

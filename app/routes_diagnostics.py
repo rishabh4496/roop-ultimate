@@ -10,12 +10,14 @@ from roop.degrade import (report as _fallback_report,
                           total_swallowed as _fallback_total)
 
 from fastapi import APIRouter, Body
+import json
 import os
 import shutil
 import subprocess
 import threading
 import time
 import traceback
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -568,6 +570,25 @@ def get_telemetry():
 _UPDATE_CHECK_LOCK = threading.Lock()
 _UPDATE_CHECK_CACHE = {"at": 0.0, "value": None}
 _UPDATE_CHECK_TTL = 60.0
+# The last live answer, so it can be shown without contacting the remote.
+_UPDATE_CHECK_RECORD = Path(__file__).resolve().parents[1] / ".update-last-check.json"
+
+
+def _recorded_check(reason: str) -> dict:
+    """The last live check for the installed commit, or an honest "none"."""
+    installed = _installed_commit()
+    try:
+        record = json.loads(_UPDATE_CHECK_RECORD.read_text(encoding="utf-8"))
+        if (record.get("current") or {}).get("sha") != installed.get("sha") or not record.get("checked_at"):
+            record = None
+    except (OSError, ValueError, AttributeError):
+        record = None
+    if record:
+        return dict(record, cached=True, reasons=[reason] + list(record.get("reasons") or []))
+    return {"classification": "UNVERIFIED", "available": False, "reasons": [reason],
+            "candidate_sha": None, "candidate_date": None, "checked_at": None, "cached": False,
+            "candidate_manifest": {"present": False, "valid": False, "problems": []},
+            "current": installed, "apply_channel": "pinokio", "apply_gated": None}
 
 
 def _installed_commit():
@@ -585,19 +606,19 @@ def _installed_commit():
 
 @router.get("/api/update/check")
 def update_check(refresh: bool = False):
-    """Classify the available update. Never installs, never changes settings."""
+    """Classify the available update. Never installs, never changes settings.
+
+    Only `refresh=true` (the Check now button) contacts the remote."""
     if os.environ.get("ROOP_OFFLINE") == "1":     # git is native: the offline socket hook never sees it
-        return {"classification": "UNVERIFIED", "available": False,
-                "reasons": ["offline mode: GitHub was not contacted"],
-                "candidate_sha": None, "candidate_date": None,
-                "candidate_manifest": {"present": False, "valid": False, "problems": []},
-                "current": _installed_commit()}
+        return _recorded_check("offline mode: GitHub was not contacted")
     now = time.time()
     with _UPDATE_CHECK_LOCK:
         cached = _UPDATE_CHECK_CACHE["value"]
         if (not refresh and cached is not None
                 and now - _UPDATE_CHECK_CACHE["at"] < _UPDATE_CHECK_TTL):
             return dict(cached, cached=True)
+    if not refresh:
+        return _recorded_check("GitHub was not contacted just now; press Check now to look")
     try:
         import update_manager
         report = update_manager.check()
@@ -643,4 +664,8 @@ def update_check(refresh: bool = False):
     }
     with _UPDATE_CHECK_LOCK:
         _UPDATE_CHECK_CACHE.update({"at": now, "value": result})
+        try:
+            _UPDATE_CHECK_RECORD.write_text(json.dumps(result), encoding="utf-8")
+        except (OSError, TypeError, ValueError) as exc:
+            _swallowed("routes_diagnostics.py:update_record", exc, "fallback continued")
     return dict(result, cached=False)
