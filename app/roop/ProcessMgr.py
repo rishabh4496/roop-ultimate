@@ -71,7 +71,9 @@ from roop.procmgr_tracking import TrackingMixin, track_source_index
 from roop.procmgr_batch import BatchProcessingMixin, should_emit_frame
 from roop.procmgr_stabilization import StabilizationSchedulingMixin
 from roop.one_euro import _MAX_WARMUP as _MAX_STAB_WARMUP, StreamingStabilizationHistory
-from roop.face_overlap import build_regions as build_face_regions, FaceRegion
+from roop.face_overlap import actor_territory, build_regions as build_face_regions, FaceRegion
+from roop.ownership_receipt import (CONFIDENTLY_PROTECTED, OBSERVED_VISIBLE, UNCERTAIN,
+                                    build_ownership_receipt, restore_protected)
 from roop import face_contact
 from roop import recognizer_adaface as _ada
 from roop.track_permission import TrackPermission, TrackStatusBook, get_track_permission
@@ -2550,6 +2552,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self._tls.roto_faces = []
         self._tls.zero_swap_expected = None
         self._tls.withheld = 0
+        self._tls.ownership_receipts = ()
         num_swapped, resimg = self.swap_faces(
             frame, None, stabilize=getattr(self, '_stab_active', False), frame_idx=frame_idx)
         # `num_swapped` stays the planned count: it picks the no-face policy, and a
@@ -2634,6 +2637,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             self._publish_live(frame)
             return frame
         result = self.retry_rotated(frame)          # RETRY_ROTATED
+        # Already enforced, but on the turned frame: not this frame's coordinates.
+        self._tls.ownership_receipts = None
         self._publish_live(result)
         return result
 
@@ -4275,7 +4280,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     frame_index=permission_frame,
                     source_index=self.options.selected_index):
                 return 0, frame
-            temp_frame = self.process_face(self.options.selected_index, face, temp_frame, plate=frame)
+            # Only the tracking scan knows who else is in the frame here: `get_first_face`
+            # returns one face and drops the rest.
+            temp_frame = self._composite_faces(
+                [(self.options.selected_index, face)], frame, temp_frame,
+                [other for other in _tfaces or () if other is not face])
             del face
 
         else:
@@ -5674,7 +5683,14 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         Every face reads from `plate` (the untouched frame) and writes into the
         running composite, so the result no longer depends on paste order except
         in the hand-over band itself.
+
+        Afterwards the pixels of every face that was NOT painted are put back from
+        `plate`, whatever was drawn over them, and one OwnershipReceipt per such face
+        is left in `_tls.ownership_receipts` (docs/PIXEL_OWNERSHIP.md).
         """
+        _tls = getattr(self, '_tls', None)
+        if _tls is not None:
+            _tls.ownership_receipts = ()
         if not pending:
             return temp_frame
 
@@ -5699,22 +5715,51 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         order = sorted(range(len(pending)), key=lambda k: _depth(pending[k][1]))
         # Per-thread tally of faces painted, read back by `update_progress` as the
         # delta over one finished frame (the pipeline monitor's faces/frame).
-        _tls = getattr(self, '_tls', None)
         if _tls is not None:
             _tls.faces_painted = getattr(_tls, 'faces_painted', 0) + len(order)
         # Painted faces first, so `order` and the region keys stay indices into
         # `pending`; the bystanders sit past the end and are claimants only.
         claimants = [f for _, f in pending] + list(bystanders or ())
-        regions = build_face_regions(claimants, plate.shape, order)
+        contest = {}
+        regions = build_face_regions(claimants, plate.shape, order, contest=contest)
         if os.environ.get('ROOP_DEBUG_REGIONS') == '1':
             bar_write(f"[Regions] n_pending={len(pending)} n_bystanders={len(bystanders or ())} "
                       f"order={list(order)} regions={'None' if regions is None else sorted(regions.keys())} "
                       f"bboxes={[[round(float(v),0) for v in f.bbox] for f in claimants]}")
+        painted = []
         for k in order:
             src_index, face = pending[k]
+            unpainted_before = getattr(_tls, 'withheld', 0)
             temp_frame = self.process_face(
                 src_index, face, temp_frame, plate=plate,
                 region=None if regions is None else regions.get(k))
+            if getattr(_tls, 'withheld', 0) == unpainted_before:
+                painted.append(k)
+
+        receipts = []
+        for i, face in enumerate(claimants):
+            if i in painted:
+                continue
+            territory = actor_territory(contest, i, painted, plate.shape)
+            if territory is None:
+                continue
+            x, y, mask = territory
+            # A bystander was seen and is not ours to edit. A withheld face was ours, but
+            # nothing visible allowed it: who owns those pixels is not known.
+            withheld = i < len(pending)
+            track = self._permission_face_value(face, '_track_id')
+            receipt = build_ownership_receipt(
+                self._permission_frame(), self._dispatch_epoch,
+                track if isinstance(track, (int, np.integer)) and track >= 0 else None,
+                np.where(mask, np.uint8(UNCERTAIN if withheld else CONFIDENTLY_PROTECTED),
+                         np.uint8(OBSERVED_VISIBLE)),
+                ('withheld' if withheld else 'not_selected',),
+                origin=(x, y), frame_shape=plate.shape[:2])
+            restore_protected(receipt, temp_frame, plate, frame_id=self._permission_frame(),
+                              generation=self._dispatch_epoch)
+            receipts.append(receipt)
+        if _tls is not None:
+            _tls.ownership_receipts = tuple(receipts)
         return temp_frame
 
 
@@ -5984,6 +6029,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 run_generation=getattr(self, '_dispatch_epoch', None),
                 frame_index=self._permission_frame(),
                 source_index=face_index):
+            self._withhold_render(target_face)
             return frame
 
         # Gap-filled (`_interpolated`) and coasted (`_coasted`) faces ARE swap
@@ -6240,6 +6286,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         _swallowed("roop/ProcessMgr.py:select_reference", _degrade_error, "fallback continued")
 
         if inputface is None:
+            self._count_unpainted()     # an empty faceset: matched, never painted
             return frame
 
         _swap_is_image = (getattr(swap_p, 'embedding_mode', 'normed_emap') == 'image')

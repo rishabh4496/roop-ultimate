@@ -122,6 +122,18 @@ def nonfrontal_routing_enabled():
     return nonfrontal_mask_mode() == 'auto'
 
 
+def _unknown_keeps_original(mask):
+    """NaN or inf from a mask engine becomes 1.0, "keep the original".
+
+    Both consumers downstream read a non-finite value as "nothing there": the
+    occluder's `> 0.35` test is False for it and linear_blend weighs it as 0, so
+    the swap was painted over a region the engine could not read.
+    """
+    arr = np.asarray(mask)
+    finite = np.isfinite(arr)
+    return mask if finite.all() else np.where(finite, arr, 1.0).astype(np.float32)
+
+
 def _region_owner_in_crop(region, orig_frame, matrix, shape, src_shape=None):
     """Warp face-overlap ownership from full-frame coordinates into crop space.
 
@@ -1752,6 +1764,8 @@ class MaskingMixin:
                 if p_name == 'mask_xseg' and mask_guided_filter_enabled():
                     with _prof('mask_refine'):
                         img_mask = refine_mask_edges(img_mask, frame)
+
+        img_mask = _unknown_keeps_original(img_mask)
 
         # Specific improvement for the occluder family: threshold and blur to
         # prevent ghosting (xseg_3 shares the face_occluder output convention).

@@ -7,6 +7,9 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **A swap no longer changes the face of someone who was not selected.** The blend band used to lie half on their side, and a big swapped face could take skin that only a small face beside it covers. Their own pixels are now put back exactly after painting. The same holds for a selected face that is held back at the last moment. Where two outlines overlap, the pixel still goes to whichever face it lies deeper in. "First face" mode now protects the other faces too, when the tracking scan ran. Contract and limits: `docs/PIXEL_OWNERSHIP.md`.
+- **Mask pixels a model could not compute (NaN or infinite) now keep the original picture.** They were read as "nothing in the way", so the swap was painted there.
+- A face skipped because its faceset is empty now counts as not painted in the swap counts.
 - **Two or more selected people swap again without the tracking scan.** With "Lock face identities" off, or when the tracking scan failed, a render with several selected people swapped nobody. A face that fits exactly one selected person, who fits no other face, is now swapped. If a face or a person has any other match within the threshold, those faces stay unswapped until a margin has been calibrated. The normal route, with the tracking scan, is unchanged.
 - **Previews, image batches and rotated retries can swap again.** They have no frame number, and the permission check refused every face without one, so they returned the original picture.
 - **A detected shot cut or a backwards seek now clears the live face tracker**, so a face from the previous shot cannot carry over. Cuts are only detected by the tracking scan or while stabilization is on.
