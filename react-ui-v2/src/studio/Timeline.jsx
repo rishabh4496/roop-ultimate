@@ -216,7 +216,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
         </button>
         <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Next frame" onClick={() => setFrame(frame + 1)}><ChevronRight size={16} /></button>
         <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="To out point" onClick={() => setFrame(range.b || total)}><ChevronsRight size={16} /></button>
-        <div className="ml-1 flex items-center gap-1.5 rounded-lg border border-[var(--rule-strong)] bg-black/50 px-2 py-1 font-mono text-[12px]">
+        <div className="tl-time ml-1 flex items-center gap-1.5 rounded-lg border border-[var(--rule-strong)] bg-black/50 px-2 py-1 font-mono text-[12px]">
           <span className="tnum text-white">{timecode(frame, fps)}</span>
           <span className="text-[var(--fg-faint)]">/</span>
           <span className="tnum text-[var(--fg-dim)]">{timecode(total, fps)}</span>
@@ -337,7 +337,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
         <div className="mt-2 space-y-1" aria-label="Who appears when">
           {presence.slice(0, 6).map((p, i) => (
             <div key={p.person_id || i} className="flex items-center gap-2">
-              <span className="w-24 shrink-0 truncate text-[11px] font-medium" style={{ color: hueOf(i) }} title={p.name}>{p.name}</span>
+              <span className="w-24 shrink-0 truncate text-[11px] font-medium" style={{ color: `color-mix(in oklab, ${hueOf(i)} 80%, white)` }} title={p.name}>{p.name}</span>
               <div className="tl-lane flex-1" style={{ width: w }}>
                 {(p.intervals || []).map(([a, b], k) => (
                   <i key={k} style={{ left: `${((a - 1) / Math.max(1, total - 1)) * 100}%`, width: `${Math.max(0.4, ((b - a + 1) / total) * 100)}%`, background: hueOf(i), boxShadow: `0 0 8px ${hueOf(i)}` }} />

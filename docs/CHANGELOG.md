@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **Each of the 12 styles now has its own layout,** not only its own colours: for example the timeline on top (04, 07), side panels as drawers over the picture (11), or the engine's stages as modules (09). Switching keeps your clip, frame, focus and a running render (`docs/audits/2027-v5/P5C.md`).
+- **Panel sizes and folds are remembered per style.** The sizes you already had belong to 01.
+- **The navigation moves with the style** (dock or side rail) unless you chose a place for it. "Follow the style" is a new choice under Appearance.
+- **The Studio shows its side panels from 1024 px wide;** it used to stack everything in one column below 1280 px.
 - **The style switcher is in the top bar, and its list opens inside the window.** Its fixed corner position put it off the top of the page, or under the terminal bar when effects were off.
 - **The timeline and its In and Out handles work from the keyboard:** arrow keys, Shift for 10 frames, Home and End. The picture of the hovered frame is visible again; the strip used to cut it off.
 - **Text is easier to read in every style.** "Start render" was white on pink at about 2.5:1 and is now dark; faint text, the terminal bar and the output badges are lighter or have a darker backing.

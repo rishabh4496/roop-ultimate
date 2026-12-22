@@ -9,6 +9,16 @@ import { MOTION_MODES, useEffectiveMotion } from '../fx/motionGovernor';
 import { isTyping } from '../shell/shortcuts';
 import { playDetent } from '../fx/detent';
 
+// The style's own layout map in miniature, so the picture is the layout and cannot drift from it.
+function Map({ w }) {
+  const small = { gridTemplate: w.grid, '--lay-l': w.folds ? '5px' : w.l?.over === 'r' ? '20px' : '13px', '--lay-r': w.folds ? '5px' : '16px', '--lay-t': '11px', '--lay-g': '2px', '--lay-vmin': '0px', '--lay-bar': '5px', '--lay-flat': '5px' };
+  return (
+    <span className="ws-thumb" style={small} aria-hidden="true">
+      {['l', 'bar', 'view', 'tl', 'r', ...(w.stages ? ['st'] : [])].map((a) => <i key={a} data-area={a} style={{ gridArea: a }} />)}
+    </span>
+  );
+}
+
 export default function StyleDeck() {
   const id = useWorkstation((s) => s.id);
   const go = useWorkstation((s) => s.go);
@@ -63,8 +73,8 @@ export default function StyleDeck() {
           {WORKSTATIONS.map((w) => (
             <button key={w.id} type="button" data-workstation={w.id} className="ws-option"
               aria-pressed={w.id === id} onClick={() => pick(() => choose(w.id))}>
-              <span className="ws-thumb" aria-hidden="true"><i /><i /><i /><i /></span>
-              <span className="ws-option-name">{w.id} {w.name}</span>
+              <Map w={w} />
+              <span className="ws-option-name" style={{ fontFamily: w.fonts.sans }}>{w.id} {w.name}</span>
             </button>
           ))}
           <label className="ws-row">

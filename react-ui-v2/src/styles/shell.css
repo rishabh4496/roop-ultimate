@@ -19,7 +19,7 @@ html.sh-has-status { --sh-status-h: 26px; }
 
 /* ── Shared bits ───────────────────────────────────────────────────────────────────────── */
 .sh-kbd {
-  display: inline-block; padding: 0.05rem 0.4rem; border-radius: 6px; border: 1px solid var(--rule-strong);
+  display: inline-block; padding: 0.05rem 0.4rem; border-radius: min(6px, var(--ws-rcap, 99px)); border: 1px solid var(--rule-strong);
   background: rgba(255, 255, 255, 0.04); font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; color: var(--fg-dim); white-space: nowrap;
 }
 .sh-hit { background: none; color: var(--accent-2); font-weight: 700; }
@@ -28,7 +28,7 @@ html.sh-has-status { --sh-status-h: 26px; }
   background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
 }
 .sh-pop {
-  position: absolute; right: 0; top: calc(100% + 8px); z-index: 80; padding: 0.7rem; border-radius: 0.85rem;
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 80; padding: 0.7rem; border-radius: min(0.85rem, var(--ws-rcap, 99px));
   background: rgba(6, 6, 8, 0.96); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--rule-strong); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.9);
 }
@@ -39,7 +39,7 @@ html.sh-has-status { --sh-status-h: 26px; }
 .sh-pal-group {
   padding: 0.6rem 0.6rem 0.2rem; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fx-sky);
 }
-.sh-pal-item { display: flex; align-items: center; gap: 0.75rem; min-height: 32px; padding: 0.35rem 0.6rem; border-radius: 0.5rem; font-size: 13px; cursor: pointer; }
+.sh-pal-item { display: flex; align-items: center; gap: 0.75rem; min-height: 32px; padding: 0.35rem 0.6rem; border-radius: min(0.5rem, var(--ws-rcap, 99px)); font-size: 13px; cursor: pointer; }
 .sh-pal-item.is-active { background: rgba(255, 255, 255, 0.07); }
 .sh-pal-item.is-disabled { opacity: 0.5; }
 .sh-pal-state { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent-2); }
@@ -53,7 +53,7 @@ html.sh-has-status { --sh-status-h: 26px; }
 .sh-keys { width: min(880px, 94vw); max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; }
 .sh-keys-head { display: flex; align-items: center; gap: 0.6rem; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--rule); }
 .sh-keys-search {
-  display: flex; align-items: center; gap: 0.4rem; margin-left: auto; height: 1.85rem; width: min(240px, 40vw); padding: 0 0.6rem; border-radius: 8px;
+  display: flex; align-items: center; gap: 0.4rem; margin-left: auto; height: 1.85rem; width: min(240px, 40vw); padding: 0 0.6rem; border-radius: min(8px, var(--ws-rcap, 99px));
   border: 1px solid var(--rule-strong); background: rgba(0, 0, 0, 0.5); color: var(--fg-faint);
 }
 .sh-keys-search:focus-within { border-color: var(--accent-2); }
@@ -73,7 +73,7 @@ html.sh-has-status { --sh-status-h: 26px; }
 .sh-bell.is-on { color: #fff; background: rgba(255, 255, 255, 0.06); }
 .sh-bell-count {
   position: absolute; top: -3px; right: -3px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 99px;
-  background: var(--accent); color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center;
+  background: var(--accent); color: #14040f; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center;
 }
 .sh-notes { width: min(400px, calc(100vw - 2rem)); }
 .sh-notes-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 0.45rem; }
@@ -82,7 +82,7 @@ html.sh-has-status { --sh-status-h: 26px; }
 .sh-note { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.5rem 0.2rem; border-bottom: 1px solid var(--rule); font-size: 12.5px; }
 .sh-note-count { font-family: var(--font-mono); font-size: 11px; color: var(--accent-2); }
 .sh-note-time { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-faint); }
-.sh-note-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--fg-faint); }
+.sh-note-x { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: min(6px, var(--ws-rcap, 99px)); color: var(--fg-faint); }
 .sh-note-x:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
 .sh-notes-empty { padding: 1.4rem 0.4rem; text-align: center; font-size: 12.5px; color: var(--fg-faint); }
 
@@ -116,7 +116,7 @@ html.sh-has-status { --sh-status-h: 26px; }
 
 /* ── Drag and drop ─────────────────────────────────────────────────────────────────────── */
 .sh-drop-cue {
-  position: fixed; inset: 10px; z-index: 140; display: grid; place-items: center; pointer-events: none; border-radius: 18px;
+  position: fixed; inset: 10px; z-index: 140; display: grid; place-items: center; pointer-events: none; border-radius: min(18px, var(--ws-rcap, 99px));
   border: 2px dashed var(--accent-2); background: color-mix(in oklab, var(--accent) 10%, rgba(0, 0, 0, 0.6));
 }
 .sh-drop-cue-card { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; color: #fff; text-align: center; font-size: 12.5px; }
@@ -133,7 +133,7 @@ html.sh-has-status { --sh-status-h: 26px; }
 .sh-rail.is-collapsed { width: 58px; }
 .sh-rail-list { display: flex; flex-direction: column; gap: 2px; }
 .sh-rail-item {
-  position: relative; display: flex; align-items: center; gap: 0.65rem; width: 100%; height: 2.1rem; padding: 0 0.65rem; border-radius: 0.6rem;
+  position: relative; display: flex; align-items: center; gap: 0.65rem; width: 100%; height: 2.1rem; padding: 0 0.65rem; border-radius: min(0.6rem, var(--ws-rcap, 99px));
   border: 1px solid transparent; font-size: 13px; font-weight: 500; text-align: left; color: var(--fg-dim);
 }
 .sh-rail-item:hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
@@ -142,7 +142,7 @@ html.sh-has-status { --sh-status-h: 26px; }
 .sh-rail-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-rail-kbd { font-family: var(--font-mono); font-size: 10px; color: var(--fg-faint); }
 .sh-rail-badge {
-  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: #14040f; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
 }
 .sh-rail.is-collapsed .sh-rail-badge { position: absolute; top: 2px; right: 2px; }
 .sh-rail-sep { display: block; height: 1px; margin: 6px 4px; background: var(--rule-strong); }

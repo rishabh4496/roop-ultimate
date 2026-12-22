@@ -27,7 +27,9 @@ import OfflineBanner, { useAutoRetry } from './shell/OfflineBanner';
 import NavRail from './shell/NavRail';
 import Breadcrumb from './shell/Breadcrumb';
 import RunLifecycle from './shell/RunLifecycle';
-import { useShellPrefs, useLite } from './shell/prefs';
+import { useShellPrefs, useLite, navOf } from './shell/prefs';
+import { useStyle } from './ui/workstations';
+import { useMedia } from './ui/Split';
 import { useApplyPrefs } from './shell/applyPrefs';
 import { useStatusPolls, useShellStatus } from './shell/status';
 import { emitShell } from './shell/events';
@@ -98,8 +100,8 @@ export default function App() {
   const sunray = useFxStore((s) => s.sunray);
   const terminal = useFxStore((s) => s.terminal);
   const toggleFx = useFxStore((s) => s.toggleFx);
-  const nav = useShellPrefs((s) => s.nav);
-  const railCollapsed = useShellPrefs((s) => s.railCollapsed);
+  const style = useStyle();
+  const { nav, collapsed: railCollapsed } = navOf(useShellPrefs(), style, useMedia('(min-width: 1280px)'));
   const statusbar = useShellPrefs((s) => s.statusbar);
   const setPref = useShellPrefs((s) => s.setPref);
   const queuePending = useShellStatus((s) => s.queue.pending);
@@ -115,6 +117,7 @@ export default function App() {
   useStatusPolls({ enabled: booted && !gated, processing: !!processing, telemetry: statusbar });
   useEffect(() => setFailureToast((msg, type) => notify(msg, type === 'warning' ? 'warn' : type)), []);
   useEffect(() => { document.documentElement.dataset.palette = palette; }, [palette]);
+  useEffect(() => { document.documentElement.classList.toggle('is-rendering', !!processing); }, [processing]);
   useEffect(() => { document.documentElement.classList.toggle('no-sunray', !sunray || lite); }, [sunray, lite]);
 
   const boot = useCallback(async () => {
@@ -174,7 +177,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion={lite ? 'always' : 'user'}>
       <button type="button" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:border focus:border-[var(--rule-strong)] focus:bg-[var(--ink-2)] focus:px-3 focus:py-2 focus:text-[13px]" onClick={() => mainRef.current?.focus()}>Skip to content</button>
-      <HorizonCanvas busy={!!processing} lite={lite} />
+      <HorizonCanvas busy={!!processing} lite={lite || !style.ambient} />
       {grain && !lite && <div className="v2-grain" aria-hidden="true" />}
       <BootSequence meta={meta} settings={settings} error={error} />
 
@@ -183,7 +186,7 @@ export default function App() {
       <div className="relative z-10 flex h-full flex-col" inert={gated || undefined} aria-hidden={gated || undefined}>
         <header className="topbar">
           {nav === 'hidden' && (
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Show navigation" title="Show navigation" onClick={() => setPref({ nav: 'dock' })} data-testid="show-nav"><PanelLeftOpen size={16} /></button>
+            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Show navigation" title="Show navigation" onClick={() => setPref({ nav: 'style' })} data-testid="show-nav"><PanelLeftOpen size={16} /></button>
           )}
           <a href="#/studio" className="flex items-center gap-2.5" aria-label="Roop Ultimate 2.0, Studio">
             <span className="brand-mark"><Zap size={15} /></span>
@@ -235,7 +238,7 @@ export default function App() {
               // scrolls itself (Settings ?q=, History #run) still wins.
               <AnimatePresence mode="wait" onExitComplete={() => { if (mainRef.current) mainRef.current.scrollTop = 0; }}>
                 <motion.div key={screen} variants={variantsFor(lite ? 'none' : transition)} initial="initial" animate="animate" exit="exit"
-                  data-transition={lite ? 'none' : transition} className={screen === 'studio' ? 'xl:h-full xl:min-h-[640px]' : ''}>
+                  data-transition={lite ? 'none' : transition} className={screen === 'studio' ? 'lg:h-full lg:min-h-[640px]' : ''}>
                   <ScreenBoundary key={screen} name={screen} onHome={() => go('studio')}>
                     <Suspense fallback={<div className="grid h-[40vh] place-items-center" role="status" aria-label={`Loading ${current.label}`}><div className="bar indeterminate w-64"><i /></div></div>}>
                       {current.render({ onOpenLibrary: () => go('library'), meta })}

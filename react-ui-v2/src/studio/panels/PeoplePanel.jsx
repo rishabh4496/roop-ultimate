@@ -73,7 +73,7 @@ const PersonRow = memo(function PersonRow({ p, people, view, mode, stat, inFrame
           </span>
           <span className="min-w-0">
             <span className="block truncate text-[12.5px] font-semibold text-white" data-testid="person-name">{p.name}</span>
-            <span className="block font-mono text-[10px]" style={{ color: hueOf(p.rank) }}>{sel ? 'selected' : 'click to select'}</span>
+            <span className="block font-mono text-[10px]" style={{ color: `color-mix(in oklab, ${hueOf(p.rank)} 80%, white)` }}>{sel ? 'selected' : 'click to select'}</span>
           </span>
         </button>
         <ArrowRight size={14} className="shrink-0 text-[var(--fg-faint)] st-arrow" />

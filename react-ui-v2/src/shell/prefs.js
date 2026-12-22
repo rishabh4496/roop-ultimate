@@ -12,6 +12,7 @@ export const DENSITIES = [
   { id: 'compact', label: 'Compact' },
 ];
 export const NAV_MODES = [
+  { id: 'style', label: 'Follow the style' },
   { id: 'dock', label: 'Dock' },
   { id: 'rail', label: 'Side rail' },
   { id: 'hidden', label: 'Hidden' },
@@ -25,8 +26,8 @@ export const DEFAULT_PREFS = {
   uiScale: 100,
   performance: false,   // no horizon, grain, title sweep, backdrop blur, transitions or animation
   autoLite: false,      // the same, but only while a render runs
-  nav: 'dock',
-  railCollapsed: false, // the side rail shows icons only
+  nav: 'style',         // where the workstation style puts it, unless the user chose a place
+  railCollapsed: null,  // the side rail shows icons only; null: as the style has it
   statusbar: true,
 };
 
@@ -52,12 +53,17 @@ export function sanitize(raw) {
   };
 }
 
+/** Before version 2 every save wrote the then defaults (dock, labels), so those two say nothing about what the user chose. */
+export function migrate(o) {
+  if (!o || typeof o !== 'object' || o.v === 2) return o;
+  return { ...o, nav: o.nav === 'dock' ? 'style' : o.nav, railCollapsed: o.nav === 'rail' || o.railCollapsed ? o.railCollapsed : null };
+}
 function load() {
-  try { return sanitize(JSON.parse(window.localStorage.getItem(KEY) || 'null')); } catch { return { ...DEFAULT_PREFS }; }
+  try { return sanitize(migrate(JSON.parse(window.localStorage.getItem(KEY) || 'null'))); } catch { return { ...DEFAULT_PREFS }; }
 }
 function save(state) {
   try {
-    const out = {};
+    const out = { v: 2 };
     Object.keys(DEFAULT_PREFS).forEach((k) => { out[k] = state[k]; });
     window.localStorage.setItem(KEY, JSON.stringify(out));
   } catch { /* blocked storage: the preference lasts for this session */ }
@@ -69,6 +75,12 @@ export const useShellPrefs = create((set, get) => ({
   togglePref: (key) => { set(sanitize({ ...get(), [key]: !get()[key] })); save(get()); },
   resetPrefs: () => { set({ ...DEFAULT_PREFS }); save(get()); },
 }));
+
+/** Where the navigation is and whether a rail shows icons only. A style's rail needs a wide window; a chosen one does not. */
+export const navOf = ({ nav, railCollapsed }, style, wide) => ({
+  nav: nav === 'style' ? (wide ? style.nav : 'dock') : nav,
+  collapsed: railCollapsed ?? !!style.icons,
+});
 
 /**
  * True while effects must stay off: Performance mode, or "auto-lite" with a render running.

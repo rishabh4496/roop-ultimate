@@ -23,6 +23,8 @@ import Guides from './preview/Guides';
 import Loupe from './preview/Loupe';
 import Scopes from './preview/Scopes';
 import Minimap from './preview/Minimap';
+import Rulers from './preview/Rulers';
+import { useStyle } from '../ui/workstations';
 import { useGestures } from './preview/gestures';
 import { useViewportKeys } from './preview/keys';
 import { captureBlob, canCopyImage, copyBlob, downloadBlob, DIFF_GAIN } from './preview/sample';
@@ -144,6 +146,7 @@ function Loaded({ scrubbing, target }) {
   const rawUrl = frameUrl(selectedTarget, frame, 1280) + (rawNonce ? `&r=${rawNonce}` : '');
   const showRaw = scrubbing || !preview.image;
   const mainSrc = showRaw ? rawUrl : preview.image;
+  const { rulers } = useStyle();
   const quad = previewMode === 'quad' && !showRaw;
   const refView = previewMode === 'reference' && !showRaw;
   const compare = previewMode === 'compare' && !showRaw;
@@ -311,6 +314,7 @@ function Loaded({ scrubbing, target }) {
         onSnapshot={() => grab(false)} onCopy={() => grab(true)} canCopy={canCopyImage()} onFullscreen={toggleFullscreen} />
       {previewMode === 'grid' && <GridBar status={{ busy: gridBusy, done: gridDone, total: gridValues.length, processing, scrubbing }} sweep={sweep} />}
 
+      {rulers && !quad && !refView && !grid && <Rulers view={zv} />}
       <div ref={canvasRef} className={`pv-canvas ${pannable ? 'pv-pannable' : ''}`} data-testid="viewport-canvas"
         onPointerDownCapture={gestures.onPointerDownCapture} onPointerDown={gestures.onPointerDown} onPointerMove={onCanvasMove}
         onPointerUp={gestures.onPointerUp} onPointerCancel={gestures.onPointerCancel} onClickCapture={gestures.onClickCapture} onDoubleClick={gestures.onDoubleClick}>

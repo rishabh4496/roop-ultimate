@@ -16,6 +16,14 @@ export async function textContrast(page) {
       if (!b || b.width < 4 || b.height < 6 || b.x < 0 || b.y < 0 || b.right > innerWidth || b.bottom > innerHeight) continue;
       const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
       if (!hit || !(el.contains(hit) || hit.contains(el))) continue;
+      // Scrolled out of its box, even partly: the pixels there belong to another surface.
+      let cut = false;
+      for (let p = el; p && !cut; p = p.parentElement) {
+        if (getComputedStyle(p).overflowY === 'visible') continue;
+        const c = p.getBoundingClientRect();
+        cut = b.y < c.y - 1 || b.bottom > c.bottom + 1;
+      }
+      if (cut) continue;
       const st = getComputedStyle(el);
       const color = rgba(st.webkitTextFillColor || st.color);
       for (let p = el; p; p = p.parentElement) color[3] *= Number(getComputedStyle(p).opacity);

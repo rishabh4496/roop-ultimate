@@ -10,6 +10,7 @@ import './styles/studio.css'
 import './styles/shell.css'
 import './styles/screens-a.css'
 import './styles/screens-b.css'
+import './styles/workstations.css'
 import App from './App.jsx'
 
 document.documentElement.dataset.palette = 'magenta'
