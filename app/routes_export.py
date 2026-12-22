@@ -43,6 +43,10 @@ def list_presets():
 
 @router.post("/api/export/apply")
 def apply_export(payload: dict = Body(...)):
+    from api import _terms_refusal
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
     source = _resolve_output_path(payload.get("source"))
     if source is None:
         return JSONResponse(status_code=404, content={"message": "output file not found"})

@@ -36,6 +36,7 @@ router = APIRouter(prefix="/api/autotune")
 _progress = {"processing": False}
 _run_swap = None
 _last_payload = None
+_last_project = ""      # the project whose permission a replay runs under
 _session = None
 _session_thread = None
 _state_lock = threading.Lock()
@@ -52,9 +53,14 @@ def bind(progress, run_swap) -> None:
 
 def remember_payload(payload) -> None:
     """Called by /api/swap with the normalized payload it is about to render."""
-    global _last_payload
+    global _last_payload, _last_project
+    _last_project = str((payload or {}).get("_project_id") or "")
     _last_payload = copy.deepcopy({k: v for k, v in (payload or {}).items()
                                    if k != "_project_id"})
+
+
+def replaying(project_id) -> bool:
+    return is_running() and _last_project == project_id
 
 
 def is_running() -> bool:
@@ -173,7 +179,7 @@ def _render_threads(payload) -> int:
 
 # ── one arm ────────────────────────────────────────────────────────────────
 
-def _measure(payload, entry, arm, frames, phase, runtime_lease=None):
+def _measure(payload, entry, arm, frames, phase, runtime_lease=None, replay_of=""):
     from roop.core import decode_execution_providers
     api = _api()
     tag = f"{phase}_{arm.provider}_b{arm.batch}_{int(time.time())}"
@@ -204,10 +210,10 @@ def _measure(payload, entry, arm, frames, phase, runtime_lease=None):
         api._stop_requested["flag"] = False
         _progress.update({"processing": True, "error": "", "desc": f"Auto-tune {phase} {arm.key}"})
         if runtime_lease is None:
-            _run_swap(arm_payload)
+            _run_swap(arm_payload, replay_of=replay_of)
         else:
             _run_swap(arm_payload, runtime_lease=runtime_lease,
-                      release_runtime_lease=False)
+                      release_runtime_lease=False, replay_of=replay_of)
         error = _progress.get("error") or None
         timing = getattr(roop_globals, "last_render_timing", None) or {}
         if not error and not timing:
@@ -352,16 +358,20 @@ def autotune_status():
 @router.post("/start")
 def autotune_start(body: dict = Body(default=None)):
     global _session, _session_thread
+    refused = _api()._terms_refusal()
+    if refused is not None:
+        return refused
     with _state_lock:
         if is_running():
             return JSONResponse(status_code=409, content={"message": "Auto-tune is already running."})
         if _progress.get("processing"):
             return JSONResponse(status_code=409, content={"message": "A render is in progress."})
-        if _run_swap is None or _last_payload is None:
+        if _run_swap is None or _last_payload is None or not _last_project:
             return JSONResponse(status_code=409, content={
                 "message": "Render once first: the auto-tune replays your last render's "
                            "people, sources and settings on a short stretch of it."})
         payload = copy.deepcopy(_last_payload)
+        replay_of = _last_project
         entry, reason = _target_entry(payload)
         if entry is None:
             return JSONResponse(status_code=409, content={"message": "Cannot replay the last render: " + reason})
@@ -391,7 +401,7 @@ def autotune_start(body: dict = Body(default=None)):
         try:
             _session = _tune.AutoTuneSession(
                 measure=lambda arm, frames, phase: _measure(payload, entry, arm, frames, phase,
-                                                             runtime_lease=runtime_lease),
+                                                             runtime_lease=runtime_lease, replay_of=replay_of),
                 encode=encode, providers=providers, threads=threads, baseline=baseline,
                 available_frames=available, provider_notes=notes)
         except Exception:

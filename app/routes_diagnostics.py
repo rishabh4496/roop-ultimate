@@ -586,6 +586,12 @@ def _installed_commit():
 @router.get("/api/update/check")
 def update_check(refresh: bool = False):
     """Classify the available update. Never installs, never changes settings."""
+    if os.environ.get("ROOP_OFFLINE") == "1":     # git is native: the offline socket hook never sees it
+        return {"classification": "UNVERIFIED", "available": False,
+                "reasons": ["offline mode: GitHub was not contacted"],
+                "candidate_sha": None, "candidate_date": None,
+                "candidate_manifest": {"present": False, "valid": False, "problems": []},
+                "current": _installed_commit()}
     now = time.time()
     with _UPDATE_CHECK_LOCK:
         cached = _UPDATE_CHECK_CACHE["value"]

@@ -1898,6 +1898,7 @@ async function startServer() {
   app.get('/api/jobs/active', (req, res) => res.json({ jobs: [] }));
   app.get('/api/projects', (req, res) => res.json({ projects: [] }));
   app.post('/api/projects/:action', (req, res) => res.json({ ok: true }));
+  app.post('/api/projects/:id/consent/revoke', (req, res) => res.json({ project_id: req.params.id, revoked_record_ids: [], disabled_queue_jobs: [] }));
   app.get('/api/faceset/library', (req, res) => res.json({ items: [] }));
   app.post('/api/faceset/library/:action', (req, res) => res.json({ ok: true }));
   app.get('/api/update/check', (req, res) => res.json({

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FolderClock, Play, Trash2, Upload, ShieldCheck, Loader2, PanelRight, RefreshCw, X } from 'lucide-react';
+import { FolderClock, Play, Trash2, Upload, ShieldCheck, ShieldOff, Loader2, PanelRight, RefreshCw, X } from 'lucide-react';
 import { getJSON, postJSON, timeoutFor } from '@engine/api';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
@@ -59,6 +59,12 @@ function Actions({ p, busy, processing, act }) {
       {p.segments > 0 && UNFINISHED.includes(p.state) && (
         <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy || processing} onClick={() => act('discard', p)} data-testid="project-discard">
           {spin('discard') ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Delete finished parts
+        </button>
+      )}
+      {p.permission && (
+        // Not disabled during a render: withdrawing permission is how you stop one.
+        <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => act('consent/revoke', p)} data-testid="project-withdraw">
+          {spin('consent/revoke') ? <Loader2 size={12} className="animate-spin" /> : <ShieldOff size={12} />} Withdraw permission
         </button>
       )}
     </>
@@ -141,13 +147,20 @@ export default function Projects() {
           'The project stays, and would render from the start.',
           'Your source faces, the original video and finished videos are not touched.',
         ],
+      } : kind === 'consent/revoke' ? {
+        title: `Withdraw permission for “${label}”?`, verb: 'Withdraw permission',
+        facts: [
+          'A render of this project that is running is stopped, and its queued jobs are turned off. The live camera stops.',
+          'It cannot be resumed or repaired unless you give permission again.',
+          'Videos already made are not deleted or recalled.',
+        ],
       } : {
         title: `Load “${label}” into the Studio?`, verb: 'Load',
         facts: ['Its media, sources, settings and timeline replace the current ones.', 'Nothing renders until you press Start.'],
       }),
-      safe: kind !== 'discard',
+      safe: kind !== 'discard' && kind !== 'consent/revoke',
       digest: () => { const q = (now.current || []).find((x) => x.id === p.id); return JSON.stringify(q ? [q.id, q.state, q.segments, q.next_frame] : null); },
-      blocked: () => (useRun.getState().progress.processing ? 'A render is running.' : null),
+      blocked: () => (kind !== 'consent/revoke' && useRun.getState().progress.processing ? 'A render is running.' : null),
       run: () => perform(kind, p),
     });
   };
@@ -157,12 +170,14 @@ export default function Projects() {
     // A settings edit still waiting for its debounce would otherwise land on top of the project's values.
     if (kind === 'load' || kind === 'resume') await useStudio.getState().settle();
     const path = `/api/projects/${encodeURIComponent(p.id)}/${kind}`;
+    const done = kind === 'consent/revoke' ? `Permission withdrawn for “${label}”` : '';
     try {
       const res = await postJSON(path, {}, { timeout: timeoutFor('POST', path) });
       const warnings = Array.isArray(res?.warnings) ? res.warnings : [];
       setReasons((r) => ({ ...r, [p.id]: warnings.join('; ') }));
       if (warnings.length) notify(`Loaded with differences from when it was saved: ${warnings.join('; ')}`, 'warn');
       if (kind === 'discard') notify(`Deleted ${res.files} part(s) of “${label}” (${(res.bytes / 1048576).toFixed(0)} MB)`);
+      if (done) notify(done);
       if (kind === 'validate') notify(`“${label}” can be resumed on this machine`);
       if (kind === 'load' || kind === 'resume') {
         // The engine replaced the media, sources and settings: re-read all of them.

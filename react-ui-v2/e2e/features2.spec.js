@@ -78,7 +78,7 @@ test.describe('split renders', () => {
 // The engine's shape: project_checkpoint.summarize (id, name, job_id, state, recoverable, safe_frame,
 // next_frame, segments, updated_at, error, validation_errors, project_file). The mock lists none.
 const PROJECTS = [
-  { id: 'proj-interrupted', name: 'wedding_cut.mp4', job_id: 'j1', state: 'INTERRUPTED', recoverable: true, safe_frame: 480, next_frame: 481, segments: 4, updated_at: Math.floor(Date.now() / 1000) - 600, error: '', validation_errors: [], project_file: 'app/projects/proj-interrupted.json' },
+  { id: 'proj-interrupted', name: 'wedding_cut.mp4', job_id: 'j1', state: 'INTERRUPTED', recoverable: true, safe_frame: 480, next_frame: 481, segments: 4, permission: true, updated_at: Math.floor(Date.now() / 1000) - 600, error: '', validation_errors: [], project_file: 'app/projects/proj-interrupted.json' },
   { id: 'proj-moved', name: 'interview.mp4', job_id: 'j2', state: 'INTERRUPTED', recoverable: false, safe_frame: 120, next_frame: 121, segments: 1, updated_at: Math.floor(Date.now() / 1000) - 7200, error: '', validation_errors: ['the swap model changed since this project started'], project_file: 'app/projects/proj-moved.json' },
   { id: 'proj-done', name: 'clip.mp4', job_id: 'j3', state: 'COMPLETED', recoverable: false, safe_frame: 300, next_frame: null, segments: 3, updated_at: Math.floor(Date.now() / 1000) - 86400 * 2, error: '', validation_errors: [], project_file: 'app/projects/proj-done.json' },
 ];
@@ -130,6 +130,14 @@ test('history lists projects; Resume is offered only where the engine allows it,
   await projects.first().getByTestId('project-discard').click();
   await answer(page, true, 'original video and finished videos are not touched');
   await expect.poll(() => v2.posted('/api/projects/proj-interrupted/discard')).toBe(true);
+  // Permission can be withdrawn, asked first, only on a project that has it.
+  await expect(projects.nth(2).getByTestId('project-withdraw')).toHaveCount(0);
+  await projects.first().getByTestId('project-withdraw').click();
+  await answer(page, false, 'already made are not deleted');
+  expect(v2.posted('/api/projects/proj-interrupted/consent/revoke')).toBe(false);
+  await projects.first().getByTestId('project-withdraw').click();
+  await answer(page, true, 'queued jobs are turned off');
+  await expect.poll(() => v2.posted('/api/projects/proj-interrupted/consent/revoke')).toBe(true);
   // The 409 is the test's own answer, not a 2.0 defect.
   expect(v2.errors.filter((e) => !/409/.test(e) && !/swap model changed/.test(e))).toEqual([]);
 });

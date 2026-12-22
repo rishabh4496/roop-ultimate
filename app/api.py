@@ -787,6 +787,11 @@ _run_control_lock = threading.Lock()
 _PROJECT_ID_KEY = "_project_id"
 
 
+def _client_fields(payload):
+    """A request body without "_" keys: those carry server decisions (project, consent operation, auto-tune)."""
+    return {key: value for key, value in (payload or {}).items() if not str(key).startswith("_")}
+
+
 def _checkpoint_payload(payload):
     """Remove dispatch-only fields before binding settings to a project."""
     from roop import render_policy
@@ -939,6 +944,22 @@ def _authorize_project_consent(project_id, payload, operation="render"):
             if not allowed:
                 return False, f"target person {scope['subject_id']}: {why}"
         return True, "ok"
+
+
+def _replay_consent(project_id, payload):
+    """May auto-tune replay that project's render? Only on the same bytes, under its own unrevoked permission."""
+    try:
+        inputs = _project_checkpoint.load(project_id)["inputs"]
+        target = list_files_process[int(payload["target_index"])].filename
+        now = [(s.get("source_id"), s.get("sha256") or _project_checkpoint.file_sha256(s["path"]))
+               for s in _project_sources()]
+        same = (_project_checkpoint.file_sha256(target) == inputs["target"]["sha256"]
+                and now == [(s.get("source_id"), s.get("sha256")) for s in inputs["sources"]])
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+        return False, f"the last render's record is unavailable: {exc}"
+    if not same:
+        return False, "the video or the faces changed since the last render; render once more"
+    return _authorize_project_consent(project_id, {}, "render")
 
 
 def _preview_request_binding(processing_request):
@@ -1107,6 +1128,13 @@ def _remember_preview_output(token, image):
             outputs.append(digest)
         del outputs[:-32]
     return True
+
+
+def _stop_live_camera():
+    """The live camera has no project record, so any withdrawn permission stops it."""
+    from roop import virtualcam
+    if virtualcam.cam_active:
+        virtualcam.stop_virtual_cam()
 
 
 def _revoke_preview_consent(token):
@@ -2749,6 +2777,8 @@ def source_thumb(token: str):
 def source_revoke(payload: dict = Body(...)):
     revoked_index = payload.get("index")
     result = revoke_source(revoked_index)
+    if result.get("status") == "ok":
+        _stop_live_camera()
     if result.get("status") == "ok":
         remaining = len(roop_globals.INPUT_FACESETS)
         if remaining == 0:
@@ -6436,6 +6466,7 @@ def trigger_swap(payload: dict = Body(...)):
             "message": "Confirm project-specific rights and subject consent before rendering.",
             "consent_required": True})
     import command_ledger
+    payload = _client_fields(payload)
     return command_ledger.ledger.run("swap", payload, _admit_swap, remember=("status", "project_id"))
 
 
@@ -6579,7 +6610,7 @@ def _publication_refusal():
         "message": f"A finished render could not be saved: {blocker}."}) if blocker else None
 
 
-def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_runtime_lease=True):
+def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_runtime_lease=True, replay_of=""):
     refused = _terms_refusal()
     unsigned = _publication_refusal() if refused is None else None
     if refused is not None or unsigned is not None:
@@ -6690,6 +6721,11 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             operation = str(payload.get("_consent_operation") or
                             ("render" if payload.get("consent_attested") is True else "resume"))
             allowed, consent_reason = _authorize_project_consent(project_id, payload, operation)
+            if not allowed:
+                raise PermissionError("project-specific authorization required: " + consent_reason)
+        elif replay_of:
+            # Auto-tune's scratch arms: the last render's permission, and nothing written to its record.
+            allowed, consent_reason = _replay_consent(replay_of, payload)
             if not allowed:
                 raise PermissionError("project-specific authorization required: " + consent_reason)
         else:

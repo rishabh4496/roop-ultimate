@@ -342,6 +342,12 @@ def project_consent_revoke(project_id: str, payload: dict = Body(default={})):
             if callable(revoke_previews):
                 revoke_previews(revoked_records)
         disabled_jobs = routes_queue.revoke_project_jobs(project_id)
+    import routes_autotune
+    if routes_autotune.replaying(project_id):
+        routes_autotune.autotune_cancel()
+    stop_camera = getattr(api, "_stop_live_camera", None)
+    if callable(stop_camera):
+        stop_camera()
     if (getattr(api, "_active_project_id", "") == project_id
             and getattr(api, "_progress", {}).get("processing")):
         api.stop_swap()

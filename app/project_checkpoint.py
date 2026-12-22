@@ -1074,6 +1074,8 @@ def summarize(record: Mapping[str, Any], validation: list[str] | None = None) ->
         "recoverable": not validation,
         "validation_errors": list(validation or []),
         "error": record.get("error", ""),
+        "permission": any(isinstance(item, Mapping) and not item.get("revoked_at")
+                          for item in record.get("consent_records") or []),
         "project_file": os.path.splitext(project_path(str(record.get("id") or "")))[0] + ".roop"
         if record.get("id") else "",
     }

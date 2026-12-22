@@ -21,6 +21,7 @@ roop.globals.CFG: the API thread starts before core.run() loads CFG.
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 import secrets
 import sys
@@ -172,6 +173,21 @@ class AccessPolicy:
         return SHARE_HOST if self.share else LOOPBACK_HOST
 
     # -- Origin -------------------------------------------------------------
+    def host_allowed(self, host_header: Optional[str]) -> bool:
+        """Loopback mode answers only to a loopback name.
+
+        A page on a hostile name re-pointed at 127.0.0.1 (DNS rebinding) is same-origin to the browser, so it sends
+        no Origin on a GET; its Host still names it. Share mode answers to any name and requires the token.
+        ROOP_ALLOWED_HOSTS adds names for a deliberate proxy.
+        """
+        if self.share or not host_header:
+            return True
+        if "@" in host_header:
+            return False
+        name = (urlsplit("//" + host_header.strip()).hostname or "").lower()
+        extra = os.environ.get("ROOP_ALLOWED_HOSTS", "").lower().split(",")
+        return name in _LOCAL_HOSTNAMES or name.endswith(".localhost") or name in [e.strip() for e in extra if e.strip()]
+
     def origin_allowed(self, origin: Optional[str], host_header: Optional[str]) -> bool:
         """True when the request may come from a browser page we served.
 
@@ -307,6 +323,8 @@ class AccessControlMiddleware:
         policy = self._policy()
         if policy.share and not self._secure_share_transport(scope, headers):
             return await self._refuse(scope, send, 403, "Share mode requires HTTPS")
+        if not policy.host_allowed(headers.get("host")):
+            return await self._refuse(scope, send, 403, "Host not allowed")
         path = scope.get("path", "") or ""
         if not (path.startswith(self.GUARDED_PREFIXES) or path in self.GUARDED_PATHS):
             return await self.app(scope, receive, send)

@@ -27,15 +27,17 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from face_engine.server import preview, telemetry
@@ -92,6 +94,41 @@ def _save_upload(upload: UploadFile, dest_dir: Path, allowed: frozenset[str],
     return path
 
 
+_LOCAL_NAMES = {"localhost", "127.0.0.1", "::1"}
+
+
+def _is_local(netloc: str) -> bool:
+    name = "" if "@" in netloc else (urlsplit("//" + netloc).hostname or "").lower()
+    return name in _LOCAL_NAMES or name.endswith(".localhost")
+
+
+class LocalOnly:
+    """A loopback server refuses a rebound host name, and a post or socket opened by another site
+    (CORS only hides the reply from that site). ROOP_ALLOWED_HOSTS adds names for a proxy you run."""
+
+    def __init__(self, app: Any, bind_host: str = "127.0.0.1", origins: list[str] | None = None) -> None:
+        self.app, self.bind_host, self.origins = app, bind_host, origins or []
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        host, origin = headers.get("host", ""), headers.get("origin")
+        extra = [e.strip() for e in os.environ.get("ROOP_ALLOWED_HOSTS", "").lower().split(",") if e.strip()]
+        refused = ""
+        if (self.bind_host in _LOCAL_NAMES and host and not _is_local(host)
+                and (urlsplit("//" + host).hostname or "").lower() not in extra):
+            refused = "Host not allowed"
+        elif (origin and scope.get("method") not in ("GET", "HEAD", "OPTIONS") and origin not in self.origins
+                and not _is_local(urlsplit(origin).netloc) and urlsplit(origin).netloc != host):
+            refused = "Origin not allowed"
+        if not refused:
+            return await self.app(scope, receive, send)
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008, "reason": refused})
+        await JSONResponse(status_code=403, content={"detail": refused})(scope, receive, send)
+
+
 def create_app(settings: ServerSettings | None = None) -> FastAPI:
     settings = settings or ServerSettings()
     state = AppState(settings)
@@ -115,6 +152,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     app.state.app_state = state
     app.state.hub = hub
     app.state.preview = previews
+    app.add_middleware(LocalOnly, bind_host=settings.host, origins=settings.cors_origins)
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
                        allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"],
                        expose_headers=["Content-Range", "Accept-Ranges", "Content-Length",

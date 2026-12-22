@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **Only local names are answered (P7A):** outside share mode the server refuses a `Host` that is not a loopback or `*.localhost` name, so a website pointed at your PC can no longer read it. `ROOP_ALLOWED_HOSTS` adds names for a proxy you run yourself. The separate `face_engine` server also refuses posts from other sites.
+- **Auto-tune runs again (P7A):** it replays the last render under that render's permission, and only on the same video and faces.
+- **Withdraw permission (P7A):** a button on each project. It stops that project's render and the live camera and turns off its queued jobs; videos already made stay. Removing a source's permission also stops the live camera.
+- **Privacy (P7A):** offline mode no longer asks GitHub for updates, crash dumps keep file names without folders, re-exporting an output needs the accepted terms, and requests cannot set the server's internal fields.
 - **A clip that was cut without re-encoding renders again.** Phones and simple cutters hide the frames before the cut instead of removing them. The app counted them, and the render failed at its last step.
 - **Sound and picture stay as far apart as in the source.** When the picture starts later than the sound, the lip-sync used to shift by that much. When the sound started later, the finished render was refused.
 - **You can render a part of a clip that has no sound.** It used to fail at the last step. A part that starts before the sound does now keeps the silence; the sound used to come too early.

@@ -1078,7 +1078,8 @@ def _run_one(job, runtime_lease=None):
 
     _apply_segment(list_files_process[idx], job)
 
-    payload = dict(job.get("payload") or {})
+    # "_" keys are the server's own decisions; a queued request body cannot bring them.
+    payload = {k: v for k, v in (job.get("payload") or {}).items() if not str(k).startswith("_")}
     # Treat the persisted bit as stale. A fresh checkbox is represented only by
     # the process-local job id set below; turn it into a saved project record
     # before the API render path and then pass the worker a validation-only
