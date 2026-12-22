@@ -1550,7 +1550,8 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
         roop.globals._batch_stabilize_hf_texture_weight = stabilize_hf_texture_weight
 
         batch_process(output_method, files, use_new_method,
-                      preserve_processing_state=cancelled is not None)
+                      preserve_processing_state=cancelled is not None,
+                      defer_provenance=defer_provenance)
     finally:
         from roop import vram_governor
         vram_governor.finish()
@@ -1711,7 +1712,7 @@ def _warn_single_worker_on_gpu() -> None:
 
 
 def batch_process(output_method, files:list[ProcessEntry], use_new_method,
-                  *, preserve_processing_state=False) -> None:
+                  *, preserve_processing_state=False, defer_provenance=False) -> None:
     global clip_text, process_mgr
 
     if preserve_processing_state:
@@ -1810,7 +1811,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                     publish_local_receipt(
                         _out, disclosure=_prov.get_provenance_disclosure(),
                         generator_version='roop-ultimate-v5',
-                        settings={'swap_model': str(swap_model)})
+                        settings={'swap_model': str(getattr(
+                            roop.globals, '_batch_swap_model', 'inswapper'))})
             origimages.clear()
             fakeimages.clear()
 
@@ -2019,7 +2021,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                             publish_local_receipt(
                                 destination, disclosure=_prov.get_provenance_disclosure(),
                                 generator_version='roop-ultimate-v5',
-                                settings={'swap_model': str(swap_model)})
+                                settings={'swap_model': str(getattr(
+                            roop.globals, '_batch_swap_model', 'inswapper'))})
 
                 elif is_streaming_only == False and not stopped:
                     update_status(f'Failed processing {os.path.basename(v.finalname)}!')

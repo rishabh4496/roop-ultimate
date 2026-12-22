@@ -340,14 +340,14 @@ class TestConsentRouteTests:
         process_manager = mock.Mock()
 
         def revoke_at_batch_dispatch(output_method, files, use_new_method, *,
-                                     preserve_processing_state=False):
+                                     preserve_processing_state=False, **kwargs):
             route_events.append("batch-dispatch")
             response = routes_projects.project_consent_revoke("project-1", {})
             assert response["revoked_record_ids"] == ["record-1"]
             route_events.append("revoked")
             return real_batch_process(
                 output_method, files, use_new_method,
-                preserve_processing_state=preserve_processing_state)
+                preserve_processing_state=preserve_processing_state, **kwargs)
 
         monkeypatch.setattr(checkpoints, "load", lambda _project_id: record)
         monkeypatch.setattr(checkpoints, "save", lambda value: value)
