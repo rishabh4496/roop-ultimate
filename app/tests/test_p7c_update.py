@@ -96,7 +96,7 @@ class RollbackIdentity(_Sandbox):
         with mock.patch.object(update_manager, "_run", return_value=None):
             snapshot = update_manager._create_snapshot({"sha": SHA_A})
         metadata = json.loads((snapshot / "snapshot.json").read_text(encoding="utf-8"))
-        self.assertEqual(metadata["rights_registry_sha256"], update_manager._sha256_file(registry))
+        self.assertEqual(metadata["rights_registry_sha256"], update_manager._sha256_lf(registry))
 
         registry.write_text('{"changed": true}', encoding="utf-8")
         with mock.patch.object(update_manager, "_run", return_value=None), \
@@ -106,6 +106,21 @@ class RollbackIdentity(_Sandbox):
             result = update_manager._rollback(snapshot, SHA_A)
         self.assertFalse(result["ok"])
         self.assertIn("rights registry", result["detail"])
+
+
+class LineEndingConversion(_Sandbox):
+    """git's CRLF checkout must not make an unchanged file look changed."""
+
+    def test_an_unchanged_converted_checkout_matches_its_commit(self):
+        path = self.root / "app" / "requirements.txt"
+        path.parent.mkdir()
+        path.write_text("numpy==1.26.4\n", encoding="utf-8", newline="\n")
+        for args in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "t"],
+                     ["config", "core.autocrlf", "true"], ["add", "-A"], ["commit", "-qm", "a"]):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+        path.write_bytes(b"numpy==1.26.4\r\n")  # what checkout writes on Windows
+        self.assertEqual(update_manager._current_file_hashes()["app/requirements.txt"],
+                         update_manager._candidate_file_hashes("HEAD")["app/requirements.txt"])
 
 
 class ReleaseInputsAreGated(unittest.TestCase):

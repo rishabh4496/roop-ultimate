@@ -7,6 +7,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **The updater no longer reads Windows line-ending conversion as changed files.** It compared converted files on disk with git's copies, so no update could be judged safe.
 - **Update refuses while work is waiting, even with no new code (P7C).** Pinokio reinstalls packages after the check, so paused or queued jobs and locally changed files now block it too. An update cut off while being applied is no longer reported as recovered.
 - **Opening the System screen no longer contacts GitHub.** It shows the last check and its time; only "Check now" looks again. Offline, it shows that same record.
 - **Releases can be signed:** `tools/release_manifest.py` signs a commit for the updater and builds a signed record of a release with its SBOM (`docs/RELEASE_SIGNING.md`).

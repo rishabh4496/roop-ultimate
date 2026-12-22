@@ -338,11 +338,14 @@ def _hardware_evidence() -> dict[str, Any]:
 
 
 def _current_file_hashes() -> dict[str, str | None]:
-    values: dict[str, str | None] = {}
-    for relative in SENSITIVE_FILES:
-        path = ROOT / relative
-        values[relative] = _sha256_file(path) if path.is_file() else None
-    return values
+    """The installed commit's content, not the files on disk: a Windows checkout
+    converts line endings. Local edits are caught by the `dirty` flag instead."""
+    return _candidate_file_hashes("HEAD")
+
+
+def _sha256_lf(path: Path) -> str:
+    """Hash of a text file that stays the same across line-ending conversion."""
+    return _sha256_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
 
 
 def _active_work() -> list[str]:
@@ -1241,7 +1244,7 @@ def _create_snapshot(current: dict[str, Any]) -> Path:
         "schema_version": 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "SNAPSHOT_READY",
-        "rights_registry_sha256": _sha256_file(registry) if registry.is_file() else None,
+        "rights_registry_sha256": _sha256_lf(registry) if registry.is_file() else None,
         "prior_commit": sha,
         "backup_ref": backup_ref,
         "current_identity": current,
@@ -1378,7 +1381,7 @@ def _rollback(snapshot: Path, prior_sha: str) -> dict[str, Any]:
             config_warning = "configuration appeared during the transaction and was not removed"
     registry = ROOT / "app" / "artifact_registry.json"
     recorded = metadata.get("rights_registry_sha256")
-    if recorded and (not registry.is_file() or _sha256_file(registry) != recorded):
+    if recorded and (not registry.is_file() or _sha256_lf(registry) != recorded):
         config_warning = "rights registry does not match the snapshot after rollback"
     health = _run_health(ROOT, ROOT, skip_launch=False)
     ok = bool(health.get("healthy")) and not config_warning

@@ -19,13 +19,14 @@
 | Stale V2 generated types were not checked before activation | gap | health check `generated-types` |
 | Launchers and the model manifest could change without review | gap | added to the gated files |
 | Rollback did not check the rights registry it started from | low | recorded in the snapshot and compared |
+| On a Windows checkout with line-ending conversion, 20 of 21 gated files looked changed, so no update could be judged safe | high | installed content is read from the commit, not the converted files |
 
 The statement below that the SBOM covers declared inputs only is superseded for release builds.
 
 ### Checks
 
 - Backend suite (non-GPU): 10,344 passed in 28 parallel parts; 8 failures there, all in two files that collide on the render lock or the Windows temporary folder. Those files pass when run alone (88 passed with the new tests).
-- `test_p7c_update.py`: 21 tests, each seen failing before its fix.
+- `test_p7c_update.py`: 22 tests, each seen failing before its fix.
 - `gen_update_manifest.py --check` / `--check-working-tree`: run after the commit.
 
 ### Still open

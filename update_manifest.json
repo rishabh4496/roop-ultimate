@@ -57,7 +57,7 @@
     "app/roop/provenance_v2.py": "09ed303876a0d72d3c2bc8a3310b9b6fa4027fa4a6f1dd0df2431a77cfe62629",
     "app/update_health.py": "21a7a750a29198ed0766c18c1c72c106ba3c3721fe8a63d3412376c4df5dd196",
     "app/update_lock.py": "1bb03c14574ec40047992b84cc5202f73306bfb0534dc8c7da52975b1dbb457f",
-    "app/update_manager.py": "70e27d8f3122dcc3e2dbd4b5233dad4be7fe629a325f466edbdaa05616887ff4",
+    "app/update_manager.py": "90a14e395f00a69db92f0bf54cdc1f61e656b20b6f0d9fa7213a95f8536f5890",
     "app/verify_ort.py": "d4bd68188f6149a3feb5d617c635e4966d35bd4c309f4239b100892f5b85bb64",
     "install.js": "296687e1e25d35c0464e8afc79d330e4c6c72d92dcee85bd976b4a9d29858830",
     "pinokio.js": "1bf1876c5c82dcf00ff51ff018116d4161ad67affa47dfc90497b91592ae00ad",
