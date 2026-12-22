@@ -163,6 +163,8 @@ code, kbd, .mono { font-family: var(--font-mono); font-variant-ligatures: none; 
   background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
 }
 .select option, .select optgroup { background: #0b0b0e; color: var(--fg); }
+/* Room for the icon: this sheet is unlayered, so the utility class alone loses to .input. */
+.input.pl-8 { padding-left: 2rem; }
 .input:hover, .select:hover { border-color: rgba(255, 255, 255, 0.24); }
 .input:focus, .select:focus { border-color: var(--accent-2); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent-2) 20%, transparent); }
 
@@ -429,6 +431,7 @@ html.no-sunray .sunray { animation: none; background: none; color: inherit; }
 @media (max-width: 760px) { .v2-term-title { display: none; } }
 .v2-term-latest { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: rgba(255, 255, 255, 0.6); }
 .v2-term-filters { display: flex; gap: 0.3rem; flex-wrap: wrap; min-width: 0; }
+.v2-term-find { width: 9rem; min-height: 24px; padding: 0 0.5rem; border: 1px solid var(--rule-strong); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; }
 .v2-term-tick { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 11px; color: rgba(255, 255, 255, 0.7); white-space: nowrap; }
 .v2-term-tick b { color: var(--fx-sky); }
 .v2-term-tick.is-idle { color: var(--fg-faint); }

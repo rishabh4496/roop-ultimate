@@ -7,6 +7,7 @@ import {
 import { useStudio } from '../../engine/studio';
 import { notify } from '../../ui/controls';
 import QualityReport from '../../ui/QualityReport';
+import OutputCheck from './OutputCheck';
 import SplitPane from './SplitPane';
 import { oneOf, usePref } from './prefs';
 import { bytes, clock, dur, when } from './format';
@@ -381,6 +382,8 @@ function Details({ file, run, meta, presets, onDelete, onChanged }) {
           </select>
         </div>
       )}
+
+      {file.absolute_path && <OutputCheck key={`${file.name}:${file.mtime}`} file={file} />}
 
       {file.absolute_path && <div className="mt-3"><QualityReport path={file.absolute_path} /></div>}
 

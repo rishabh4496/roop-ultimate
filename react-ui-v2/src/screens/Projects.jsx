@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderClock, Play, Upload, ShieldCheck, Loader2, PanelRight, RefreshCw, X } from 'lucide-react';
 import { getJSON, postJSON, timeoutFor } from '@engine/api';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
 import SplitPane from './a/SplitPane';
 import { ago, when } from './a/format';
 
@@ -112,12 +113,32 @@ export default function Projects() {
     return () => clearInterval(id);
   }, [processing, refresh]);
 
-  const act = async (kind, p) => {
+  const now = useRef(list);
+  now.current = list;
+  const act = (kind, p) => {
+    if (kind === 'validate') { perform(kind, p).catch((e) => notify(e.message, 'error')); return; }
     const label = p.name || p.id;
-    if (kind === 'resume' && !window.confirm(`Resume “${label}”?\n\n${p.segments > 0
-      ? `The ${p.segments} segment(s) already written stay on disk and the render continues after them.`
-      : 'Nothing was committed to disk before it stopped, so its range renders from the start.'}\nThe Studio's current source, target and settings are replaced by this project's.`)) return;
-    if (kind === 'load' && !window.confirm(`Load “${label}” into the Studio?\n\nIts media, sources, settings and timeline replace the current ones.`)) return;
+    askFirst({
+      ...(kind === 'resume' ? {
+        title: `Resume “${label}”?`, verb: 'Resume the render',
+        facts: [
+          p.segments > 0 ? `The ${p.segments} segment(s) already written stay on disk and the render continues after them.`
+            : 'Nothing was committed to disk before it stopped, so its range renders from the start.',
+          'The render starts at once and uses the GPU.',
+          'The Studio’s current source, target and settings are replaced by this project’s.',
+        ],
+      } : {
+        title: `Load “${label}” into the Studio?`, verb: 'Load',
+        facts: ['Its media, sources, settings and timeline replace the current ones.', 'Nothing renders until you press Start.'],
+      }),
+      safe: true,
+      digest: () => { const q = (now.current || []).find((x) => x.id === p.id); return JSON.stringify(q ? [q.id, q.state, q.segments, q.next_frame] : null); },
+      blocked: () => (useRun.getState().progress.processing ? 'A render is running.' : null),
+      run: () => perform(kind, p),
+    });
+  };
+  const perform = async (kind, p) => {
+    const label = p.name || p.id;
     setBusy(`${kind}:${p.id}`);
     // A settings edit still waiting for its debounce would otherwise land on top of the project's values.
     if (kind !== 'validate') await useStudio.getState().settle();
@@ -139,7 +160,7 @@ export default function Projects() {
       // A 409 carries the server's own reasons: "cannot resume" without why is not actionable.
       setReasons((r) => ({ ...r, [p.id]: e.message || `${kind} failed` }));
       setOpen(p.id);
-      notify(e.message || `${kind} failed`, 'error');
+      throw new Error(e.message || `${kind} failed`);
     } finally { setBusy(''); refresh(); }
   };
 

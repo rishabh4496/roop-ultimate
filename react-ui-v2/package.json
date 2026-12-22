@@ -25,7 +25,7 @@
     "test:transactions": "node .render-check/run-module.mjs render-transactions.mjs",
     "test:state-races": "node .render-check/run-module.mjs render-state-races.mjs",
     "test:twostep": "node .render-check/run-module.mjs render-twostep.mjs",
-    "test:review-desk": "node .render-check/run-module.mjs render-review-desk.mjs",
+    "test:review-desk": "node .render-check/run-module.mjs render-review-desk.mjs && node .render-check/run-module.mjs render-recovery-desk.mjs",
     "test:authorization": "node .render-check/run-module.mjs render-authorization.mjs",
     "test:consent": "node .render-check/run-module.mjs render-preview-consent.mjs",
     "test:live-consent": "node .render-check/run-module.mjs render-live-consent.mjs",

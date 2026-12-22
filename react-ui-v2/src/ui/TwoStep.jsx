@@ -12,7 +12,7 @@ const TTL = 60_000;
 const useAsk = create(() => ({ ask: null }));
 
 /**
- * ask = { title, facts: [text], verb, digest: () => string, blocked?: () => string | null, run: async () => void (throws on failure) }.
+ * ask = { title, facts: [text], verb, safe?: true when nothing is destroyed, digest: () => string, blocked?: () => string | null, run: async () => void (throws on failure) }.
  * `digest` and `blocked` are read again when the button is pressed, so they must read the current state.
  */
 export function askFirst(ask) {
@@ -79,7 +79,7 @@ function Question({ ask, onClose }) {
         <div className="ts-actions">
           <button ref={cancel} type="button" className="btn" onClick={onClose} data-testid="two-step-cancel">{working ? 'Hide' : state === ERROR || note ? 'Close' : 'Cancel'}</button>
           {state !== ERROR && (
-            <button type="button" className="btn btn-danger" disabled={working || !!note} onClick={go} data-testid="two-step-go">
+            <button type="button" className={`btn ${ask.safe ? 'btn-primary' : 'btn-danger'}`} disabled={working || !!note} onClick={go} data-testid="two-step-go">
               {working && <Loader2 size={14} className="animate-spin" />} {ask.verb}
             </button>
           )}

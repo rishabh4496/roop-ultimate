@@ -7,6 +7,13 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **A render whose result could not be signed is refused before it starts,** with the reason. It used to render every frame and then fail at the last step.
+- **Model Center says what your current setup can run, and why any other choice cannot.** The Models screen marks those choices and no longer lets you pick one (`docs/audits/2027-v5/P5E.md`).
+- **Models you approved for this PC are checked against your approval and shown as such.** They used to be listed as missing.
+- **Outputs lists the frames a render left alone, with the reason,** and opens each range in the Studio. "Save report" writes it without file names or folders.
+- **The output viewer can check a file:** its hash, codec, size, length and sound, or why it is unverified.
+- **The terminal has a search box, and copying a log leaves out folders, file names and keys.**
+- **Loading or resuming a project asks in the page itself,** and says when it will use the GPU.
 - **Zones and brush masks on clips wider than 1280 px are saved where you draw them.** Drawn before the first preview or during a render, they used to land in the wrong place, on a 4K clip at a third of the distance. Redraw zones you made that way.
 - **The render panel says when Start will empty the output folder,** with a button to keep your files. That setting is on by default.
 - **Deleting asks in the page itself,** with what is affected and its size, and does nothing if it changed in the meantime. Clearing the queue or the TensorRT engines works the same way.

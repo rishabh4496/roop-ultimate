@@ -4,7 +4,9 @@ import { useTelemetryStore, selectRenderProgress } from '@engine/store/telemetry
 import { useFxStore, TRANSITIONS } from './fxStore';
 import { dragPointer } from '../ui/drag';
 import { termLog, termLines, onTermLines, clearTermLines } from './termFeed';
-import { FILTERS, foldEngineLog, matchesFilter } from './termModel';
+import { FILTERS, foldEngineLog, matchesFilter, matchesText } from './termModel';
+import { useStudio } from '../engine/studio';
+import { redact } from '../screens/redact';
 
 // ── The terminal dock ───────────────────────────────────────────────────────
 //
@@ -64,6 +66,7 @@ export default function TerminalDock({ progress, onNavigate, tabs, onOpenPalette
 
   const [uiLines, setUiLines] = useState(termLines);
   const [filter, setFilter] = useState('ALL');
+  const [find, setFind] = useState('');
   const [follow, setFollow] = useState(true);
   const [input, setInput] = useState('');
   const historyRef = useRef([]);
@@ -111,7 +114,7 @@ export default function TerminalDock({ progress, onNavigate, tabs, onOpenPalette
     // eslint-disable-next-line react-hooks/exhaustive-deps -- engineVersion is the engine map's revision
   }, [uiLines, engineVersion]);
 
-  const shown = useMemo(() => all.filter((l) => matchesFilter(l, filter)).slice(-DOM_CAP), [all, filter]);
+  const shown = useMemo(() => all.filter((l) => matchesFilter(l, filter) && matchesText(l, find.trim())).slice(-DOM_CAP), [all, filter, find]);
   const counts = useMemo(() => {
     const c = { warn: 0, error: 0, perf: 0 };
     all.forEach((l) => { if (c[l.level] !== undefined) c[l.level] += 1; });
@@ -155,8 +158,9 @@ export default function TerminalDock({ progress, onNavigate, tabs, onOpenPalette
   };
 
   const copyAll = async () => {
-    const text = shown.map((l) => `${l.t} [${l.level}] ${l.src}: ${l.msg}`).join('\n');
-    try { await navigator.clipboard.writeText(text); termLog(`copied ${shown.length} lines`, 'ok', 'term'); }
+    const names = useStudio.getState().targets.map((t) => t.name);
+    const text = shown.map((l) => `${l.t} [${l.level}] ${l.src}: ${redact(l.msg, names)}`).join('\n');
+    try { await navigator.clipboard.writeText(text); termLog(`copied ${shown.length} lines, without folders and file names`, 'ok', 'term'); }
     catch { termLog('clipboard unavailable in this window', 'warn', 'term'); }
   };
 
@@ -257,6 +261,9 @@ export default function TerminalDock({ progress, onNavigate, tabs, onOpenPalette
 
         {open && (
           <div className="v2-term-filters" role="group" aria-label="Filter">
+            <input type="search" className="v2-term-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="find in log"
+              aria-label="Find in the log" spellCheck={false} autoComplete="off"
+              onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.stopPropagation(); setFind(''); } }} />
             {FILTERS.map((f) => (
               <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
                 className={`v2-chip ${filter === f ? 'is-on' : ''}`}>
@@ -274,7 +281,7 @@ export default function TerminalDock({ progress, onNavigate, tabs, onOpenPalette
           {open && (
             <>
               <button type="button" className="v2-chip" onClick={() => toggleFx('crt')} aria-pressed={crt} title="CRT scanlines">crt</button>
-              <button type="button" className="v2-chip" onClick={copyAll} title="Copy the shown lines">copy</button>
+              <button type="button" className="v2-chip" onClick={copyAll} title="Copy the shown lines, without folders and file names">copy</button>
               <button type="button" className="v2-chip" onClick={() => run('clear')} title="Clear">clear</button>
             </>
           )}
@@ -284,7 +291,7 @@ export default function TerminalDock({ progress, onNavigate, tabs, onOpenPalette
       {open && (
         <>
           <div ref={scrollRef} onScroll={onScroll} className="v2-term-body" role="log" aria-live="off">
-            {shown.length === 0 && <div className="v2-term-empty">no output yet — type <b>help</b></div>}
+            {shown.length === 0 && <div className="v2-term-empty">{all.length ? 'no line matches' : <>no output yet — type <b>help</b></>}</div>}
             {shown.map((l, i) => (
               <Line key={l.id} line={l} typewriter={typewriter}
                 fresh={l.at > mountedAt.current + 300 && i >= shown.length - 6} />

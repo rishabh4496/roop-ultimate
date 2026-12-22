@@ -14,10 +14,9 @@ not installed), Playwright e2e, any live-engine or live-browser behaviour, the 1
 - **P5D** `src/fx/motionGovernor.js` (mounted once in `App.jsx`; read with `useEffectiveMotion`), `src/fx/detent.js` (opt-in audio),
   `src/ui/TwoStep.jsx` (`askFirst`, for anything that cannot be undone), `src/ui/drag.js` (`dragPointer`), `src/studio/preview/pixelMath.js`
   (`screenToImage`, `frameSize`; `toBacking`, `fitRect`, `imageToScreen` have no caller yet) (2026-12-22, `e2e/kinetic.spec.js`): `P5D.md`.
-- **P5E** `ModelCenter.jsx` + `modelCapability.js` (read-only capability join), `RenderObservatory.jsx` + `observatory.js` and
-  `RecoveryDesk.jsx` and `ReviewDesk.jsx` (all read-only, on the Outputs screen; Review Desk derives items from `/api/history`, which has no per-frame data).
+- **P5E** `ModelCenter.jsx` + `modelCapability.js` over `GET /api/models/engines`, `RenderObservatory.jsx` + `observatory.js`, `ReviewDesk.jsx`, `RecoveryDesk.jsx`,
+  `a/OutputCheck.jsx`, `redact.js` (2026-12-22, `e2e/workflow.spec.js`): `P5E.md`.
 
 ## Open
 Screen-reader and text-only-zoom audit (P5B), bundled fonts and a person's review of the styles (P5C),
-the cost of motion during a real render (P5D), install/repair flow, S1-S4 stage
-lanes, per-frame QC endpoint (P5E), Python oracle port and independent UI review (P5F).
+the cost of motion during a real render (P5D), installing models from the page, a real render watched through the new panels (P5E), Python oracle port and independent UI review (P5F).

@@ -106,13 +106,19 @@ test('history lists projects; Resume is offered only where the engine allows it,
   await expect.poll(() => v2.posted('/api/projects/proj-interrupted/validate')).toBe(true);
 
   // A refused load shows the server's reason on the card.
-  page.once('dialog', (d) => d.accept());
   await projects.nth(1).getByTestId('project-load').click();
+  await expect(page.getByTestId('two-step')).toContainText('Nothing renders until you press Start');
+  await page.getByTestId('two-step-go').click();
+  await expect(page.getByTestId('two-step')).toContainText('swap model changed');
+  await page.getByTestId('two-step-cancel').click();
   await expect(projects.nth(1).getByTestId('project-why')).toContainText('swap model changed');
 
   // Resume asks first, then posts and re-reads the studio.
-  page.once('dialog', (d) => { expect(d.message()).toContain('4 segment(s) already written'); d.accept(); });
   await projects.first().getByTestId('project-resume').click();
+  await answer(page, false, 'uses the GPU');
+  expect(v2.posted('/api/projects/proj-interrupted/resume')).toBe(false);
+  await projects.first().getByTestId('project-resume').click();
+  await answer(page, true, '4 segment(s) already written');
   await expect.poll(() => v2.posted('/api/projects/proj-interrupted/resume')).toBe(true);
   // The 409 is the test's own answer, not a 2.0 defect.
   expect(v2.errors.filter((e) => !/409/.test(e) && !/swap model changed/.test(e))).toEqual([]);

@@ -130,3 +130,23 @@ mark.sb-mark { padding: 0 1px; border-radius: min(3px, var(--ws-rcap, 99px)); co
   .sb-flash { animation: none; box-shadow: 0 0 0 2px var(--accent-2); }
   .sb-handle::before, .sb-rail-item, .sb-reset { transition: none; }
 }
+
+/* Model Center: one row per choice, its files behind a disclosure. */
+.mc-choice { border-bottom: 1px solid var(--rule); padding: 0.35rem 0; font-size: 12.5px; }
+.mc-choice:last-child { border-bottom: 0; }
+.mc-row, .mc-choice summary { display: flex; align-items: center; gap: 0.6rem; min-height: 24px; }
+.mc-choice summary { cursor: pointer; }
+.mc-state { display: inline-flex; align-items: center; gap: 0.3rem; flex: none; font-size: 12px; }
+.mc-why { margin: 0.15rem 0 0; font-size: 12px; color: var(--warn); overflow-wrap: anywhere; }
+.mc-choice[data-state="unknown"] .mc-why { color: var(--fg-dim); }
+.mc-files { margin: 0.3rem 0 0.2rem; display: grid; gap: 0.35rem; font-family: var(--font-mono, monospace); font-size: 11px; color: var(--fg-dim); }
+.mc-files li { display: grid; }
+.mc-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.5rem; font-size: 12px; }
+.mc-facts dt { color: var(--fg-dim); }
+.mc-facts dd { color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
+
+/* Render observatory: the engine's four stages. */
+.ob-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.5rem 1rem; font-size: 12px; color: var(--fg-dim); }
+.ob-stages li { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem; }
+.ob-stages li[data-state="running"] { color: var(--fg); }
+.ob-stages .bar { grid-column: 1 / -1; }

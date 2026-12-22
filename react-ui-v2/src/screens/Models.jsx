@@ -10,6 +10,8 @@ import { DfmPanel, HelperStatusCards } from './ModelExtras';
 import { formatBytes } from './System';
 import { SplitPane } from './b/Splitter';
 import { copyText } from './b/clipboard';
+import { useEngines } from './engineInventory';
+import { choiceState, fileState } from './modelCapability';
 
 // ── Models: every model family the engine offers, and what is on disk ──────
 // The lists are /api/meta's (so a model the engine adds appears here without a UI change); each
@@ -34,8 +36,9 @@ const FAMILIES = [
 const STATUS = {
   ok: ['badge-ok', 'verified'], verifying: ['badge-accent', 'verifying'], downloading: ['badge-accent', 'downloading'],
   pending: ['badge-dim', 'waiting'], missing: ['badge-warn', 'missing'], corrupt: ['badge-danger', 'failed check'],
+  blocked: ['badge-warn', 'licence not approved'],
 };
-const ATTENTION = ['missing', 'corrupt'];
+const ATTENTION = ['missing', 'corrupt', 'blocked'];
 const BUSY = ['verifying', 'downloading', 'pending'];
 
 // The folder the engine keeps models in is <app>/models (routes_recognition.models_dir); the manifest
@@ -98,7 +101,7 @@ function HealthStrip({ integrity, files }) {
   const busy = files.filter((f) => BUSY.includes(f.status)).length;
   const disk = files.filter((f) => f.status === 'ok').reduce((n, f) => n + (Number(f.bytes_total) || 0), 0);
   const tone = requiredBad ? 'var(--danger)' : attention.length ? 'var(--warn)' : busy ? 'var(--accent-2)' : 'var(--ok)';
-  const word = !files.length ? 'no model list yet' : requiredBad ? `${requiredBad} required model${requiredBad === 1 ? '' : 's'} missing or failed` : attention.length ? `${attention.length} optional file${attention.length === 1 ? '' : 's'} need attention` : busy ? 'checking model files' : 'every model verified';
+  const word = !files.length ? 'no model list yet' : requiredBad ? `${requiredBad} required model${requiredBad === 1 ? '' : 's'} can’t be used` : attention.length ? `${attention.length} optional file${attention.length === 1 ? '' : 's'} need attention` : busy ? 'checking model files' : 'every model verified';
   const pct = integrity?.download_percent;
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-[var(--rule)] bg-black/30 px-4 py-2.5" data-testid="models-health" role="status">
@@ -146,7 +149,8 @@ export default function Models() {
     poll();
     return () => { alive = false; clearTimeout(timer); };
   }, [revision]);
-  const files = integrity?.files || [];
+  const engines = useEngines(revision);
+  const files = useMemo(() => (integrity?.files || []).map((f) => ({ ...f, status: fileState(f) })), [integrity]);
   const families = useMemo(() => {
     const m = new Map();
     files.forEach((f) => { const k = f.family || 'other'; m.set(k, (m.get(k) || 0) + 1); });
@@ -213,11 +217,15 @@ export default function Models() {
                   <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                     {list.map((m) => {
                       const on = String(settings[f.key]) === String(m);
+                      const can = choiceState(engines, f.key, m);
+                      const no = can.state === 'unavailable';
                       return (
-                        <button key={m} type="button" aria-pressed={on} disabled={saving} onClick={() => select(f.key, m, `${f.title}: ${label(m)}`)}
+                        <button key={m} type="button" aria-pressed={on} aria-disabled={no || undefined} disabled={saving}
+                          onClick={() => (no ? notify(`${label(m)} cannot run on this PC: ${can.reason}`, 'warn') : select(f.key, m, `${f.title}: ${label(m)}`))}
+                          title={no ? `${m} cannot run here: ${can.reason}` : undefined} data-state={can.state}
                           className={`tile flex items-center gap-2 px-2.5 py-2 text-left ${on ? 'selected beam' : ''}`}>
-                          <f.icon size={14} className={on ? 'text-[var(--accent)]' : 'text-[var(--fg-faint)]'} />
-                          <span className="min-w-0 truncate text-[12px] font-medium" title={String(m)}>{label(m)}</span>
+                          {no ? <TriangleAlert size={14} className="shrink-0 text-[var(--warn)]" /> : <f.icon size={14} className={`shrink-0 ${on ? 'text-[var(--accent)]' : 'text-[var(--fg-faint)]'}`} />}
+                          <span className="min-w-0"><span className="block truncate text-[12px] font-medium" title={String(m)}>{label(m)}</span>{no && <span className="block text-[11px] text-[var(--warn)]">cannot run here</span>}</span>
                         </button>
                       );
                     })}
@@ -285,7 +293,7 @@ export default function Models() {
                       <span className={`badge ${tone}`}>{word}</span>
                     </div>
                     <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[10.5px] text-[var(--fg-faint)]">
-                      <span>{f.family}{f.required ? ' · required' : ' · optional'}</span>
+                      <span>{f.family}{f.required ? ' · required' : ' · optional'}{f.admission_status === 'owner_local' ? ' · approved for this PC only' : ''}</span>
                       <span>{f.bytes_total ? formatBytes(f.bytes_total) : ''}</span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-1 font-mono text-[10.5px] text-[var(--fg-faint)]">

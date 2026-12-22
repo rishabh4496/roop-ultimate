@@ -2590,6 +2590,29 @@ async function startServer() {
     res.type('audio/wav').send(wav);
   });
 
+  // The engine's shape (app/roop/engine_inventory.py): one choice of each family that cannot run, the rest not checked.
+  app.get('/api/models/engines', (_req, res) => {
+    const file = (name: string, state: string, rights: string) => ({ file: name, state, rights, sha256: 'b'.repeat(64) });
+    const ready = (name: string, f?: string) => ({ name, state: 'ready', reason: '', files: f ? [file(f, 'ready', 'STRICT_FREE')] : [] });
+    res.json({
+      swap_engines: [
+        ready('inswapper', 'inswapper_128.onnx'), ready('hyperswap_1a_256', 'hyperswap_1a_256.onnx'), ready('realswap', 'hififace_unofficial_256.onnx'),
+        { name: 'simswap', state: 'unavailable', reason: 'simswap_256.onnx: rights not approved', files: [file('simswap_256.onnx', 'blocked', 'BLOCKED')] },
+      ],
+      families: {
+        selected_enhancer: [ready('None'), ready('GFPGAN', 'GFPGANv1.4.onnx'), { name: 'GPEN 1024', state: 'unavailable', reason: 'gpen_bfr_1024.onnx: not installed', files: [file('gpen_bfr_1024.onnx', 'missing', 'BLOCKED')] }],
+        mask_engine: [ready('None'), ready('DFL XSeg', 'xseg.onnx')], detector_engine: [ready('scrfd', 'buffalo_l/det_10g.onnx')], recognizer: [ready('default', 'buffalo_l/w600k_r50.onnx')],
+      },
+    });
+  });
+  app.get('/api/provenance/receipt', (_req, res) => res.json({ status: 'ok', enabled: true }));
+  app.post('/api/provenance/verify', (_req, res) => res.json({
+    status: 'VERIFIED_TRUSTED_KEY_AND_CONTENT', verified: true, content_verified: true, trusted: true, reason: '',
+    manifest: { sha256: 'c'.repeat(64), size_bytes: 18_400_000 },
+    media: { codec: 'h264', width: 1920, height: 1080, fps: 30, frames: 180, rotation: 0, duration_s: 6, audio_codec: 'aac' },
+  }));
+  app.get('/api/quality/exceptions', (_req, res) => res.json({ videos: [] }));
+
   // ── Models Integrity ────────────────────────────────────────────────
   app.get('/api/models/integrity', (req, res) => {
     res.json({

@@ -1463,6 +1463,9 @@ def _start_existing_project(project_id, payload, *, output_directory=None, runti
     if _benchmark_state["running"]:
         return JSONResponse(status_code=409, content={
             "message": "The hardware benchmark is running — cancel it first, or wait for it to finish."})
+    unsigned = _publication_refusal()
+    if unsigned is not None:
+        return unsigned
     resumed = dict(payload or {})
     if resumed.get("consent_attested") is not True:
         operation = str(resumed.get("_consent_operation") or "resume")
@@ -6436,6 +6439,9 @@ def trigger_swap(payload: dict = Body(...)):
 def _admit_swap(payload):
     if _progress["processing"]:
         return JSONResponse(status_code=409, content={"message": "already processing"})
+    unsigned = _publication_refusal()
+    if unsigned is not None:
+        return unsigned
     # The benchmark holds several pools of TensorRT contexts and is timing them.
     # Starting a render on top of that gives the render a card that is already
     # busy AND makes the benchmark recommend settings for a machine nobody has —
@@ -6557,9 +6563,17 @@ def _commit_output_provenance(paths, payload):
     return list(paths)
 
 
+def _publication_refusal():
+    """Refuse a render whose result could not be signed at its last step."""
+    blocker = _routes_output.publication_blocker()
+    return JSONResponse(status_code=409, content={
+        "message": f"A finished render could not be saved: {blocker}."}) if blocker else None
+
+
 def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_runtime_lease=True):
     refused = _terms_refusal()
-    if refused is not None:
+    unsigned = _publication_refusal() if refused is None else None
+    if refused is not None or unsigned is not None:
         # This is the shared execution seam for the queue worker and autotune,
         # in addition to the HTTP/CLI admission checks above. A refusal must not
         # leave their synchronous busy flag set or look like a completed run.
@@ -6567,12 +6581,13 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         _progress.update({
             "processing": False,
             "progress": 0.0,
-            "error": "Accept the current intended-use terms before processing.",
-            "desc": "Terms required",
+            "error": ("Accept the current intended-use terms before processing." if refused is not None
+                      else json.loads(unsigned.body)["message"]),
+            "desc": "Terms required" if refused is not None else "Cannot sign the output",
         })
         if runtime_lease is not None and release_runtime_lease:
             runtime_lease.release()
-        return refused
+        return refused if refused is not None else unsigned
     if runtime_lease is None:
         from update_lock import try_acquire_runtime_lease
         try:
@@ -7605,6 +7620,7 @@ def render_preflight(payload: dict = Body(default=None)):
       2. Hardware Encoder Mismatch (NVIDIA GPU active + CPU libx264)
       3. Precision / TRT Warmth Check ([TRT Ready] vs [Will Compile ~90s])
       4. Pose / Resolution Mismatch (Restore Ultra disabled when face bbox > 256px)
+      5. Chosen models that cannot run on this machine, and output that could not be signed
     """
     p = payload or {}
 
@@ -7722,8 +7738,19 @@ def render_preflight(payload: dict = Body(default=None)):
         "auto_fix": "enable_restore_ultra" if resolution_mismatch else None,
     }
 
+    # Check 5: models and signing. The render would refuse or fail on these.
+    from roop import engine_inventory
+    chosen = dict(vars(roop_globals.CFG)) if getattr(roop_globals, "CFG", None) is not None else {}
+    chosen.update({k: p[k] for k in ("swap_model", "selected_enhancer") if p.get(k)})
+    blocked_models = engine_inventory.blocked_choices(chosen)
+    signing = _routes_output.publication_blocker()
+
     warnings = []
     auto_fixes = []
+    if signing:
+        warnings.append({"check": "signing", "message": f"A finished render could not be saved: {signing}."})
+    for m in blocked_models:
+        warnings.append({"check": "model", "message": f"{m['name']} cannot run on this PC ({m['reason']}). Choose another model."})
     if disk_check["warning"]:
         warnings.append({"check": "disk", "message": disk_check["warning"]})
     if encoder_check["warning"]:
@@ -7743,6 +7770,8 @@ def render_preflight(payload: dict = Body(default=None)):
             "encoder": encoder_check,
             "trt": trt_check,
             "resolution": resolution_check,
+            "models": {"ok": not blocked_models, "blocked": blocked_models},
+            "signing": {"ok": not signing, "warning": signing or None},
         },
         "warnings": warnings,
         "auto_fixes": auto_fixes,
@@ -8528,12 +8557,16 @@ async def provenance_verify(request: Request):
         "manifest": result.get("manifest"),
         "reason": result.get("reason", ""),
         "origin_claim": result.get("origin_claim", ""),
+        "media": _routes_output.media_facts(confined_path),
     }
 
 
 @app.get("/api/provenance/receipt")
 def provenance_receipt():
     from roop import provenance
+    blocker = _routes_output.publication_blocker()
+    if blocker:
+        return {"status": "unavailable", "reason": blocker}
     from roop import provenance_v2
     return {
         "status": "ok",

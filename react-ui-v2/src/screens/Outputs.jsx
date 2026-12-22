@@ -168,9 +168,6 @@ export default function Outputs() {
 
   return (
     <div className="mx-auto max-w-[1700px] space-y-3" data-testid="outputs">
-      <RenderObservatory />
-      <RecoveryDesk />
-      <ReviewDesk />
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight"><SplitText text="Outputs" className="gradient-text" /></h1>
@@ -185,6 +182,9 @@ export default function Outputs() {
         </div>
       </div>
 
+      <RenderObservatory />
+      <RecoveryDesk processing={processing} />
+      <ReviewDesk processing={processing} />
       <Segments running={processing} />
       <OrphanSegments />
 

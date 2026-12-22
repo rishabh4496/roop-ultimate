@@ -57,6 +57,30 @@ def _is_internal_output(name: str) -> bool:
             or low.endswith(".provenance.json"))
 
 
+def publication_blocker() -> str:
+    """Why a finished render could not be signed, or "". Unsigned output is refused, so ask before the render starts."""
+    from roop import provenance
+    if not provenance.is_provenance_enabled():
+        return "output signing is turned off (enable_provenance_signer)"
+    try:
+        from roop import provenance_v2  # noqa: F401
+    except ImportError as exc:
+        return f"the Python package {exc.name} that signs outputs is not installed"
+    return ""
+
+
+def media_facts(path: str) -> dict | None:
+    """What the file on disk holds, read from its header; None when it cannot be read."""
+    from roop.finalize_output import probe_container
+    probe = probe_container(path)
+    if not probe or not probe.get("video"):
+        return None
+    video, audio = probe["video"], probe.get("audio")
+    return {**{key: video.get(key) for key in ("codec", "width", "height", "fps", "frames", "rotation")},
+            "duration_s": video.get("duration_s") or probe.get("format_duration"),
+            "audio_codec": audio.get("codec") if audio else None}
+
+
 def verify_output_provenance(path: str) -> dict:
     """Check a detached receipt against this exact output file before publication."""
     receipt_path = path + ".provenance.json"
