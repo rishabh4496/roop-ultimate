@@ -1,0 +1,277 @@
+{
+ "evidence": "synthetic distances, no real faces",
+ "identity_gate": 0.5,
+ "hold_gate": 0.75,
+ "margin_calibrated": false,
+ "cases": {
+  "none_selected": [],
+  "one_actor": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.1,
+    "candidate": true
+   }
+  ],
+  "one_actor_and_bystander": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.1,
+    "candidate": true
+   },
+   {
+    "face": 1,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   }
+  ],
+  "one_actor_lookalike_bystander": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.2,
+    "candidate": true
+   },
+   {
+    "face": 1,
+    "person": 0,
+    "distance": 0.21,
+    "candidate": true
+   }
+  ],
+  "two_actors_and_bystander": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.1,
+    "candidate": true
+   },
+   {
+    "face": 0,
+    "person": 1,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 1,
+    "distance": 0.2,
+    "candidate": true
+   },
+   {
+    "face": 2,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 2,
+    "person": 1,
+    "distance": 0.9,
+    "candidate": false
+   }
+  ],
+  "two_actors_one_contested_by_bystander": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.1,
+    "candidate": true
+   },
+   {
+    "face": 0,
+    "person": 1,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 1,
+    "distance": 0.2,
+    "candidate": true
+   },
+   {
+    "face": 2,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 2,
+    "person": 1,
+    "distance": 0.45,
+    "candidate": true
+   }
+  ],
+  "two_actors_exact_tie": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.2,
+    "candidate": true
+   },
+   {
+    "face": 0,
+    "person": 1,
+    "distance": 0.2,
+    "candidate": true
+   },
+   {
+    "face": 1,
+    "person": 0,
+    "distance": 0.2,
+    "candidate": true
+   },
+   {
+    "face": 1,
+    "person": 1,
+    "distance": 0.2,
+    "candidate": true
+   }
+  ],
+  "three_actors": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.1,
+    "candidate": true
+   },
+   {
+    "face": 0,
+    "person": 1,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 0,
+    "person": 2,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 1,
+    "distance": 0.2,
+    "candidate": true
+   },
+   {
+    "face": 1,
+    "person": 2,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 2,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 2,
+    "person": 1,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 2,
+    "person": 2,
+    "distance": 0.3,
+    "candidate": true
+   }
+  ],
+  "second_actor_has_no_source": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.1,
+    "candidate": true
+   },
+   {
+    "face": 0,
+    "person": 1,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 1,
+    "distance": 0.2,
+    "candidate": true
+   }
+  ],
+  "actor_drifts_on_a_bound_track": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.6,
+    "candidate": true
+   },
+   {
+    "face": 0,
+    "person": 1,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 0,
+    "distance": 0.9,
+    "candidate": false
+   },
+   {
+    "face": 1,
+    "person": 1,
+    "distance": 0.2,
+    "candidate": true
+   }
+  ],
+  "track_bound_to_the_other_actor": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": 0.1,
+    "candidate": false
+   },
+   {
+    "face": 0,
+    "person": 1,
+    "distance": 0.9,
+    "candidate": false
+   }
+  ],
+  "crop_shared_with_neighbour": [
+   {
+    "face": 0,
+    "person": 0,
+    "distance": null,
+    "candidate": false
+   }
+  ]
+ }
+}

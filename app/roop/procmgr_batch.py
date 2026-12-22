@@ -1099,7 +1099,7 @@ class BatchProcessingMixin:
         _main_lbl = "3/3" if (_sparse_active and _prepass_active) else ("2/2" if (_sparse_active or _prepass_active) else "Main")
         print(f"[Pipeline] === Stage {_main_lbl}: Main Processing ===", flush=True)
         _st.enter(_st.STAGE_3_MAIN_SWAP, self.total_frames)
-        _swaps_at_stage3 = self.total_swaps
+        _swaps_at_stage3 = self.total_swaps - self.total_withheld
         # The sequential writer thread increments this per frame and nothing cleared it, so a second render on the
         # same ProcessMgr compared 2N encoded frames against N expected in the parity assertion below. None, not 0:
         # the other paths never touch it and the assertion falls back to the writer's own count for None.
@@ -1272,7 +1272,7 @@ class BatchProcessingMixin:
             self._track_assignments = None
             self._track_source_map = None
             self._lipsync_audio = None
-            _st.put(_st.STAGE_3_MAIN_SWAP, faces_swapped=int(self.total_swaps - _swaps_at_stage3))
+            _st.put(_st.STAGE_3_MAIN_SWAP, faces_swapped=int(self.total_swaps - self.total_withheld - _swaps_at_stage3))
             _st.leave(_st.STAGE_3_MAIN_SWAP, ok=sys.exc_info()[1] is None and self._writer_error is None)
             try:
                 _stage3_line = _st.stage3_line(getattr(self, 'total_frames', None))

@@ -973,6 +973,14 @@ AUDIT_OCC_CARRY = '  of those, carried through an occlusion'
 # silently missing from the output.
 AUDIT_SWAP_MOVED = 'discarded: the swap put the face somewhere it was not'
 
+# Matched and counted as a swap, then withheld by the final permission check: the
+# original pixels were kept. The suffix is the track's visibility state.
+AUDIT_WITHHELD = 'withheld at the final permission check: '
+
+# Track status tallies (roop.track_permission.TrackStatus). Status, not permission,
+# and not a bucket of faces seen: printed as one line of their own.
+AUDIT_STATUS = 'track status: '
+
 # Which line each indented SUB-COUNT belongs under.
 #
 # The table is sorted by count, and a sub-count is just another key in it, so a
@@ -1368,7 +1376,7 @@ def _audit_report():
     # Widened to the longest bucket actually present rather than a fixed 34, or
     # the two longest refusal names push their own counts out of the column and
     # the table stops being scannable — which is the only thing it is for.
-    kw = max(34, max(len(k) for k in _audit))
+    kw = max(34, max(len(k) for k in _audit if not k.startswith(AUDIT_STATUS)))
 
     def _row(k):
         print(f"  {k:{kw}s} {_audit[k]:8d} {100.0 * _audit[k] / seen:6.1f}%",
@@ -1377,7 +1385,7 @@ def _audit_report():
     ordered = [k for k in sorted(_audit, key=lambda x: -_audit[x])
                if k not in ('frames with no face detected at all',
                             AUDIT_FRAME_FAILED)
-               and not k.startswith('  first failure:')]
+               and not k.startswith(('  first failure:', AUDIT_STATUS))]
     children = [k for k in ordered if k in AUDIT_CHILD_OF]
     parents = [k for k in ordered if k not in AUDIT_CHILD_OF]
     # The last bucket that counts as a swap: where a SWAP_TOTAL child belongs.
@@ -1419,7 +1427,8 @@ def _audit_report():
     # NOT swapped" while 283 frames carried the original face. Exactly the
     # instrument failure this report exists to prevent.
     discarded = _audit.get(AUDIT_SWAP_MOVED, 0)
-    missed = seen - swapped + discarded
+    withheld = sum(v for k, v in _audit.items() if k.startswith(AUDIT_WITHHELD))
+    missed = seen - swapped + discarded + withheld
     if swapped > seen:
         # Every face reaches exactly one bucket, so this cannot happen -- and
         # when it did (a swap bucket counted at the decision AND again in the
@@ -1437,8 +1446,17 @@ def _audit_report():
                   "check, which pastes the original face back — a refusal like any other "
                   "as far as the output is concerned. ROOP_VERIFY_SWAP=0 turns it off.",
                   flush=True)
+        if withheld:
+            print(f"     {withheld} of those were matched and then WITHHELD: nothing currently "
+                  "visible allowed the swap to be painted, so the original pixels were kept.",
+                  flush=True)
         print("     Frames where a face was found but left un-swapped are what reads as "
               "flicker. The largest refusal line above is the gate to loosen.", flush=True)
+    statuses = [(k[len(AUDIT_STATUS):], v) for k, v in _audit.items()
+                if k.startswith(AUDIT_STATUS)]
+    if statuses:
+        print("     Track status (what was seen, not permission to paint): "
+              + ", ".join(f"{k} {v}" for k, v in sorted(statuses)), flush=True)
     interp = _audit.get(AUDIT_SWAPPED_GAPFILL, 0)
     if swapped and interp:
         print(f"     {interp} of the {swapped} faces actually swapped ({100.0 * interp / swapped:.1f}%) "

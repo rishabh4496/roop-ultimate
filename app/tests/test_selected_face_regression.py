@@ -354,25 +354,69 @@ class OneToOneAssignment(unittest.TestCase):
             assignment_margin=0.0, assignment_margin_calibrated=True)
         self.assertEqual(calibrated.pending, [(0, 0)])
 
-    def test_default_multi_person_route_is_withheld_without_calibration(self):
+    def test_uncontested_multi_person_pairs_bind_without_calibration(self):
+        # Each face fits one selected person and each person one face: there is
+        # no alternative for a margin to compare, exactly as with one person.
         faces, targets, groups = _scenario()
         r = _run(faces, targets, groups, selected_groups={0, 1}, num_sources=2)
 
-        self.assertEqual(r.pending, [])
-        self.assertTrue(any(r.candidate_eligible_matrix.values()))
-        self.assertFalse(any(r.eligible_swap_matrix.values()))
-        self.assertTrue(all(
-            r.assignment_decisions[pair] == sr.REFUSED_MARGIN_UNCALIBRATED
-            for pair, eligible in r.candidate_eligible_matrix.items()
-            if eligible))
+        self.assertEqual({fidx: src for src, fidx in r.pending}, {A: 0, B: 1})
+        self.assertEqual(r.reasons[C], sr.REFUSED_OVER_THRESHOLD)
         self.assertEqual(
-            r.assignment_margin_evidence[0]['assignment_status'],
-            'withheld_uncalibrated')
+            r.assignment_margin_evidence[0]['assignment_status'], 'uncontested')
+        self.assertFalse(r.assignment_margin_evidence[0]['margin_calibrated'])
 
-    def test_non_calibrated_margin_value_does_not_enable_multi_person_route(self):
-        faces, targets, groups = _scenario()
+    def test_contested_pair_is_withheld_while_an_uncontested_one_binds(self):
+        faces = [_Face("f0", ID_A), _Face("f1", ID_B), _Face("f2", ID_C)]
+        targets = [_Face("p0", ID_A), _Face("p1", ID_B)]
+        costs = {("f0", 0): 0.10, ("f1", 1): 0.20, ("f2", 1): 0.45}
+
+        def match(refs, face):
+            return 0, costs.get((face.name, int(refs[0].name[1:])), 0.9)
+
         r = sr.compute_selected_assignment(
-            faces, targets, groups, {0, 1}, 0, 2, THRESHOLD,
+            faces, targets, [0, 1], {0, 1}, 0, 2, 0.5,
+            identity_match=match, unreliable=_unreliable)
+        self.assertEqual(r.pending, [(0, 0)])
+        for face in (1, 2):         # f2 may be a bystander: person 1 abstains
+            self.assertEqual(r.reasons[face], sr.REFUSED_MARGIN_UNCALIBRATED)
+            self.assertFalse(r.eligible_swap_matrix[(face, 1)])
+
+    def test_a_forced_pairing_of_a_contested_face_is_still_withheld(self):
+        # f0 fits both people; f1 fits only person 1. Maximum cardinality forces
+        # f0 -> person 0, but f0 is a far better person 1, so nobody is painted.
+        faces = [_Face("f0", ID_B), _Face("f1", ID_C)]
+        targets = [_Face("p0", ID_A), _Face("p1", ID_B)]
+        costs = {("f0", 0): 0.48, ("f0", 1): 0.05, ("f1", 1): 0.49}
+
+        def match(refs, face):
+            return 0, costs.get((face.name, int(refs[0].name[1:])), 0.9)
+
+        r = sr.compute_selected_assignment(
+            faces, targets, [0, 1], {0, 1}, 0, 2, 0.5,
+            identity_match=match, unreliable=_unreliable)
+        self.assertEqual(r.pending, [])
+
+    def test_a_track_hold_contests_a_confirmed_match_of_the_same_person(self):
+        faces = [_Face("f0", ID_A), _Face("f1", ID_A)]
+        targets = [_Face("p0", ID_A), _Face("p1", ID_B)]
+        costs = {("f0", 0): 0.30, ("f1", 0): 0.60}
+
+        def match(refs, face):
+            return 0, costs.get((face.name, int(refs[0].name[1:])), 0.9)
+
+        r = sr.compute_selected_assignment(
+            faces, targets, [0, 1], {0, 1}, 0, 2, 0.5,
+            identity_match=match, unreliable=_unreliable,
+            track_binding=lambda f: 0 if f.name == "f1" else None,
+            hold_threshold=0.75)
+        self.assertEqual(r.pending, [])
+
+    def test_non_calibrated_margin_value_does_not_enable_contested_pairs(self):
+        faces, targets, groups = _scenario()
+        faces[C].embedding = np.asarray(ID_A, np.float64)   # a second face fits person A
+        r = sr.compute_selected_assignment(
+            faces, targets, groups, {0}, 0, 2, THRESHOLD,
             identity_match=_identity_match, unreliable=_unreliable,
             assignment_margin=0.0)
         self.assertEqual(r.pending, [])

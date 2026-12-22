@@ -1844,6 +1844,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                                  batch_files=[x.filename for x in videofiles])
                 start_processing = time()
                 _swaps_before = getattr(process_mgr, 'total_swaps', 0)
+                _withheld_before = getattr(process_mgr, 'total_withheld', 0)
                 _has_per_frame_masks = bool(getattr(roop.globals, 'mask_per_frame', {}))
                 if (is_streaming_only == False and roop.globals.keep_frames) or not use_new_method or (is_streaming_only == False and _has_per_frame_masks):
                     try:
@@ -2041,7 +2042,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                     'frames': int(v.endframe - v.startframe),
                     'elapsed': float(elapsed_time),
                     'fps': float(average_fps),
-                    'swaps': int(getattr(process_mgr, 'total_swaps', 0) - _swaps_before),
+                    'swaps': int((getattr(process_mgr, 'total_swaps', 0) - _swaps_before)
+                                 - (getattr(process_mgr, 'total_withheld', 0) - _withheld_before)),
                     'output': destination,
                 }
                 # Fold this run into the learned runtime estimator. Signature =

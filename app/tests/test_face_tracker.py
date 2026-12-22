@@ -177,3 +177,31 @@ def load_tests(loader, tests, pattern):
     except ImportError:  # discovery started from inside tests/
         from unittest_shim import load_tests_for
     return load_tests_for(globals())
+
+
+def test_cut_flush_forgets_the_shot_but_never_reuses_a_track_id():
+    from roop.scene_detector import flush_pipeline_temporal_buffers
+
+    tracker, ids, embedding = _primed_tracker()
+    tracker.stats['coasted'] = 5
+
+    class Manager:
+        def _dispatch_tracker(self):
+            return tracker, True
+
+    assert flush_pipeline_temporal_buffers(Manager())['face_tracker'] is True
+    assert not tracker.tracks
+    assert tracker.stats['coasted'] == 5        # run tallies survive a cut
+    returned = tracker.update([_face('left', 40.0, embedding)], frame_index=1)
+    assert returned[0]['_track_id'] not in ids
+
+
+def test_a_backwards_seek_forgets_tracks_and_a_rerun_of_one_frame_does_not():
+    tracker, ids, embedding = _primed_tracker()
+    tracker.update([_face('left', 40.0, embedding)], frame_index=50)
+
+    rerun = tracker.update([_face('left', 40.0, embedding)], frame_index=50)
+    assert rerun[0]['_track_id'] == ids[0]
+    sought = tracker.update([_face('left', 40.0, embedding)], frame_index=3)
+    assert sought[0]['_track_id'] not in ids
+    assert tracker.coast(3) == []

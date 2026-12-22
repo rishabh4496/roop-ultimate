@@ -72,17 +72,11 @@ def _run_interleaved(tracker_for):
 
 
 class SharedTrackerIsUnsafe(unittest.TestCase):
-    def test_shared_tracker_invents_faces_on_empty_frames(self):
+    def test_out_of_order_frames_flush_a_shared_tracker_instead_of_inventing_faces(self):
+        # Used to paint 78 phantoms. The tracker now forgets its tracks when time runs
+        # backwards, so sharing costs all continuity but can no longer invent a face.
         shared = FaceTracker(max_age=30)
-        phantoms = _run_interleaved(lambda _worker: shared)
-        self.assertGreater(
-            phantoms, 20,
-            'the shared-tracker defect no longer reproduces; if the tracker '
-            'gained its own ordering guard, this test should assert that '
-            'instead of being deleted')
-        # It also never terminates: `coasted_run` is reset by any other
-        # worker's real match, so MAX_COAST_FRAMES stops bounding the run.
-        self.assertEqual(shared.stats['coast_expired'], 0)
+        self.assertEqual(_run_interleaved(lambda _worker: shared), 0)
 
     def test_per_block_trackers_invent_nothing(self):
         trackers = [FaceTracker(max_age=30) for _ in range(WORKERS)]

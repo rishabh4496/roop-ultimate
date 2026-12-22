@@ -9,6 +9,7 @@ visibility, a mask at the final compositor boundary.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 import re
 from typing import Any
 
@@ -127,4 +128,67 @@ def get_track_permission(face: Any) -> TrackPermission | None:
     return value if isinstance(value, TrackPermission) else None
 
 
-__all__ = ["TrackPermission", "get_track_permission"]
+class TrackStatus(str, Enum):
+    """What was seen of a track, for reports. Never permission to paint."""
+
+    VISIBLE_VERIFIED = "VISIBLE_VERIFIED"
+    PARTIAL_VERIFIED = "PARTIAL_VERIFIED"
+    VISIBLE_UNCERTAIN = "VISIBLE_UNCERTAIN"
+    OCCLUDED = "OCCLUDED"
+    LOST = "LOST"
+    REACQUIRING = "REACQUIRING"
+
+
+def next_track_status(previous: TrackStatus | None,
+                      permission: TrackPermission | None) -> TrackStatus:
+    """The status after one frame; ``permission=None`` means nothing was observed."""
+    if permission is None:
+        return TrackStatus.LOST
+    state = permission.visibility_state
+    if state in ("occluded", "coasted", "imputed"):
+        return TrackStatus.OCCLUDED
+    if state in ("visible", "partial"):
+        if permission.identity_authorized:
+            return (TrackStatus.VISIBLE_VERIFIED if state == "visible"
+                    else TrackStatus.PARTIAL_VERIFIED)
+        if previous in (TrackStatus.OCCLUDED, TrackStatus.LOST, TrackStatus.REACQUIRING):
+            return TrackStatus.REACQUIRING
+    return TrackStatus.VISIBLE_UNCERTAIN
+
+
+class TrackStatusBook:
+    """Status per track for one worker, whose frames arrive in order."""
+
+    def __init__(self) -> None:
+        self.clear()
+
+    def clear(self) -> None:
+        self._status: dict[int, TrackStatus] = {}
+        self._generation = self._frame = None
+
+    def observe(self, generation: int, frame_index: int, faces: Any) -> list[TrackStatus]:
+        """Statuses of this frame's faces, plus one LOST per track that just vanished."""
+        if generation != self._generation or (
+                self._frame is not None and frame_index < self._frame):
+            self.clear()
+        self._generation, self._frame = generation, frame_index
+        statuses, present = [], set()
+        for face in faces:
+            permission = get_track_permission(face)
+            if permission is None:
+                continue
+            track = permission.track_id
+            status = next_track_status(self._status.get(track), permission)
+            statuses.append(status)
+            if track is not None:
+                self._status[track] = status
+                present.add(track)
+        for track, status in self._status.items():
+            if track not in present and status is not TrackStatus.LOST:
+                self._status[track] = TrackStatus.LOST
+                statuses.append(TrackStatus.LOST)
+        return statuses
+
+
+__all__ = ["TrackPermission", "TrackStatus", "TrackStatusBook",
+           "get_track_permission", "next_track_status"]
