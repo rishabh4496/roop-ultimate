@@ -74,8 +74,10 @@ def test_an_extra_host_name_can_be_allowed_explicitly(monkeypatch):
     assert client.get("/api/settings", headers={"host": "studio.lan:8001"}).status_code == 200
 
 
-def test_share_mode_leaves_the_host_check_to_the_token():
-    assert api_access.AccessPolicy(True).host_allowed("studio.example")
+def test_share_mode_checks_the_host_name_too():
+    """It has no token, so a hostile site that re-points its own name here must be refused there as well."""
+    policy = api_access.AccessPolicy(True)
+    assert policy.host_allowed("192.168.1.20:8001") and not policy.host_allowed("studio.example")
 
 
 # ── Internal fields must not come from a client ───────────────────────────
@@ -195,6 +197,20 @@ def test_withdrawing_a_project_stops_the_camera_and_its_auto_tune(monkeypatch):
     assert answer["revoked_record_ids"] == ["r1"]
     cancelled.assert_called_once_with()
     camera.stop_virtual_cam.assert_called_once_with()
+
+
+def test_an_output_name_cannot_leave_the_output_folder(tmp_path, monkeypatch):
+    """The name template is a setting, so anyone who can reach the app can change it."""
+    import roop.globals as roop_globals
+    from roop import utilities
+
+    out = str(tmp_path / "output")
+    monkeypatch.setattr(roop_globals, "output_path", out)
+    for template in ("../../evil", "..\\..\\evil", str(tmp_path / "evil"), "D:evil"):
+        monkeypatch.setattr(roop_globals, "CFG", SimpleNamespace(output_template=template))
+        assert os.path.dirname(os.path.abspath(utilities.replace_template("clip.mp4"))) == out, template
+    monkeypatch.setattr(roop_globals, "CFG", SimpleNamespace(output_template="takes/{file}"))
+    assert os.path.abspath(utilities.replace_template("clip.mp4")) == os.path.join(out, "takes", "clip.mp4")
 
 
 # ── Privacy and export ────────────────────────────────────────────────────

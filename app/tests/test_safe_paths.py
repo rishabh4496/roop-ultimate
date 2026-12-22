@@ -368,11 +368,10 @@ class Endpoints(unittest.TestCase):
     def test_add_path_is_confined_in_share_mode(self):
         import api_access
         from fastapi.testclient import TestClient
-        api_access.set_policy(api_access.AccessPolicy(share=True, token="t"))
+        api_access.set_policy(api_access.AccessPolicy(share=True))
         try:
             with TestClient(self.api.app, client=("127.0.0.1", 50001)) as local:
-                r = local.post("/api/target/add_path", json={"paths": [self.secret]},
-                               headers={"Authorization": "Bearer t"})
+                r = local.post("/api/target/add_path", json={"paths": [self.secret]})
             self.assertEqual(r.json()["added"], [])
             self.assertIn("outside the allowed folders", r.json()["rejected"][0]["why"])
         finally:

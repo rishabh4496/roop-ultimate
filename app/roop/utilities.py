@@ -640,6 +640,9 @@ def replace_template(file_path: str, index: int = 0) -> str:
     )
 
     stem = os.path.join(roop.globals.output_path, replaced_filename)
+    # The template is a setting anyone who can reach the app may change: the file stays in the output folder.
+    if not os.path.abspath(stem).startswith(os.path.join(os.path.abspath(roop.globals.output_path), "")):
+        stem = os.path.join(roop.globals.output_path, os.path.basename(replaced_filename))
     destination = f"{stem}{ext}"
     if getattr(roop.globals, "_dashboard_job", None) is None:
         return destination

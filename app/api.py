@@ -131,9 +131,9 @@ app.add_middleware(
 )
 # Cap multipart bodies before Starlette spools their file parts to temporary disk.
 app.add_middleware(_api_access.UploadBodyLimitMiddleware)
-# Outermost: a foreign Origin is refused (403) before any handler runs, and in
-# share mode a non-loopback caller without the launch token gets 401. Covers
-# every /api and /ws route, the telemetry WebSocket included. See api_access.
+# Outermost: a foreign Origin or host name is refused (403) before any handler
+# runs. Covers every /api and /ws route, the telemetry WebSocket included. There
+# is no token in any mode. See api_access.
 app.add_middleware(_api_access.AccessControlMiddleware)
 
 
@@ -2032,8 +2032,8 @@ def save_settings(settings: dict = Body(...)):
                 continue
             if k == 'server_share' and bool(v) and not bool(getattr(roop_globals.CFG, k, False)):
                 print("[Backend] server_share ENABLED in settings: on the next launch the API"
-                      " binds to all interfaces, requires the per-launch token, and refuses"
-                      " direct remote HTTP. Remote access needs a same-host HTTPS reverse"
+                      " binds to all interfaces with no password, so anyone who can reach it"
+                      " can use the app. Remote access needs a same-host HTTPS reverse"
                       " proxy. It is not active until then.", flush=True)
             setattr(roop_globals.CFG, k, v)
             if hasattr(roop_globals, k):
@@ -8467,33 +8467,15 @@ def _ui_file(request_path):
     """Resolve a URL path to a file inside 1.0's dist/, or None (see _dist_file)."""
     return _dist_file(_UI_DIST, request_path)
 
-def _serve_index(request, index=None):
-    """index.html, gated by the share-mode token for non-loopback visitors.
-
-    Opening the printed URL (`/?token=...`) sets an HttpOnly, SameSite=Strict
-    cookie so every later same-origin request -- fetch, <img>, <video>, the
-    telemetry socket -- carries the token without the UI knowing about it.
-    Without a valid token the visitor gets a small form, not the app. This
-    applies to loopback too: the Pinokio sidebar link carries the token.
-    """
+def _serve_index(index=None):
+    """index.html of one of the two UIs."""
     index = index or _UI_INDEX
     # `no-cache` = revalidate on every load (the ETag answers 304 when nothing changed). Without it a
     # browser kept index.html by heuristic freshness after an Update rebuilt the UI and showed the
     # previous version until a hard refresh (2026-12-12). The hashed /assets files keep their default
     # caching: a rebuild gives them new names.
     nocache = {"Cache-Control": "no-cache"}
-    policy = _api_access.get_policy()
-    if not policy.share:
-        return _FileResponse(index, headers=nocache)
-    query_token = _api_access.token_from_request_query(request.url.query)
-    if query_token is not None and policy.token_ok(query_string=request.url.query):
-        response = _FileResponse(index, headers=nocache)
-        response.set_cookie(_api_access.TOKEN_COOKIE, policy.token, httponly=True,
-                            samesite="strict", path="/")
-        return response
-    if policy.token_ok(cookie_header=request.headers.get("cookie")):
-        return _FileResponse(index, headers=nocache)
-    return _HTMLResponse(status_code=401, content=_api_access.TOKEN_PAGE)
+    return _FileResponse(index, headers=nocache)
 
 
 def _serve_ui2(request, path):
@@ -8519,7 +8501,7 @@ def _serve_ui2(request, path):
     _, ext = os.path.splitext(rel)
     if rel.startswith("assets/") or ext.lower() in _STATIC_EXTENSIONS:
         return JSONResponse(status_code=404, content={"detail": "Asset not found"})
-    return _serve_index(request, _UI2_INDEX)
+    return _serve_index(_UI2_INDEX)
 
 
 
@@ -8669,9 +8651,9 @@ async def _spa_fallback(request, exc):
     if path == _UI2_PREFIX or path.startswith(_UI2_PREFIX + "/"):
         return _serve_ui2(request, path)
     if path in ("/v1", "/v1/") and ui_dist_ready():
-        return _serve_index(request)
+        return _serve_index()
     if path in ("/", "/index.html") and ui2_dist_ready():
-        return _serve_index(request, _UI2_INDEX)
+        return _serve_index(_UI2_INDEX)
     if ui_dist_ready():
         found = _ui_file(path)
         if found is not None:
@@ -8679,7 +8661,7 @@ async def _spa_fallback(request, exc):
         _, ext = os.path.splitext(path)
         if path.startswith("/assets/") or ext.lower() in _STATIC_EXTENSIONS:
             return JSONResponse(status_code=404, content={"detail": "Asset not found"})
-        return _serve_index(request)
+        return _serve_index()
     return _HTMLResponse(
         status_code=503,
         content=(
@@ -8714,8 +8696,7 @@ def run_api():
     except ValueError:
         port = 8001
     # Loopback unless share mode was asked for explicitly; then every
-    # interface, announced, with the per-launch token and HTTPS-only remote
-    # access. Trust forwarded HTTPS only from the same-host loopback proxy.
+    # interface, announced, with HTTPS-only remote access. Trust forwarded HTTPS only from the same-host loopback proxy.
     policy = _api_access.get_policy()
     if policy.share:
         print(policy.banner(port), flush=True)

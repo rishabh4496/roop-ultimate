@@ -13,10 +13,7 @@ module.exports = {
       method: "net",
       params: {
         url: "{{args.api_url}}/api/stop",
-        method: "post",
-        // Share mode requires the per-launch token on every /api call;
-        // outside share mode the backend ignores the header.
-        headers: { Authorization: "Bearer {{args.share_token}}" }
+        method: "post"
       }
     },
     {

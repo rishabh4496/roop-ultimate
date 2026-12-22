@@ -6,7 +6,7 @@
 
 | From | To | What | Trust |
 |---|---|---|---|
-| Browser page | Loopback API (`127.0.0.1:8001`), REST and WebSocket | settings, selections, uploads, previews | untrusted until Host, Origin and, in share mode, token pass |
+| Browser page | Loopback API (`127.0.0.1:8001`), REST and WebSocket | settings, selections, uploads, previews | untrusted until the Host and Origin checks pass |
 | Request body | render worker and queue worker | the swap request | "_" keys dropped: project, consent operation and auto-tune are decided by the server |
 | User-typed path | engine | media and facesets on this PC | the user's choice; UNC paths refused |
 | Uploaded, project and archive files | decoders | media, `.fsz3d`, `.roop` | untrusted: size and member limits, no pickle on load |
@@ -30,7 +30,7 @@
 ## Open, for the owner
 
 - `face_engine` bound to a network address has no token. The app never starts it. Refusing that bind, or giving it a token, changes how that separate product is used, so it was not done.
-- **Decided 2026-12-23: no token on the PC itself.** The owner wants the app free to use with no password. The gap stays as rated (Medium: another program or Windows account on the PC can use the API, including reading outputs) and is accepted, which also answers the reviewer's dissent below. The only token left is the one share mode requires (`server_share`, off by default), where other machines can reach the app.
+- **Decided 2026-12-23: no token anywhere.** The owner wants the app free to use with no password, first on the PC itself and then in share mode too. On the PC the gap stays as rated (Medium: another program or Windows account can use the API, including reading outputs) and is accepted, which also answers the reviewer's dissent below. **In share mode it is High and accepted by the owner:** anyone who can reach the shared address can use the app, change settings, delete its data and open outputs. Share mode is off by default. What still guards it needs no password: remote HTTPS only, the foreign-Origin refusal, share-mode path confinement, and the `Host` check, which now covers share mode (loopback names, IP addresses, this computer's name, `ROOP_ALLOWED_HOSTS`). The same change keeps the output name template inside the output folder; a saved setting could point a video anywhere. Tests: `test_api_access.py` (`ShareModeHasNoToken`), `test_p7a_trust.py`.
 - The live camera asks a checkbox at each start and keeps no scoped consent record.
 - One upload request may be 64 GiB; image pixel limits are those of the decoding libraries.
 - Removing or clearing sources (not "revoke") does not stop a running live camera.
@@ -55,6 +55,8 @@ Four Haiku agents that wrote none of this code audited routes, file handling and
 - Outbound traffic denied at the operating system.
 - Share mode behind a real TLS proxy.
 - A second person on this PC or network trying to get in.
+
+The token removal (after the table above): full non-GPU suite 10,214 passed, 1 failed (Windows temporary-folder cleanup in `test_segment_parts.py`; 17 pass alone). The real engine serves `/` and `/v2/` with no token or cookie.
 
 ## Rollback
 
