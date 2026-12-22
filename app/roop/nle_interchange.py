@@ -28,8 +28,14 @@ def _fps(document: Mapping[str, Any], default: float = 30.0) -> float:
     return max(1.0, _num(timeline.get("fps") or document.get("fps"), default))
 
 
+def _rate(fps: float) -> Fraction:
+    """23.976, 29.97 and 59.94 are 24000/1001, 30000/1001 and 60000/1001; an editor refuses 2997/100."""
+    ntsc = Fraction(round(fps) * 1000, 1001)
+    return ntsc if abs(float(ntsc) - fps) < 0.006 else Fraction(str(fps)).limit_denominator(100000)
+
+
 def _frame_time(frames: int, fps: float) -> str:
-    rate = Fraction(str(fps)).limit_denominator(100000)
+    rate = _rate(fps)
     return f"{int(frames) * rate.denominator}/{rate.numerator}s"
 
 
@@ -40,6 +46,29 @@ def _timecode(frames: int, fps: float) -> str:
     mm, rem = divmod(rem, rate * 60)
     ss, ff = divmod(rem, rate)
     return f"{hh:02d}:{mm:02d}:{ss:02d}:{ff:02d}"
+
+
+def with_media_facts(document: Mapping[str, Any], target_path: str) -> dict:
+    """The document with the clip's own rate, size and length, which every project the app writes leaves open."""
+    from roop.finalize_output import probe_container
+    timeline = dict(document.get("timeline") or {})
+    probe = probe_container(target_path) or {}
+    video = probe.get("video") or {}
+    timeline["fps"] = timeline.get("fps") or document.get("fps") or video.get("fps")
+    if not timeline["fps"]:
+        raise ValueError("the clip's frame rate could not be read, so a timeline would run at the wrong speed")
+    for key, value in (("width", video.get("width")), ("height", video.get("height")),
+                       ("media_frames", video.get("frames")), ("has_audio", bool(probe.get("audio")) if probe else None)):
+        if value is not None:
+            timeline[key] = value
+    return {**document, "timeline": timeline}
+
+
+def not_carried(document: Mapping[str, Any]) -> list[str]:
+    """Edits of the project that a cut list has no place for."""
+    automation = document.get("automation") or {}
+    return [key for key in ("curves", "fidelity_ramps", "keyframes", "mask_parameters", "scene_overrides")
+            if automation.get(key)]
 
 
 def detect_scene_cuts(video_path: str, *, fps: float | None = None, use_pyscenedetect: bool = True) -> list[int]:
@@ -91,13 +120,15 @@ def export_fcpxml(document: Mapping[str, Any], project_path: str, output_path: s
     target_path = _target_path(document, project_path)
     timeline = document.get("timeline") or {}
     duration = max(1, int(timeline.get("frame_end", 0) or 0) - int(timeline.get("frame_start", 0) or 0))
+    # The whole clip, not the range: a clip that starts at frame 100 lies outside a 50-frame asset.
+    media_frames = max(1, int(timeline.get("media_frames") or 0), int(timeline.get("frame_end", 0) or 0))
 
     fcpxml = ET.Element("fcpxml", version="1.10")
     resources = ET.SubElement(fcpxml, "resources")
-    fmt = ET.SubElement(resources, "format", id="r1", name="Roop Timeline", frameDuration=_frame_time(1, fps), width="1920", height="1080")
+    fmt = ET.SubElement(resources, "format", id="r1", name="Roop Timeline", frameDuration=_frame_time(1, fps), width=str(timeline.get("width") or 1920), height=str(timeline.get("height") or 1080))
     del fmt
     asset_id = "r2"
-    ET.SubElement(resources, "asset", id=asset_id, name=os.path.basename(target_path), src=Path(target_path).as_uri(), start="0s", duration=_frame_time(duration, fps), hasVideo="1", hasAudio="1", format="r1")
+    ET.SubElement(resources, "asset", id=asset_id, name=os.path.basename(target_path), src=Path(target_path).as_uri(), start="0s", duration=_frame_time(media_frames, fps), hasVideo="1", hasAudio="1" if timeline.get("has_audio", True) else "0", format="r1")
 
     face_assets: dict[str, str] = {}
     next_id = 3
@@ -590,4 +621,4 @@ def parse_otio_json(otio_data: str | Mapping[str, Any], fps: float = 30.0) -> li
     return cuts
 
 
-__all__ = ["detect_scene_cuts", "export_fcpxml", "export_resolve_edl", "frames_to_timecode", "timecode_to_frames", "catalog_active_face_timecodes", "export_cmx3600_edl", "parse_cmx3600_edl", "export_otio_json", "parse_otio_json"]
+__all__ = ["with_media_facts", "not_carried", "detect_scene_cuts", "export_fcpxml", "export_resolve_edl", "frames_to_timecode", "timecode_to_frames", "catalog_active_face_timecodes", "export_cmx3600_edl", "parse_cmx3600_edl", "export_otio_json", "parse_otio_json"]

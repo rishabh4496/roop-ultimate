@@ -13,8 +13,9 @@ SHA = "a" * 64
 
 
 def _project(**over):
-    doc = {"revision": 3, "settings": {"fps": 24}, "sources": [{"sha256": SHA}],
-           "target_mapping": {"t1": "f1"}, "timeline": [[0, 10]], "provider": "cpu"}
+    doc = {"revision": 3, "settings": {"fps": 24}, "sources": [{"sha256": SHA}], "target": {"sha256": SHA},
+           "target_mapping": {"t1": "f1"}, "timeline": {"start": 0, "end": 10}, "provider": "cpu",
+           "output": {"codec": "libx264"}, "artifacts": {}}
     doc.update(over)
     return doc
 
@@ -30,7 +31,11 @@ class RenderPlanTests(unittest.TestCase):
     def test_output_affecting_change_changes_hash(self):
         base = rp.resolve_render_plan(_project()).plan_hash
         self.assertNotEqual(base, rp.resolve_render_plan(_project(settings={"fps": 25})).plan_hash)
-        self.assertNotEqual(base, rp.resolve_render_plan(_project(revision=4)).plan_hash)
+        self.assertNotEqual(base, rp.resolve_render_plan(_project(output={"codec": "libx265"})).plan_hash)
+
+    def test_a_new_revision_of_the_same_picture_keeps_the_hash(self):
+        self.assertEqual(rp.resolve_render_plan(_project()).plan_hash,
+                         rp.resolve_render_plan(_project(revision=4)).plan_hash)
 
     def test_volatile_keys_excluded_at_depth(self):
         base = rp.resolve_render_plan(_project()).plan_hash

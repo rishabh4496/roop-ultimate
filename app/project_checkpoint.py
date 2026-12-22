@@ -362,6 +362,72 @@ def _normalize_settings_payload(payload: Mapping[str, Any] | None) -> dict:
     return data
 
 
+_CONTENT_KEYS = ("override_audio_path", "lipsync_audio_path", "lut_path")     # settings that name a file
+
+
+def render_plan(record: Mapping[str, Any]):
+    """The one plan of a record, however it was made. ValueError while a digest is still pending."""
+    from roop import engine_inventory
+    from roop.render_plan import resolve_render_plan
+
+    inputs, output = record.get("inputs") or {}, record.get("output") or {}
+    context, runtime = inputs.get("target_context") or {}, record.get("runtime") or {}
+    automation = record.get("automation") or {}
+    payload = json.loads(_canonical((record.get("settings") or {}).get("payload") or {}))
+    # `clip_timeline` is the Studio's own copy of the automation below, markers included.
+    settings = {key: value for key, value in payload.items()
+                if key not in _MACHINE_KEYS and key != "clip_timeline" and not key.startswith(_MACHINE_PREFIXES)}
+    for key in _CONTENT_KEYS:
+        path = settings.get(key)
+        if path and os.path.isfile(str(path)):
+            settings[key] = file_sha256(str(path))      # what is in it, not where it is kept
+    selection = context.get("target_person_source_mapping") or context.get("face_mapping") or {}
+    faces = [{k: v for k, v in face.items() if k != "thumbnail"} for face in inputs.get("target_faces") or []]
+    return resolve_render_plan({
+        "revision": int(record.get("revision", 0) or 0),
+        "settings": settings,
+        "sources": [{"sha256": s.get("sha256"), "source_id": s.get("source_id", "")}
+                    for s in inputs.get("sources") or []],
+        "target": {"sha256": (inputs.get("target") or {}).get("sha256")},
+        "target_mapping": {"sources": selection, "people": list(context.get("target_person_ids") or []),
+                           "source": context.get("target_selected_source_id"), "faces": fingerprint(faces)},
+        "timeline": {"start": int(inputs.get("frame_start", 0) or 0), "end": int(inputs.get("frame_end", 0) or 0),
+                     **{key: automation[key] for key in ("keyframes", "fidelity_ramps", "mask_parameters",
+                                                         "scene_overrides", "curves") if automation.get(key)}},
+        "provider": f"{normalize_provider(runtime.get('provider'))}/{runtime.get('precision') or ''}",
+        "output": {key: output.get(key) for key in ("format", "codec", "quality", "method")},
+        "artifacts": engine_inventory.chosen_files(settings_from_payload(payload)),
+    })
+
+
+def plan_changes(before, after) -> list[str]:
+    """The parts two plans disagree on."""
+    from roop.render_plan import plan_parts
+    old, new = plan_parts(before), plan_parts(after)
+    return [key for key in new if old[key] != new[key]]
+
+
+def bind_plan(project_id: str) -> tuple[str, list[str]]:
+    """Tie a project's finished parts to its plan: (plan hash, reasons it must not go on).
+
+    Worker thread, after `finalize_inputs` and `update_runtime`. An empty hash with no reason is a render whose
+    finished parts are older than plans: there is nothing to compare, so it resumes as it always did."""
+    from roop.render_plan import PLAN_VERSION, plan_parts
+    with _RECORD_LOCK:
+        record = load(project_id)
+        plan, stored = render_plan(record), record.get("plan") or {}
+        if (record.get("checkpoint") or {}).get("segments"):
+            if not stored:
+                return "", []
+            if stored.get("version") == PLAN_VERSION and stored.get("hash") != plan.plan_hash:
+                saved, now = stored.get("parts") or {}, plan_parts(plan)
+                changed = [key for key in now if saved.get(key) != now[key]]
+                return "", [f"{', '.join(changed)} changed after part of it was rendered; start a new render"]
+        record["plan"] = {"version": PLAN_VERSION, "hash": plan.plan_hash, "parts": plan_parts(plan)}
+        save(record)
+        return plan.plan_hash, []
+
+
 def new_project(*, job_id: str | None, name: str, payload: Mapping[str, Any],
                 sources: list[dict], target: dict, frame_start: int,
                 frame_end: int, output: dict, cfg: Any,
@@ -963,6 +1029,7 @@ def summarize(record: Mapping[str, Any], validation: list[str] | None = None) ->
         "safe_frame": checkpoint.get("safe_frame"),
         "next_frame": checkpoint.get("next_frame"),
         "segments": len(checkpoint.get("segments") or []),
+        "plan_hash": (record.get("plan") or {}).get("hash", ""),
         "recoverable": not validation,
         "validation_errors": list(validation or []),
         "error": record.get("error", ""),
@@ -973,6 +1040,7 @@ def summarize(record: Mapping[str, Any], validation: list[str] | None = None) ->
 
 __all__ = [
     "COMPATIBILITY", "PROJECT_SCHEMA_VERSION", "PROJECTS_DIR", "STATES",
+    "bind_plan", "plan_changes", "render_plan",
     "complete_hashes", "file_identity", "finalize_inputs", "file_sha256", "fingerprint", "list_projects", "load",
     "new_project", "normalize_provider", "project_path", "runtime_identity",
     "save", "summarize",

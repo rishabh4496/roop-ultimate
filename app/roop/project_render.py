@@ -39,8 +39,9 @@ def _checkpoint_from_project(document: dict, project_path: str, cfg: Any) -> dic
     target.update({k: inputs["target"][k] for k in ("id", "target_media_id") if k in inputs["target"]})
     face_bank = document.get("face_bank") or {}
     context = {
-        "target_media_id": target.get("target_media_id"),
         "face_mapping": copy.deepcopy(face_bank.get("target_to_source") or {}),
+        **copy.deepcopy(face_bank.get("selection") or {}),
+        "target_media_id": target.get("target_media_id"),
         "target_person_source_mapping": copy.deepcopy(face_bank.get("target_to_source") or {}),
         "target_person_names": copy.deepcopy(face_bank.get("target_person_names") or {}),
         "clusters": copy.deepcopy(face_bank.get("clusters") or []),
@@ -71,13 +72,49 @@ def _checkpoint_from_project(document: dict, project_path: str, cfg: Any) -> dic
         "settings": {"payload": payload, "fingerprint": project_checkpoint.fingerprint(payload)},
         "runtime": project_checkpoint.runtime_identity(payload, cfg),
         "output": output,
-        "checkpoint": copy.deepcopy(document.get("checkpoint") or {"sequence": 0, "safe_frame": inputs["frame_start"], "next_frame": inputs["frame_start"], "segments": []}),
+        "checkpoint": {"sequence": 0, "safe_frame": inputs["frame_start"], "next_frame": inputs["frame_start"], "segments": []},
         "partial_output": {"files": [], "integrity": "unknown"},
         "error": "",
     }
     record["timeline"] = copy.deepcopy(document.get("timeline") or {})
     record["automation"] = copy.deepcopy(document.get("automation") or {})
+    # The file's progress counts only for the picture it was made for: an edited file starts over.
+    plan = document.get("plan") or {}
+    if (document.get("checkpoint") or {}).get("segments") and plan.get("hash") == project_checkpoint.render_plan(record).plan_hash:
+        record.update(checkpoint=copy.deepcopy(document["checkpoint"]), plan=copy.deepcopy(plan))
     return record
+
+
+def _follow_moved_files(record: dict, candidate: dict) -> dict:
+    """Take the paths the project file resolves to, where the content is the one the record approved."""
+    ours, theirs = record.get("inputs") or {}, candidate["inputs"]
+    pairs = [*zip(ours.get("sources") or [], theirs["sources"]), (ours.get("target") or {}, theirs["target"])]
+    moved = [(old, new) for old, new in pairs
+             if old.get("sha256") and old["sha256"] == new["sha256"] and old.get("path") != new["path"]]
+    for old, new in moved:
+        old.update({key: new[key] for key in ("path", "name", "size", "mtime_ns")})
+    if moved:
+        project_checkpoint.save(record)
+    return record
+
+
+def _use_project_file(record: dict, candidate: dict, document: dict, operation: str) -> tuple[dict, list[str]]:
+    """Render what the file says. Returns the record to use, and what stops a resume.
+
+    The saved checkpoint used to win whenever its id existed, so an edited file rendered its old settings."""
+    context = candidate["inputs"]["target_context"]
+    if "selection" not in (document.get("face_bank") or {}):          # written before the file carried it
+        context = {**((record.get("inputs") or {}).get("target_context") or {}), **context}
+    asked = {**candidate, "runtime": record.get("runtime") or candidate["runtime"],
+             "inputs": {**candidate["inputs"], "target_context": context}}     # bind_plan compares the machine
+    changed = project_checkpoint.plan_changes(project_checkpoint.render_plan(record),
+                                              project_checkpoint.render_plan(asked))
+    if not changed or operation == "resume":
+        return record, changed
+    asked.update(consent_records=copy.deepcopy(record.get("consent_records") or []), runtime=candidate["runtime"])
+    if (record.get("checkpoint") or {}).get("segments"):
+        print(f"[Project] {', '.join(changed)} changed since the last run: rendering from the start.", flush=True)
+    return project_checkpoint.save(asked), []
 
 
 def _ensure_checkpoint(document: dict, project_path: str, cfg: Any) -> dict:
@@ -157,11 +194,11 @@ def export_project(project_path: str, *, fcpxml: str | None = None, edl: str | N
         from settings import Settings
         cfg = Settings("config.yaml")
     record = _ensure_checkpoint(document, project_path, cfg)
-    record, changed = _finalize_project_inputs(record)
+    candidate = _checkpoint_from_project(document, project_path, cfg)
+    record, changed = _finalize_project_inputs(_follow_moved_files(record, candidate))
     if changed:
         raise PermissionError("project inputs changed or could not be verified: "
                               + "; ".join(changed))
-    candidate = _checkpoint_from_project(document, project_path, cfg)
     if not _same_consent_scope(api, record, candidate):
         raise PermissionError("portable project inputs do not match the authorized project scope")
     allowed, reason = api._authorize_project_consent(
@@ -181,7 +218,11 @@ def export_project(project_path: str, *, fcpxml: str | None = None, edl: str | N
     if detect_cuts:
         cuts = nle_interchange.detect_scene_cuts(target)
         document.setdefault("timeline", {})["scene_cuts"] = cuts
-        project_io.save_project(project_path, document)
+        document = project_io.save_project(project_path, document, base_revision=document.get("revision") or 0)
+    document = nle_interchange.with_media_facts(document, target)
+    lost = nle_interchange.not_carried(document)
+    if lost:
+        print("[Project] not in the exported timeline: " + ", ".join(lost), file=sys.stderr)
     generated = []
     if fcpxml:
         generated.append(nle_interchange.export_fcpxml(document, project_path, fcpxml, scene_cuts=cuts))
@@ -220,6 +261,7 @@ def _render_project_with_lease(project_path: str, *, output: str | None = None, 
     if not saved_resume:
         record = _ensure_checkpoint(document, project_path, cfg)
         candidate = _checkpoint_from_project(document, project_path, cfg)
+        record = _follow_moved_files(record, candidate)
     else:
         candidate = record
     record, changed = _finalize_project_inputs(record)
@@ -244,6 +286,11 @@ def _render_project_with_lease(project_path: str, *, output: str | None = None, 
         if not _same_consent_scope(api, record, candidate):
             print("project render refused: recovered inputs do not match the authorized project scope",
                   file=sys.stderr)
+            return 2
+        record, changed = _use_project_file(record, candidate, document, operation)
+        if changed:
+            print(f"project resume refused: {', '.join(changed)} changed since the finished part was rendered; "
+                  "use --render to start over", file=sys.stderr)
             return 2
         record, changed = _finalize_project_inputs(record)
         if changed:
@@ -341,6 +388,15 @@ def render_project(project_path: str, *, output: str | None = None, cfg: Any = N
 
 
 def run_project_cli(args: Any, cfg: Any) -> int:
+    """`--project`: a missing, damaged or changed file is a message and exit code 2, not a traceback."""
+    try:
+        return _run_project_cli(args, cfg)
+    except (OSError, ValueError) as exc:
+        print(f"project refused: {exc}", file=sys.stderr)
+        return 2
+
+
+def _run_project_cli(args: Any, cfg: Any) -> int:
     resume_project = bool(getattr(args, "resume_project", False))
     project_path = str(args.project) if resume_project else os.path.abspath(
         os.path.expanduser(str(args.project)))
@@ -353,6 +409,9 @@ def run_project_cli(args: Any, cfg: Any) -> int:
     elif not os.path.isfile(project_path):
         print(f"project file not found: {project_path}", file=sys.stderr)
         return 2
+    if getattr(args, "relink", None):
+        for name in project_io.relink_media(project_path, args.relink):
+            print(f"[Project] found {name}")
     if getattr(args, "export_fcpxml", None) or getattr(args, "export_edl", None) or getattr(args, "scene_detect", False):
         try:
             generated = export_project(

@@ -178,6 +178,8 @@ def parse_args() -> None:
                          help='Render the --project headlessly and exit')
     program.add_argument('--output', dest='output', default=None,
                          help='Override the output directory or exact filename for a headless project render')
+    program.add_argument('--relink', action='append', default=None, metavar='FILE',
+                         help='Where a moved clip, face or audio file of the --project is now')
     program.add_argument('--export-fcpxml', dest='export_fcpxml', default=None,
                          help='Export the --project timeline as Final Cut Pro XML')
     program.add_argument('--export-edl', dest='export_edl', default=None,
@@ -2326,6 +2328,7 @@ def run() -> None:
     roop.globals.max_memory = roop.globals.CFG.memory_limit if roop.globals.CFG.memory_limit > 0 else None
     project_action = getattr(roop.globals.startup_args, 'project', None) and (
             getattr(roop.globals.startup_args, 'render', False)
+            or getattr(roop.globals.startup_args, 'relink', None)
             or getattr(roop.globals.startup_args, 'export_fcpxml', None)
             or getattr(roop.globals.startup_args, 'export_edl', None)
             or getattr(roop.globals.startup_args, 'scene_detect', False)

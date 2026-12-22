@@ -247,6 +247,9 @@ parser.add_argument('--render', action='store_true', default=False,
                     help='render the --project headlessly and exit')
 parser.add_argument('--output', dest='output', default=None,
                     help='override the output directory or exact filename for a headless project render')
+parser.add_argument('--relink', action='append', default=None, metavar='FILE',
+                    help='tell the --project where a moved clip, face or audio file is now; only the same '
+                         'content is accepted (repeat for more files)')
 parser.add_argument('--export-fcpxml', dest='export_fcpxml', default=None,
                     help='export the --project timeline as Final Cut Pro XML')
 parser.add_argument('--export-edl', dest='export_edl', default=None,
@@ -296,9 +299,9 @@ parser.add_argument('--repair-assets', action='store_true',
                     help='ONLINE: --check-assets, and fetch missing or corrupt models that are '
                          'rights-admitted')
 args = parser.parse_args()
-_project_flags = ('render', 'output', 'export_fcpxml', 'export_edl', 'scene_detect')
+_project_flags = ('render', 'output', 'relink', 'export_fcpxml', 'export_edl', 'scene_detect')
 if not getattr(args, 'project', None) and any(getattr(args, flag, None) for flag in _project_flags):
-    parser.error('--render, --output, --export-fcpxml, --export-edl, and --scene-detect require --project')
+    parser.error('--render, --output, --relink, --export-fcpxml, --export-edl, and --scene-detect require --project')
 if getattr(args, 'consent_attested', False) and not getattr(args, 'project', None) and not getattr(args, 'resume', None):
     parser.error('--consent-attested requires --project or --resume')
 if getattr(args, 'diagnose_runtime', False):

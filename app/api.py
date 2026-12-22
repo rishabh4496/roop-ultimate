@@ -6665,7 +6665,8 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         payload["target_index"] = target_index
         payload["target_media_id"] = target_media_id
         project_id = str(payload.get(_PROJECT_ID_KEY) or "")
-        global _active_project_id
+        roop_globals._render_plan_hash = ""
+        global _active_project_id, _project_autosave
         _active_project_id = project_id
         if project_id:
             # The request that started (or resumed) this run only compared sizes; the digests are
@@ -6967,6 +6968,16 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
                     _checkpoint_payload(payload), roop_globals.CFG,
                     effective_provider=(roop_globals.execution_providers or
                                         getattr(roop_globals.CFG, "provider", ""))))
+            plan_hash, changed = _project_checkpoint.bind_plan(project_id)
+            if changed:
+                raise ValueError("this project cannot go on: " + "; ".join(changed))
+            roop_globals._render_plan_hash = plan_hash
+            print(f"[Project] plan {plan_hash[:16] or 'none (begun by an older version)'}", flush=True)
+            try:
+                if _project_autosave is not None:
+                    _project_autosave.save_now()         # the .roop file now has every digest
+            except Exception as exc:
+                _swallowed("api.py:project_autosave_bound", exc, "the next autosave retries")
 
         # Snapshot the output dir so we can tell which files THIS run produces
         # (for the optional AI upscale second pass below).
@@ -7183,7 +7194,6 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         if project_id:
             roop_globals._checkpoint_segment_callback = None
         roop_globals._stage_cache = None
-        global _project_autosave
         if _project_autosave is not None and project_id:
             try:
                 _project_autosave.stop(save=True)

@@ -1,7 +1,7 @@
 """P6A: single immutable render plan, canonical snapshot hash, explicit project migration, command idempotency.
 
-A plan is resolved from a project document only; the UI and the headless runner must call the same
-`resolve_render_plan` so their plan hashes can be compared.  Pure stdlib, no I/O.
+The UI and the headless runner both reach `resolve_render_plan` through `project_checkpoint.render_plan`, so
+equal hashes mean the same picture was asked for.  Pure stdlib, no I/O.
 """
 from __future__ import annotations
 
@@ -14,9 +14,12 @@ from dataclasses import dataclass
 PROJECT_VERSION = 1
 PLAN_VERSION = 1
 # Volatile/cosmetic keys never change the rendered output, so they are excluded from the hash at any depth.
-VOLATILE_KEYS = frozenset({"updated_at", "saved_at", "timestamp", "cosmetic", "ui_state"})
+VOLATILE_KEYS = frozenset({"updated_at", "saved_at", "timestamp", "cosmetic", "ui_state",
+                           "request_id", "selection_version", "consent_attested"})
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_REQUIRED = ("revision", "settings", "sources", "target_mapping", "timeline", "provider")
+# What decides the picture. The revision is not one of them: saving a marker makes a new revision of the same picture.
+PLAN_PARTS = ("settings", "sources", "target", "target_mapping", "timeline", "provider", "output", "artifacts")
+_REQUIRED = ("revision", *PLAN_PARTS)
 
 
 def _check_finite(value, path: str) -> None:
@@ -62,9 +65,12 @@ class RenderPlan:
     project_revision: int
     settings: dict
     sources: tuple
+    target: dict
     target_mapping: dict
-    timeline: tuple
+    timeline: dict
     provider: str
+    output: dict
+    artifacts: dict
     plan_hash: str
 
 
@@ -78,35 +84,27 @@ def resolve_render_plan(project: dict) -> RenderPlan:
     rev = project["revision"]
     if not isinstance(rev, int) or isinstance(rev, bool) or rev < 0:
         raise ValueError("revision must be a non-negative int")
-    if not isinstance(project["settings"], dict) or not isinstance(project["target_mapping"], dict):
-        raise ValueError("settings and target_mapping must be dicts")
-    if not isinstance(project["timeline"], list) or not isinstance(project["provider"], str):
-        raise ValueError("timeline must be a list and provider a string")
+    for key in ("settings", "target", "target_mapping", "timeline", "output", "artifacts"):
+        if not isinstance(project[key], dict):
+            raise ValueError(f"{key} must be a dict")
+    if not isinstance(project["provider"], str):
+        raise ValueError("provider must be a string")
     sources = project["sources"]
     if not isinstance(sources, list) or not sources:
         raise ValueError("sources must be a non-empty list")
-    for s in sources:
+    for s in [*sources, project["target"]]:
         if not isinstance(s, dict) or not _SHA256.match(str(s.get("sha256", ""))):
-            raise ValueError("every source needs a lowercase sha256 digest")
-    body = {
-        "version": PLAN_VERSION,
-        "revision": rev,
-        "settings": project["settings"],
-        "sources": sources,
-        "target_mapping": project["target_mapping"],
-        "timeline": project["timeline"],
-        "provider": project["provider"],
-    }
-    return RenderPlan(
-        plan_version=PLAN_VERSION,
-        project_revision=rev,
-        settings=project["settings"],
-        sources=tuple(sources),
-        target_mapping=project["target_mapping"],
-        timeline=tuple(project["timeline"]),
-        provider=project["provider"],
-        plan_hash=snapshot_hash(body),
-    )
+            raise ValueError("the target and every source need a lowercase sha256 digest")
+    # Through JSON, so a later edit of the project cannot reach into the plan.
+    body = json.loads(canonical_json(_strip_volatile({key: project[key] for key in PLAN_PARTS})))
+    digest = snapshot_hash({"version": PLAN_VERSION, **body})
+    body["sources"] = tuple(body["sources"])
+    return RenderPlan(plan_version=PLAN_VERSION, project_revision=rev, plan_hash=digest, **body)
+
+
+def plan_parts(plan: RenderPlan) -> dict:
+    """One digest per part, small enough to store: they name what differs between two plans."""
+    return {key: hashlib.sha256(canonical_json(getattr(plan, key))).hexdigest() for key in PLAN_PARTS}
 
 
 # Registered upgrade steps: MIGRATIONS[v] turns a version-v document into version v+1.

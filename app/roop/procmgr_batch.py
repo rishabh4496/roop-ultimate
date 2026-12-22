@@ -57,6 +57,13 @@ def stage3_encoded_this_run(sequential_count, writer):
     return None
 
 
+def _resume_signature():
+    """What finished parts on disk must match to be kept. The plan covers the faces, the person mapping, every
+    setting and the audio; the time-estimate signature covers none of the first two and is only for runs without a plan."""
+    import roop.globals
+    return str(getattr(roop.globals, '_render_plan_hash', '') or getattr(roop.globals, '_run_signature', '') or '')
+
+
 def should_emit_frame(window, index):
     return window is None or window[0] <= index < window[1]
 
@@ -763,7 +770,7 @@ class BatchProcessingMixin:
                     target_video, (width, height), fps,
                     codec=roop.globals.video_encoder, crf=roop.globals.video_quality,
                     source_video=source_video, frame_start=frame_start, frame_end=frame_end,
-                    signature=str(getattr(roop.globals, '_run_signature', '') or ''),
+                    signature=_resume_signature(),
                     checkpoint_callback=getattr(
                         roop.globals, '_checkpoint_segment_callback', None),
                     lut_path=getattr(roop.globals, 'lut_path', None),

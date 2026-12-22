@@ -7,6 +7,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **A render no longer continues from another render's finished parts.** After a stop or a crash, the next job on the same clip could keep frames made with a different face, person
+  mapping or audio. Parts are now kept only when everything that affects the picture is the same (`docs/PROJECT_FORMAT.md`).
+- **`run.py --project FILE --render` renders what the file says.** After a first render it used to ignore edits. Resuming a changed project is refused, with what changed.
+- **A project file is safer to keep and edit:** autosave stops instead of overwriting a newer save or a hand edit, and a damaged file opens from its journal.
+- **`run.py --project FILE --relink PATH`** tells a project where a moved clip, face or audio file is. Only identical content is accepted.
+- **Timeline exports use the clip's own frame rate, size and sound,** and name the edits they cannot carry.
 - **Every question is asked in the page itself,** including the permission question before a preview, a render, a resume or the live camera. It was a browser pop-up, which embedded browsers block and answer with "no", so previews and renders could not be started there (`docs/audits/2027-v5/P5F.md`).
 - **The permission question names the right person.** With the second of two people picked, it used to name the first. It is also asked only once someone is picked, and "Ask again" appears after a no.
 - **Deleting a run from the history asks first.** It used to go at the first click.

@@ -109,6 +109,14 @@ def blocked_choices(settings: Mapping[str, Any]) -> list[dict[str, str]]:
             for e in rows if e["state"] == "unavailable" and e["name"] == str(settings.get(setting) or "")]
 
 
+def chosen_files(settings: Mapping[str, Any]) -> dict[str, str | None]:
+    """The approved digest of every model file `settings` selects; None = not approved, so it cannot load."""
+    rows = {"swap_model": swap_engines(), **families()}
+    rows["mask_engine_2"] = rows["mask_engine"]
+    return {f["file"]: f["sha256"] for setting, entries in rows.items()
+            for e in entries if e["name"] == str(settings.get(setting) or "") for f in e["files"]}
+
+
 def _entries(table: Mapping[str, Any], known: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     from roop import artifact_registry
     try:
