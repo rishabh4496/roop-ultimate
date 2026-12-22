@@ -6551,8 +6551,14 @@ def _commit_output_provenance(paths, payload):
     for path in paths:
         if not os.path.isfile(path):
             raise RuntimeError(f"Final output disappeared before provenance commit: {path}")
+    from roop.finalize_output import export_receipt
+    try:
+        exports = {os.path.basename(path): export_receipt(path) for path in paths}
+    except ValueError as exc:
+        raise RuntimeError(f"Final output failed its last check: {exc}") from exc
     results = publish_local_transaction(
         paths,
+        exports=exports,
         disclosure=provenance.get_provenance_disclosure(),
         generator_version="roop-ultimate-v5",
         settings={"swap_model": model},

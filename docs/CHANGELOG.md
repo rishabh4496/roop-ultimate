@@ -5,6 +5,17 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-23
+
+- **A clip that was cut without re-encoding renders again.** Phones and simple cutters hide the frames before the cut instead of removing them. The app counted them, and the render failed at its last step.
+- **Sound and picture stay as far apart as in the source.** When the picture starts later than the sound, the lip-sync used to shift by that much. When the sound started later, the finished render was refused.
+- **You can render a part of a clip that has no sound.** It used to fail at the last step. A part that starts before the sound does now keeps the silence; the sound used to come too early.
+- **Clips with uneven frame times keep them in MKV and WebM too, and through upscaling and interpolation.**
+- **The place of filming is no longer copied into the output.** Phones write it into their videos.
+- **A finished video is decoded completely and counted:** every frame, its time, and the length of the sound. The result is signed with the file, and "Check this file" shows it (`docs/EXPORT_CONTRACT.md`).
+- **An upscale or interpolation that goes wrong leaves the finished video alone.** It could replace it with one without sound. HDR videos are left as they are, because these steps would make them ordinary video.
+- **The render says when it keeps only the first of several audio tracks.**
+
 ## 2026-12-22
 
 - **You can go through a finished video and repair one range of it.** Outputs > Review shows the original and the finished file frame by frame (wipe, changes, face boxes, loop), keeps your answers,

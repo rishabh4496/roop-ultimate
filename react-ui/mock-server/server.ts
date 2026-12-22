@@ -2608,7 +2608,9 @@ async function startServer() {
   app.get('/api/provenance/receipt', (_req, res) => res.json({ status: 'ok', enabled: true }));
   app.post('/api/provenance/verify', (_req, res) => res.json({
     status: 'VERIFIED_TRUSTED_KEY_AND_CONTENT', verified: true, content_verified: true, trusted: true, reason: '',
-    manifest: { sha256: 'c'.repeat(64), size_bytes: 18_400_000 },
+    manifest: { sha256: 'c'.repeat(64), size_bytes: 18_400_000, settings: { export: {
+      kind: 'video', frames: 180, audio_samples: 288_000, audio_rate: 48_000, timing: { against: 'source', max_error_ms: 0 },
+      notes: ["only the first of the source's 2 audio tracks is in the output"] } } },
     media: { codec: 'h264', width: 1920, height: 1080, fps: 30, frames: 180, rotation: 0, duration_s: 6, audio_codec: 'aac' },
   }));
   app.get('/api/quality/exceptions', (_req, res) => res.json({ videos: [] }));

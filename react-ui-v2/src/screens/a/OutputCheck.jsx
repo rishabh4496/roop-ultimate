@@ -23,10 +23,14 @@ export default function OutputCheck({ file }) {
   const { res, error, busy } = state;
   const [tone, text] = receiptOf(res?.status);
   const m = res?.media;
+  const made = res?.manifest?.settings?.export;      // measured by decoding the whole file before it was signed
+  const off = made?.timing?.max_error_ms;
   const rows = !res ? [] : [
     ['Video', m ? [m.codec, m.width && `${m.width} × ${m.height}`, m.fps && `${Number(m.fps).toFixed(2)} fps`].filter(Boolean).join(' · ') : 'the engine could not read it'],
     m && ['Length', `${m.duration_s ? clock(m.duration_s) : 'unknown'}${m.frames ? ` · ${m.frames.toLocaleString()} frames` : ''}`],
     m && file.kind === 'video' && ['Audio', m.audio_codec || 'none'],
+    made?.kind === 'video' && ['Decoded when made', `${made.frames.toLocaleString()} frames${made.audio_rate ? ` · ${(made.audio_samples / made.audio_rate).toFixed(2)} s of sound` : ''}`],
+    made?.kind === 'video' && off != null && ['Frame times', made.timing.against === 'source' ? (off < 1 ? 'same as the source' : `up to ${off.toFixed(0)} ms from the source`) : (off < 1 ? 'evenly spaced' : `up to ${off.toFixed(0)} ms from even`)],
     res.manifest?.size_bytes && ['Size when signed', bytes(res.manifest.size_bytes)],
     res.manifest?.sha256 && ['SHA-256 when signed', res.manifest.sha256],
   ].filter(Boolean);
@@ -38,6 +42,7 @@ export default function OutputCheck({ file }) {
         <div className="mt-1.5" role="status">
           <p className="text-[12.5px] font-semibold" style={{ color: `var(--${tone})` }}>{text}</p>
           {tone === 'danger' && res.reason && <p className="mc-why">{res.reason}</p>}
+          {made?.notes?.map((n) => <p key={n} className="mc-why">Note: {n}.</p>)}
           <dl className="mt-1 grid gap-1 text-[11.5px]">{rows.map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="shrink-0 text-[var(--fg-dim)]">{k}</dt><dd className="selectable min-w-0 break-all text-right text-[var(--fg)]">{v}</dd></div>)}</dl>
         </div>
       )}

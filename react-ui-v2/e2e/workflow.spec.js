@@ -215,6 +215,9 @@ test('the viewer checks a file on disk and says what it is, or that it is unveri
   await expect(check).toContainText('Unchanged since it was made here');
   await expect(check).toContainText('h264');
   await expect(check).toContainText('aac');
+  await expect(check).toContainText('180 frames · 6.00 s of sound');
+  await expect(check).toContainText('same as the source');
+  await expect(check).toContainText("only the first of the source's 2 audio tracks");
   await page.route((u) => u.pathname === '/api/provenance/verify', (r) => r.fulfill({ json: { status: 'MISSING', manifest: null, media: null } }));
   await check.getByRole('button', { name: 'Check again' }).click();
   await expect(check).toContainText('Unverified: it has no receipt');

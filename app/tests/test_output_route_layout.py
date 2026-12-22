@@ -245,10 +245,11 @@ class OutputRouteBoundaryTest(unittest.TestCase):
         import api
         from roop import provenance
         from roop import provenance_v2
+        from PIL import Image
 
         with tempfile.TemporaryDirectory() as tmp:
             media = Path(tmp) / "render.png"
-            media.write_bytes(b"final output")
+            Image.new("RGB", (4, 4)).save(media)
             with patch.object(provenance, "is_provenance_enabled", return_value=True), patch.object(
                     provenance, "get_provenance_disclosure", return_value="AI-generated"), patch.object(
                     provenance_v2, "publish_local_transaction",

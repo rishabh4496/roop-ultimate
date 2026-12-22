@@ -143,6 +143,43 @@ def _select_upscale_encoder(out_w=None, out_h=None):
     return base
 
 
+def _refuse_hdr(path):
+    """Say why an HDR video is left as it is: these passes work in 8 bits and would write it back as ordinary video."""
+    from roop.finalize_output import color_tags, probe_container
+    if color_tags(probe_container(path))["color_transfer"] not in ("smpte2084", "arib-std-b67"):
+        return False
+    _progress["error"] = (f"{os.path.basename(path)} is HDR, which upscaling and interpolation cannot keep. "
+                          "The finished swap is kept as it is.")
+    return True
+
+
+def _replace_checked(new, path, frames=None):
+    """Put `new` in the place of the finished video only if it is as whole as that: decodable, every frame, its sound
+    where it was. Otherwise the finished video stays."""
+    from roop.finalize_output import probe_container, verify_full_decode, verify_output
+    before = probe_container(path) or {}
+    sound, picture = before.get("audio"), before.get("video") or {}
+    offset = ((sound or {}).get("start_s") or 0.0) - (picture.get("start_s") or 0.0)
+    check = verify_output(new, expected_frames=frames, expect_audio=sound is not None, audio_offset_s=offset)
+    problems = check["problems"]
+    if not problems:
+        decode = verify_full_decode(new)
+        if not decode["ok"]:
+            problems = [decode["problem"]]
+        elif frames is not None and decode["frames"] != frames:
+            problems = [f"{decode['frames']} frames can be decoded, not {frames}"]
+    if problems:
+        try:
+            os.remove(new)
+        except OSError:
+            pass
+        _progress["error"] = (f"The extra pass on {os.path.basename(path)} failed its check ({problems[0]}). "
+                              "The finished swap is kept as it is.")
+        return False
+    os.replace(new, path)
+    return True
+
+
 def _upscale_video_inplace(proc, path):
     """Upscale every frame of *path* and rewrite it in place, muxing the original
     swapped audio back in. Multi-threaded: N worker threads run the (thread-safe)
@@ -397,21 +434,27 @@ def _upscale_video_inplace(proc, path):
             pass
         return
 
-    muxed = False
+    _combine(tmp_silent, path, tmp_final, done)
+
+
+def _combine(silent, path, final, frames, steps=1):
+    """Give the new pictures the finished video's rotation, frame times and sound, then let them take its place."""
+    from roop.finalize_output import probe_container
+    from roop.util_ffmpeg import restore_audio, carry_display_rotation
+    from roop.vfr_timing import retime_intermediate
+    whole = ((probe_container(path) or {}).get("video") or {}).get("frames")
+    wanted = (whole - 1) * steps + 1 if whole else frames      # not `frames`: reading may have stopped early
     try:
-        carry_display_rotation(tmp_silent, path)     # decoded as stored; keep the tag
-        muxed = restore_audio(tmp_silent, path, None, None, tmp_final)
+        carry_display_rotation(silent, path)     # decoded as stored; keep the tag
+        retime_intermediate(silent, path, None, frames, steps)
+        restore_audio(silent, path, None, None, final)
     except Exception:
         traceback.print_exc()
-    if muxed and os.path.exists(tmp_final):
-        os.replace(tmp_final, path)
-        try:
-            if os.path.exists(tmp_silent):
-                os.remove(tmp_silent)
-        except OSError:
-            pass
-    elif os.path.exists(tmp_silent):
-        os.replace(tmp_silent, path)   # mux failed → keep silent upscaled video
+    _replace_checked(final, path, wanted)
+    try:
+        os.remove(silent)
+    except OSError:
+        pass
 
 
 # Classical (non-AI) upscalers — plain resampling, no model, no VRAM. Each mode
@@ -563,7 +606,8 @@ def _classical_video_inplace(path, mode, scale):
             '-vf', pad_vf,
             '-c:v', 'libx264' if enc == 'libx264' else enc] + _rate_control(enc, q) +
            ['-pix_fmt', 'yuv420p', '-movflags', '+faststart',
-            '-c:a', 'aac', '-b:a', '192k', tmp])
+            '-fps_mode', 'passthrough', '-enc_time_base:v', '-1',       # each frame keeps its own time
+            '-c:a', 'copy', tmp])
     print(f"\n[Stage 3/4] {label} ×{scale} upscale (ffmpeg, enc={enc}) — "
           f"{os.path.basename(path)} → {tw}×{th}{note}", flush=True)
     _progress["desc"] = f"{label} ×{scale} upscaling…"
@@ -597,7 +641,8 @@ def _classical_video_inplace(path, mode, scale):
         ok = (proc.returncode == 0)
         pause_controller.end()
     if ok and os.path.exists(tmp):
-        os.replace(tmp, path)
+        from roop.finalize_output import probe_container
+        _replace_checked(tmp, path, ((probe_container(path) or {}).get("video") or {}).get("frames"))
     else:
         try:
             if os.path.exists(tmp):
@@ -632,7 +677,8 @@ def _run_post_swap_upscale(produced_files, subtype):
                 _progress["progress"] = 0.0
                 try:
                     if util.is_video(path):
-                        _classical_video_inplace(path, mode, scale)
+                        if not _refuse_hdr(path):
+                            _classical_video_inplace(path, mode, scale)
                     elif util.is_image(path):
                         _classical_image_inplace(path, mode, scale)
                 except Exception:
@@ -663,7 +709,8 @@ def _run_post_swap_upscale(produced_files, subtype):
             _progress["progress"] = 0.0
             try:
                 if util.is_video(path):
-                    _upscale_video_inplace(proc, path)
+                    if not _refuse_hdr(path):
+                        _upscale_video_inplace(proc, path)
                 elif util.is_image(path):
                     _upscale_image_inplace(proc, path)
             except Exception:
@@ -785,21 +832,7 @@ def _interp_video_rife(path, factor):
         return
 
     _progress["desc"] = "Combining (encode + audio)…"
-    muxed = False
-    try:
-        carry_display_rotation(tmp_silent, path)     # decoded as stored; keep the tag
-        muxed = restore_audio(tmp_silent, path, None, None, tmp_final)
-    except Exception:
-        traceback.print_exc()
-    if muxed and os.path.exists(tmp_final):
-        os.replace(tmp_final, path)
-        try:
-            if os.path.exists(tmp_silent):
-                os.remove(tmp_silent)
-        except OSError:
-            pass
-    elif os.path.exists(tmp_silent):
-        os.replace(tmp_silent, path)
+    _combine(tmp_silent, path, tmp_final, written, factor)
 
 
 def _interp_video_minterpolate(path, factor):
@@ -832,7 +865,7 @@ def _interp_video_minterpolate(path, factor):
             "-vf", pad_vf,
             "-c:v", 'libx264' if enc == 'libx264' else enc] + _rate_control(enc, q) +
            ['-pix_fmt', 'yuv420p', '-movflags', '+faststart',
-            "-c:a", "aac", "-b:a", "192k", tmp])
+            "-c:a", "copy", tmp])
     print(f"\n[Stage] minterpolate x{factor} (ffmpeg, enc={enc}) — {os.path.basename(path)}", flush=True)
     _progress["desc"] = f"Interpolating x{factor} (ffmpeg)…"
     popen_kwargs = {}
@@ -855,7 +888,7 @@ def _interp_video_minterpolate(path, factor):
     finally:
         ok = (proc.returncode == 0)
     if ok and os.path.exists(tmp):
-        os.replace(tmp, path)
+        _replace_checked(tmp, path)
     else:
         try:
             if os.path.exists(tmp):
@@ -880,6 +913,8 @@ def _run_post_swap_interp(produced_files, mode):
             _progress["progress"] = 0.0
             _progress["desc"] = f"Interpolating {idx + 1}/{len(videos)}…"
             try:
+                if _refuse_hdr(path):
+                    continue
                 if engine.startswith("rife"):
                     _interp_video_rife(path, factor)
                 else:

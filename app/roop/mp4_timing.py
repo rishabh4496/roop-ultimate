@@ -17,7 +17,9 @@ Pure Python: PyAV is not installed and ffmpeg has no per-frame timestamp-table i
 from __future__ import annotations
 
 import os
+import mmap
 import struct
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Dict, Iterator, List, Optional, Sequence, Tuple
@@ -345,12 +347,45 @@ def _write_patched(data: bytes, boxes: List[Box], patches: Dict[int, bytes], tra
     return shift
 
 
+@contextmanager
+def _mapped(path: str):
+    """The file's bytes without reading them: a long export is many GB and only its moov box is looked at."""
+    with open(path, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        yield data
+
+
+def shown_frames(path: str) -> Optional[int]:
+    """How many frames a player shows, or None when the file hides none.
+
+    A cut without re-encoding starts at the key frame BEFORE the chosen point and hides the frames in between with the
+    edit list. The header's count includes them, a decoder does not deliver them."""
+    with _mapped(path) as data:
+        moov = [b for b in parse_boxes(data) if b.type == b"moov"]
+        if not moov:
+            return None
+        tr = _video_track(data, moov[0])
+        media = [(dur, mt) for dur, mt in tr.elst if mt >= 0]
+        if len(media) != 1:
+            return None
+        dur, start = media[0]
+        end = start + Fraction(dur * tr.timescale, tr.movie_timescale) if dur else None
+        # The edit's length is rounded to the movie's clock (often 1 ms): a frame is hidden only when it is past that.
+        slack = Fraction(tr.timescale, tr.movie_timescale)
+        pts = [d + o for d, o in zip(tr.decode_times(), tr.composition_offsets())]
+        shown = sum(p >= start and (end is None or p < end + slack) for p in pts)
+        return shown if 0 < shown < len(pts) else None
+
+
 def edit_span(path: str, handler: bytes = b"soun"):
     """(start_s, duration_s) the first track of ``handler`` type is PRESENTED for, from its edit list: the empty edits
     delay it, the media edits are what plays. None when the file has no edit list for it (ffprobe's numbers then stand).
     ffprobe's per-stream ``duration`` is the media length and ignores an edit that skips the head or ends early.
     """
-    data = open(path, "rb").read()
+    with _mapped(path) as data:
+        return _edit_span(data, handler)
+
+
+def _edit_span(data, handler: bytes):
     moov = [b for b in parse_boxes(data) if b.type == b"moov"]
     if not moov:
         return None

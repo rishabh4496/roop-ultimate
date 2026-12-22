@@ -1,7 +1,9 @@
 from roop.degrade import swallowed as _swallowed
 
 import contextlib
+import json
 import os
+import re
 import subprocess
 import roop.globals
 import roop.utilities as util
@@ -9,7 +11,7 @@ from roop.ffmpeg_path import (NVENC_PRESET_DEFAULT, NVENC_PRESETS,
                               ffmpeg_binary, frame_rate_arg)
 from roop.env import env_bool, env_str
 
-from typing import List, Any
+from typing import Any, Dict, List
 
 def run_ffmpeg(args: List[str]) -> bool:
     commands = [ffmpeg_binary(), '-hide_banner', '-hwaccel', 'auto', '-y', '-loglevel', roop.globals.log_level]
@@ -802,6 +804,21 @@ def _stream_duration(path: str, selector: str):
         return None
 
 
+def _late_start(video: str) -> float:
+    """Seconds before the first frame of a re-timed intermediate (the picture starts after the sound), else 0.
+
+    ffmpeg moves an input that starts late to 0; the mux has to ask for the gap again with ``-itsoffset``."""
+    if not video.lower().endswith(('.mp4', '.mov', '.m4v')):
+        from roop.finalize_output import probe_container
+        return max(0.0, ((probe_container(video) or {}).get('video') or {}).get('start_s') or 0.0)
+    from roop import mp4_timing
+    try:
+        return max(0.0, (mp4_timing.edit_span(video, b'vide') or (0.0, 0.0))[0])
+    except (OSError, ValueError) as exc:
+        _swallowed('roop/util_ffmpeg.py:late_start', exc, 'the picture starts with the sound')
+        return 0.0
+
+
 def _metadata_args(metadata, final_video: str) -> List[str]:
     """Output options for global tags written BY the mux, plus +faststart for an MP4/MOV.
 
@@ -814,8 +831,23 @@ def _metadata_args(metadata, final_video: str) -> List[str]:
     for key, value in (metadata or {}).items():
         args += ['-metadata', f'{key}={value}']
     if final_video.lower().endswith(('.mp4', '.mov', '.m4v')):
-        args += ['-movflags', '+faststart+use_metadata_tags' if metadata else '+faststart']
+        args += ['-movflags', '+faststart+use_metadata_tags' if any((metadata or {}).values()) else '+faststart']
     return args
+
+
+def _without_location(source: str) -> Dict[str, str]:
+    """The source's tags that say WHERE it was filmed, each with an empty value: ffmpeg then leaves them out.
+
+    A render carries the source's title, date and camera on. Its place would publish someone's home with the video."""
+    from roop.ffmpeg_path import ffprobe_binary
+    try:
+        out = subprocess.run([ffprobe_binary(), '-v', 'error', '-show_entries', 'format_tags', '-of', 'json', source],
+                             capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=20).stdout
+        tags = (json.loads(out or '{}').get('format') or {}).get('tags') or {}
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        _swallowed('roop/util_ffmpeg.py:location', exc, 'the usual location tags are removed by name')
+        tags = {'location': '', 'com.apple.quicktime.location.ISO6709': ''}
+    return {key: '' for key in tags if re.search(r'location|iso6709|gps|\xa9xyz', key, re.I)}
 
 
 # Audio codecs an override track is stream-copied in, per output container. Anything else is encoded to AAC, as every
@@ -865,6 +897,7 @@ def mux_with_audio_track(intermediate_video: str, audio_file: str, timing_source
     """
     from core.cpu_topology import e_core_scope
     from roop import mouth_custody
+    metadata = {**_without_location(timing_source), **(metadata or {})}
     with e_core_scope():
         fps = util.constant_frame_rate(util.detect_fps(timing_source))
         vfr_window = None
@@ -878,18 +911,20 @@ def mux_with_audio_track(intermediate_video: str, audio_file: str, timing_source
             start_s = vfr_window.start_s
         cut_from, lead = mouth_custody.mux_trim_s(start_s, audio_offset_ms)
         video_s = _stream_duration(intermediate_video, 'v:0')
-        cmd = ['-i', intermediate_video,
+        late = _late_start(intermediate_video)
+        cmd = ['-itsoffset', format(late, '.6f'), '-i', intermediate_video,
                '-ss', format(cut_from, '.6f'), '-i', audio_file,
                '-i', timing_source,
                '-map', '0:v:0', '-map', '1:a:0?',
                # Global metadata of the ORIGINAL video (input 2), as the stream-copy path carries from its input 1.
                '-map_metadata', '2',
                '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k']
-        if lead > 0:
-            cmd += ['-af', 'adelay=%d:all=1' % int(round(lead * 1000.0))]
+        # first_pts=0: a decoder that swallows its first packets (WMA) leaves silence there, not an earlier sound.
+        fill = 'aresample=async=1:first_pts=0'
+        cmd += ['-af', fill + (',adelay=%d:all=1' % int(round(lead * 1000.0)) if lead > 0 else '')]
         # Bounded by the VIDEO's own length, never -shortest (see _restore_audio_impl: -shortest dropped frames).
         if video_s:
-            cmd += ['-t', format(video_s, '.6f')]
+            cmd += ['-t', format(video_s + late, '.6f')]
         cmd += _metadata_args(metadata, final_video)
         return run_ffmpeg(cmd + [final_video])
 
@@ -919,6 +954,7 @@ def restore_audio(intermediate_video: str, original_video: str, trim_frame_start
     """
     from core.cpu_topology import e_core_scope
     slip = abs(float(audio_offset_ms or 0.0)) > 1e-9
+    metadata = {**_without_location(timing_source or original_video), **(metadata or {})}
     override = timing_source is not None and os.path.abspath(timing_source) != os.path.abspath(original_video)
     if not slip and not override:
         with e_core_scope():
@@ -942,15 +978,19 @@ def restore_audio(intermediate_video: str, original_video: str, trim_frame_start
 
 
 def _first_audio_packet_s(path: str, at_s: float = 0.0):
-    """pts (seconds) of the first audio packet at or after ``at_s``, or None."""
+    """Time of the first audio packet at or after ``at_s``, or None. Both count from the file's start, as ffmpeg's
+    ``-ss`` does: the packets of a transport stream are stamped from 1.4 s on."""
     import json as _json
     from roop.ffmpeg_path import ffprobe_binary
+    from roop.finalize_output import probe_container
+    origin = (probe_container(path) or {}).get('start_s') or 0.0
+    at_s += origin
     cmd = [ffprobe_binary(), '-v', 'error', '-select_streams', 'a:0', '-read_intervals', f'{max(0.0, at_s - 0.25):.6f}%+0.75',
            '-show_entries', 'packet=pts_time', '-of', 'json', path]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout
     times = sorted(float(p['pts_time']) for p in (_json.loads(out or '{}').get('packets') or []) if p.get('pts_time') not in (None, 'N/A'))
     later = [t for t in times if t >= at_s - 1e-6]
-    return later[0] if later else None
+    return later[0] - origin if later else None
 
 
 def _skip_audio_head(original_video: str, final_video: str, cut_from_s: float, start_s: float, video_s: float) -> None:
@@ -1028,6 +1068,14 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
     start_s = (trim_frame_start / fps) if (trim_frame_start and fps) else 0.0
     if vfr_window is not None and trim_frame_start:
         start_s = vfr_window.start_s
+    # ffmpeg counts a transport stream from the first stream it USES: sound that starts after the picture, read alone,
+    # would start at once.
+    from roop.finalize_output import probe_container
+    probe = probe_container(audio_in) or {}
+    sound_s = max(0.0, ((probe.get('audio') or {}).get('start_s') or 0.0) - probe.get('start_s', 0.0))
+    gap = []
+    if not audio_file and original_video.lower().endswith(('.ts', '.mts', '.m2ts')):
+        gap = ['-itsoffset', format(sound_s, '.6f')]
     if start_s > 0:
         audio_cut = os.path.splitext(final_video)[0] + '.__audio_cut.mka'
         # A stream-copy cut can only begin on a packet boundary (AAC: 1024 samples = 23 ms at 44.1 kHz), and the muxer then
@@ -1036,8 +1084,13 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
         # the trim point, and let the audio track's edit list skip the remainder, so the trim point is t = 0 to the
         # sample. Other containers keep the packet-aligned cut (no edit list to carry the skip).
         lead = min(start_s, 3.0 * 1024.0 / float(rate or 44100)) if is_mp4 else 0.0
+        # Sound that begins after the trim point: nothing to skip, and ffmpeg moves the cut's first packet to 0, so the
+        # silence before it has to be asked for again.
+        silence = max(0.0, sound_s - start_s)
+        if silence:
+            lead = 0.0
         try:
-            cut = ['-i', audio_in, '-map', '0:a:0?', '-vn', '-sn', '-dn',
+            cut = gap + ['-i', audio_in, '-map', '0:a:0?', '-vn', '-sn', '-dn',
                    '-ss', format(start_s - lead, '.6f')]
             if duration is not None:
                 cut += ['-t', format(duration + lead, '.6f')]
@@ -1048,7 +1101,7 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
                      # Input 1 stays the ORIGINAL (global metadata, see below);
                      # the already-cut audio is input 2.
                      '-i', original_video,
-                     '-i', audio_cut,
+                     '-itsoffset', format(silence, '.6f'), '-i', audio_cut,
                      '-map', '0:v:0',
                      '-map', '2:a:0?',
                      '-map_metadata', '1',
@@ -1074,10 +1127,12 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
                 os.remove(audio_cut)
 
     # Input 1 is always the ORIGINAL (global metadata); an override track is input 2 and carries the seek.
+    late = _late_start(intermediate_video)
+    video_in = ['-itsoffset', format(late, '.6f'), '-i', intermediate_video]
     if audio_file:
-        inputs, audio_map = ['-i', intermediate_video, '-i', original_video] + audio_seek + ['-i', audio_file], '2:a:0?'
+        inputs, audio_map = video_in + ['-i', original_video] + audio_seek + ['-i', audio_file], '2:a:0?'
     else:
-        inputs, audio_map = ['-i', intermediate_video] + audio_seek + ['-i', original_video], '1:a:0?'
+        inputs, audio_map = video_in + audio_seek + gap + ['-i', original_video], '1:a:0?'
     commands = (
         inputs
         + ['-map', '0:v:0',
@@ -1110,7 +1165,7 @@ def _restore_audio_impl(intermediate_video: str, original_video: str, trim_frame
     # that was STOPPED early is shorter than its trim, so this bound still keeps the
     # audio from running on past the last frame.
     video_s = _stream_duration(intermediate_video, 'v:0')
-    bounds = [b for b in (duration, video_s) if b is not None]
+    bounds = [b for b in (duration, video_s + late if video_s else None) if b is not None]
     if bounds:
         commands += ['-t', format(min(bounds), '.6f')]
     else:

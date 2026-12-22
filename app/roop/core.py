@@ -1809,6 +1809,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                     synthetic_label.label_file(_out)
             if not defer_provenance:
                 from roop import provenance as _prov
+                from roop.finalize_output import export_receipt
                 from roop.provenance_v2 import publish_local_receipt
                 if not _prov.is_provenance_enabled():
                     raise RuntimeError('Verified output publication requires provenance signing to be enabled.')
@@ -1819,7 +1820,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         _out, disclosure=_prov.get_provenance_disclosure(),
                         generator_version='roop-ultimate-v5',
                         settings={'swap_model': str(getattr(
-                            roop.globals, '_batch_swap_model', 'inswapper'))})
+                            roop.globals, '_batch_swap_model', 'inswapper')),
+                                  'export': export_receipt(_out)})
             origimages.clear()
             fakeimages.clear()
 
@@ -2011,7 +2013,9 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                                           + (f' - the intermediate video is kept at {video_file_name}'
                                              if _fin.get('kept_intermediate') else ''))
                             destination = ''
-                        elif _fin['orphans']:
+                        for _note in _fin.get('notes') or [] if _fin['ok'] else []:
+                            update_status(f'[Finalize] {os.path.basename(destination)}: {_note}')
+                        if _fin['ok'] and _fin['orphans']:
                             update_status('[Finalize] leftover files of this render: '
                                           + ', '.join(os.path.basename(o) for o in _fin['orphans']))
                     _ledgers = getattr(roop.globals, 'last_face_ledgers', None)
@@ -2027,6 +2031,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         # Sign the finalized file only after all media metadata edits are complete.
                         if (_fin is None or _fin.get('ok')) and not defer_provenance:
                             from roop import provenance as _prov
+                            from roop.finalize_output import export_receipt
                             from roop.provenance_v2 import publish_local_receipt
                             if not _prov.is_provenance_enabled():
                                 raise RuntimeError('Verified output publication requires provenance signing to be enabled.')
@@ -2034,7 +2039,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                                 destination, disclosure=_prov.get_provenance_disclosure(),
                                 generator_version='roop-ultimate-v5',
                                 settings={'swap_model': str(getattr(
-                            roop.globals, '_batch_swap_model', 'inswapper'))})
+                            roop.globals, '_batch_swap_model', 'inswapper')),
+                                          'export': export_receipt(destination)})
 
                 elif is_streaming_only == False and not stopped:
                     update_status(f'Failed processing {os.path.basename(v.finalname)}!')

@@ -403,6 +403,8 @@ def extract_and_verify_file(
 
     valid, reason = verify_provenance_manifest(
         manifest, payload_sha256=expected_payload_sha256, secret_key=secret_key)
+    if valid and expected_payload_sha256 is None:
+        return False, manifest, "The manifest is signed, but nothing ties it to this file's content"
     return valid, manifest, reason
 
 

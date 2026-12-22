@@ -162,6 +162,10 @@ def _digest(path: str) -> tuple[int, str, str | None]:
     return size, h.hexdigest(), _sniff(head)
 
 
+def file_sha256(path: str) -> str:
+    return _digest(path)[1]
+
+
 def build_receipt(media_path: str, key_id: str, key: bytes, generator_version: str,
                   disclosure: str, settings: Mapping[str, str | int | float | bool] | None = None,
                   hardware: str | None = None, created_utc: str | None = None) -> dict:
@@ -393,8 +397,10 @@ def verify_transaction_ledger(path: str, trusted_keys: Mapping[str, bytes] | Non
 
 def prepare_local_transaction(media_paths, *, disclosure: str, generator_version: str,
                               settings: Mapping[str, str | int | float | bool] | None = None,
-                              hardware: str | None = None) -> dict:
-    """Durably stage a signed receipt set before publishing any member sidecar."""
+                              hardware: str | None = None, exports: Mapping[str, dict] | None = None) -> dict:
+    """Durably stage a signed receipt set before publishing any member sidecar.
+
+    ``exports``: file name -> `finalize_output.export_receipt`, signed with the file it describes."""
     paths = [os.path.abspath(os.fspath(path)) for path in media_paths]
     if not paths or len(paths) > 256 or len({os.path.dirname(path) for path in paths}) != 1:
         raise ValueError("transaction outputs must be 1..256 files in one output folder")
@@ -413,9 +419,13 @@ def prepare_local_transaction(media_paths, *, disclosure: str, generator_version
                                 "output_format": os.path.splitext(name)[1].lower(),
                                 "job_transaction_id": transaction_id,
                                 "job_output_names": names}
+        if exports:
+            transaction_settings["export"] = exports[name]
         receipts[name] = build_receipt(path, key_id_for_public_key(public_key_bytes(private)), private,
                                        generator_version, disclosure, settings=transaction_settings,
                                        hardware=hardware)
+        if exports and exports[name]["output_sha256"] != receipts[name]["manifest"]["sha256"]:
+            raise ValueError(f"{name} changed between its check and its signature")
     record = {"schema": _TRANSACTION_SCHEMA, "transaction_id": transaction_id,
               "state": "PREPARED", "output_names": names, "receipts": receipts}
     ledger_path = os.path.join(os.path.dirname(paths[0]),
@@ -435,7 +445,8 @@ def recover_transaction_ledger(ledger_path: str, private_key: bytes) -> dict:
     if record["state"] == "COMMITTED":
         return verified
     root = os.path.dirname(os.path.abspath(ledger_path))
-    with tempfile.TemporaryDirectory(prefix="roop-transaction-check-") as temp_dir:
+    # Windows can keep a just-deleted file's folder busy for a moment; that must not undo a verified recovery.
+    with tempfile.TemporaryDirectory(prefix="roop-transaction-check-", ignore_cleanup_errors=True) as temp_dir:
         for index, name in enumerate(record["output_names"]):
             media_path = os.path.join(root, name)
             receipt_path = os.path.join(temp_dir, f"{index}.json")
@@ -454,12 +465,12 @@ def recover_transaction_ledger(ledger_path: str, private_key: bytes) -> dict:
 
 def publish_local_transaction(media_paths, *, disclosure: str, generator_version: str,
                               settings: Mapping[str, str | int | float | bool] | None = None,
-                              hardware: str | None = None) -> list[dict]:
+                              hardware: str | None = None, exports: Mapping[str, dict] | None = None) -> list[dict]:
     """Prepare, recover/commit and verify one durable final-output receipt set."""
     paths = [os.path.abspath(os.fspath(path)) for path in media_paths]
     prepared = prepare_local_transaction(paths, disclosure=disclosure,
                                          generator_version=generator_version,
-                                         settings=settings, hardware=hardware)
+                                         settings=settings, hardware=hardware, exports=exports)
     private = load_or_create_local_key()
     result = recover_transaction_ledger(prepared["ledger_path"], private)
     if result.get("status") != "VERIFIED_TRUSTED_KEY_AND_CONTENT":
