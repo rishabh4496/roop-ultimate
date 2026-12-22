@@ -7,6 +7,7 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **Your local approval file now covers every model it lists.** With `ROOP_OWNER_LOCAL_RIGHTS` set, a listed file whose path, size and SHA256 match loads even when `app/model_manifest.json` has no download entry for it (`hyperswap_1a_256`, `face_occluder`). Everything else is refused as before, and nothing is downloaded.
 - **Renders no longer fail at the last step.** The final signing step used two values it was never given (`defer_provenance`, `swap_model`), so every image and video render ended in an error.
 - **Hands and objects in front of a face stay sharp.** With the DFL XSeg, occluder, SAM2 and text masks, a hidden object was rebuilt from the 256 or 512 px swap crop. It is now copied from the original frame. Causes and limits: `docs/COMPOSITING_EDGES.md`.
 - **Restoring the mouth, eyes, gaze, creases or teeth, and lip-sync, no longer recolour a hand that covers them.**

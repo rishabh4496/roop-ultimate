@@ -28,9 +28,16 @@ Old code (plus only the crash fix) against new:
 - PASS: 103 of 150 frames swapped in both, 3.91 and 3.95 fps, face SSIM 0.983 mean and 0.972 lowest. 150 frames are too few for a speed claim.
 - Bar over the face (12 frames): difference from the input 11.4 before, 5.9 after. 5.9 is also the level where nothing touches the bar, so
   it is video compression.
-- Setup: `inswapper`, DFL XSeg, Restore Ultra, **occlusion masking off**. The app refused `face_occluder.onnx` and `hyperswap_1a_256.onnx`,
-  although the owner's local approval file lists their exact bytes: `conditional_download` rejects a model missing from
-  `app/model_manifest.json` before it reads that file. Not changed here.
+- Setup: `inswapper`, DFL XSeg, Restore Ultra, occlusion masking off, because the app refused `face_occluder.onnx` and
+  `hyperswap_1a_256.onnx`.
+
+**Model check changed afterwards, on the owner's request:** `conditional_download` rejected a model missing from `app/model_manifest.json`
+before it read the owner's local approval file. It now reads that file first. Path, size and SHA256 must still match
+(`app/tests/test_owner_local_rights.py`). Same clip again with `hyperswap`, DFL XSeg, the occluder and Restore Ultra:
+
+- The render completes. 103 of 150 frames swapped, 4.67 fps (old compositing 4.68).
+- The benchmark counts 77 of 103 frames as "changed", against 92 with the old compositing. Its threshold is on the whole face box, and the
+  difference is the bar: 11.1 before and 6.6 after where it covers the face. Face area that lost its swap: 0.00%.
 
 Paste time alone, one thread, 4K frame, before and after: 94.5 and 98 ms for a 700 px face, 570 and 596 ms for a 1400 px face.
 
@@ -39,7 +46,8 @@ Paste time alone, one thread, 4K frame, before and after: 94.5 and 98 ms for a 7
 `P3B.compositor-tests` (14 files) with the P2D, P3B and render-path tests: 233 passed, 0 failed, 0 skipped.
 
 Full non-GPU suite (24 parts, 5 at a time): 9,855 passed, 7 failed in 4 files this change does not touch (temporary-folder deletes and
-timing under load). Those 4 files run alone: 134 passed.
+timing under load). Those 4 files run alone: 134 passed. After the model check change: 9,859 passed, 4 failed in 3
+files for the same two reasons; run alone they pass.
 
 One independent read-only review: confirmed the matrices, the in-place order, NaN and multi-face handling. Its two reachable findings
 (frontalized masks, a stale floor record) are fixed.
@@ -47,8 +55,7 @@ One independent read-only review: confirmed the matrices, the in-place order, Na
 ## UNVERIFIED / NOT RUN
 
 - Real hands, microphones, glasses, hair and turned heads, and any paired human review. The drawn clip is not a substitute.
-- The occluder and `hyperswap` in a render (refused, see above), and whether the occluder ever marks an open mouth as hidden. If it does,
-  lip-sync would be held back there.
+- Whether the occluder ever marks an open mouth as hidden. If it does, lip-sync would be held back there.
 - Rim movement over time, high-frequency detail and mask IoU/Dice (no reference clip).
 - Not built: vacated silhouette repair, ordered multi-layer weights, on-demand diagnostic overlays beyond the existing preview ones.
   `compositor.protected_compose` still has no production caller. `surface_relight` stays off.
