@@ -792,6 +792,17 @@ class EnhancerStabilizer:
         return crop
 
 
+def keep_solid(smoothed, current):
+    """A smoothed mask (1 = keep the original) that never protects less than the solid inside of the current one.
+
+    History may soften an edge, never delay an object that now covers the face. The flow cannot be trusted to notice
+    it: a hand has the colour of the cheek behind it."""
+    import cv2
+    side = max(3, min(current.shape[:2]) // 32 | 1)
+    return np.maximum(smoothed.reshape(current.shape),
+                      cv2.erode(current, np.ones((side, side), np.uint8)).reshape(current.shape))
+
+
 class MaskStabilizer(EnhancerStabilizer):
     """Same motion-adaptive per-track blending as EnhancerStabilizer, applied to
     a mask array instead of a BGR crop.
@@ -984,7 +995,7 @@ class MaskStabilizer(EnhancerStabilizer):
                             confidence[release != 0] = 0
                             cv2.multiply(delta, confidence, dst=delta, scale=1.0 - a)
                             out = cv2.add(current, delta)
-                        out = out.reshape(mask.shape)
+                        out = keep_solid(out, current)
                         self.flow_stats['applied'] += 1
                     except cv2.error:
                         self.flow_stats['reset'] += 1
@@ -1039,7 +1050,7 @@ class MaskStabilizer(EnhancerStabilizer):
             tr['centroid'] = centroid
             tr['last_t'] = t
             self.tracks = [x for x in self.tracks if (t - x['last_t']) <= self.max_missing]
-            return np.clip(out, 0.0, 1.0).astype(np.float32)
+            return np.clip(keep_solid(out, current), 0.0, 1.0).astype(np.float32)
         self.tracks.append({'prev': mask.astype(np.float32), 'centroid': centroid,
                             'last_t': t, 'gray': gray,
                             'track_id': track_id})

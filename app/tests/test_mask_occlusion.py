@@ -38,14 +38,17 @@ class MaskOcclusionResponse(unittest.TestCase):
     def test_occluder_entering_is_revealed_faster(self):
         normal = self._sequence()
         fast = self._sequence(fast_restore=0.85)
-        empty = np.zeros((8, 8), np.float32)
-        occluded = np.ones((8, 8), np.float32)
+        empty = np.zeros((64, 64), np.float32)
+        occluded = np.zeros((64, 64), np.float32)
+        occluded[16:48, 16:48] = 1.0
         normal.apply(empty, KPS, 0)
         fast.apply(empty, KPS, 0)
         normal_enter = normal.apply(occluded, KPS, 1)
         fast_enter = fast.apply(occluded, KPS, 1)
-        self.assertGreater(float(fast_enter.mean()), float(normal_enter.mean()))
-        self.assertGreaterEqual(float(fast_enter.min()), 0.85 - 1e-6)
+        # V5 P4A: the inside of the object is protected at once either way; the option still speeds up its rim.
+        self.assertEqual(float(normal_enter[17:47, 17:47].min()), 1.0)
+        self.assertGreater(float(fast_enter[16, 32]), float(normal_enter[16, 32]))
+        self.assertGreaterEqual(float(fast_enter[occluded == 1].min()), 0.85 - 1e-6)
 
     def test_occluder_leaving_keeps_the_normal_fade(self):
         normal = self._sequence()

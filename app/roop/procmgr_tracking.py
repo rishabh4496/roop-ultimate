@@ -3653,6 +3653,13 @@ class TrackingMixin:
             filled += 1
         return filled, refused
 
+    def _gap_fraction(self, lo, frame, hi):
+        """How far `frame` is from `lo` to `hi`: in time when the clip's frame times are known, else in frames."""
+        times = getattr(self, '_frame_times', None)
+        if times is not None and hi < len(times) and times[lo] < times[hi]:
+            return (times[frame] - times[lo]) / (times[hi] - times[lo])
+        return (frame - lo) / float(hi - lo)
+
     def _build_temporal_faces(self, tracks, gap_max):
         """Build {frame_idx: [Face, ...]} from tracked observations: gap-fill
         detection misses <= gap_max frames, then (when stabilize_face is on)
@@ -3783,7 +3790,7 @@ class TrackingMixin:
                         prev = i                    # not verified: the coast keeps it
                         continue
                     for g in range(prev + 1, i):
-                        cand = self._interp_face(a, b, (g - prev) / span, emb_mean)
+                        cand = self._interp_face(a, b, self._gap_fraction(prev, g, i), emb_mean)
                         if bridged is not None and g in bridged:
                             # Flow supplies the SHAPE of the path through the
                             # dropout; the closing detection pins its end.
@@ -3855,7 +3862,7 @@ class TrackingMixin:
                         template=getattr(swapper, 'model_template', 'arcface'), size=crop_size,
                         sar=float(getattr(roop.globals, 'video_sar', 1.0) or 1.0),
                         landmarks=getattr(self.options, 'stabilize_landmarks', True),
-                        min_cutoff=mc, beta=bt)
+                        min_cutoff=mc, beta=bt, times=getattr(self, '_frame_times', None))
             elif stab_on:
                 _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
                 _filters = {}

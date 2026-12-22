@@ -133,6 +133,9 @@ class BatchProcessingMixin:
         self._stab_active = False
         self._parallel_stab = False
         self._stab_chunk_queue_capacity = None
+        # Real frame times of a variable-rate clip (set once its timestamps are read); None = evenly spaced.
+        self._frame_times = self._frame_rates = None
+        self._time_breaks = frozenset()
         # fps is otherwise a local parameter never retained on self — lip-sync
         # needs it alongside self._tls.frame_idx to map a frame to a timestamp
         # in the driving audio (see roop.lipsync_audio.frame_time).
@@ -810,6 +813,13 @@ class BatchProcessingMixin:
         # bounded worker count above. GPU context limits do not force the host
         # writer/compositor to collapse to one worker.
         self.total_frames = frame_count
+        if not is_awebp:                        # after the resume shift: frame 0 is the first frame of THIS run
+            from roop import vfr_timing
+            from roop.temporal_stabilizer import frame_rates
+            self._frame_times = vfr_timing.frame_times(
+                vfr_timing.probe_source_timing(source_video), frame_start, frame_count)
+            if self._frame_times is not None:
+                self._frame_rates, self._time_breaks = frame_rates(self._frame_times, fps)
         self._distributed_emit = None
         raw_emit = os.environ.get('ROOP_DISTRIBUTED_EMIT')
         if raw_emit:

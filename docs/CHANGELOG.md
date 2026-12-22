@@ -7,6 +7,9 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **A slowly moving face is no longer pulled off position beside a cut.** The smoothing lagged at the start and end of every shot by a few pixels (`docs/TEMPORAL_POLICY.md`).
+- **A hand the colour of the face is protected on its first frame.** Mask smoothing used to leave part of the swap on it for about three frames.
+- **Variable-rate clips are smoothed by real frame times,** and nothing is blended across a stall of more than 0.25 s. A face missed for a few frames is placed by time.
 - **An engine that cannot load no longer costs you the previous results.** "Clear output folder before each run" now waits until every engine of the run has loaded.
 - **`realswap` never runs on one network.** If HiFiFace could not load, a second try rendered with HyperSwap alone. It is now refused each time.
 - **New `GET /api/models/engines`** says which swap engines can run on this machine and why the others cannot (`docs/ENGINE_ROUTING.md`). The hardware benchmark no longer times `inswapper` in place of an unknown engine.

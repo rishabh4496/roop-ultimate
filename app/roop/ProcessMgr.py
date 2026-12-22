@@ -4210,13 +4210,21 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                         getattr(self.options, 'stabilize_min_cutoff', 0.05),
                         getattr(self.options, 'stabilize_beta', 0.02))
                 cut = engine.begin_frame(frame, frame_idx, cut)
+                rates = getattr(self, '_frame_rates', None)
+                if rates is not None and frame_idx < len(rates):
+                    engine.fps = float(rates[frame_idx])
                 mask = self._cur_mask_stab()
                 if getattr(mask, 'confidence_flow', False):
                     mask.expire(self._cur_stab_t())
                 hf = self._temporal_engine('hf_stabilizer')
                 if hf is not None and hf.enabled:
                     hf.expire(frame_idx)
-        if cut:
+        # A stall or repeated timestamp voids the history as a cut does, but it is the same shot: the identity
+        # decisions keep reading `cut`.
+        stalled = frame_idx is not None and frame_idx in getattr(self, '_time_breaks', ())
+        if stalled and getattr(self._tls, 'stage2_stabilizer', None) is not None:
+            self._tls.stage2_stabilizer.tracks.clear()
+        if cut or stalled:
             from roop.scene_detector import flush_pipeline_temporal_buffers
             flush_pipeline_temporal_buffers(self)
             for _stab in (self._cur_kps_stab(), self._cur_enh_stab(), self._cur_mask_stab(),
