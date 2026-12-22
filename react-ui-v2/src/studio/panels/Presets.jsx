@@ -7,6 +7,7 @@ import {
   PIPELINE_KEYS, LOOK_KEYS, builtinPresets, diffPatch, fitToMeta, isPresetKey, matchesPatch, pick, slotDistance, SLOT_IDS, cleanName,
 } from '../../engine/presets';
 import { downloadText } from '../../engine/interchange';
+import { confirmFirst } from '../../engine/ask';
 import { notify } from '../../ui/controls';
 
 // ── The diff shown before anything is applied ────────────────────────────────
@@ -138,7 +139,7 @@ export function PresetsDrawer({ onRequest }) {
                 onClick={() => onRequest(specForSettings(`Preset “${p.name}”`, p.settings, meta))}>{p.name}</button>
               <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Rename preset ${p.name}`} title="Rename" onClick={() => { setDraft(p.name); setRenaming(p.name); }}><Pencil size={12} /></button>
               <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete preset ${p.name}`} title="Delete"
-                onClick={() => { if (window.confirm(`Delete the preset “${p.name}”?`)) usePresets.getState().remove(p.name); }}><Trash2 size={12} /></button>
+                onClick={async () => { if (await confirmFirst({ title: `Delete the preset “${p.name}”?`, verb: 'Delete' })) usePresets.getState().remove(p.name); }}><Trash2 size={12} /></button>
             </>)}
           </li>
         ))}

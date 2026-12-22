@@ -7,6 +7,7 @@ import { sourceNameAt } from '../../engine/payload';
 import { peopleOf, hueOf, mappedSource, isSelectedPerson, personOfPreviewId } from '../people';
 import { notify } from '../../ui/controls';
 import { Section, SettingSelect } from './ui';
+import { confirmFirst, RESCAN } from '../../engine/ask';
 import { SOURCE_MIME } from './CastPanel';
 import { usePersonStats } from './personStats';
 
@@ -23,9 +24,9 @@ function PersonTools({ p, people }) {
         <>
           <label className="sr-only" htmlFor={`merge-${p.id}`}>Merge {p.name} into</label>
           <select id={`merge-${p.id}`} className="select !h-7 ml-auto w-auto text-[11.5px]" value="" data-testid="person-merge"
-            onChange={(e) => {
+            onChange={async (e) => {
               const into = people.find((q) => String(q.id) === e.target.value);
-              if (into && window.confirm(`Merge ${p.name} into ${into.name}?\n\nEvery captured angle of ${p.name} becomes ${into.name}'s.`)) act.mergePerson(p, into);
+              if (into && await confirmFirst({ title: `Merge ${p.name} into ${into.name}?`, facts: [`Every captured angle of ${p.name} becomes ${into.name}'s.`], verb: 'Merge' })) act.mergePerson(p, into);
             }}>
             <option value="">Merge into…</option>
             {people.filter((q) => q.id !== p.id).map((q) => <option key={q.id} value={String(q.id)}>{q.name}</option>)}
@@ -142,12 +143,12 @@ export function PeoplePanel() {
         <button type="button" className="btn btn-ghost btn-sm" title="Make every face on this frame a target person" onClick={() => act.captureFace({ all: true })}><Users size={14} /> All</button>
         <button type="button" className="btn btn-ghost btn-sm" disabled={busy === 'people' || !hasTargets} data-testid="people-autocapture"
           title="Scan the whole clip and capture everyone from their own most frontal frame (replaces the people here)"
-          onClick={() => { if (!people.length || window.confirm('Scan the clip and capture everyone from scratch?\n\nThis replaces the people you already have.')) act.autoCapture(); }}>
+          onClick={async () => { if (!people.length || await confirmFirst(RESCAN)) act.autoCapture(); }}>
           {busy === 'people' ? <Loader2 size={14} className="animate-spin" /> : <ScanSearch size={14} />} Scan
         </button>
         <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy === 'people' || !hasTargets} data-testid="people-facebank" aria-label="Face Bank: cluster everyone in the clip"
           title="Face Bank: scan the clip across scenes, cluster every face into people by likeness and use each one's best frame (replaces the people here)"
-          onClick={() => { if (!people.length || window.confirm('Scan the clip with Face Bank?\n\nIt clusters everyone in the clip into people and replaces the people you already have.')) act.faceBank(); }}><Library size={14} /></button>
+          onClick={async () => { if (!people.length || await confirmFirst({ title: 'Scan the clip with Face Bank?', facts: ['It clusters everyone in the clip into people and replaces the people you already have.'], verb: 'Scan' })) act.faceBank(); }}><Library size={14} /></button>
         {view.targetFaces.length > 1 && (
           <button type="button" className="btn btn-ghost btn-sm btn-icon" disabled={busy === 'people'} aria-label="Group the captured faces into people" title="Group the captured faces into people by likeness" data-testid="people-autogroup" onClick={() => act.autoGroup()}><Combine size={14} /></button>
         )}

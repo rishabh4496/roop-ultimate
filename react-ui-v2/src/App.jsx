@@ -127,6 +127,12 @@ export default function App() {
     try { await useStudio.getState().boot(); } catch (e) { setError(e.message || String(e)); }
   }, []);
   useEffect(() => { boot(); }, [boot]);
+  // Another tab may have saved settings while this one was away.
+  useEffect(() => {
+    const sync = () => { useStudio.getState().syncSettings().catch(() => {}); };
+    window.addEventListener('focus', sync);
+    return () => window.removeEventListener('focus', sync);
+  }, []);
   // The first boot failed: keep trying, with a countdown, until the engine answers.
   const bootAttempt = useCallback(async () => {
     try { await useStudio.getState().boot(); setError(null); return true; } catch (e) { setError(e.message || String(e)); return false; }
@@ -162,6 +168,7 @@ export default function App() {
   const toggleTerminal = useCallback(() => { if (!useFxStore.getState().terminal) toggleFx('terminal'); toggleFx('terminalOpen'); }, [toggleFx]);
 
   const current = SCREENS.find((s) => s.id === screen) || SCREENS[0];
+  const Title = ['studio', 'batch'].includes(current.id) ? 'h1' : 'div';
   const navItems = [
     ...SCREENS.map((s) => ({ id: s.id, label: s.label, icon: s.icon, kbd: s.kbd, badge: s.id === 'batch' ? queuePending : 0 })),
     { sep: true, key: 'sep' },
@@ -200,7 +207,8 @@ export default function App() {
           <span className="mx-1 hidden h-6 w-px bg-white/10 md:block" aria-hidden="true" />
           <div className="min-w-0">
             <Breadcrumb screen={screen} label={current.label} hash={hash} go={go} />
-            <h1 className="truncate text-[15px] font-semibold leading-tight"><SplitText key={screen} text={current.label} /></h1>
+            {/* Every other screen has its own h1. */}
+            <Title className="truncate text-[15px] font-semibold leading-tight"><SplitText key={screen} text={current.label} /></Title>
           </div>
           <div className="ml-auto flex items-center gap-2">
             <EngineChip />

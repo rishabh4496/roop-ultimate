@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **Every question is asked in the page itself,** including the permission question before a preview, a render, a resume or the live camera. It was a browser pop-up, which embedded browsers block and answer with "no", so previews and renders could not be started there (`docs/audits/2027-v5/P5F.md`).
+- **The permission question names the right person.** With the second of two people picked, it used to name the first. It is also asked only once someone is picked, and "Ask again" appears after a no.
+- **Deleting a run from the history asks first.** It used to go at the first click.
+- **Settings saved in one tab reach the other** when you go back to it. The other tab used to keep the old values and could render with them.
 - **A render whose result could not be signed is refused before it starts,** with the reason. It used to render every frame and then fail at the last step.
 - **Model Center says what your current setup can run, and why any other choice cannot.** The Models screen marks those choices and no longer lets you pick one (`docs/audits/2027-v5/P5E.md`).
 - **Models you approved for this PC are checked against your approval and shown as such.** They used to be listed as missing.

@@ -12,6 +12,7 @@ import { useFxStore, TRANSITIONS, PALETTES } from '../fx/fxStore';
 import { notify } from '../ui/controls';
 import { workstation, useWorkstation } from '../ui/workstations';
 import { navOf, useShellPrefs, DENSITIES, NAV_MODES, SCALE_MIN, SCALE_MAX, SCALE_STEP } from './prefs';
+import { confirmFirst, RESCAN } from '../engine/ask';
 import { emit, emitShell } from './events';
 import { HINTS } from './shortcuts';
 
@@ -78,9 +79,10 @@ export function useCommands({ screens, screen, go, toggleTerminal }) {
       }, { disabled: why || '' }),
       cmd('Render', 'run-pause', p.paused ? 'Resume render' : 'Pause render', () => control(p.paused ? 'resume' : 'pause'), { disabled: p.processing ? '' : 'no render is running' }),
       cmd('Render', 'run-stop', 'Stop render', () => control('stop'), { disabled: p.processing ? '' : 'no render is running' }),
-      cmd('Render', 'people-scan', 'Scan the clip for people (auto-capture)', () => {
+      cmd('Render', 'people-scan', 'Scan the clip for people (auto-capture)', async () => {
+        if (studio.targetFaces.length && !await confirmFirst(RESCAN)) return;
         go('studio');
-        if (!studio.targetFaces.length || window.confirm('Scan the clip and capture everyone from scratch?\n\nThis replaces the people you already have.')) studio.autoCapture();
+        studio.autoCapture();
       }, { disabled: studio.targets.length ? '' : 'no target loaded', keywords: ['faces', 'capture'] }),
     );
 

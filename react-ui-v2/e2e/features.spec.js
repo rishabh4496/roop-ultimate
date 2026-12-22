@@ -106,13 +106,15 @@ test('settings: reset all puts every changed setting back to the default, after 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTestId('settings').waitFor();
   await page.waitForTimeout(800);
-  let prompt = '';
   // v2.posts also records this test's own setup POST: count only what the click sends.
   const sent = v2.bodiesOf('/api/settings').length;
-  page.once('dialog', (d) => { prompt = d.message(); d.accept(); });
   await page.getByTestId('settings-reset-all').click();
+  await expect(page.getByTestId('two-step')).toContainText(/Reset \d+ setting/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('settings-reset-all')).toBeFocused();
+  await page.getByTestId('settings-reset-all').click();
+  await page.getByTestId('two-step-go').click();
   await expect.poll(() => v2.bodiesOf('/api/settings').length, { timeout: 5000 }).toBeGreaterThan(sent);
-  expect(prompt).toMatch(/Reset \d+ setting/);
   const patch = Object.assign({}, ...v2.bodiesOf('/api/settings').slice(sent));
   expect(patch.max_threads).toBe(defaults.max_threads);
   const now = await page.evaluate(() => fetch('/api/settings').then((r) => r.json()));

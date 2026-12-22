@@ -9,13 +9,14 @@ let prompt = '';
 const requests = [];
 globalThis.window = {
   location: { origin: 'http://127.0.0.1', host: '127.0.0.1' },
-  confirm: (message) => { prompt = message; return accepted; },
 };
 globalThis.fetch = async (url, init) => {
   requests.push({ path: new URL(url).pathname, body: init?.body ? JSON.parse(init.body) : {} });
   return new Response(JSON.stringify({ starting: true }), { headers: { 'content-type': 'application/json' } });
 };
 
+const { answerWith } = await import('./answer.mjs');
+answerWith((message) => { prompt = message; return accepted; });
 const { requestLiveCameraStart } = await import('../src/screens/b/useLive.js');
 const { readFile } = await import('node:fs/promises');
 const [liveScreenSource, liveHookSource] = await Promise.all([

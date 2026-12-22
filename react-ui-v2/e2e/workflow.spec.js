@@ -1,6 +1,6 @@
 // P5E: what can run, what is running, what needs a look, and what stopped - each told from the engine's own answers.
 import { readFile } from 'node:fs/promises';
-import { test, expect, openScreen, readyStudio, stopEverything } from './fixtures.js';
+import { test, expect, answer, openScreen, readyStudio, stopEverything } from './fixtures.js';
 
 test('Model Center says what the current setup can run, why a choice cannot, and which file it needs', async ({ page, v2 }) => {
   await openScreen(page, 'model-center');
@@ -149,3 +149,90 @@ test('the terminal finds lines and copies them without folders or file names', a
   expect(copied).toContain('Processing <path>');
   expect(copied).not.toMatch(/ana|clips/);
 });
+
+test('the permission question is the app\'s own: Cancel sends nothing, and only Authorize starts a preview', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  await page.evaluate(() => { window.__askByHand = true; });
+  await page.getByTestId('mode-original').click(); // drops the permission given so far
+  await expect.poll(() => v2.posted('/api/preview/consent/revoke')).toBe(true);
+  const swapped = () => v2.bodiesOf('/api/preview').filter((b) => b?.preview_consent_id).length;
+  const before = swapped();
+  const swap = page.getByTestId('mode-swap');
+  await swap.click();
+  await answer(page, false, 'informed consent');
+  await expect(page.getByTestId('viewport')).toContainText('Preview not authorized');
+  expect(swapped()).toBe(before);
+  await page.getByTestId('pv-retry').click();
+  await answer(page, true, 'cannot verify real-world permission');
+  await expect.poll(swapped).toBeGreaterThan(before);
+
+  const start = page.getByRole('button', { name: 'Start render' }).first();
+  await start.click();
+  await answer(page, false, 'Authorize rendering this target?');
+  expect(v2.posted('/api/swap')).toBe(false);
+  await start.click();
+  await answer(page, true);
+  await expect.poll(() => v2.bodiesOf('/api/swap').map((b) => b.consent_attested)).toEqual([true]);
+  await stopEverything(page);
+  expect(v2.errors).toEqual([]);
+});
+
+test('history: a run is deleted only after the question is answered', async ({ page, v2 }) => {
+  await openScreen(page, 'history');
+  const rows = page.getByRole('button', { name: 'Delete from history' });
+  await expect(rows.first()).toBeVisible();
+  const before = await rows.count();
+  await rows.first().click();
+  await answer(page, false, 'The output file stays');
+  expect(v2.posted('/api/history/delete')).toBe(false);
+  await rows.first().click();
+  await answer(page, true);
+  await expect(rows).toHaveCount(before - 1);
+  expect(v2.errors).toEqual([]);
+});
+
+test('every screen has one main heading, and folding a panel shows where the keyboard is', async ({ page }) => {
+  for (const id of ['studio', 'batch', 'library', 'faces', 'models', 'editor', 'outputs', 'history', 'settings', 'live', 'model-center']) {
+    await page.goto(`#/${id}`);
+    await expect(page.locator('h1'), id).toHaveCount(1);
+  }
+  await page.goto('#/studio');
+  const fold = page.locator('.lay-fold').first();
+  await page.locator('.lay-gutter').first().focus();
+  await page.keyboard.press('Tab');
+  await expect(fold).toBeFocused();
+  await expect(fold).not.toHaveCSS('outline-style', 'none');
+});
+
+test('settings saved in one tab reach the other when it is used again', async ({ page, context }) => {
+  await openScreen(page, 'studio');
+  const value = (p) => p.evaluate(() => fetch('/api/settings').then((r) => r.json()).then((s) => s.max_threads));
+  const was = await value(page);
+  await openScreen(page, 'settings');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other.evaluate((n) => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ max_threads: n }) }), was + 5);
+  await page.getByTestId('settings-search').fill('max_threads');
+  const field = page.locator('[data-sb-row] input').first();
+  await expect(field).toHaveValue(String(was));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(field).toHaveValue(String(was + 5));
+  await page.evaluate((n) => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ max_threads: n }) }), was);
+  await other.close();
+});
+
+// Every answer late, then every answer empty or of the wrong shape: the screen must still open and say something.
+for (const [name, wrong] of [['late', null], ['{}', '{}'], ['null', 'null'], ['[]', '[]']]) {
+  test(`P5E lists answering ${name} do not break a screen`, async ({ page }) => {
+    const crashes = [];
+    page.on('pageerror', (e) => crashes.push(e.message));
+    if (wrong === null) await page.route((u) => u.pathname.startsWith('/api/'), async (r) => { await new Promise((ok) => { setTimeout(ok, 1500); }); await r.fallback(); });
+    else await page.route((u) => ['/api/models/engines', '/api/quality/exceptions', '/api/history', '/api/projects', '/api/provenance/receipt'].includes(u.pathname), (r) => r.fulfill({ contentType: 'application/json', body: wrong }));
+    for (const id of ['model-center', 'models', 'outputs', 'history']) {
+      await page.goto(`#/${id}`);
+      await expect(page.getByTestId(id), `${id} opens`).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('main')).not.toContainText(/something went wrong|crashed/i);
+    }
+    expect(crashes).toEqual([]);
+  });
+}

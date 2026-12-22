@@ -4,6 +4,7 @@ import { Upload, Scissors, Trash2, Eraser, PackageCheck, Download, Loader2, Spar
 import { getJSON, postFile, postFiles, postJSON, fileUrl } from '@engine/api';
 import { useStudio } from '../engine/studio';
 import { confirmAuthorization } from '../engine/consent';
+import { confirmFirst } from '../engine/ask';
 import { Panel, SplitText, NumberTicker } from '../fx/effects';
 import { Select, Slider, Switch, notify } from '../ui/controls';
 import { SplitPane, ResizeBox } from './b/Splitter';
@@ -66,9 +67,9 @@ function Builder({ detectors, onChanged, focus, setFocus, buckets }) {
   const lowQuality = faces.map((_, i) => i).filter((i) => typeof scores[i] === 'number' && scores[i] < threshold);
 
   // Remove several faces: the engine removes one index at a time and renumbers, so go from the last to the first.
-  const removeMany = (indices, question = `Remove ${indices.length} faces?`) => {
+  const removeMany = async (indices, question = `Remove ${indices.length} faces?`) => {
     if (!indices.length) return;
-    if (indices.length > 1 && !window.confirm(question)) return;
+    if (indices.length > 1 && !await confirmFirst({ title: question, verb: 'Remove' })) return;
     call('remove', async () => {
       let last = null;
       for (const index of [...indices].sort((x, y) => y - x)) last = await postJSON('/api/facemgr/remove', { index });
@@ -223,7 +224,7 @@ function PoseRadar({ radar, onPruned, focus, onPick }) {
       const rm = dry.plan?.remove || [];
       const blurry = rm.filter((d) => d.reason === 'blurry').length;
       if (!rm.length) { notify('Nothing to prune - no blurry or duplicate faces', 'info'); return; }
-      if (!window.confirm(`Remove ${rm.length} face(s): ${blurry} blurry, ${rm.length - blurry} duplicate?`)) return;
+      if (!await confirmFirst({ title: `Remove ${rm.length} face${rm.length === 1 ? '' : 's'}?`, facts: [`${blurry} blurry, ${rm.length - blurry} duplicate`], verb: 'Remove' })) return;
       const res = await postJSON('/api/facemgr/auto_prune', {});
       notify(`Removed ${res.removed} face${res.removed === 1 ? '' : 's'}`);
       onPruned?.();
@@ -346,7 +347,7 @@ function MorphLab() {
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <button type="button" className="btn btn-sm" disabled={!usable || !!busy} onClick={async () => {
           const labels = picked.map((id) => byId[id]?.label || id);
-          if (!confirmAuthorization('previewing this identity morph', [labels.join(', ')])) return;
+          if (!await confirmAuthorization('previewing this identity morph', [labels.join(', ')])) return;
           setBusy('preview');
           try {
             await postJSON('/api/facemgr/morph/preview', { ...body, consent_attested: true }, { timeout: 0 });
@@ -358,7 +359,7 @@ function MorphLab() {
         <input className="input !h-8 flex-1 text-[12px]" placeholder="blend name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Blend name" />
         <button type="button" className="btn btn-primary btn-sm" disabled={!usable || !name.trim() || !!busy} onClick={async () => {
           const labels = picked.map((id) => byId[id]?.label || id);
-          if (!confirmAuthorization('saving this blended identity', [labels.join(', ')])) return;
+          if (!await confirmAuthorization('saving this blended identity', [labels.join(', ')])) return;
           setBusy('save');
           try { const r = await postJSON('/api/facemgr/morph/save', { ...body, name: name.trim(), consent_attested: true }); notify(`Saved “${r.saved}.fsz” to the faceset library`); setName(''); load(); }
           catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }

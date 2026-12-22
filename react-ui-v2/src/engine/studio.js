@@ -8,7 +8,7 @@
 import { create } from 'zustand';
 import { getJSON, postJSON, postFiles } from '@engine/api';
 import { nextSelectionVersion } from '@engine/components/faceswap/processingSelection.js';
-import { buildPreviewPayload, clipKeyOf, inOutOf, engineFrameFor, maskKeyOf, maskOf, automaticJobFor, buildQueueJob, readiness } from './payload';
+import { buildPreviewPayload, clipKeyOf, inOutOf, engineFrameFor, maskKeyOf, maskOf, automaticJobFor, buildQueueJob, needsPerson, readiness } from './payload';
 import { authorizePreview, revokePreviewAuthorization } from './consent';
 import { previewKey, previewIsCurrent } from './transactions';
 import { normalizeBlend, EMPTY_BLEND } from '@engine/components/faceswap/identityBlend.js';
@@ -75,6 +75,9 @@ function contextPatch(res) {
 
 const EMPTY_PREVIEW = { image: null, faces: [], personIds: [], frame: null, loading: false, error: null, audit: null, diagnostic: null, message: null, size: null };
 const resetPreview = (s) => ({ preview: EMPTY_PREVIEW, previewRevision: s.previewRevision + 1 });
+
+// Until a person is picked the preview is the plain frame with its face labels, and no permission is asked for.
+const previewSwaps = (s) => s.previewMode !== 'original' && s.sources.length > 0 && !needsPerson(s);
 
 export const useStudio = create((set, get) => ({
   booted: false,
@@ -184,6 +187,16 @@ export const useStudio = create((set, get) => ({
     flushSettings();
     await Promise.all([settingsWrites, ...contextWrites]);
     return Object.keys(unsaved);
+  },
+  /** Take over settings saved by another tab. An edit made here, before or during the read, wins. */
+  syncSettings: async () => {
+    const writes = settingsWrites;
+    const version = settingsVersion;
+    const edited = () => settingsVersion !== version || settingsWrites !== writes || Object.keys({ ...pendingPatch, ...unsaved }).length > 0;
+    await writes;
+    if (!get().settings || edited()) return;
+    const settings = await getJSON('/api/settings');
+    if (isObject(settings) && !edited() && JSON.stringify(settings) !== JSON.stringify(get().settings)) set({ settings });
   },
   /** Fetch the machine's defaults once (for the "changed" markers and per-control reset). */
   loadDefaults: async () => {
@@ -699,7 +712,7 @@ export const useStudio = create((set, get) => ({
       outdated = !previewIsCurrent(asked, previewStamp(get()));
       return outdated;
     };
-    const swap = s.previewMode !== 'original' && s.sources.length > 0;
+    const swap = previewSwaps(s);
     set((x) => ({ preview: { ...x.preview, loading: true, error: null } }));
     try {
       const body = buildPreviewPayload(s, { frame, swap });
@@ -708,7 +721,7 @@ export const useStudio = create((set, get) => ({
         previewConsentId = await authorizePreview(body, s);
         if (!previewConsentId) {
           if (!dropped()) {
-            set((x) => ({ preview: { ...x.preview, loading: false, error: null, message: 'Preview authorization cancelled' } }));
+            set((x) => ({ preview: { ...x.preview, loading: false, error: null, message: 'Preview not authorized', diagnostic: 'not_authorized' } }));
           }
           return;
         }
@@ -756,7 +769,7 @@ export const useStudio = create((set, get) => ({
 
 /** What the engine is asked to draw, without the ids that change on every build. */
 function previewStamp(s) {
-  const swap = s.previewMode !== 'original' && s.sources.length > 0;
+  const swap = previewSwaps(s);
   const body = s.settings ? buildPreviewPayload(s, { frame: s.frame, swap }) : null;
   return previewKey(s, JSON.stringify([body, s.diagView], (key, value) => (key === 'request_id' ? undefined : value)));
 }

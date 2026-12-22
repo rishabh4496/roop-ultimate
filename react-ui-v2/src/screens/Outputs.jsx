@@ -69,7 +69,7 @@ export default function Outputs() {
   const load = useCallback(async () => {
     await Promise.all([
       listOutputs().then(setData).catch((e) => setData((prev) => ({ ...prev, error: e.message }))),
-      getJSON('/api/history').then((r) => setRuns(r.entries || [])).catch(() => setRuns([])),
+      getJSON('/api/history').then((r) => setRuns(Array.isArray(r?.entries) ? r.entries : [])).catch(() => setRuns([])),
     ]);
   }, []);
   useEffect(() => {

@@ -308,13 +308,15 @@ export function buildAutomaticQueueJobs(s) {
  * Why a job cannot start yet, or null. The swap that "succeeds" with nothing to swap is this
  * project's most repeated failure, so the UI refuses it up front instead.
  */
+/** "Selected face" with nobody picked yet: there is no one to swap. */
+export const needsPerson = (s) => s.settings?.face_detection_mode === 'Selected face'
+  && !(s.targetPersonIds || []).length && !(s.targetGroups || []).length;
+
 export function readiness(s) {
   if (!(s.sources || []).length) return 'Add a source face to the cast';
   if (!(s.targets || []).length) return 'Add target media';
   const mode = s.settings?.face_detection_mode;
-  if (mode === 'Selected face' && !(s.targetPersonIds || []).length && !(s.targetGroups || []).length) {
-    return 'Pick the target person on the viewport (click a face)';
-  }
+  if (needsPerson(s)) return 'Pick the target person on the viewport (click a face)';
   const mapping = buildFaceMappingArray(selectionInputs(s, mode));
   if ((mode === 'Selected face' || mode === 'Selected people') && mapping.length && mapping.every((i) => i === SKIP)) {
     return 'Every target person is set to Skip - map one to a source';

@@ -6,6 +6,7 @@ import { useRun } from '../engine/run';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
 import { askFirst } from '../ui/TwoStep';
+import { confirmFirst } from '../engine/ask';
 import { Spark } from './b/Chart';
 import { useHardware, deviceLabel } from './b/hardware';
 import TelemetryPanel from './b/TelemetryPanel';
@@ -57,7 +58,7 @@ function BenchHistory({ revision, onApplied }) {
   if (!rows?.length) return null;
   const oldestFirst = [...rows].reverse();
   const apply = async (row) => {
-    if (!window.confirm(`Apply the settings recommended by run ${row.run_id}?\n\nThis changes engine settings (threads, temp format, provider options).`)) return;
+    if (!await confirmFirst({ title: `Apply the settings recommended by run ${row.run_id}?`, facts: ['This changes engine settings (threads, temp format, provider options).'], verb: 'Apply', safe: true })) return;
     setBusy(row.run_id);
     try {
       const r = await postJSON(PROFILES_ROUTE.apply, { run_id: row.run_id, recommended_settings: row.recommended_settings });
@@ -214,7 +215,7 @@ export function BenchmarkPanel() {
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-primary btn-sm" disabled={!!busy || report.applied || !hasChanges} onClick={() => act('apply', 'Recommended settings applied')} data-testid="bench-apply"><Check size={13} /> {report.applied ? 'Applied' : 'Apply'}</button>
             <button type="button" className="btn btn-sm" disabled={!!busy || report.applied} onClick={() => act('decline', 'Kept your settings')} data-testid="bench-decline"><X size={13} /> Keep mine</button>
-            <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => { if (window.confirm('Undo every setting a benchmark has changed, back to the shipped defaults for those settings?')) act('revert', 'Benchmark changes reverted'); }} data-testid="bench-revert"><Undo2 size={13} /> Revert benchmark changes</button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={async () => { if (await confirmFirst({ title: 'Undo every setting a benchmark has changed?', facts: ['Those settings go back to the shipped defaults.'], verb: 'Undo' })) act('revert', 'Benchmark changes reverted'); }} data-testid="bench-revert"><Undo2 size={13} /> Revert benchmark changes</button>
           </div>
         </div>
       )}

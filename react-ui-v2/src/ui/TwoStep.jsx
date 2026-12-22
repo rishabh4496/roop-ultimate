@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { create } from 'zustand';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { ARMED, SUBMITTING, ACK, ERROR, useTwoStep } from '../engine/twoStep';
+import { closeAsk, useAsk } from '../engine/ask';
 import { notify } from './controls';
 
 // The question before anything that cannot be undone. Opening it arms the action on what it is about (`digest`); the red button
@@ -9,18 +9,11 @@ import { notify } from './controls';
 // Cancel, leaving the screen or a minute without an answer put it away with nothing done. While the engine works the dialog can be
 // put away too, so it never stands between the user and Stop; a failure is then a notification.
 const TTL = 60_000;
-const useAsk = create(() => ({ ask: null }));
 
-/**
- * ask = { title, facts: [text], verb, safe?: true when nothing is destroyed, digest: () => string, blocked?: () => string | null, run: async () => void (throws on failure) }.
- * `digest` and `blocked` are read again when the button is pressed, so they must read the current state.
- */
-export function askFirst(ask) {
-  if (!useAsk.getState().ask) useAsk.setState({ ask: { ...ask, opener: document.activeElement } });
-}
+export { askFirst } from '../engine/ask';
 
 function Question({ ask, onClose }) {
-  const step = useTwoStep(Date.now, TTL);
+  const step = useTwoStep(Date.now, ask.ttl || TTL);
   const [note, setNote] = useState('');
   const box = useRef(null);
   const cancel = useRef(null);
@@ -30,7 +23,16 @@ function Question({ ask, onClose }) {
   const wasArmed = useRef(false);
 
   useEffect(() => { arm(ask.digest()); cancel.current?.focus(); }, [arm, ask]);
-  useEffect(() => () => { (ask.opener?.isConnected && ask.opener !== document.body ? ask.opener : document.getElementById('main'))?.focus?.(); }, [ask]);
+  useEffect(() => () => {
+    if (ask.opener === document.body) {
+      // It came up by itself (the first preview). Without this, Tab goes on from where the dialog was, past the skip link.
+      document.body.tabIndex = -1;
+      document.body.focus({ preventScroll: true });
+      document.body.removeAttribute('tabindex');
+      return;
+    }
+    (ask.opener?.isConnected ? ask.opener : document.getElementById('main'))?.focus?.();
+  }, [ask]);
   useEffect(() => {
     if (state === ARMED) wasArmed.current = true;
     else if (state === ACK || (state === 'IDLE' && wasArmed.current)) onClose();
@@ -89,10 +91,8 @@ function Question({ ask, onClose }) {
   );
 }
 
-const close = () => useAsk.setState({ ask: null });
-
 /** Mount once (App). */
 export default function TwoStepDialog() {
   const ask = useAsk((s) => s.ask);
-  return ask ? <Question ask={ask} onClose={close} /> : null;
+  return ask ? <Question ask={ask} onClose={closeAsk} /> : null;
 }

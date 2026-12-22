@@ -6,6 +6,7 @@ import { inOutOf } from '../../engine/payload';
 import { duplicateTargets, frameUrl, rangeBetween } from '../people';
 import FrameImg from '../../ui/FrameImg';
 import { Section } from './ui';
+import { confirmFirst } from '../../engine/ask';
 import { useStudioUi } from './uiStore';
 
 const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
@@ -35,7 +36,7 @@ export function TargetsPanel() {
     useStudio.getState().addTargetPaths(paths);
   };
   const removeMany = async (indices) => {
-    if (indices.length > 1 && !window.confirm(`Remove ${indices.length} media from the bin?`)) return;
+    if (indices.length > 1 && !await confirmFirst({ title: `Remove ${indices.length} media from the bin?`, facts: ['The files themselves stay where they are.'], verb: 'Remove' })) return;
     setMulti(new Set());
     if (indices.length === 1) await useStudio.getState().removeTarget(indices[0]);
     else await useStudio.getState().removeTargets(indices);

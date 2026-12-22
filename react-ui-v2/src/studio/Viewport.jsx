@@ -457,6 +457,12 @@ function Loaded({ scrubbing, target }) {
                 <button type="button" className="chip !h-6" onClick={() => useStudio.getState().requestPreview()} data-testid="pv-retry"><RefreshCw size={11} /> Retry</button>
               </>
             )
+            : preview.diagnostic === 'not_authorized' && !preview.loading ? (
+              <>
+                <span className="text-[var(--warn)]">{preview.message}</span>
+                <button type="button" className="chip !h-6" onClick={() => useStudio.getState().requestPreview()} data-testid="pv-retry">Ask again</button>
+              </>
+            )
             : preview.message && preview.diagnostic ? <span className="text-[var(--warn)]">{preview.message}</span>
             : scrubbing ? <span className="text-[var(--fg-dim)]">scrubbing · raw frames</span>
             : preview.loading ? <span className="text-[var(--accent-2)]">rendering preview…</span>

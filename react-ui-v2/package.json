@@ -30,7 +30,8 @@
     "test:consent": "node .render-check/run-module.mjs render-preview-consent.mjs",
     "test:live-consent": "node .render-check/run-module.mjs render-live-consent.mjs",
     "test:workstations": "node .render-check/run-module.mjs render-workstations.mjs",
-    "test:render-checks": "npm run test:v2fx && npm run test:workstations && npm run test:studio && npm run test:stage6 && npm run test:model-center && npm run test:transactions && npm run test:state-races && npm run test:twostep && npm run test:review-desk && npm run test:authorization && npm run test:consent && npm run test:live-consent",
+    "test:oracle": "node .render-check/run-module.mjs render-oracle.mjs",
+    "test:render-checks": "npm run test:oracle && npm run test:v2fx && npm run test:workstations && npm run test:studio && npm run test:stage6 && npm run test:model-center && npm run test:transactions && npm run test:state-races && npm run test:twostep && npm run test:review-desk && npm run test:authorization && npm run test:consent && npm run test:live-consent",
     "test:e2e": "playwright test -c e2e/playwright.config.js",
     "test:e2e:live": "playwright test -c e2e/playwright.live.config.js"
   },

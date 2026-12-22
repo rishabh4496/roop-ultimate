@@ -165,18 +165,19 @@ test('people tools: add an angle, find angles, merge two people, scan the clip a
   const before = await people.count();
   await people.nth(1).locator('button[aria-pressed]').first().click();
   await expect(people.nth(1).getByTestId('person-tools')).toBeVisible();
-  page.once('dialog', (d) => d.accept());
   const merge = people.nth(1).getByTestId('person-merge');
   const firstName = (await people.first().getByTestId('person-name').textContent()).trim();
   await merge.selectOption({ label: firstName });
+  await page.getByTestId('two-step-go').click();
   await expect(people).toHaveCount(before - 1);
   expect(v2.bodiesOf('/api/target/group').at(-1)).toHaveProperty('groups');
 
   await page.getByTestId('people-autogroup').click();
   await expect.poll(() => v2.posted('/api/target/autocluster')).toBe(true);
 
-  page.once('dialog', (d) => { expect(d.message()).toContain('replaces the people'); d.accept(); });
   await page.getByTestId('people-autocapture').click();
+  await expect(page.getByTestId('two-step')).toContainText('replaces the people');
+  await page.getByTestId('two-step-go').click();
   await expect.poll(() => v2.bodiesOf('/api/target/auto_capture')).toEqual([expect.objectContaining({ replace: true })]);
   expect(v2.errors).toEqual([]);
 });
@@ -225,16 +226,17 @@ test('live: start opens the camera after the engine confirms it, shows the previ
   await page.keyboard.press('Alt+0');
   await page.getByTestId('live').waitFor();
   await page.getByTestId('live-cam').fill('1');
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByTestId('live-start').click();
+  await page.getByTestId('two-step-go').click();
   await expect(page.getByTestId('live-stop')).toBeVisible({ timeout: 10_000 });
   expect(v2.bodiesOf('/api/livecam/start')[0]).toMatchObject({ cam_number: 1, resolution: '1280x720', consent_attested: true });
   await expect(page.locator('[data-testid="live-preview"] img')).toHaveAttribute('src', /\/api\/livecam\/frame\?t=\d+/);
   await page.getByTestId('live-stop').click();
   await expect(page.getByTestId('live-start')).toBeVisible();
   expect(v2.posted('/api/livecam/stop')).toBe(true);
-  page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByTestId('live-start').click();
+  await page.getByTestId('two-step-cancel').click();
+  await expect(page.getByTestId('live-start')).toBeEnabled();
   expect(v2.bodiesOf('/api/livecam/start')).toHaveLength(1);
   expect(v2.errors.filter((e) => !/livecam\/frame/.test(e))).toEqual([]);
 });

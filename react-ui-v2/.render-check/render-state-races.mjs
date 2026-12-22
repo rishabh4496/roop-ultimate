@@ -13,7 +13,7 @@ const tick = (ms = 0) => new Promise((r) => { setTimeout(r, ms); });
 
 const stored = { roop_v2_clipfx: JSON.stringify({ good: { roto: [{ id: 1 }], curves: { blend: [] } }, bad: 'text', worse: { roto: 5, pins: null, curves: [], audio: 3 } }) };
 globalThis.localStorage = { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; }, removeItem: (k) => { delete stored[k]; } };
-globalThis.window = { location: { origin: 'http://127.0.0.1', host: '127.0.0.1' }, confirm: () => true };
+globalThis.window = { location: { origin: 'http://127.0.0.1', host: '127.0.0.1' } };
 
 const requests = [];
 let answer = () => ({});
@@ -27,6 +27,8 @@ globalThis.fetch = async (url, init) => {
 };
 const sent = (path) => requests.filter((r) => r.path === path);
 
+const { answerWith } = await import('./answer.mjs');
+answerWith(() => true);
 const { useStudio } = await import('../src/engine/studio.js');
 const { useRun } = await import('../src/engine/run.js');
 const { useToasts } = await import('../src/ui/controls.jsx');
@@ -172,6 +174,27 @@ const engine = (extra = {}) => (path, body) => (extra[path] ? extra[path](body) 
   await useRun.getState().start();
   ids = sent('/api/swap').map((r) => r.body.command_id);
   ok('a changed setup is a new command too', ids.at(-1) !== ids.at(-2));
+}
+
+console.log('── settings saved in another tab ───────────────────────────');
+{
+  reset();
+  const theirs = { ...useStudio.getState().settings, blend_ratio: 0.3 };
+  answer = () => theirs;
+  await useStudio.getState().syncSettings();
+  ok('are taken over when this tab comes back', useStudio.getState().settings.blend_ratio === 0.3);
+  useStudio.getState().setSetting('blend_ratio', 0.9);
+  await useStudio.getState().syncSettings();
+  ok('but not over an edit that is not saved yet', useStudio.getState().settings.blend_ratio === 0.9);
+  await useStudio.getState().settle();
+  let release;
+  answer = (path, body) => (body.blend_ratio ? {} : new Promise((resolve) => { release = () => resolve(theirs); }));
+  const reading = useStudio.getState().syncSettings();
+  await tick(5);
+  useStudio.getState().setSetting('blend_ratio', 0.7);
+  release();
+  await reading;
+  ok('nor over one made while they were being read', useStudio.getState().settings.blend_ratio === 0.7);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

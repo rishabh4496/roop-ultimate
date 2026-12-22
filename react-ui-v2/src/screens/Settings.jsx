@@ -8,6 +8,7 @@ import { Switch, notify } from '../ui/controls';
 import { StoragePanel, SystemPanels } from './System';
 import TuningPanels from './Tuning';
 import { SplitPane } from './b/Splitter';
+import { confirmFirst } from '../engine/ask';
 import { boolPref, writePref } from './b/prefs';
 import { useDraft } from './b/draft';
 import { Hi, RestartBadge, DiffTable, ImportPreview } from './b/SettingsExtras';
@@ -103,12 +104,13 @@ async function resetAll() {
   });
   const n = affected.length;
   if (!n) { notify('Every setting is already at its default', 'info'); return; }
-  const names = affected.slice(0, 12).map((i) => `  ${i.label}`).join('\n');
-  const more = n > 12 ? `\n  ...and ${n - 12} more` : '';
-  if (!window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} to the defaults for this machine?\n\n${names}${more}`)) return;
-  if (Object.keys(patch).length) await setSettings(patch, { confirm: true });
-  drop(affected.map((i) => i.key));
-  notify(`Reset ${n} setting${n === 1 ? '' : 's'} to default`);
+  const facts = [affected.slice(0, 12).map((i) => i.label).join(', ') + (n > 12 ? ` and ${n - 12} more` : '')];
+  if (!await confirmFirst({ title: `Reset ${n} setting${n === 1 ? '' : 's'} to the defaults for this machine?`, facts, verb: 'Reset' })) return;
+  await whileSaving(async () => {
+    if (Object.keys(patch).length) await setSettings(patch, { confirm: true });
+    drop(affected.map((i) => i.key));
+    notify(`Reset ${n} setting${n === 1 ? '' : 's'} to default`);
+  });
 }
 
 let autoSaveTimer;
@@ -189,11 +191,11 @@ function EngineSettings({ focus }) {
   const edit = (key, v) => apply({ [key]: v });
   const toDefault = (item) => apply({ [item.key]: defMap[item.key] });
   const revert = (item) => useDraft.getState().drop(item.key);
-  const resetSection = (sec) => {
+  const resetSection = async (sec) => {
     const patch = {};
     UI_SETTINGS.filter((i) => i.section === sec && differsFromDefault(i, cur(i.key), defMap)).forEach((i) => { patch[i.key] = defMap[i.key]; });
     const n = Object.keys(patch).length;
-    if (!n || (auto && !window.confirm(`Reset ${n} setting${n === 1 ? '' : 's'} in “${sec}” to the default for this machine?`))) return;
+    if (!n || (auto && !await confirmFirst({ title: `Reset ${n} setting${n === 1 ? '' : 's'} in “${sec}” to the default for this machine?`, verb: 'Reset' }))) return;
     apply(patch);
     if (!auto) notify(`Staged ${n} reset${n === 1 ? '' : 's'} in ${sec}: press Save to keep them`, 'info');
   };
@@ -297,7 +299,7 @@ function EngineSettings({ focus }) {
         <button type="button" className="btn !h-9" onClick={() => fileInput.current?.click()} data-testid="settings-import-btn"><Upload size={14} /> Import</button>
         <button type="button" className="btn !h-9" onClick={exportJson} data-testid="settings-export"><Download size={14} /> Export</button>
         <input ref={fileInput} type="file" accept="application/json,.json" className="hidden" onChange={onFile} aria-label="Import settings file" />
-        <button type="button" className="btn !h-9" data-testid="settings-reset-all" onClick={() => whileSaving(resetAll)}>
+        <button type="button" className="btn !h-9" data-testid="settings-reset-all" onClick={() => resetAll().catch((e) => notify(`Resetting settings failed: ${e.message}`, 'error'))}>
           <RotateCcw size={14} /> Reset all
         </button>
       </div>

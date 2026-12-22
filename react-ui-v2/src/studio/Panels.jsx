@@ -135,7 +135,7 @@ export function useFacesetLibrary() {
   const [entries, setEntries] = useState(null);
   const [error, setError] = useState(null);
   const load = async () => {
-    try { const r = await getJSON('/api/faceset/library'); setEntries(r.entries || []); setError(null); }
+    try { const r = await getJSON('/api/faceset/library'); setEntries(Array.isArray(r?.entries) ? r.entries : []); setError(null); }
     catch (e) { setError(e.message); setEntries([]); }
   };
   useEffect(() => { load(); }, []);

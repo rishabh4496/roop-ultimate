@@ -78,12 +78,16 @@ export const test = base.extend({
         localStorage.setItem('roop_v2_fx', JSON.stringify({ ambient: false }));
       } catch { /* storage blocked: the app still renders */ }
     });
-    // P7A: every swapped preview asks for an attestation (window.confirm) and a backend token. The
-    // mock has no such endpoint, so answer both here; other dialogs still reach each test's own handler.
+    // P7A: every swapped preview asks for an attestation and a backend token. The mock has no such endpoint, so answer both
+    // here; other questions still reach each test. A browser pop-up is an error: an embedded browser answers it "no" unseen.
     await page.addInitScript(() => {
-      const ask = window.confirm.bind(window);
+      window.confirm = (m) => { console.error(`window.confirm was used: ${m}`); return false; };
       // Live face swapping is left out: features2.spec.js drives both its accept and its dismiss.
-      window.confirm = (m) => (/^Authorize (?!starting live face swapping)/.test(String(m)) ? true : ask(m));
+      new MutationObserver(() => {
+        if (window.__askByHand) return;
+        const box = document.querySelector('[data-testid="two-step"][data-state="ARMED"]');
+        if (/^\s*Authorize (?!starting live face swapping)/.test(box?.querySelector('#ts-title')?.textContent || '')) box.querySelector('[data-testid="two-step-go"]').click();
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
     });
     await page.route((u) => u.pathname === '/api/preview/authorize', (route) => route.fulfill({ json: { preview_consent_id: 'e2e-preview-consent' } }));
     await page.route((u) => u.pathname === '/api/preview/consent/revoke', (route) => route.fulfill({ json: { ok: true } }));
