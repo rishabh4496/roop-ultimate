@@ -7,6 +7,9 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **An engine that cannot load no longer costs you the previous results.** "Clear output folder before each run" now waits until every engine of the run has loaded.
+- **`realswap` never runs on one network.** If HiFiFace could not load, a second try rendered with HyperSwap alone. It is now refused each time.
+- **New `GET /api/models/engines`** says which swap engines can run on this machine and why the others cannot (`docs/ENGINE_ROUTING.md`). The hardware benchmark no longer times `inswapper` in place of an unknown engine.
 - **Your local approval file now covers every model it lists.** With `ROOP_OWNER_LOCAL_RIGHTS` set, a listed file whose path, size and SHA256 match loads even when `app/model_manifest.json` has no download entry for it (`hyperswap_1a_256`, `face_occluder`). Everything else is refused as before, and nothing is downloaded.
 - **Renders no longer fail at the last step.** The final signing step used two values it was never given (`defer_provenance`, `swap_model`), so every image and video render ended in an error.
 - **Hands and objects in front of a face stay sharp.** With the DFL XSeg, occluder, SAM2 and text masks, a hidden object was rebuilt from the 256 or 512 px swap crop. It is now copied from the original frame. Causes and limits: `docs/COMPOSITING_EDGES.md`.

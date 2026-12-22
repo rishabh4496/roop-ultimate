@@ -6752,7 +6752,6 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             except Exception as _degrade_error:
                 _swallowed("api.py:3061", _degrade_error, "fallback continued")
                 pass
-        _clear_output_folder(has_checkpoint)
 
         enhancer = payload.get("enhancer", roop_globals.CFG.selected_enhancer)
         selection_state = processing_request["selection_state"]
@@ -6987,6 +6986,8 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             # API outputs can be modified by the optional post-swap passes. The final
             # detached receipt is committed only after those passes finish.
             defer_provenance=True,
+            # Only now: an engine that cannot load must not cost the user the previous results.
+            on_engines_ready=lambda: _clear_output_folder(has_checkpoint),
             cancelled=lambda: bool(_stop_requested["flag"]))
 
         # batch_process_regular can return at its cancellation guard before

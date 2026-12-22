@@ -1432,7 +1432,8 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
                           stabilize_landmarks=True, stabilize_hf_texture=True,
                           stabilize_hf_texture_weight=0.15,
                           input_facesets=None, selection_state=None,
-                          processing_request=None, cancelled=None, defer_provenance=False, **kwargs) -> None:
+                          processing_request=None, cancelled=None, defer_provenance=False,
+                          on_engines_ready=None, **kwargs) -> None:
     global clip_text, process_mgr
 
     # API-owned runs supply a cooperative cancellation predicate. Check before
@@ -1531,6 +1532,8 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
 
         if cancelled is not None and cancelled():
             return
+        if on_engines_ready is not None:
+            on_engines_ready()
 
         # Stash per-frame mask map and batch options on globals so batch_process can access them
         roop.globals.mask_per_frame = _parse_per_frame_masks(mask_per_frame_json)
