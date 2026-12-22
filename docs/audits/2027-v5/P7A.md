@@ -30,7 +30,7 @@
 ## Open, for the owner
 
 - `face_engine` bound to a network address has no token. The app never starts it. Refusing that bind, or giving it a token, changes how that separate product is used, so it was not done.
-- **Medium.** Loopback mode has no token: another program or Windows account on this PC can use the API, including reading outputs. A program already running as this user can read those files anyway; the added exposure is a PC shared between accounts. Requiring a token there changes the Pinokio launch, so it is the owner's decision.
+- **Decided 2026-12-23: no token on the PC itself.** The owner wants the app free to use with no password. The gap stays as rated (Medium: another program or Windows account on the PC can use the API, including reading outputs) and is accepted, which also answers the reviewer's dissent below. The only token left is the one share mode requires (`server_share`, off by default), where other machines can reach the app.
 - The live camera asks a checkbox at each start and keeps no scoped consent record.
 - One upload request may be 64 GiB; image pixel limits are those of the decoding libraries.
 - Removing or clearing sources (not "revoke") does not stop a running live camera.
