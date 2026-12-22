@@ -1965,6 +1965,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         ffmpeg.create_gif_from_video(video_file_name, destination, target_fps=fps)
                         if os.path.isfile(destination):
                             _remove_file_retry(video_file_name)
+                            from roop.segment_writer import forget_merged
+                            forget_merged(video_file_name)
                     else:
                         skip_audio = roop.globals.skip_audio
                         destination = final_video_destination(video_file_name, v.filename, index)

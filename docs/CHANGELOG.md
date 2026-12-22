@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-22
 
+- **A stopped or crashed render continues from its finished parts,** also when it stopped while they were being merged. Each part is checked first (`docs/JOB_LIFECYCLE.md`).
+- **Two jobs on the same clip no longer overwrite each other's parts,** and a changed or copied job starts a render of its own.
+- **One job that cannot resume no longer holds up the queue,** and a damaged queue file no longer loses the other jobs.
+- **A queued job counts as finished only when its file is on disk.** Projects has "Delete finished parts" for renders you will not continue.
 - **A render no longer continues from another render's finished parts.** After a stop or a crash, the next job on the same clip could keep frames made with a different face, person
   mapping or audio. Parts are now kept only when everything that affects the picture is the same (`docs/PROJECT_FORMAT.md`).
 - **`run.py --project FILE --render` renders what the file says.** After a first render it used to ignore edits. Resuming a changed project is refused, with what changed.

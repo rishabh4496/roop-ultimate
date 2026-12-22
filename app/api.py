@@ -1386,14 +1386,17 @@ def _checkpoint_segment(project_id, writer=None, frame_idx=None, manager=None):
             # `segments: 0` however many parts it actually wrote — which is
             # also what left safe_frame as the only thing a resume could look
             # at, and safe_frame is not backed by anything on disk.
-            manifest = segment_writer.manifest_path(writer.target_video)
+            manifest = segment_writer.manifest_path(writer.target_video, writer.tag)
         else:
             manifest = ""
         paused = _procmgr_runtime.pause_controller.snapshot()["acknowledged"]
+        stopping = _stop_requested["flag"]          # the last part of a stopped run must not undo the stop
         _project_checkpoint.update_checkpoint(
             project_id, safe_frame=safe_frame, next_frame=safe_frame,
             segments=segments, manifest=manifest, partial_files=files,
-            state="PAUSED" if paused else "PROCESSING")
+            state=None if stopping else "PAUSED" if paused else "PROCESSING")
+        if stopping:
+            return
         try:
             import routes_queue as _queue_routes
             _queue_routes.mark_project_checkpoint(

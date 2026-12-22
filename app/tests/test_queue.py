@@ -915,7 +915,7 @@ class CanonicalLifecycle(QueueTestBase):
         called = []
         q._stop_current = lambda: called.append(True)
         result = q.queue_cancel({"id": job["id"]})
-        self.assertEqual(result["jobs"][0]["state"], "PROCESSING")
+        self.assertEqual(result["jobs"][0]["state"], "CANCEL_REQUESTED")
         self.assertTrue(q._find(job["id"])["cancel_requested"])
         self.assertEqual(called, [True])
 

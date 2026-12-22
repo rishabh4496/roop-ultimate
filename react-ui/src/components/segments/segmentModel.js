@@ -8,10 +8,11 @@ export const PILLS = Object.freeze({
   failed: { label: 'Failed', tone: 'red' },
 });
 
-// The queue has ten job states (routes_queue.JOB_STATES); the matrix has the four a person asks about.
+// The queue has twelve job states (routes_queue.JOB_STATES); the matrix has the four a person asks about.
 const STATE_TO_PILL = {
   QUEUED: 'queued', RECOVERABLE: 'queued',
   PREPARING: 'rendering', PROCESSING: 'rendering', PAUSE_REQUESTED: 'rendering', PAUSED: 'rendering',
+  CANCEL_REQUESTED: 'rendering', VERIFYING: 'rendering',
   COMPLETED: 'completed',
   FAILED: 'failed', CANCELLED: 'failed', INTERRUPTED: 'failed',
 };

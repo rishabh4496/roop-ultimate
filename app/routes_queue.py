@@ -120,7 +120,7 @@ QUEUE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "queue.jso
 # Canonical job lifecycle.  `status` below is retained as a compatibility
 # projection for the existing V1 queue consumer; new clients should use state.
 JOB_STATES = (
-    "QUEUED", "PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED", "COMPLETED",
+    "QUEUED", "PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED", "CANCEL_REQUESTED", "VERIFYING", "COMPLETED",
     "FAILED", "CANCELLED", "INTERRUPTED", "RECOVERABLE",
 )
 SCHEMA_VERSION = 2
@@ -130,6 +130,8 @@ _LEGACY_STATUS = {
     "PROCESSING": "running",
     "PAUSE_REQUESTED": "running",
     "PAUSED": "running",
+    "CANCEL_REQUESTED": "running",
+    "VERIFYING": "running",
     "COMPLETED": "finished",
     "FAILED": "failed",
     "CANCELLED": "stopped",
@@ -144,6 +146,8 @@ _LEGACY_STATE = {
     "stopped": "CANCELLED",
 }
 RUNNABLE_STATES = ("QUEUED", "RECOVERABLE")
+ACTIVE_STATES = ("PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED", "CANCEL_REQUESTED", "VERIFYING")
+KEEP_ATTEMPTS = 10
 DONE = ("finished", "failed", "stopped")
 
 _lock = threading.RLock()
@@ -154,6 +158,11 @@ _runner = None
 # retires instead of dispatching into the next one — see _loop.
 _generation = 0
 _cancel_requested = set()
+# Jobs this batch already tried and could not resume. They stay RECOVERABLE, and are not picked again until the next start.
+_held = set()
+# Orders snapshots within one run of the engine; a restarted engine has another generation and counts from 1 again.
+_snapshot_generation = str(time.time_ns())
+_snapshot_seq = 0
 # A queue-start checkbox applies to this live process and these jobs only. Never
 # persist this set: a consent_attested bit from queue.json is not a new action.
 _fresh_attested_job_ids = set()
@@ -188,7 +197,8 @@ def _state(job):
 _LIFECYCLE = {
     "QUEUED": "QUEUED", "PREPARING": "RUNNING", "PROCESSING": "RUNNING",
     "PAUSE_REQUESTED": "PAUSE_REQUESTED", "PAUSED": "PAUSED", "COMPLETED": "COMPLETED",
-    "FAILED": "FAILED", "CANCELLED": "CANCELLED", "INTERRUPTED": "CANCELLED",
+    "CANCEL_REQUESTED": "CANCEL_REQUESTED", "VERIFYING": "VERIFYING",
+    "FAILED": "FAILED", "CANCELLED": "CANCELLED", "INTERRUPTED": "RECOVERY_REQUIRED",
     "RECOVERABLE": "RECOVERY_REQUIRED",
 }
 
@@ -196,9 +206,9 @@ _LIFECYCLE = {
 def _audit_transition(job, new_state):
     """Report (never block) a queue edge that the P6B lifecycle table does not allow.
 
-    shortcut: observe-only. The UI retries stopped jobs (CANCELLED -> QUEUED) and the queue
-    completes RUNNING -> COMPLETED without a VERIFYING state, so enforcing the table would
-    break shipped behaviour. Move to enforcement once those edges are reconciled."""
+    A retry is a new attempt (`_requeue`) and starts at QUEUED without an edge from the old one.
+    shortcut: observe-only, because refusing an edge here would stop the batch; enforce it once a release has run
+    without this report."""
     old, new = _LIFECYCLE.get(job.get("state")), _LIFECYCLE[new_state]
     if old is None or old == new:
         return
@@ -225,6 +235,24 @@ def _set_state(job, new_state, persist=False):
     if persist:
         with _lock:
             _save()
+
+
+def _requeue(job):
+    """Queue `job` again. A run that already happened stays on record and this one gets its own id. Call with `_lock` held."""
+    if job.get("started"):
+        job["attempts"] = [*(job.get("attempts") or []), {
+            "attempt": job.get("attempt", 1), "attempt_id": job.get("attempt_id", ""), "state": _state(job),
+            "error": job.get("error", ""), "started": job["started"], "finished": job.get("finished", 0.0),
+            "outputs": job.get("outputs") or [], "project_id": job.get("project_id", "")}][-KEEP_ATTEMPTS:]
+        job["attempt"], job["attempt_id"] = job.get("attempt", 1) + 1, uuid.uuid4().hex[:12]
+        job["outputs"] = []
+        if _state(job) == "COMPLETED":
+            job["project_id"] = ""              # its project is finished; running it again is another one
+    job["state"] = "QUEUED"
+    _set_state(job, "QUEUED")
+    job.update({"error": "", "started": 0.0, "finished": 0.0, "progress": _empty_progress(), "cancel_requested": False})
+    _cancel_requested.discard(job["id"])
+    _held.discard(job["id"])
 
 
 def _progress_snapshot():
@@ -261,7 +289,10 @@ def _normalize_loaded_job(job):
     legacy = job.get("status")
     if state_value not in JOB_STATES:
         state_value = _LEGACY_STATE.get(legacy, "QUEUED")
-    if state_value in ("PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED") or legacy == "running":
+    if state_value == "CANCEL_REQUESTED":
+        state_value = job["state"] = "CANCELLED"
+        job.update({"status": "stopped", "error": "cancelled by user", "cancel_requested": False})
+    elif state_value in ACTIVE_STATES or legacy == "running":
         state_value = "RECOVERABLE"
         job["error"] = "interrupted by an app restart; start the queue to retry"
         job["interrupted_at"] = time.time()
@@ -273,6 +304,8 @@ def _normalize_loaded_job(job):
     job.setdefault("error", "")
     job.setdefault("started", 0.0)
     job.setdefault("finished", 0.0)
+    job.setdefault("attempt", 1)
+    job.setdefault("attempt_id", uuid.uuid4().hex[:12])
     # Old queue files may contain this bit from a prior UI action. It is not a
     # durable consent record and must never authorize a recovered worker.
     payload = job.get("payload")
@@ -283,18 +316,28 @@ def _normalize_loaded_job(job):
 
 
 # ── Persistence ──────────────────────────────────────────────────────────────
-def _save():
-    """Write the job list out. Runner flags are deliberately NOT persisted: a
+def _save() -> bool:
+    """False when the list could not be written. Write the job list out. Runner flags are deliberately NOT persisted: a
     queue that was running when the app died must come back idle, or the runner
     would start swapping the moment the process comes up, with no one watching."""
     try:
-        tmp = QUEUE_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"jobs": _queue["jobs"]}, fh, indent=1)
-        os.replace(tmp, QUEUE_FILE)      # atomic: a crash mid-write keeps the old file
+        from project_checkpoint import _atomic_write
+        _atomic_write(QUEUE_FILE, {"jobs": _queue["jobs"]})      # a crash mid-write keeps the old file
+        return True
     except Exception as e:
         _swallowed("routes_queue.py:209", e, "fallback continued")
         _say(f"[Queue] could not save {QUEUE_FILE}: {e}")
+        return False
+
+
+def _keep_damaged(copy=False):
+    """Put an unreadable queue file aside before the next save replaces it."""
+    kept = f"{QUEUE_FILE}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
+    try:
+        (shutil.copy2 if copy else os.replace)(QUEUE_FILE, kept)
+        _say(f"[Queue] queue.json is damaged; it was kept as {os.path.basename(kept)}")
+    except OSError as exc:
+        _swallowed("routes_queue.py:keep_damaged", exc, "the damaged queue file could not be put aside")
 
 
 def load():
@@ -306,7 +349,16 @@ def load():
             return
         with open(QUEUE_FILE, encoding="utf-8") as fh:
             data = json.load(fh)
-        jobs = [_normalize_loaded_job(job) for job in (data.get("jobs") or [])]
+        jobs = []
+        for job in data.get("jobs") or []:
+            try:
+                if not job["id"]:
+                    raise ValueError("a job without an id")
+                jobs.append(_normalize_loaded_job(job))
+            except Exception as exc:
+                _swallowed("routes_queue.py:load_job", exc, "one damaged job was left out of the queue")
+        if len(jobs) < len(data.get("jobs") or []):
+            _keep_damaged(copy=True)
         for job in jobs:
             if job.get("status") == "running":
                 job["status"] = "pending"
@@ -320,10 +372,13 @@ def load():
     except Exception as e:
         _swallowed("routes_queue.py:233", e, "fallback continued")
         _say(f"[Queue] could not load {QUEUE_FILE}: {e}")
+        _keep_damaged()
 
 
 def _snapshot():
+    global _snapshot_seq
     with _lock:
+        _snapshot_seq += 1
         jobs = []
         for original in _queue["jobs"]:
             job = dict(original)
@@ -333,7 +388,9 @@ def _snapshot():
             if job["id"] == _queue["current"]:
                 job["progress"] = _progress_snapshot()
                 pause = pause_controller.snapshot()
-                if pause["requested"] and not pause["acknowledged"]:
+                if job["state"] in ("CANCEL_REQUESTED", "VERIFYING"):
+                    pass
+                elif pause["requested"] and not pause["acknowledged"]:
                     job["state"] = "PAUSE_REQUESTED"
                     job["status"] = _LEGACY_STATUS[job["state"]]
                 elif pause["acknowledged"]:
@@ -344,6 +401,8 @@ def _snapshot():
             jobs.append(job)
         return {
             "schema_version": SCHEMA_VERSION,
+            "generation": _snapshot_generation,
+            "seq": _snapshot_seq,
             "job_states": list(JOB_STATES),
             "jobs": jobs,
             "running": _queue["running"],
@@ -396,6 +455,12 @@ def _selected_source_digests(selection: dict) -> dict:
     return {source: loaded[source] for source in used if source in loaded}
 
 
+def _picks(selection):
+    """Who a selection swaps with whom, without the ids that are new on every edit."""
+    return {key: value for key, value in (selection or {}).items()
+            if key not in ("request_id", "selection_version", "mapping_version")}
+
+
 def _clean_segment(value):
     """A well-formed segment marker or None. Never raises: a bad marker is an ordinary job."""
     if not isinstance(value, dict):
@@ -444,6 +509,8 @@ def _normalize_job(payload: dict) -> dict:
         "cancel_requested": False,
         "recoverable": False,
         "project_id": str(payload.get("project_id") or ""),
+        "attempt": 1,
+        "attempt_id": uuid.uuid4().hex[:12],
     }
 
 
@@ -492,10 +559,18 @@ def _add_job(payload):
     error = _validate_job_payload(payload)
     if error:
         return JSONResponse(status_code=400, content={"message": error})
-    job = _normalize_job(payload)
+    return _accept([_normalize_job(payload)])
+
+
+def _accept(new_jobs):
+    """Queue the jobs, or none of them when they cannot be written down."""
     with _lock:
-        _queue["jobs"].append(job)
-        _save()
+        before = _queue["jobs"]
+        _queue["jobs"] = [*before, *new_jobs]
+        if not _save():
+            _queue["jobs"] = before
+            return JSONResponse(status_code=507, content={
+                "message": "the queue could not be saved (is the disk full?), so nothing was added"})
     return _snapshot()
 
 
@@ -512,11 +587,7 @@ def _add_jobs(payload):
     errors = [error for error in (_validate_job_payload(item) for item in raw_jobs) if error]
     if errors:
         return JSONResponse(status_code=400, content={"message": errors[0]})
-    new_jobs = [_normalize_job(j) for j in raw_jobs]
-    with _lock:
-        _queue["jobs"].extend(new_jobs)
-        _save()
-    return _snapshot()
+    return _accept([_normalize_job(j) for j in raw_jobs])
 
 
 @router.post("/api/queue/remove")
@@ -565,33 +636,34 @@ def queue_update(payload: dict = Body(...)):
     """Edit a job that has not started. Running/finished jobs are refused rather
     than silently ignored: editing the settings of a job that already rendered
     would leave the queue describing something the output does not match."""
+    from command_ledger import _without_volatile
     job_id = str(payload.get("id") or "")
     with _lock:
         job = _find(job_id)
         if job is None:
             return JSONResponse(status_code=404, content={"message": "no such job"})
-        if _state(job) in ("PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED"):
+        if _state(job) in ACTIVE_STATES:
             return JSONResponse(status_code=409, content={"message": "job is running"})
         for key in ("payload", "target_name", "target_media_id", "source_index", "source_name",
                     "source_id", "label", "frame_start", "frame_end"):
             if key in payload:
+                if key != "label" and _without_volatile(payload[key]) != _without_volatile(job.get(key)):
+                    job["project_id"] = ""      # another render: its plan, consent and parts are not the old one's
                 job[key] = payload[key]
         # An explicit edit re-freezes the selection from what the client sent;
         # the old snapshot is never merged with the new one.
         if "payload" in payload or "processing_selection" in payload:
             merged = {**job, **payload}
             selection = _job_selection(merged)
+            if _picks(selection) != _picks(job.get("processing_selection")):
+                job["project_id"] = ""
             job["processing_selection"] = selection
             job["source_sha256"] = _selected_source_digests(selection)
             job["selection_version"] = selection.get("selection_version")
             job["request_id"] = selection.get("request_id")
         # An edited job is worth running again even if it already ran.
         if payload.get("requeue") or _state(job) in ("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED"):
-            _set_state(job, "QUEUED")
-            job["error"] = ""
-            job["started"] = job["finished"] = 0.0
-            job["progress"] = _empty_progress()
-            job["cancel_requested"] = False
+            _requeue(job)
         _save()
     return _snapshot()
 
@@ -612,6 +684,10 @@ def queue_duplicate(payload: dict = Body(...)):
         clone["outputs"] = []
         clone["cancel_requested"] = False
         clone["recoverable"] = False
+        # A copy is its own render: sharing the project would let either job overwrite the other's record.
+        clone.update({"project_id": "", "attempt": 1, "attempt_id": uuid.uuid4().hex[:12]})
+        for key in ("attempts", "telemetry", "resume_pending", "consent_revoked", "fallback", "interrupted_at"):
+            clone.pop(key, None)
         _queue["jobs"].insert(_queue["jobs"].index(job) + 1, clone)
         _save()
     return _snapshot()
@@ -629,10 +705,8 @@ def queue_retry(payload: dict = Body(default={})):
                    else [j for j in _queue["jobs"]
                          if _state(j) in ("FAILED", "CANCELLED", "INTERRUPTED")])
         for job in targets:
-            if job is not None and _state(job) not in ("PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED"):
-                _set_state(job, "QUEUED")
-                job.update({"error": "", "started": 0.0, "finished": 0.0,
-                            "progress": _empty_progress(), "cancel_requested": False})
+            if job is not None and _state(job) not in ACTIVE_STATES:
+                _requeue(job)
         _save()
     return _snapshot()
 
@@ -814,7 +888,7 @@ def _join_if_group_done(job_id):
 
 def _next_pending():
     for job in _queue["jobs"]:
-        if _state(job) in RUNNABLE_STATES:
+        if _state(job) in RUNNABLE_STATES and job["id"] not in _held:
             return job
     return None
 
@@ -961,6 +1035,9 @@ def _run_one(job, runtime_lease=None):
         payload["selection_version"] = selection.get("selection_version")
 
     project_id = str(job.get("project_id") or "")
+    if project_id and job.pop("fallback", None):        # the last attempt ended without the restorer; this one has it
+        import project_checkpoint
+        project_checkpoint.restart(project_id, {"enhancer": payload.get("enhancer")})
     if project_id and _validate_project is not None:
         try:
             reasons = list(_validate_project(project_id, payload) or [])
@@ -1003,12 +1080,15 @@ def _run_one(job, runtime_lease=None):
             _save()
         payload["_project_id"] = project_id
 
-    _set_state(job, "PROCESSING", persist=True)
-    job["processing_started"] = True
-    job["progress"] = _empty_progress()
     pause_controller.start()
-    _progress.update({"processing": True, "paused": False, "pause_requested": False, "progress": 0.0,
-                      "desc": "Starting queued job…", "error": ""})
+    with _lock:         # a cancel lands either before this, and nothing renders, or after it, and the render sees it
+        if job.get("cancel_requested"):
+            return "CANCELLED", "cancelled before processing"
+        _set_state(job, "PROCESSING", persist=True)
+        job["processing_started"] = True
+        job["progress"] = _empty_progress()
+        _progress.update({"processing": True, "paused": False, "pause_requested": False, "progress": 0.0,
+                          "desc": "Starting queued job…", "error": ""})
     before = _snapshot_outputs() if _snapshot_outputs else None
     # A slice of a split render is named by its position and range and never clears
     # the output folder (core.batch_process_regular / api._run_swap read this).
@@ -1036,6 +1116,10 @@ def _run_one(job, runtime_lease=None):
             if payload.get("enhancer") != "None":
                 _progress.update({"error": "", "desc": f"Auto-retrying with enhancer=None due to error: {err_msg}"})
                 payload["enhancer"] = "None"
+                if project_id:
+                    import project_checkpoint
+                    project_checkpoint.restart(project_id, {"enhancer": "None"})
+                    job["fallback"] = True
                 _invoke_run_swap(payload, runtime_lease=runtime_lease)
     finally:
         roop_globals._segment_spec = None
@@ -1051,7 +1135,7 @@ def _run_one(job, runtime_lease=None):
         try:
             job["outputs"] = list(_outputs_since(before))
         except Exception as _degrade_error:
-            _swallowed("routes_queue.py:534", _degrade_error, "fallback continued")
+            _swallowed("routes_queue.py:534", _degrade_error, "the job is not reported as finished")
             job["outputs"] = []
 
     if job.get("cancel_requested") or job["id"] in _cancel_requested:
@@ -1063,6 +1147,16 @@ def _run_one(job, runtime_lease=None):
     # — they want different things from the Retry button.
     if not roop_globals.processing and _progress.get("progress", 0.0) < 1.0:
         return "INTERRUPTED", "processing stopped before completion"
+    # The render checked, decoded and signed its file; what is left is that this job really has one.
+    with _lock:         # from here on a cancel is refused: there is nothing left to stop
+        if job.get("cancel_requested"):
+            return "CANCELLED", "cancelled by user"
+        _set_state(job, "VERIFYING", persist=True)
+    if before is not None and _outputs_since:
+        missing = [path for path in job["outputs"] if not os.path.isfile(path)]
+        if missing or not job["outputs"]:
+            return "FAILED", ("the finished video is not on disk: " + ", ".join(os.path.basename(p) for p in missing)
+                              if missing else "the render ended without a finished video")
     return "COMPLETED", ""
 
 
@@ -1169,6 +1263,8 @@ def _loop(gen):
                         _save()
                         lease_refused = True
                     else:
+                        if job.get("started") and _state(job) == "RECOVERABLE":
+                            _requeue(job)
                         _set_state(job, "PREPARING")
                         job["started"] = time.time()
                         job["error"] = ""
@@ -1211,6 +1307,8 @@ def _loop(gen):
                 _fresh_attested_job_ids.discard(job["id"])
                 if live is not None:
                     _set_state(live, status)
+                    if status == "RECOVERABLE":
+                        _held.add(live["id"])
                     live["error"] = error
                     live["finished"] = time.time()
                     # A target-resolution or pre-dispatch failure must not
@@ -1376,8 +1474,7 @@ def _start_queue(consent_attested, *, consent_checked=False):
                 if _state(job) in RUNNABLE_STATES or job.get("consent_revoked"):
                     if job.get("consent_revoked"):
                         job.pop("consent_revoked", None)
-                        _set_state(job, "QUEUED")
-                        job.update({"error": "", "finished": 0.0, "cancel_requested": False})
+                        _requeue(job)
                     job.pop("resume_pending", None)
                     payload = dict(job.get("payload") or {})
                     payload.pop("consent_attested", None)
@@ -1390,6 +1487,7 @@ def _start_queue(consent_attested, *, consent_checked=False):
         pause_controller.cancel()
         _queue["running"] = True
         _queue["paused"] = False
+        _held.clear()
         # Not persisted (_save writes jobs only): the terminal batch panel's "elapsed" and "this run" boundary.
         _queue["run_started"] = time.time()
         _generation += 1
@@ -1419,8 +1517,7 @@ def revoke_project_jobs(project_id: str):
             job["payload"] = payload
             _fresh_attested_job_ids.discard(job.get("id"))
             state_value = _state(job)
-            if state_value in RUNNABLE_STATES or state_value in (
-                    "PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED"):
+            if state_value in RUNNABLE_STATES or state_value in ACTIVE_STATES:
                 job["consent_revoked"] = True
                 if state_value in RUNNABLE_STATES:
                     _set_state(job, "FAILED")
@@ -1445,7 +1542,7 @@ def queue_pause():
         _progress["desc"] = "Paused" if pause["acknowledged"] else "Pause requested..."
     with _lock:
         current = _find(_queue["current"]) if _queue["current"] else None
-        if current is not None:
+        if current is not None and _state(current) not in ("CANCEL_REQUESTED", "VERIFYING"):
             _set_state(current, "PAUSED" if pause["acknowledged"] else "PAUSE_REQUESTED", persist=True)
             if pause["acknowledged"] and _set_project_state and current.get("project_id"):
                 try:
@@ -1534,8 +1631,7 @@ def _resume_job(job_id, *, consent_attested=False):
             return JSONResponse(status_code=404, content={"message": "no such job"})
         if _state(job) not in RUNNABLE_STATES:
             return JSONResponse(status_code=409, content={"message": "job is not recoverable"})
-        _set_state(job, "QUEUED")
-        job.update({"error": "", "finished": 0.0, "cancel_requested": False})
+        _requeue(job)
         _save()
     return _start_queue(consent_attested=consent_attested is True)
 
@@ -1570,21 +1666,28 @@ def resume_project_job(project_id: str, *, consent_attested=False, consent_check
                     if str(item.get("project_id") or "") == str(project_id)), None)
         if job is None:
             return JSONResponse(status_code=404, content={"message": "project job not found"})
-        if _state(job) in ("PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED"):
+        if _state(job) in ACTIVE_STATES:
             return JSONResponse(status_code=409, content={"message": "project is already processing"})
-        _set_state(job, "QUEUED")
-        job.update({"error": "", "finished": 0.0, "cancel_requested": False})
+        _requeue(job)
         job["resume_pending"] = True
         _save()
     return _start_queue(consent_attested=consent_attested is True, consent_checked=True)
 
 
+def project_is_running(project_id: str) -> bool:
+    with _lock:
+        return any(str(j.get("project_id") or "") == str(project_id) and _state(j) in ACTIVE_STATES
+                   for j in _queue["jobs"])
+
+
 def mark_project_checkpoint(project_id: str, state_value: str):
-    """Persist the queue projection when a writer reaches a safe boundary."""
+    """Persist the queue projection when a writer reaches a safe boundary. A report that arrives after the job was
+    cancelled or ended is dropped."""
     with _lock:
         job = next((item for item in _queue["jobs"]
                     if str(item.get("project_id") or "") == str(project_id)), None)
-        if job is not None and state_value in JOB_STATES:
+        if job is not None and state_value in JOB_STATES and _state(job) in (
+                "PREPARING", "PROCESSING", "PAUSE_REQUESTED", "PAUSED"):
             _set_state(job, state_value)
             _save()
 
@@ -1605,9 +1708,12 @@ def queue_cancel(payload: dict = Body(...)):
         if current_state in ("COMPLETED", "FAILED", "CANCELLED"):
             return JSONResponse(status_code=409,
                                 content={"message": f"job is already {current_state.lower()}"})
+        if _state(job) == "VERIFYING":
+            return JSONResponse(status_code=409, content={"message": "this job has already finished rendering"})
         job["cancel_requested"] = True
         if _queue["current"] == job_id:
             _cancel_requested.add(job_id)
+            _set_state(job, "CANCEL_REQUESTED")
             stop_current = True
         else:
             _set_state(job, "CANCELLED")

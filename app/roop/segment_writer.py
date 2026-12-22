@@ -30,7 +30,9 @@ from roop.degrade import swallowed as _swallowed
 
 import errno
 import gc
+import glob
 import dataclasses
+import hashlib
 import json
 import os
 import shutil
@@ -110,8 +112,67 @@ def current_part_index():
     return len(_parts)
 
 
-def manifest_path(target_video: str) -> str:
-    return target_video + ".resume.json"
+def manifest_path(target_video: str, tag: str = "") -> str:
+    """The list of finished parts. `tag` names the render they belong to, so two jobs on one clip keep apart."""
+    return target_video + (f".{tag}" if tag else "") + ".resume.json"
+
+
+def _listed(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def forget_merged(target_video: str) -> None:
+    """The merged video became the final file: drop the list that would have picked it up after a crash."""
+    name = os.path.basename(target_video)
+    for path in glob.glob(glob.escape(target_video) + "*.resume.json"):
+        if [s.get("file") for s in _listed(path).get("segments") or []] == [name]:
+            try:
+                os.remove(path)
+            except OSError as exc:
+                _swallowed("roop/segment_writer.py:forget_merged", exc, "a stale part list stays on disk")
+
+
+def _sync(path):
+    """Make a finished file survive a power cut before anything claims it exists."""
+    with open(path, "rb+") as fh:
+        os.fsync(fh.fileno())
+
+
+class _OutputLock:
+    """One writer per output file, across programs. The system frees it when a program dies.
+
+    shortcut: on POSIX a program that opened the file just before it was removed could lock the removed one; take a
+    directory lock if two installs ever share an output folder there."""
+
+    def __init__(self, target_video):
+        self.path = os.path.join(os.path.dirname(target_video) or ".", f".{os.path.basename(target_video)}.lock")
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self._fh = open(self.path, "a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self._fh.seek(0)
+                msvcrt.locking(self._fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            self._fh.close()
+            raise OSError(errno.EBUSY, f"{os.path.basename(target_video)} is already being written by another render") from exc
+
+    def release(self):
+        if os.name != "nt":
+            os.remove(self.path)
+        self._fh.close()
+        if os.name == "nt":
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass        # another program is asking for it right now
 
 
 def _segments_that_exist(m: dict, seg_dir: str):
@@ -119,10 +180,14 @@ def _segments_that_exist(m: dict, seg_dir: str):
     (A gap means someone deleted a file — everything after it is unusable
     because concat order would break.)"""
     segs, done = [], 0
+    first = int(m.get("frame_start", 0) or 0)
     for s in m.get("segments", []):
         fn = s.get("file", "")
         n = int(s.get("frames", 0) or 0)
-        if n <= 0 or not fn:
+        if n <= 0 or not fn or fn != os.path.basename(fn):
+            break
+        # Parts written before "start" existed are placed by their order alone.
+        if s.get("start", first + done) != first + done:
             break
         # Size, not just existence. A part can be listed with a frame count and
         # still be EMPTY: an encoder that failed to open swallows everything sent
@@ -142,7 +207,7 @@ def _segments_that_exist(m: dict, seg_dir: str):
                     break
             except OSError:
                 break
-        segs.append({"file": fn, "frames": n})
+        segs.append({**s, "file": fn, "frames": n})
         done += n
     return segs, done
 
@@ -150,6 +215,13 @@ def _segments_that_exist(m: dict, seg_dir: str):
 class SegmentedVideoWriter:
     """FFMPEG_VideoWriter-compatible writer (write_frame/close) with rotation,
     a resume manifest, and final lossless concatenation."""
+
+    tag = ""
+    _output_lock = None
+
+    @property
+    def manifest(self):
+        return manifest_path(self.target_video, self.tag)
 
     def __init__(self, target_video, size, fps, codec="libx264", crf=14,
                  source_video="", frame_start=0, frame_end=0, signature="",
@@ -164,7 +236,11 @@ class SegmentedVideoWriter:
         self.crf = crf
         self._dir = os.path.dirname(target_video) or "."
         base, ext = os.path.splitext(os.path.basename(target_video))
-        self._seg_prefix = f".{base}.seg"
+        # Parts written before renders had their own names go on under the old ones.
+        old = _listed(manifest_path(target_video))
+        if signature and not (old.get("segments") and old.get("signature") == signature):
+            self.tag = hashlib.sha256(signature.encode("utf-8")).hexdigest()[:8]
+        self._seg_prefix = f".{base}{'.' + self.tag if self.tag else ''}.seg"
         self._seg_ext = ext or ".mp4"
         raw_chunk = os.environ.get("ROOP_RESUME_CHUNK")
         if raw_chunk is not None and str(raw_chunk).strip():
@@ -228,8 +304,10 @@ class SegmentedVideoWriter:
             self._identity["hdr"] = _hdr
 
         global _active_writer
+        self._hold_output()
         _active_writer = self
         self.segments, self.resume_frames = self._load_resume()
+        self._remove_unlisted_parts()
         self._seg_index = len(self.segments)
         self._writer = None
         self._cur_seg_file = None
@@ -244,6 +322,30 @@ class SegmentedVideoWriter:
             self._register(i, s["file"], int(s.get("frames", 0) or 0),
                            done=True, inherited=True)
         self._write_manifest()
+        self._notify_checkpoint()   # a crash can leave the project record behind (or ahead of) the parts found here
+        self._release_output()      # taken again by the first frame or the merge
+
+    # ── one writer per output ────────────────────────────────────────────────
+    def _hold_output(self):
+        if self._output_lock is None:
+            self._output_lock = _OutputLock(self.target_video)
+
+    def _release_output(self):
+        lock, self._output_lock = self._output_lock, None
+        if lock is not None:
+            lock.release()
+
+    def _remove_unlisted_parts(self):
+        """Parts of THIS render that no list vouches for: half written, damaged, or already merged."""
+        kept = {s["file"] for s in self.segments}
+        for path in glob.glob(os.path.join(glob.escape(self._dir), glob.escape(self._seg_prefix) + "*")):
+            name = os.path.basename(path)
+            # A clip called "x.seg1" has parts that begin like those of a clip called "x".
+            if name not in kept and name[len(self._seg_prefix):].split(".")[0].isdigit():
+                try:
+                    os.remove(path)
+                except OSError as exc:
+                    _swallowed("roop/segment_writer.py:unlisted_part", exc, "a leftover part stays on disk")
 
     # ── UI registry ──────────────────────────────────────────────────────────
     def _register(self, index, filename, frames, first=None, done=False,
@@ -266,7 +368,7 @@ class SegmentedVideoWriter:
     # ── resume detection ─────────────────────────────────────────────────────
     def _load_resume(self):
         try:
-            with open(manifest_path(self.target_video), "r", encoding="utf-8") as fh:
+            with open(self.manifest, "r", encoding="utf-8") as fh:
                 m = json.load(fh)
             # Check both directions. A current SDR identity has no ``hdr``
             # key, but an older HDR manifest does; ignoring extra manifest
@@ -303,12 +405,8 @@ class SegmentedVideoWriter:
             m = dict(self._identity)
             m["effective_codec"] = self._effective_codec or ""
             m["segments"] = self.segments
-            tmp = manifest_path(self.target_video) + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(m, fh, indent=1)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp, manifest_path(self.target_video))
+            from project_checkpoint import _atomic_write
+            _atomic_write(self.manifest, m)
         except Exception as e:
             bar_write(f"[Resume] could not write manifest: {e}")
 
@@ -351,6 +449,7 @@ class SegmentedVideoWriter:
 
     def _open_next_segment(self):
         global _current
+        self._hold_output()
         self._cur_seg_file = f"{self._seg_prefix}{self._seg_index:04d}{self._seg_ext}"
         path = os.path.join(self._dir, self._cur_seg_file)
         active_codec = self._effective_codec or self.codec
@@ -462,11 +561,13 @@ class SegmentedVideoWriter:
             digest = ""
             try:
                 from project_checkpoint import file_sha256
+                _sync(_seg_path)
                 digest = file_sha256(_seg_path)
             except Exception as _degrade_error:
                 _swallowed("roop/segment_writer.py:309", _degrade_error, "fallback continued")
                 pass
             self.segments.append({"file": self._cur_seg_file, "frames": self._cur_frames,
+                                  "start": self._identity["frame_start"] + self._next_first - 1,
                                   "bytes": _seg_bytes, "sha256": digest})
             self._seg_index += 1
             self._register(len(self.segments), self._cur_seg_file, self._cur_frames,
@@ -498,6 +599,12 @@ class SegmentedVideoWriter:
 
     # ── finish ───────────────────────────────────────────────────────────────
     def close(self):
+        try:
+            self._close()
+        finally:
+            self._release_output()
+
+    def _close(self):
         global _active_writer
         _active_writer = None
         finalize_error = None
@@ -516,6 +623,7 @@ class SegmentedVideoWriter:
             raise finalize_error
         if not self.segments:
             return
+        self._hold_output()
         # Completed run (nothing signalled a stop) → concat, then clean up.
         # Aborted run → concat too, so the partial video is playable, and clean up
         # as well: a deliberate Stop is a request for "give me what you rendered as
@@ -557,7 +665,7 @@ class SegmentedVideoWriter:
             raise IOError(
                 f"could not merge {len(self.segments)} rendered part(s) into "
                 f"{os.path.basename(self.target_video)}; the parts and "
-                f"{os.path.basename(manifest_path(self.target_video))} are kept "
+                f"{os.path.basename(self.manifest)} are kept "
                 f"in {self._dir} -- run again with the same settings to finish "
                 f"the merge without re-rendering")
         if not completed and ok:
@@ -571,7 +679,7 @@ class SegmentedVideoWriter:
                       f"{os.path.basename(self.target_video)} and removed the parts "
                       f"(set ROOP_RESUME_KEEP=1 to keep them for resuming).")
         if ok and (completed or not keep_after_stop):
-            self.cleanup()
+            self.cleanup(keep_merged=completed)
 
     def _require_concat_space(self):
         """Refuse the merge up front when the output drive cannot hold it.
@@ -600,14 +708,15 @@ class SegmentedVideoWriter:
                 f"not enough space on {drive} to merge {len(self.segments)} "
                 f"rendered part(s): need {need / 1073741824:.2f} GB free, have "
                 f"{free / 1073741824:.2f} GB. The parts and "
-                f"{os.path.basename(manifest_path(self.target_video))} are kept "
+                f"{os.path.basename(self.manifest)} are kept "
                 f"in {self._dir}; free space and run again with the same "
                 f"settings to finish the merge without re-rendering")
 
     def _promote_single(self) -> bool:
         try:
             source = os.path.join(self._dir, self.segments[0]["file"])
-            os.replace(source, self.target_video)
+            if self.segments[0]["file"] != os.path.basename(self.target_video):     # else merged before a crash
+                os.replace(source, self.target_video)
             return True
         except Exception as e:
             bar_write(f"[Resume] single-segment finalize failed: {e}")
@@ -615,6 +724,7 @@ class SegmentedVideoWriter:
 
     def _concat(self) -> bool:
         list_path = os.path.join(self._dir, f"{self._seg_prefix}list.txt")
+        merged = os.path.join(self._dir, f"{self._seg_prefix}merge{self._seg_ext}")
         try:
             with open(list_path, "w", encoding="utf-8") as fh:
                 for s in self.segments:
@@ -625,7 +735,7 @@ class SegmentedVideoWriter:
                    "-c", "copy"]
             if self.target_video.lower().endswith((".mp4", ".mov", ".m4v")):
                 cmd.extend(["-movflags", "+faststart"])
-            cmd.append(self.target_video)
+            cmd.append(merged)
             kwargs = {}
             if os.name == "nt":
                 kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
@@ -635,28 +745,53 @@ class SegmentedVideoWriter:
                 bar_write(f"[Resume] segment concat failed (ffmpeg exit {proc.returncode}): {err[:400]}")
                 print(f"[Resume Error] segment concat failed (ffmpeg exit {proc.returncode}):\n{err}", flush=True)
                 return False
+            from roop.journal import frames_match, probe_segment_with_ffprobe
+            playable, frames = probe_segment_with_ffprobe(merged, fps=self.fps)
+            listed = sum(int(s["frames"]) for s in self.segments)
+            if not playable or not frames_match(merged, frames, listed):
+                bar_write(f"[Resume] the merged video has {frames} frame(s), its parts have {listed}; it is not used")
+                return False
+            _sync(merged)
+            os.replace(merged, self.target_video)
             return True
         except Exception as e:
             bar_write(f"[Resume] segment concat failed: {e}")
             return False
         finally:
-            try:
-                os.remove(list_path)
-            except OSError:
-                pass
+            for path in (list_path, merged):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
-    def cleanup(self):
-        """Remove all segments + the manifest (after a fully completed run)."""
-        for s in self.segments:
+    def cleanup(self, keep_merged=False):
+        """Remove the parts. A completed run first lists its merged video as the one finished part, so a crash
+        before the final file is verified costs only that last step; `forget_merged` drops that list."""
+        parts, name = self.segments, os.path.basename(self.target_video)
+        self.segments = []
+        if keep_merged:
+            digest = str(parts[0].get("sha256") or "") if len(parts) == 1 else ""
             try:
-                os.remove(os.path.join(self._dir, s["file"]))
+                from project_checkpoint import file_sha256
+                self.segments = [{"file": name, "frames": sum(int(s.get("frames", 0) or 0) for s in parts),
+                                  "start": self._identity["frame_start"], "bytes": self._size_of(name),
+                                  "sha256": digest or file_sha256(self.target_video)}]
+                self._write_manifest()
+            except OSError as exc:
+                self.segments = []
+                _swallowed("roop/segment_writer.py:cleanup", exc, "a crash from here on renders the clip again")
+        for s in parts:
+            if s["file"] != name:
+                try:
+                    os.remove(os.path.join(self._dir, s["file"]))
+                except OSError:
+                    pass
+        if not self.segments:
+            try:
+                os.remove(self.manifest)
             except OSError:
                 pass
-        try:
-            os.remove(manifest_path(self.target_video))
-        except OSError:
-            pass
-        self.segments = []
+        self._notify_checkpoint()
 
     def abort(self):
         """Stop after a processing failure without publishing a partial video.
@@ -687,6 +822,7 @@ class SegmentedVideoWriter:
                     os.remove(os.path.join(self._dir, failed_file))
             except OSError:
                 pass
+            self._release_output()
 
     def flush_checkpoint(self):
         """Finalize only the current segment, keeping resumable parts intact.

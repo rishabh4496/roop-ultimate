@@ -63,6 +63,7 @@ app/.runtime-verification.json
 /.roop/
 # Persisted batch queue (per-machine; jobs reference locally loaded targets)
 app/queue.json
+app/queue.json.damaged-*
 app/command_ledger.json
 app/projects/
 app/facesets/

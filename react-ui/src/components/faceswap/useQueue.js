@@ -31,10 +31,16 @@ export default function useQueue({ notify } = {}) {
   // The poll must not clobber a newer snapshot returned by a mutation that
   // landed while the poll was in flight.
   const stampRef = useRef(0);
+  // The engine numbers its snapshots, so an answer that was overtaken on the way is recognised whatever the clocks say.
+  const seqRef = useRef({ generation: '', seq: 0 });
 
   const commit = useCallback((snap, stamp) => {
     if (!snap || typeof snap !== 'object' || !Array.isArray(snap.jobs)) return;
     if (stamp !== undefined && stamp < stampRef.current) return;
+    if (snap.generation) {
+      if (snap.generation === seqRef.current.generation && snap.seq <= seqRef.current.seq) return;
+      seqRef.current = { generation: snap.generation, seq: snap.seq };
+    }
     stampRef.current = stamp !== undefined ? stamp : Date.now();
     setState({
       jobs: snap.jobs,
@@ -135,7 +141,7 @@ export default function useQueue({ notify } = {}) {
 
 // ── Job state ────────────────────────────────────────────────────────────────
 //
-// routes_queue.py emits BOTH `state` (its own ten-value vocabulary) and
+// routes_queue.py emits BOTH `state` (its own twelve-value vocabulary) and
 // `status` (a five-value legacy projection kept for older clients). This UI
 // used to read `status`, which is lossy in exactly the places a batch needs to
 // be legible: PREPARING, PROCESSING, PAUSE_REQUESTED and PAUSED all arrive as
@@ -160,7 +166,7 @@ export const jobState = (job) => (
 
 // Mirrors routes_queue.RUNNABLE_STATES — the states queue_start will pick up.
 export const RUNNABLE_STATES = ['QUEUED', 'RECOVERABLE'];
-export const ACTIVE_STATES = ['PREPARING', 'PROCESSING', 'PAUSE_REQUESTED', 'PAUSED'];
+export const ACTIVE_STATES = ['PREPARING', 'PROCESSING', 'PAUSE_REQUESTED', 'PAUSED', 'CANCEL_REQUESTED', 'VERIFYING'];
 export const RETRYABLE_STATES = ['FAILED', 'CANCELLED', 'INTERRUPTED'];
 export const TERMINAL_STATES = ['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED'];
 
@@ -172,6 +178,8 @@ export const QUEUE_STATE_LABEL = {
   PROCESSING: 'Running',
   PAUSE_REQUESTED: 'Pausing',
   PAUSED: 'Paused',
+  CANCEL_REQUESTED: 'Cancelling',
+  VERIFYING: 'Checking the file',
   COMPLETED: 'Finished',
   FAILED: 'Failed',
   CANCELLED: 'Cancelled',
@@ -189,6 +197,8 @@ export const QUEUE_STATE_CLASS = {
   PROCESSING: 'text-yellow-400 bg-yellow-500/10 border-yellow-500/30 animate-pulse shadow-[0_0_8px_rgba(234,179,8,0.2)]',
   PAUSE_REQUESTED: 'text-amber-300 bg-amber-500/10 border-amber-500/30 animate-pulse',
   PAUSED: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
+  CANCEL_REQUESTED: 'text-orange-300 bg-orange-500/10 border-orange-500/30 animate-pulse',
+  VERIFYING: 'text-sky-300 bg-sky-500/10 border-sky-500/30',
   COMPLETED: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30',
   FAILED: 'text-red-400 bg-red-500/10 border-red-500/30',
   CANCELLED: 'text-orange-300 bg-orange-500/10 border-orange-500/30',

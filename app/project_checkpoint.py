@@ -428,6 +428,50 @@ def bind_plan(project_id: str) -> tuple[str, list[str]]:
         return plan.plan_hash, []
 
 
+def _forget_parts(record: dict) -> None:
+    start = int((record.get("inputs") or {}).get("frame_start", 0) or 0)
+    record["checkpoint"] = {**(record.get("checkpoint") or {}), "segments": [], "manifest": "",
+                            "manifest_identity": None, "safe_frame": start, "next_frame": start}
+    record["partial_output"] = {"files": [], "integrity": "unknown"}
+    record.pop("plan", None)
+
+
+def discard_parts(project_id: str) -> dict:
+    """Delete an unfinished project's rendered parts: {"files", "bytes"} freed. Only names the segment writer gives
+    its own files, beside its own list; never a source, a target or a finished video."""
+    with _RECORD_LOCK:
+        record = load(project_id)
+        checkpoint = record.get("checkpoint") or {}
+        manifest = str(checkpoint.get("manifest") or "")
+        freed = {"files": 0, "bytes": 0}
+        if manifest.endswith(".resume.json"):
+            for item in checkpoint.get("segments") or []:
+                name = str(item.get("file") or "")
+                path = os.path.join(os.path.dirname(manifest), name)
+                if name != os.path.basename(name) or not re.search(r"^\..+\.seg\d{4,}\.\w+$|__temp\.\w+$", name) \
+                        or not os.path.isfile(path):
+                    continue
+                size = os.path.getsize(path)
+                if not item.get("sha256") or file_sha256(path) != item["sha256"]:
+                    continue        # the name was taken by another render since
+                os.remove(path)
+                freed = {"files": freed["files"] + 1, "bytes": freed["bytes"] + size}
+            _remove_quietly(manifest)
+        _forget_parts(record)
+        save(record)
+    return freed
+
+
+def restart(project_id: str, changes: Mapping[str, Any]) -> dict:
+    """The same project with other settings. That is another plan, so nothing rendered so far is kept."""
+    with _RECORD_LOCK:
+        discard_parts(project_id)
+        record = load(project_id)
+        payload = {**((record.get("settings") or {}).get("payload") or {}), **changes}
+        record["settings"] = {"payload": payload, "fingerprint": fingerprint(payload)}
+        return save(record)
+
+
 def new_project(*, job_id: str | None, name: str, payload: Mapping[str, Any],
                 sources: list[dict], target: dict, frame_start: int,
                 frame_end: int, output: dict, cfg: Any,
@@ -944,11 +988,8 @@ def finalize_inputs(project_id: str) -> list[str]:
             reasons.append(f"{label} content digest is unavailable")
             continue
         _same_file(item, reasons, label)
-    for label, item in _partial_files(record):
-        if item.get("sha256_pending"):
-            reasons.append(f"{label} content digest is unavailable")
-            continue
-        _same_file(item, reasons, label)
+    # Finished parts are not compared here: the segment writer checks each one against its own list and renders
+    # again whatever does not match, so a part lost in a crash costs that part and not the whole project.
     return reasons
 
 
@@ -1012,7 +1053,7 @@ def validate(record: Mapping[str, Any], cfg: Any, current_payload: Mapping[str, 
         if saved_output.get(key) != current_output.get(key):
             reasons.append(f"output configuration '{key}' differs from the checkpoint")
 
-    if check_partial:
+    if check_partial and record.get("state") == "COMPLETED":      # then these are its results, not its parts
         for label, item in _partial_files(record):
             _same_file(item, reasons, label, quick=quick)
     return reasons
@@ -1040,7 +1081,7 @@ def summarize(record: Mapping[str, Any], validation: list[str] | None = None) ->
 
 __all__ = [
     "COMPATIBILITY", "PROJECT_SCHEMA_VERSION", "PROJECTS_DIR", "STATES",
-    "bind_plan", "plan_changes", "render_plan",
+    "bind_plan", "discard_parts", "plan_changes", "render_plan", "restart",
     "complete_hashes", "file_identity", "finalize_inputs", "file_sha256", "fingerprint", "list_projects", "load",
     "new_project", "normalize_provider", "project_path", "runtime_identity",
     "save", "summarize",

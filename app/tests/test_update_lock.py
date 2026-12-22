@@ -415,7 +415,8 @@ class UpdateActivityLeaseTests(unittest.TestCase):
                 queue._project_consent_refusal = None
                 queue._activate_target = None
                 generation = queue._generation
-                queue._loop(generation)
+                with mock.patch.object(queue, "_outputs_since", None):      # this render makes no file to look for
+                    queue._loop(generation)
                 self.assertTrue(saw_block.is_set())
                 self.assertEqual(queue._state(queue._queue["jobs"][0]), "COMPLETED")
                 self.assertIsNone(queue._queue["current"])

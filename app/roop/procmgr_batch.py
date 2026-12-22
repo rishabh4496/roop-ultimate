@@ -791,7 +791,7 @@ class BatchProcessingMixin:
                 if skip > 0:
                     print(f'[Resume] found {skip} already-encoded frames from an '
                           f'interrupted run — resuming at frame {frame_start + skip}. '
-                          f'(Delete {os.path.basename(target_video)}.resume.json to force a fresh render.)')
+                          f'(Delete {os.path.basename(self.videowriter.manifest)} to force a fresh render.)')
                     frame_start += skip
                     frame_count -= skip
             else:

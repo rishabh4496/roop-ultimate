@@ -28,10 +28,10 @@ import Segments from './Segments';
 
 const TONE = {
   QUEUED: 'badge-dim', RECOVERABLE: 'badge-warn', PREPARING: 'badge-accent', PROCESSING: 'badge-accent',
-  PAUSE_REQUESTED: 'badge-warn', PAUSED: 'badge-warn', COMPLETED: 'badge-ok', FAILED: 'badge-danger',
+  PAUSE_REQUESTED: 'badge-warn', PAUSED: 'badge-warn', CANCEL_REQUESTED: 'badge-warn', VERIFYING: 'badge-accent', COMPLETED: 'badge-ok', FAILED: 'badge-danger',
   CANCELLED: 'badge-dim', INTERRUPTED: 'badge-warn',
 };
-const ICON = { COMPLETED: CheckCircle2, FAILED: XCircle, QUEUED: Clock, PROCESSING: Loader2, PREPARING: Loader2 };
+const ICON = { COMPLETED: CheckCircle2, FAILED: XCircle, QUEUED: Clock, PROCESSING: Loader2, PREPARING: Loader2, VERIFYING: Loader2, CANCEL_REQUESTED: Loader2 };
 const FILTER_LABELS = [['all', 'All'], ['queued', 'Queued'], ['running', 'Running'], ['done', 'Done'], ['failed', 'Failed']];
 
 export default function Batch() {

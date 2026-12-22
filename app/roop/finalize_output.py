@@ -403,6 +403,8 @@ def finalize_render(temp_video: str, destination: str, *,
 
     if result["ok"]:
         result["temp_deleted"] = True if moved else _remove(temp_video)
+        from roop.segment_writer import forget_merged
+        forget_merged(temp_video)
         for path in _helper_files(temp_video, destination):
             _remove(path)
         if not stopped:

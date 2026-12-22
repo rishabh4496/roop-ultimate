@@ -25,6 +25,8 @@ def _writer(directory, sizes):
     """A writer holding finalized parts, built without opening any encoder."""
     w = SegmentedVideoWriter.__new__(SegmentedVideoWriter)
     w.target_video = os.path.join(directory, "clip__temp.mp4")
+    w.fps = 30.0
+    w._effective_codec = None
     w._dir = directory
     w._seg_prefix = ".clip__temp.seg"
     w._seg_ext = ".mp4"
@@ -96,11 +98,31 @@ class SegmentConcatDiskFull(unittest.TestCase):
                 fh.write(b"\0" * 8192)
             return mock.Mock(returncode=0, stderr=b"")
 
-        with mock.patch.object(segment_writer.subprocess, "run", side_effect=_ok):
+        with mock.patch.object(segment_writer.subprocess, "run", side_effect=_ok), \
+                mock.patch("roop.journal.probe_segment_with_ffprobe", return_value=(True, 20)):
             w.close()
         self.assertTrue(os.path.exists(w.target_video))
         self.assertFalse(any(os.path.exists(os.path.join(self.dir, f)) for f in files))
+        # Until the final file is verified the merged video is listed as the one finished part.
+        with open(manifest_path(w.target_video), encoding="utf-8") as fh:
+            self.assertEqual([s["file"] for s in json.load(fh)["segments"]], ["clip__temp.mp4"])
+        segment_writer.forget_merged(w.target_video)
         self.assertFalse(os.path.exists(manifest_path(w.target_video)))
+
+    def test_a_merge_with_frames_missing_is_refused_and_keeps_parts(self):
+        w = _writer(self.dir, [4096, 4096])
+
+        def _ok(cmd, **_):
+            with open(cmd[-1], "wb") as fh:
+                fh.write(b"\0" * 8192)
+            return mock.Mock(returncode=0, stderr=b"")
+
+        with mock.patch.object(segment_writer.subprocess, "run", side_effect=_ok), \
+                mock.patch("roop.journal.probe_segment_with_ffprobe", return_value=(True, 19)):
+            with self.assertRaises(IOError):
+                w.close()
+        self.assertFalse(os.path.exists(w.target_video))
+        self.assertTrue(self._parts_on_disk(w))
 
     def test_single_part_promotion_needs_no_free_space(self):
         # A rename on the same drive allocates nothing; it must not be refused.

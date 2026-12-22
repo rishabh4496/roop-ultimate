@@ -107,7 +107,7 @@ class SpecAndPersistence(QueueTestBase):
         self.assertIsNone(specs[2])
         self.assertIsNone(specs[3])
 
-    def test_the_state_on_disk_is_the_state_the_job_is_in_for_all_ten(self):
+    def test_the_state_on_disk_is_the_state_the_job_is_in_for_every_state(self):
         self._add("a.mp4")
         job = q._queue["jobs"][0]
         for state in q.JOB_STATES:
@@ -116,7 +116,7 @@ class SpecAndPersistence(QueueTestBase):
                 on_disk = json.load(fh)["jobs"][0]
             self.assertEqual(on_disk["state"], state)
             self.assertEqual(on_disk["progress"]["phase"], state)
-        self.assertEqual(len(q.JOB_STATES), 10)
+        self.assertEqual(len(q.JOB_STATES), 12)
 
     def test_processing_is_on_disk_while_the_render_runs(self):
         """Before: PROCESSING reached the file only when a project checkpoint was created, so a

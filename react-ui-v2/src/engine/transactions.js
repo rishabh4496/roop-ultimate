@@ -9,6 +9,8 @@ const BACKEND_PHASE = {
   PROCESSING: 'executing',
   PAUSE_REQUESTED: 'pausing',
   PAUSED: 'paused',
+  CANCEL_REQUESTED: 'cancelling',
+  VERIFYING: 'verifying',
   CANCELLED: 'cancelled',
   FAILED: 'failed',
   INTERRUPTED: 'interrupted',

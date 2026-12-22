@@ -120,6 +120,16 @@ test('history lists projects; Resume is offered only where the engine allows it,
   await projects.first().getByTestId('project-resume').click();
   await answer(page, true, '4 segment(s) already written');
   await expect.poll(() => v2.posted('/api/projects/proj-interrupted/resume')).toBe(true);
+
+  // Its finished parts can be deleted: asked first, only on an unfinished project that has some.
+  await page.route((u) => /\/api\/projects\/[^/]+\/discard$/.test(u.pathname), (r) => r.fulfill({ json: { files: 4, bytes: 12 * 1048576, project: PROJECTS[0] } }));
+  await expect(projects.nth(2).getByTestId('project-discard')).toHaveCount(0);
+  await projects.first().getByTestId('project-discard').click();
+  await answer(page, false, 'cannot be undone');
+  expect(v2.posted('/api/projects/proj-interrupted/discard')).toBe(false);
+  await projects.first().getByTestId('project-discard').click();
+  await answer(page, true, 'original video and finished videos are not touched');
+  await expect.poll(() => v2.posted('/api/projects/proj-interrupted/discard')).toBe(true);
   // The 409 is the test's own answer, not a 2.0 defect.
   expect(v2.errors.filter((e) => !/409/.test(e) && !/swap model changed/.test(e))).toEqual([]);
 });
