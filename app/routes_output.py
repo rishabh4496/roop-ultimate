@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from email.utils import formatdate
 
 from fastapi import APIRouter, Body, Request
@@ -69,6 +70,31 @@ def publication_blocker() -> str:
     return ""
 
 
+def unverified_source(paths) -> str:
+    """Why a copy of these files must not be signed, or "". Signing it would vouch for bytes nobody checked."""
+    if publication_blocker():
+        return ""
+    for path in paths:
+        status = verify_output_provenance(path).get("status")
+        if status != "VERIFIED_TRUSTED_KEY_AND_CONTENT":   # the copy is signed as this PC's
+            return f"{os.path.basename(path)} has no valid receipt ({status}), so a copy of it cannot be signed"
+    return ""
+
+
+def sign_derived(paths, swap_model: str = "none", sources=()) -> None:
+    """Label and sign files made from files already on disk (export, join, edit). Unsigned, the app will not open them."""
+    changed = unverified_source(sources)     # again: a source may have changed while the copy was made
+    if changed:
+        raise RuntimeError(changed)
+    from roop import synthetic_label
+    if synthetic_label.label_enabled():
+        for path in paths:
+            synthetic_label.label_file(path)
+    if not publication_blocker():
+        from api import _commit_output_provenance
+        _commit_output_provenance(list(paths), {"swap_model": swap_model})
+
+
 def media_facts(path: str) -> dict | None:
     """What the file on disk holds, read from its header; None when it cannot be read."""
     from roop.finalize_output import probe_container
@@ -81,12 +107,19 @@ def media_facts(path: str) -> dict | None:
             "audio_codec": audio.get("codec") if audio else None}
 
 
-def verify_output_provenance(path: str) -> dict:
+def _strict_object(pairs) -> dict:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("duplicate field in receipt")
+    return dict(pairs)
+
+
+def verify_output_provenance(path: str, recover: bool = True) -> dict:
     """Check a detached receipt against this exact output file before publication."""
     receipt_path = path + ".provenance.json"
     receipt = safe_paths.confine_file(receipt_path, roots=[os.path.dirname(path)])
     if not receipt:
-        recovered = _restore_transaction_receipt(path)
+        recovered = _restore_transaction_receipt(path) if recover else None
         if recovered is not None and recovered.get("status") not in _CONTENT_VERIFIED_STATUSES:
             return recovered
         receipt = safe_paths.confine_file(receipt_path, roots=[os.path.dirname(path)])
@@ -97,15 +130,15 @@ def verify_output_provenance(path: str) -> dict:
             raw = fh.read(_MAX_PROVENANCE_BYTES + 1)
         if len(raw) > _MAX_PROVENANCE_BYTES:
             return {"status": "INVALID_SIGNATURE", "reason": "receipt exceeds the 16 MiB size limit"}
-        doc = json.loads(raw.decode("utf-8"))
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_strict_object)
     except (OSError, ValueError, UnicodeError) as exc:
         result = {"status": "INVALID_SIGNATURE", "reason": f"receipt could not be read: {exc}"}
     else:
         if isinstance(doc, dict) and doc.get("schema") == "roop.provenance.v1":
-            recovered = _restore_transaction_receipt(path)
+            recovered = _restore_transaction_receipt(path) if recover else None
             if recovered is not None:
                 if recovered.get("status") in _CONTENT_VERIFIED_STATUSES:
-                    return verify_output_provenance(path)
+                    return verify_output_provenance(path, recover=False)
                 return recovered
             result = {"status": "LEGACY_METADATA_ONLY", "reason": "v1 receipt does not bind trusted final bytes"}
         else:
@@ -142,13 +175,14 @@ def verify_output_provenance(path: str) -> dict:
                                     result = {"status": "INCOMPLETE_TRANSACTION",
                                               "reason": "local signing key is unavailable for transaction recovery"}
                                 else:
-                                    result = provenance_v2.recover_transaction_ledger(ledger_path, private)
+                                    with _recovery_lock:
+                                        result = provenance_v2.recover_transaction_ledger(ledger_path, private)
             except (ImportError, OSError, ValueError, TypeError) as exc:
                 result = {"status": "VERIFIER_UNAVAILABLE", "reason": f"v2 verifier unavailable: {exc}"}
     if result.get("status") in {"CONTENT_MISMATCH", "INVALID_SIGNATURE"}:
-        recovered = _restore_transaction_receipt(path)
+        recovered = _restore_transaction_receipt(path) if recover else None
         if recovered is not None and recovered.get("status") in _CONTENT_VERIFIED_STATUSES:
-            return verify_output_provenance(path)
+            return verify_output_provenance(path, recover=False)
     return dict(result)
 
 
@@ -168,17 +202,28 @@ def _refuse_unverified_output(status: str, reason: str):
 
 def _local_provenance_keys(provenance_v2):
     private = None
-    trusted = {}
     key_path = provenance_v2.local_signing_key_path()
     if key_path.is_file():
-        private = provenance_v2.load_or_create_local_key(key_path)
-        public = provenance_v2.public_key_bytes(private)
-        trusted[provenance_v2.key_id_for_public_key(public)] = public
+        try:
+            private = provenance_v2.load_or_create_local_key(key_path)
+        except ValueError as exc:  # a damaged key stops signing, not checking
+            print(f"[Provenance] {exc}", flush=True)
+    trusted = provenance_v2.trusted_public_keys()
+    if private and provenance_v2.key_id_for_public_key(provenance_v2.public_key_bytes(private)) not in trusted:
+        private = None          # revoked: it finishes no interrupted signing either
     return private, trusted
+
+
+_recovery_lock = threading.RLock()     # recovery writes receipts; checks run in parallel
 
 
 def _restore_transaction_receipt(path: str) -> dict | None:
     """Recover a missing sidecar from a signed job record after an interrupted publish."""
+    with _recovery_lock:
+        return _restore_locked(path)
+
+
+def _restore_locked(path: str) -> dict | None:
     try:
         from roop import provenance_v2
         private, trusted = _local_provenance_keys(provenance_v2)
@@ -204,16 +249,18 @@ def _restore_transaction_receipt(path: str) -> dict | None:
                     return recovered
                 last_failure = recovered
                 continue
-            sidecar = path + ".provenance.json"
-            provenance_v2.write_receipt(record["receipts"][name], sidecar)
-            result = provenance_v2.verify_receipt(path, sidecar, trusted)
-            if result.get("status") not in _CONTENT_VERIFIED_STATUSES:
+            # Tried beside the receipt first: a check must not replace or delete the one already there.
+            trial = os.path.join(root, f".{name}.trial.provenance.json")
+            provenance_v2.write_receipt(record["receipts"][name], trial)
+            result = provenance_v2.verify_receipt(path, trial, trusted)
+            if result.get("status") != "VERIFIED_TRUSTED_KEY_AND_CONTENT":   # another key's record restores nothing
                 try:
-                    os.remove(sidecar)
+                    os.remove(trial)
                 except OSError:
                     pass
                 last_failure = result
                 continue
+            os.replace(trial, path + ".provenance.json")
             return result
         if last_failure is not None:
             return last_failure

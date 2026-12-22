@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **Exported, transformed, upscaled and joined videos open again.** Since receipts became required, a copy made by Export, Editor transform or upscale, or a join had no receipt and the app refused to show it. Each now gets one, if every file it was made from still checks out.
+- **Signing keys can be rotated and revoked,** and a damaged key no longer stops the app from checking older files (`docs/EXPORT_CONTRACT.md`).
+- **Checking a file never removes its receipt,** and a crafted job record can no longer break the output list.
+- **"Check this file" says why it failed:** changed after it was made, damaged receipt, or signing not finished.
 - **No token in Share server mode either (owner's decision):** anyone who can reach a shared address can use the app, change its settings and open its outputs. The launch token, its page, the cookie and the bearer header in Stop/Pause/Resume are gone. Still in force, none of it a password: remote HTTPS only, the foreign-Origin refusal, share-mode path confinement, and a `Host` check that now covers share mode too (loopback names, IP addresses, this computer's name; a proxy on a domain needs `ROOP_ALLOWED_HOSTS`).
 - **Output names stay in the output folder:** the filename template could point a finished video anywhere on the disk.
 - **Only local names are answered (P7A):** outside share mode the server refuses a `Host` that is not a loopback or `*.localhost` name, so a website pointed at your PC can no longer read it. `ROOP_ALLOWED_HOSTS` adds names for a proxy you run yourself. The separate `face_engine` server also refuses posts from other sites.

@@ -7,9 +7,15 @@ import { bytes, clock } from './format';
 // receipt signed when it was made. It says nothing about how the swap looks.
 export const RECEIPT = {
   VERIFIED_TRUSTED_KEY_AND_CONTENT: ['ok', 'Unchanged since it was made here'],
-  VERIFIED_UNTRUSTED_KEY_CONTENT: ['warn', 'Unchanged, but signed on another machine'],
+  VERIFIED_UNTRUSTED_KEY_CONTENT: ['warn', 'Unchanged, but signed by a key this PC does not trust'],
   LEGACY_METADATA_ONLY: ['warn', 'Labelled, but not signed'],
   MISSING: ['warn', 'Unverified: it has no receipt'],
+  CONTENT_MISMATCH: ['danger', 'Changed after it was made'],
+  INVALID_SIGNATURE: ['danger', 'Its receipt is damaged or not genuine'],
+  INCOMPLETE_TRANSACTION: ['danger', 'Unverified: signing did not finish'],
+  UNSUPPORTED_CONTAINER: ['warn', 'Unverified: this file type cannot be checked'],
+  UNVERIFIED_KEY: ['warn', 'Unverified: its signing key is not recognised'],
+  VERIFIER_UNAVAILABLE: ['warn', 'Unverified: this PC cannot run the check'],
 };
 export const receiptOf = (status) => RECEIPT[status] || ['danger', 'Changed, or its receipt is not valid'];
 

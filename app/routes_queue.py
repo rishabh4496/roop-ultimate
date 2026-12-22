@@ -855,10 +855,15 @@ def _join_group(group_id, *, automatic=False):
                             f"Segment frame count mismatch for {os.path.basename(p)}: "
                             f"has {actual} frames, expected {expected} [{s.start_frame}, {s.end_frame}]"
                         )
+        from routes_output import sign_derived, unverified_source
+        reason = unverified_source(paths)
+        if reason:
+            raise ValueError(reason)
         joined = segment_output.join_segments(
             paths, segment_output.joined_path(out_dir, stem, ext),
             segment_output.concat_list_path(out_dir, stem),
             source_media=source, source_audio=use_source_audio)
+        sign_derived([joined], str((group[0].get("payload") or {}).get("swap_model") or "unknown"), sources=paths)
         rate = fps or segment_output.probe_fps(paths[0])
         verify = segment_output.verify_joined(
             joined, segment_output.expected_join_duration(ranges, rate, source, covers), rate)
@@ -1823,6 +1828,11 @@ def queue_join(payload: dict = Body(...)):
             "message": f"segments have different formats ({', '.join(sorted(exts))}) "
                        f"— re-render them with one output format"})
 
+    from routes_output import sign_derived, unverified_source
+    reason = unverified_source(files)
+    if reason:
+        return JSONResponse(status_code=409, content={"message": reason})
+
     out_dir = os.path.dirname(files[0])
     ext = exts.pop()
     stem = str(payload.get("name") or "").strip() or (
@@ -1860,6 +1870,11 @@ def queue_join(payload: dict = Body(...)):
             os.remove(listing)
         except OSError:
             pass
+
+    try:
+        sign_derived([dest], str((jobs[0].get("payload") or {}).get("swap_model") or "unknown"), sources=files)
+    except RuntimeError as exc:
+        return JSONResponse(status_code=500, content={"message": f"joined, but it could not be signed: {exc}"})
 
     _say(f"[Queue] joined {len(files)} segment(s) -> {os.path.basename(dest)}")
     url = f"/outputs/{os.path.basename(dest)}"; return {"path": url, "url": url, "name": os.path.basename(dest), "absolute_path": dest, "segments": len(files)}

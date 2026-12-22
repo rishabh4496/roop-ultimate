@@ -15,6 +15,7 @@ import re
 import secrets
 import stat
 import tempfile
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -73,6 +74,84 @@ def local_signing_key_path() -> Path:
     return root / "roop-ultimate" / "provenance-v2-ed25519.key"
 
 
+_store_lock = threading.RLock()
+
+
+def _trust_store_path() -> Path:
+    return local_signing_key_path().with_name("provenance-v2-trusted.json")
+
+
+def _read_trust_store() -> dict | None:
+    """{"trusted": [base64 public keys], "revoked": [key IDs]}. None if the file is damaged: a revocation may be lost."""
+    try:
+        data = json.loads(_trust_store_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    store = {name: data.get(name, []) for name in ("trusted", "revoked")}
+    if not all(isinstance(items, list) and all(isinstance(item, str) for item in items) for items in store.values()):
+        return None
+    return store
+
+
+def _writable_trust_store() -> dict:
+    store = _read_trust_store()
+    if store is None:
+        raise ValueError(f"the list of trusted keys is damaged; repair or delete {_trust_store_path()}")
+    return store
+
+
+def revoke_key(key_id: str) -> None:
+    """Stop trusting a key on this PC. If it is the current one, the next render signs with a new key."""
+    with _store_lock:
+        store = _writable_trust_store()
+        if key_id not in store["revoked"]:
+            store["revoked"].append(key_id)
+            _trust_store_path().parent.mkdir(parents=True, exist_ok=True)
+            write_receipt(store, str(_trust_store_path()))
+
+
+def trusted_public_keys() -> dict[str, bytes]:
+    """The current key and every key this PC has signed with or was told to trust, less the revoked ones."""
+    store = _read_trust_store()
+    if store is None:
+        return {}
+    keys = {}
+    for text in store["trusted"]:
+        try:
+            public = base64.b64decode(text, validate=True)
+            keys[key_id_for_public_key(public)] = public
+        except (ValueError, binascii.Error):
+            continue
+    try:
+        current = local_signing_key_path().read_bytes()
+        if len(current) == 32:
+            public = public_key_bytes(current)
+            keys[key_id_for_public_key(public)] = public
+    except OSError:
+        pass  # no key yet
+    return {key_id: public for key_id, public in keys.items() if key_id not in store["revoked"]}
+
+
+def _current_key(key: bytes, key_path: Path) -> bytes:
+    """Remember the key's public half (so it stays trusted after rotation), and never sign with a revoked one."""
+    public = public_key_bytes(key)
+    key_id = key_id_for_public_key(public)
+    with _store_lock:
+        store = _writable_trust_store()
+        if key_id in store["revoked"]:
+            os.replace(key_path, key_path.with_name(key_path.name + "." + key_id + ".revoked"))
+            return load_or_create_local_key()
+        text = base64.b64encode(public).decode("ascii")
+        if text not in store["trusted"]:
+            store["trusted"].append(text)
+            write_receipt(store, str(_trust_store_path()))
+    return key
+
+
 def load_or_create_local_key(path: str | os.PathLike[str] | None = None) -> bytes:
     """Read or create a per-user key without replacing an existing file.
 
@@ -88,17 +167,18 @@ def load_or_create_local_key(path: str | os.PathLike[str] | None = None) -> byte
             raise ValueError("existing local provenance key must be a regular file")
         key = key_path.read_bytes()
         if len(key) != 32:
-            raise ValueError("existing local provenance key must be exactly 32 bytes")
+            raise ValueError(f"existing local provenance key must be exactly 32 bytes; move {key_path} aside "
+                             "and a new one is made")
         if os.name != "nt" and stat.S_IMODE(key_path.stat().st_mode) & 0o077:
             os.chmod(key_path, 0o600)
-        return key
+        return _current_key(key, key_path) if path is None else key
 
     key = new_signing_key()
     with os.fdopen(fd, "wb") as fh:
         fh.write(key)
         fh.flush()
         os.fsync(fh.fileno())
-    return key
+    return _current_key(key, key_path) if path is None else key
 
 
 def _reject_duplicates(pairs):
@@ -439,6 +519,9 @@ def recover_transaction_ledger(ledger_path: str, private_key: bytes) -> dict:
     public = public_key_bytes(private_key)
     key_id = key_id_for_public_key(public)
     verified = verify_transaction_ledger(ledger_path, {key_id: public})
+    if verified.get("status") == "VERIFIED_UNTRUSTED_KEY_CONTENT":
+        # Nothing is published from another key's record, so it must not read as a verified recovery.
+        return {"status": "INCOMPLETE_TRANSACTION", "reason": "the job record is not signed by this PC's key"}
     if verified.get("status") != "VERIFIED_TRUSTED_KEY_AND_CONTENT":
         return verified
     record = verified["record"]

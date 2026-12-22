@@ -70,6 +70,23 @@ The hash is in a separate file, so no file contains its own hash.
 and unchanged, labelled but not signed, no receipt, and changed or invalid. The key belongs to the user account and is made on first use. The older manifest inside a video (`face_engine/pipeline/provenance.py`) covers itself only, so a
 video that carries just that is reported as not verified. C2PA is not built.
 
+## Signing key: backup, rotation, revocation
+
+Everything is in `%LOCALAPPDATA%\roop-ultimate\` (`~/.config/roop-ultimate/` elsewhere). Nothing there belongs in git or in a shared folder.
+
+| File | What it is |
+|---|---|
+| `provenance-v2-ed25519.key` | the private signing key, 32 bytes. Anyone who has it can sign as this PC. |
+| `provenance-v2-trusted.json` | `trusted`: public keys this PC accepts. `revoked`: key IDs it no longer accepts. |
+
+- **Back up** both files somewhere private. A lost key cannot be rebuilt; files it signed then show as signed by a key this PC does not trust.
+- **Rotate:** move the key file aside. The next render makes a new one. Files signed by the old key stay trusted.
+- **Revoke** a key that may have been copied: add its `key_id` (written in every receipt) to `revoked`. Files it signed are then shown as untrusted, and if it is the current key the next render makes a new one. Revocation is local to this PC.
+- **Trust another PC:** add its receipt's `public_key` to `trusted`. There is no trust on first use: a key is trusted only if this PC signed with it or you added it.
+- A damaged key file stops signing (the error names the file) but not checking. A damaged trust list stops signing too, and nothing shows as trusted until it is repaired or deleted: a revocation may have been in it.
+
+A platform export or a join gets its own receipt only if every input is signed by a key this PC trusts, before and after the copy is made. Editor transform and upscale take any file you give them, so their receipt says only that this PC made these bytes.
+
 ## Limits
 
 - Output is MP4, MOV, M4V, MKV or WebM. An AVI output is refused at the check (it already was): it comes out one frame too long.

@@ -189,7 +189,7 @@ def verify_provenance_manifest(
     if payload_sha256 and manifest.get("payload_sha256") != payload_sha256:
         return False, "Payload hash mismatch"
 
-    return True, "Valid cryptographic provenance"
+    return True, "v1 metadata integrity only, not an authenticated final file"
 
 
 # ── Metadata Embedding in Container Formats ───────────────────────────────────

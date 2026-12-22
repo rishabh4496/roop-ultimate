@@ -17,13 +17,12 @@ from fastapi.responses import JSONResponse
 
 import roop.globals as roop_globals
 from roop import utilities as util
-from roop import synthetic_label as _synthetic_label
 
 
 def _label_output(path):
-    """Edited media derived from a swap is still synthetic: keep the tag on it."""
-    if _synthetic_label.label_enabled():
-        _synthetic_label.label_file(path)
+    """Edited media derived from a swap is still synthetic: keep the tag on it, and sign it so it can be opened."""
+    from routes_output import sign_derived
+    sign_derived([path])
 from roop.capturer import (get_image_frame, get_video_frame,
                            get_video_frame_total)
 from api_media import _save_upload

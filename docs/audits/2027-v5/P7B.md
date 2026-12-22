@@ -2,7 +2,45 @@
 
 **Evidence-backed status: `PASS_WITH_LIMITS`**
 
-## Implementation
+## Follow-up, 2026-12-23 (branch `v5-p7b-disclosure`)
+
+**Status: `PASS_WITH_LIMITS`.** The stage below was already built. This pass compared it with the packet again and had a second agent attack it.
+
+### Fixed
+
+| Finding | Severity | Fix |
+|---|---|---|
+| Platform export, Editor transform and upscale, and both joins wrote files with no receipt, so the app refused to open them (409) | high (broken feature) | they are signed by `sign_derived`; export and join require every input to be signed by a trusted key, before and after the copy is made |
+| A planted job record could recurse without end and break the output list | medium | recovery runs once |
+| An empty or short key file made every check fail | medium | a damaged key stops signing, not checking |
+| Checking a changed file removed its receipt | low | a receipt is tried beside the old one and replaces it only if it verifies with a trusted key |
+| A receipt with two `schema` fields was read as a legacy one | low | duplicate fields are rejected |
+| No rotation or revocation | gap | trust list beside the key (`docs/EXPORT_CONTRACT.md`); a damaged list trusts nothing and stops signing |
+| Checks running together could refuse a file while a receipt was being restored | low | recovery is serialised |
+| "Check this file" said the same thing for most failures | gap | one sentence per status |
+
+The carried limit below about the serving replacement race is out of date: output is verified and streamed from one open handle.
+
+### Checks
+
+- Backend suite (non-GPU), all 715 test files: 10,273 passed in parallel parts; 11 failed there (Windows temporary-folder cleanup, and one file that collided with the render-lock tests). Those 5 files then pass in one process (200 passed, 1 skipped).
+- 29 videos rendered on the RTX 4070 in earlier stages all verify with their exact bytes; flipping one bit or adding one byte gives `CONTENT_MISMATCH`.
+- The reviewing agent (not the author) re-ran its probes; the trust-list and concurrency probes were run again after the last fixes.
+
+### By design
+
+- Editor transform and upscale sign any file you give them: the receipt says this PC made these bytes, not that the input was genuine.
+- A join whose length check fails is still signed, so it can be opened and looked at; the failure is reported.
+- A public key added to the trust list by hand is trusted. Writing that file needs this user account.
+- A file signed again with a new key shows as signed by an untrusted key on PCs that know only the old one.
+
+### Still open
+
+- Signing the same file twice at once can fail with a Windows access error (nothing false is reported).
+- `face_engine` is a separate product and still writes its own v1 record; that record is never reported as verified.
+- `UNVERIFIED`: a render and signature started from the page (needs the owner's permission in the app), egress-denied OS run, C2PA, clean install. The key file relies on the permissions Windows gives the user profile.
+
+## Implementation (first pass)
 
 - Added RFC 8785 canonical JSON and Ed25519 detached receipts in `app/roop/provenance_v2.py`, using a per-install local signing key and an explicit distinction between trusted and valid-but-untrusted keys.
 - Receipts bind the exact final output bytes, byte count and supported container. Existing v1 metadata is reported as legacy-only.
