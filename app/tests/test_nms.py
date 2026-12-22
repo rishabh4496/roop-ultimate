@@ -261,6 +261,19 @@ class EngineWiringTest(unittest.TestCase):
         self.assertIn('nms_keep(bboxes, nms_thresh', src)
 
 
+class MalformedBoxes(unittest.TestCase):
+
+    def test_a_box_without_finite_positive_geometry_is_never_kept(self):
+        # NaN compares false with everything, so it used to survive every threshold.
+        nan, inf = float('nan'), float('inf')
+        good = _box(0, 0, score=0.8)
+        bad = [[nan, 0, 100, 100, 0.99], [0, 0, inf, 100, 0.99], [50, 0, 50, 100, 0.99],
+               [100, 100, 0, 0, 0.99], [0, 0, 100, 100, nan]]
+        for offset in (0.0, 1.0):
+            self.assertEqual(nms_keep(bad + [good], 0.4, offset=offset), [len(bad)])
+            self.assertEqual(nms_keep(bad, 0.4, offset=offset), [])
+
+
 class DefaultsTest(unittest.TestCase):
 
     def test_center_frac_default(self):

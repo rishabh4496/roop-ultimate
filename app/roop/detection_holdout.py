@@ -55,7 +55,7 @@ def match_one_to_one(candidates, truths, iou_threshold=0.5):
                     for ti, t in enumerate(truths)), reverse=True)
     used_c, used_t, tp = set(), set(), 0
     for score, ci, ti in pairs:
-        if score < iou_threshold:
+        if score <= 0.0 or score < iou_threshold:      # disjoint boxes never match, even at threshold 0
             break
         if ci in used_c or ti in used_t:
             continue

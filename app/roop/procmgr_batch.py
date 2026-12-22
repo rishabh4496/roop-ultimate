@@ -874,6 +874,7 @@ class BatchProcessingMixin:
         self._trajectory = None
         # What the pre-pass reports about itself is this job's, never the previous job's.
         self._prepass_schedule = {}
+        self._needs_review = None
         self._flow_backend_name = None
         self._prepass_filter = None
         if not _sparse_active:
@@ -1084,6 +1085,9 @@ class BatchProcessingMixin:
                     flow_backend=None if _stage2_restored else getattr(self, '_flow_backend_name', None),
                     landmark_filter=None if _stage2_restored else getattr(self, '_prepass_filter', None),
                     trajectory_faces=len(getattr(self, '_trajectory', None) or ()) or None)
+            from roop.rescue_budget import publish_review
+            publish_review(None if _stage2_restored or _prepass_failed else self._needs_review,
+                           frame_start, source_video)
             if _stage2_restored and not _prepass_failed:
                 _st.restored(_st.STAGE_2_ACTIVE_PREPASS)
             else:

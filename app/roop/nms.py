@@ -77,6 +77,8 @@ def nms_keep(dets, iou_thresh, offset=0.0, center_frac=None):
         widths = np.maximum(x2 - x1, 1e-6)
 
     order = scores.argsort()[::-1]
+    # NaN fails every comparison, so a malformed box would otherwise never be suppressed.
+    order = order[(np.isfinite(dets[:, :5]).all(axis=1) & (x2 > x1) & (y2 > y1))[order]]
     keep = []
     while order.size > 0:
         i = order[0]

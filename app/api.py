@@ -7002,6 +7002,9 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         for _kind, _detail in detector_failure_signatures():
             _push_log(f"DETECTOR FAILED on at least one frame, which was left unswapped: {_kind}: {_detail}", force=True)
 
+        for _line in (getattr(roop_globals, "last_needs_review", None) or []):
+            _push_log(_line, force=True)
+
         # Stage 4 (roop/finalize_output.py): a render whose output failed verification is a FAILED job, not a
         # COMPLETED one. The intermediate video was kept; the post-passes below would run on a missing file.
         for _fin_result in (getattr(roop_globals, "last_finalize", None) or []):

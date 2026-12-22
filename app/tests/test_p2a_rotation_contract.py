@@ -115,6 +115,24 @@ def test_roi_redetection_uses_rounded_resize_scales_and_linear_pixel_centres():
     np.testing.assert_allclose(got.kps[0], source_point + [240, 140], atol=1e-4)
 
 
+def test_upscaled_rescue_maps_points_by_opencvs_pixel_centres_and_boxes_by_edges():
+    """Oracle: resize a coordinate ramp with the real kernel, then ask what a detected point really shows."""
+    w, h = 41, 27
+    ramp = np.dstack([np.tile(np.arange(w, dtype=np.float32), (h, 1)),
+                      np.tile(np.arange(h, dtype=np.float32)[:, None], (1, w))])
+    up = fu.cv2.resize(ramp, None, fx=2.0, fy=2.0, interpolation=fu.cv2.INTER_LINEAR)
+    assert up.shape[:2] == (2 * h, 2 * w)
+    px, py = 31, 18
+    lm68 = np.zeros((68, 3), dtype=np.float32)
+    lm68[:] = (px, py, 6.0)
+    face = Face(bbox=np.array([10, 8, 50, 40], dtype=np.float32),
+                kps=np.array([[px, py]], dtype=np.float32), landmark_3d_68=lm68)
+    fu._scale_face_coords(face, 0.5)
+    np.testing.assert_allclose(face["kps"][0], up[py, px], atol=1e-4)
+    np.testing.assert_allclose(face["landmark_3d_68"][0], [*up[py, px], 6.0], atol=1e-4)
+    np.testing.assert_array_equal(face["bbox"], [5, 4, 25, 20])
+
+
 def _project(yaw, pitch, roll):
     """Keypoints of a head at this pose, from the repo's own test geometry (tests/facegeom.py)."""
     from tests.facegeom import project_kps

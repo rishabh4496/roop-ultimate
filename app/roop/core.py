@@ -1727,6 +1727,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
 
     # One Stage 4 result per finished video (roop/finalize_output.py); api._run_swap reads it.
     roop.globals.last_finalize = []
+    roop.globals.last_needs_review = []      # per-video log lines, same lifetime as last_finalize
     # Marks the encode as live so a terminal Ctrl-C (destroy()) can wait for the
     # output video to be finalized before exiting. Cleared in end_processing.
     roop.globals.batch_active = True

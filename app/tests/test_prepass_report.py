@@ -42,6 +42,24 @@ class Stage2Report(unittest.TestCase):
                               flow_backend="cv", landmark_filter="one_euro", trajectory_faces=1177))
         json.dumps(stage2)                                           # JSON-safe: it goes to /ws/telemetry and the history
 
+    def test_unresolved_frames_reach_the_report_in_the_uis_frame_numbers(self):
+        import roop.globals
+        from roop.rescue_budget import publish_review, review_lines, review_report
+        roop.globals.last_needs_review = []
+        self.addCleanup(setattr, roop.globals, "last_needs_review", [])
+        report = review_report({"partial_miss": [3, 4, 5, 9], "rescue_skipped": [6]}, frame_start=100)
+        self.assertEqual(report, {"partial_miss": {"frames": 4, "ranges": [[104, 106], [110, 110]]},
+                                  "rescue_skipped": {"frames": 1, "ranges": [[107, 107]]}})
+        st.enter(S2)
+        publish_review({"partial_miss": [3, 4, 5, 9], "rescue_skipped": [6]}, 100, "C:/clips/a.mp4")
+        st.leave(S2)
+        self.assertEqual(len(roop.globals.last_needs_review), 2)     # what the job log prints
+        self.assertTrue(roop.globals.last_needs_review[0].startswith("a.mp4: NEEDS REVIEW (partial_miss)"))
+        self.assertEqual(st.end_run(ok=True)["stages"][S2]["needs_review"], report)
+        self.assertIn("4 frame(s)", review_lines(report)[0])
+        self.assertIn("104-106, 110", review_lines(report)[0])
+        self.assertEqual(review_lines(None), [])                     # Stage 2 did not run: say nothing
+
     def test_nothing_measured_is_none_never_a_fabricated_zero(self):
         st.enter(S2)
         st.leave(S2)

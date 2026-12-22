@@ -18,6 +18,9 @@ class HoldoutMetricsTest(unittest.TestCase):
         tp, fp, fn = match_one_to_one(cands, truth, 0.5)
         self.assertEqual((tp, fp, fn), (1, 1, 0))               # control: plain counting would say 2 TP
 
+    def test_disjoint_boxes_never_match_even_at_threshold_zero(self):
+        self.assertEqual(match_one_to_one([(0, 0, 10, 10)], [(50, 50, 60, 60)], 0.0), (0, 1, 1))
+
     def test_two_faces_each_matched_once(self):
         truth = [(0, 0, 10, 10), (20, 0, 30, 10)]
         cands = [(20, 0, 30, 10), (0, 0, 10, 10), (50, 50, 60, 60)]

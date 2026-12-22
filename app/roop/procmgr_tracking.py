@@ -592,6 +592,7 @@ class TrackingMixin:
         except ValueError:
             _every = 8
         rescue_backoff = RescueBackoff(every=_every)
+        self._needs_review = {}      # reason -> frames left with fewer faces than people selected
         if small_card_scan:
             print(f'[Track] small-card scan: ROI crops skip the rescue ladder '
                   f'(a ROI that finds fewer faces than people selected, or none, falls back to a '
@@ -723,6 +724,13 @@ class TrackingMixin:
             st = getattr(res, 'rescue', None)
             if rescue_backoff is not None and st is not None:
                 rescue_backoff.record(f_idx, st[0], st[1])
+            mode = getattr(res, 'mode', 'full')
+            if mode in ('coast', 'stop') or not _roi_came_up_short(res):
+                return
+            # A short ROI answer is only returned when the backoff stood the full-frame pass down.
+            skipped = mode == 'roi' or (st is not None and not st[0])
+            reason = 'rescue_skipped' if skipped else ('partial_miss' if len(res) else 'no_detection')
+            self._needs_review.setdefault(reason, []).append(f_idx)
 
         def _detect_one(fr, crop_bbox=None, expected_count=None, skip_detection=False,
                         rescue_ok=True, rotation_action=None):

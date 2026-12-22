@@ -169,3 +169,16 @@ def test_a_roi_face_survives_a_full_frame_that_found_a_different_face_instead(mo
     """Equal counts are not equal faces: the ROI found person A, the full frame found only B."""
     mgr, _ = run_prepass(roi_sees_both=False, monkeypatch=monkeypatch, full_finds_only_second=True)
     assert len(_first_person_observed(mgr)) >= 0.9 * N
+
+
+def test_frames_that_stay_short_of_the_selected_people_are_reported_for_review(monkeypatch):
+    """Rescued or not, a frame with fewer faces than people is named with its reason, never dropped silently."""
+    mgr, _ = run_prepass(roi_sees_both=False, monkeypatch=monkeypatch, full_sees=1)
+    review = mgr._needs_review
+    assert set(review) == {'partial_miss', 'rescue_skipped'}       # rescued in vain, then backed off
+    assert sorted(review['partial_miss'] + review['rescue_skipped']) == list(range(3, N))
+
+
+def test_a_clip_where_everybody_is_found_needs_no_review(monkeypatch):
+    mgr, _ = run_prepass(roi_sees_both=True, monkeypatch=monkeypatch)
+    assert mgr._needs_review == {}
