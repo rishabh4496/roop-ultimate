@@ -305,7 +305,8 @@ class TrackingMixin:
 
         from roop import hdr_pipeline as _hdr_pipeline
         buffer = sam2_p.new_frame_buffer(frame_count or 0)
-        cap = _hdr_pipeline.video_capture(source_video)
+        from roop.range_seek import exact_capture
+        cap = exact_capture(_hdr_pipeline.video_capture(source_video), source_video)
         try:
             if frame_start and frame_start > 0:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, frame_start)
@@ -1283,7 +1284,7 @@ class TrackingMixin:
                                 break
                             ret_, fr_ = seeker.read()
                             if not ret_ or fr_ is None:
-                                break
+                                return      # not the next range: the hole would count as scanned (`_track_scanned`)
                             while not reader_stop and roop.globals.processing:
                                 try:
                                     frame_q.put((cur_f, fr_), timeout=0.25)
@@ -1330,7 +1331,7 @@ class TrackingMixin:
                             with _prof('track_decode'):
                                 ret, fr_ = seeker.read()
                             if not ret or fr_ is None:
-                                break
+                                return      # as in _read_loop
                             yield cur_f, fr_
                 else:
                     cur_f = 0
@@ -3176,10 +3177,11 @@ class TrackingMixin:
             self._stage1_cut_hints = sorted({int(c) - _origin for c in (_s1.get('scene_cuts') or ())
                                              if isinstance(c, (int, np.integer)) and int(c) - _origin > 0})
         _kf_set = set()
-        if source_video and os.path.isfile(source_video):
+        from roop.temporal_smart_skip import is_smart_skip_enabled
+        if is_smart_skip_enabled() and source_video and os.path.isfile(source_video):    # its only reader
             try:
                 from roop.video_io_hw import keyframe_display_indices
-                _kf_set = set(keyframe_display_indices(source_video))
+                _kf_set = {k - _origin for k in keyframe_display_indices(source_video) if k >= _origin}
             except Exception as _exc:
                 _swallowed("procmgr_tracking.py:keyframes", _exc, "keyframe prescan unavailable")
                 _kf_set = set()

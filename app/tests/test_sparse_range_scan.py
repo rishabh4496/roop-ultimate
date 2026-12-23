@@ -158,8 +158,18 @@ class PositiveGateTest(unittest.TestCase):
         near = target + 0.5 * rng.normal(size=512)            # steep-profile style: lower, still close
         self.assertTrue(frame_is_positive([self.F(embedding=near, det_score=0.1)], 0.45, tm, floor))
         self.assertFalse(frame_is_positive([self.F(embedding=other, det_score=0.99)], 0.45, tm, floor))
-        # a face with no embedding can not vouch for the target
-        self.assertFalse(frame_is_positive([self.F(det_score=0.99)], 0.45, tm, floor))
+        # a clear face whose identity could not be measured is "could not tell", so the frame stays active ...
+        self.assertTrue(frame_is_positive([self.F(det_score=0.99)], 0.45, tm, floor))
+        self.assertTrue(frame_is_positive([self.F(det_score=0.99, embedding=np.full(512, np.nan))], 0.45, tm, floor))
+        self.assertTrue(frame_is_positive([self.F(embedding=other, det_score=.9), self.F(det_score=0.99)], 0.45, tm, floor))
+        # ... a junk detection is not a clear face
+        self.assertFalse(frame_is_positive([self.F(det_score=0.30)], 0.45, tm, floor))
+        # embeddings of another model cannot be compared: an error (the scan fails safe), never "somebody else"
+        with self.assertRaises(ValueError):
+            frame_is_positive([self.F(embedding=np.ones(128), det_score=0.99)], 0.45, tm, floor)
+        for faces in ([other, np.ones(128)], [np.ones(128), other]):      # whichever comes first
+            with self.assertRaises(ValueError):
+                frame_is_positive([self.F(embedding=e, det_score=0.99) for e in faces], 0.45, tm, floor)
         # any one matching face is enough
         self.assertTrue(frame_is_positive(
             [self.F(embedding=other), self.F(embedding=target)], 0.45, tm, floor))
@@ -247,55 +257,41 @@ class DemuxTest(unittest.TestCase):
                          lambda it: items.append(it) or True, lambda: False)
         return cap, items, info
 
-    def test_no_seek_and_retrieve_only_samples(self):
+    def test_every_frame_is_read_once_and_the_grid_is_sampled(self):
         cap, items, info = self._run([DARK] * 40, 6)
         self.assertEqual(cap.sets, [])                            # no seeking at all
-        self.assertEqual(cap.grabs, 40)                           # every frame decoded once
-        grid = [0, 6, 12, 18, 24, 30, 36, 39]                     # every S-th frame + the last
-        mids = [3, 9, 15, 21, 27, 33, 38]                         # held one interval for a possible cut
-        self.assertEqual(cap.retrieves, sorted(grid + mids))      # nothing else is ever retrieved
-        self.assertEqual([i for k, i, _ in items if k == 'sample'], grid)
-        self.assertEqual(info['cuts'], 0)
-        self.assertEqual([i for k, i, _ in items if k == 'mid'], [])   # no cut -> no midpoint detected
+        self.assertEqual(cap.retrieves, list(range(40)))
+        self.assertEqual([i for _, i, _ in items], [0, 6, 12, 18, 24, 30, 36, 39])   # every S-th frame + the last
+        self.assertEqual((info['cuts'], info['event_samples']), (0, 0))
 
     def test_single_initial_seek_when_trimmed(self):
         cap, items, _ = self._run([DARK] * 60, 6, frame_start=10, total=30)
         self.assertEqual(cap.sets, [(cv2.CAP_PROP_POS_FRAMES, 10)])
-        self.assertEqual([i for k, i, _ in items], [0, 6, 12, 18, 24, 29])   # clip-relative
-        self.assertEqual(sorted(set(cap.retrieves) - {13, 19, 25, 31, 37}),
-                         [10, 16, 22, 28, 34, 39])                           # absolute reads (+ midpoints)
+        self.assertEqual([i for _, i, _ in items], [0, 6, 12, 18, 24, 29])           # clip-relative
+        self.assertEqual(cap.retrieves, list(range(10, 40)))                         # absolute, never outside the trim
 
-    def test_hard_cut_retrieves_and_emits_midpoint(self):
-        values = [DARK] * 57 + [BRIGHT] * 63                      # cut lands inside (54, 60]
+    def test_a_cut_is_exact_and_both_sides_of_it_are_sampled(self):
+        values = [DARK] * 57 + [BRIGHT] * 63
         cap, items, info = self._run(values, 6)
-        self.assertEqual(info['cuts'], 1)
-        self.assertEqual(info['mids'], 1)
-        mids = [(i, f) for k, i, f in items if k == 'mid']
-        self.assertEqual([i for i, _ in mids], [57])              # t - floor(S/2) = 60 - 3
-        self.assertGreater(float(mids[0][1].mean()), 128)
-        # the midpoint is emitted before the sample that revealed the cut
-        order = [(k, i) for k, i, _ in items]
-        self.assertLess(order.index(('mid', 57)), order.index(('sample', 60)))
-        self.assertIn(57, cap.retrieves)
+        self.assertEqual(info['scene_cuts'], [57])
+        self.assertLessEqual({54, 56, 57, 60}, {i for _, i, _ in items})
+
+    def test_a_shot_shorter_than_the_stride_is_sampled(self):
+        cap, items, info = self._run([DARK] * 14 + [BRIGHT] * 2 + [DARK] * 24, 6)
+        self.assertEqual(info['scene_cuts'], [14, 16])
+        self.assertLessEqual({14, 15}, {i for _, i, _ in items})
 
     def test_gradual_change_is_not_a_cut(self):
         values = [int(20 + 0.5 * i) for i in range(100)]          # +3 luma per 6-frame stride
         cap, items, info = self._run(values, 6)
         self.assertEqual(info['cuts'], 0)
-        self.assertTrue(all(k == 'sample' for k, _, _ in items))
+        self.assertEqual(len(items), 18)
 
-    def test_stride_one_and_two(self):
-        cap, items, info = self._run([DARK] * 4 + [BRIGHT] * 4, 1)
-        self.assertEqual(info['mids'], 0)                         # nothing between adjacent frames
-        self.assertEqual(cap.retrieves, list(range(8)))
-        cap, items, info = self._run([DARK] * 3 + [BRIGHT] * 5, 2)
-        self.assertEqual(info['mids'], 1)
-        self.assertEqual([i for k, i, _ in items if k == 'mid'], [3])        # 4 - floor(2/2)
-
-    def test_last_frame_off_grid_midpoint(self):
-        # grid 0,6,12 then last=14 (gap 2): cut between 12 and 14 -> midpoint 14 - 1 = 13
-        cap, items, _ = self._run([DARK] * 13 + [BRIGHT] * 2, 6)
-        self.assertEqual([(k, i) for k, i, _ in items][-3:], [('sample', 12), ('mid', 13), ('sample', 14)])
+    def test_a_frame_that_decodes_but_cannot_be_read_is_an_error_not_an_empty_frame(self):
+        cap = FakeCap([DARK] * 40)
+        cap.retrieve = lambda: (False, None)
+        with self.assertRaises(ValueError):
+            run_demux(cap, 0, 40, 6, lambda it: True, lambda: False)
 
     def test_stop_flag_ends_demux(self):
         cap = FakeCap([DARK] * 100)
@@ -303,10 +299,10 @@ class DemuxTest(unittest.TestCase):
 
         def stopped():
             state['n'] += 1
-            return state['n'] > 10
+            return state['n'] > 3
         info = run_demux(cap, 0, 100, 6, lambda it: True, stopped)
         self.assertTrue(info['stopped'])
-        self.assertLess(cap.grabs, 15)
+        self.assertEqual(cap.grabs, 13)                           # it stops at the next batch: 1 + 6 + 6
 
     def test_short_video_ends_cleanly(self):
         cap = FakeCap([DARK] * 20)
@@ -320,26 +316,26 @@ class ScanTest(unittest.TestCase):
         (ranges, mask, stats), cap, _ = _scan([DARK] * 60 + [BRIGHT] * 60)
         self.assertEqual(stats['stride'], 6)
         self.assertEqual(stats['pad'], 10)
-        self.assertEqual(ranges, [(50, 119)])
+        self.assertEqual(ranges, [(50, 119)])                     # the bright shot (60-119), 10 frames early
         self.assertEqual(mask.shape, (120,))
         self.assertEqual(int(mask.sum()), 70)
         self.assertEqual(stats['mode'], 'sparse_auto_range')
         self.assertEqual(cap.sets, [])
         self.assertTrue(cap.released)
 
-    def test_midpoint_finds_the_cut_the_stride_stepped_over(self):
-        # bright from frame 57: samples 54 dark / 60 bright; only the midpoint (57) is positive
+    def test_a_shot_that_starts_between_two_samples_is_covered_from_its_first_frame(self):
         (ranges, _, stats), _, _ = _scan([DARK] * 57 + [BRIGHT] * 63)
         self.assertEqual(ranges, [(47, 119)])
-        self.assertEqual(stats['mids_inspected'], 1)
+        self.assertEqual(stats['scene_cuts'], [57])
 
     def test_trimmed_interval_is_clip_relative(self):
         values = [DARK] * 40 + [BRIGHT] * 40 + [DARK] * 40
-        (ranges, mask, _), cap, _ = _scan(values, frame_start=20, frame_end=100)
+        (ranges, mask, stats), cap, _ = _scan(values, frame_start=20, frame_end=100)
         self.assertEqual(len(mask), 80)
-        # bright is abs 40..79 = rel 20..59. Both edges are cuts the grid steps over, so the
-        # midpoints (rel 21 entering, rel 57 leaving) are the first and last positives: 21-10, 57+10.
-        self.assertEqual(ranges, [(11, 67)])
+        # bright is abs 40..79 = rel 20..59: the whole shot plus the pad (10) before its first and after its last positive
+        self.assertEqual((ranges[0][0], stats['scene_cuts_canonical'], stats['scene_cuts_abs']), (10, [20, 60], [40, 80]))
+        self.assertGreaterEqual(ranges[0][1], 59)
+        self.assertLess(ranges[0][1], 80)
         self.assertEqual(cap.sets, [(cv2.CAP_PROP_POS_FRAMES, 20)])
 
     def test_nothing_found_is_empty_list_no_exception(self):
@@ -373,9 +369,9 @@ class ScanTest(unittest.TestCase):
         gate.set()
         t.join(30)
         self.assertFalse(t.is_alive())
-        # queue 4 + 2 in flight + 1 blocked in put = 7 samples, each with its midpoint retrieved
-        # ahead of time: ~14 retrieves. An unbounded reader would have made ~1000 by now.
-        self.assertLessEqual(stuck_at, 18)
+        # queue 4 + 2 in flight + 1 blocked in put = 7 samples, one per batch of 6 frames.
+        # An unbounded reader would have read all 3000 by now.
+        self.assertLessEqual(stuck_at, 8 * 6)
         self.assertEqual(box['out'][2]['mode'], 'no_target_found')
 
     def test_detector_errors_and_no_positive_fail_safe_to_full(self):
@@ -445,12 +441,11 @@ class RealVideoTest(unittest.TestCase):
             ranges, _, stats = scan_active_ranges(path, detector=FakeProbe(workers=2))
             self.assertEqual(stats['stride'], 6)
             self.assertEqual(ranges, [(20, 59)])                  # first bright sample 30, minus M=10
-            # trimmed: abs 10..50 -> bright from rel 20; the cut between samples 18 and 24 is
-            # probed at its midpoint 21, which is bright: 21 - 10 = 11
+            # trimmed: abs 10..50 -> bright from rel 20, minus M=10
             ranges, mask, _ = scan_active_ranges(path, frame_start=10, frame_end=50,
                                                  detector=FakeProbe(workers=2))
             self.assertEqual(len(mask), 40)
-            self.assertEqual(ranges, [(11, 39)])
+            self.assertEqual(ranges, [(10, 39)])
 
 
 class NvdecSequentialScanTest(RealVideoTest):

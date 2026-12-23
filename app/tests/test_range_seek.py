@@ -312,6 +312,36 @@ class RealClips(unittest.TestCase):
         self.assertTrue(s.sequential)
         self.assertEqual(got, [a for a, _ in self.RANGES])
 
+    def test_a_cv2_capture_of_a_vfr_clip_is_positioned_exactly_by_everyone_who_opens_one(self):
+        """Stage 1, 2 and 3 each open the clip themselves; one landing a frame late pairs a face with the wrong frame."""
+        if self._naive_misses(self._open_cv2, self.vfr) == 0:
+            self.skipTest('this decoder seeks the VFR fixture exactly; nothing to prove here')
+        from roop.nvdec_reader import wrap_capture
+        from roop.video_stream import open_video_capture
+        with mock.patch.dict(os.environ, {'ROOP_NVDEC': '0'}):
+            for opened in (lambda: wrap_capture(self._open_cv2(self.vfr), self.vfr, 160, 96, 30.0),
+                           lambda: open_video_capture(self.vfr, 160, 96, 30.0)):
+                cap = opened()
+                for a, _ in self.RANGES + [(5, 9)]:
+                    self.assertTrue(cap.set(cv2.CAP_PROP_POS_FRAMES, a))
+                    self.assertEqual(cap.get(cv2.CAP_PROP_POS_FRAMES), a)
+                    self.assertEqual(frame_number(cap.read()[1]), a)
+                    self.assertTrue(cap.grab())
+                    self.assertEqual(frame_number(cap.read()[1]), a + 2)
+                self.assertEqual(cap.get(cv2.CAP_PROP_FRAME_WIDTH), 160)
+                cap.release()
+            plain = self._open_cv2(self.cfr)
+            self.assertIs(wrap_capture(plain, self.cfr, 160, 96, 30.0), plain)      # constant rate: untouched
+
+    def test_the_cv2_pre_scan_of_a_trimmed_vfr_clip_reads_the_frames_it_names(self):
+        from roop.sparse_range_scan import run_demux
+        for a, _ in self.RANGES:
+            got, cap = [], self._open_cv2(self.vfr)
+            info = run_demux(cap, a, 30, 6, lambda it: got.append(it) or True, lambda: False, source_path=self.vfr)
+            cap.release()
+            self.assertFalse(info['start_mismatch'])
+            self.assertEqual([frame_number(f) for _, _, f in got], [a + i for _, i, _ in got])
+
     def test_pipe_reader_reports_where_it_is(self):
         cap = self._open_pipe(self.cfr)
         try:

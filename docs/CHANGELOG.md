@@ -7,6 +7,11 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **Faces that show for a moment are no longer skipped (P8C).** Before a render the app looks for the parts of the video that hold a face, and leaves the rest alone. It looked at one frame in six and could step over a face that was there for up to five frames, or that appeared just before a cut. It now also looks at every frame that differs visibly from both frames it already checked, and at the last frame before each cut. Face-free footage with a lot of movement takes longer to check.
+- **A clear face the app cannot identify keeps its part of the video in the render.** It used to count as "somebody else". Who gets swapped is still decided later, frame by frame.
+- **A damaged spot in a video no longer leaves faces unswapped behind it.** When a frame could not be read, the tracking pass went on with the next part and marked the gap as "nobody there". It now stops there, and the render detects faces itself from that point on.
+- **Clips with uneven frame times start on the right frame without NVDEC too.** On such a clip a trimmed render could be one frame off, in all three passes.
+- **A resumed render remembers the scene cuts,** and the search for keyframes, which reads the whole file twice, runs only when smart-skip needs it.
 - **One memory gate for every render (P8B).** A frame now needs a place in memory before it is decoded and gives it back once it is written. The limit was printed before, but the normal render route never obeyed it. When memory is nearly gone a render slows to one frame (or one block of frames) at a time and keeps the same picture.
 - **A healthy render is no longer reported as short of memory.** Full work queues, normal when the GPU is the slowest part, counted as pressure. They also stopped a lowered swap batch from ever coming back up.
 - **A resumed render keeps its look.** The stabiliser's block size came from the RAM free that day and it shows in the picture, so the second half could differ from the first. Unfinished renders now record it. A render started by an older version has no record and still picks its own.

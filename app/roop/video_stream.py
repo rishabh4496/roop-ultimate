@@ -1035,13 +1035,14 @@ def open_video_capture(
     if fallback_capture is None:
         import cv2
         fallback_capture = cv2.VideoCapture(video_path)
+    from roop.range_seek import exact_capture
     if not hardware_stream_enabled() or os.environ.get("ROOP_NVDEC", "1").strip() == "0":
-        return fallback_capture
+        return exact_capture(fallback_capture, video_path)
     try:
         from roop.nvdec_reader import _probe
         if not _probe(os.path.abspath(video_path), "cuda"):
             logger.info("%s: NVDEC unavailable, using OpenCV fallback", tag)
-            return fallback_capture
+            return exact_capture(fallback_capture, video_path)
         reader = NVHardwareVideoReader(
             video_path,
             width,
@@ -1058,7 +1059,7 @@ def open_video_capture(
         return reader
     except Exception as exc:
         logger.warning("%s: direct NVDEC setup failed (%s), using fallback", tag, exc)
-        return fallback_capture
+        return exact_capture(fallback_capture, video_path)
 
 
 __all__ = [

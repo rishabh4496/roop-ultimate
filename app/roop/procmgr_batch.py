@@ -996,7 +996,9 @@ class BatchProcessingMixin:
                             samples_total=_s1.get('samples_total'), stride=_s1.get('stride'),
                             workers=_s1.get('workers'),
                             worker_utilization_pct=_s1.get('worker_utilization_pct'),
-                            scene_cuts=_s1.get('cuts'), scan_mode=_s1.get('mode'))
+                            scene_cuts=_s1.get('cuts'), scan_mode=_s1.get('mode'),
+                            decoded_frames=_s1.get('decoded_frames'), detector_calls=_s1.get('detector_calls'),
+                            event_samples=_s1.get('event_samples'))
                 if _stage1_restored:
                     _st.restored(_st.STAGE_1_SPARSE_PRESCAN)
                 else:

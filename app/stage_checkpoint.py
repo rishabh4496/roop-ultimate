@@ -87,6 +87,7 @@ class ProjectStageCache:
             saved = _pc.record_stage(self.project_id, "stage1", {
                 "frame_start": int(frame_start), "frame_count": int(frame_count),
                 "active_ranges": abs_ranges, "mode": mode,
+                "scene_cuts": [int(c) + int(frame_start) for c in (stats or {}).get("scene_cuts_canonical") or ()],
                 "digest": _sc.ranges_digest(abs_ranges),
             }, live=self._live)
         except Exception as exc:
@@ -113,12 +114,18 @@ class ProjectStageCache:
         if _sc.ranges_digest(abs_ranges) != entry.get("digest"):
             self._log("[StageCache] Stage 1 not used: its ranges do not match their recorded digest.")
             return None
+        try:
+            cuts = [int(c) - int(frame_start) for c in entry.get("scene_cuts") or ()]
+        except (TypeError, ValueError):
+            self._log("[StageCache] Stage 1 not used: its scene cuts are not frame numbers.")
+            return None
         ranges, mask = _sc.rebase_ranges(abs_ranges, frame_start, frame_count)
         active = int(mask.sum())
         stats = {"active_frames": active, "total_frames": int(frame_count),
                  "skipped_frames": int(frame_count) - active,
                  "percentage": round(active / frame_count * 100.0, 1) if frame_count else 0.0,
-                 "ranges": ranges, "mode": entry.get("mode"), "restored": True}
+                 "ranges": ranges, "mode": entry.get("mode"), "restored": True,
+                 "scene_cuts_canonical": [c for c in cuts if 0 < c < frame_count]}
         self._stage1_ranges_abs = [[a + frame_start, b + frame_start] for a, b in ranges]
         self.report["stage1"] = {"ranges": len(ranges), "active_frames": active}
         return ranges, mask, stats

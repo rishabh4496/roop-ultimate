@@ -21,7 +21,9 @@ import sys
 import unittest
 from unittest import mock
 
+import cv2
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -102,6 +104,54 @@ def scan(script, ranges):
     mgr._decoded = seen
     mgr._stdout = out.getvalue()
     return mgr, tracks
+
+
+def scan_file(script, ranges, unreadable, readahead):
+    """The same scan reading a (fake) video file whose decoder fails on the frames of `unreadable`."""
+    class Cap:
+        pos = 0
+
+        def get(self, prop):
+            return {cv2.CAP_PROP_FRAME_WIDTH: 64, cv2.CAP_PROP_FRAME_HEIGHT: 36, cv2.CAP_PROP_FPS: 30.0}.get(prop, 0)
+
+        def set(self, prop, value):
+            self.pos = int(value)
+            return True
+
+        def read(self):
+            if self.pos in unreadable or self.pos >= 400:
+                return False, None
+            self.pos += 1
+            return True, self.pos - 1
+
+        def release(self):
+            pass
+
+    mgr = _Mgr()
+    mgr._active_ranges = ranges
+    was, roop.globals.processing = roop.globals.processing, True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch('cv2.VideoCapture', lambda *_: Cap()), \
+                mock.patch('roop.nvdec_reader.wrap_capture', lambda cap, *_a, **_k: cap), \
+                mock.patch.dict(os.environ, {'ROOP_TRACK_READAHEAD': readahead}), \
+                mock.patch('roop.face_util.get_all_faces', lambda f, *_a, **_k: list(script.get(f, []))):
+            mgr._precompute_tracks('clip.mp4', 0, 400, 400, step=1, collect_obs=True)
+    finally:
+        roop.globals.processing = was
+    return mgr
+
+
+@pytest.mark.parametrize('readahead', ['0', '1'])
+def test_frames_the_decoder_could_not_read_are_never_reported_as_scanned(readahead):
+    """The swap pass trusts the scan up to `_track_scanned` INSTEAD of detecting. A hole before that point used to read as
+    "scanned, nobody there", so its frames went out unswapped without a word."""
+    people = _stand(TARGET, 100, 350)
+    whole = scan_file(people, [(100, 150), (300, 350)], (), readahead)
+    assert whole._track_scanned == 400 and set(whole._track_assignments) == set(range(100, 151)) | set(range(300, 351))
+    for hole in (130, 100):
+        mgr = scan_file(people, [(100, 150), (300, 350)], {hole}, readahead)
+        assert mgr._track_scanned <= hole, (hole, mgr._track_scanned)
+        assert not [f for f in mgr._track_assignments if f >= hole]
 
 
 def source_at(mgr, frame):

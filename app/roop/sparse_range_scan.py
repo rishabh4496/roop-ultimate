@@ -3,17 +3,14 @@
 Two sources feed one pipeline of detector workers (one per resident FaceAnalysis instance, a bounded queue, the
 main thread collecting):
 
-- NVDEC (the default, ``ROOP_HW_IO`` != 0): ``run_demux_hw`` decodes EVERY frame of the trimmed window
-  sequentially in VRAM, compares each with the one before it on a 64x36 luma thumbnail (``CUT_DELTA_Y``), and
-  samples the first frame of every shot plus every ``S`` frames inside it and the window's last frame. Cuts are
-  therefore exact frames (no bisection), and a shot that already has a positive sample is not sampled again
-  (``ShotLedger``): its whole span is active anyway.
-  The scan used to decode only keyframes. On clips with 2-6 s GOPs that put samples 1-4 s apart under a pad
-  derived from the nominal 0.2 s stride, and every ``decoder[i]`` re-decoded from the previous IDR: on b1.mp4 it
-  lost 78 of 1235 face frames (67 of 313 target frames), and 9 of its 15 s were decode. See
-  ``docs/audits/STAGE1_SEQUENTIAL_SCAN.md``.
-- cv2 (fallback when NVDEC cannot open the file): one sequential demuxer thread ``grab()``s every frame and
-  ``retrieve()``s only the sampled ones, plus the midpoint of an interval a hard cut fell into.
+- NVDEC (the default, ``ROOP_HW_IO`` != 0): decoded in VRAM (``run_demux_hw``).
+- cv2 (fallback when NVDEC cannot open the file): ``run_demux``.
+
+Both decode EVERY frame of the trimmed window in order (``_demux``), compare each with the one before it on a 64x36 luma
+thumbnail (``CUT_DELTA_Y``) so that cuts are exact frames, and sample every ``S``-th frame, the first and last frame of
+every shot, and any frame in between that looks like neither neighbouring sample (``odd_frames``): a face that shows for
+one frame is such a frame. A shot that already has a positive sample is not sampled again (``ShotLedger``): its whole
+span is active anyway. History: ``docs/audits/STAGE1_SEQUENTIAL_SCAN.md``, ``docs/audits/2027-v5/P8C.md``.
 
 - Base stride ``S = max(1, min(12, floor(0.20 * fps)))``.
 - Positive frames, with relaxed hysteresis floors:
@@ -51,6 +48,7 @@ STRIDE_FPS_FRACTION = 0.20      # S = floor(0.20 * fps) ...
 STRIDE_MAX = 12                 # ... capped here
 CUT_THUMB_SIZE = (64, 36)       # (w, h) of the luma thumbnail the cut test reads
 CUT_DELTA_Y = 22.0              # mean abs luma difference (0-255) that means a hard cut
+EVENT_DELTA_Y = 8.0             # one thumbnail cell this far from both neighbouring samples: look at the frame
 DET_RELAX = 0.15                # universal gate: det_thresh - 0.15 ...
 DET_FLOOR = 0.25                # ... but never below this
 SIM_RELAX = 0.12                # targeted gate: tau_swap - 0.12 ...
@@ -139,22 +137,22 @@ def frame_is_positive(faces: Sequence[Any], det_floor: float,
     """Relaxed hysteresis gate for one sampled frame.
 
     Universal (``target_matrix`` None): any face scoring >= ``det_floor``.
-    Targeted: the best cosine similarity of any face against any target >= ``sim_floor``.
-    A face with no embedding cannot vouch for a target and is ignored.
+    Targeted: the best cosine similarity of any face against any target >= ``sim_floor``, or a face scoring >=
+    ``det_floor`` whose identity could not be measured: "could not tell who" must not read as "somebody else".
     """
     if not faces:
         return False
-    if target_matrix is None:
-        for face in faces:
-            score = _field(face, 'det_score')
-            if score is not None and float(score) >= det_floor:
-                return True
-        return False
     floor = SIM_FLOOR if sim_floor is None else float(sim_floor)
-    face_matrix = unit_embeddings(faces)
-    if face_matrix is None or face_matrix.shape[1] != target_matrix.shape[1]:
-        return False
-    return bool(float(np.max(face_matrix @ target_matrix.T)) >= floor)
+    positive = False
+    for face in faces:
+        vec = unit_embeddings([face]) if target_matrix is not None else None
+        if vec is None:
+            positive |= float(_field(face, 'det_score') or 0.0) >= det_floor
+        elif vec.shape[1] != target_matrix.shape[1]:
+            raise ValueError('face and target embeddings come from different models')     # the scan then fails safe
+        else:
+            positive |= float(np.max(vec @ target_matrix.T)) >= floor
+    return positive
 
 
 def build_active_ranges(positives: Iterable[int], total_frames: int, stride: int,
@@ -234,84 +232,6 @@ def _sample_grid_size(total_frames: int, stride: int) -> int:
     return n + (0 if (total_frames - 1) % stride == 0 else 1)
 
 
-# --------------------------------------------------------------------------------------
-# Sequential demuxer
-# --------------------------------------------------------------------------------------
-
-def run_demux(cap: Any, frame_start: int, total_frames: int, stride: int,
-              put: Callable[[Tuple[str, int, Optional[np.ndarray]]], bool],
-              stopped: Callable[[], bool]) -> Dict[str, Any]:
-    """Step through `total_frames` frames from `frame_start`, grab() everything,
-    retrieve() only the sampled frames (plus the one midpoint a possible cut needs).
-
-    ``put(('sample' | 'mid', clip_relative_index, frame_or_None))`` hands an item on and
-    returns False when the scan was stopped (the demuxer then ends). The only seek is the
-    single initial one to `frame_start`; there is no per-sample seeking. Returns telemetry.
-    """
-    info: Dict[str, Any] = dict(decoded=0, samples=0, mids=0, cuts=0, read_failures=0,
-                                stopped=False, start_mismatch=False, scene_cuts=[])
-    if frame_start > 0:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_start)
-        landed = cap.get(cv2.CAP_PROP_POS_FRAMES)
-        if landed is not None and int(landed) != frame_start:
-            info['start_mismatch'] = True
-
-    last = total_frames - 1
-    prev_thumb: Optional[np.ndarray] = None
-    mid_off: Optional[int] = None       # frame index to retrieve as the next interval's midpoint
-    mid_frame: Optional[np.ndarray] = None
-    mid_idx: Optional[int] = None       # index of the frame held in mid_frame
-    next_sample = 0
-    cuts_list: List[int] = []
-
-    for off in range(total_frames):
-        if stopped():
-            info['stopped'] = True
-            break
-        if not cap.grab():
-            break
-        info['decoded'] = off + 1
-
-        if off == mid_off:
-            ok, fr = cap.retrieve()
-            mid_frame, mid_idx = (fr, off) if ok else (None, None)
-            mid_off = None
-
-        if off != next_sample:
-            continue
-
-        ok, frame = cap.retrieve()
-        if not ok or frame is None:
-            info['read_failures'] += 1
-            frame = None
-        else:
-            thumb = luma_thumb(frame)
-            if prev_thumb is not None and luma_delta(prev_thumb, thumb) > CUT_DELTA_Y:
-                info['cuts'] += 1
-                cuts_list.append(off)
-                if mid_frame is not None:
-                    info['mids'] += 1
-                    if not put(('mid', mid_idx, mid_frame)):
-                        info['stopped'] = True
-                        break
-            prev_thumb = thumb
-        mid_frame = mid_idx = None          # a midpoint is only good for its own interval
-        info['samples'] += 1
-        if not put(('sample', off, frame)):
-            info['stopped'] = True
-            break
-
-        if off >= last:
-            next_sample = -1
-        else:
-            next_sample = min(off + stride, last)
-            gap = next_sample - off
-            mid_off = next_sample - gap // 2 if gap >= 2 else None
-
-    info['scene_cuts'] = cuts_list
-    return info
-
-
 class ShotLedger:
     """Which shot each queued sample belongs to, and which shots already have a positive sample.
 
@@ -361,77 +281,139 @@ def gpu_luma_thumbs(tensors: Sequence[Any], torch: Any) -> Any:
     return torch.stack(out)
 
 
-def run_demux_hw(reader: Any, total_frames: int, stride: int,
-                 put: Callable[[Tuple[str, int, Optional[np.ndarray]]], bool],
-                 stopped: Callable[[], bool], ledger: Optional[ShotLedger] = None,
-                 chunk: int = 16) -> Dict[str, Any]:
-    """Sequential NVDEC counterpart of ``run_demux``: decode EVERY frame of the window in VRAM, compare each with
-    the one before it on the GPU, sample on a fine grid.
+def odd_frames(thumbs: np.ndarray, lo: int, hi: int) -> List[int]:
+    """Frames strictly between the samples ``lo`` and ``hi`` that must be sampled too, as positions in ``thumbs``.
 
-    Why every frame: the keyframe schedule this replaces decoded only the I-frames (plus a midpoint where the GOP
-    exceeded 60), so on a clip with 2-6 s GOPs the samples were 1-4 s apart while the padding came from the nominal
-    0.2 s stride. On b1.mp4 (191 hard cuts in 3000 frames) it lost 78 of 1235 face frames, and 67 of 313 target
-    frames in targeted mode; every miss is an unswapped frame. It was also not cheap: each ``decoder[i]`` re-decodes
-    from the previous IDR, so 164 cut-localisation probes + 159 samples cost 9 s of a 15 s scan before any
-    detector ran. NVDEC decodes the whole window sequentially in a fraction of that, and a per-frame cut test makes
-    every shot boundary exact, so nothing has to be bisected.
+    A face can come and go between two samples. Such a frame looks like neither of them where the face is, so: take the
+    frame whose most different cell differs most from BOTH samples; if that is more than ``EVENT_DELTA_Y``, sample it and
+    ask again on either side. What is left unsampled matches a neighbouring sample in every cell. Costs nothing on a still
+    picture, up to every frame of a face-free shot that moves, and a shot that has a face stops asking (``ShotLedger``)."""
+    out: List[int] = []
+    todo = [(lo, hi)]
+    while todo:
+        a, b = todo.pop()
+        if b - a < 2:
+            continue
+        between = thumbs[a + 1:b]
+        score = np.minimum(np.abs(between - thumbs[a]), np.abs(between - thumbs[b])).max(axis=(1, 2))
+        k = int(np.argmax(score))
+        if score[k] > EVENT_DELTA_Y:
+            k += a + 1
+            out.append(k)
+            todo += [(a, k), (k, b)]
+    return out
 
-    A sample is cut on the first frame of every shot (the frame the cut test flags, available the moment it is
-    decoded) and then every ``stride`` frames inside it, plus the window's last frame. With a ``ledger``, a shot
-    that already has a positive sample is not sampled any further. ``put(('sample', i, bgr_or_None))`` as in
-    ``run_demux``; returns the same telemetry dict."""
-    import torch
-    info: Dict[str, Any] = dict(decoded=0, samples=0, mids=0, cuts=0, read_failures=0,
-                                stopped=False, start_mismatch=False, scene_cuts=[], decode_backend='nvdec_sequential')
-    cuts: List[int] = info['scene_cuts']
-    stride = max(1, int(stride))
-    last = total_frames - 1
-    prev = None                      # thumbnail of the frame before the next one to decode (device tensor)
-    shot = 0
-    next_due = 0
-    idx = 0
+
+def _demux(read_batch: Callable[[int], Sequence[Any]], thumbs_of: Callable[[Sequence[Any]], np.ndarray],
+           total_frames: int, stride: int, put: Callable[[Tuple[str, int, Optional[np.ndarray]]], bool],
+           stopped: Callable[[], bool], ledger: Optional[ShotLedger], info: Dict[str, Any]) -> Dict[str, Any]:
+    """Decode every frame of the window once, in order, and hand the ones a detector must see to ``put``.
+
+    Sampled: every ``stride``-th frame, the first and the last frame of every shot, the window's last frame, and the
+    frames in between that look like neither neighbour (``odd_frames``). Every frame is compared with the one before it,
+    so a cut is an exact frame. Each batch ends on a sample: a batch is all that has to be held to judge the frames
+    between two samples. ``put(('sample', clip_relative_index, bgr_or_None))`` returns False when the scan was stopped."""
+    info.update(decoded=0, samples=0, event_samples=0, cuts=0, read_failures=0, stopped=False, scene_cuts=[])
+    prev: Optional[np.ndarray] = None       # thumbnail of the last frame of the batch before: a sample
+    shot = idx = 0
     while idx < total_frames:
         if stopped():
             info['stopped'] = True
             break
-        frames = reader.read_batch(min(chunk, total_frames - idx))
-        if not frames:
+        frames = read_batch(1 if prev is None else min(stride, total_frames - idx))
+        if not len(frames):
             break
-        thumbs = gpu_luma_thumbs([f.tensor for f in frames], torch)
-        seq = thumbs if prev is None else torch.cat([prev.unsqueeze(0), thumbs])
-        deltas = (seq[1:] - seq[:-1]).abs().mean(dim=(1, 2)).cpu().tolist() if seq.shape[0] > 1 else []
-        if prev is None:
-            deltas = [0.0] + deltas
-        prev = thumbs[-1].clone()
-        for j, frame in enumerate(frames):
-            i = idx + j
-            if i > 0 and deltas[j] > CUT_DELTA_Y:
-                cuts.append(i)
-                info['cuts'] += 1
+        seq = thumbs_of(frames)
+        if prev is not None:
+            seq = np.concatenate([prev[None], seq])
+        base = idx + len(frames) - len(seq)                 # frame number of seq[0]
+        prev = seq[-1]
+        cuts = (np.flatnonzero(np.abs(np.diff(seq, axis=0)).mean(axis=(1, 2)) > CUT_DELTA_Y) + 1).tolist()
+        edges = [0, *cuts, len(seq)]
+        for n, (lo, end) in enumerate(zip(edges, edges[1:])):
+            if n:
                 shot += 1
-                next_due = i
-            if i != next_due and i != last:
-                continue
-            next_due = i + stride
-            if ledger is not None and ledger.resolved(shot):
-                continue                     # this shot is already known positive: nothing more to learn from it
-            try:
-                bgr = frame.bgr()
-            except Exception as exc:
-                _swallowed("sparse_range_scan:hw_bgr", exc, "sample frame skipped")
-                info['read_failures'] += 1
-                bgr = None
-            if ledger is not None:
-                ledger.register(i, shot)
-            info['samples'] += 1
-            if not put(('sample', i, bgr)):
-                info['stopped'] = True
+                info['cuts'] += 1
+                info['scene_cuts'].append(base + lo)
+            odd = odd_frames(seq, lo, end - 1)
+            for pos in sorted({lo, end - 1, *odd}):
+                i = base + pos
+                if i < idx or (ledger is not None and ledger.resolved(shot)):
+                    continue        # sampled with the batch before, or in a shot already known to be active
+                try:
+                    bgr = frames[i - idx].bgr()
+                except Exception as exc:
+                    _swallowed("sparse_range_scan:sample", exc, "sample frame skipped")
+                    info['read_failures'] += 1
+                    bgr = None
+                if ledger is not None:
+                    ledger.register(i, shot)
+                info['samples'] += 1
+                info['event_samples'] += pos in odd
+                if not put(('sample', i, bgr)):
+                    info['stopped'] = True
+                    break
+            if info['stopped']:
                 break
-        info['decoded'] = idx + len(frames)
+        idx += len(frames)
+        info['decoded'] = idx
         if info['stopped']:
             break
-        idx += len(frames)
     return info
+
+
+class _CvFrame:
+    def __init__(self, image: np.ndarray) -> None:
+        self.image = image
+
+    def bgr(self) -> np.ndarray:
+        return self.image
+
+
+def run_demux(cap: Any, frame_start: int, total_frames: int, stride: int,
+              put: Callable[[Tuple[str, int, Optional[np.ndarray]]], bool],
+              stopped: Callable[[], bool], ledger: Optional[ShotLedger] = None,
+              source_path: Optional[str] = None) -> Dict[str, Any]:
+    """``_demux`` over a cv2 capture. ``frame_start`` is reached by decoding when the clip has a variable frame rate:
+    a seek lands one frame late on a third of those and ``get`` still reports the frame that was asked for."""
+    from roop.range_seek import seeker_for
+    info: Dict[str, Any] = dict(start_mismatch=False, decode_backend='cv2')
+    if frame_start > 0:
+        reached = seeker_for(cap, source_path, first_start=frame_start).goto(frame_start)
+        landed = cap.get(cv2.CAP_PROP_POS_FRAMES)
+        info['start_mismatch'] = not reached or (landed is not None and int(landed) != frame_start)
+
+    def read_batch(n: int) -> List[_CvFrame]:
+        out: List[_CvFrame] = []
+        while len(out) < n and cap.grab():
+            ok, image = cap.retrieve()
+            if not ok or image is None:
+                raise ValueError('a decoded frame could not be read')
+            out.append(_CvFrame(image))
+        return out
+
+    return _demux(read_batch, lambda frames: np.stack([luma_thumb(f.image) for f in frames]),
+                  total_frames, stride, put, stopped, ledger, info)
+
+
+def run_demux_hw(reader: Any, total_frames: int, stride: int,
+                 put: Callable[[Tuple[str, int, Optional[np.ndarray]]], bool],
+                 stopped: Callable[[], bool], ledger: Optional[ShotLedger] = None) -> Dict[str, Any]:
+    """``_demux`` over the sequential NVDEC reader: frames stay in VRAM, only thumbnails and samples are downloaded.
+
+    Why every frame is decoded: the keyframe schedule this replaces decoded only the I-frames, so on a clip with 2-6 s
+    GOPs the samples were 1-4 s apart while the padding came from the nominal 0.2 s stride. On b1.mp4 (191 hard cuts in
+    3000 frames) it lost 78 of 1235 face frames, and each ``decoder[i]`` re-decoded from the previous IDR."""
+    import torch
+
+    def read_batch(n: int) -> Sequence[Any]:
+        reader.consumed()       # thumbnails and samples are on the host: wait for this thread, not for the detectors too
+        return reader.read_batch(n)
+
+    return _demux(read_batch,
+                  lambda frames: gpu_luma_thumbs([f.tensor for f in frames], torch).cpu().numpy(),
+                  total_frames, max(1, int(stride)), put, stopped, ledger,
+                  dict(start_mismatch=False, decode_backend='nvdec_sequential'))
 
 
 # --------------------------------------------------------------------------------------
@@ -453,6 +435,8 @@ class FaceAnalyserProbe:
         self.target_matrix = target_matrix
         self.sim_floor = sim_floor
         self.rescue = bool(rescue)
+        self.passes = 0                     # detector passes run, for the job report
+        self._passes_lock = threading.Lock()
         self._guard = None
         self._pooled = None
 
@@ -470,6 +454,8 @@ class FaceAnalyserProbe:
 
     def _pass(self, frame: np.ndarray, turn: Optional[str]) -> bool:
         from roop import face_util
+        with self._passes_lock:
+            self.passes += 1
         with self._guard(pooled=self._pooled(), owner='analysis'):
             faces = face_util.detect_faces_for_prescan(
                 frame, det_thresh=self.det_floor, embed=self.target_matrix is not None, turn=turn)
@@ -615,7 +601,7 @@ def scan_active_ranges(
     demux_thread: Optional[threading.Thread] = None
     workers: List[threading.Thread] = []
     stop = threading.Event()
-    ledger: Optional[ShotLedger] = ShotLedger() if reader is not None else None
+    ledger = ShotLedger()
     try:
         if reader is not None:
             video_total_frames = int(reader.num_frames or 0)
@@ -699,7 +685,7 @@ def scan_active_ranges(
                 if reader is not None:
                     info_box.update(run_demux_hw(reader, total_frames, S, _put, stopped, ledger))
                 else:
-                    info_box.update(run_demux(cap, frame_start, total_frames, S, _put, stopped))
+                    info_box.update(run_demux(cap, frame_start, total_frames, S, _put, stopped, ledger, source_video))
             except Exception as exc:
                 _swallowed("sparse_range_scan:demux", exc, "demuxer error")
                 info_box['error'] = repr(exc)
@@ -729,7 +715,7 @@ def scan_active_ranges(
                     if frame is None:
                         result_q.put((kind, idx, False, True))
                         continue
-                    if ledger is not None and ledger.skip(idx):
+                    if ledger.skip(idx):
                         result_q.put((kind, idx, False, False))      # its shot turned positive while it queued
                         continue
                     t_det = time.perf_counter()
@@ -770,13 +756,12 @@ def scan_active_ranges(
             detector_errors += int(errored)
             if positive:
                 positives.append(idx)
-                if ledger is not None:
-                    ledger.mark_positive(idx)
+                ledger.mark_positive(idx)
             if kind == 'sample':
                 samples_done += 1
                 if progress_cb is not None:
                     try:
-                        progress_cb(samples_done, total_samples)
+                        progress_cb(samples_done, max(samples_done, total_samples))      # event samples come on top
                     except Exception as exc:
                         _swallowed("sparse_range_scan:progress_cb", exc, "progress callback failed")
         demux_thread.join(timeout=5.0)
@@ -796,8 +781,9 @@ def scan_active_ranges(
         abs_cuts = [c + frame_start for c in canonical_cuts]
         common = dict(stride=S, pad=M, workers=worker_count, det_floor=det_floor,
                       sim_floor=sim_floor, targeted=bool(getattr(probe, 'targeted', target_matrix is not None)),
-                      samples_total=total_samples, samples_done=samples_done,
-                      cuts=info.get('cuts', len(canonical_cuts)), mids_inspected=info.get('mids', 0),
+                      samples_total=max(total_samples, samples_done), samples_done=samples_done,
+                      cuts=info.get('cuts', len(canonical_cuts)), event_samples=info.get('event_samples', 0),
+                      detector_calls=getattr(probe, 'passes', None),
                       scene_cuts=abs_cuts,
                       scene_cuts_abs=abs_cuts,
                       scene_cuts_canonical=canonical_cuts,
@@ -805,8 +791,8 @@ def scan_active_ranges(
                       detector_errors=detector_errors, hits_count=len(positives),
                       start_mismatch=bool(info.get('start_mismatch')),
                       decode_backend=info.get('decode_backend', 'cv2'),
-                      shots=(len(canonical_cuts) + 1) if reader is not None else None,
-                      skipped_samples=ledger.skipped if ledger is not None else 0,
+                      shots=len(canonical_cuts) + 1,
+                      skipped_samples=ledger.skipped,
                       elapsed_s=round(elapsed, 3),
                       scan_fps=round(info.get('decoded', 0) / elapsed, 1) if elapsed > 0 else None,
                       # Detector time summed over the pool / (workers x wall clock): 100% = no worker ever
@@ -841,7 +827,7 @@ def scan_active_ranges(
             return _full_range(total_frames, "fail_safe_full", reason=reason, **common)
 
         ranges, mask = build_active_ranges(positives, total_frames, S, scene_cuts=canonical_cuts,
-                                           expand_to_edges=reader is not None)
+                                           expand_to_edges=True)
         active_count = int(np.sum(mask))
         percentage = round((active_count / total_frames) * 100.0, 1)
         stats = dict(common, active_frames=active_count, total_frames=total_frames,

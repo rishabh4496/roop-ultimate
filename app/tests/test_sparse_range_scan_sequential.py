@@ -38,8 +38,14 @@ class FakeReader:
         self.pos = 0
         self.batches = []
         self.fail_at = set(fail_at)
+        self.released = 0
+
+    def consumed(self):
+        self.released += 1
 
     def read_batch(self, n):
+        # without the declaration the real reader drains the whole GPU, the detectors' work included, on every read
+        assert self.released == len(self.batches) + 1, 'the last batch was not declared finished'
         self.batches.append(n)
         out = [FakeFrame(self.pos + k, v, (self.pos + k) in self.fail_at)
                for k, v in enumerate(self.values[self.pos:self.pos + n])]
@@ -85,7 +91,7 @@ class SequentialDemuxTest(unittest.TestCase):
         info, got = _run([DARK] * 14 + [BRIGHT] * 26, 6)
         self.assertEqual(info['scene_cuts'], [14])
         self.assertIn(14, [i for _, i, _ in got])                  # the new shot is sampled where it starts ...
-        self.assertEqual([i for _, i, _ in got if i >= 14], [14, 20, 26, 32, 38, 39])   # ... and the grid restarts there
+        self.assertEqual([i for _, i, _ in got], [0, 6, 12, 13, 14, 18, 24, 30, 36, 39])   # ... and so is the last one of the old shot
 
     def test_a_flash_shorter_than_the_stride_is_never_stepped_over(self):
         # a 2-frame flash at 7-8: the cut INTO it (7) and the cut OUT (9) each start a shot that is sampled at once
@@ -100,9 +106,9 @@ class SequentialDemuxTest(unittest.TestCase):
         info, _ = _run(values, 6)
         self.assertEqual(info['scene_cuts'], [])
 
-    def test_a_cut_on_a_chunk_boundary_is_compared_with_the_previous_chunk(self):
-        info, _ = _run([DARK] * 16 + [BRIGHT] * 16, 6, chunk=16)
-        self.assertEqual(info['scene_cuts'], [16])
+    def test_a_cut_on_a_batch_boundary_is_compared_with_the_previous_chunk(self):
+        info, _ = _run([DARK] * 13 + [BRIGHT] * 16, 6)       # batches end on 0, 6, 12, 18, ...
+        self.assertEqual(info['scene_cuts'], [13])
 
     def test_a_positive_sample_ends_sampling_of_its_shot_but_not_of_the_next_one(self):
         ledger = ShotLedger()
@@ -131,7 +137,7 @@ class SequentialDemuxTest(unittest.TestCase):
         def stopped():
             n['calls'] += 1
             return n['calls'] > 2
-        info, got = _run([DARK] * 200, 6, stopped=stopped, chunk=16)
+        info, got = _run([DARK] * 200, 6, stopped=stopped)
         self.assertTrue(info['stopped'])
         self.assertLessEqual(info['decoded'], 32)
 
@@ -154,11 +160,74 @@ class SequentialDemuxTest(unittest.TestCase):
         self.assertEqual(len(bad), 1)
         self.assertIsNone(bad[0][2])                                # the worker turns a None frame into an error
 
-    def test_reads_are_chunked_not_per_frame(self):
+    def test_reads_are_batched_not_per_frame(self):
         reader = FakeReader([DARK] * 100)
-        run_demux_hw(reader, 100, 6, lambda item: True, lambda: False, None, chunk=16)
-        self.assertEqual(reader.batches[0], 16)
-        self.assertLessEqual(len(reader.batches), 7)
+        run_demux_hw(reader, 100, 6, lambda item: True, lambda: False)
+        self.assertEqual(reader.batches, [1] + [6] * 16 + [3])          # every batch ends on a sample, none passes the end
+
+
+class ShortAppearanceTest(unittest.TestCase):
+    """A face can come and go between two grid samples. Every such frame differs from both of them somewhere."""
+
+    @staticmethod
+    def _clip(total, patches, ground=lambda i: DARK, left=lambda i: 20):
+        """36x64 frames of `ground(i)` with a bright 6x6 patch on the frames of `patches`."""
+        frames = []
+        for i in range(total):
+            t = torch.full((3, 36, 64), float(ground(i)))
+            if i in patches:
+                t[:, 10:16, left(i):left(i) + 6] = BRIGHT
+            frames.append(t.to(torch.uint8))
+        return frames
+
+    def _sampled(self, frames, stride=6, **kw):
+        class Reader(FakeReader):
+            def read_batch(self, n):
+                out = super().read_batch(n)
+                for f in out:
+                    f.tensor = frames[f.index]
+                return out
+        got = []
+        info = run_demux_hw(Reader([DARK] * len(frames)), len(frames), stride, lambda it: got.append(it[1]) or True,
+                            lambda: False, **kw)
+        return got, info
+
+    def test_one_frame_anywhere_is_sampled(self):
+        for at in range(40):
+            got, info = self._sampled(self._clip(40, {at}))
+            self.assertIn(at, got)
+            self.assertEqual(info['cuts'], 0)
+            self.assertEqual(got, sorted(set(got)))
+
+    def test_two_separate_appearances_between_the_same_two_samples_are_both_sampled(self):
+        got, _ = self._sampled(self._clip(40, {19, 22}, left=lambda i: i))
+        self.assertLessEqual({19, 22}, set(got))
+
+    def test_appearance_on_the_last_frames_before_a_cut_is_sampled(self):
+        for n in (1, 2, 3):
+            got, info = self._sampled(self._clip(40, set(range(20 - n, 20)), lambda i: DARK if i < 20 else MID))
+            self.assertEqual(info['scene_cuts'], [20])
+            self.assertTrue(set(range(20 - n, 20)) & set(got))
+
+    def test_a_still_shot_costs_only_the_grid(self):
+        got, info = self._sampled(self._clip(61, set()))
+        self.assertEqual((len(got), info['event_samples']), (11, 0))
+
+    def test_sensor_noise_is_not_an_event(self):
+        rng = np.random.default_rng(0)
+        level = [float(v) for v in rng.normal(DARK, 1.0, 61)]
+        got, info = self._sampled(self._clip(61, set(), lambda i: level[i]))
+        self.assertEqual(info['event_samples'], 0)
+
+    def test_every_unsampled_frame_matches_a_neighbouring_sample_in_every_cell(self):
+        from roop.sparse_range_scan import EVENT_DELTA_Y
+        rng = np.random.default_rng(1)
+        thumbs = np.cumsum(rng.normal(0, 3, (120, 36, 64)), axis=0).astype(np.float32) + 128
+        picked = sorted({0, 119, *__import__('roop.sparse_range_scan', fromlist=['x']).odd_frames(thumbs, 0, 119)})
+        for a, b in zip(picked, picked[1:]):
+            for k in range(a + 1, b):
+                near = np.minimum(abs(thumbs[k] - thumbs[a]), abs(thumbs[k] - thumbs[b]))
+                self.assertLessEqual(float(near.max()), EVENT_DELTA_Y)
 
 
 class ShotLedgerTest(unittest.TestCase):
