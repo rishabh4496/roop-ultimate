@@ -65,7 +65,7 @@ def render(clip, faulted, work, tag):
     try:
         out_dir = os.path.join(work, tag)
         os.makedirs(out_dir, exist_ok=True)
-        out, secs = C.render(clip, 'akansha', cfg.get('selected_enhancer', 'None') or 'None', out_dir,
+        out, secs = C.render(clip, 'birch', cfg.get('selected_enhancer', 'None') or 'None', out_dir,
                              cfg.get('swap_model', 'realswap'), mask, int(cfg.get('max_threads', 16)),
                              overrides={'sparse_auto_range': False})
     finally:

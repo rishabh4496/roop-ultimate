@@ -48,7 +48,7 @@ for _p in (APP, HERE):
 import fixtures                                                      # noqa: E402
 
 CLIPS = [("Love.mp4", 600), ("Weeds.mp4", 300), ("Monica Bellucci .mp4", 1500), ("b1.mp4", 800)]
-BANKS = ["sadaf", "anshita", "mahima"]
+BANKS = ["beech", "willow", "juniper"]
 BANK_DIR = "faceset-v1-backup-2026-09-03"
 ALPHA = 0.15
 

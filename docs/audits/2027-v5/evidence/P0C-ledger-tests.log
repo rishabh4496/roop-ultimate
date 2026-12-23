@@ -5,5 +5,5 @@ EXIT=0
 50 passed, 1 skipped in 5.18s
 Exception ignored in: <function Console.__del__ at 0x000001E742D13E20>
 Traceback (most recent call last):
-  File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pyreadline3\console\console.py", line 255, in __del__
+  File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pyreadline3\console\console.py", line 255, in __del__
 OSError: [WinError -1073741816] Windows Error 0xc0000008

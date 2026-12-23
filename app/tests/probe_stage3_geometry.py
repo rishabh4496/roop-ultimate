@@ -9,7 +9,7 @@ Runs the real pre-pass (`_precompute_temporal`) on a clip, then for the cached f
     scaling error on a vertical clip would be hundreds), and whether every cached point lies
     inside the frame.
 
-    env/Scripts/python.exe tests/probe_stage3_geometry.py --clip <mp4> --source akansha [--rotate 90] [--out f.json]
+    env/Scripts/python.exe tests/probe_stage3_geometry.py --clip <mp4> --source birch [--rotate 90] [--out f.json]
 """
 import argparse
 import collections
@@ -36,7 +36,7 @@ SNAP = {}
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--clip', required=True)
-    ap.add_argument('--source', default='akansha')
+    ap.add_argument('--source', default='birch')
     ap.add_argument('--samples', type=int, default=25)
     ap.add_argument('--out', default=None)
     args = ap.parse_args()

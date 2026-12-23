@@ -819,7 +819,7 @@ Traceback (most recent call last):
 PermissionError: a durable project is required for scoped render authorization
 __________________ test_plan_gop_boundaries_and_stream_copy ___________________
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_plan_gop_boundaries_and_s0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_plan_gop_boundaries_and_s0')
 
     def test_plan_gop_boundaries_and_stream_copy(tmp_path):
         source = tmp_path / "source.mp4"
@@ -866,17 +866,17 @@ command = ['D:\\ffmpeg\\bin\\ffmpeg.EXE', '-v', 'error', '-f', 'concat', '-safe'
                 Path(log_path).write_text((result.stdout or "") + "\n" + (result.stderr or ""), encoding="utf-8")
 >           raise RuntimeError(f"command failed ({result.returncode}): {' '.join(command)}\n"
                                f"{result.stdout[-1500:]}\n{result.stderr[-3000:]}")
-E           RuntimeError: command failed (4294967294): D:\ffmpeg\bin\ffmpeg.EXE -v error -f concat -safe 0 -i C:\Users\rishr\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-rishr\pytest-0\test_plan_gop_boundaries_and_s0\concat.txt -c copy C:\Users\rishr\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-rishr\pytest-0\test_plan_gop_boundaries_and_s0\joined.mp4
+E           RuntimeError: command failed (4294967294): D:\ffmpeg\bin\ffmpeg.EXE -v error -f concat -safe 0 -i C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-user\pytest-0\test_plan_gop_boundaries_and_s0\concat.txt -c copy C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-user\pytest-0\test_plan_gop_boundaries_and_s0\joined.mp4
 E           
-E           [in#0 @ 0000025142b13540] Impossible to open 'C:\Users\rishr\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\slice0.mp4'
+E           [in#0 @ 0000025142b13540] Impossible to open 'C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\slice0.mp4'
 E           [in#0 @ 0000025142b9f840] Error opening input: No such file or directory
-E           Error opening input file C:\Users\rishr\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-rishr\pytest-0\test_plan_gop_boundaries_and_s0\concat.txt.
+E           Error opening input file C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-user\pytest-0\test_plan_gop_boundaries_and_s0\concat.txt.
 E           Error opening input files: No such file or directory
 
 app\roop\distributed_render.py:191: RuntimeError
 ____ test_the_seam_check_passes_a_clean_concat_and_catches_a_missing_frame ____
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_the_seam_check_passes_a_c0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_the_seam_check_passes_a_c0')
 
     def test_the_seam_check_passes_a_clean_concat_and_catches_a_missing_frame(tmp_path):
         source = _gop_source(tmp_path)
@@ -914,11 +914,11 @@ command = ['D:\\ffmpeg\\bin\\ffmpeg.EXE', '-v', 'error', '-f', 'concat', '-safe'
                 Path(log_path).write_text((result.stdout or "") + "\n" + (result.stderr or ""), encoding="utf-8")
 >           raise RuntimeError(f"command failed ({result.returncode}): {' '.join(command)}\n"
                                f"{result.stdout[-1500:]}\n{result.stderr[-3000:]}")
-E           RuntimeError: command failed (4294967294): D:\ffmpeg\bin\ffmpeg.EXE -v error -f concat -safe 0 -i C:\Users\rishr\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-rishr\pytest-0\test_the_seam_check_passes_a_c0\concat.txt -c copy C:\Users\rishr\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-rishr\pytest-0\test_the_seam_check_passes_a_c0\joined.mp4
+E           RuntimeError: command failed (4294967294): D:\ffmpeg\bin\ffmpeg.EXE -v error -f concat -safe 0 -i C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-user\pytest-0\test_the_seam_check_passes_a_c0\concat.txt -c copy C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-user\pytest-0\test_the_seam_check_passes_a_c0\joined.mp4
 E           
-E           [in#0 @ 00000231f4743680] Impossible to open 'C:\Users\rishr\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\part0.mp4'
+E           [in#0 @ 00000231f4743680] Impossible to open 'C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\part0.mp4'
 E           [in#0 @ 00000231f47c5880] Error opening input: No such file or directory
-E           Error opening input file C:\Users\rishr\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-rishr\pytest-0\test_the_seam_check_passes_a_c0\concat.txt.
+E           Error opening input file C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\AC\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\Temp\pytest-of-user\pytest-0\test_the_seam_check_passes_a_c0\concat.txt.
 E           Error opening input files: No such file or directory
 
 app\roop\distributed_render.py:191: RuntimeError
@@ -1030,7 +1030,7 @@ portable\runtime\python\cpython-3.10.18-windows-x86_64-none\lib\shutil.py:624: i
     onerror(os.rmdir, path, sys.exc_info())
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-path = 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\roop_e2e_432q_jry'
+path = 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\roop_e2e_432q_jry'
 onerror = <function TemporaryDirectory._rmtree.<locals>.onerror at 0x000002EEE01D36D0>
 
     def _rmtree_unsafe(path, onerror):
@@ -1060,7 +1060,7 @@ onerror = <function TemporaryDirectory._rmtree.<locals>.onerror at 0x000002EEE01
                     onerror(os.unlink, fullname, sys.exc_info())
         try:
 >           os.rmdir(path)
-E           OSError: [WinError 145] The directory is not empty: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\roop_e2e_432q_jry'
+E           OSError: [WinError 145] The directory is not empty: 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\roop_e2e_432q_jry'
 
 portable\runtime\python\cpython-3.10.18-windows-x86_64-none\lib\shutil.py:622: OSError
 _________ NvofCreateFailureIsRecorded.test_the_swapper_records_it_too _________
@@ -1794,7 +1794,7 @@ ___________ test_project_load_checks_source_before_face_extraction ____________
 
 client = <starlette.testclient.TestClient object at 0x000002EFA0D9E320>
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFA0D9D6C0>
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_project_load_checks_sourc0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_project_load_checks_sourc0')
 
     def test_project_load_checks_source_before_face_extraction(client, monkeypatch, tmp_path):
         source_path = _oversized_png(tmp_path / "large-source.png")
@@ -1819,7 +1819,7 @@ ________ test_project_load_checks_target_before_entry_or_frame_refresh ________
 
 client = <starlette.testclient.TestClient object at 0x000002EFA0DC7460>
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFA0DC7EE0>
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_project_load_checks_targe0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_project_load_checks_targe0')
 
     def test_project_load_checks_target_before_entry_or_frame_refresh(client, monkeypatch, tmp_path):
         target_path = _oversized_png(tmp_path / "large-target.png")
@@ -1843,7 +1843,7 @@ ______________ test_project_resume_checks_target_before_dispatch ______________
 
 client = <starlette.testclient.TestClient object at 0x000002EFA0DDCC10>
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFA0DDDF90>
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_project_resume_checks_tar0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_project_resume_checks_tar0')
 
     def test_project_resume_checks_target_before_dispatch(client, monkeypatch, tmp_path):
         target_path = _oversized_png(tmp_path / "resume-target.png")
@@ -3095,7 +3095,7 @@ self = <tests.test_segment_custody.Custody testMethod=test_a_missing_slice_file_
         self._split()
         self._drain(timeout=60)
 >       os.remove(self._seg(3))
-E       FileNotFoundError: [WinError 3] The system cannot find the path specified: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\custody_out_w7nbxzpx\\.segments\\G1\\seg_0003_21_30.mp4'
+E       FileNotFoundError: [WinError 3] The system cannot find the path specified: 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\custody_out_w7nbxzpx\\.segments\\G1\\seg_0003_21_30.mp4'
 
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_segment_custody.py:244: FileNotFoundError
 ---------------------------- Captured stdout call -----------------------------
@@ -3109,7 +3109,7 @@ self = <tests.test_segment_custody.Custody testMethod=test_join_now_rebuilds_a_d
         self._drain(timeout=60)
         joined = os.path.join(self.out, "clip_joined.mp4")
 >       os.remove(joined)
-E       FileNotFoundError: [WinError 2] The system cannot find the file specified: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\custody_out_xm1495jx\\clip_joined.mp4'
+E       FileNotFoundError: [WinError 2] The system cannot find the file specified: 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\custody_out_xm1495jx\\clip_joined.mp4'
 
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_segment_custody.py:214: FileNotFoundError
 ---------------------------- Captured stdout call -----------------------------
@@ -3129,12 +3129,12 @@ G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_s
     before = {i: (os.path.getmtime(self._seg(i)), os.path.getsize(self._seg(i))) for i in (1, 2, 3)}
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-filename = 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\custody_out_ws4hdrcj\\.segments\\G1\\seg_0001_1_10.mp4'
+filename = 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\custody_out_ws4hdrcj\\.segments\\G1\\seg_0001_1_10.mp4'
 
     def getmtime(filename):
         """Return the last modification time of a file, reported by os.stat()."""
 >       return os.stat(filename).st_mtime
-E       FileNotFoundError: [WinError 3] The system cannot find the path specified: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\custody_out_ws4hdrcj\\.segments\\G1\\seg_0001_1_10.mp4'
+E       FileNotFoundError: [WinError 3] The system cannot find the path specified: 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\custody_out_ws4hdrcj\\.segments\\G1\\seg_0001_1_10.mp4'
 
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\portable\runtime\python\cpython-3.10.18-windows-x86_64-none\lib\genericpath.py:55: FileNotFoundError
 ---------------------------- Captured stdout call -----------------------------
@@ -3455,14 +3455,14 @@ self = <tests.test_stage15_identity_audit.ProjectSourceIdentitySurvivesRestore t
             api.list_files_process[:] = old_list
         ids = [fs._source_id for fs in roop_globals.INPUT_FACESETS]
 >       self.assertEqual(ids, [f"{os.path.abspath(image)}#face-1"])
-E       AssertionError: Lists differ: [] != ['C:\\Users\\rishr\\AppData\\Local\\Packag[129 chars]e-1']
+E       AssertionError: Lists differ: [] != ['C:\\Users\\user\\AppData\\Local\\Packag[129 chars]e-1']
 E       
 E       Second list contains 1 additional elements.
 E       First extra element 0:
-E       'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\stage15_project_tkw3n_fd\\two.png#face-1'
+E       'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\stage15_project_tkw3n_fd\\two.png#face-1'
 E       
 E       - []
-E       + ['C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\stage15_project_tkw3n_fd\\two.png#face-1']
+E       + ['C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\Temp\\stage15_project_tkw3n_fd\\two.png#face-1']
 
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_stage15_identity_audit.py:332: AssertionError
 ____________________________ test_feed_is_bgr_nhwc ____________________________
@@ -3999,7 +3999,7 @@ self = <tests.test_update_lock.UpdateActivityLeaseTests testMethod=test_direct_r
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_update_lock.py:280: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpt_7yx81q')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpt_7yx81q')
 path = None
 
     def acquire_update_lease(root: Path = ROOT, path: Path | None = None) -> ActivityLease:
@@ -4021,7 +4021,7 @@ self = <tests.test_update_lock.UpdateActivityLeaseTests testMethod=test_job_admi
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_update_lock.py:26: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmp0cfrqsxq')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmp0cfrqsxq')
 path = None
 
     def acquire_update_lease(root: Path = ROOT, path: Path | None = None) -> ActivityLease:
@@ -4094,7 +4094,7 @@ self = <tests.test_update_lock.UpdateActivityLeaseTests testMethod=test_queue_up
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_update_lock.py:363: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpstpg6wmf')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpstpg6wmf')
 path = None
 
     def acquire_update_lease(root: Path = ROOT, path: Path | None = None) -> ActivityLease:
@@ -4224,8 +4224,8 @@ path = None
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\update_manager.py:127: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpnn4fvv2r')
-path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpnn4fvv2r/snapshots/.transaction.lock')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpnn4fvv2r')
+path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpnn4fvv2r/snapshots/.transaction.lock')
 
     def acquire_update_lease(root: Path = ROOT, path: Path | None = None) -> ActivityLease:
         lease = try_acquire_activity_lease(root, path=path)
@@ -4300,8 +4300,8 @@ path = None
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\update_manager.py:127: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpo_t_m1_j')
-path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpo_t_m1_j/snapshots/.transaction.lock')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/openai.codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpo_t_m1_j')
+path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/tmpo_t_m1_j/snapshots/.transaction.lock')
 
     def acquire_update_lease(root: Path = ROOT, path: Path | None = None) -> ActivityLease:
         lease = try_acquire_activity_lease(root, path=path)
@@ -4626,7 +4626,7 @@ E           roop_v5_worktree_gen_update_manifest.ManifestError: app/provision_ru
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tools\gen_update_manifest.py:175: ManifestError
 ___________________________ test_dry_run_60_frames ____________________________
 
-temp_dir = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_dry_run_60_frames0')
+temp_dir = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_dry_run_60_frames0')
 
     def test_dry_run_60_frames(temp_dir: Path) -> BenchmarkRunResult:
         """Execute the 60-frame dry-run benchmark with 1 face selected."""
@@ -4766,7 +4766,7 @@ Warmup Frames     : 2 frames
 WARNING  roop.benchmark.hardware_probe:hardware_probe.py:173 System-memory telemetry is unavailable: PdhAddEnglishCounterW failed. Performance counters may be disabled.
 ______________________ test_subprocess_failure_handling _______________________
 
-temp_dir = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_subprocess_failure_handli0')
+temp_dir = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_subprocess_failure_handli0')
 
     def test_subprocess_failure_handling(temp_dir: Path) -> None:
         """Verify worker isolation and failure handling during aggressive thread counts.
@@ -4986,7 +4986,7 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
         except OSError:
             pass
 >       os.replace(tmp_path, key_path)
-E       PermissionError: [WinError 5] Access is denied: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\roop_ultimate\\.provenance.key.38624.tmp' -> 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\roop_ultimate\\provenance.key'
+E       PermissionError: [WinError 5] Access is denied: 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\roop_ultimate\\.provenance.key.38624.tmp' -> 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\roop_ultimate\\provenance.key'
 
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\pipeline\provenance.py:62: PermissionError
 _____ TestStage22CryptographicProvenance.test_zero_external_network_calls _____
@@ -5036,7 +5036,7 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
         except OSError:
             pass
 >       os.replace(tmp_path, key_path)
-E       PermissionError: [WinError 5] Access is denied: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\roop_ultimate\\.provenance.key.38624.tmp' -> 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\roop_ultimate\\provenance.key'
+E       PermissionError: [WinError 5] Access is denied: 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\roop_ultimate\\.provenance.key.38624.tmp' -> 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}\\roop_ultimate\\provenance.key'
 
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\face_engine\pipeline\provenance.py:62: PermissionError
 ________ TestStage27PreFlightLinter.test_target_faces_info_dimensions _________
@@ -5134,7 +5134,7 @@ __ test_history_and_project_reload_markers_facesets_and_restorers[beginning] __
 position = 'beginning'
 client = <starlette.testclient.TestClient object at 0x000002EFB34E7E50>
 ui_payloads = {'checkpoint': {'adaptive_enhancer_profile': 'BALANCED', 'ambient_shadow_match': 0, 'audio_offset_ms': 0, 'auto_bypass...profile': 'BALANCED', 'ambient_shadow_match': 0, 'audio_offset_ms': 0, 'auto_bypass_restorer_native_swap': False, ...}}
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_history_and_project_reloa0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_history_and_project_reloa0')
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFB0D3C4F0>
 
     @pytest.mark.parametrize("position", ["beginning", "after_first_restorer", "after_second_restorer"])
@@ -5229,7 +5229,7 @@ _ test_history_and_project_reload_markers_facesets_and_restorers[after_first_res
 position = 'after_first_restorer'
 client = <starlette.testclient.TestClient object at 0x000002EFA30A1090>
 ui_payloads = {'checkpoint': {'adaptive_enhancer_profile': 'BALANCED', 'ambient_shadow_match': 0, 'audio_offset_ms': 0, 'auto_bypass...profile': 'BALANCED', 'ambient_shadow_match': 0, 'audio_offset_ms': 0, 'auto_bypass_restorer_native_swap': False, ...}}
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_history_and_project_reloa1')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_history_and_project_reloa1')
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFA30A0310>
 
     @pytest.mark.parametrize("position", ["beginning", "after_first_restorer", "after_second_restorer"])
@@ -5324,7 +5324,7 @@ _ test_history_and_project_reload_markers_facesets_and_restorers[after_second_re
 position = 'after_second_restorer'
 client = <starlette.testclient.TestClient object at 0x000002EFB25D9CF0>
 ui_payloads = {'checkpoint': {'adaptive_enhancer_profile': 'BALANCED', 'ambient_shadow_match': 0, 'audio_offset_ms': 0, 'auto_bypass...profile': 'BALANCED', 'ambient_shadow_match': 0, 'audio_offset_ms': 0, 'auto_bypass_restorer_native_swap': False, ...}}
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_history_and_project_reloa2')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_history_and_project_reloa2')
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFB25DBEE0>
 
     @pytest.mark.parametrize("position", ["beginning", "after_first_restorer", "after_second_restorer"])
@@ -5471,7 +5471,7 @@ E       assert 0.2889588937163353 > 0.3
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_ultramax_e2e.py:315: AssertionError
 _ test_git_path_reconciliation_includes_dirty_and_untracked_but_omits_ignored _
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_git_path_reconciliation_i0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_git_path_reconciliation_i0')
 
     def test_git_path_reconciliation_includes_dirty_and_untracked_but_omits_ignored(tmp_path):
         root = tmp_path / "repo"
@@ -5481,7 +5481,7 @@ tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nq
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:323: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_git_path_reconciliation_i0/repo')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_git_path_reconciliation_i0/repo')
 args = ('init', '-q')
 result = CompletedProcess(args=['git', 'init', '-q'], returncode=128, stdout=b'', stderr=b'error: missing config value GIT_CONFIG_VALUE_0\nfatal: unable to parse command-line config\n')
 @py_assert1 = 128, @py_assert4 = 0
@@ -5498,7 +5498,7 @@ E        +  where 128 = CompletedProcess(args=['git', 'init', '-q'], returncode=
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:316: AssertionError
 _______ test_ledger_validator_rejects_git_changes_missing_from_receipts _______
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_ledger_validator_rejects_0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_ledger_validator_rejects_0')
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFB40E4CA0>
 
     def test_ledger_validator_rejects_git_changes_missing_from_receipts(tmp_path, monkeypatch):
@@ -5509,7 +5509,7 @@ monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFB40E4CA0>
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:378: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_ledger_validator_rejects_0/repo')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_ledger_validator_rejects_0/repo')
 args = ('init', '-q')
 result = CompletedProcess(args=['git', 'init', '-q'], returncode=128, stdout=b'', stderr=b'error: missing config value GIT_CONFIG_VALUE_0\nfatal: unable to parse command-line config\n')
 @py_assert1 = 128, @py_assert4 = 0
@@ -5526,7 +5526,7 @@ E        +  where 128 = CompletedProcess(args=['git', 'init', '-q'], returncode=
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:316: AssertionError
 ________ test_receipt_cannot_claim_unchanged_or_nonexistent_git_paths _________
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_receipt_cannot_claim_unch0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_receipt_cannot_claim_unch0')
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFB1B06800>
 
     def test_receipt_cannot_claim_unchanged_or_nonexistent_git_paths(tmp_path, monkeypatch):
@@ -5537,7 +5537,7 @@ monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFB1B06800>
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:424: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_receipt_cannot_claim_unch0/repo')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_receipt_cannot_claim_unch0/repo')
 args = ('init', '-q')
 result = CompletedProcess(args=['git', 'init', '-q'], returncode=128, stdout=b'', stderr=b'error: missing config value GIT_CONFIG_VALUE_0\nfatal: unable to parse command-line config\n')
 @py_assert1 = 128, @py_assert4 = 0
@@ -5554,7 +5554,7 @@ E        +  where 128 = CompletedProcess(args=['git', 'init', '-q'], returncode=
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:316: AssertionError
 ___ test_deferred_paths_hash_bind_added_modified_and_deleted_worktree_state ___
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_deferred_paths_hash_bind_0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_deferred_paths_hash_bind_0')
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFA315A7A0>
 
     def test_deferred_paths_hash_bind_added_modified_and_deleted_worktree_state(tmp_path, monkeypatch):
@@ -5565,7 +5565,7 @@ monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002EFA315A7A0>
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:496: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_deferred_paths_hash_bind_0/repo')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_deferred_paths_hash_bind_0/repo')
 args = ('init', '-q')
 result = CompletedProcess(args=['git', 'init', '-q'], returncode=128, stdout=b'', stderr=b'error: missing config value GIT_CONFIG_VALUE_0\nfatal: unable to parse command-line config\n')
 @py_assert1 = 128, @py_assert4 = 0
@@ -5582,7 +5582,7 @@ E        +  where 128 = CompletedProcess(args=['git', 'init', '-q'], returncode=
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:316: AssertionError
 _ test_deferred_paths_reject_stale_hashes_duplicates_overlap_and_past_owners __
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_deferred_paths_reject_sta0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_deferred_paths_reject_sta0')
 
     def test_deferred_paths_reject_stale_hashes_duplicates_overlap_and_past_owners(tmp_path):
         root = tmp_path / "repo"
@@ -5592,7 +5592,7 @@ tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nq
 G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\tests\test_v5_stage_ledger.py:547: 
 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
-root = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-rishr/pytest-0/test_deferred_paths_reject_sta0/repo')
+root = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{a4b4f0a1-1162-4d44-8a96-2f5dac44bbf6}/Temp/pytest-of-user/pytest-0/test_deferred_paths_reject_sta0/repo')
 args = ('init', '-q')
 result = CompletedProcess(args=['git', 'init', '-q'], returncode=128, stdout=b'', stderr=b'error: missing config value GIT_CONFIG_VALUE_0\nfatal: unable to parse command-line config\n')
 @py_assert1 = 128, @py_assert4 = 0

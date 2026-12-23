@@ -21,8 +21,8 @@
       "model_name": "ViT-B-16.pt",
       "model_family": "CLIP Vision / Feature Extractor",
       "format": "PyTorch (.pt)",
-      "path": "C:\\Users\\rishr\\.cache\\clip\\ViT-B-16.pt",
-      "relative_path": "C:\\Users\\rishr\\.cache\\clip\\ViT-B-16.pt",
+      "path": "C:\\Users\\user\\.cache\\clip\\ViT-B-16.pt",
+      "relative_path": "C:\\Users\\user\\.cache\\clip\\ViT-B-16.pt",
       "size_bytes": 350837078,
       "sha256": "5806e77cd80f8b59890b7e101eabd078d9fb84e6937f9e85e4ecb61988df416f",
       "reusable_in_stages": [],
@@ -32,8 +32,8 @@
       "model_name": "hififace_unofficial_256.fp16.onnx",
       "model_family": "Identity Swapper",
       "format": "ONNX",
-      "path": "C:\\Users\\rishr\\.cache\\roop-ultimate\\trt_cache\\fp16_models\\hififace_unofficial_256.fp16.onnx",
-      "relative_path": "C:\\Users\\rishr\\.cache\\roop-ultimate\\trt_cache\\fp16_models\\hififace_unofficial_256.fp16.onnx",
+      "path": "C:\\Users\\user\\.cache\\roop-ultimate\\trt_cache\\fp16_models\\hififace_unofficial_256.fp16.onnx",
+      "relative_path": "C:\\Users\\user\\.cache\\roop-ultimate\\trt_cache\\fp16_models\\hififace_unofficial_256.fp16.onnx",
       "size_bytes": 101951610,
       "sha256": "a8f0ae6c2d174beed5e182f1a6403ce335b86615c7d9893be63a35d90c437c9f",
       "reusable_in_stages": [
@@ -92,8 +92,8 @@
       "model_name": "1k3d68.onnx",
       "model_family": "Face Alignment / 3D Landmarks / Attribute",
       "format": "ONNX",
-      "path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\1k3d68.onnx",
-      "relative_path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\1k3d68.onnx",
+      "path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\1k3d68.onnx",
+      "relative_path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\1k3d68.onnx",
       "size_bytes": 143607619,
       "sha256": "df5c06b8a0c12e422b2ed8947b8869faa4105387f199c477af038aa01f9a45cc",
       "reusable_in_stages": [
@@ -134,8 +134,8 @@
       "model_name": "2d106det.onnx",
       "model_family": "Detector",
       "format": "ONNX",
-      "path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\2d106det.onnx",
-      "relative_path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\2d106det.onnx",
+      "path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\2d106det.onnx",
+      "relative_path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\2d106det.onnx",
       "size_bytes": 5030888,
       "sha256": "f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf",
       "reusable_in_stages": [
@@ -176,8 +176,8 @@
       "model_name": "det_10g.onnx",
       "model_family": "Detector",
       "format": "ONNX",
-      "path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\det_10g.onnx",
-      "relative_path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\det_10g.onnx",
+      "path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\det_10g.onnx",
+      "relative_path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\det_10g.onnx",
       "size_bytes": 16923827,
       "sha256": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
       "reusable_in_stages": [
@@ -274,8 +274,8 @@
       "model_name": "genderage.onnx",
       "model_family": "Face Alignment / 3D Landmarks / Attribute",
       "format": "ONNX",
-      "path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\genderage.onnx",
-      "relative_path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\genderage.onnx",
+      "path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\genderage.onnx",
+      "relative_path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\genderage.onnx",
       "size_bytes": 1322532,
       "sha256": "4fde69b1c810857b88c64a335084f1c3fe8f01246c9a191b48c7bb756d6652fb",
       "reusable_in_stages": [
@@ -316,8 +316,8 @@
       "model_name": "w600k_r50.onnx",
       "model_family": "Recognizer",
       "format": "ONNX",
-      "path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\w600k_r50.onnx",
-      "relative_path": "C:\\Users\\rishr\\.insightface\\models\\buffalo_l\\w600k_r50.onnx",
+      "path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\w600k_r50.onnx",
+      "relative_path": "C:\\Users\\user\\.insightface\\models\\buffalo_l\\w600k_r50.onnx",
       "size_bytes": 174383860,
       "sha256": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
       "reusable_in_stages": [
@@ -12169,8 +12169,8 @@
     ],
     "sample_archives_inspected": [
       {
-        "archive_path": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\akansha.fsz",
-        "relative_path": "app\\facesets\\akansha.fsz",
+        "archive_path": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\birch.fsz",
+        "relative_path": "app\\facesets\\birch.fsz",
         "size_bytes": 1088832,
         "sha256": "aecfade7b170decb7da242c83a79f09d97647bbaddec9ed08f29aa85fe075680",
         "container_format": "ZIP Archive (PK 03 04)",
@@ -12271,8 +12271,8 @@
         }
       },
       {
-        "archive_path": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\pragya.fsz",
-        "relative_path": "app\\facesets\\pragya.fsz",
+        "archive_path": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\sequoia.fsz",
+        "relative_path": "app\\facesets\\sequoia.fsz",
         "size_bytes": 5094745,
         "sha256": "8a92020af6bffe29febbb7c51b01fe7a2fb50f0a82b9963ef6d764a6f315c2f5",
         "container_format": "ZIP Archive (PK 03 04)",

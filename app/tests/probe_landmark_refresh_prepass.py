@@ -70,7 +70,7 @@ def score(ref, run):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clip", default="Weeds.mp4")
-    ap.add_argument("--source", default="akansha")
+    ap.add_argument("--source", default="birch")
     ap.add_argument("--frames", type=int, default=300)
     ap.add_argument("--k", type=int, default=4)
     ap.add_argument("--out", default=None)

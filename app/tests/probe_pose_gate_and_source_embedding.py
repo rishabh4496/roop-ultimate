@@ -50,7 +50,7 @@ for _p in (APP, HERE):
 import fixtures                                                      # noqa: E402
 
 BANK_DIR = "faceset-v1-backup-2026-09-03"
-SWEEP_BANKS = ["sadaf", "anshita", "mahima", "mahek"]     # proper -90..+90 sweeps (5-point yaw within ~8 deg)
+SWEEP_BANKS = ["beech", "willow", "juniper", "cedar"]     # proper -90..+90 sweeps (5-point yaw within ~8 deg)
 
 
 def unit(v):

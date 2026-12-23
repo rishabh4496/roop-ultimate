@@ -49,7 +49,7 @@
   "model_changes": [],
   "schema_version": 2,
   "tracked_file_hashes": {
-    "app/artifact_registry.json": "03fd576008d9c530da93185a9caab735673f8e264c120968740dc7abfff1ca17",
+    "app/artifact_registry.json": "0e0dc22bf6f25141fe8b5dce252aad7f0ae27c5ecda0acbfe9ff677fd4d5cb68",
     "app/install_state.py": "3c81f947002afdba5144ee4dc4868ddb2f515a3b49e7ed45c40cc4e463451d55",
     "app/model_manifest.json": "7078e33071356562053b89a3cfd6604bd03ac282446aebec943c8a2bc8251960",
     "app/provision_runtime.py": "adc1dd66ee9bb2b995050e196c628b46c213de095e217b24df04b8dcbf7bdb7d",

@@ -45,7 +45,7 @@ export default function Library() {
   const [bulkTag, setBulkTag] = useState('');
   const importInput = useRef(null);
   // The default name is the cast face's, without its file extension (a face loaded from the library is
-  // called "raunak.fsz"; saved under that it became "raunak.fsz.fsz").
+  // called "oak.fsz"; saved under that it became "oak.fsz.fsz").
   const selName = (sourceNameAt(studio, studio.selectedSource) || '').replace(/\.(fsz3d|fsz|jpe?g|png|webp|bmp)$/i, '') || null;
 
   const entries = useMemo(() => {

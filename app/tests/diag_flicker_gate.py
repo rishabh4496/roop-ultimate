@@ -18,7 +18,7 @@ pre-pass had already bound to that person.
 
 Usage:
     env/Scripts/python.exe tests/diag_flicker_gate.py --tag before \
-        --video "temp/api_uploads/<clip>.mp4" --source shambhavi \
+        --video "temp/api_uploads/<clip>.mp4" --source teak \
         --start 150000 --end 152000
 """
 

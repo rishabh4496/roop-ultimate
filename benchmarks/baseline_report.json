@@ -301,14 +301,14 @@
           "valid": true
         },
         "selection_version": 1796657782921,
-        "source_identity_id": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz",
+        "source_identity_id": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz",
         "target_media_id": "4e47885417954cf5b091ecf21a2ca612",
         "target_person_id": "tp_420cdd15b1884c98a77ff86e4167688c",
         "target_person_ids": [
           "tp_420cdd15b1884c98a77ff86e4167688c"
         ],
         "target_person_source_mapping": {
-          "tp_420cdd15b1884c98a77ff86e4167688c": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz"
+          "tp_420cdd15b1884c98a77ff86e4167688c": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz"
         },
         "target_reference_face_id": "tr_e57d7a6d43b4428897220a58231514c1"
       },
@@ -336,7 +336,7 @@
       ],
       "source_mapping_errors": [],
       "source_mapping_ids": [
-        "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz"
+        "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz"
       ],
       "swap_mode": "selected",
       "target_face_count": 41,
@@ -390,7 +390,7 @@
         "tp_420cdd15b1884c98a77ff86e4167688c"
       ],
       "target_person_source_mapping": {
-        "tp_420cdd15b1884c98a77ff86e4167688c": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz"
+        "tp_420cdd15b1884c98a77ff86e4167688c": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz"
       }
     },
     "num_swap_steps": 1,
@@ -450,14 +450,14 @@
         "valid": true
       },
       "selection_version": 1796657782921,
-      "source_identity_id": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz",
+      "source_identity_id": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz",
       "target_media_id": "4e47885417954cf5b091ecf21a2ca612",
       "target_person_id": "tp_420cdd15b1884c98a77ff86e4167688c",
       "target_person_ids": [
         "tp_420cdd15b1884c98a77ff86e4167688c"
       ],
       "target_person_source_mapping": {
-        "tp_420cdd15b1884c98a77ff86e4167688c": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz"
+        "tp_420cdd15b1884c98a77ff86e4167688c": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz"
       },
       "target_reference_face_id": "tr_e57d7a6d43b4428897220a58231514c1"
     },
@@ -485,8 +485,8 @@
     "sam2_model_size": "tiny",
     "saturation_match": 0,
     "selected_enhancer": "Restore Ultra",
-    "selected_source_id": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz",
-    "selected_source_name": "ashna.fsz",
+    "selected_source_id": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz",
+    "selected_source_name": "hazel.fsz",
     "selected_theme": "Monochrome",
     "selection_state": {
       "diagnostic": null,
@@ -509,10 +509,10 @@
     "show_mask_offsets": false,
     "skin_tone_warmth": 0,
     "source_mapping_ids": [
-      "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz"
+      "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz"
     ],
     "source_mapping_names": [
-      "ashna.fsz"
+      "hazel.fsz"
     ],
     "specular_highlight_recovery": 0,
     "stabilize_beta": 0.05,
@@ -585,7 +585,7 @@
       "tp_420cdd15b1884c98a77ff86e4167688c"
     ],
     "target_person_source_mapping": {
-      "tp_420cdd15b1884c98a77ff86e4167688c": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\ashna.fsz"
+      "tp_420cdd15b1884c98a77ff86e4167688c": "G:\\pinokio\\api\\roop-ultimate\\app\\facesets\\hazel.fsz"
     },
     "temporal_compositing": false,
     "temporal_compositing_cache_size": 256,

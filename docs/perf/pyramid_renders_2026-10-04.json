@@ -12,8 +12,8 @@
    "rows_csv": "b9546d61f1b179365fdba1085b999d8b47543acf33eda229057dc7c74fb297b2",
    "swap_audit": "==== SWAP AUDIT \u2014 why each detected face was or was not swapped ==== faces seen 296 100.0% swapped (identity lock) 296 100.0% of those, partly behind an object (masked, still swapped) 3 1.0%",
    "verdicts": [
-    "box 0 from the left (harjot): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to harjot anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames",
-    "box 1 from the left (mahek): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to mahek anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames"
+    "box 0 from the left (maple): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to maple anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames",
+    "box 1 from the left (cedar): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to cedar anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames"
    ],
    "failed_frames": 0,
    "detector_failed": 0,
@@ -40,8 +40,8 @@
    "rows_csv": "b9546d61f1b179365fdba1085b999d8b47543acf33eda229057dc7c74fb297b2",
    "swap_audit": "==== SWAP AUDIT \u2014 why each detected face was or was not swapped ==== faces seen 296 100.0% swapped (identity lock) 296 100.0% of those, partly behind an object (masked, still swapped) 3 1.0%",
    "verdicts": [
-    "box 0 from the left (harjot): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to harjot anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames",
-    "box 1 from the left (mahek): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to mahek anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames"
+    "box 0 from the left (maple): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to maple anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames",
+    "box 1 from the left (cedar): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to cedar anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames"
    ],
    "failed_frames": 0,
    "detector_failed": 0,
@@ -68,8 +68,8 @@
    "rows_csv": "b9546d61f1b179365fdba1085b999d8b47543acf33eda229057dc7c74fb297b2",
    "swap_audit": "==== SWAP AUDIT \u2014 why each detected face was or was not swapped ==== faces seen 296 100.0% swapped (identity lock) 296 100.0% of those, partly behind an object (masked, still swapped) 3 1.0%",
    "verdicts": [
-    "box 0 from the left (harjot): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to harjot anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames",
-    "box 1 from the left (mahek): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to mahek anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames"
+    "box 0 from the left (maple): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to maple anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames",
+    "box 1 from the left (cedar): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to cedar anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames"
    ],
    "failed_frames": 0,
    "detector_failed": 0,
@@ -96,8 +96,8 @@
    "rows_csv": "b9546d61f1b179365fdba1085b999d8b47543acf33eda229057dc7c74fb297b2",
    "swap_audit": "==== SWAP AUDIT \u2014 why each detected face was or was not swapped ==== faces seen 296 100.0% swapped (identity lock) 296 100.0% of those, partly behind an object (masked, still swapped) 3 1.0%",
    "verdicts": [
-    "box 0 from the left (harjot): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to harjot anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames",
-    "box 1 from the left (mahek): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to mahek anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames"
+    "box 0 from the left (maple): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to maple anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames",
+    "box 1 from the left (cedar): 100 frames, swapped 100 (100.0%), on/off transitions 0 WRONG FACESET APPLIED on 0 of 100 swaps attributed to cedar anywhere in frame (from the pipeline's own decision) output re-measured as the other person on 0 of 100 gradable frames"
    ],
    "failed_frames": 0,
    "detector_failed": 0,

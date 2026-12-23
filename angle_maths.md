@@ -6634,7 +6634,7 @@ def neutral_pitch(poses: Iterable[Tuple[float, float]]) -> float:
 
     5-point pitch is read against ONE reference head, so a person whose eye /
     nose / mouth proportions differ from it reads a constant offset: a level,
-    straight-on passport photo (app/facesets/anshita.png) solves to 19 deg "up"
+    straight-on passport photo (app/facesets/willow.png) solves to 19 deg "up"
     with the mouth closed (solve_pose_jaw_5pt: jaw -0.09, still 23 deg). The
     offset is anatomy, so it is the same in every frame of that person;
     subtracting their median removes it. Bins read pitch RELATIVE to this."""
@@ -8899,7 +8899,7 @@ def build(input_face_datas: List[Any], *, swap_mode: str, use_source_bank: bool,
 
         `face_poses` cannot be used to ask "which face is frontal": on a V1 set it
         holds `ensure_face_poses`' EPnP angles, where a frontal head reads yaw
-        ~ +-170 and pitch ~ -50 (measured on 5 banks in roop-keep; riya kansal:
+        ~ +-170 and pitch ~ -50 (measured on 5 banks in roop-keep; ash one:
         frontal 175.6, profile 99.8), so min(yaw^2 + pitch^2) picks the PROFILE.
         A V2 set's `face_poses` come from its metadata and are already canonical.
         V1 faces are solved from their own keypoints, the way a target is.

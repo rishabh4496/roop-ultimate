@@ -550,7 +550,7 @@ def _text(img, s, org, scale=0.5, color=(255, 255, 255), thick=1):
 
 def summary_card(info: Dict[str, Any], width: int, height: int) -> np.ndarray:
     img = np.full((height, width, 3), 24, np.uint8)
-    _text(img, "Recognition models on %s: harjot faceset swapped onto the main subject only" % info["meta"]["video"].split("/")[-1],
+    _text(img, "Recognition models on %s: maple faceset swapped onto the main subject only" % info["meta"]["video"].split("/")[-1],
           (30, 44), 0.8, (255, 255, 255), 2)
     cols = [("model", 30), ("ms/face", 330), ("faces/s", 430), ("pipeline fps", 540), ("subject %", 680), ("track recall %", 790),
             ("double-match %", 940), ("flips/1000", 1100), ("agree %", 1220), ("threshold", 1330)]
@@ -613,7 +613,7 @@ def render(a) -> int:
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=errlog, stderr=errlog)
     cap = cv2.VideoCapture(a.video)
     header = np.full((HEADER_H, out_w, 3), 24, np.uint8)
-    _text(header, "%s | harjot faceset swapped onto the main subject | the recognition model decides who is swapped | "
+    _text(header, "%s | maple faceset swapped onto the main subject | the recognition model decides who is swapped | "
           "green = swapped   red = subject-track face MISSED   gray = not swapped" % meta["video"].split("/")[-1],
           (12, 24), 0.55)
     missing_roi = 0
@@ -684,7 +684,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--video", required=True)
     p.add_argument("--work", required=True, help="working folder for intermediate data")
     p.add_argument("--models-dir", default=os.path.join(APP, "models"))
-    p.add_argument("--source", default=os.path.join(APP, "facesets", "harjot.fsz"), help="faceset (.fsz) to swap in")
+    p.add_argument("--source", default=os.path.join(APP, "facesets", "maple.fsz"), help="faceset (.fsz) to swap in")
     p.add_argument("--threads", type=int, default=4, help="swap workers")
     p.add_argument("--min-track-faces", type=int, default=20, help="analyze: faces (>=80 px) a track needs to join the subject search")
     p.add_argument("--frames", type=int, default=0, help="limit to the first N frames (0 = all)")

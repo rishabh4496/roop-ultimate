@@ -1,4 +1,4 @@
-Detection of a 2-D perspective-warped frontal faceset photo (anushree.png, 220 px sprite on the
+Detection of a 2-D perspective-warped frontal faceset photo (aspen.png, 220 px sprite on the
 synthetic landscape, app/env python, tensorrt/realswap, 2026-10-20). A warp is NOT a 3-D head turn;
 this is why the verification clip uses real head footage (angle.mp4) for its steep-profile entry.
 

@@ -112,7 +112,7 @@ export function payloadSummary(payload) {
  * What a job swaps in, for the card and the drawer: per person for a "Selected people" job (its
  * source_mapping_names, one per target person, null = left untouched), else the one faceset it names.
  * A multi-person job used to show only its source_name - the faceset that happened to be selected when
- * it was queued - so a job swapping simran and akansha read "raunak.fsz → clip".
+ * it was queued - so a job swapping sycamore and birch read "oak.fsz → clip".
  * Returns { short, people: [{ person, name }] | null }.
  */
 export function jobSources(job) {

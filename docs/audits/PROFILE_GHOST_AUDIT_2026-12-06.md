@@ -279,7 +279,7 @@ F1 is the structural fix for the still-frame ghost and the only one that gives l
 
 ## Limits of this audit
 
-- One source identity (harjot) and one temporal clip (s7, a CG character). The still-frame zones
+- One source identity (maple) and one temporal clip (s7, a CG character). The still-frame zones
   cover 12 clips but only 44 non-outlier faces.
 - The three s7 renders ran once each, in one order; they are used for image differences, not speed.
   The fps figures in their logs are not a measurement.

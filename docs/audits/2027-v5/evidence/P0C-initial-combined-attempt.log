@@ -6,7 +6,7 @@ FFFFFFFF...FFFFFFF..FF.........................                          [100%]
 ================================== FAILURES ===================================
 ________ test_cross_stage_ownership_conflict_and_declared_shared_path _________
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Temp/pytest-of-user/pytest-79/test_cross_stage_ownership_con0')
 
     def test_cross_stage_ownership_conflict_and_declared_shared_path(tmp_path):
         a = receipt(tmp_path, "P0A", ownership=[{"path":"src/a.py","owner":"one"}])
@@ -22,7 +22,7 @@ tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest
 >       assert run(lp,mp).valid
 E       AssertionError: assert False
 E        +  where False = ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C').valid
-E        +    where ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C') = run(WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0/ledger.json'), WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0/manifest.json'))
+E        +    where ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C') = run(WindowsPath('C:/Users/user/AppData/Local/Temp/pytest-of-user/pytest-79/test_cross_stage_ownership_con0/ledger.json'), WindowsPath('C:/Users/user/AppData/Local/Temp/pytest-of-user/pytest-79/test_cross_stage_ownership_con0/manifest.json'))
 
 tests\test_v5_stage_ledger.py:247: AssertionError
 _ FixtureHookTests.test_the_insightface_face_really_cannot_be_pickled_directly _
@@ -2008,7 +2008,7 @@ app\roop\engine3d\topology.py:152: RuntimeError
 =========================== short test summary info ===========================
 FAILED tests/test_v5_stage_ledger.py::test_cross_stage_ownership_conflict_and_declared_shared_path - AssertionError: assert False
  +  where False = ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C').valid
- +    where ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C') = run(WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0/ledger.json'), WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-79/test_cross_stage_ownership_con0/manifest.json'))
+ +    where ValidationResult(valid=False, errors=['P0B: required tier absent, duplicated, or not PASS: L2'], next_stage='P0C') = run(WindowsPath('C:/Users/user/AppData/Local/Temp/pytest-of-user/pytest-79/test_cross_stage_ownership_con0/ledger.json'), WindowsPath('C:/Users/user/AppData/Local/Temp/pytest-of-user/pytest-79/test_cross_stage_ownership_con0/manifest.json'))
 FAILED app/tests/test_quality_harness.py::FixtureHookTests::test_the_insightface_face_really_cannot_be_pickled_directly - ModuleNotFoundError: No module named 'insightface'
 FAILED app/tests/test_quality_harness.py::BenchmarkLabellingTests::test_audit_skips_a_missing_model_rather_than_running_another_file_under_its_name - ModuleNotFoundError: No module named 'onnx'
 FAILED app/tests/test_3dmm_pose_solver.py::test_target_pose_uses_target_beta_and_jaw_cannot_move_rigid_pose[0.0-0.0] - RuntimeError: SciPy is required for sparse topology and harmonic-mask solves

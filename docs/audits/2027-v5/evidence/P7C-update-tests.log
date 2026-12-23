@@ -18,10 +18,10 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 input = None, capture_output = True, timeout = None, check = True
 popenargs = (['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', ...],)
-kwargs = {'cwd': 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmp0m3pgk03', 'stderr': -1, 'stdout': -1, 'text': True}
+kwargs = {'cwd': 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmp0m3pgk03', 'stderr': -1, 'stdout': -1, 'text': True}
 process = <Popen: returncode: 128 args: ['git', '-c', 'user.name=t', '-c', 'user.email...>
 stdout = ''
-stderr = "Cloning into 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+stderr = "Cloning into 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
 retcode = 128
 
     def run(*popenargs,
@@ -91,7 +91,7 @@ retcode = 128
             if check and retcode:
 >               raise CalledProcessError(retcode, process.args,
                                          output=stdout, stderr=stderr)
-E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmp0m3pgk03\\origin.git', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmp0m3pgk03\\author']' returned non-zero exit status 128.
+E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmp0m3pgk03\\origin.git', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmp0m3pgk03\\author']' returned non-zero exit status 128.
 
 G:\pinokio\bin\miniforge\lib\subprocess.py:526: CalledProcessError
 _ SyncBranchTests.test_a_branch_that_main_has_overtaken_moves_the_device_to_main _
@@ -114,10 +114,10 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 input = None, capture_output = True, timeout = None, check = True
 popenargs = (['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', ...],)
-kwargs = {'cwd': 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpx3ashdoz', 'stderr': -1, 'stdout': -1, 'text': True}
+kwargs = {'cwd': 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpx3ashdoz', 'stderr': -1, 'stdout': -1, 'text': True}
 process = <Popen: returncode: 128 args: ['git', '-c', 'user.name=t', '-c', 'user.email...>
 stdout = ''
-stderr = "Cloning into 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+stderr = "Cloning into 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
 retcode = 128
 
     def run(*popenargs,
@@ -187,7 +187,7 @@ retcode = 128
             if check and retcode:
 >               raise CalledProcessError(retcode, process.args,
                                          output=stdout, stderr=stderr)
-E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpx3ashdoz\\origin.git', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpx3ashdoz\\author']' returned non-zero exit status 128.
+E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpx3ashdoz\\origin.git', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpx3ashdoz\\author']' returned non-zero exit status 128.
 
 G:\pinokio\bin\miniforge\lib\subprocess.py:526: CalledProcessError
 ______ SyncBranchTests.test_branch_missing_on_origin_falls_back_to_main _______
@@ -208,10 +208,10 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 input = None, capture_output = True, timeout = None, check = True
 popenargs = (['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', ...],)
-kwargs = {'cwd': 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmplqvig2tc', 'stderr': -1, 'stdout': -1, 'text': True}
+kwargs = {'cwd': 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmplqvig2tc', 'stderr': -1, 'stdout': -1, 'text': True}
 process = <Popen: returncode: 128 args: ['git', '-c', 'user.name=t', '-c', 'user.email...>
 stdout = ''
-stderr = "Cloning into 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+stderr = "Cloning into 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
 retcode = 128
 
     def run(*popenargs,
@@ -281,7 +281,7 @@ retcode = 128
             if check and retcode:
 >               raise CalledProcessError(retcode, process.args,
                                          output=stdout, stderr=stderr)
-E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmplqvig2tc\\origin.git', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmplqvig2tc\\author']' returned non-zero exit status 128.
+E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmplqvig2tc\\origin.git', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmplqvig2tc\\author']' returned non-zero exit status 128.
 
 G:\pinokio\bin\miniforge\lib\subprocess.py:526: CalledProcessError
 _____ SyncBranchTests.test_device_on_a_working_branch_follows_it_not_main _____
@@ -302,10 +302,10 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 input = None, capture_output = True, timeout = None, check = True
 popenargs = (['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', ...],)
-kwargs = {'cwd': 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpwmkm2lmu', 'stderr': -1, 'stdout': -1, 'text': True}
+kwargs = {'cwd': 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpwmkm2lmu', 'stderr': -1, 'stdout': -1, 'text': True}
 process = <Popen: returncode: 128 args: ['git', '-c', 'user.name=t', '-c', 'user.email...>
 stdout = ''
-stderr = "Cloning into 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+stderr = "Cloning into 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
 retcode = 128
 
     def run(*popenargs,
@@ -375,7 +375,7 @@ retcode = 128
             if check and retcode:
 >               raise CalledProcessError(retcode, process.args,
                                          output=stdout, stderr=stderr)
-E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpwmkm2lmu\\origin.git', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpwmkm2lmu\\author']' returned non-zero exit status 128.
+E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpwmkm2lmu\\origin.git', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpwmkm2lmu\\author']' returned non-zero exit status 128.
 
 G:\pinokio\bin\miniforge\lib\subprocess.py:526: CalledProcessError
 ________ SyncBranchTests.test_diverged_device_fails_instead_of_merging ________
@@ -396,10 +396,10 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 input = None, capture_output = True, timeout = None, check = True
 popenargs = (['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', ...],)
-kwargs = {'cwd': 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpxajuxxao', 'stderr': -1, 'stdout': -1, 'text': True}
+kwargs = {'cwd': 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpxajuxxao', 'stderr': -1, 'stdout': -1, 'text': True}
 process = <Popen: returncode: 128 args: ['git', '-c', 'user.name=t', '-c', 'user.email...>
 stdout = ''
-stderr = "Cloning into 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+stderr = "Cloning into 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
 retcode = 128
 
     def run(*popenargs,
@@ -469,7 +469,7 @@ retcode = 128
             if check and retcode:
 >               raise CalledProcessError(retcode, process.args,
                                          output=stdout, stderr=stderr)
-E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpxajuxxao\\origin.git', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpxajuxxao\\author']' returned non-zero exit status 128.
+E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpxajuxxao\\origin.git', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpxajuxxao\\author']' returned non-zero exit status 128.
 
 G:\pinokio\bin\miniforge\lib\subprocess.py:526: CalledProcessError
 _ SyncBranchTests.test_local_edits_to_tracked_files_are_stashed_not_lost_and_do_not_block _
@@ -490,10 +490,10 @@ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 input = None, capture_output = True, timeout = None, check = True
 popenargs = (['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', ...],)
-kwargs = {'cwd': 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpstle9vvg', 'stderr': -1, 'stdout': -1, 'text': True}
+kwargs = {'cwd': 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpstle9vvg', 'stderr': -1, 'stdout': -1, 'text': True}
 process = <Popen: returncode: 128 args: ['git', '-c', 'user.name=t', '-c', 'user.email...>
 stdout = ''
-stderr = "Cloning into 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+stderr = "Cloning into 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-47... not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
 retcode = 128
 
     def run(*popenargs,
@@ -563,7 +563,7 @@ retcode = 128
             if check and retcode:
 >               raise CalledProcessError(retcode, process.args,
                                          output=stdout, stderr=stderr)
-E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpstle9vvg\\origin.git', 'C:\\Users\\rishr\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpstle9vvg\\author']' returned non-zero exit status 128.
+E               subprocess.CalledProcessError: Command '['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'clone', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpstle9vvg\\origin.git', 'C:\\Users\\user\\AppData\\Local\\Packages\\openai.codex_2p2nqsd0c76g0\\AC\\#!sandbox.{801a6742-c6ad-4732-a86c-5f945eb70961}\\Temp\\tmpstle9vvg\\author']' returned non-zero exit status 128.
 
 G:\pinokio\bin\miniforge\lib\subprocess.py:526: CalledProcessError
 ============================== warnings summary ===============================

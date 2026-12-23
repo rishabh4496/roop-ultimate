@@ -2547,7 +2547,7 @@ fall back to the full frame). This clip has both people in shot nearly throughou
 (ROI crops) far more than cause 2 (a person out of shot); the gain on footage where someone leaves is UNMEASURED.
 
 **End-to-end is NOT comparable and must not be quoted.** The swap rate flipped, deterministically in both reps:
-1.5% (24 of 1559) exhaustive vs 57.9% (904 of 1561) with the fix. The faceset used (`akansha`) is not the
+1.5% (24 of 1559) exhaustive vs 57.9% (904 of 1561) with the fix. The faceset used (`birch`) is not the
 person in this clip (best track distance p0=0.92 against a 0.75 gate), so the identity assignment sits on a
 decision boundary and a 1-face / 3-gap-fill difference in detections tipped it. That is a property of a
 wrong-person faceset, not evidence the fix is better or worse - but it also means recall parity is NOT proven.

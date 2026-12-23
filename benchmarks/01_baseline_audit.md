@@ -28,7 +28,7 @@ Target: 50,000 frames / 1,800 s = **27.78 fps end to end = 36.0 ms per frame, ev
 |---|---|
 | Clip | The user's own job of 2026-12-07: `app/temp/api_uploads/Exe0bw21psqmoriginal.mp4`, H.264 1280x720 30/1 CFR, 55,961 frames, AAC audio |
 | Slice | **frames 0–2999 (exactly 3,000)**, set through the project's in/out points (the source file is not re-encoded) |
-| Source | `app/facesets/ashna.fsz` (one source, no blend) |
+| Source | `app/facesets/hazel.fsz` (one source, no blend) |
 | Project | a copy of `app/projects/4a6e3d52e08144a2.roop` (the user's project for this clip): only the id, in/out range and output name were changed |
 | Settings | the project's own settings, unchanged: detection **Selected face** (1 target person, identity lock on), `hyperswap` (TensorRT mixed), **Restore Ultra** (RestoreFormer++, TensorRT, profile FAST), mask **RealityUX** (BiSeNet + occluder), retinaface_r50 640 px at threshold 0.60, temporal detection on, stabilizers face/landmarks/mask/enhancer/HF texture on, `hevc_nvenc` quality 14 preset p5, audio kept |
 | Threads | project: `auto_thread_selection` (7); the runtime optimizer raised it to **10 workers** in both runs |

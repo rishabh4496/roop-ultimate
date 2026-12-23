@@ -5,7 +5,7 @@ Hooks ProcessMgr: records the frame index of every `process_face` call (a face a
 pasted) and keeps the `stage2_frame_plan` the pre-pass sealed. A frame that swaps but is not
 in the plan is a swap a plan-driven skip would delete.
 
-    env/Scripts/python.exe tests/probe_stage3_plan_coverage.py --clip <mp4> --source akansha [--sparse]
+    env/Scripts/python.exe tests/probe_stage3_plan_coverage.py --clip <mp4> --source birch [--sparse]
 """
 import argparse
 import json
@@ -32,7 +32,7 @@ SEEN_FRAMES = set()
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--clip', required=True)
-    ap.add_argument('--source', default='akansha')
+    ap.add_argument('--source', default='birch')
     ap.add_argument('--enhancer', default='GPEN Realistic')
     ap.add_argument('--sparse', action='store_true')
     ap.add_argument('--out', default=None)

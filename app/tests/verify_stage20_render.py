@@ -24,7 +24,7 @@ The verdict is quantitative and its basis is stated: the swapper's response to t
 midpoint; it is checked against the crossover the CALIBRATED response predicts, with a tolerance.
 
 Run from app/, one render at a time, nothing else on the GPU:
-    env/Scripts/python.exe tests/verify_stage20_render.py [--clip PATH] [--a akansha] [--b raunak] [--out DIR]
+    env/Scripts/python.exe tests/verify_stage20_render.py [--clip PATH] [--a birch] [--b oak] [--out DIR]
 """
 from __future__ import annotations
 
@@ -116,8 +116,8 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--clip", default=None)
-    ap.add_argument("--a", default="akansha")
-    ap.add_argument("--b", default="raunak")
+    ap.add_argument("--a", default="birch")
+    ap.add_argument("--b", default="oak")
     ap.add_argument("--threads", type=int, default=8)
     # Default libx264, not the user's hevc_nvenc: at HEAD (Stage 18, fc89a31) segment_writer passes `lut_path` to
     # NVHardwareVideoWriter, which does not accept it, so every NVENC render dies in the writer. The identity path under

@@ -3,7 +3,7 @@
 the entry of `AdaptiveLandmarkSmoother.smooth`) and as CACHED after the shipped smoothing, plus the never-smoothed
 `landmark_3d_68`. Saved as an .npz so candidate filters can be compared offline on identical data.
 
-    app/env/Scripts/python.exe app/tests/probe_stage25_capture.py <clip.mp4> <out.npz> [--source akansha]
+    app/env/Scripts/python.exe app/tests/probe_stage25_capture.py <clip.mp4> <out.npz> [--source birch]
 
 The pre-pass is stopped as soon as it returns (a BaseException the pipeline's own `except Exception` cannot
 swallow), so no swap pass is rendered.
@@ -33,7 +33,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('clip')
     ap.add_argument('out')
-    ap.add_argument('--source', default='akansha')
+    ap.add_argument('--source', default='birch')
     args = ap.parse_args()
 
     raw = {}                                         # (track, frame) -> (kps, lm106)

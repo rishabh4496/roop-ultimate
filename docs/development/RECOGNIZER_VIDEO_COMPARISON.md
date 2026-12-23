@@ -2,13 +2,13 @@
 
 Tool: `app/tools/compare_recognition_swap.py` (phases `collect`, `analyze`, `swap`, `render`).
 Clip: `D:\Monica Bellucci .mp4` (7,647 frames, 1280x720, 30 fps, 4.2 min; the file name has a space before `.mp4`).
-Source: `facesets/harjot.fsz`. Output: a 3x2 grid video with each model's decisions, live speed figures and an 8-second
+Source: `facesets/maple.fsz`. Output: a 3x2 grid video with each model's decisions, live speed figures and an 8-second
 summary card (not committed: 183 MB). Numbers: [`recognizer_video_comparison_2026-10.json`](recognizer_video_comparison_2026-10.json).
 
 ## What each panel is
 
 Every panel is the same video. Each model decides, per detected face, "is this the main subject?" by cosine distance to
-a reference built from its OWN embeddings of 24 exemplar faces; the faces it accepts get harjot swapped in, the rest stay
+a reference built from its OWN embeddings of 24 exemplar faces; the faces it accepts get maple swapped in, the rest stay
 untouched. So the only thing that differs between panels is the recognition model: who it swapped, who it missed, and who
 it swapped by mistake. The swap itself is always the swapper's w600k identity (`roop/swap_identity.py`).
 
@@ -25,7 +25,7 @@ it swapped by mistake. The swap itself is always the swapper's w600k identity (`
   on this clip: 0.700 w600k, 0.698 AdaFace, 0.704 Glint-R100/antelopev2, 0.631 MobileFaceNet, 0.557 SFace.
 * **Swap:** the 5,388 faces that at least one model accepted were swapped independently from the original frame through the
   real `ProcessMgr.process_face` (swapper, mask, enhancer as configured), saved as lossless crops, and composited per panel.
-  Verified by identity, not pixels: re-detected faces in a 150-crop sample have a mean cosine to harjot of 0.695 (min 0.475)
+  Verified by identity, not pixels: re-detected faces in a 150-crop sample have a mean cosine to maple of 0.695 (min 0.475)
   against 0.025 for the same regions of the original video.
 * **Decisions are per frame with no temporal smoothing.** The real pipeline adds tracking on top and would hide some of these
   differences; only w600k and AdaFace are wired into its matching, so the other four panels are an offline emulation of what
@@ -92,7 +92,7 @@ swapped counters carry the comparison.
 ```
 python tools/compare_recognition_swap.py collect  --video V --work W --models-dir <models>   # ~6.5 min, GPU otherwise idle
 python tools/compare_recognition_swap.py analyze  --video V --work W                         # writes tracks_sheet.png: check the subject
-python tools/compare_recognition_swap.py swap     --video V --work W --source facesets/harjot.fsz
+python tools/compare_recognition_swap.py swap     --video V --work W --source facesets/maple.fsz
 python tools/compare_recognition_swap.py render    --video V --work W --out grid.mp4
 ```
 Unit tests for the metrics, track stitching and compositing: `app/tests/test_compare_recognition_swap.py`.

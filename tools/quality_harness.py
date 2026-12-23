@@ -75,7 +75,7 @@ FLAT_KEYS = ("identity_cos", "identity_delta_vs_reference", "ssim", "psnr_db", "
 YAW_BINS = ((0.0, 20.0), (20.0, 45.0), (45.0, 75.0), (75.0, 181.0))      # degrees of |yaw|
 # A swapped face is graded only where the reference swapped it and its crop is not shared with a neighbour
 # (the same exclusion tests/two_face_video.py applies, for the same reason).
-EXTRA_CLIPS = {"s7": {"rel": "single/s7.mp4", "sources": "harjot", "window": (0, 600),
+EXTRA_CLIPS = {"s7": {"rel": "single/s7.mp4", "sources": "maple", "window": (0, 600),
                       "capture": None, "capture_face": None}}
 
 

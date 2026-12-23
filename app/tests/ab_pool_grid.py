@@ -47,7 +47,7 @@ import baseline_snapshot as bs                                   # noqa: E402
 import baseline_controlled as bc                                 # noqa: E402
 
 SPECS = dict(bs.CLIPS)
-SPECS["s7"] = {"rel": "single/s7.mp4", "sources": "harjot", "window": (0, 600),
+SPECS["s7"] = {"rel": "single/s7.mp4", "sources": "maple", "window": (0, 600),
                "capture": None, "capture_face": None}
 WINDOWS = {"d4": (0, 1000), "s7": (0, 600)}          # s7.mp4 has 600 frames: all of them
 REJECT_VRAM_PCT = 92.0

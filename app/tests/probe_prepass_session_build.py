@@ -171,7 +171,7 @@ def summarize(job, t_start, t_end):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clip", required=True)
-    ap.add_argument("--source", default="akansha")
+    ap.add_argument("--source", default="birch")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--frames", type=int, default=150)
     ap.add_argument("--out", default=None)

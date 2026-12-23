@@ -77,7 +77,7 @@ indistinguishable) and the labelling of the other benchmark tools.
 ## Results: full-scale run (2026-10-09, RTX 4070, 69.5 min wall)
 
 Reference: hyperswap, `trt_precision=fp32`, `ROOP_SWAP_FP32=1`, 300 frames per clip, lossless x264 encode, one pinned
-stabilizer geometry. Candidates: the shipped `mixed` TRT precision with each swapper. Source: harjot. Recognizer:
+stabilizer geometry. Candidates: the shipped `mixed` TRT precision with each swapper. Source: maple. Recognizer:
 AdaFace (independent of the pipeline's w600k). Every figure below is generated from
 `app/output/quality_full/quality_report.json` (also embedded in `benchmarks/baselines/benchmark_stage5_hyperswap.json`).
 

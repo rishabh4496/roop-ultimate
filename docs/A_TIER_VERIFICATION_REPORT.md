@@ -36,7 +36,7 @@ Static AST/regex inspection across `app/roop/`, `app/core/`, `app/api.py`, `app/
 
 ## 2. Quantitative A-Tier Verification Results (RTX 4070, Live Config)
 
-Live `app/config.yaml` profile: `swap_model=hyperswap`, `selected_enhancer=GPEN 256`, `mask_engine=RealityUX`, `detector_engine=retinaface_r50`, `provider=tensorrt`, `threads=20`, source=`app/facesets/akansha.fsz` (multi-angle `.fsz`).
+Live `app/config.yaml` profile: `swap_model=hyperswap`, `selected_enhancer=GPEN 256`, `mask_engine=RealityUX`, `detector_engine=retinaface_r50`, `provider=tensorrt`, `threads=20`, source=`app/facesets/birch.fsz` (multi-angle `.fsz`).
 
 ### 2.1 Core Metrics Summary
 

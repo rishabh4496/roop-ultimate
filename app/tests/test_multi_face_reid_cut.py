@@ -233,7 +233,7 @@ class TestFaceBankAndMultiTargetMapping(unittest.TestCase):
                 self.processing_request = {
                     'target_person_ids': ['tp_a', 'tp_b'],
                     'target_person_source_mapping': {
-                        'tp_a': 'G:\\facesets\\gargee.fsz',
+                        'tp_a': 'G:\\facesets\\alder.fsz',
                         'tp_b': 'G:\\facesets\\other.fsz',
                     },
                     'source_index_mapping': [1, 0],
@@ -251,7 +251,7 @@ class TestFaceBankAndMultiTargetMapping(unittest.TestCase):
             def __init__(self):
                 self.processing_request = {
                     'target_person_ids': ['tp_x'],
-                    'target_person_source_mapping': {'tp_x': 'G:\\facesets\\gargee.fsz'},
+                    'target_person_source_mapping': {'tp_x': 'G:\\facesets\\alder.fsz'},
                     'source_index_mapping': [0],
                 }
                 self.target_person_ids = ['tp_x']

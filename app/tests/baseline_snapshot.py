@@ -50,13 +50,13 @@ import telemetry as tel                # noqa: E402
 # cut off by the wall clock (a time-bounded scan is a different fixture on a
 # slower minute); the seed frame it chose is printed in the log and recorded.
 CLIPS = {
-    "d4":   {"rel": "double/d4.mp4", "sources": "harjot,ashna", "window": (0, 600),
+    "d4":   {"rel": "double/d4.mp4", "sources": "maple,hazel", "window": (0, 600),
              "capture": 4930, "capture_face": None},
-    "d1":   {"rel": "double/d1.mp4", "sources": "harjot,shambhavi", "window": (0, 0),
+    "d1":   {"rel": "double/d1.mp4", "sources": "maple,teak", "window": (0, 0),
              "capture": None, "capture_face": None},
-    "d6":   {"rel": "double/d6.mp4", "sources": "harjot,mahek", "window": (0, 0),
+    "d6":   {"rel": "double/d6.mp4", "sources": "maple,cedar", "window": (0, 0),
              "capture": None, "capture_face": None},
-    "Love": {"rel": "Love.mp4", "sources": "harjot", "window": (1100, 1700),
+    "Love": {"rel": "Love.mp4", "sources": "maple", "window": (1100, 1700),
              "capture": 3024, "capture_face": 0},
 }
 ORDER = ["d4", "d1", "d6", "Love"]

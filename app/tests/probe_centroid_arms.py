@@ -1,10 +1,10 @@
-"""Does a different centroid for the harjot SOURCE faceset swap closer to harjot?
+"""Does a different centroid for the maple SOURCE faceset swap closer to maple?
 
-    env/Scripts/python.exe tests/probe_harjot_centroid_arms.py [--source harjot] [--max-targets 12]
+    env/Scripts/python.exe tests/probe_centroid_arms.py [--source maple] [--max-targets 12]
 
 Measurement only. Same method as probe_pose_gate_and_source_embedding.py --section source
 (leave-one-out, AdaFace scored, swapper latent cache deleted per arm) but the SOURCE is one
-bank (harjot) swapped onto plates of OTHER people, and the arms are centroid variants built
+bank (maple) swapped onto plates of OTHER people, and the arms are centroid variants built
 from the kept photos:
 
   mean      production: unit mean of all kept photos' embeddings
@@ -57,7 +57,7 @@ def build_arms(raw, yaws):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--source", default="harjot")
+    ap.add_argument("--source", default="maple")
     ap.add_argument("--max-targets", type=int, default=12)
     ap.add_argument("--source-dir", default=os.path.join(APP, "facesets"))
     args = ap.parse_args()
@@ -90,7 +90,7 @@ def main():
 
     root = fixtures.clip_dir(BANK_DIR, required=True)
     names = sorted(n[:-4] for n in os.listdir(root) if n.endswith(".fsz")
-                   and not n.startswith(("harjot", "gargee_v2")) and n[:-4] != args.source)
+                   and not n.startswith(("maple", "alder_v2")) and n[:-4] != args.source)
     names = names[:args.max_targets]
     print("targets:", names, flush=True)
 
@@ -125,8 +125,8 @@ def main():
                     allp[(yb, arm)].append(float(unit(e) @ ada_all))
         print("done", tn, flush=True)
 
-    for title, res in (("PRIMARY: AdaFace cosine to the HELD-OUT pose-matched harjot photo", held),
-                       ("SECONDARY: AdaFace cosine to the mean of ALL harjot photos", allp)):
+    for title, res in (("PRIMARY: AdaFace cosine to the HELD-OUT pose-matched maple photo", held),
+                       ("SECONDARY: AdaFace cosine to the mean of ALL maple photos", allp)):
         print("\n" + title)
         print("target |yaw|    n    " + "  ".join("%8s" % a for a in ARMS))
         for yb in (0, 45, 90):

@@ -6,7 +6,7 @@ Renders one clip with `sparse_auto_range` ON through the production harness and 
 snapshot, so "Stage 1 ran, Stage 2 ran, Stage 3 ran, progress moved, skipped_frames_pct was set" is read
 off the output rather than assumed.
 
-    env/Scripts/python.exe tests/probe_stage_telemetry_e2e.py --clip <mp4> --source akansha --out <json>
+    env/Scripts/python.exe tests/probe_stage_telemetry_e2e.py --clip <mp4> --source birch --out <json>
 """
 import argparse
 import json
@@ -45,7 +45,7 @@ def sample():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--clip', required=True)
-    ap.add_argument('--source', default='akansha')
+    ap.add_argument('--source', default='birch')
     ap.add_argument('--enhancer', default='GPEN Realistic')
     ap.add_argument('--out', default=None)
     args = ap.parse_args()

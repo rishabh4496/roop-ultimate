@@ -16,7 +16,7 @@ drift / identity / ghost columns the angle sweeps use. Arms:
   front_30   on, the shipped default threshold (30 deg)
   front_60   on, only past 60 deg -- the "extreme yaw only" gate
 
-    app/env/Scripts/python.exe tests/frontalize_yaw_bench.py --faceset akansha
+    app/env/Scripts/python.exe tests/frontalize_yaw_bench.py --faceset birch
 """
 import argparse
 import csv
@@ -49,7 +49,7 @@ def band(yaw):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--faceset", default="akansha")
+    ap.add_argument("--faceset", default="birch")
     ap.add_argument("--clips", default=None,
                     help="glob; default angle.mp4 + angle_inverted.mp4 via fixtures")
     ap.add_argument("--stride", type=int, default=2)

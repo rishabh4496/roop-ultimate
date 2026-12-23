@@ -12,7 +12,7 @@ angles about the face centre (replicated border, canvas enlarged so no corner is
 detector + recogniser on the rotated image, and report cos(embedding at roll r, embedding at roll 0) and the
 roll the five-point solver reads back (so a "rotation that was not detected" cannot pass as invariance).
 
-    app/env/Scripts/python.exe app/tests/probe_source_roll_invariance.py --sources ashna,akansha,anushree
+    app/env/Scripts/python.exe app/tests/probe_source_roll_invariance.py --sources hazel,birch,aspen
 """
 import argparse
 import json
@@ -50,7 +50,7 @@ def unit(v):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument('--sources', default='ashna,akansha,anushree')
+    ap.add_argument('--sources', default='hazel,birch,aspen')
     ap.add_argument('--out', default=None)
     args = ap.parse_args()
 

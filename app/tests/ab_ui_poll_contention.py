@@ -42,7 +42,7 @@ import baseline_snapshot as bs                                   # noqa: E402
 import baseline_controlled as bc                                 # noqa: E402
 import fixtures                                                  # noqa: E402
 
-EXTRA = {"s7": {"rel": "single/s7.mp4", "sources": "harjot", "window": (0, 600),
+EXTRA = {"s7": {"rel": "single/s7.mp4", "sources": "maple", "window": (0, 600),
                 "capture": None, "capture_face": None}}
 
 # (progress pollers, progress interval s, live-frame pollers, live interval s, range readers, range interval s, range bytes)

@@ -484,7 +484,7 @@ def main():
     sub = ap.add_subparsers(dest='section', required=True)
     a = sub.add_parser('interval')
     a.add_argument('--clip', required=True)
-    a.add_argument('--source', default='akansha')
+    a.add_argument('--source', default='birch')
     a.add_argument('--ks', default='1,1,2,4,8')
     a.add_argument('--frames', type=int, default=900)
     a.add_argument('--out', default=None)

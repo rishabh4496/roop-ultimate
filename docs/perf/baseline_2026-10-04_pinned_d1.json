@@ -70,7 +70,7 @@
     0,
     0
    ],
-   "sources": "harjot,shambhavi",
+   "sources": "maple,teak",
    "threads": 10,
    "machine_before": {
     "available_ram_mb": 16750.5,
@@ -89,7 +89,7 @@
     "--video",
     "G:\\pinokio\\roop-keep\\double\\d1.mp4",
     "--sources",
-    "harjot,shambhavi",
+    "maple,teak",
     "--start",
     "0",
     "--end",
@@ -216,8 +216,8 @@
    ],
    "bench_config": "[bench] swap_model=hyperswap mask_engine=DFL XSeg enhancer=Restore Ultra provider=tensorrt adaptive_profile=BALANCED color_transfer=lct threads=10 tracking=True swap_model_mask=0.0 merger_clarity=1.0 identity_detail=0.0 target_appearance=False target_strength=0.75 target_alpha=0.3 temporal_compositing=False compositing_strength=0.65 temporal_quality=False quality_logging=False",
    "person_verdicts": [
-    "  box 0 from the left (harjot): 418 frames, swapped 347 (83.0%), on/off transitions 40\n      WRONG FACESET APPLIED on 0 of 312 swaps attributed to harjot anywhere in frame (from the pipeline's own decision)\n      output re-measured as the other person on 59 of 346 gradable frames\n",
-    "  box 1 from the left (shambhavi): 418 frames, swapped 418 (100.0%), on/off transitions 0\n      WRONG FACESET APPLIED on 0 of 416 swaps attributed to shambhavi anywhere in frame (from the pipeline's own decision)\n      output re-measured as the other person on 0 of 404 gradable frames\n"
+    "  box 0 from the left (maple): 418 frames, swapped 347 (83.0%), on/off transitions 40\n      WRONG FACESET APPLIED on 0 of 312 swaps attributed to maple anywhere in frame (from the pipeline's own decision)\n      output re-measured as the other person on 59 of 346 gradable frames\n",
+    "  box 1 from the left (teak): 418 frames, swapped 418 (100.0%), on/off transitions 0\n      WRONG FACESET APPLIED on 0 of 416 swaps attributed to teak anywhere in frame (from the pipeline's own decision)\n      output re-measured as the other person on 0 of 404 gradable frames\n"
    ],
    "swap_audit": "==== SWAP AUDIT \u2014 why each detected face was or was not swapped ====\n  faces seen                                                         1279  100.0%\n    of those, crop shared with the face beside it                      44    3.4%\n    of those, gap-filled                                               22    1.7%\n  swapped (identity lock)                                            1147   89.7%\n    of those, partly behind an object (masked, still swapped)        1143   89.4%\n  veto: far from assigned person                                       92    7.2%\n  refused by the track veto, before any threshold                      92    7.2%\n  veto: source used twice in frame                                     22    1.7%\n  no track entry matched                                               18    1.4%\n  discarded: the swap put the face somewhere it was not                18    1.4%\n  fallback missed (this person's source already used this frame)       14    1.1%\n  fallback missed (over match threshold)                               13    1.0%\n  refused: crop shared with the face beside it                         13    1.0%\n  -> 150 of 1279 detected faces (11.7%) were NOT swapped.\n     18 of those were swapped and then DISCARDED by the outcome check, which pastes the original face back \u2014 a refusal like any other as far as the output is concerned. ROOP_VERIFY_SWAP=0 turns it off.\n     Frames where a face was found but left un-swapped are what reads as flicker. The largest refusal line above is the gate to loosen.\n     Of those, 13 were refused for distance alone, and this is how far past the match threshold (0.75) their BEST candidate sat:\n       within 1.05x the threshold (0.79):       0  (  0.0% of them)\n       within 1.10x the threshold (0.83):       0  (  0.0% of them)\n       within 1.20x the threshold (0.90):       4  ( 30.8% of them)\n       within 1.50x the threshold (1.12):      13  (100.0% of them)\n       within 2.00x the threshold (1.50):      13  (100.0% of them)\n       median refusal sits at 1.21x the threshold (0.91).",
    "stage_timing_block": "==== STAGE TIMING (ROOP_PROFILE) \u2014 wall-clock summed across worker threads ====\n  stage                total   share    calls   ms/call\n  frame_total        332.23s   38.1%      418   794.81\n  enhance             99.12s   11.4%     1147    86.42\n  blend               79.47s    9.1%     1147    69.28\n  stabilize           75.62s    8.7%     6882    10.99\n  swap                62.48s    7.2%     1147    54.47\n  mask                50.75s    5.8%     2294    22.12\n  track_detect        44.58s    5.1%      418   106.66\n  detection           44.58s    5.1%      418   106.65\n  verify              23.56s    2.7%     1147    20.54\n  track_wait          21.18s    2.4%      415    51.04\n  lighting            21.09s    2.4%     2294     9.20\n  decode               8.10s    0.9%      418    19.38\n  enhance_recombine     4.27s    0.5%     1147     3.72\n  alignment            3.13s    0.4%     1147     2.73\n  encode               1.52s    0.2%      418     3.63\n  track_decode         0.20s    0.0%      418     0.48\n  track_consume        0.18s    0.0%      415     0.44\n  encode_finalize      0.14s    0.0%        1   142.12\n  faceset_lookup       0.00s    0.0%     1147     0.00",
