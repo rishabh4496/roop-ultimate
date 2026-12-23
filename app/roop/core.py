@@ -1723,6 +1723,13 @@ def _failed_pictures(name: str, expected: int) -> str:
     return refused
 
 
+def _never_written(entry) -> None:
+    """A video without a result fails the job, even when the other videos of the job are fine."""
+    from roop import finalize_output
+    roop.globals.last_finalize.append(finalize_output.refused(
+        entry.finalname, '', f'{os.path.basename(entry.filename)}: no video was written'))
+
+
 def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                   *, preserve_processing_state=False, defer_provenance=False) -> None:
     global clip_text, process_mgr
@@ -1894,6 +1901,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         # Frame extraction produced no output — ffmpeg likely failed above.
                         # Log and skip this video rather than crashing on temp_frame_paths[0].
                         update_status(f'Frame extraction failed for {os.path.basename(v.filename)}, skipping...')
+                        _never_written(v)
                         continue
 
                     # Save unswapped originals BEFORE run_batch overwrites them in-place.
@@ -2065,6 +2073,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
 
                 elif is_streaming_only == False and not stopped:
                     update_status(f'Failed processing {os.path.basename(v.finalname)}!')
+                    _never_written(v)
                 elapsed_time = time() - start_processing
                 if stopped:
                     # Partial render: report what was actually saved, skip the runtime

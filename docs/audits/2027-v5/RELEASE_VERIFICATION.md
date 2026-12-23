@@ -1,160 +1,218 @@
-# RELEASE_VERIFICATION (V5 lenient-gate edition)
+# Release verification — V5, stages P0A to P8G
 
-Generated from `docs/audits/2027-v5/stage-ledger.json` and the stage receipts; nothing here is hand-edited.
-Ledger-pinned (original) playbook SHA-256 `23165f0ab9097af940deb91480c07b7af718354e16194d8f693cc51d6e2d654c`; live root lenient playbook SHA-256 `95855a9bd72ba5db29725564ba3eca4046f49ef2aeeb668490c4908bb489cc2b`; manifest SHA-256 `ca7aa91b1e696c0179643c0e308f1c3baaa7ea9fa597431d82dd21096e679a39`;
-ledger SHA-256 `d383472cb2c957cddcec389e7b76d853d6240a6a781a7dd03832103c6825e05e`.
+**Recorded:** 2026-12-23, branch `v5-p8g-release`, on top of `v5-p8f-finalize` (`89ac68c`). The code described is the commit that contains this page.
 
-## Release decision
+**Stage: `PASS_WITH_LIMITS`. Public release: `BLOCKED`.** A finished stage is not permission to ship. Nothing here is merged to `main`.
 
-**BLOCKED / UNVERIFIED for shipping.** 42 of 42 stages are bound in the ledger (`PASS`, `PASS_WITH_LIMITS`, and `PASS_CORE_WITH_OPTIONAL_BLOCKERS` are all accepted for a *stage*; a stage pass is not permission to ship). Physical RTX 4070 / RTX 3060 Laptop / CPU-only / multi-GPU runs, 600-frame counterbalanced A/B with null controls, long-run soaks, clean-host live updates, and production publisher trust remain unverified.
+This replaces the generated report of 2026-12-21 (git history). `P8G.json` is that pass's receipt and is unchanged.
 
-## Per-profile qualification matrix
+## 1. Decision per configuration
 
-| Target profile | Shipping status | Notes |
+| Configuration | Decision | Why |
 |---|---|---|
-| Windows x64, CPU-only CI / non-GPU unit baseline | **PARTIAL / PASS_WITH_LIMITS** | See P7D / P8A–P8F receipts for exact non-GPU counts and residuals; missing optional deps/weights stay explicit. |
-| Windows x64, RTX 4070 Desktop 12 GB | **UNVERIFIED** | No physical 600-frame counterbalanced A/B, null control, or soak run recorded in this ledger. |
-| Windows x64, RTX 3060 Laptop 6 GB | **UNVERIFIED** | Separate target; TensorRT not admitted; no physical hardware run or RSS gate closure recorded. |
-| Linux / macOS / AMD / DirectML / Multi-GPU | **UNVERIFIED** | No platform-native smoke or performance evidence recorded. |
-| Clean-host install / live update / publisher trust | **UNVERIFIED / BLOCKED** | No production publisher trust store/key/origin provisioned (fails closed). |
+| This PC: Windows 11, RTX 4070 12 GB, the 20 model files the owner approved | `PASS_WITH_LIMITS` | rendered and measured below. No camera footage, no judgement by a person |
+| Same PC, processor only | `PASS_WITH_LIMITS` | works after a fix in this stage, at about 12 seconds per frame. 20 frames only |
+| RTX 3060 Laptop 6 GB | `UNVERIFIED` | never run |
+| Desktop 3060 12 GB, 3070, newer cards | `UNVERIFIED` | never run |
+| AMD, DirectML, macOS, Linux with a GPU | `UNVERIFIED` | never run |
+| More than one GPU | `UNVERIFIED` | this PC has one. P8F tested the logic with stand-ins and two chunks on one card |
+| Clean-machine install, offline install, live update | `UNVERIFIED` | needs a clean machine. Update refuses anyway until a publisher key exists |
+| Public release with free models | `BLOCKED` | no swapper and recognition pair has rights that allow it: 0 of 126 registry entries are `STRICT_FREE` |
+| Optional cinema and 3D engines | `NOT_APPLICABLE` | disabled. None is installed and no licence was reviewed |
 
-## Stage table
+## 2. Before a public release
 
-| Stage | Receipt status | Passed | Failed | Skipped | Gates UNVERIFIED/NOT_RUN |
+1. A swap model and its recognition model with rights that allow distribution, or an owner's decision to ship without them.
+2. A publisher key and trust store ([RELEASE_SIGNING.md](../../RELEASE_SIGNING.md)), then one live update and rollback.
+3. An install on a clean machine.
+4. Camera footage of people who agreed to it, judged by a person.
+5. The live browser tests and one render started from the page. Both need the owner's own permission step.
+6. A run on each card that is to be named as supported.
+
+## 3. What was run for this stage
+
+| Check | Result |
+|---|---|
+| Full non-GPU suite, `pytest -m "not gpu" -rfE`, 30 parts, five at a time | 10,433 passed, 0 failed, 75 skipped, 2 expected failures, 361 GPU tests not run |
+| P4C challenge scenes on the final code, RTX 4070, two real people | 8 of 8 clean: every selected face that could be seen was swapped, none with the wrong source, no unselected face changed. In 16 frames of the half-out-of-frame scene too little showed to confirm the source, as in P4C |
+| Playbook reference programs | 6 of 6, 105 tests passed. They prove formulas, not the app. Log SHA-256 `100440579f9d…` |
+| `face_engine/tests -m "not gpu"` | 130 passed, 5 skipped, 173 GPU tests not run, 1 failed: `xseg_3.onnx` is refused because its rights are not admitted (known since P7D) |
+| `compileall app face_engine` | exit 0 |
+| V2 `lint`, `typecheck`, `types:check`, `atier:check`, `build`, `verify:offline`, `test:render-checks` | all exit 0; 414 render checks |
+| V2 `test:e2e`, mock engine | 172 passed, 0 failed, in three groups |
+| Settings through the real app (`verify:atier`) | 60 of 60 round trips; settings file unchanged |
+| V2 `test:e2e:live` | **not run**: needs the owner's permission step |
+| `--benchmark-mode regression`, `pytest -m perf` | **not run**: they use stock footage of other people and have no baseline for this PC. Section 4 takes their place |
+| Quality lock | renewed: the scenes above were rendered with exactly the locked files, [P8G.CHALLENGE-MATRIX.json](evidence/checks/P8G.CHALLENGE-MATRIX.json). `make_quality_lock.py --check` passes. It had not matched since P6D |
+| `validate_v5_stage_ledger.py` | **fails**, as since P7D (452 errors): it describes the 2026-12-21 tree. Old receipts were not rewritten to make it pass |
+| Independent review (one Haiku agent, not the author) | 8 findings, section 6 |
+
+## 4. RTX 4070, measured
+
+1280x720, two real people, `hyperswap` with Restore Ultra on TensorRT, 20 threads, stabiliser chunk fixed at 512 MB. "Old" is P7D (`6d2712f`), "new" is P8F.
+
+**Speed: neutral.** 600 frames per run, order old-new-new-old, then new-old-old-new:
+
+| | Run 1 | Run 2 | Run 3 | Run 4 | Mean |
 |---|---|---|---|---|---|
-| P0A | PASS_WITH_LIMITS | 0 | 2 | 0 | 0 |
-| P0B | PASS_WITH_LIMITS | 42 | 0 | 7 | 0 |
-| P0C | PASS_WITH_LIMITS | 491 | 0 | 2 | 0 |
-| P0D | PASS_WITH_LIMITS | 40 | 4 | 1 | 0 |
-| P1A | PASS_WITH_LIMITS | 106 | 0 | 1 | 0 |
-| P1B | PASS_WITH_LIMITS | 124 | 0 | 1 | 0 |
-| P1C | PASS_WITH_LIMITS | 83 | 0 | 3 | 0 |
-| P1D | PASS_WITH_LIMITS | 102 | 0 | 0 | 0 |
-| P1E | PASS_WITH_LIMITS | 18 | 0 | 0 | 0 |
-| P1F | PASS_WITH_LIMITS | 87 | 0 | 0 | 0 |
-| P1G | PASS_WITH_LIMITS | 27 | 0 | 0 | 0 |
-| P2A | PASS_WITH_LIMITS | 86 | 0 | 0 | 0 |
-| P2B | PASS_WITH_LIMITS | 162 | 0 | 0 | 0 |
-| P2C | PASS_WITH_LIMITS | 200 | 0 | 5 | 2 |
-| P2D | PASS_WITH_LIMITS | 163 | 0 | 8 | 2 |
-| P3A | PASS_WITH_LIMITS | 247 | 0 | 14 | 2 |
-| P3B | PASS_WITH_LIMITS | 193 | 0 | 0 | 2 |
-| P3C | PASS_CORE_WITH_OPTIONAL_BLOCKERS | 99 | 0 | 1 | 2 |
-| P4A | PASS_WITH_LIMITS | 254 | 0 | 0 | 1 |
-| P4B | PASS_WITH_LIMITS | 122 | 0 | 0 | 2 |
-| P4C | PASS_WITH_LIMITS | 402 | 0 | 9 | 2 |
-| P5A | PASS_WITH_LIMITS | 0 | 0 | 0 | 2 |
-| P5B | PASS_WITH_LIMITS | 0 | 0 | 0 | 2 |
-| P5C | PASS_WITH_LIMITS | 0 | 0 | 0 | 2 |
-| P5D | PASS_WITH_LIMITS | 0 | 0 | 0 | 2 |
-| P5E | PASS_WITH_LIMITS | 57 | 0 | 1 | 2 |
-| P5F | PASS_WITH_LIMITS | 0 | 0 | 0 | 2 |
-| P6A | PASS_WITH_LIMITS | 95 | 0 | 0 | 1 |
-| P6B | PASS_WITH_LIMITS | 191 | 0 | 0 | 1 |
-| P6C | PASS_WITH_LIMITS | 93 | 0 | 0 | 1 |
-| P6D | PASS_WITH_LIMITS | 122 | 0 | 0 | 1 |
-| P7A | PASS_WITH_LIMITS | 182 | 0 | 1 | 0 |
-| P7B | PASS_WITH_LIMITS | 76 | 0 | 1 | 1 |
-| P7C | PASS_WITH_LIMITS | 156 | 0 | 1 | 0 |
-| P7D | PASS_WITH_LIMITS | 97 | 0 | 3 | 1 |
-| P8A | PASS_WITH_LIMITS | 141 | 0 | 3 | 0 |
-| P8B | PASS_WITH_LIMITS | 202 | 0 | 0 | 1 |
-| P8C | PASS_WITH_LIMITS | 199 | 0 | 0 | 0 |
-| P8D | PASS_WITH_LIMITS | 170 | 0 | 7 | 1 |
-| P8E | PASS_WITH_LIMITS | 251 | 0 | 1 | 1 |
-| P8F | PASS_WITH_LIMITS | 257 | 0 | 0 | 1 |
-| P8G | PASS_WITH_LIMITS | 0 | 0 | 0 | 1 |
+| Old, swap-stage fps | 5.91 (first run of the day) | 6.86 | 6.80 | 6.95 | 6.63 |
+| New, swap-stage fps | 6.87 | 7.16 | 5.90 | 6.60 | 6.63 |
 
-Counts sum the gates recorded in each receipt. Receipts written before the lenient edition use their original field set.
+Runs of the same code differ by up to 21%, so nothing smaller could be seen. P8's changes are kept because they fix faults, not for speed.
 
-## Carried forward (UNVERIFIED / NOT_RUN / limits)
+**Picture: unchanged.** Each frame is scored by its worst 32-pixel block, in dB.
 
-- **P2C**: Calibrated association margins and FAR/FRR on consented subject-disjoint pairs (no corpus; multi-person routes without a qualified margin stay withheld)
-- **P2C**: Real multi-actor / bystander-intrusion clips and independent human review (L4)
-- **P2C**: Default w600k recognition artifact stays blocked/incompatible; no restricted fallback
-- **P2C**: Earlier independent review FAIL was on the pre-fix snapshot; not re-run under the lenient bar (single-agent self-check)
-- **P2D**: OwnershipReceipt, classify_ownership/allowed_edit_mask and ContactHysteresis are tested contracts with no ProcessMgr caller yet; runtime behaviour is unchanged
-- **P2D**: Hard protection on the actual composed output (P2D.HARD_PROTECTION) stays UNVERIFIED
-- **P2D**: Optional SAM2/depth support, cross-resolution resample and performance measurement not built
-- **P2D**: occlusion masking default-ON is pre-existing behaviour, unchanged
-- **P3A**: validate_swap_output is a tested refusal gate with no paste-path caller: production already casts the swap output to uint8 and runs watchdog.check_tensor, which was not verified to refuse a paste
-- **P3A**: Model inventory, registry parity, pose references and UI/API truth items not done
-- **P3A**: No real model/GPU run (L3-L5)
-- **P3B**: compositor.protected_compose implements the protected algebra (exact plate restore, NaN only checked where it contributes) with 5 tests but has no production caller; the existing alpha*(1-stage4_keep) protection stays the active path
-- **P3B**: Vacated-silhouette repair, ordered multi-layer weights and the failure taxonomy are not built
-- **P3B**: ProcessMgr.py edit this session: renamed a loop variable so the faces-name AST guard passes (no behaviour change)
-- **P3C**: CapabilityRegistry.supports() and the EngineAdapter prepare/render/close ABI exist with tests; no adapter implements it
-- **P3C**: Optional research slots are disabled placeholders; FREE_PUBLIC can never admit them
-- **P3C**: No provider route, memory/cancel semantics or batch/preview contract for optional engines
-- **P4A**: decide_temporal_step (now with a restart trigger) has no ProcessMgr/procmgr_tracking caller
-- **P4A**: One-Euro discretisation and the flow/smoother residual metrics were not reviewed or measured
-- **P4A**: Dense-flow and mask warp residual gates not run on real media
-- **P4B**: QualityEvent (12 statuses; VERIFIED_APPLIED only with independent evidence) has no runtime emitter yet
-- **P4B**: Applied-source review diagnostics not produced
-- **P4C**: P4C.QUALITY_LOCK.json digests working-tree files (many uncommitted changes) and goes stale when any listed file changes
-- **P4C**: fixture split hashes, runtime config digest, legal route and reviewer proof carried forward UNVERIFIED
-- **P5A**: Transaction rules (engine/transactions.js: jobPhase, acceptSnapshot, previewIsCurrent) are tested and previewIsCurrent is consumed by studio.js requestPreview; acceptSnapshot has no consumer because the engine sends no snapshot seq/generation yet
-- **P5A**: Idempotency keys with fingerprint conflict, a durable backend ledger, a verifier receipt and a server-validated command envelope are not built (backend work)
-- **P5A**: Live multi-tab / reload browser runs NOT_RUN
-- **P5B**: Added a skip-to-content link and main landmark; routes, hash deep links, Alt shortcuts, offline fonts and reduced motion already existed
-- **P5B**: Responsive docking (Split.jsx), a single semantic layout API, 4.5:1 contrast and zoom/viewport audits not done
-- **P5B**: Skip-link e2e test written but NOT_RUN; manual assistive-technology audit NOT_RUN
-- **P5C**: 12 workstation styles exist as token tiers (colours, radii, type, motion durations, a few panel rules) with a deck, Alt+[ / Alt+], persistence and a 320 ms curtain; they are NOT layout-topology adapters (no rails/islands/transport restructuring)
-- **P5C**: Only Georgia is used as the serif fallback; Instrument Serif / Space Grotesk / Plex are not bundled; style 01 keeps the current look rather than the playbook's #0D0E11
-- **P5C**: 120-cell screenshot tour, human visual review, forced-colours, 200% zoom and touch cells NOT_RUN
-- **P5D**: twoStep (used by Outputs bulk delete), pixelMath.screenToImage (used by Loupe), motionGovernor and detent exist with 36 + existing render checks; toBacking/fitRect/imageToScreen have no caller yet
-- **P5D**: Kinetic instrumentation, diagnostic Step 1/2 sweep, spring/frequency math, pointer RAF manager and telemetry-driven render governor not built
-- **P5D**: Live GPU overhead and presented-frame p95 NOT_RUN; the bulk-delete two-step flow was not exercised in a browser
-- **P5E**: Model Center is a read-only capability join: no install/repair/cancel flow, no per-option rights or disk reserve, no Reverify (there is no re-hash route)
-- **P5E**: Render Observatory shows only counters the engine supplies; S1-S4 lanes, bottleneck and redacted diagnostics export not built
-- **P5E**: RecoveryDesk is read-only over /api/projects (response shape assumed from e2e fixtures, not verified live); the review desk and Outputs verification are not built
-- **P5E**: Live-backend E2E NOT_RUN
-- **P5F**: Python oracle port (ui_v5_oracle), repo-gates JSON evidence, ui-matrix screenshots, live cold start and the independent review seat not produced
-- **P5F**: npm ci and Playwright NOT_RUN; typecheck NOT_RUN
-- **P5F**: UI handoff summary published at docs/audits/2027-v5/UI_HANDOFF.md
-- **P6A**: render_plan.py (RenderPlan, snapshot hash, migrate_project, command_key/decide_command) is tested but has no caller: wiring migrate_project into project_io.load_project would reject today's project_version 0 files, so it was left out
-- **P6A**: No path allowlist/relink, fast-fingerprint vs full-digest split, journal bounding or autosave restore work
-- **P6B**: queue_transitions.py (transition table, record_commit exactly-once ledger, validate_intervals) has no caller in routes_queue.py / distributed_render.py; queue state names would need a mapping (PREPARING/PROCESSING -> RUNNING, INTERRUPTED/RECOVERABLE -> RECOVERY_REQUIRED)
-- **P6B**: RUNNING is one state, not per-stage RUNNING_{stage}
-- **P6C**: review_events.py (ReviewEvent, append-only log, review_queue ordering) has no API route or UI consumer
-- **P6C**: Privacy/retention scope for review events not defined
-- **P6D**: pts_rescale.py (Fraction rescale with explicit tie policy, audio sample check, rotation/PAR metadata, export receipt schema) is not called by finalize_output / distributed_render
-- **P6D**: FCPXML/EDL/OTIO interchange not built
-- **P7A**: OS-wide egress denial and OS-level decoder sandboxing were not available or demonstrated.
-- **P7A**: Real remote HTTPS proxy/TLS deployment, Secure-cookie behavior and real-media/GPU checks were not run.
-- **P7A**: Path-based input/decode checks and decoder opens are separate operations; same-user concurrent replacement in the check-to-open interval remains a local TOCTOU risk for P8G.
-- **P7A**: A preview response already past its final synchronous authorization check may still be in flight when a concurrent revocation call completes.
-- **P7A**: Multi-file upload rollback and abandoned temporary-file cleanup are not fully transactional; referenced source files must remain available for project reload.
-- **P7A**: User attestation records scope but cannot independently prove the subject's real-world identity, age or consent.
-- **P7B**: The output route verifies a path and the streaming generator reopens that path, leaving a narrow same-user verify-to-stream replacement race; carry to P8G.
-- **P7B**: The stale-v1-sidecar recovery branch has no direct regression test; carry to P8G.
-- **P7B**: No real completed-job PNG or video render was signed and served end to end; P7B's synthetic local PNG fixtures do not qualify that path.
-- **P7B**: The install-local Ed25519 key establishes local integrity only, not publisher identity, subject consent, or lawful source rights; key rotation/revocation and C2PA are not implemented.
-- **P7B**: Hardware is reported UNKNOWN when unavailable; model/settings metadata is limited and no real GPU or egress-denied OS run was performed.
-- **P7C**: No production publisher trust store/key/origin is provisioned; publisher verification fails closed and no clean-host live update or rollback was run.
-- **P7C**: The pinned manifest still says P7C.clean-install-rollback.allow_unverified=false; current lenient receipt mode accepts UNVERIFIED under the root P7C playbook, so the manifest was preserved to avoid invalidating earlier receipt hashes.
-- **P7C**: Legacy Gradio callback-specific update-fence integration is not tested; carry to P7D if the deprecated legacy UI remains supported.
-- **P7C**: app/roop/core.py has a duplicate unguarded benchmark dispatch not reachable through the normal guarded run.py CLI path; carry to P7D before claiming direct core.run support.
-- **P7C**: SBOM scope is declared Python/npm inputs and registry-declared model-rights entries, not installed/native closure or verified model bytes; carry to P8G release evidence.
-- **P7D**: Full non-GPU Python suite exited 1 (9734 passed, 36 failed, 4 errors, 127 skipped, 464 deselected, 2 xfailed; SHA-256 544e04561600e087922afe4a49acd2dc404d18e0eddb91d043cf3b2f9fd43dd4). Remaining 40 items: 4 P1A BLOCKED_UNKNOWN setup errors (scrfd_10g_bnkps), 1 missing kornia, 9 missing ONNX/detector weights, 2 pre-P7A fixture vs P7A-safeguard items (test_stage_telemetry_and_busy, test_target_path_resolution), and 24 other base/WIP/v5-ratchet items including test_exception_visibility (new broad handlers in v5 files) and test_phase_harness_contracts (67 modules missing load_tests).
-- **P7D**: React V2 typecheck, atier:check, verify:atier, and mock test:e2e exited 1 due to missing worktree-root node_modules (typescript/tsx; root offline npm ci ENOTCACHED ws-8.21.3.tgz). Live Playwright E2E (test:e2e:live) was not run.
-- **P7D**: Windows symlink skips ([WinError 1314]): test_update_manager.py:587, test_p1g_asset_privacy.py:244, test_model_integrity.py:326, test_safe_archive_extract.py:218,302, test_v5_stage_ledger.py:1491, face_engine/tests/test_runtime.py:507.
-- **P7D**: Dual-build backend check skipped (test_backend_serves_ui_v2.py:112,120; react-ui/dist absent).
-- **P7D**: Physical RTX 4070 Desktop, RTX 3060 Laptop, Linux, macOS, AMD/DirectML, multi-GPU, live-media, clean-host install/update/rollback, OS egress denial, decoder sandboxing, and production publisher trust remain UNVERIFIED.
-- **P7D**: Carry-forward from P7A/P7B/P7C: local TOCTOU/preview-revocation/verify-to-stream races, stale-v1 recovery branch, real completed-job signing, SBOM declared-input-only scope, deprecated Gradio callback fence, direct core.run dispatch, and face_engine/pipeline/provenance.py:77 hardcoded fallback (scheduled in P8A).
-- **P8A**: Physical RTX 4070 / RTX 3060 Laptop / CPU-only / multi-GPU L3 provider admission and driver-change cache invalidation remain UNVERIFIED.
-- **P8A**: face_engine/pipeline/provenance.py minor temp-file/trailing-byte/video-sidecar review findings carried forward.
-- **P8B**: Physical 4070/3060 VRAM/RSS traces and RTX 3060 <2.5 GB RSS policy decision remain UNVERIFIED.
-- **P8B**: vram_governor Step 3 GPEN downgrade preserved for existing test_vram_governor.py contract; session_pool.pressure() returns True on 0 free_mb (clamps GPU-less admission).
-- **P8C**: Real-video S1 recall E<=A on held-out corpus, VFR seek accuracy, and NVDEC vs cv2 clip A/B remain UNVERIFIED.
-- **P8C**: temporal_generation.decide_temporal_step remains an unwired contract.
-- **P8D**: app/tests/test_pipeline_3stage_sync_and_fps.py (-m gpu), DLPack/device residency, multi-GPU _copier timing, and 600-frame A/B remain UNVERIFIED.
-- **P8D**: graph_tune.attach_model() empty-list guard and procmgr_batch minor logging/None-guard items carried forward.
-- **P8E**: python run.py --benchmark --benchmark-mode regression --benchmark-frames 600 --benchmark-threads 20 and pytest tests/test_performance_regression.py -m perf were not run.
-- **P8E**: Physical 4070 / 3060 counterbalanced A/B, null controls, and UI overhead p95 remain UNVERIFIED.
-- **P8F**: 100k-frame / 30-job soaks, real multi-GPU chunk seams, HDR/PQ/HLG/BT.2020 hardware encode/decode, and OS power-loss durability remain UNVERIFIED.
-- **P8F**: distributed_render direct-caller conservative_on_unknown=False default retained for existing test_distributed_render.py contract; auto mode passes True.
-- **P8G**: SHIPPING STATUS IS BLOCKED / UNVERIFIED. Stage acceptance under lenient rules does NOT certify a public release.
-- **P8G**: Outstanding release gates: physical RTX 4070 and RTX 3060 Laptop runs, 600-frame counterbalanced A/B with null controls, -m gpu / -m perf suites, 10k/100k soaks, root npm ci (ws@8.21.3) + V2 typecheck/ATier/mock & live E2E, clean-host install/update/rollback, production publisher trust, real completed-job signing, OS egress denial, and residual 40 items from P7D full non-GPU suite.
+| Pair | Identical frames | Lowest frame |
+|---|---|---|
+| Old and new, 60 frames | 60 of 60 | identical |
+| Old and new, 600 frames, four pairs | 213 to 455 | 40.7 |
+| Same code twice (control) | 214 and 408 | 40.8 |
 
+**Long render: 10,000 frames**
 
+| | |
+|---|---|
+| Frames written, failed | 10,000, 0 |
+| Visible faces changed | 18,995 of 18,995, checked in the finished video, not taken from the log |
+| Faces fully covered by an object | 1,005, all left alone |
+| Memory, main process | highest 12.4 GiB; 6.7 to 7.0 GiB over the last 7 minutes of swapping, no growth |
+| GPU memory, whole card | highest 9.1 GiB |
+| Same 600 frames before and after it | 6.80 and 6.66 fps; the pictures differ as much as two runs of the same code |
+
+**Processor only: 20 frames,** 0 failed, 0.08 fps, highest memory 2.9 GiB. Before the fix in section 6 this render never ended.
+
+### Stages S1 to S4 of the long render
+
+| Stage | Time | Facts |
+|---|---|---|
+| S1 probe | under 1 s | every frame of the clip holds a face, so nothing was skipped. Recall of the face search was measured in P8C |
+| S2 tracking | 6 min 1 s | 10,000 of 10,000 frames; 2 people, both matched; 134 cuts; 1,940 full searches and 8,060 around the known face, 268 of which fell back to a full one; 0 gaps filled |
+| S3 swap | 13 min 53 s, 12.0 fps | 10,000 frames written; 8 workers. Restoring the face is the largest cost (31%). 94.9% of faces stabilised |
+| S4 finish | 16 s | first part committed after 3,600 frames; joined, sound added, fully decoded and checked |
+
+The clip repeats 600 frames, so this shows endurance, not variety. A 100,000-frame render was not run.
+
+## 5. All stages
+
+Every stage ended `PASS_WITH_LIMITS`, except P3C: `PASS_CORE_WITH_OPTIONAL_BLOCKERS`. P2D to P8F were worked through again on 2026-12-22 and 23, and their pages describe that code. P0A to P2C and P3A stand as recorded on 2026-12-21.
+
+| Stage | Subject | Largest open point |
+|---|---|---|
+| [P0A](P0A.md) | Inventory | describes the tree of that day |
+| [P0B](P0B.md) | Baseline and cleanup | describes the tree of that day |
+| [P0C](P0C.md) | Evidence rules, formulas, ledger | the ledger no longer matches |
+| [P0D](P0D.md) | Environment and test lanes | clean machine |
+| [P1A](P1A.md) | Model rights | **no rights-clean swap pair: blocks release** |
+| [P1B](P1B.md) | Safe downloads | no free production model exists to download |
+| [P1C](P1C.md) | Installer | clean machine; no hash-locked dependency closure |
+| [P1D](P1D.md) | Face set archives | two open robustness notes on crash and missing digests |
+| [P1E](P1E.md) | Migration | owner's library not migrated by it |
+| [P1F](P1F.md) | 3D research bridge | off; synthetic geometry only |
+| [P1G](P1G.md) | Asset management | no loading test in the running app |
+| [P2A](P2A.md) | Finding faces | rescue limits not calibrated |
+| [P2B](P2B.md) | Alignment | real profile footage |
+| [P2C](P2C.md) | Who is who | margins not calibrated, so unclear matches stay unswapped |
+| [P2D](P2D.md) | Overlaps and objects | real hands and glasses |
+| P3A (`P3A.json`) | Swap contract | realswap's second network is not installed |
+| [P3B](P3B.md) | Edges and mouth | judgement by a person |
+| [P3C](P3C.md) | Optional engines | none exists; all disabled |
+| [P4A](P4A.md) | Motion and cuts | mouth, eyelid and gaze motion |
+| [P4B](P4B.md) | Proof of the source | camera footage |
+| [P4C](P4C.md) | Challenge scenes, quality lock | scenes move photos; no sealed holdout |
+| [P5A](P5A.md) | Page state | two tabs on the real engine |
+| [P5B](P5B.md) | Shell and access | screen reader, touch |
+| [P5C](P5C.md) | Twelve styles | review by a person |
+| [P5D](P5D.md) | Motion | cost during a render not measured |
+| [P5E](P5E.md) | Models, observatory, recovery | installing models from the page is not offered |
+| [P5F](P5F.md) | UI check | render started from the page |
+| [P6A](P6A.md) | Project file | page and command line side by side |
+| [P6B](P6B.md) | Jobs and recovery | power cut |
+| [P6C](P6C.md) | Review and repair | swap started from the page |
+| [P6D](P6D.md) | Export, sound, colour | real phone clips; watching the result |
+| [P7A](P7A.md) | Access and privacy | no token, by the owner's decision |
+| [P7B](P7B.md) | Signed receipts | proves this install signed it, nothing more |
+| [P7C](P7C.md) | Updates | no publisher key, so Update refuses |
+| [P7D](../V5_READINESS_RECEIPT.md) | Readiness | section 2 |
+| [P8A](P8A.md) | Device check | other cards |
+| [P8B](P8B.md) | Memory gate | real out-of-memory event |
+| [P8C](P8C.md) | Face search | slower on face-free footage with much movement |
+| [P8D](P8D.md) | Swap stage | other cards, 4K |
+| [P8E](P8E.md) | Governor, Auto-tune | hours of real memory pressure |
+| [P8F](P8F.md) | Several GPUs, failed jobs | more than one GPU |
+| [P8G](P8G.md) | This stage | section 2 |
+
+Required gates from the readiness receipt: 6 of 10 covered (the 4070 A/B is new). Open: live browser, 3060, clean install, live update.
+
+## 6. Faults found and fixed in this stage
+
+| Fault | Found by |
+|---|---|
+| A render on a PC without a usable GPU could wait for ever after tracking: the reader dropped its end marker when the queue stayed full for a second | the processor-only render |
+| The end of a render closed the file 15 seconds after the last picture, even if a slow encoder or a pause still held some. The final check would have refused the file | reading the same pattern elsewhere |
+| A video that was never written did not fail a job whose other videos were fine | review |
+| `run.py --project` returned success after a stop | review |
+| A frame without a result would have hung the render. No setting in the app was found that causes it | review |
+| Two checks of one output at the same instant could report "verifier unavailable" while its lost receipt was being restored (Windows) | the full suite |
+| The Live page did not say that every face in view is swapped | review |
+
+Review findings not changed: files made by upscaling or interpolation **are** checked again before they replace the first one; the limit on tuning changes is a measured result with a test, not a missing setting; "selected" with nobody picked means everyone only in the frozen Gradio page and benchmarks; the retry without the enhancer is opt-in and marked on the job.
+
+The review did not trace repair, segment re-render, batch and preview from end to end.
+
+## 7. Security
+
+The threat table of the [readiness receipt](../V5_READINESS_RECEIPT.md) still holds. Changes since: each chunk of a split render has a permission no wider than its project's (P8F). Open by decision: no token, on the PC or in share mode, so anyone who reaches the address can use the app. The live camera asks at each start and keeps no permission record.
+
+## 8. Source, locks and models
+
+| File | SHA-256 |
+|---|---|
+| `package-lock.json` | `369588e1e0a8f08fdb976b4393fd282a2e5bf99fd20daf7c96b8b1b65735a0dd` |
+| `react-ui-v2/package-lock.json` | `0c048994afc04cee72b2d4504d2529cef1b9d86ebe81dba8a8dff4e0b35a962e` |
+| `react-ui/package-lock.json` | `b4c0ca82d1fad70fdb39209ff84c8f949671ec0bc7c2739db60f8f43ca9ab87d` |
+| `app/requirements.txt` | `ef3f23a97ad1d7e953d1f7665df8a42ebe2f333839db52c20c70fe79c11a8606` |
+| `app/artifact_registry.json` | `03fd576008d9c530da93185a9caab735673f8e264c120968740dc7abfff1ca17` |
+| `docs/audits/V5_ARTIFACT_RIGHTS_REGISTER.md` | `b3c37c826f94b516d5e6efa617c11b5f3d3170820d1227ba71110d621ba0bdf3` |
+
+Machine, driver and package versions: [P7D-support-matrix.md](P7D-support-matrix.md). Exact files of the active route and their hashes: `QUALITY_LOCK.json`, `challenge.models`. The approvals cover this PC and are not a licence to distribute. No model was downloaded or admitted in V5.
+
+**Fallbacks.** TensorRT, then CUDA, then the processor. P8A picks by a real test on the machine; the job report names the engine that ran.
+
+## 9. Release notes
+
+See [CHANGELOG.md](../../CHANGELOG.md), 2026-12-22 and 2026-12-23.
+
+## 10. Rollback
+
+The branches are stacked. To undo a stage, go back to the tip of the one before it; nothing needs a force push.
+
+| Stage | Branch | Tip |
+|---|---|---|
+| P2D | `v5-p2d-ownership` | `c5f14bf` |
+| P3B | `v5-p3b-compositing` | `f1d8637` |
+| P3C | `v5-p3c-engine-routing` | `36ec02f` |
+| P4A | `v5-p4a-temporal` | `7559b7c` |
+| P4B | `v5-p4b-applied-proof` | `927c537` |
+| P4C | `v5-p4c-quality-lock` | `3e18df3` |
+| P5A | `v5-p5a-state` | `e657645` |
+| P5B | `v5-p5b-shell` | `4c44b04` |
+| P5C | `v5-p5c-styles` | `6152f57` |
+| P5D | `v5-p5d-motion` | `c840072` |
+| P5E | `v5-p5e-workflow` | `6a55827` |
+| P5F | `v5-p5f-ui-verify` | `30a5cd2` |
+| P6A | `v5-p6a-project` | `9eec8a7` |
+| P6B | `v5-p6b-jobs` | `c7bf934` |
+| P6C | `v5-p6c-review` | `77bfbde` |
+| P6D | `v5-p6d-export` | `a67e889` |
+| P7A | `v5-p7a-trust` | `bdc2ba4` |
+| P7B | `v5-p7b-disclosure` | `ccfb1f6` |
+| P7C | `v5-p7c-update` | `129cc64` |
+| P7D | `v5-p7d-readiness` | `6d2712f` |
+| P8A | `v5-p8a-hardware` | `8cd66b3` |
+| P8B | `v5-p8b-admission` | `35588aa` |
+| P8C | `v5-p8c-prescan` | `923f864` |
+| P8D | `v5-p8d-render` | `11e6061` |
+| P8E | `v5-p8e-governor` | `fdab8c2` |
+| P8F | `v5-p8f-finalize` | `89ac68c` |
+
+Project files, face sets and settings need no conversion back. Unfinished renders begun on newer code should be finished before going back.

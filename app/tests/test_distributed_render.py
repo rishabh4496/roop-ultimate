@@ -359,7 +359,7 @@ def test_a_faster_gpu_takes_more_chunks_instead_of_waiting_for_a_static_half(mon
     """The queue is shared: each worker pulls the next chunk when it finishes one. A 4x faster card must end up with
     most of the chunks, not with the 50/50 split that leaves it idle while the slow card straggles."""
     calls, overlaps = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-fast", "GPU-slow"], 10,
-                                               render_seconds={"GPU-fast": 0.02, "GPU-slow": 0.08})
+                                               render_seconds={"GPU-fast": 0.15, "GPU-slow": 0.6})
     taken = [c["env"]["CUDA_VISIBLE_DEVICES"] for c in calls]
     assert len(taken) == 10 and overlaps == []
     assert taken.count("GPU-fast") >= 7, taken

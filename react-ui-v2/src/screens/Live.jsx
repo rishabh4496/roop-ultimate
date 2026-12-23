@@ -187,6 +187,7 @@ export default function Live() {
               )}
             </fieldset>
             <UltraMaxRealismSection className="mt-3" testId="live-ultramax-realism" disabled={locked} />
+            <div className="mt-2 text-[12px] text-[var(--fg-dim)]" data-testid="live-everyone">Every face in the picture is swapped, not only yours.</div>
             {!sources.length && <div className="mt-2 text-[12px] text-[var(--warn)]">Add a face to the Studio's cast first: that is who you become.</div>}
             {processing && <div className="mt-2 text-[12px] text-[var(--warn)]">A render is running: the live camera needs the GPU, so it cannot start until the render ends.</div>}
             <div className="mt-3 flex gap-2">

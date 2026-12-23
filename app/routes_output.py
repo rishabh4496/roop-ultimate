@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from email.utils import formatdate
 
 from fastapi import APIRouter, Body, Request
@@ -260,7 +261,14 @@ def _restore_locked(path: str) -> dict | None:
                     pass
                 last_failure = result
                 continue
-            os.replace(trial, path + ".provenance.json")
+            for attempt in range(20):       # Windows refuses while another check is reading the receipt
+                try:
+                    os.replace(trial, path + ".provenance.json")
+                    break
+                except PermissionError:
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.05)
             return result
         if last_failure is not None:
             return last_failure

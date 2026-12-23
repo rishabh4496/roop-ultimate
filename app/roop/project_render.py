@@ -409,6 +409,9 @@ def _render_project_with_lease(project_path: str, *, output: str | None = None, 
     if api._progress.get("error"):
         print(f"[Project] render failed: {api._progress['error']}", file=sys.stderr)
         return 1
+    if (getattr(api, "_stop_requested", None) or {}).get("flag"):
+        print("[Project] stopped before the render was finished", file=sys.stderr)
+        return 1
     return 0
 
 

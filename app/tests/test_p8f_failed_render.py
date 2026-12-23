@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import types
 from collections import Counter
 
@@ -11,8 +12,9 @@ import numpy as np
 import pytest
 
 APP = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if APP not in sys.path:
-    sys.path.insert(0, APP)
+for _p in (APP, os.path.dirname(os.path.abspath(__file__))):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from roop import finalize_output, procmgr_runtime as rt  # noqa: E402
 from roop.ffmpeg_path import ffmpeg_binary  # noqa: E402
@@ -128,6 +130,22 @@ def test_a_video_that_failed_on_every_frame_is_a_failed_job(job, clip):
     assert result.files == ["clip__temp.mp4"], "kept to look at, not under a result's name"
 
 
+@pytest.mark.parametrize("frame_folder", [False, True])
+def test_a_video_that_was_never_written_is_a_failed_job(job, clip, monkeypatch, frame_folder):
+    """Among several videos of one job, the missing one used to go unnoticed: the others made it "finished"."""
+    from roop import core
+    import roop.globals as g
+    if frame_folder:
+        monkeypatch.setattr(g, "keep_frames", True)
+        monkeypatch.setattr(core.ffmpeg, "extract_frames", lambda *a: False)
+        monkeypatch.setattr(core.util, "get_temp_frame_paths", lambda name: [])
+        monkeypatch.setattr(core.util, "create_temp", lambda name: None)
+    else:
+        monkeypatch.setattr(shutil, "copyfile", lambda *a: None)
+    result = job([clip], 0)
+    assert result.files == [] and len(result.bad) == 1 and "clip.mp4" in result.bad[0]
+
+
 def test_a_job_shorter_than_a_clock_tick_still_finishes(job, clip, monkeypatch):
     from roop import core
     monkeypatch.setattr(core, "time", lambda: 1000.0)
@@ -138,6 +156,31 @@ def test_a_video_with_one_failed_frame_is_finished_and_says_so(job, clip):
     result = job([clip], 1)
     assert result.bad == [], result.said
     assert result.files == ["clip.mp4"] and ["1 picture(s)" in note for note in result.notes] == [True]
+
+
+def test_a_frame_without_a_result_ends_the_render_instead_of_hanging_it():
+    from test_p8b_admission import scheduler
+    frames, written, ended = iter(range(40)), [], []
+
+    def run():
+        try:
+            scheduler().run(lambda: next(frames, None), lambda frame, index: None if index == 3 else frame,
+                            lambda frame, index: written.append(index))
+        except RuntimeError as exc:
+            ended.append(str(exc))
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(20)
+    assert not thread.is_alive() and ended == ["frame 3 was processed without a result"]
+    assert written == sorted(written) and set(written) <= {0, 1, 2}
+
+
+def test_an_unknown_picture_filter_is_named():
+    from roop.processors.Frame_Filter import Frame_Filter
+    made = Frame_Filter()
+    made.Initialize({"devicename": "cpu", "subtype": "nonsense"})
+    with pytest.raises(ValueError, match="nonsense"):
+        made.Run(None)
 
 
 def load_tests(loader, tests, pattern):

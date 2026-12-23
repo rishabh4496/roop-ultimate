@@ -225,6 +225,9 @@ _EXPR_SMOOTHERS_LOCK = threading.Lock()
 _EXPR_BUILD_LOCK = Lock()
 # Guards the one-time build of the lip-sync restorer (see _lipsync_restorer).
 _LIPSYNC_BUILD_LOCK = Lock()
+
+# How long the end of a render waits for an encoder that writes nothing at all.
+WRITER_STALL_SECONDS = 15.0
 from queue import Queue, Full as _QueueFull, Empty as _QueueEmpty
 
 
@@ -3718,7 +3721,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     _writer_stop.set()
             else:
                 _writer_stop.set()
-            _wt.join(timeout=15)
+            # A slow encoder may still hold whole chunks here, and a paused one writes nothing until it is resumed.
+            _seen, _deadline = -1, 0.0
+            while _wt.is_alive() and (_seen != len(_written_indices) or time.perf_counter() < _deadline):
+                if _seen != len(_written_indices) or (
+                        roop.globals.processing and pause_controller.snapshot()['requested']):
+                    _seen, _deadline = len(_written_indices), time.perf_counter() + WRITER_STALL_SECONDS
+                _wt.join(timeout=0.25)
 
             # Interrupt a decode call before waiting for the reader. This is
             # important on cancellation and writer failure: a pipe read can

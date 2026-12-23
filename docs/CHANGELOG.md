@@ -7,6 +7,15 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **Renders on a PC without a usable GPU no longer hang at the end of face tracking (P8G).** When finding faces took so
+  long that the reader had to wait more than a second, its end-of-video signal was lost and the render waited for ever.
+- **A slow encoder, or a pause near the end, no longer ruins a render (P8G).** The file was closed 15 seconds after the
+  last picture was made, even if pictures were still being saved. It now waits as long as pictures keep arriving.
+- **A job with several videos fails when one of them could not be written (P8G).** It ended as finished if the others were fine.
+- **A stopped `run.py --project` render returns an error code (P8G).** It returned success.
+- **Checking one output twice at the same moment no longer says "verifier unavailable" (P8G).** It could, on Windows, while a
+  lost receipt was being restored.
+- **The Live page says that every face in the picture is swapped (P8G).** It always did that, but the page did not say so.
 - **A job in which the GPU failed on every picture now ends as failed (P8F).** It used to end as finished, with the
   original as the result. For photos the untouched copies are removed; a video is kept beside the results to look at, and
   a resume renders it again. When only some pictures fail, the job log says how many.

@@ -192,6 +192,28 @@ class OutputRouteBoundaryTest(unittest.TestCase):
             ledger = provenance_v2.verify_transaction_ledger(prepared["ledger_path"])
             self.assertEqual(ledger["record"]["state"], "COMMITTED")
 
+    def test_an_old_v1_receipt_gives_way_to_the_signed_job_record_and_to_nothing_else(self):
+        import roop.globals as roop_globals
+        from roop import provenance_v2
+        import routes_output
+
+        with tempfile.TemporaryDirectory() as tmp:
+            media = Path(tmp) / "one.png"
+            media.write_bytes(b"\x89PNG\r\n\x1a\nfinal")
+            receipt = Path(str(media) + ".provenance.json")
+            with patch.object(provenance_v2, "local_signing_key_path", return_value=Path(tmp) / "private.key"), \
+                    patch.object(roop_globals, "output_path", tmp):
+                receipt.write_text('{"schema":"roop.provenance.v1"}', encoding="utf-8")
+                self.assertEqual(routes_output.verify_output_provenance(str(media))["status"], "LEGACY_METADATA_ONLY")
+                provenance_v2.prepare_local_transaction([str(media)], disclosure="AI-generated", generator_version="t")
+                receipt.write_text('{"schema":"roop.provenance.v1"}', encoding="utf-8")
+                self.assertEqual(routes_output.verify_output_provenance(str(media))["status"],
+                                 "VERIFIED_TRUSTED_KEY_AND_CONTENT")
+                receipt.write_text('{"schema":"roop.provenance.v1"}', encoding="utf-8")
+                media.write_bytes(media.read_bytes() + b"x")
+                self.assertNotIn("VERIFIED", routes_output.verify_output_provenance(str(media))["status"])
+            self.assertIn("provenance.v1", receipt.read_text(encoding="utf-8"), "a refused recovery replaces nothing")
+
     def test_legacy_receipt_is_explicit_and_sidecar_is_removed_with_output(self):
         import roop.globals as roop_globals
         import routes_output

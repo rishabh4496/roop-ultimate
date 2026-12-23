@@ -1310,11 +1310,13 @@ class TrackingMixin:
                 _swallowed("roop/procmgr_tracking.py:628", _degrade_error, "fallback continued")
                 pass
             finally:
-                try:
-                    frame_q.put((None, None), timeout=1.0)   # EOF sentinel
-                except Exception as _degrade_error:
-                    _swallowed("roop/procmgr_tracking.py:633", _degrade_error, "fallback continued")
-                    pass
+                # EOF sentinel. Dropping it leaves the consumer waiting forever, so it waits for room like a frame does.
+                while not reader_stop and roop.globals.processing:
+                    try:
+                        frame_q.put((None, None), timeout=0.25)
+                        break
+                    except _QueueFull:
+                        continue
 
         sync_gen = None
         if cap is not None and not readahead:

@@ -106,7 +106,7 @@ def scan(script, ranges):
     return mgr, tracks
 
 
-def scan_file(script, ranges, unreadable, readahead):
+def scan_file(script, ranges, unreadable, readahead, delay=lambda: None):
     """The same scan reading a (fake) video file whose decoder fails on the frames of `unreadable`."""
     class Cap:
         pos = 0
@@ -134,7 +134,7 @@ def scan_file(script, ranges, unreadable, readahead):
         with contextlib.redirect_stdout(io.StringIO()), mock.patch('cv2.VideoCapture', lambda *_: Cap()), \
                 mock.patch('roop.nvdec_reader.wrap_capture', lambda cap, *_a, **_k: cap), \
                 mock.patch.dict(os.environ, {'ROOP_TRACK_READAHEAD': readahead}), \
-                mock.patch('roop.face_util.get_all_faces', lambda f, *_a, **_k: list(script.get(f, []))):
+                mock.patch('roop.face_util.get_all_faces', lambda f, *_a, **_k: delay() or list(script.get(f, []))):
             mgr._precompute_tracks('clip.mp4', 0, 400, 400, step=1, collect_obs=True)
     finally:
         roop.globals.processing = was
@@ -152,6 +152,26 @@ def test_frames_the_decoder_could_not_read_are_never_reported_as_scanned(readahe
         mgr = scan_file(people, [(100, 150), (300, 350)], {hole}, readahead)
         assert mgr._track_scanned <= hole, (hole, mgr._track_scanned)
         assert not [f for f in mgr._track_assignments if f >= hole]
+
+
+def test_a_detector_slower_than_the_reader_still_reaches_the_end():
+    """On a CPU-only machine the read-ahead queue stays full for seconds. The reader gave its end marker one second to
+    fit and then dropped it, and the pre-pass waited for the next frame forever."""
+    import threading
+    import time
+    done = []
+
+    def scan():
+        with mock.patch('roop.procmgr_tracking._readahead_depth', lambda cap: 2):
+            done.append(scan_file({}, [(0, 5)], (), '1', delay=lambda: time.sleep(1.5)))
+    thread = threading.Thread(target=scan, daemon=True)
+    thread.start()
+    thread.join(25)
+    stuck = thread.is_alive()
+    if stuck:
+        roop.globals.processing = False       # let the stuck scan leave
+        thread.join(10)
+    assert not stuck and done[0]._track_scanned == 400
 
 
 def source_at(mgr, frame):

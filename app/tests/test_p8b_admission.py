@@ -368,6 +368,20 @@ class ChunkRoute(unittest.TestCase):
             self.run_chunks(free_gb=free_gb, pause_at=5)
             self.assertGreater(len(self.seen), 48, "the pause never interrupted a chunk")
 
+    def test_a_slow_encoder_is_waited_for_as_long_as_it_keeps_writing(self):
+        """The file used to be closed 15 seconds after the last frame was made, whatever was still being written."""
+        from test_stab_chunk_overlap import _manager, _run, _Writer as FrameWriter
+
+        class Slow(FrameWriter):
+            def write_frame(self, frame):
+                time.sleep(0.15)
+                super().write_frame(frame)
+        w = Slow()
+        with mock.patch("roop.ProcessMgr.WRITER_STALL_SECONDS", 0.6):
+            _run(_manager(lambda frame, frame_idx=None, output_pending=False: frame, w), 24, (0, 4, 2, 2), threads=2)
+            written = list(w.frames)
+        self.assertEqual(written, list(range(24)))
+
     def test_healthy_memory_still_overlaps_chunks(self):
         self.assertGreaterEqual(self.run_chunks(free_gb=24.0), 2)
 

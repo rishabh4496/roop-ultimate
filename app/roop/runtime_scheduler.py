@@ -957,12 +957,10 @@ class UnifiedRuntimeScheduler:
                         break
                     active_packet = item
                     result = self._process_one(process, item)
-                    if result is None:
+                    if result is None:          # the encoder waits for every frame, so a missing one would hang the render
                         with self._lock:
                             self.metrics.dropped += 1
-                        release_packet(item)
-                        active_packet = None
-                        continue
+                        raise RuntimeError(f"frame {item.index} was processed without a result")
                     item.frame = result
                     if not put_until(encode_q, item):
                         release_packet(item)
