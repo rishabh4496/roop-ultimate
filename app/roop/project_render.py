@@ -182,17 +182,12 @@ def _same_consent_scope(api: Any, record: dict, candidate: dict) -> bool:
     return not stored_error and not proposed_error and key(stored) == key(proposed)
 
 
-def export_project(project_path: str, *, fcpxml: str | None = None, edl: str | None = None,
-                   detect_cuts: bool = False, cfg: Any = None,
-                   consent_attested: bool = False) -> list[str]:
+def _authorized(document: dict, project_path: str, cfg: Any, operation: str,
+                consent_attested: bool) -> tuple[dict, dict]:
+    """(stored record, what the file asks for) of a project that may do `operation`; PermissionError otherwise."""
     import api
-    refused = api._terms_refusal()
-    if refused is not None:
-        raise PermissionError("accept the current intended-use terms before exporting a project")
-    document = project_io.load_project(project_path, recover=False)
-    if cfg is None:
-        from settings import Settings
-        cfg = Settings("config.yaml")
+    if api._terms_refusal() is not None:
+        raise PermissionError(f"accept the current intended-use terms before a project {operation}")
     record = _ensure_checkpoint(document, project_path, cfg)
     candidate = _checkpoint_from_project(document, project_path, cfg)
     record, changed = _finalize_project_inputs(_follow_moved_files(record, candidate))
@@ -202,9 +197,62 @@ def export_project(project_path: str, *, fcpxml: str | None = None, edl: str | N
     if not _same_consent_scope(api, record, candidate):
         raise PermissionError("portable project inputs do not match the authorized project scope")
     allowed, reason = api._authorize_project_consent(
-        record["id"], {"consent_attested": True} if consent_attested else {}, "export")
+        record["id"], {"consent_attested": True} if consent_attested else {}, operation)
     if not allowed:
         raise PermissionError("project-specific authorization required: " + reason)
+    return record, candidate
+
+
+def authorize_split(document: dict, project_path: str, cfg: Any, *, consent_attested: bool = False) -> tuple[dict, str]:
+    """(record, digest of everything that decides the picture) of a project about to be rendered in chunks."""
+    import api
+    record, candidate = _authorized(document, project_path, cfg, "render", consent_attested)
+    plan = project_checkpoint.render_plan(candidate).plan_hash
+    return record, project_checkpoint.fingerprint({"plan": plan, "app": api._get_git_version()})
+
+
+def authorize_chunk(parent: dict, chunk_path: str, cfg: Any) -> None:
+    """Give one chunk its project's permission: the same people and faces, no later end date, only to render."""
+    import api
+    from datetime import datetime, timezone
+    from roop import consent_record
+    allowed, reason = api._authorize_project_consent(parent["id"], {}, "render")      # withdrawn or expired since?
+    if not allowed:
+        raise PermissionError("project-specific authorization required: " + reason)
+    stored = project_checkpoint.load(parent["id"])
+    chunk = _checkpoint_from_project(project_io.load_project(chunk_path, recover=False), chunk_path, cfg)
+    ours, problem = api._project_consent_scopes(stored)
+    theirs, chunk_problem = api._project_consent_scopes(chunk)
+
+    def who(scopes):
+        return sorted((s["subject_id"], s["target_id"], tuple(sorted(s["source_mapping"].items()))) for s in scopes)
+
+    def faces(record):
+        return sorted((s.get("source_id") or "", s["sha256"]) for s in record["inputs"]["sources"])
+    if problem or chunk_problem or who(ours) != who(theirs) or faces(stored) != faces(chunk):
+        raise PermissionError("a chunk does not match the people and faces its project may use")
+    now = datetime.now(timezone.utc).isoformat()
+    for approved, scope in zip(sorted(ours, key=lambda s: s["subject_id"]), sorted(theirs, key=lambda s: s["subject_id"])):
+        until = next(r["expires_at"] for r in reversed(stored["consent_records"]) if consent_record.check_job_start(
+            r, project_id=stored["id"], target_id=approved["target_id"], subject_id=approved["subject_id"],
+            source_mapping=approved["source_mapping"], operation="render", terms_version=api._intended_use.terms_version(),
+            input_sha256=approved["input_sha256"], now=now)[0])
+        chunk.setdefault("consent_records", []).append(consent_record.create_record(
+            project_id=chunk["id"], subject_id=scope["subject_id"], target_ids=[scope["target_id"]],
+            source_mapping=scope["source_mapping"], input_sha256=scope["input_sha256"], operations=["render"],
+            terms_version=api._intended_use.terms_version(), granted_at=now, expires_at=until))
+    project_checkpoint.save(chunk)
+
+
+def export_project(project_path: str, *, fcpxml: str | None = None, edl: str | None = None,
+                   detect_cuts: bool = False, cfg: Any = None,
+                   consent_attested: bool = False) -> list[str]:
+    import api
+    document = project_io.load_project(project_path, recover=False)
+    if cfg is None:
+        from settings import Settings
+        cfg = Settings("config.yaml")
+    record, candidate = _authorized(document, project_path, cfg, "export", consent_attested)
     document = project_io.recover_project(project_path, document, persist=False)
     candidate = _checkpoint_from_project(document, project_path, cfg)
     if not _same_consent_scope(api, record, candidate):
@@ -367,9 +415,9 @@ def _render_project_with_lease(project_path: str, *, output: str | None = None, 
 def render_project(project_path: str, *, output: str | None = None, cfg: Any = None,
                    consent_attested: bool = False, operation: str = "render") -> int:
     """Fence project recovery/runtime initialization through worker completion."""
-    from update_lock import try_acquire_runtime_lease
+    from update_lock import render_lease
     try:
-        runtime_lease = try_acquire_runtime_lease()
+        runtime_lease = render_lease()
     except Exception as exc:
         print(f"project render refused: updater state could not be verified: {exc}", file=sys.stderr)
         return 2

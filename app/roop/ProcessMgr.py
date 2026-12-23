@@ -1588,6 +1588,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
 
     def run_batch(self, source_files, target_files, threads:int = 1):
         progress_bar_format = PROGRESS_BAR_FORMAT
+        _audit_reset()
         self.total_frames = len(source_files)
         self.num_threads = threads
         _hot_loop_gc_was_enabled = gc.isenabled()

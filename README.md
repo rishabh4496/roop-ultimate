@@ -181,17 +181,23 @@ cd app
 .\env\Scripts\python.exe -m roop.distributed_render --project C:\media\job.roop --output C:\media\finished.mp4 --chunk-seconds 10
 ```
 
+The project needs the permission you give in the app, or `--consent-attested`
+here, which records that you have it; each chunk renders under that permission.
+
 The command detects all visible NVIDIA GPUs, gives each isolated worker one
-GPU, and dispatches GOP chunks from a shared queue. It requires an H.264/HEVC
+GPU, and hands each free GPU the next chunk unless a faster one would finish it
+sooner. A chunk that fails or hangs gets one more try, on another GPU if there
+is one. After a crash or Ctrl+C, run the same command again: finished chunks are
+reused, unless the project, its files or the settings changed. It requires an H.264/HEVC
 constant-frame-rate source, a trim starting/ending on keyframe boundaries, the
 in-memory video method, and an H.264/HEVC output encoder in `config.yaml`.
 Packet hashes and IDR NALs are verified after each stream-copy slice. It
 rejects unsupported timeline automation rather than shifting it silently.
 The final video is assembled with FFmpeg concat demuxer and `-c copy`; original
-audio is stream-copied back once. Timestamped chunk MP4s, per-chunk H.264/HEVC
-elementary streams, and worker logs remain in `finished.mp4.chunks/`. Raw
-elementary streams carry no timestamps, so the MP4s—not the raw streams—are
-used for the lossless concat. This is a CLI feature; the React queue is unchanged.
+audio is stream-copied back once. The finished file is decoded, checked and
+signed like any other render, and never replaces a file that already has its
+name. Chunks and logs are in `finished.mp4.chunks/` until then; `--work-dir`
+keeps them somewhere else. This is a CLI feature; the React queue is unchanged.
 
 Why the UI is served by the backend rather than `vite preview` is recorded in
 [`docs/CHANGELOG.md`](docs/CHANGELOG.md).

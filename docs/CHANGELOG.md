@@ -7,6 +7,15 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **A job in which the GPU failed on every picture now ends as failed (P8F).** It used to end as finished, with the
+  original as the result. For photos the untouched copies are removed; a video is kept beside the results to look at, and
+  a resume renders it again. When only some pictures fail, the job log says how many.
+- **Rendering one video on several GPUs works again (P8F).** Since projects need permission (P7A) every chunk was refused,
+  and only one chunk could have run at a time. Each chunk now runs under its project's own permission, no wider, and stops
+  when that is withdrawn.
+- **A split render that broke off goes on where it stopped (P8F).** Finished chunks are reused if their contents still
+  match; a changed project, file or setting is refused. A failed or stuck chunk gets one more try, on another GPU if there
+  is one. The finished file is fully checked and signed, and never replaces an existing file.
 - **CUDA renders swap faces again on PCs that also have TensorRT (P8E).** The app tests once how CUDA should run each
   model, but TensorRT answered the test. A later CUDA render could then fail on every frame, keep the original video and
   still end as finished. The test now runs on CUDA itself, and answers saved before are ignored.

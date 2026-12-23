@@ -183,7 +183,6 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
     def project_for_chunk(doc, project_path, src, chunk, output, destination):
         Path(destination).write_text(json.dumps({"id": f"p{chunk.index}"}), encoding="utf-8")
     monkeypatch.setattr(dist, "_project_for_chunk", project_for_chunk)
-    monkeypatch.setattr(dist, "_export_elementary", lambda c, o, codec: Path(o).write_bytes(b"e"))
     monkeypatch.setattr(dist, "_signature", lambda path: ("h264", 1920, 1080))
     monkeypatch.setattr(dist, "_verify_chunks", verify_chunks)
     monkeypatch.setattr(dist, "_timeline_problems", lambda path, rate, expected: [])
@@ -199,10 +198,16 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
     checkpoint = types.ModuleType("project_checkpoint")
     checkpoint.project_path = lambda cid: str(tmp_path / f"{cid}.ckpt")
     monkeypatch.setitem(sys.modules, "project_checkpoint", checkpoint)
-    util = types.ModuleType("roop.util_ffmpeg")
-    util.restore_audio = remux or (lambda joined, audio, a, b, out, **kw: Path(out).write_bytes(b"o") or True)
-    util.carry_display_rotation = lambda video, source: True
-    monkeypatch.setitem(sys.modules, "roop.util_ffmpeg", util)
+    from roop import project_render, provenance_v2
+    import update_lock
+    monkeypatch.setattr(dist.finalize_output, "finalize_render", remux or (
+        lambda joined, out, **kw: Path(out).write_bytes(b"o") and {"ok": True, "labelled": True, "notes": []}))
+    monkeypatch.setattr(dist.finalize_output, "export_receipt", lambda path: {})
+    monkeypatch.setattr(provenance_v2, "publish_local_receipt", lambda *a, **k: {})
+    monkeypatch.setattr(project_render, "authorize_split", lambda *a, **k: ({"id": "p"}, "plan"))
+    monkeypatch.setattr(project_render, "authorize_chunk", lambda *a: None)
+    monkeypatch.setattr(update_lock, "try_acquire_runtime_lease",
+                        lambda: update_lock.try_acquire_activity_lease(path=tmp_path / "lock"))
 
     class Cfg:
         output_video_codec = "libx264"
@@ -215,7 +220,7 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
 
     calls, active, overlaps, lock = [], {}, [], threading.Lock()
 
-    def fake_run(command, *, timeout=None, env=None, cwd=None, log_path=None):
+    def fake_run(command, *, timeout=None, env=None, cwd=None, log_path=None, stop=None):
         if "--render" in command:
             device = env["CUDA_VISIBLE_DEVICES"]
             with lock:
@@ -254,11 +259,11 @@ def test_each_worker_is_a_separate_process_pinned_to_one_gpu(monkeypatch, tmp_pa
 
 
 def _recording_remux(seen):
-    def remux(joined, audio, a, b, out, **kwargs):
-        seen.append({"audio": audio, "first": a, "last": b, **kwargs})
+    def finalize(joined, out, **kwargs):
+        seen.append({"audio": kwargs["audio_source"], "first": kwargs["trim_start"], "last": kwargs["trim_end"], **kwargs})
         Path(out).write_bytes(b"o")
-        return True
-    return remux
+        return {"ok": True, "labelled": True, "notes": []}
+    return finalize
 
 
 def test_the_join_remuxes_an_override_track_with_the_slip_taken_from_the_source_video(monkeypatch, tmp_path):
@@ -268,7 +273,7 @@ def test_the_join_remuxes_an_override_track_with_the_slip_taken_from_the_source_
                              document_settings={"override_audio_path": track, "audio_offset_ms": 250})
     assert len(seen) == 1, "the audio is attached ONCE, to the joined video"
     assert seen[0]["audio"] == track
-    assert seen[0]["timing_source"] == str(tmp_path / "target.mp4")      # the trim comes from the video, not the audio file
+    assert seen[0]["video_source"] == str(tmp_path / "target.mp4")      # the trim comes from the video, not the audio file
     assert seen[0]["audio_offset_ms"] == 250.0
     assert (seen[0]["first"], seen[0]["last"]) == (0, 30)
 
@@ -286,13 +291,13 @@ def test_a_legacy_lipsync_upload_is_still_the_remuxed_track(monkeypatch, tmp_pat
     track = str(tmp_path / "old_dub.wav")
     _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 2, remux=_recording_remux(seen),
                              document_settings={"lipsync_enabled": True, "lipsync_audio_source": "upload", "lipsync_audio_path": track})
-    assert seen[0]["audio"] == track and seen[0]["timing_source"] == str(tmp_path / "target.mp4")
+    assert seen[0]["audio"] == track and seen[0]["video_source"] == str(tmp_path / "target.mp4")
 
 
-def test_with_no_override_and_no_slip_the_historical_call_is_unchanged(monkeypatch, tmp_path):
+def test_with_no_override_and_no_slip_the_sources_own_sound_is_used(monkeypatch, tmp_path):
     seen = []
     _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 2, remux=_recording_remux(seen))
-    assert set(seen[0]) == {"audio", "first", "last", "metadata"}, "only the label reaches restore_audio"
+    assert seen[0]["audio"] == seen[0]["video_source"] and seen[0]["audio_offset_ms"] == 0
     assert seen[0]["metadata"]["synthetic_media"] == "true", "the joined deliverable must carry the label"
 
 

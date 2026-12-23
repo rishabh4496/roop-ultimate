@@ -147,6 +147,24 @@ def try_acquire_runtime_lease(root: Path = ROOT) -> ActivityLease | None:
     return lease
 
 
+class BorrowedLease:
+    """A render child's admission: the process that started it holds the lock until every child has ended."""
+
+    def release(self) -> None:
+        pass
+
+
+def render_lease(root: Path = ROOT) -> ActivityLease | BorrowedLease | None:
+    """The lock for a headless render, or its parent's when it is one chunk of a split render."""
+    lease = try_acquire_runtime_lease(root)
+    holder = os.environ.get("ROOP_RUNTIME_LEASE_HOLDER", "")
+    if lease is None and holder.isdigit():
+        import psutil
+        if int(holder) in [parent.pid for parent in psutil.Process().parents()]:
+            return BorrowedLease()
+    return lease
+
+
 def runtime_lease_guard(generator):
     """Hold runtime admission for a generator callback's complete lifetime."""
     @wraps(generator)
