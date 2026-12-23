@@ -283,4 +283,4 @@ class TestSelect:
     def test_the_prepass_selects_through_this_module_and_builds_coasters_with_it(self):
         text = open(os.path.join(APP, 'roop', 'procmgr_tracking.py'), encoding='utf-8').read()
         assert 'flow_backend.select(' in text
-        assert text.count('FlowCoaster(tracker=flow_tracker)') == 2 and 'FlowCoaster()' not in text
+        assert text.count('FlowCoaster(tracker_factory=flow_tracker)') == 2 and 'FlowCoaster()' not in text

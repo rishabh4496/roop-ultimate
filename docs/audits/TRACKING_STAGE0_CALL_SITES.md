@@ -12,7 +12,7 @@ found no import or call. It is not proof that an outside script does not use it.
 |---|---|---|
 | Entry | `_precompute_temporal` 3131 | everything below; also `sam2_runs` 233 for SAM 2 masks |
 | Find and link faces | `_precompute_tracks` 356 | `temporal_tracker.TemporalFaceTracker` 96, `association_cost` 83 |
-| Carry a lost face by optical flow | 805, 839 | `flow_coast.FlowCoaster` 84, `flow_backend` 486 (NVOF, torch or OpenCV LK) |
+| Carry a lost face by optical flow | 805, 839 | `flow_coast.FlowCoaster` 84, `flow_backend.select` (since stage 1: NeuFlow v2, else NVOF or OpenCV LK; made at the first lost face) |
 | Join broken tracks | `_stitch_tracks` 1888, `_absorb_occlusion_fragments` 2077 | |
 | Give each track a source face | `_assign_track_sources` 2293 | `temporal_identity` 4013 to 4163 |
 | Fill gaps | `_interp_face` 3474, `_coast_track_gaps` 3551 | `temporal_state_machine.ConfidenceAwareInterpolator` 3477, 3809; `tracker.FaceTracker` 3588, 3631 |
@@ -71,9 +71,10 @@ import from the wrong package would run without an error.
 1. Replace inside `procmgr_tracking._precompute_tracks`, and keep the `_temporal_faces` format and marks.
 2. Get weights through `roop.tracking_models.weight_path`. Do not import `tapnet.tapnextpp.votsp2026.tracker`: it downloads
    to `~/.cache/tapnextpp` without a check. `test_tracking_stage0.py` enforces this.
-3. NeuFlow v2 precision is not decided yet. One image pair, RTX 4070, against CUDA FP32 (15.0 ms): TensorRT FP32 13.0 ms,
-   mean difference 0.004 px; TensorRT FP16 9.0 ms, mean 0.14 px, largest 1.2 px. FP16 needs the gate of
-   `PRECISION_POLICY.md` on real clips first. TAPNext++ needs 91 ms per frame and 2.5 GB, too slow to run on every frame.
+3. NeuFlow v2 runs in FP16 (`PRECISION_POLICY.md`), and only as `flow_backend.NeuFlowV2Backend`. Anything loaded for the
+   pre-pass registers with `model_lifecycle.hold_for_stage("stage2", ...)`; `_precompute_temporal` frees it. The hook is not
+   in `unified_runtime_scheduler.py`, because nothing imports that file: renders use `runtime_scheduler.py`.
+   TAPNext++ needs 91 ms per frame and 2.5 GB, too slow to run on every frame.
 4. Compare with `benchmarks/tracking_stage0_baseline.json` on the same photos and GPU.
 
 ## 5. What the baseline shows
@@ -87,3 +88,8 @@ import from the wrong package would run without an error.
 An earlier version of the blur scene switched blur on in a single frame. The pre-pass took that for a scene cut 7 times
 in a clip without cuts, and every cut ends all tracks. The scene now builds the blur up gradually; real clips with
 sudden blur, such as whip pans or flashes, are worth a check in a later stage.
+
+Stage 1 (NeuFlow v2) follows 68 lost-face frames of the blur scene instead of 14, and every number in the table stays the
+same: the second track is started by the linking step (`association_cost`), which does not read the flow result. That is
+the place for the next stage to change. Known limit: a face that goes from sharp to smeared by 60 px in one single frame can
+be carried about 20 px wrong; a blur that builds up over three frames is not affected.

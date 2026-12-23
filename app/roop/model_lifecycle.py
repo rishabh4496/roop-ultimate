@@ -20,7 +20,9 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+
+from roop.degrade import swallowed as _swallowed
 
 
 @dataclass
@@ -60,6 +62,30 @@ def get_model_lifecycle_records() -> List[ModelLifecycleRecord]:
     """Retrieve all recorded model lifecycle entries."""
     with _REGISTRY_LOCK:
         return list(_MODEL_REGISTRY)
+
+
+# ── models that live for one stage ───────────────────────────────────────────
+_STAGE_HOLDS: Dict[str, List[Tuple[str, Callable[[], None]]]] = {}
+
+
+def hold_for_stage(stage: str, name: str, release: Callable[[], None]) -> None:
+    """Remember how to free a model that must not outlive `stage` (this process only)."""
+    with _REGISTRY_LOCK:
+        _STAGE_HOLDS.setdefault(stage, []).append((name, release))
+
+
+def end_stage(stage: str) -> List[str]:
+    """Free everything held for `stage`; returns the names. Safe to call again. One failure does not stop the rest."""
+    with _REGISTRY_LOCK:
+        held = _STAGE_HOLDS.pop(stage, [])
+    for name, release in reversed(held):
+        try:
+            release()
+        except Exception as exc:
+            _swallowed("roop/model_lifecycle.py:end_stage", exc, "%s may still hold video memory" % name)
+        with _REGISTRY_LOCK:
+            _ACTIVE_SESSIONS.pop(name, None)
+    return [name for name, _ in held]
 
 
 def bound_provider(prefix: str) -> Optional[str]:

@@ -35,7 +35,15 @@ poison one. When a caller can supply the occluder mask for the frame, points
 inside it are dropped before the fit.
 
 This module owns no model session and no frames: callers hand it grayscale
-arrays. It is bounded in memory (one ROI-sized gray patch per coaster).
+arrays. It is bounded in memory (one gray patch per coaster: the face's own ROI,
+or about three face widths when the back end can follow a longer jump).
+
+WHICH BACK END MOVES THE POINTS
+-------------------------------
+`roop/flow_backend.py` decides. Lucas-Kanade sees a face-sized crop and loses a
+head that jumps further than its window (a whip pan, a blurred turn). NeuFlow v2
+sees a crop three faces wide and answers with its own forward-backward check, so
+a point that something in front has covered never reaches the fit.
 """
 
 from __future__ import annotations
@@ -44,6 +52,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+from roop.degrade import swallowed as _swallowed
 
 try:
     import cv2
@@ -75,6 +85,8 @@ BRIDGE_TOLERANCE_IOD = 0.30
 # competing motions (the head and the thing in front of it) and the evidence
 # does not say which is the head -- the step is refused rather than guessed.
 AMBIGUITY_RATIO = 0.7
+# How far past the face a dense-flow back end looks, in face sizes: the longest jump it can follow in one frame.
+WIDE_MARGIN = 1.0
 
 
 @dataclass
@@ -152,7 +164,8 @@ class FlowCoaster:
     DEFER_CORNERS = True
 
     def __init__(self, max_side: int = 192, win: int = 15, levels: int = 3,
-                 max_features: int = 60, roi_scale: float = 1.7, tracker: Any = None):
+                 max_features: int = 60, roi_scale: float = 1.7, tracker: Any = None,
+                 tracker_factory: Any = None):
         self.max_side = int(max_side)
         self.win = int(win)
         self.levels = int(levels)
@@ -162,6 +175,10 @@ class FlowCoaster:
         # (roop/flow_backend.py). The default is the CPU call this class always made, so a coaster built
         # without one behaves exactly as before.
         self._tracker = tracker
+        # Called at the first step instead, for a back end that is a loaded model: a clip whose faces are never lost
+        # then never loads it. Until it answers, anchors keep a crop wide enough for either kind.
+        self._factory = tracker_factory
+        self._wide: Optional[Tuple[np.ndarray, Tuple[int, int]]] = None      # (crop at full resolution, (x0, y0))
         # Only a CROP of the last frame is kept (never the frame): a coaster per
         # track on 4K footage would otherwise pin tens of MB each.
         self._crop: Optional[np.ndarray] = None
@@ -217,6 +234,17 @@ class FlowCoaster:
         y1 = int(min(h, np.ceil(cy + half)))
         return x0, y0, x1, y1
 
+    def _is_wide(self) -> bool:
+        return hasattr(self._tracker, 'track_checked')
+
+    def _cut_wide(self, gray: np.ndarray, box: np.ndarray):
+        """A copy of `gray` reaching `WIDE_MARGIN` face sizes past the face on every side, at full resolution."""
+        h, w = gray.shape
+        reach = WIDE_MARGIN * max(box[2] - box[0], box[3] - box[1])
+        x0, y0 = int(max(0, box[0] - reach)), int(max(0, box[1] - reach))
+        x1, y1 = int(min(w, np.ceil(box[2] + reach))), int(min(h, np.ceil(box[3] + reach)))
+        return gray[y0:y1, x0:x1].copy(), (x0, y0)
+
     # -- anchor ---------------------------------------------------------------
 
     def anchor(self, gray: np.ndarray, bbox: Any, landmarks: Any = None,
@@ -224,6 +252,7 @@ class FlowCoaster:
         """Re-seed from a real detection. Returns False when it cannot (then
         ``step`` returns None until the next successful anchor)."""
         self._crop = None
+        self._wide = None
         self._pts = None
         self._pending = None
         if cv2 is None or gray is None or gray.ndim != 2:
@@ -262,6 +291,8 @@ class FlowCoaster:
             self._crop, self._origin, self._crop_hw = self._crop_around(gray, pts)
             self._pts = pts
             self._n0 = len(pts)
+        if self._factory is not None or self._is_wide():
+            self._wide = self._cut_wide(gray, bb)
         self._shape = gray.shape
         self._landmarks = lm
         self._kps = k5
@@ -317,9 +348,20 @@ class FlowCoaster:
         inside = (xs >= 0) & (xs < w) & (ys >= 0) & (ys < h)
         if int(inside.sum()) < MIN_INLIERS:
             return self._fail('cloud left the frame')
+        if self._factory is not None:
+            self._tracker, self._factory = self._factory(), None
+            if not self._is_wide():
+                self._wide = None
         if self._tracker is None:
             from roop.flow_backend import CvLK
             self._tracker = CvLK(win=self.win, levels=self.levels)
+        if self._is_wide():
+            try:
+                moved = self._move_wide(gray, pts)
+            except Exception as exc:             # the GPU failed: this face is no longer carried, the scan goes on
+                _swallowed("roop/flow_coast.py:wide", exc, "a lost face is not followed")
+                return self._fail('flow back end failed')
+            return self._fit_step(gray, occluder, inside, *moved)
         # Track inside the stored crop, not the whole frame: LK builds an image
         # pyramid per call, and on 4K that would cost more than the dropout it
         # repairs. The current frame is cut at the SAME bounds.
@@ -354,7 +396,21 @@ class FlowCoaster:
                 ceiling = min(MAX_PATCH_ERROR,
                               max(4.0, PATCH_ERROR_MEDIAN_MULT * float(np.median(e[ok]))))
                 ok &= e <= ceiling
-        new = p1.reshape(-1, 2)
+        return self._fit_step(gray, occluder, inside, p1.reshape(-1, 2), ok, px)
+
+    def _move_wide(self, gray: np.ndarray, pts: np.ndarray):
+        """One dense-flow call on the wide crop: ``(new points, usable, full-res pixels per flow pixel)``."""
+        prev, (x0, y0) = self._wide
+        h, w = prev.shape
+        off = np.array([x0, y0], np.float32)
+        new, status, _ = self._tracker.track_checked(prev, gray[y0:y0 + h, x0:x0 + w], pts - off)
+        net_w, net_h = self._tracker.size
+        return new.reshape(-1, 2) + off, status.reshape(-1) == 1, max(1.0, w / net_w, h / net_h)
+
+    def _fit_step(self, gray, occluder, inside, new, ok, px) -> FlowResult:
+        """The head's one motion out of the moved points, or a refusal."""
+        pts, (h, w) = self._pts, gray.shape
+        ok = ok & inside
         if occluder is not None and occluder.shape == gray.shape:
             nx = np.clip(new[:, 0].round().astype(int), 0, w - 1)
             ny = np.clip(new[:, 1].round().astype(int), 0, h - 1)
@@ -400,7 +456,8 @@ class FlowCoaster:
                               ratio=ratio, median=med)
 
         self._pts = _apply(m, pts[ok][inl])          # carry only what proved rigid
-        self._crop, self._origin, self._crop_hw = self._crop_around(gray, self._pts)
+        if self._wide is None:
+            self._crop, self._origin, self._crop_hw = self._crop_around(gray, self._pts)
         if self._landmarks is not None:
             self._landmarks = _apply(m, self._landmarks)
         if self._kps is not None:
@@ -411,6 +468,8 @@ class FlowCoaster:
         moved = _apply(m, corners)
         self._bbox = np.array([moved[:, 0].min(), moved[:, 1].min(),
                                moved[:, 0].max(), moved[:, 1].max()], np.float32)
+        if self._wide is not None:
+            self._wide = self._cut_wide(gray, self._bbox)
         self.steps += 1
         return FlowResult(True, None if self._landmarks is None else self._landmarks.copy(),
                           None if self._kps is None else self._kps.copy(),
@@ -423,6 +482,7 @@ class FlowCoaster:
         # A failed step ends the chain: a cloud we no longer believe must not be
         # tracked onward as if we did.
         self._crop = None
+        self._wide = None
         self._pts = None
         self._pending = None
         return FlowResult(False, None, None, None, None, n_points, n_inliers,

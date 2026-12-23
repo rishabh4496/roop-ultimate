@@ -7,6 +7,15 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-24
 
+- **A lost face can be followed through faster motion (stage 1 of 6). Off until its weights are approved.** When the detector
+  loses a face, its box is carried by optical flow. NeuFlow v2 (Apache-2.0) now does this when a GPU is active, on TensorRT
+  FP16 or CUDA; otherwise, or when its rights record blocks the weights, the CPU method used so far does it, with one
+  `[Flow]` line saying why. `ROOP_FLOW_BACKEND=cv` forces the old method. On a face moving 75 px per frame it holds on for
+  8 of 8 frames where the old method holds none, and points that a hand has covered are left out. The scores of the
+  tracking benchmark do not change yet: the wrong tracks there come from linking faces, not from carrying them.
+- **It costs** 2.7 ms per picture pair on an RTX 4070 (about 7 ms per lost face and frame, both directions and the frame
+  copy), 104 MB of video memory, and about 0.4 s of face tracking on a 600-frame clip that loses many faces (5%), most of it
+  loading the network. It is loaded at the first lost face and freed before swapping starts. The first TensorRT build takes 1 to 2 minutes, once per GPU and driver.
 - **Groundwork for better face tracking (stage 0 of 6). Renders do not change.** The point tracker TAPNext++ (PyTorch code
   only, no JAX) is installed with the app, and the weights of TAPNext++, BootsTAPNext, NeuFlow v2 and SAM 2.1 tiny are
   listed with their exact size and SHA-256. They are checked when a feature loads them, not at every start, and load

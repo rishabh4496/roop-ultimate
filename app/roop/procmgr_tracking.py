@@ -478,14 +478,18 @@ class TrackingMixin:
                       'aligned': 0, 'occ_steps': 0, 'occ_failed': 0}
         align_on = bool(flow_on and _FLOW_ALIGN)
         self._flow_stats = flow_stats
-        # Which tracker moves the flow chain's points between crops (roop/flow_backend.py: nvof when it is really
-        # there, else the CPU Lucas-Kanade call this chain always used). One per scan, used from this thread only.
-        flow_tracker = None
+        # Which tracker moves the flow chain's points between crops (roop/flow_backend.py: NeuFlow v2 when it may run,
+        # else CPU Lucas-Kanade). One per scan, used from this thread only, and made at the first lost face: it can be
+        # a loaded model, which most clips never need. `_precompute_temporal` frees it.
         self._flow_backend_name = None
-        if flow_on:
-            from roop import flow_backend as _flow_backend
-            flow_tracker = _flow_backend.select(log=lambda m: print(m, flush=True))
-            self._flow_backend_name = flow_tracker.name
+        flow_trackers = []
+
+        def flow_tracker():
+            if not flow_trackers:
+                from roop import flow_backend as _flow_backend
+                flow_trackers.append(_flow_backend.select(log=lambda m: print(m, flush=True)))
+                self._flow_backend_name = flow_trackers[0].name
+            return flow_trackers[0]
         # Opt-in (ROOP_PREPASS_LANDMARK_REFRESH): re-measure the landmarks of every face a flow step places, with the
         # landmark net on the box flow produced (roop/landmark_refresh.py). Needs the COLOUR frame of the step, so the
         # scan keeps references (not copies) to the last few decoded frames beside the grey ones.
@@ -802,7 +806,7 @@ class TrackingMixin:
             t['oc_sub'] = 0
             if action in (REFRESH, REANCHOR):
                 if oc is None:
-                    oc = t['oc'] = FlowCoaster(tracker=flow_tracker)
+                    oc = t['oc'] = FlowCoaster(tracker_factory=flow_tracker)
                 if oc.anchor(g, face.bbox, getattr(face, 'landmark_2d_106', None),
                              getattr(face, 'kps', None)):
                     t['oc_age'] = 0
@@ -836,7 +840,7 @@ class TrackingMixin:
             lm = getattr(face, 'landmark_2d_106', None)
             kp = getattr(face, 'kps', None)
             if fc is None:
-                fc = t['fc'] = FlowCoaster(tracker=flow_tracker)
+                fc = t['fc'] = FlowCoaster(tracker_factory=flow_tracker)
             if fc.anchor(g, face.bbox, lm, kp):
                 flow_stats['anchored'] += 1
             t['flow_gap'] = 0
@@ -3188,9 +3192,13 @@ class TrackingMixin:
                 _swallowed("procmgr_tracking.py:keyframes", _exc, "keyframe prescan unavailable")
                 _kf_set = set()
         self._keyframe_indices = _kf_set
-        tracks = self._precompute_tracks(source_video, frame_start, frame_end, frame_count,
-                                         awebp_frames=awebp_frames, step=scan_step, collect_obs=True,
-                                         desc='Analyzing faces')
+        try:
+            tracks = self._precompute_tracks(source_video, frame_start, frame_end, frame_count,
+                                             awebp_frames=awebp_frames, step=scan_step, collect_obs=True,
+                                             desc='Analyzing faces')
+        finally:
+            from roop.model_lifecycle import end_stage
+            end_stage('stage2')                 # the flow network must not share the card with the swap models
         self._temporal_faces = self._build_temporal_faces(tracks or [], gap_max)
         n_frames = len(self._temporal_faces)
         n_faces = sum(len(v) for v in self._temporal_faces.values())
@@ -3230,7 +3238,7 @@ class TrackingMixin:
                   f' frame(s), never past a cut).', flush=True)
         if _FLOW_COAST and (_fs.get('steps') or n_flow or n_flow_refused):
             print(f'[Flow] {_fs.get("steps", 0)} dropout frame(s) followed by optical flow '
-                  f'({getattr(self, "_flow_backend_name", None) or "cv"} points; '
+                  f'({getattr(self, "_flow_backend_name", None) or "cv"} flow; '
                   f'{_fs.get("refused", 0)} chain(s) ended inconsistent); '
                   f'{n_flow} gap-filled face(s) placed by flow'
                   + (f', {n_flow_refused} refused because flow missed the closing detection'

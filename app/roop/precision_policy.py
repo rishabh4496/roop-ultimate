@@ -154,6 +154,9 @@ POLICIES = {
                                reason="FastSAM/MobileSAM/SAM2 paths intentionally use CUDA/CPU without TensorRT."),
     "frame_colorizer": _policy("Frame colorizer", fp16=_UNKNOWN, mixed=_CANDIDATE,
                                 reason="No model-specific FP16 quality result is recorded."),
+    "optical_flow": _policy("NeuFlow v2 optical flow", fp16=_SAFE, mixed=_SAFE,
+                             reason="512x384, RTX 4070, TensorRT FP16: known shifts of 9 to 80 px come back within 0.14 px "
+                                    "(CUDA FP32 0.07); 593 pairs of 6 real clips differ from FP32 by 0.16 px (median)."),
     "frame_masking": _policy("Frame foreground masking", fp16=_UNKNOWN, mixed=_CANDIDATE,
                               reason="No model-specific FP16 quality result is recorded."),
 }
@@ -191,6 +194,8 @@ def canonical_model_key(model_key: str | None, model_path: str | None = None) ->
         return "restoreformer_pp"
     if "dmdnet" in value:
         return "dmdnet"
+    if "neuflow" in value:
+        return "optical_flow"
     if "rife" in value:
         return "rife"
     if "liveportrait" in value or "appearance_feature" in value or "motion_extractor" in value or "warping_spade" in value or "stitching" in value:
