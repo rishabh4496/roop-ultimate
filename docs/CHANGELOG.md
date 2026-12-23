@@ -5,6 +5,15 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-24
+
+- **Groundwork for better face tracking (stage 0 of 6). Renders do not change.** The point tracker TAPNext++ (PyTorch code
+  only, no JAX) is installed with the app, and the weights of TAPNext++, BootsTAPNext, NeuFlow v2 and SAM 2.1 tiny are
+  listed with their exact size and SHA-256. They are checked when a feature loads them, not at every start, and load
+  only from `app/models/`. Like every model here they stay blocked until their rights record allows them.
+- **Today's tracking is measured** by `app/tests/bench_tracking_baseline.py`, so the next stages can be compared with
+  it. What tracks and smooths faces today, and what is unused: `docs/audits/TRACKING_STAGE0_CALL_SITES.md`.
+
 ## 2026-12-23
 
 - **The download is smaller and tidier.** 195 internal working notes (`V5_AGENT_HANDOFF`, 13 MB) and a stray file

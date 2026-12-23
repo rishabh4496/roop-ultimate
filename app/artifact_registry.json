@@ -7465,6 +7465,230 @@
       "previous_registry_path": "app/models/sam2.1_hiera_tiny.pt"
     },
     {
+      "id": "tapnextpp-512",
+      "role": "optional point-tracking model",
+      "publisher_revision": "google-deepmind/tapnet ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b; GCS generation 1782153793676180",
+      "path": "app/models/tapnextpp_512.ckpt",
+      "aliases": [
+        "track:tapnextpp_512"
+      ],
+      "expected_size_bytes": 2532283010,
+      "size_status": "VERIFIED",
+      "sha256": "6cd0e793fdcface3063d63f8ed3819bcf74c2c0468fe1fef85acee4de2f3609f",
+      "hash_status": "VERIFIED",
+      "code_license": {
+        "expression": "Apache-2.0",
+        "evidence": [
+          "README.md 'License and Disclaimer' at the pinned commit"
+        ]
+      },
+      "checkpoint_grant": {
+        "expression": "Apache-2.0 (upstream statement)",
+        "evidence": [
+          "tapnet/tapnextpp/README.md 'License': checkpoint under Apache-2.0"
+        ]
+      },
+      "training_data": {
+        "provenance": "PointOdyssey v1.2 and Kubric-1024 fine-tune of BootsTAPNext",
+        "conditions": "The checkpoint is fine-tuned on PointOdyssey, whose project page states CC BY-NC-SA 4.0 (its Hugging Face card says MIT). Whether that limits commercial use of the weights is unresolved."
+      },
+      "dependency_ids": [],
+      "unresolved_dependencies": [
+        "The checkpoint is fine-tuned on PointOdyssey, whose project page states CC BY-NC-SA 4.0 (its Hugging Face card says MIT). Whether that limits commercial use of the weights is unresolved."
+      ],
+      "permissions": {
+        "personal_use": "Apache-2.0 subject to conditions",
+        "commercial_use": "Apache-2.0 for the weights; training-data terms unresolved",
+        "redistribution": "Apache-2.0 with notices",
+        "modification": "Apache-2.0 subject to conditions"
+      },
+      "cost_access": {
+        "fee": "No fee stated by reviewed source",
+        "account_or_credentials": "Not required on 2026-12-24",
+        "anonymous_public_access": "Yes on 2026-12-24"
+      },
+      "notices": [
+        "Copyright Google LLC, Apache-2.0"
+      ],
+      "platform_qualification": "Windows / RTX 4070 smoke only; other platforms not qualified",
+      "test_qualification": "Loaded from app/models and followed known motion within 1.5 px (24 frames, RTX 4070)",
+      "requested_mode": "STRICT_FREE",
+      "disposition": "CANDIDATE",
+      "evidence": [
+        "app/model_manifest.json",
+        "app/roop/tracking_models.py"
+      ],
+      "provenance_urls": [
+        "https://github.com/google-deepmind/tapnet/blob/ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b/tapnet/tapnextpp/README.md",
+        "https://huggingface.co/google/tapnet/tree/5d3fb48e76c5422841e38501514121e251beabb7"
+      ],
+      "acquisition_urls": [],
+      "retrieval_date": "2026-12-24",
+      "license_review_date": "2026-12-24",
+      "rights_evidence_status": "UNVERIFIED",
+      "test_platform": {
+        "os": "UNVERIFIED",
+        "architecture": "UNVERIFIED",
+        "hardware": "UNVERIFIED",
+        "runtime": "UNVERIFIED",
+        "result": "NOT_RUN"
+      },
+      "code_license_text_locator": null,
+      "code_license_text_sha256": null,
+      "checkpoint_license_text_locator": null,
+      "checkpoint_license_text_sha256": null
+    },
+    {
+      "id": "bootstapnext-256",
+      "role": "optional point-tracking model",
+      "publisher_revision": "google/tapnet Hugging Face revision 5d3fb48e76c5422841e38501514121e251beabb7",
+      "path": "app/models/bootstapnext.pth",
+      "aliases": [
+        "track:bootstapnext"
+      ],
+      "expected_size_bytes": 978292409,
+      "size_status": "publisher-declared on Hugging Face; bytes not fetched here",
+      "sha256": "425eeff19437554a74742e1a9e1077dd1059248ecdd77a84c689ea2847fa80a4",
+      "hash_status": "publisher-declared on Hugging Face; bytes not fetched here",
+      "code_license": {
+        "expression": "Apache-2.0",
+        "evidence": [
+          "README.md 'License and Disclaimer' at the pinned commit"
+        ]
+      },
+      "checkpoint_grant": {
+        "expression": "Apache-2.0 (upstream statement)",
+        "evidence": [
+          "README.md: all checkpoints linked from it, BootsTAPNext included, are Apache-2.0"
+        ]
+      },
+      "training_data": {
+        "provenance": "Kubric synthetic video plus self-training on unlabelled real video; sources not itemised",
+        "conditions": "UNVERIFIED"
+      },
+      "dependency_ids": [],
+      "unresolved_dependencies": [
+        "Real-video training sources are not itemised by the publisher.",
+        "Bytes not fetched here; the URL redirects, which the app's downloader refuses."
+      ],
+      "permissions": {
+        "personal_use": "Apache-2.0 subject to conditions",
+        "commercial_use": "Apache-2.0 for the weights; training-data terms unresolved",
+        "redistribution": "Apache-2.0 with notices",
+        "modification": "Apache-2.0 subject to conditions"
+      },
+      "cost_access": {
+        "fee": "No fee stated by reviewed source",
+        "account_or_credentials": "Not required on 2026-12-24",
+        "anonymous_public_access": "Yes on 2026-12-24"
+      },
+      "notices": [
+        "Copyright Google LLC, Apache-2.0"
+      ],
+      "platform_qualification": "Windows / RTX 4070 smoke only; other platforms not qualified",
+      "test_qualification": "Not run",
+      "requested_mode": "STRICT_FREE",
+      "disposition": "CANDIDATE",
+      "evidence": [
+        "app/model_manifest.json",
+        "app/roop/tracking_models.py"
+      ],
+      "provenance_urls": [
+        "https://github.com/google-deepmind/tapnet/blob/ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b/README.md",
+        "https://huggingface.co/google/tapnet/tree/5d3fb48e76c5422841e38501514121e251beabb7"
+      ],
+      "acquisition_urls": [],
+      "retrieval_date": "2026-12-24",
+      "license_review_date": "2026-12-24",
+      "rights_evidence_status": "UNVERIFIED",
+      "test_platform": {
+        "os": "UNVERIFIED",
+        "architecture": "UNVERIFIED",
+        "hardware": "UNVERIFIED",
+        "runtime": "UNVERIFIED",
+        "result": "NOT_RUN"
+      },
+      "code_license_text_locator": null,
+      "code_license_text_sha256": null,
+      "checkpoint_license_text_locator": null,
+      "checkpoint_license_text_sha256": null
+    },
+    {
+      "id": "neuflow-v2-mixed",
+      "role": "optional optical-flow model",
+      "publisher_revision": "neufieldrobotics/NeuFlow_v2 204b5e3744461d90303b9ff82caa7a1bb56a2ca2 weights, exported in ibaiGorordo/ONNX-NeuFlowV2-Optical-Flow release 0.1.0",
+      "path": "app/models/neuflow_mixed.onnx",
+      "aliases": [
+        "flow:neuflow_v2_mixed"
+      ],
+      "expected_size_bytes": 42202229,
+      "size_status": "VERIFIED",
+      "sha256": "7a07929423133f9267e33aec322873ef1dfcb17224020f30c794e569d353624d",
+      "hash_status": "VERIFIED",
+      "code_license": {
+        "expression": "Apache-2.0",
+        "evidence": [
+          "LICENSE at the pinned commit (exporter code: MIT)"
+        ]
+      },
+      "checkpoint_grant": {
+        "expression": "Apache-2.0 (upstream statement)",
+        "evidence": [
+          "LICENSE covers the repository that ships neuflow_mixed.pth"
+        ]
+      },
+      "training_data": {
+        "provenance": "FlyingChairs, FlyingThings3D, Sintel, KITTI and HD1K",
+        "conditions": "KITTI is published under CC BY-NC-SA 3.0; the other sets carry their own terms. Unresolved for commercial use of the weights."
+      },
+      "dependency_ids": [],
+      "unresolved_dependencies": [
+        "Training-data terms (KITTI is non-commercial) are unresolved.",
+        "The release URL redirects, which the app's downloader refuses."
+      ],
+      "permissions": {
+        "personal_use": "Apache-2.0 subject to conditions",
+        "commercial_use": "Apache-2.0 for the weights; training-data terms unresolved",
+        "redistribution": "Apache-2.0 with notices",
+        "modification": "Apache-2.0 subject to conditions"
+      },
+      "cost_access": {
+        "fee": "No fee stated by reviewed source",
+        "account_or_credentials": "Not required on 2026-12-24",
+        "anonymous_public_access": "Yes on 2026-12-24"
+      },
+      "notices": [
+        "NeuFlow v2 authors, Apache-2.0; ONNX export by ibaiGorordo, MIT"
+      ],
+      "platform_qualification": "Windows / RTX 4070 smoke only; other platforms not qualified",
+      "test_qualification": "Output matches the official PyTorch weights at 1 coarse + 8 fine iterations: mean 0.004 px, max 0.21 px (CUDA, FP32)",
+      "requested_mode": "STRICT_FREE",
+      "disposition": "CANDIDATE",
+      "evidence": [
+        "app/model_manifest.json",
+        "app/roop/tracking_models.py"
+      ],
+      "provenance_urls": [
+        "https://github.com/neufieldrobotics/NeuFlow_v2/tree/204b5e3744461d90303b9ff82caa7a1bb56a2ca2",
+        "https://github.com/ibaiGorordo/ONNX-NeuFlowV2-Optical-Flow/releases/tag/0.1.0"
+      ],
+      "acquisition_urls": [],
+      "retrieval_date": "2026-12-24",
+      "license_review_date": "2026-12-24",
+      "rights_evidence_status": "UNVERIFIED",
+      "test_platform": {
+        "os": "UNVERIFIED",
+        "architecture": "UNVERIFIED",
+        "hardware": "UNVERIFIED",
+        "runtime": "UNVERIFIED",
+        "result": "NOT_RUN"
+      },
+      "code_license_text_locator": null,
+      "code_license_text_sha256": null,
+      "checkpoint_license_text_locator": null,
+      "checkpoint_license_text_sha256": null
+    },
+    {
       "id": "sam2-hiera-tiny-zoo",
       "role": "face_engine model zoo artifact: sam2.1_hiera_tiny.pt",
       "publisher_revision": "face_engine/models/zoo.py source snapshot; per-artifact upstream revisions often unpinned",

@@ -113,6 +113,20 @@ trained to operate with InsightFace identity embeddings and licensed under Insig
 non-commercial research terms. These models are downloaded at runtime into local storage
 and are not bundled with this source tree.
 
+### Tracking: SAMURAI, TAPNext++ and NeuFlow v2
+
+- **SAMURAI** (<https://github.com/yangchris11/samurai>), Apache-2.0. Credited for its motion-aware memory selection
+  on top of SAM 2. No SAMURAI code or weights are included today.
+- **TAPNext++ / BootsTAPNext** (<https://github.com/google-deepmind/tapnet>), copyright Google LLC, code and
+  checkpoints Apache-2.0. Only the PyTorch code is used. TAPNext++ was fine-tuned on PointOdyssey, whose project page
+  states CC BY-NC-SA 4.0.
+- **NeuFlow v2** (<https://github.com/neufieldrobotics/NeuFlow_v2>), Apache-2.0. The ONNX export is from
+  <https://github.com/ibaiGorordo/ONNX-NeuFlowV2-Optical-Flow>, MIT. The "mixed" weights were trained on sets that
+  include KITTI, which is CC BY-NC-SA 3.0.
+
+The weights are not part of this repository. The licences above are the publishers' own statements about their code and
+weights; the terms of the training data are noted because they may matter for commercial use.
+
 ## Intended use
 
 This software performs face replacement in images and video. Use it only on

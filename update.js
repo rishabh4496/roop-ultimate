@@ -90,6 +90,15 @@ module.exports = {
       on: [{ event: "/\\[update\\] FAIL/", break: true }, { event: "/\\[update\\] STEP_OK support_dependency_install/", kill: true }]
     }
   }, {
+    // TAPNext++ (PyTorch code only); --no-deps keeps JAX out, as in install.js.
+    method: "shell.run",
+    params: {
+      venv: "env",
+      path: "app",
+      message: ["uv pip install --no-deps git+https://github.com/google-deepmind/tapnet.git@ceedd60bb9f6c9f7c74796e4445aff6c6ddf7c9b || python update_manager.py post-fail --environment-mutated --message tapnet_install", "python -c \"print('[update] STEP_OK tapnet_install')\""],
+      on: [{ event: "/\\[update\\] FAIL/", break: true }, { event: "/\\[update\\] STEP_OK tapnet_install/", kill: true }]
+    }
+  }, {
     method: "shell.run",
     params: {
       venv: "env",

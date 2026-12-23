@@ -265,7 +265,7 @@ def verify_install_extras() -> None:
     in the distribution list: its pure-Python dependencies are installed
     separately, and a missing one only shows up at import time.
     """
-    for module in ("sam2", "onnxconverter_common"):
+    for module in ("sam2", "tapnet.tapnext.tapnext_torch", "onnxconverter_common"):
         try:
             importlib.import_module(module)
         except (ImportError, OSError) as exc:
@@ -370,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-complete", action="store_true")
     parser.add_argument("--manifest-out", default=None)
     parser.add_argument("--require-extras", action="store_true",
-                        help="also require sam2 and onnxconverter_common (install/update only)")
+                        help="also require sam2, tapnet and onnxconverter_common (install/update only)")
     args = parser.parse_args(argv)
     result = verify_environment(
         require_complete=args.require_complete,

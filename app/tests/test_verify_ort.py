@@ -164,7 +164,7 @@ class TestVerifyOrt(unittest.TestCase):
             self.assertEqual(cm.exception.code, 1)
 
     def test_install_extras_pass_when_importable(self):
-        fake = {name: types.ModuleType(name) for name in ("sam2", "onnxconverter_common")}
+        fake = {name: types.ModuleType(name) for name in ("sam2", "tapnet.tapnext.tapnext_torch", "onnxconverter_common")}
         with patch.dict(sys.modules, fake):
             verify_ort.verify_install_extras()
 

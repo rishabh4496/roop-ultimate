@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "measured": "ProcessMgr._precompute_temporal",
+  "commit": "eee65d442dad6f88796c2671768d8715d40b8451",
+  "gpu": "NVIDIA GeForce RTX 4070",
+  "settings": {
+    "provider": "tensorrt",
+    "trt_precision": "mixed",
+    "detector_engine": "retinaface_r50",
+    "face_detector_size": "512",
+    "face_detector_threshold": 0.5,
+    "prepass_detect_interval": 1,
+    "prepass_landmark_filter": "adaptive",
+    "temporal_step": 1
+  },
+  "photos_sha256_8": [
+    "258d2681",
+    "e2ff5221"
+  ],
+  "frame_size": [
+    960,
+    540
+  ],
+  "speed": {
+    "frames": 600,
+    "fps_runs": [
+      66.15,
+      64.37,
+      64.89
+    ],
+    "fps_median": 64.89
+  },
+  "vram_mb": {
+    "idle": 2150,
+    "peak": 3909,
+    "added": 1758,
+    "scope": "whole GPU"
+  },
+  "scenes": {
+    "motion_blur": {
+      "frames": 240,
+      "people": 1,
+      "hard_frames": 44,
+      "missed_by_detector": 0,
+      "dropout_frames": 0,
+      "dropout_frames_hard": 0,
+      "flicker_count": 0,
+      "ghost_faces": 85,
+      "id_switches": 14,
+      "id_swaps": 0,
+      "false_cuts": 0
+    },
+    "lower_face": {
+      "frames": 240,
+      "people": 1,
+      "hard_frames": 64,
+      "missed_by_detector": 0,
+      "dropout_frames": 0,
+      "dropout_frames_hard": 0,
+      "flicker_count": 0,
+      "ghost_faces": 0,
+      "id_switches": 0,
+      "id_swaps": 0,
+      "false_cuts": 0
+    },
+    "crossing": {
+      "frames": 240,
+      "people": 2,
+      "hard_frames": 72,
+      "missed_by_detector": 16,
+      "dropout_frames": 9,
+      "dropout_frames_hard": 9,
+      "flicker_count": 4,
+      "ghost_faces": 5,
+      "id_switches": 2,
+      "id_swaps": 1,
+      "false_cuts": 0
+    }
+  }
+}
