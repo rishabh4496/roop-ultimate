@@ -16,14 +16,15 @@ from pathlib import Path
 import pytest
 
 APP = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if APP not in sys.path:
-    sys.path.insert(0, APP)
+for _p in (APP, os.path.dirname(os.path.abspath(__file__))):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import project_checkpoint as checkpoints  # noqa: E402
 import update_lock  # noqa: E402
 from roop import consent_record, distributed_render as dist, project_io, project_render  # noqa: E402
 from roop.ffmpeg_path import ffmpeg_binary  # noqa: E402
-from tests.test_p6a_project_plan import CFG, studio  # noqa: E402,F401
+from test_p6a_project_plan import CFG, studio  # noqa: E402,F401
 
 NOW = datetime.now(timezone.utc) - timedelta(minutes=1)
 UNTIL = (NOW + timedelta(days=9)).isoformat()
