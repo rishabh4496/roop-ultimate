@@ -26,7 +26,7 @@ independent checks):
   swapped    frames the swap changed at all; an arm that swapped nothing would
              read perfect on every column above.
 
-    app/env/Scripts/python.exe tests/expression_eye_bench.py --faceset akansha
+    app/env/Scripts/python.exe tests/expression_eye_bench.py --faceset birch
 """
 import argparse
 import csv
@@ -151,7 +151,7 @@ def read_frames(path, limit):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--faceset", default="akansha")
+    ap.add_argument("--faceset", default="birch")
     ap.add_argument("--clips", default=None,
                     help="glob; default <clip root>/expression/*.mp4 via fixtures")
     ap.add_argument("--frames", type=int, default=600, help="per clip")

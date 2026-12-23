@@ -109,8 +109,8 @@ CROP_SIDE = 700                              # px of angle.mp4 per sprite (fixed
 VFR_PTS = "setpts='(N/30+0.02*floor(N/37)+0.013*sin(N/9))/TB'"      # test_range_seek.py's pattern
 PEAK_IOU = 0.30          # gating scene: the distractor covers <= ~46% of the target's sprite at the closest point
 STRESS_IOU = 0.60        # stress scene: 75% covered, past the ~55% the detector can see (synthetic_scenes.py)
-SOURCE_FACESET = 'ashna'                     # swapped IN
-DISTRACTOR_FACESET = 'anshita'
+SOURCE_FACESET = 'hazel'                     # swapped IN
+DISTRACTOR_FACESET = 'willow'
 
 _FAIL_PATTERNS = {
     'traceback': r'Traceback \(most recent call last\)',

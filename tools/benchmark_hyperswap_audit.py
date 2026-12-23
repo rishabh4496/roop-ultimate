@@ -84,7 +84,7 @@ def availability(download_missing: bool) -> Tuple[List[Tuple[str, str]], List[Di
     return runnable, skipped
 
 
-def source_cache_microbenchmark(source_name: str = "harjot", iterations: int = 3000) -> Dict[str, Any]:
+def source_cache_microbenchmark(source_name: str = "maple", iterations: int = 3000) -> Dict[str, Any]:
     """Latent preparation with and without the Stage 5 source cache, on a REAL source embedding.
 
     This times one function (`HyperSwapSourceCache.get_latent`), not a swap: it says how much the cache saves per

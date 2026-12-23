@@ -2,7 +2,7 @@ FFFEEE                                                                   [100%]
 =================================== ERRORS ====================================
 _ ERROR at setup of test_destination_for_an_ordinary_video_uses_the_template __
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-95/test_destination_for_an_ordina0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Temp/pytest-of-user/pytest-95/test_destination_for_an_ordina0')
 
     @pytest.fixture
     def core_globals(tmp_path):
@@ -48,7 +48,7 @@ E   ModuleNotFoundError: No module named 'torch'
 app\roop\core.py:32: ModuleNotFoundError
 _ ERROR at setup of test_destination_for_a_project_uses_its_fixed_name_for_the_first_file_only _
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-95/test_destination_for_a_project0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Temp/pytest-of-user/pytest-95/test_destination_for_a_project0')
 
     @pytest.fixture
     def core_globals(tmp_path):
@@ -94,7 +94,7 @@ E   ModuleNotFoundError: No module named 'torch'
 app\roop\core.py:32: ModuleNotFoundError
 _ ERROR at setup of test_destination_for_a_slice_is_numbered_ranged_and_beats_the_template_and_project_name _
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Temp/pytest-of-rishr/pytest-95/test_destination_for_a_slice_i0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Temp/pytest-of-user/pytest-95/test_destination_for_a_slice_i0')
 
     @pytest.fixture
     def core_globals(tmp_path):

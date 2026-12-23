@@ -5,7 +5,7 @@ FFFEEE                                                                   [100%]
 =================================== ERRORS ====================================
 _ ERROR at setup of test_destination_for_an_ordinary_video_uses_the_template __
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{2721d88c-25cc-4469-a8ff-9cef12b414d3}/Temp/pytest-of-rishr/pytest-0/test_destination_for_an_ordina0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{2721d88c-25cc-4469-a8ff-9cef12b414d3}/Temp/pytest-of-user/pytest-0/test_destination_for_an_ordina0')
 
     @pytest.fixture
     def core_globals(tmp_path):
@@ -51,7 +51,7 @@ E   ModuleNotFoundError: No module named 'torch'
 app\roop\core.py:32: ModuleNotFoundError
 _ ERROR at setup of test_destination_for_a_project_uses_its_fixed_name_for_the_first_file_only _
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{2721d88c-25cc-4469-a8ff-9cef12b414d3}/Temp/pytest-of-rishr/pytest-0/test_destination_for_a_project0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{2721d88c-25cc-4469-a8ff-9cef12b414d3}/Temp/pytest-of-user/pytest-0/test_destination_for_a_project0')
 
     @pytest.fixture
     def core_globals(tmp_path):
@@ -97,7 +97,7 @@ E   ModuleNotFoundError: No module named 'torch'
 app\roop\core.py:32: ModuleNotFoundError
 _ ERROR at setup of test_destination_for_a_slice_is_numbered_ranged_and_beats_the_template_and_project_name _
 
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{2721d88c-25cc-4469-a8ff-9cef12b414d3}/Temp/pytest-of-rishr/pytest-0/test_destination_for_a_slice_i0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{2721d88c-25cc-4469-a8ff-9cef12b414d3}/Temp/pytest-of-user/pytest-0/test_destination_for_a_slice_i0')
 
     @pytest.fixture
     def core_globals(tmp_path):
@@ -282,6 +282,6 @@ ERROR tests/test_core_import_surface.py::test_destination_for_a_slice_is_numbere
 3 failed, 3 errors in 0.34s
 Exception ignored in: <function Console.__del__ at 0x00000150D0773E20>
 Traceback (most recent call last):
-  File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pyreadline3\console\console.py", line 256, in __del__
+  File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pyreadline3\console\console.py", line 256, in __del__
 OSError: [WinError -1073741816] Windows Error 0xc0000008
 EXIT=1

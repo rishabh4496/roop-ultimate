@@ -33,7 +33,7 @@ tests\test_ui_v2_api_contract.py:74: AssertionError
 ___________ test_preview_serves_mask_overlay_and_tracker_pose[True] ___________
 
 client = <starlette.testclient.TestClient object at 0x000001E2A79AF580>
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{0b8d8d62-cbbd-4483-a4ff-40f61ff81022}/Temp/pytest-of-rishr/pytest-0/test_preview_serves_mask_overl0')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{0b8d8d62-cbbd-4483-a4ff-40f61ff81022}/Temp/pytest-of-user/pytest-0/test_preview_serves_mask_overl0')
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E2A79AEB00>
 hybrid = True
 
@@ -82,7 +82,7 @@ tests\test_ui_v2_api_contract.py:74: AssertionError
 __________ test_preview_serves_mask_overlay_and_tracker_pose[False] ___________
 
 client = <starlette.testclient.TestClient object at 0x000001E2A79AFFA0>
-tmp_path = WindowsPath('C:/Users/rishr/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{0b8d8d62-cbbd-4483-a4ff-40f61ff81022}/Temp/pytest-of-rishr/pytest-0/test_preview_serves_mask_overl1')
+tmp_path = WindowsPath('C:/Users/user/AppData/Local/Packages/OpenAI.Codex_2p2nqsd0c76g0/AC/#!sandbox.{0b8d8d62-cbbd-4483-a4ff-40f61ff81022}/Temp/pytest-of-user/pytest-0/test_preview_serves_mask_overl1')
 monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001E2A79AE140>
 hybrid = False
 

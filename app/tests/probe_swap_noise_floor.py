@@ -161,7 +161,7 @@ def run_arm(name, args, swapper, mask, threads, tag):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--clip')
-    ap.add_argument('--source', default='akansha')
+    ap.add_argument('--source', default='birch')
     ap.add_argument('--enhancer', default=None, help='default: selected_enhancer from config.yaml')
     ap.add_argument('--frames', type=int, default=150)
     ap.add_argument('--arms', default='base,grain')

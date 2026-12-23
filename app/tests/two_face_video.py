@@ -70,7 +70,7 @@ def _apply_perf_env():
     # keys only, so the RECOGNIZER never reached this bench: config.yaml's
     # `recognizer: adaface` sets ROOP_ADAFACE=1 in the app, and every run of
     # this harness matched identities on w600k instead, with its own gate
-    # scale. Found 2026-09-27 on the Monica/harjot run, where the track table
+    # scale. Found 2026-09-27 on the Monica/maple run, where the track table
     # printed "gate 0.75" (w600k) against an app that gates at AdaFace's 0.5.
     # An env var the caller already set still wins (apply_env's contract), so
     # `--env ROOP_TRT_POOL=1` from baseline_controlled.py keeps working.

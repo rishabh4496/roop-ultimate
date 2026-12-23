@@ -31,7 +31,7 @@ All commands run from the repository root unless a directory is named.
 | Real-engine flow | in `react-ui-v2`: `npm run test:e2e:live -- live.spec.js` | Exit 0: preview, In/Out, Start/Pause/Resume/Stop, a 30-frame render, History and the batch queue. The test outputs and History entry were removed afterwards. |
 | Live diagnostics | `app/tests/acceptance_stage6_diagnostics.py` with `ROOP_API_BASE` set to the running backend | Exit 0. Diagnostics change no pixel (max difference 0). |
 | Render regression | `app/run.py --benchmark --benchmark-mode regression --benchmark-threads 20` (from `app`) | PASS: 300/300 changed, face SSIM 1.0, PSNR 100 dB against the baseline. |
-| A-tier render and scorecard | `scripts/verify_a_tier_swap.py --video <media>/single/s7.mp4 --source app/facesets/akansha.fsz --frames 600 --threads 20` | Exit 0 on the second run. See below. |
+| A-tier render and scorecard | `scripts/verify_a_tier_swap.py --video <media>/single/s7.mp4 --source app/facesets/birch.fsz --frames 600 --threads 20` | Exit 0 on the second run. See below. |
 
 ## Found and fixed during verification
 

@@ -159,7 +159,7 @@ We designate **`tests/two_face_video.py`** (driven directly or via `tests/baseli
 - **`--sources`**:
   `app/tests/two_face_video.py:1052`
   ```python
-  ap.add_argument("--sources", default="harjot,ashna",
+  ap.add_argument("--sources", default="maple,hazel",
                   help="comma list of 1 or 2 faceset names in data/facesets/")
   ```
 
@@ -176,7 +176,7 @@ set "ROOP_RUNTIME_DIAGNOSTICS=1"
 :: Execute 1500-frame sustained production-path render
 app\env\Scripts\python.exe app\tests\two_face_video.py ^
   --video "G:\pinokio\roop-keep\double\d4.mp4" ^
-  --sources "harjot,ashna" ^
+  --sources "maple,hazel" ^
   --start 0 ^
   --end 1500 ^
   --threads 20 ^
@@ -223,7 +223,7 @@ To resolve whether FPS decay is driven by **footage density** (H1) or **process 
 
 1. **`double\d4.mp4`** (13,305 frames):
    - **Recommended Primary Target for 1500-Frame Benchmark**.
-   - Contains 13,305 frames (443.5 s) at 720p. The first 1500 frames (`--start 0 --end 1500`) span multiple camera shot changes between two actors (`harjot, ashna`).
+   - Contains 13,305 frames (443.5 s) at 720p. The first 1500 frames (`--start 0 --end 1500`) span multiple camera shot changes between two actors (`maple, hazel`).
    - In shots facing Actor A, detected faces/frame is ~1.0; during over-the-shoulder and two-shots, it is ~2.0; during quick cuts or edge turns, it drops to 0.5.
    - Because `d4.mp4` is already the universal reference fixture in `docs/perf/baseline_2026-10-04.md` and `docs/perf/stab_warmup.md`, rendering frames 0..1500 provides direct historical grounding for frames 0..600 while extending into frames 600..1500 to evaluate sustained throughput.
 

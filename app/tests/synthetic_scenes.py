@@ -36,8 +36,8 @@ APP = os.path.dirname(HERE)
 W, H, FPS, N_FRAMES = 960, 540, 30, 30
 SIZE = 220                      # sprite edge, px
 CENTRE = (480, 270)             # the target's centre
-TARGET, BYSTANDER = 'anushree', 'anshita'
-SOURCE = 'ashna'                # the faceset that is swapped IN (a third person)
+TARGET, BYSTANDER = 'aspen', 'willow'
+SOURCE = 'hazel'                # the faceset that is swapped IN (a third person)
 
 
 def faceset_png(name):

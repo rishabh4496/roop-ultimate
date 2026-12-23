@@ -83,7 +83,7 @@ def hooks_for_plan(P):
 
     # Where the pipeline's own work begins. Everything the harness does BEFORE this - notably
     # `load_library_faceset`, which runs the detector over the source faceset's reference photos - is not a
-    # stage and happens in every run, resumed or not (5 calls for `ashna`).
+    # stage and happens in every run, resumed or not (5 calls for `hazel`).
     orig_freeze = ProcessMgr._freeze_source_identity
 
     def at_stage0(self):

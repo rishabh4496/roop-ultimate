@@ -72,7 +72,7 @@ SKIPPED [1] app\tests\test_swapper_abstraction.py:298: hififace model files abse
 SKIPPED [1] app\tests\test_swapper_abstraction.py:379: hififace model files absent
 SKIPPED [1] app\tests\test_swapper_abstraction.py:394: hyperswap_1a absent
 SKIPPED [1] app\tests\test_swapper_abstraction.py:404: hyperswap_1a absent
-SKIPPED [1] face_engine\tests\test_runtime.py:507: symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a957fcb9-cbda-439a-a492-dbf155b6512f}\\Temp\\pytest-of-rishr\\pytest-0\\test_registry_verify_rejects_s0\\outside.onnx' -> 'C:\\Users\\rishr\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a957fcb9-cbda-439a-a492-dbf155b6512f}\\Temp\\pytest-of-rishr\\pytest-0\\test_registry_verify_rejects_s0\\local.onnx'
+SKIPPED [1] face_engine\tests\test_runtime.py:507: symlink creation unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\user\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a957fcb9-cbda-439a-a492-dbf155b6512f}\\Temp\\pytest-of-user\\pytest-0\\test_registry_verify_rejects_s0\\outside.onnx' -> 'C:\\Users\\user\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\AC\\#!sandbox.{a957fcb9-cbda-439a-a492-dbf155b6512f}\\Temp\\pytest-of-user\\pytest-0\\test_registry_verify_rejects_s0\\local.onnx'
 SKIPPED [1] face_engine\tests\test_trt_compiler.py:192: no admitted hyperswap model / compiled fp16 engine
 FAILED app/tests/test_p1b_builtin_loader_admission.py::test_codeformer_keeps_a_verified_w32_path_for_session_build
 1 failed, 484 passed, 9 skipped, 1 warning, 14 subtests passed in 67.47s (0:01:07)

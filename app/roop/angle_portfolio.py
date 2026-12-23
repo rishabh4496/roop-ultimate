@@ -146,7 +146,7 @@ def neutral_pitch(poses: Iterable[Tuple[float, float]]) -> float:
 
     5-point pitch is read against ONE reference head, so a person whose eye /
     nose / mouth proportions differ from it reads a constant offset: a level,
-    straight-on passport photo (app/facesets/anshita.png) solves to 19 deg "up"
+    straight-on passport photo (app/facesets/willow.png) solves to 19 deg "up"
     with the mouth closed (solve_pose_jaw_5pt: jaw -0.09, still 23 deg). The
     offset is anatomy, so it is the same in every frame of that person;
     subtracting their median removes it. Bins read pitch RELATIVE to this."""

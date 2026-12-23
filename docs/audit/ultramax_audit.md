@@ -209,7 +209,7 @@ All tests and benchmarks below were executed cleanly against unmodified reposito
 
 ### E3. End-to-End 600-Frame Production Video Render Benchmark
 - **Command:**
-  `app\env\Scripts\python.exe app\run.py --benchmark --benchmark-mode regression --benchmark-frames 600 --benchmark-clip "G:\pinokio\roop-keep\single\s7.mp4" --benchmark-source "G:\pinokio\roop-keep\faceset-v1-backup-2026-09-03\harjot.png" --benchmark-threads 20`
+  `app\env\Scripts\python.exe app\run.py --benchmark --benchmark-mode regression --benchmark-frames 600 --benchmark-clip "G:\pinokio\roop-keep\single\s7.mp4" --benchmark-source "G:\pinokio\roop-keep\faceset-v1-backup-2026-09-03\maple.png" --benchmark-threads 20`
 - **Active Config (`app/config.yaml` synced):** `swap_model=hyperswap`, `selected_enhancer=UltraMax`, `mask_engine=RealityUX`, `provider=tensorrt`, `trt_precision=mixed`, `enhancer_align=false`, `auto_bypass_restorer_native_swap=true` (`s7.mp4` face height = `517 px > 320 px`, so zero faces were bypassed).
 - **Measured End-to-End Metrics (RTX 4070, 600 frames `1280x720` @ 30 fps):**
   - **Raw Decode / Encode:** `432.2 fps` decode / `1463.7 fps` (`hevc_nvenc`) encode
@@ -300,7 +300,7 @@ Scope as briefed: fix every UltraMax bug this audit identified, without speed wo
 
 ### F4. Speed — counterbalanced, same session, same command as E3
 
-Command: E3's, unchanged (`app\env\Scripts\python.exe app\run.py --benchmark --benchmark-mode regression --benchmark-frames 600 --benchmark-clip "G:\pinokio\roop-keep\single\s7.mp4" --benchmark-source "G:\pinokio\roop-keep\faceset-v1-backup-2026-09-03\harjot.png" --benchmark-threads 20`). Arm A = HEAD `f19b3a2` source files copied in; the fix arms are the working tree at that point. Every run: 600/600 frames, swap decided 391/600, changed 370/394, 481 faces enhanced. Every fix arm logs `CUDA tensor post-process, graphed device route` on all 481 faces; every A arm logs `compatibility host path`. Logs are in `.pinokio-sessions/20261210-133941-669b92a2/output/bench_*.log`.
+Command: E3's, unchanged (`app\env\Scripts\python.exe app\run.py --benchmark --benchmark-mode regression --benchmark-frames 600 --benchmark-clip "G:\pinokio\roop-keep\single\s7.mp4" --benchmark-source "G:\pinokio\roop-keep\faceset-v1-backup-2026-09-03\maple.png" --benchmark-threads 20`). Arm A = HEAD `f19b3a2` source files copied in; the fix arms are the working tree at that point. Every run: 600/600 frames, swap decided 391/600, changed 370/394, 481 faces enhanced. Every fix arm logs `CUDA tensor post-process, graphed device route` on all 481 faces; every A arm logs `compatibility host path`. Logs are in `.pinokio-sessions/20261210-133941-669b92a2/output/bench_*.log`.
 
 | Set (order run) | Fix version | Fix e2e fps | HEAD e2e fps | e2e ratio | Fix pipeline fps | HEAD pipeline fps | pipeline ratio |
 |---|---|---|---|---|---|---|---|

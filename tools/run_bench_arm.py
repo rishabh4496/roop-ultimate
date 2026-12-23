@@ -11,7 +11,7 @@ import argparse
 import subprocess
 import yaml
 
-def run_bench(tag, start=0, end=600, threads=20, video=None, sources="harjot,ashna",
+def run_bench(tag, start=0, end=600, threads=20, video=None, sources="maple,hazel",
               out_dir="app/output/bench_sustained", telemetry_csv=None, log_file=None,
               env_overrides=None):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -106,7 +106,7 @@ if __name__ == '__main__':
     parser.add_argument('--end', type=int, default=600)
     parser.add_argument('--threads', type=int, default=20)
     parser.add_argument('--video', type=str, default=None)
-    parser.add_argument('--sources', type=str, default="harjot,ashna")
+    parser.add_argument('--sources', type=str, default="maple,hazel")
     parser.add_argument('--out', type=str, default="app/output/bench_sustained")
     parser.add_argument('--telemetry', type=str, default=None)
     parser.add_argument('--log', type=str, default=None)

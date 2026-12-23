@@ -7,7 +7,7 @@
 
 ## Workload
 
-`double/d4.mp4`, 1280x720 at 30 fps, frames 0..600, sources `harjot,ashna`, 20 threads, live `app/config.yaml`, TensorRT provider, Hyperswap, Restore Ultra, DFL XSeg, SCRFD, and stabilization enabled. `ROOP_STAB_CHUNK_MB=1536` was pinned.
+`double/d4.mp4`, 1280x720 at 30 fps, frames 0..600, sources `maple,hazel`, 20 threads, live `app/config.yaml`, TensorRT provider, Hyperswap, Restore Ultra, DFL XSeg, SCRFD, and stabilization enabled. `ROOP_STAB_CHUNK_MB=1536` was pinned.
 
 ## Null control
 
@@ -21,8 +21,8 @@
 | Peak VRAM | 7,823 MB | 7,690 MB |
 | Peak GPU temperature | 60 C | 59 C |
 | Peak GPU utilization | 81% | 96% |
-| Harjot swaps | 453/481 | 453/481 |
-| Ashna swaps | 241/246 | 241/246 |
+| Maple swaps | 453/481 | 453/481 |
+| Hazel swaps | 241/246 | 241/246 |
 | Wrong facesets | 0 | 0 |
 
 ## Windowed pipeline FPS, null arm 2

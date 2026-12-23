@@ -6,7 +6,7 @@ mixing them, both on the multi-face (V1 .fsz) source-bank path:
   * `FaceSet.canonical_face_index` ranked faces by min(yaw^2 + pitch^2) over
     `face_poses`, which on a V1 set are EPnP angles where a frontal head reads
     ~+-170 degrees. It returned the PROFILE photograph. Measured on the banks in
-    roop-keep: riya kansal frontal 175.6 / profile 99.8; akansha frontal -170.4 /
+    roop-keep: ash kansal frontal 175.6 / profile 99.8; birch frontal -170.4 /
     profile -89.3; the old test fixture's "frontal 2.6" was never what production
     computed, so it passed while the real thing was wrong.
   * The tracking pre-pass asked the bank for a TARGET pose through
@@ -130,18 +130,18 @@ class HeadPoseType(unittest.TestCase):
         self.assertIsNone(head_pose_from_kps(np.zeros((5, 2), np.float32)))
 
 
-# Poses of the real "riya kansal" bank, as the production code computes them:
+# Poses of the real "ash kansal" bank, as the production code computes them:
 # ensure_face_poses' EPnP angles (frontal = 175.6) beside solve_pose_5pt's yaw
 # for the same five photographs (frontal = 1.0). Measured 2026-10-19.
-RIYA_EPNP = [(99.8, -11.1), (140.2, 38.2), (175.6, -7.4), (138.9, 37.6), (100.8, -10.2)]
-RIYA_SOLVER_YAW_PITCH = [(84.6, -5.7), (39.0, -18.0), (1.0, -17.1), (40.1, -17.4), (83.5, -6.4)]
+ASH_EPNP = [(99.8, -11.1), (140.2, 38.2), (175.6, -7.4), (138.9, 37.6), (100.8, -10.2)]
+ASH_SOLVER_YAW_PITCH = [(84.6, -5.7), (39.0, -18.0), (1.0, -17.1), (40.1, -17.4), (83.5, -6.4)]
 
 
-def _riya_bank(with_epnp=True):
+def _ash_bank(with_epnp=True):
     fs = FaceSet()
-    fs.faces = [_face(_kps(y, p), emb=_emb(i)) for i, (y, p) in enumerate(RIYA_SOLVER_YAW_PITCH)]
+    fs.faces = [_face(_kps(y, p), emb=_emb(i)) for i, (y, p) in enumerate(ASH_SOLVER_YAW_PITCH)]
     if with_epnp:
-        fs.face_poses = list(RIYA_EPNP)
+        fs.face_poses = list(ASH_EPNP)
     return fs
 
 
@@ -149,17 +149,17 @@ class V1BankUsesOneConvention(unittest.TestCase):
 
     def test_epnp_poses_rank_a_profile_as_the_most_frontal(self):
         """Why `face_poses` cannot answer 'which is frontal': this is the old rule."""
-        naive = min(range(5), key=lambda i: RIYA_EPNP[i][0] ** 2 + RIYA_EPNP[i][1] ** 2)
+        naive = min(range(5), key=lambda i: ASH_EPNP[i][0] ** 2 + ASH_EPNP[i][1] ** 2)
         self.assertNotEqual(naive, 2)
-        self.assertGreater(abs(RIYA_SOLVER_YAW_PITCH[naive][0]), 80.0)
+        self.assertGreater(abs(ASH_SOLVER_YAW_PITCH[naive][0]), 80.0)
 
     def test_canonical_face_index_is_the_frontal_photograph(self):
-        fs = _riya_bank()
+        fs = _ash_bank()
         self.assertEqual(fs.canonical_face_index(), 2)
 
     def test_an_averaged_v1_set_keeps_the_mean_identity_in_face_zero(self):
         """`AverageEmbeddings` puts the mean in faces[0]; that face is the swap source."""
-        fs = _riya_bank()
+        fs = _ash_bank()
         mean_before = np.mean([f.embedding for f in fs.faces], axis=0)
         fs.AverageEmbeddings()
         np.testing.assert_allclose(fs.faces[0].embedding, mean_before, rtol=1e-5)
@@ -168,32 +168,32 @@ class V1BankUsesOneConvention(unittest.TestCase):
         self.assertEqual(fs.select_reference_index_canonical((0.0, -17.0)), 2)
 
     def test_canonical_poses_recover_the_projected_angles(self):
-        fs = _riya_bank()
-        for (ey, ep), (gy, gp) in zip(fs.canonical_poses(), RIYA_SOLVER_YAW_PITCH):
+        fs = _ash_bank()
+        for (ey, ep), (gy, gp) in zip(fs.canonical_poses(), ASH_SOLVER_YAW_PITCH):
             self.assertAlmostEqual(ey, gy, delta=0.6)
             self.assertAlmostEqual(ep, gp, delta=0.6)
 
     def test_epnp_face_poses_are_left_alone_for_the_swap_time_lookup(self):
-        fs = _riya_bank()
+        fs = _ash_bank()
         fs.canonical_face_index()
         fs.select_reference_index_canonical((0.0, 0.0))
-        self.assertEqual(fs.face_poses, RIYA_EPNP)
+        self.assertEqual(fs.face_poses, ASH_EPNP)
 
     def test_canonical_selection_follows_the_target_pose(self):
-        fs = _riya_bank()
+        fs = _ash_bank()
         self.assertEqual(fs.select_reference_index_canonical((0.0, -17.0)), 2)
         self.assertEqual(fs.select_reference_index_canonical((80.0, -6.0)), 4)  # 83.5 vs 84.6 -> nearest
         self.assertIn(fs.select_reference_index_canonical((39.0, -18.0)), (1, 3))
 
     def test_canonical_selection_keeps_the_hysteresis_margin(self):
-        fs = _riya_bank()
+        fs = _ash_bank()
         # 20 deg is closer to the 39 deg photo than to the frontal one, but not by 15 deg
         self.assertEqual(fs.select_reference_index_canonical((20.0, -17.0), previous_index=2), 2)
         self.assertEqual(fs.select_reference_index_canonical((45.0, -17.0), previous_index=2), 3)
 
     def test_the_old_selector_given_a_canonical_target_picks_the_profile(self):
         """The defect, kept as a documented contrast: EPnP bank vs canonical target."""
-        fs = _riya_bank()
+        fs = _ash_bank()
         self.assertNotEqual(fs.select_reference_index(pose=(0.0, -17.0)), 2)
 
     def test_a_hand_built_set_without_keypoints_keeps_its_legacy_behaviour(self):
@@ -241,7 +241,7 @@ class PrepassPicksTheRightBankPhoto(unittest.TestCase):
     """`_build_temporal_faces` is the only caller of the V1 branch; drive it."""
 
     def _selected(self, yaw, pitch, identity):
-        out = _Mgr(_riya_bank(), identity=identity)._build_temporal_faces(
+        out = _Mgr(_ash_bank(), identity=identity)._build_temporal_faces(
             [_pose_track(yaw, pitch)], gap_max=4)
         picks = [f.get('_temporal_source_index') for faces in out.values() for f in faces]
         self.assertEqual(len(picks), 12, picks)
@@ -257,7 +257,7 @@ class PrepassPicksTheRightBankPhoto(unittest.TestCase):
     def test_with_temporal_identity_on_the_dict_pose_is_read(self):
         # The old getattr(dict, 'yaw', 0.0) asked for yaw 0 here: a frontal photo,
         # for a head turned 38 degrees.
-        mgr = _Mgr(_riya_bank(), identity=True)
+        mgr = _Mgr(_ash_bank(), identity=True)
         out = mgr._build_temporal_faces([_pose_track(38.0, -17.0)], gap_max=4)
         faces = [f for fs in out.values() for f in fs]
         self.assertTrue(all(isinstance(f.get('_pose_v5'), dict) for f in faces),

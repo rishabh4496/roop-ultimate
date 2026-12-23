@@ -102,7 +102,7 @@ def mean_abs_diff(a, b, step=5):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--clip', required=True)
-    ap.add_argument('--source', default='akansha')
+    ap.add_argument('--source', default='birch')
     ap.add_argument('--enhancer', default='GPEN Realistic')
     ap.add_argument('--frames', type=int, default=600)
     ap.add_argument('--arms', default='base,base,euro,k4,k4,euro,base')

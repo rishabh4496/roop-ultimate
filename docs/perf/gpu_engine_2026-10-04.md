@@ -62,9 +62,9 @@ profile, plus some dark background), which is why it swaps more there. Squash re
 
 Repeated arms (d4, Love: scrfd x2, squash x2, letterbox x2) gave **identical** counts. Track counts differ because the tracker is fed
 different detections (extra, merged or re-localised boxes change how a person's track fragments and stitches); every arm still
-matches 2-6 tracks to a source and none applied a wrong faceset. Per person, squash vs scrfd: d4 harjot 94.0% vs 90.6% swapped,
-ashna 94.0% vs 96.7%; d1 both people 99.5-100% vs 83% / 100%; Love harjot 48.8% vs 65.9% with **56 vs 22 on/off transitions**.
-A quality flag the rules don't cover: d4 harjot's output re-measured as "the other person" on 86 of 434 frames (squash) vs 44 of 420
+matches 2-6 tracks to a source and none applied a wrong faceset. Per person, squash vs scrfd: d4 maple 94.0% vs 90.6% swapped,
+hazel 94.0% vs 96.7%; d1 both people 99.5-100% vs 83% / 100%; Love maple 48.8% vs 65.9% with **56 vs 22 on/off transitions**.
+A quality flag the rules don't cover: d4 maple's output re-measured as "the other person" on 86 of 434 frames (squash) vs 44 of 420
 (scrfd) and 52 of 447 (letterbox), although the decision-based wrong-faceset count is 0.
 
 ## Speed

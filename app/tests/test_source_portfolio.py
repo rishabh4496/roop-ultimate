@@ -76,7 +76,7 @@ def test_portfolio_rejections():
 
 
 def test_a_level_photo_that_reads_pitched_is_still_frontal():
-    """The benchmark's anshita.png is level and straight-on but solves to pitch
+    """The benchmark's willow.png is level and straight-on but solves to pitch
     ~19 deg up; a portfolio of one such face must be a FRONTAL portfolio."""
     fs = _faceset([_face(0, 0, pitch=-19)])                  # _project_reference: -pitch = up
     pf = sp.build_source_portfolio(fs)

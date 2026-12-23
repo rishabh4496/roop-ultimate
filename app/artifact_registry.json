@@ -82,7 +82,7 @@
   "evidence_sources": {
     "rights": "docs/audits/2027-v5/evidence/P1A-rights-primary-sources.md",
     "runtime": "docs/audits/2027-v5/evidence/P1A-runtime-license-sources.md",
-    "playbook": "C:/Users/rishr/Downloads/roop_ultimate_2027_master_upgrade_playbook_v5.md#P1A-lines-229-273",
+    "playbook": "C:/Users/user/Downloads/roop_ultimate_2027_master_upgrade_playbook_v5.md#P1A-lines-229-273",
     "repository_notice": "NOTICE.md at source snapshot 0a1581153bab653d8c7257df8d6b3fd2736d8c83",
     "source_manifest": "app/model_manifest.json"
   },

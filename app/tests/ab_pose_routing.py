@@ -16,7 +16,7 @@ reading its own input. Read the band split, not one number.
 
 Run from app/ (one render at a time, nothing else on the GPU):
     env/Scripts/python.exe tests/ab_pose_routing.py --clip ../../../roop-keep/angle.mp4 \
-        --faceset facesets/anshita.fsz
+        --faceset facesets/willow.fsz
 """
 from __future__ import annotations
 

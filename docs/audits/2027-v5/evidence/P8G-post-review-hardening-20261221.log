@@ -46,7 +46,7 @@ portable\runtime\venv\lib\site-packages\starlette\testclient.py:45
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 =========================== short test summary info ===========================
-SKIPPED [1] app\tests\test_p1g_asset_privacy.py:244: symlink creation is unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Temp\\p1g_faceset_99ktu2v2\\victim.bin' -> 'C:\\Users\\rishr\\AppData\\Local\\Temp\\p1g_faceset_99ktu2v2\\protected.png'
-SKIPPED [1] app\tests\test_update_manager.py:587: directory symlinks are unavailable in this environment: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\rishr\\AppData\\Local\\Temp\\tmpecpme9un\\outside-staging' -> 'C:\\Users\\rishr\\AppData\\Local\\Temp\\tmpecpme9un\\repo\\.update-staging'
+SKIPPED [1] app\tests\test_p1g_asset_privacy.py:244: symlink creation is unavailable: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\user\\AppData\\Local\\Temp\\p1g_faceset_99ktu2v2\\victim.bin' -> 'C:\\Users\\user\\AppData\\Local\\Temp\\p1g_faceset_99ktu2v2\\protected.png'
+SKIPPED [1] app\tests\test_update_manager.py:587: directory symlinks are unavailable in this environment: [WinError 1314] A required privilege is not held by the client: 'C:\\Users\\user\\AppData\\Local\\Temp\\tmpecpme9un\\outside-staging' -> 'C:\\Users\\user\\AppData\\Local\\Temp\\tmpecpme9un\\repo\\.update-staging'
 1 failed, 312 passed, 2 skipped, 2 deselected, 2 warnings in 20.37s
 EXIT_CODE=1

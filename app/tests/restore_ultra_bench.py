@@ -87,7 +87,7 @@ def tone(img, ref, m):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clips", nargs="*", default=DEFAULT_CLIPS)
-    ap.add_argument("--source", default="akansha")
+    ap.add_argument("--source", default="birch")
     ap.add_argument("--start", type=int, default=60)
     ap.add_argument("--frames", type=int, default=8)
     ap.add_argument("--stride", type=int, default=25)

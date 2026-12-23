@@ -313,14 +313,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "shambhavi": {
+            "teak": {
               "n": 10,
               "mean": 0.6968592172860941,
               "median": 0.6465367434038175,
@@ -572,14 +572,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "ashna": {
+            "hazel": {
               "n": 10,
               "mean": 0.6412160955146754,
               "median": 0.5572155253462221,
@@ -823,14 +823,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "mahek": {
+            "cedar": {
               "n": 10,
               "mean": 0.701488126969381,
               "median": 0.6420877198156798,
@@ -1070,7 +1070,7 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
@@ -1330,7 +1330,7 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
@@ -1594,14 +1594,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "shambhavi": {
+            "teak": {
               "n": 10,
               "mean": 0.6968592172860941,
               "median": 0.6465367434038175,
@@ -1853,14 +1853,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "ashna": {
+            "hazel": {
               "n": 10,
               "mean": 0.6412160955146754,
               "median": 0.5572155253462221,
@@ -2104,14 +2104,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "mahek": {
+            "cedar": {
               "n": 10,
               "mean": 0.701488126969381,
               "median": 0.6420877198156798,
@@ -2351,7 +2351,7 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
@@ -2611,7 +2611,7 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
@@ -2875,14 +2875,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "shambhavi": {
+            "teak": {
               "n": 10,
               "mean": 0.6968592172860941,
               "median": 0.6465367434038175,
@@ -3134,14 +3134,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "ashna": {
+            "hazel": {
               "n": 10,
               "mean": 0.6412160955146754,
               "median": 0.5572155253462221,
@@ -3385,14 +3385,14 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
               "p05": 0.5645084011442497,
               "min": 0.5566791140253347
             },
-            "mahek": {
+            "cedar": {
               "n": 10,
               "mean": 0.701488126969381,
               "median": 0.6420877198156798,
@@ -3632,7 +3632,7 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
@@ -3892,7 +3892,7 @@
             "recall": 1.0
           },
           "source_within_cosine_control": {
-            "harjot": {
+            "maple": {
               "n": 10,
               "mean": 0.6659066879605919,
               "median": 0.6454290741523523,
@@ -5540,7 +5540,7 @@
     }
   },
   "source_cache_microbenchmark": {
-    "source": "harjot",
+    "source": "maple",
     "embedding_dim": 512,
     "iterations": 3000,
     "uncached_us_per_call": 29.284,

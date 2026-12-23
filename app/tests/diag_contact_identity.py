@@ -20,7 +20,7 @@ arm was painted by whatever the ON arm turned on.
 
 Usage:
     env/Scripts/python.exe tests/diag_contact_identity.py \
-        --off <off>.mp4 --on <on>.mp4 --source "riya shukla" \
+        --off <off>.mp4 --on <on>.mp4 --source "ash shukla" \
         --start 7880 --stride 10
 """
 

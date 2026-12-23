@@ -4,7 +4,7 @@ live per-face selection would have, and the swap pass stops re-deriving it.
 
 Same harness as the other Phase 5/6 verifiers (`verify_three_stage_pipeline.py`: the synthesized
 600-frame ground-truth clip, the production render with the user's live config.yaml models). The
-source is a V2 faceset built from the library's `ashna` with real detection (`write_faceset_v2`), because
+source is a V2 faceset built from the library's `hazel` with real detection (`write_faceset_v2`), because
 EVERY shipped `.fsz` is a V1 archive (34 of 34): the V2 pose-cell path, and so the table, is a no-op on
 V1 sets without an identity recipe. The V2 archive is written into the work dir, never into the library.
 

@@ -40,7 +40,7 @@ This closes the direct public-interface check for the repository's built-in 300-
 
 ## 3. Correctness checks
 
-- Swap decision counts were identical in all recorded arms: harjot 453/481, ashna 241/246, and zero wrong-face-set decisions.
+- Swap decision counts were identical in all recorded arms: maple 453/481, hazel 241/246, and zero wrong-face-set decisions.
 - The targeted changed-path suite passed: **72 passed, 1 warning** after the final cleanup and import-isolation refinements.
 - The existing affected suites passed before and after the final changes, including project checkpoint, temporal identity, temporal parallel blocks, pool behavior, and batch fallback tests.
 - A full output-video byte hash comparison was not completed. Therefore this report does **not** claim pixel or codec bit identity.

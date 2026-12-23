@@ -3767,95 +3767,95 @@ INTERNALERROR>
 INTERNALERROR> The above exception was the direct cause of the following exception:
 INTERNALERROR> 
 INTERNALERROR> Traceback (most recent call last):
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 330, in wrap_session
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 330, in wrap_session
 INTERNALERROR>     session.exitstatus = doit(config, session) or 0
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 383, in _main
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 383, in _main
 INTERNALERROR>     config.hook.pytest_collection(session=session)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_caller.py", line 197, in __call__
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_caller.py", line 197, in __call__
 INTERNALERROR>     return self._hookexec(
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_manager.py", line 183, in _hookexec
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_manager.py", line 183, in _hookexec
 INTERNALERROR>     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 195, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 195, in _multicall
 INTERNALERROR>     raise exception
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
 INTERNALERROR>     teardown.throw(exception)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\logging.py", line 803, in pytest_collection
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\logging.py", line 803, in pytest_collection
 INTERNALERROR>     return (yield)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
 INTERNALERROR>     teardown.throw(exception)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\warnings.py", line 99, in pytest_collection
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\warnings.py", line 99, in pytest_collection
 INTERNALERROR>     return (yield)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
 INTERNALERROR>     teardown.throw(exception)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\config\__init__.py", line 1445, in pytest_collection
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\config\__init__.py", line 1445, in pytest_collection
 INTERNALERROR>     return (yield)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 147, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 147, in _multicall
 INTERNALERROR>     res = hook_impl.function(*args)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 394, in pytest_collection
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 394, in pytest_collection
 INTERNALERROR>     session.perform_collect()
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 869, in perform_collect
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 869, in perform_collect
 INTERNALERROR>     self.items.extend(self.genitems(node))
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 1035, in genitems
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 1035, in genitems
 INTERNALERROR>     yield from self.genitems(subnode)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 1035, in genitems
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 1035, in genitems
 INTERNALERROR>     yield from self.genitems(subnode)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 1032, in genitems
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 1032, in genitems
 INTERNALERROR>     rep, duplicate = self._collect_one_node(node, handle_dupes)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 895, in _collect_one_node
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\main.py", line 895, in _collect_one_node
 INTERNALERROR>     rep = collect_one_node(node)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\runner.py", line 589, in collect_one_node
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\runner.py", line 589, in collect_one_node
 INTERNALERROR>     rep: CollectReport = ihook.pytest_make_collect_report(collector=collector)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_caller.py", line 197, in __call__
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_caller.py", line 197, in __call__
 INTERNALERROR>     return self._hookexec(
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_manager.py", line 183, in _hookexec
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_manager.py", line 183, in _hookexec
 INTERNALERROR>     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 195, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 195, in _multicall
 INTERNALERROR>     raise exception
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
 INTERNALERROR>     teardown.throw(exception)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\fixtures.py", line 1798, in pytest_make_collect_report
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\fixtures.py", line 1798, in pytest_make_collect_report
 INTERNALERROR>     result = yield
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
 INTERNALERROR>     teardown.throw(exception)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 64, in run_old_style_hookwrapper
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 64, in run_old_style_hookwrapper
 INTERNALERROR>     return result.get_result()
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_result.py", line 103, in get_result
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_result.py", line 103, in get_result
 INTERNALERROR>     raise exc.with_traceback(tb)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 49, in run_old_style_hookwrapper
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 49, in run_old_style_hookwrapper
 INTERNALERROR>     res = yield
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 167, in _multicall
 INTERNALERROR>     teardown.throw(exception)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\capture.py", line 880, in pytest_make_collect_report
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\capture.py", line 880, in pytest_make_collect_report
 INTERNALERROR>     rep = yield
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 147, in _multicall
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\pluggy\_execution.py", line 147, in _multicall
 INTERNALERROR>     res = hook_impl.function(*args)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\runner.py", line 408, in pytest_make_collect_report
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\runner.py", line 408, in pytest_make_collect_report
 INTERNALERROR>     call = CallInfo.from_call(
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\runner.py", line 361, in from_call
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\runner.py", line 361, in from_call
 INTERNALERROR>     result: TResult | None = func()
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\runner.py", line 406, in collect
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\runner.py", line 406, in collect
 INTERNALERROR>     return list(collector.collect())
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 564, in collect
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 564, in collect
 INTERNALERROR>     self._register_setup_module_fixture()
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 577, in _register_setup_module_fixture
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 577, in _register_setup_module_fixture
 INTERNALERROR>     self.obj, ("setUpModule", "setup_module")
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 290, in obj
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 290, in obj
 INTERNALERROR>     self._obj = obj = self._getobj()
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 561, in _getobj
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 561, in _getobj
 INTERNALERROR>     return importtestmodule(self.path, self.config)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 508, in importtestmodule
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\python.py", line 508, in importtestmodule
 INTERNALERROR>     mod = import_path(
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\pathlib.py", line 562, in import_path
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\pathlib.py", line 562, in import_path
 INTERNALERROR>     mod = _import_module_using_spec(module_name, path, insert_modules=False)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\pathlib.py", line 716, in _import_module_using_spec
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\pathlib.py", line 716, in _import_module_using_spec
 INTERNALERROR>     spec.loader.exec_module(mod)  # type: ignore[union-attr]
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\assertion\rewrite.py", line 188, in exec_module
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\assertion\rewrite.py", line 188, in exec_module
 INTERNALERROR>     exec(co, module.__dict__)
 INTERNALERROR>   File "G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\app\tests\test_strict_trt_and_sweep.py", line 77, in <module>
 INTERNALERROR>     verify = pytest.importorskip("verify_trt_fps")
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\outcomes.py", line 264, in importorskip
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\site-packages\_pytest\outcomes.py", line 264, in importorskip
 INTERNALERROR>     importlib.import_module(modname)
-INTERNALERROR>   File "C:\Users\rishr\AppData\Local\Programs\Python\Python310\lib\importlib\__init__.py", line 126, in import_module
+INTERNALERROR>   File "C:\Users\user\AppData\Local\Programs\Python\Python310\lib\importlib\__init__.py", line 126, in import_module
 INTERNALERROR>     return _bootstrap._gcd_import(name[level:], package, level)
 INTERNALERROR>   File "<frozen importlib._bootstrap>", line 1050, in _gcd_import
 INTERNALERROR>   File "<frozen importlib._bootstrap>", line 1027, in _find_and_load

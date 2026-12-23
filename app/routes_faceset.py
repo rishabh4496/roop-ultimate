@@ -82,8 +82,8 @@ def _imwrite_unicode(path, img) -> bool:
 
 def _slugify_faceset_name(name: str) -> str:
     name = (name or "").strip()
-    # A cast face loaded from the library is named after its file ("raunak.fsz"); saved back under
-    # that name it became "raunak.fsz.fsz". The extension is added by the caller, never kept here.
+    # A cast face loaded from the library is named after its file ("oak.fsz"); saved back under
+    # that name it became "oak.fsz.fsz". The extension is added by the caller, never kept here.
     if name.lower().endswith((".fsz", ".fsz3d")):
         name = name[:-4] if name.lower().endswith(".fsz") else name[:-6]
     # Keep it a safe, cross-platform filename stem.

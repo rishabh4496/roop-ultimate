@@ -63,7 +63,7 @@ def render(clip, tag, zero_phase, out_dir):
     mask = {'RealityUX': 'mask_realityux', 'DFL XSeg': 'mask_xseg', 'None': 'None'}.get(
         cfg.get('mask_engine', 'RealityUX'), cfg.get('mask_engine'))
     os.makedirs(out_dir, exist_ok=True)
-    out, secs = C.render(clip, 'akansha', cfg.get('selected_enhancer', 'None') or 'None', out_dir,
+    out, secs = C.render(clip, 'birch', cfg.get('selected_enhancer', 'None') or 'None', out_dir,
                          cfg.get('swap_model', 'realswap'), mask, int(cfg.get('max_threads', 16)),
                          overrides={'sparse_auto_range': False})
     return out, secs

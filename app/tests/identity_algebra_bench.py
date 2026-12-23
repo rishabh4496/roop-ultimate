@@ -17,7 +17,7 @@ to the original detection) in EVERY arm and the base arm actually swapped it
 ``ResolvedBlend.transform`` calls, i.e. that the render path ran the recipe --
 an arm that reads "no change" with hook 0 measured nothing.
 
-    app/env/Scripts/python.exe app/tests/identity_algebra_bench.py --a akansha --b raunak
+    app/env/Scripts/python.exe app/tests/identity_algebra_bench.py --a birch --b oak
 
 Stage 20 adds two things:
 
@@ -276,8 +276,8 @@ def arms(a_id, b_id):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--clips", nargs="*", default=DEFAULT_CLIPS)
-    ap.add_argument("--a", default="akansha")
-    ap.add_argument("--b", default="raunak")
+    ap.add_argument("--a", default="birch")
+    ap.add_argument("--b", default="oak")
     ap.add_argument("--start", type=int, default=60)
     ap.add_argument("--frames", type=int, default=4)
     ap.add_argument("--stride", type=int, default=40)

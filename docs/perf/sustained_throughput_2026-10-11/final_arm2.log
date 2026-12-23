@@ -80,7 +80,7 @@ set det-size: (512, 512)
 [AuxCanary] w600k_r50: OK - engine output matches the FP32 reference
 [Session] buffalo_l analyser build #2 allowed_modules=all models=['detection', 'genderage', 'landmark_2d_106', 'landmark_3d_68', 'recognition'] lm68_lazy_model=False
 [FaceAnalysis] pool of 2 Tensorrt instances -- detection runs 2-way concurrent (lock-free).
-[bench] sources: harjot (5 faces), ashna (5 faces)
+[bench] sources: maple (5 faces), hazel (5 faces)
 [bench] auto-capture: 2 people, seed frame 2150, separation 0.976, 1316 frames scanned in 60.4s
 [bench]   person 0: frame 10050, off-axis 2.4 deg (best frame)
 [bench]   person 1: frame 1920, off-axis 1.9 deg (best frame)
@@ -499,9 +499,9 @@ set det-size: (512, 512)
 [FaceAnalysis] pool of 2 Tensorrt instances -- detection runs 2-way concurrent (lock-free).
 
 [bench] app/output/bench_sustained\post_fix_arm2\rows.csv
-  box 0 from the left (harjot): 481 frames, swapped 453 (94.2%), on/off transitions 20
-      WRONG FACESET APPLIED on 0 of 206 swaps attributed to harjot anywhere in frame (from the pipeline's own decision)
+  box 0 from the left (maple): 481 frames, swapped 453 (94.2%), on/off transitions 20
+      WRONG FACESET APPLIED on 0 of 206 swaps attributed to maple anywhere in frame (from the pipeline's own decision)
       output re-measured as the other person on 40 of 431 gradable frames
-  box 1 from the left (ashna): 246 frames, swapped 241 (98.0%), on/off transitions 8
-      WRONG FACESET APPLIED on 0 of 400 swaps attributed to ashna anywhere in frame (from the pipeline's own decision)
+  box 1 from the left (hazel): 246 frames, swapped 241 (98.0%), on/off transitions 8
+      WRONG FACESET APPLIED on 0 of 400 swaps attributed to hazel anywhere in frame (from the pipeline's own decision)
       output re-measured as the other person on 0 of 228 gradable frames

@@ -21,7 +21,7 @@ Host Application: C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-12
     }
 }
 Start-Transcript -Path 'G:\pinokio\api\roop-ultimate\.worktrees\feat-roop-ultimate-2027\docs\audits\2027-v5\evidence\P7D-typescript-offline-cache-20261221T0908Z.log' -Force
-npm exec --offline --cache 'C:\Users\rishr\AppData\Local\npm-cache' --yes --package typescript@5.8.3 -- tsc -p tsconfig.json --noEmit
+npm exec --offline --cache 'C:\Users\user\AppData\Local\npm-cache' --yes --package typescript@5.8.3 -- tsc -p tsconfig.json --noEmit
 $rc=$LASTEXITCODE
 Write-Output "exit=$rc"
 Stop-Transcript

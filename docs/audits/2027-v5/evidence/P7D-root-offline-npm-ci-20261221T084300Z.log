@@ -1,6 +1,6 @@
 npm error code ENOTCACHED
 npm error request to https://registry.npmjs.org/ws/-/ws-8.21.3.tgz failed: cache mode is 'only-if-cached' but no cached response is available.
-npm error Log files were not written due to an error writing to the directory: C:\Users\rishr\AppData\Local\npm-cache\_logs
+npm error Log files were not written due to an error writing to the directory: C:\Users\user\AppData\Local\npm-cache\_logs
 npm error You can rerun the command with `--loglevel=verbose` to see the logs in your terminal
 
 EXIT=1

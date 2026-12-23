@@ -1,6 +1,6 @@
 """End-to-end A/B of the small-face restorer gate (`enhance_min_face_px`): off vs 128 px, counterbalanced, with the output compared.
 
-    env/Scripts/python.exe tests/ab_enhancer_gate_stage14.py [--clip Love.mp4] [--frames 600] [--a 0] [--b 128] [--source akansha]
+    env/Scripts/python.exe tests/ab_enhancer_gate_stage14.py [--clip Love.mp4] [--frames 600] [--a 0] [--b 128] [--source birch]
 
 Stage 14 proposed defaulting a "bypass the 512 restorer when the face is <= 128 px" governor on. The gate already exists and is off by default
 (roop/enhance_gate.py; its docstring says it changes the look of small faces and is an opt-in judgement). This answers, on footage where about
@@ -89,7 +89,7 @@ def main():
     ap.add_argument("--frames", type=int, default=600)
     ap.add_argument("--a", type=int, default=0)
     ap.add_argument("--b", type=int, default=128)
-    ap.add_argument("--source", default="akansha")
+    ap.add_argument("--source", default="birch")
     ap.add_argument("--enhancer", default=None, help="default: config.yaml selected_enhancer")
     args = ap.parse_args()
 

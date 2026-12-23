@@ -1,6 +1,6 @@
 """Two ways a frontal face got painted onto a head that shows none.
 
-Measured on D:\\out.mp4 (2026-10-14, harjot + ashna, two women), both while the
+Measured on D:\\out.mp4 (2026-10-14, maple + hazel, two women), both while the
 OTHER woman in the same frames swapped cleanly:
 
   A. frames 340-447 -- one woman head-down and turned away. The 5-point solver

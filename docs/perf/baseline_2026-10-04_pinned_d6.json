@@ -70,7 +70,7 @@
     0,
     0
    ],
-   "sources": "harjot,mahek",
+   "sources": "maple,cedar",
    "threads": 10,
    "machine_before": {
     "available_ram_mb": 16834.2,
@@ -89,7 +89,7 @@
     "--video",
     "G:\\pinokio\\roop-keep\\double\\d6.mp4",
     "--sources",
-    "harjot,mahek",
+    "maple,cedar",
     "--start",
     "0",
     "--end",
@@ -215,8 +215,8 @@
    ],
    "bench_config": "[bench] swap_model=hyperswap mask_engine=DFL XSeg enhancer=Restore Ultra provider=tensorrt adaptive_profile=BALANCED color_transfer=lct threads=10 tracking=True swap_model_mask=0.0 merger_clarity=1.0 identity_detail=0.0 target_appearance=False target_strength=0.75 target_alpha=0.3 temporal_compositing=False compositing_strength=0.65 temporal_quality=False quality_logging=False",
    "person_verdicts": [
-    "  box 0 from the left (harjot): 488 frames, swapped 488 (100.0%), on/off transitions 0\n      WRONG FACESET APPLIED on 0 of 488 swaps attributed to harjot anywhere in frame (from the pipeline's own decision)\n      output re-measured as the other person on 0 of 488 gradable frames\n",
-    "  box 1 from the left (mahek): 488 frames, swapped 488 (100.0%), on/off transitions 0\n      WRONG FACESET APPLIED on 0 of 488 swaps attributed to mahek anywhere in frame (from the pipeline's own decision)\n      output re-measured as the other person on 0 of 488 gradable frames\n"
+    "  box 0 from the left (maple): 488 frames, swapped 488 (100.0%), on/off transitions 0\n      WRONG FACESET APPLIED on 0 of 488 swaps attributed to maple anywhere in frame (from the pipeline's own decision)\n      output re-measured as the other person on 0 of 488 gradable frames\n",
+    "  box 1 from the left (cedar): 488 frames, swapped 488 (100.0%), on/off transitions 0\n      WRONG FACESET APPLIED on 0 of 488 swaps attributed to cedar anywhere in frame (from the pipeline's own decision)\n      output re-measured as the other person on 0 of 488 gradable frames\n"
    ],
    "swap_audit": "==== SWAP AUDIT \u2014 why each detected face was or was not swapped ====\n  faces seen                                                      1456  100.0%\n  swapped (identity lock)                                         1456  100.0%\n    of those, partly behind an object (masked, still swapped)      184   12.6%",
    "stage_timing_block": "==== STAGE TIMING (ROOP_PROFILE) \u2014 wall-clock summed across worker threads ====\n  stage                total   share    calls   ms/call\n  blend             2295.78s   47.5%     1456  1576.77\n  frame_total       1900.24s   39.3%      488  3893.92\n  enhance            113.60s    2.3%     1456    78.02\n  track_detect       113.49s    2.3%      488   232.56\n  detection          113.49s    2.3%      488   232.56\n  track_decode        79.60s    1.6%      488   163.12\n  swap                52.71s    1.1%     1456    36.20\n  mask                49.41s    1.0%     2912    16.97\n  stabilize           47.63s    1.0%     8736     5.45\n  decode              28.54s    0.6%      488    58.49\n  verify              15.47s    0.3%      785    19.71\n  lighting            11.61s    0.2%     2912     3.99\n  encode               6.60s    0.1%      488    13.52\n  alignment            5.03s    0.1%     1456     3.45\n  enhance_recombine     2.69s    0.1%     1456     1.85\n  encode_finalize      0.27s    0.0%        1   271.28\n  track_consume        0.25s    0.0%      485     0.52\n  track_wait           0.20s    0.0%      485     0.41\n  faceset_lookup       0.00s    0.0%     1456     0.00",

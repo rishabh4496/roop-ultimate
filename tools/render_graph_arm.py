@@ -3,7 +3,7 @@
     app/env/Scripts/python.exe tools/render_graph_arm.py <provider> <clip> <frames> <enhancer> <swapper|config>         <threads> <out_dir> <json_out>
 
 The mask comes from config.yaml (as tests/ab_enhancers_render.py maps it); ``config`` as the swapper takes
-config.yaml's. The source faceset is ``ARM_SOURCE`` (default akansha). Used for
+config.yaml's. The source faceset is ``ARM_SOURCE`` (default birch). Used for
 docs/perf/model_graph_2026-12-05/render/ (graphs pinned off with ROOP_ENHANCER_GRAPH=0 ROOP_MODEL_GRAPH=0 vs auto).
 Read the swapped count and the "[Stage 3] retired" rate before any fps: a clip whose captured person is outside the
 rendered frames swaps nothing and its "fps" is start-up alone.
@@ -44,7 +44,7 @@ try:
         mask = map_mask_engine(cfg.mask_engine, getattr(cfg, 'clip_text', '')) or 'None'
         if swapper == 'config':
             swapper = cfg.swap_model
-        path, elapsed = C.render(clip, os.environ.get('ARM_SOURCE', 'akansha'), enhancer, out_dir, swapper,
+        path, elapsed = C.render(clip, os.environ.get('ARM_SOURCE', 'birch'), enhancer, out_dir, swapper,
                                  mask, int(threads))
 except Exception as exc:  # noqa: BLE001
     import traceback

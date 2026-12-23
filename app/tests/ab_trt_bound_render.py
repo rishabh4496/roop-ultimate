@@ -30,7 +30,7 @@ import baseline_controlled as bc                                 # noqa: E402
 
 # s7 is not in baseline_snapshot.CLIPS (d4/d1/d6/Love only): a single-person clip, first 600 frames, the
 # app's own auto-capture picks the seed frame (printed in the arm log and recorded).
-EXTRA = {"s7": {"rel": "single/s7.mp4", "sources": "harjot", "window": (0, 600),
+EXTRA = {"s7": {"rel": "single/s7.mp4", "sources": "maple", "window": (0, 600),
                 "capture": None, "capture_face": None}}
 
 
