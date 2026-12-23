@@ -33,6 +33,7 @@ from queue import Empty, Full, Queue
 from typing import Any, Callable, Mapping, Optional
 
 from roop import byte_budget
+from roop.governor_math import PromotionGate, ema_update
 from roop.runtime_optimizer import (
     HardwareProfile,
     RuntimeTuning,
@@ -298,8 +299,11 @@ class UnifiedRuntimeScheduler:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._effective_inflight = self.budget.in_flight_limit
-        self._healthy_samples = 0
-        self._pressure_samples = 0
+        self._clock = time.monotonic
+        # Down at once; up one step after 10 s of clear headroom, and later each time that step brings the pressure back.
+        self._gate = PromotionGate(low=0, high=1, dwell_s=10, cooldown_s=0, max_level=self.budget.in_flight_limit,
+                                   settle_s=2, relapse_s=60, max_dwell_s=600)
+        self._smooth: dict = {}              # sensor -> (time, average)
         self._last_resource_sample = 0.0
         self._last_bottleneck = "unknown"
         self._active = 0
@@ -570,6 +574,7 @@ class UnifiedRuntimeScheduler:
     def _observe(self, now: float, queue_depths: Optional[Mapping[str, int]]) -> dict:
         self._last_resource_sample = now
         resource = self._resource_snapshot()
+        self._smooth_utilisation(resource)
         resource["queue_depths"] = dict(queue_depths or {})
         for name, depth in resource["queue_depths"].items():
             self.observe_queue(name, depth)
@@ -578,6 +583,18 @@ class UnifiedRuntimeScheduler:
         self._update_admission(resource)
         self._last_snapshot = self.snapshot()
         return self._last_snapshot
+
+    def _smooth_utilisation(self, resource: dict) -> None:
+        """10 s averages beside the raw readings: one reading says little about a render."""
+        now = self._clock()
+        for name in ("gpu", "cpu"):
+            then, average = self._smooth.get(name, (now - 1.0, None))
+            if now - then > 30.0:
+                average = None               # too old to average with
+            average = ema_update(average, resource.get(name + "_utilization_pct"), max(now - then, 1e-3), 10.0)
+            if average is not None:
+                self._smooth[name] = (now, average)
+            resource[name + "_utilization_avg_pct"] = average
 
     def _flush_vram_cache(self) -> None:
         """`torch.cuda.empty_cache()` at most once every 5 s: it synchronises the device."""
@@ -632,22 +649,15 @@ class UnifiedRuntimeScheduler:
         limit_before = self._limit_for(self.effective_inflight)
         stepped = healthy_tick = False
         with self._lock:
-            if pressured:
-                self._pressure_samples += 1
-                self._healthy_samples = 0
-            else:
-                self._healthy_samples = self._healthy_samples + 1 if (
-                    vram_clear and ram_clear and
-                    ("vram" not in unknown or not getattr(self, "_vram_throttled", False))) else 0
-                self._pressure_samples = 0
+            clear = vram_clear and ram_clear and "vram" not in unknown
             old = self._effective_inflight
-            if self._pressure_samples >= 2:
+            self._gate.level = old - 1       # `adaptive` moves it too; one level above the limit is the swap-batch rung
+            step = self._gate.observe(self._clock(), -1 if pressured else 1 if clear else 0)
+            if step == "reduce":
                 self._effective_inflight = max(1, old - 1)
-                self._pressure_samples = 0
                 stepped = True
-            elif self._healthy_samples >= 4:
+            elif step == "promote":
                 self._effective_inflight = min(self.budget.in_flight_limit, old + 1)
-                self._healthy_samples = 0
                 healthy_tick = True
             new = self._effective_inflight
         if self._ledger is not None:
@@ -688,6 +698,8 @@ class UnifiedRuntimeScheduler:
             action = vram_governor.runtime_restore()
             if action:
                 vram_governor.announce(f"VRAM healthy again, {action}", used_mb=used_mb, total_mb=total_mb)
+            elif new == old:
+                self._gate.promoted_at = None    # nothing was raised, so later pressure is not its doing
         if new != old:
             action = {
                 "reason": ("resource_pressure" if new < old else "resources_healthy"),
@@ -774,8 +786,8 @@ class UnifiedRuntimeScheduler:
             return "encode-bound"
         if decode_depth is not None and decode_depth <= 0 and self.metrics.decoded:
             return "decode-bound"
-        gpu = latest.get("gpu_utilization_pct")
-        cpu = latest.get("cpu_utilization_pct")
+        gpu = latest.get("gpu_utilization_avg_pct", latest.get("gpu_utilization_pct"))
+        cpu = latest.get("cpu_utilization_avg_pct", latest.get("cpu_utilization_pct"))
         if gpu is not None and _number(gpu) >= 80.0:
             return "GPU-bound"
         if cpu is not None and _number(cpu) >= 80.0:

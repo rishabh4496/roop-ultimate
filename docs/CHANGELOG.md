@@ -7,6 +7,14 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **CUDA renders swap faces again on PCs that also have TensorRT (P8E).** The app tests once how CUDA should run each
+  model, but TensorRT answered the test. A later CUDA render could then fail on every frame, keep the original video and
+  still end as finished. The test now runs on CUDA itself, and answers saved before are ignored.
+- **Auto-tune keeps a setting only when it is proven (P8E).** It needs 600 frames with none failed, reads back the engine
+  that really ran, and compares the finished videos. A shorter clip is refused with a reason. Values tuned on another
+  graphics card are undone on this one.
+- **A render short of memory no longer keeps speeding up and slowing down (P8E).** It slows at once, speeds up after 10
+  steady seconds, and waits longer each time that turns out to be too soon. The picture does not change.
 - **A failing GPU no longer passes originals off as results (P8D).** For pictures and extracted frames, a fatal GPU
   error now stops the job. Running out of GPU memory gets one retry, then the untouched original is saved and counted
   as failed. A video that breaks off inside a frame fails the frame-count check instead of repeating the frame before.

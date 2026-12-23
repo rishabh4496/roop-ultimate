@@ -149,6 +149,15 @@ def _admitted_providers():
     return providers, notes
 
 
+def _blocked(entry):
+    """Why this target cannot be tuned on, or None."""
+    frames = _available_frames(entry)
+    if frames < _tune.CONFIRM_FRAMES:
+        return (f"the clip has {frames} frames and a setting is only kept after {_tune.CONFIRM_FRAMES}: "
+                "render a longer one first")
+    return None
+
+
 def _current_arm():
     cfg = roop_globals.CFG
     provider = str(getattr(cfg, "provider_active", "") or getattr(cfg, "provider", "cuda")).lower()
@@ -183,6 +192,7 @@ def _measure(payload, entry, arm, frames, phase, runtime_lease=None, replay_of="
     from roop.core import decode_execution_providers
     api = _api()
     tag = f"{phase}_{arm.provider}_b{arm.batch}_{int(time.time())}"
+    kept = None
     out_dir = os.path.join(_SCRATCH, tag)
     os.makedirs(out_dir, exist_ok=True)
     saved = {
@@ -203,7 +213,12 @@ def _measure(payload, entry, arm, frames, phase, runtime_lease=None, replay_of="
         entry.endframe = target_end
         if arm.batch:
             os.environ["ROOP_BATCH_SWAP_MAX"] = str(arm.batch)
-        roop_globals.execution_providers = decode_execution_providers([arm.provider])
+        # The running engine setup when the arm keeps it: resolving it again after a render can name another engine
+        # cache (the render exports its own TensorRT options) and rebuild every engine: 13 minutes on 2026-12-23.
+        lead = saved["providers"][0] if saved["providers"] else ""
+        lead = str(lead[0] if isinstance(lead, (tuple, list)) else lead)
+        if lead.replace("ExecutionProvider", "").lower() != arm.provider:
+            roop_globals.execution_providers = decode_execution_providers([arm.provider])
         roop_globals.output_path = out_dir
         roop_globals.last_render_timing = None
         roop_globals.last_swap_batch_max = 1
@@ -218,27 +233,16 @@ def _measure(payload, entry, arm, frames, phase, runtime_lease=None, replay_of="
         timing = getattr(roop_globals, "last_render_timing", None) or {}
         if not error and not timing:
             error = "the render produced no timing (stopped, or no video output)"
-        effective_provider = None
-        if not error:
-            raw_ep = (timing.get("effective_provider")
-                      or timing.get("provider")
-                      or timing.get("active_provider"))
-            if raw_ep:
-                effective_provider = str(raw_ep).replace("ExecutionProvider", "").lower() or "unknown"
-            else:
-                try:
-                    from roop.backend_manager import canonical_provider_decision
-                    decision = canonical_provider_decision(arm.provider)
-                    active = str(getattr(decision, "active", "") or "").replace("ExecutionProvider", "").lower()
-                    effective_provider = active if active and active != "none" else "unknown"
-                except Exception as exc:
-                    _swallowed("routes_autotune.py:effective_provider", exc, "bound provider unknown")
-                    effective_provider = "unknown"
+        if not error and timing.get("failed_frames"):
+            error = f"{timing['failed_frames']} frame(s) failed and kept the original picture"
+        if not error and not timing.get("output"):
+            error = "the finished video did not pass its checks"
+        kept = timing["output"] if phase == "confirm" and not error else None
         return _tune.ArmRun(
             arm=arm, phase=phase, frames=int(timing.get("frames", frames) or frames),
             fps=float(timing.get("fps", 0.0) or 0.0), swaps=int(timing.get("swaps", 0) or 0),
             effective_batch=int(getattr(roop_globals, "last_swap_batch_max", 1) or 1),
-            effective_provider=effective_provider, error=error)
+            effective_provider=timing.get("provider"), error=error, output=kept)
     finally:
         entry.startframe, entry.endframe = saved["start"], saved["end"]
         if saved["batch_env"] is None:
@@ -248,7 +252,29 @@ def _measure(payload, entry, arm, frames, phase, runtime_lease=None, replay_of="
         roop_globals.execution_providers = saved["providers"]
         roop_globals.output_path = saved["output_path"]
         _progress["processing"] = True   # held until the session ends
-        shutil.rmtree(out_dir, ignore_errors=True)
+        if kept is None:                 # a confirmed video stays until the session has compared it
+            shutil.rmtree(out_dir, ignore_errors=True)
+
+
+def _look(path_a, path_b):
+    """How alike two finished renders are, or None."""
+    import cv2
+
+    def frames(path):
+        video = cv2.VideoCapture(path)
+        try:
+            while True:
+                ok, frame = video.read()
+                if not ok:
+                    return
+                yield frame
+        finally:
+            video.release()
+    try:
+        return _tune.look_db(frames(path_a), frames(path_b))
+    except Exception as exc:
+        _swallowed("routes_autotune.py:look", exc, "pictures not compared, the current setting stays")
+        return None
 
 
 # ── NVENC presets ──────────────────────────────────────────────────────────
@@ -341,14 +367,19 @@ def _apply(result):
 def autotune_status():
     payload = _last_payload
     entry, reason = (_target_entry(payload) if payload else (None, "no render has run in this session yet"))
+    if entry is not None:
+        reason = _blocked(entry)
+    result = _tune.load_result()
+    here = getattr(roop_globals.CFG, "hardware_signature", "")
     return {
-        "ready": entry is not None and not _progress.get("processing"),
-        "reason": reason if entry is None else (
+        "ready": reason is None and not _progress.get("processing"),
+        "reason": reason or (
             "a render is in progress" if _progress.get("processing") and not is_running() else None),
         "target": os.path.basename(entry.filename) if entry is not None else None,
         "available_frames": _available_frames(entry) if entry is not None else 0,
         "progress": _session.snapshot() if _session is not None else None,
-        "result": _tune.load_result(),
+        "result": result,
+        "result_from_other_device": bool(here and (result or {}).get("hardware_signature", here) != here),
         "defaults": {"screen_frames": _tune.SCREEN_FRAMES,
                      "confirm_frames": _tune.CONFIRM_FRAMES,
                      "batches": list(_tune.BATCHES), "presets": list(_tune.NVENC_PRESETS)},
@@ -376,9 +407,13 @@ def autotune_start(body: dict = Body(default=None)):
         if entry is None:
             return JSONResponse(status_code=409, content={"message": "Cannot replay the last render: " + reason})
         available = _available_frames(entry)
-        if available < 30:
-            return JSONResponse(status_code=409, content={"message": "The target is too short to measure."})
+        if _blocked(entry):
+            return JSONResponse(status_code=409, content={"message": "Cannot tune on this target: " + _blocked(entry)})
         providers, notes = _admitted_providers()
+        if not providers:
+            return JSONResponse(status_code=409, content={
+                "message": "Auto-tune compares GPU engines and none can run here: "
+                           + "; ".join(f"{name}: {why}" for name, why in notes.items())})
         provider, batch = _current_arm()
         if provider not in providers:
             notes[provider] = notes.get(provider) or "not admitted; falling back to first admitted provider"
@@ -403,7 +438,7 @@ def autotune_start(body: dict = Body(default=None)):
                 measure=lambda arm, frames, phase: _measure(payload, entry, arm, frames, phase,
                                                              runtime_lease=runtime_lease, replay_of=replay_of),
                 encode=encode, providers=providers, threads=threads, baseline=baseline,
-                available_frames=available, provider_notes=notes)
+                available_frames=available, provider_notes=notes, compare=_look)
         except Exception:
             runtime_lease.release()
             raise
@@ -414,6 +449,9 @@ def autotune_start(body: dict = Body(default=None)):
                 result = _session.run()
                 result["target"] = os.path.basename(entry.filename)
                 result["threads"] = threads
+                cfg, hw = roop_globals.CFG, getattr(roop_globals.CFG, "hardware", None) or {}
+                result["hardware_signature"] = getattr(cfg, "hardware_signature", "")
+                result["device"] = f"{hw['gpu']} ({hw.get('vram_gb')} GB)" if hw.get("gpu") else ""
                 if result.get("status") == "complete":
                     _apply(result)
                 _tune.save_result(result)

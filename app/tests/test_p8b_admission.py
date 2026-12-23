@@ -56,7 +56,9 @@ def reading(vram_used=0.4, ram_free=24.0, vram=12.0, ram=32.0, **extra):
 def observe(s, times=1, queues=None, **kw):
     with mock.patch.object(s, "_resource_snapshot", return_value=reading(**kw)), \
             mock.patch.object(s, "_flush_vram_cache", lambda: None):
-        for _ in range(times):
+        for _ in range(times):                  # one reading a second
+            now = s._clock() + 1.0
+            s._clock = lambda now=now: now
             s.observe(queues or {}, force=True)
 
 
@@ -148,6 +150,10 @@ class Ledger(unittest.TestCase):
 class Pressure(unittest.TestCase):
     def setUp(self):
         ps.reset()
+        # configure_leases takes a reading of its own: this PC may really be short of memory while the suite runs.
+        fixed = mock.patch.object(UnifiedRuntimeScheduler, "_resource_snapshot", lambda _self: reading())
+        fixed.start()
+        self.addCleanup(fixed.stop)
         self.s = scheduler()
         self.s.configure_leases("frames", 1000, max_live=40, floor_live=9)
 
@@ -165,7 +171,7 @@ class Pressure(unittest.TestCase):
         self.assertEqual(self.limit(), 30)
         observe(self.s, 12, vram_used=0.95)
         self.assertEqual(self.limit(), 10)
-        observe(self.s, 16, vram_used=0.40)
+        observe(self.s, 40, vram_used=0.40)
         self.assertEqual(self.limit(), 40)
 
     def test_the_tuned_limit_never_starves_the_workers(self):
@@ -178,7 +184,7 @@ class Pressure(unittest.TestCase):
         held = self.limit()
         observe(self.s, 12, ram_free=6.6)           # above the margin, below the recovery line
         self.assertEqual(self.limit(), held)
-        observe(self.s, 4, ram_free=8.0)
+        observe(self.s, 12, ram_free=8.0)
         self.assertGreater(self.limit(), held)
 
     def test_an_emergency_acts_on_the_next_frame_not_two_readings_later(self):

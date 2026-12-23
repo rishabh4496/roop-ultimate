@@ -228,7 +228,6 @@ export function BenchmarkPanel() {
 export function AutotunePanel() {
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState('');
-  const { hw } = useHardware();
   const [error, setError] = useState('');
   const load = useCallback(async () => {
     try { setSt(await getJSON('/api/autotune')); setError(''); }
@@ -257,7 +256,7 @@ export function AutotunePanel() {
   const p = st?.progress;
   return (
     <Panel title="Auto-tune" accent={running ? 'running' : undefined} beam={running} data-testid="autotune">
-      <p className="mb-2 text-[11.5px] text-[var(--fg-dim)]">Replays your last render on a short stretch of it with each provider and batch size, confirms the fastest that still swaps every face, and applies it.</p>
+      <p className="mb-2 text-[11.5px] text-[var(--fg-dim)]">Replays your last render on a short stretch of it with each provider and batch size, confirms the fastest that still swaps every face and gives the same picture, and applies it. Needs a clip of 600 frames or more.</p>
       {error && <p className="mb-2 text-[12px] text-[var(--danger)]" role="alert">{error}</p>}
       {!st && !error && <div className="bar indeterminate"><i /></div>}
       {st && !running && (
@@ -283,7 +282,10 @@ export function AutotunePanel() {
           <div>Last run: <b style={{ color: res.status === 'complete' ? 'var(--ok)' : 'var(--warn)' }}>{res.status}</b>{res.target ? ` on ${res.target}` : ''}{res.finished ? ` · ${String(res.finished).replace('T', ' ')}` : ''}</div>
           {res.winner && <div className="mt-0.5 text-[var(--fg-dim)]">Fastest: <b className="text-white">{res.winner.arm}</b> at {res.winner.fps} fps{Object.keys(res.reverted || {}).length ? ' (reverted)' : res.restart_required && applied ? ' (restart required)' : applied ? ' (changes applied)' : ''}</div>}
           {res.error && <div className="mt-0.5 text-[var(--danger)]">{res.error}</div>}
-          {deviceLabel(hw) && <div className="mt-0.5 text-[11px] text-[var(--fg-faint)]">Tuned on {deviceLabel(hw)}: the winner is specific to this device.</div>}
+          {(res.confirm || []).map((c) => <div key={c.arm} className="mt-0.5 text-[11.5px] text-[var(--fg-dim)]">{c.arm}: {c.reason}</div>)}
+          <div className="mt-0.5 text-[11px]" style={{ color: st.result_from_other_device ? 'var(--warn)' : 'var(--fg-faint)' }}>
+            {st.result_from_other_device ? `Tuned on ${res.device || 'another device'}, not on this one: run it again here.` : `Tuned on ${res.device || 'an unrecorded device'}: the winner is specific to that device.`}
+          </div>
         </div>
       )}
     </Panel>

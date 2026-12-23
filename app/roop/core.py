@@ -2055,7 +2055,12 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                 # The auto-tuner reads this rather than parsing the line above:
                 # models are loaded and warmed before start_processing, so this
                 # is the render's own rate, and the swap count is its guard.
+                from roop.model_lifecycle import bound_provider
+                from roop.procmgr_runtime import AUDIT_FRAME_FAILED, _audit
                 roop.globals.last_render_timing = {
+                    'provider': bound_provider('faceswap'),
+                    # Written untouched, though the swap count above already had them.
+                    'failed_frames': int(_audit.get(AUDIT_FRAME_FAILED, 0)),
                     'frames': int(v.endframe - v.startframe),
                     'elapsed': float(elapsed_time),
                     'fps': float(average_fps),

@@ -122,7 +122,8 @@ def _device_key(device_id=0):
         # Reuse the engine-cache identity: it already carries GPU name, sm,
         # CUDA, driver and ORT version, and is exactly what must invalidate
         # this verdict too.
-        return '%s_%s' % (backend_manager.cache_namespace('cudnnalgo', device_id), _cudnn_tag())
+        # 'cudnnalgo2': the first files could hold a verdict TensorRT had answered for CUDA (see `probe`).
+        return '%s_%s' % (backend_manager.cache_namespace('cudnnalgo2', device_id), _cudnn_tag())
     except Exception as _degrade_error:
         _swallowed("roop/cudnn_algo.py:102", _degrade_error, "fallback continued")
         return 'unknown-device'
@@ -245,7 +246,9 @@ def probe(model_key, model_path, providers, session_options=None, device_id=0):
 
         sess = onnxruntime.InferenceSession(
             model_path, session_options,
-            providers=apply_algo(providers, "HEURISTIC"))
+            # CUDA alone: with TensorRT leading the chain it runs the whole graph, the probe passes without one CUDA
+            # convolution, and the saved HEURISTIC then fails every frame of the next CUDA render (2026-12-23).
+            providers=apply_algo([p for p in providers if has_cuda_ep([p])], "HEURISTIC"))
         # Without iobinding, a failing CUDA EP kernel silently falls back to CPU EP
         # inside sess.run(), so the cuDNN signature never reaches is_cudnn_frontend_error()
         # and the probe falsely records HEURISTIC. With iobinding, EP errors propagate

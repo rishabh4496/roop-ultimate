@@ -22,6 +22,10 @@ THE PROTOCOL (all of it is AGENTS.md's benchmarking rules, not taste):
            by more than the baseline's own replicate spread (the null control)
            AND by at least MIN_EFFECT. Otherwise the baseline stays -- on the
            4070 ~5% effects are not resolvable, and saying so is the result.
+           A target under CONFIRM_FRAMES is not confirmed at all.
+  look     the finished videos are compared. A finalist must match the baseline
+           to LOOK_DB, or as closely as the baseline's two renders match each
+           other. Videos that could not be compared keep the baseline.
   encoder  NVENC p1..p7 (-tune hq, VBR at the user's -cq) encode rate and
            achieved bitrate, measured on the target itself. The preset kept is
            the highest-quality one that encodes at >= 2x the confirmed render
@@ -54,6 +58,9 @@ MIN_EFFECT = 0.03
 SWAP_GUARD = 0.98
 FINALISTS = 2
 ENCODER_HEADROOM = 2.0
+# `look_db` between two builds of ONE TensorRT engine is 37 dB, between a swapped and an untouched face 15 dB (RTX 4070,
+# hyperswap + Restore Ultra, 2026-12-23): the same picture has to be at least as close as a rebuild would leave it.
+LOOK_DB = 35.0
 
 RESULT_FILE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -81,14 +88,15 @@ class ArmRun:
     effective_provider: Optional[str] = None
     error: Optional[str] = None
     order: int = 0
+    output: Optional[str] = None        # the finished video, until it has been compared
 
     @property
     def honest(self) -> bool:
         """The arm ran what its label says."""
         if self.error or self.fps <= 0:
             return False
-        if self.effective_provider and self.effective_provider != self.arm.provider:
-            return False
+        if self.effective_provider != self.arm.provider:
+            return False                # an engine nobody read back is not a measurement of it
         if (self.arm.batch and self.effective_batch is not None
                 and self.effective_batch != self.arm.batch):
             return False
@@ -177,12 +185,34 @@ def confirm_order(baseline: Arm, candidate: Arm) -> List[Arm]:
     return [baseline, candidate, candidate, baseline]
 
 
-def verdict(base_runs: Sequence[ArmRun], cand_runs: Sequence[ArmRun]) -> dict:
+def look_db(frames_a, frames_b) -> Optional[float]:
+    """How alike two renders of the same frames are: PSNR of each frame's worst 32 px block, 5th percentile.
+
+    The worst block, because a wrong face is a few per cent of a frame. None when they cannot be compared."""
+    from itertools import zip_longest
+    import cv2
+    import numpy as np
+    rows = []
+    for a, b in zip_longest(frames_a, frames_b):
+        if a is None or b is None or a.shape != b.shape or min(a.shape[:2]) < 32:
+            return None
+        h, w = a.shape[0] // 32, a.shape[1] // 32
+        square = cv2.absdiff(a, b)[:h * 32, :w * 32].astype(np.float32) ** 2
+        worst = float(cv2.resize(square.mean(axis=2), (w, h), interpolation=cv2.INTER_AREA).max())
+        rows.append(99.0 if worst < 1e-5 else 10.0 * float(np.log10(255.0 ** 2 / worst)))
+    return float(np.percentile(rows, 5)) if rows else None
+
+
+def verdict(base_runs: Sequence[ArmRun], cand_runs: Sequence[ArmRun],
+            compare: Optional[Callable[[str, str], Optional[float]]] = None) -> dict:
     """ABBA verdict. Pairs are (B1, C1) and (C2, B2) in run order."""
     b = [r.fps for r in base_runs if r.honest]
     c = [r.fps for r in cand_runs if r.honest]
     if len(b) < 2 or len(c) < 2:
         return {'accepted': False, 'reason': 'an arm of the confirmation failed',
+                'improvement_pct': None, 'noise_pct': None}
+    if min(r.frames for r in (*base_runs, *cand_runs)) < CONFIRM_FRAMES:
+        return {'accepted': False, 'reason': f'the confirmation measured fewer than {CONFIRM_FRAMES} frames',
                 'improvement_pct': None, 'noise_pct': None}
     base_mean, cand_mean = statistics.mean(b), statistics.mean(c)
     improvement = cand_mean / base_mean - 1.0
@@ -190,8 +220,20 @@ def verdict(base_runs: Sequence[ArmRun], cand_runs: Sequence[ArmRun]) -> dict:
     both = c[0] > b[0] and c[1] > b[1]
     swap_ok = min(r.swaps for r in cand_runs) >= SWAP_GUARD * min(r.swaps for r in base_runs)
     accepted = both and swap_ok and improvement > max(noise, MIN_EFFECT)
+    look = own = None
     if accepted:
-        reason = 'beat the baseline in both pairs, above the noise floor'
+        def alike(a, b):
+            return compare(a.output, b.output) if compare and a.output and b.output else None
+        pairs = [alike(b_, c_) for b_, c_ in zip(base_runs, cand_runs)]
+        own = alike(*base_runs[:2])
+        look = None if None in pairs else min(pairs)
+        accepted = look is not None and own is not None and look >= min(LOOK_DB, own)
+    if accepted:
+        reason = 'beat the baseline in both pairs, above the noise floor, with the same picture'
+    elif own is not None and look is not None:
+        reason = f'faster, but it changes the picture ({look:.0f} dB, needs {min(LOOK_DB, own):.0f})'
+    elif both and swap_ok and improvement > max(noise, MIN_EFFECT):
+        reason = 'faster, but the pictures could not be compared'
     elif not swap_ok:
         reason = 'swapped fewer faces than the baseline'
     elif not both:
@@ -202,7 +244,9 @@ def verdict(base_runs: Sequence[ArmRun], cand_runs: Sequence[ArmRun]) -> dict:
     return {'accepted': accepted, 'reason': reason,
             'improvement_pct': round(improvement * 100, 2),
             'noise_pct': round(noise * 100, 2),
-            'baseline_fps': round(base_mean, 3), 'candidate_fps': round(cand_mean, 3)}
+            'baseline_fps': round(base_mean, 3), 'candidate_fps': round(cand_mean, 3),
+            'look_db': None if look is None else round(look, 1),
+            'baseline_look_db': None if own is None else round(own, 1)}
 
 
 def pick_nvenc_preset(rows: Sequence[dict], render_fps: float,
@@ -249,8 +293,10 @@ class AutoTuneSession:
                  providers: Sequence[str], threads: int, baseline: Arm,
                  screen_frames: int = SCREEN_FRAMES, confirm_frames: int = CONFIRM_FRAMES,
                  available_frames: Optional[int] = None,
-                 provider_notes: Optional[Dict[str, str]] = None):
+                 provider_notes: Optional[Dict[str, str]] = None,
+                 compare: Optional[Callable[[str, str], Optional[float]]] = None):
         self.measure = measure
+        self.compare = compare
         self.encode = encode
         self.providers = list(providers)
         self.threads = int(threads)
@@ -342,6 +388,10 @@ class AutoTuneSession:
                  'runs': len(v['fps']), 'excluded': excluded.get(k)}
                 for k, v in sorted(summary.items(), key=lambda kv: -kv[1]['mean_fps'])]
             result['finalists'] = [a.key for a in finalists]
+            if finalists and self.confirm_frames < CONFIRM_FRAMES:
+                self._log(f'nothing changed: the target has {self.confirm_frames} frames, '
+                          f'a setting is only kept after {CONFIRM_FRAMES}')
+                finalists = []
             with self._lock:
                 self.progress.phase = 'confirm'
                 self.progress.arms_total = len(screen) + 4 * len(finalists)
@@ -351,7 +401,7 @@ class AutoTuneSession:
                 order = confirm_order(self.baseline, cand)
                 runs = [self._run(a, self.confirm_frames, 'confirm') for a in order]
                 v = verdict([r for r in runs if r.arm == self.baseline],
-                            [r for r in runs if r.arm == cand])
+                            [r for r in runs if r.arm == cand], self.compare)
                 v['arm'] = cand.key
                 confirmations.append(v)
                 self._log(f'confirm {cand.key}: {v["reason"]} '
@@ -402,6 +452,16 @@ def save_result(result: dict, path: str = RESULT_FILE) -> None:
     with open(tmp, 'w', encoding='utf-8') as handle:
         json.dump(result, handle, indent=2, default=str)
     os.replace(tmp, path)
+
+
+def undo_on_other_hardware(config: dict, signature: str, path: Optional[str] = None) -> dict:
+    """Tuned values to put back because they were measured on another device. A value changed since then is the user's."""
+    result = load_result(path or RESULT_FILE) or {}
+    if not signature or not result.get('hardware_signature') or result['hardware_signature'] == signature:
+        return {}
+    previous = result.get('previous') or {}
+    return {key: previous[key] for key, value in (result.get('applied') or {}).items()
+            if key in previous and str(config.get(key)) == str(value)}
 
 
 def load_result(path: str = RESULT_FILE) -> Optional[dict]:

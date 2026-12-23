@@ -16,7 +16,7 @@ A = at.Arm
 
 
 def run(arm, fps, swaps=100, eff_batch=None, eff_provider=None, error=None, phase='screen'):
-    return at.ArmRun(arm=arm, phase=phase, frames=100, fps=fps, swaps=swaps,
+    return at.ArmRun(arm=arm, phase=phase, frames=600, fps=fps, swaps=swaps, output=arm.key,
                      effective_batch=arm.batch if eff_batch is None else eff_batch,
                      effective_provider=eff_provider or arm.provider, error=error)
 
@@ -91,7 +91,7 @@ class Verdict(unittest.TestCase):
 
     def v(self, b1, c1, c2, b2, cs=100):
         return at.verdict([run(self.b, b1), run(self.b, b2)],
-                          [run(self.c, c1, cs), run(self.c, c2, cs)])
+                          [run(self.c, c1, cs), run(self.c, c2, cs)], lambda a, b: 99.0)
 
     def test_wins_both_pairs_above_noise(self):
         self.assertTrue(self.v(10.0, 11.0, 11.1, 10.1)['accepted'])
@@ -147,7 +147,8 @@ class Session(unittest.TestCase):
     def test_a_real_win_is_confirmed_and_named(self):
         truth = {'cuda/bauto': 10, 'cuda/b1': 9, 'cuda/b2': 10.5, 'cuda/b4': 13, 'cuda/b8': 12}
         measure, calls = self.fake(truth)
-        s = at.AutoTuneSession(measure, None, ['cuda'], threads=10, baseline=A('cuda', 0))
+        s = at.AutoTuneSession(measure, None, ['cuda'], threads=10, baseline=A('cuda', 0),
+                               compare=lambda a, b: 99.0)
         out = s.run()
         self.assertEqual(out['status'], 'complete')
         self.assertEqual(out['winner']['arm'], 'cuda/b4')
@@ -172,7 +173,7 @@ class Session(unittest.TestCase):
         row = next(r for r in out['screen'] if r['arm'] == 'cuda/b8')
         self.assertIn('labelled', row['excluded'])
 
-    def test_short_target_caps_confirmation_and_says_so(self):
+    def test_short_target_is_not_confirmed_and_says_so(self):
         truth = {'cuda/bauto': 10, 'cuda/b1': 9, 'cuda/b2': 9, 'cuda/b4': 9, 'cuda/b8': 9}
         measure, calls = self.fake(truth)
         out = at.AutoTuneSession(measure, None, ['cuda'], 10, A('cuda', 0),
