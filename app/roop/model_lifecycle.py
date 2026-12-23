@@ -62,6 +62,14 @@ def get_model_lifecycle_records() -> List[ModelLifecycleRecord]:
         return list(_MODEL_REGISTRY)
 
 
+def bound_provider(prefix: str) -> Optional[str]:
+    """The provider the newest model named `prefix...` was actually bound to: 'cuda', 'tensorrt', 'cpu'..."""
+    for record in reversed(get_model_lifecycle_records()):
+        if record.model.startswith(prefix):
+            return record.provider.replace('ExecutionProvider', '').lower()
+    return None
+
+
 def register_model_lifecycle(
     model: str,
     device: str,

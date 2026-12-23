@@ -7,6 +7,51 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **Renders on a PC without a usable GPU no longer hang at the end of face tracking (P8G).** When finding faces took so
+  long that the reader had to wait more than a second, its end-of-video signal was lost and the render waited for ever.
+- **A slow encoder, or a pause near the end, no longer ruins a render (P8G).** The file was closed 15 seconds after the
+  last picture was made, even if pictures were still being saved. It now waits as long as pictures keep arriving.
+- **A job with several videos fails when one of them could not be written (P8G).** It ended as finished if the others were fine.
+- **A stopped `run.py --project` render returns an error code (P8G).** It returned success.
+- **Checking one output twice at the same moment no longer says "verifier unavailable" (P8G).** It could, on Windows, while a
+  lost receipt was being restored.
+- **The Live page says that every face in the picture is swapped (P8G).** It always did that, but the page did not say so.
+- **A job in which the GPU failed on every picture now ends as failed (P8F).** It used to end as finished, with the
+  original as the result. For photos the untouched copies are removed; a video is kept beside the results to look at, and
+  a resume renders it again. When only some pictures fail, the job log says how many.
+- **Rendering one video on several GPUs works again (P8F).** Since projects need permission (P7A) every chunk was refused,
+  and only one chunk could have run at a time. Each chunk now runs under its project's own permission, no wider, and stops
+  when that is withdrawn.
+- **A split render that broke off goes on where it stopped (P8F).** Finished chunks are reused if their contents still
+  match; a changed project, file or setting is refused. A failed or stuck chunk gets one more try, on another GPU if there
+  is one. The finished file is fully checked and signed, and never replaces an existing file.
+- **CUDA renders swap faces again on PCs that also have TensorRT (P8E).** The app tests once how CUDA should run each
+  model, but TensorRT answered the test. A later CUDA render could then fail on every frame, keep the original video and
+  still end as finished. The test now runs on CUDA itself, and answers saved before are ignored.
+- **Auto-tune keeps a setting only when it is proven (P8E).** It needs 600 frames with none failed, reads back the engine
+  that really ran, and compares the finished videos. A shorter clip is refused with a reason. Values tuned on another
+  graphics card are undone on this one.
+- **A render short of memory no longer keeps speeding up and slowing down (P8E).** It slows at once, speeds up after 10
+  steady seconds, and waits longer each time that turns out to be too soon. The picture does not change.
+- **A failing GPU no longer passes originals off as results (P8D).** For pictures and extracted frames, a fatal GPU
+  error now stops the job. Running out of GPU memory gets one retry, then the untouched original is saved and counted
+  as failed. A video that breaks off inside a frame fails the frame-count check instead of repeating the frame before.
+- **The texture stabiliser averages on the CPU by default (P8D).** Same pixels, about 12 MB per face less over the bus,
+  no measurable change in render speed. `hf_flow_vram: on` still uses the GPU.
+- **Faces that show for a moment are no longer skipped (P8C).** Before a render the app looks for the parts of the video that hold a face, and leaves the rest alone. It looked at one frame in six and could step over a face that was there for up to five frames, or that appeared just before a cut. It now also looks at every frame that differs visibly from both frames it already checked, and at the last frame before each cut. Face-free footage with a lot of movement takes longer to check.
+- **A clear face the app cannot identify keeps its part of the video in the render.** It used to count as "somebody else". Who gets swapped is still decided later, frame by frame.
+- **A damaged spot in a video no longer leaves faces unswapped behind it.** When a frame could not be read, the tracking pass went on with the next part and marked the gap as "nobody there". It now stops there, and the render detects faces itself from that point on.
+- **Clips with uneven frame times start on the right frame without NVDEC too.** On such a clip a trimmed render could be one frame off, in all three passes.
+- **A resumed render remembers the scene cuts,** and the search for keyframes, which reads the whole file twice, runs only when smart-skip needs it.
+- **One memory gate for every render (P8B).** A frame now needs a place in memory before it is decoded and gives it back once it is written. The limit was printed before, but the normal render route never obeyed it. When memory is nearly gone a render slows to one frame (or one block of frames) at a time and keeps the same picture.
+- **A healthy render is no longer reported as short of memory.** Full work queues, normal when the GPU is the slowest part, counted as pressure. They also stopped a lowered swap batch from ever coming back up.
+- **A resumed render keeps its look.** The stabiliser's block size came from the RAM free that day and it shows in the picture, so the second half could differ from the first. Unfinished renders now record it. A render started by an older version has no record and still picks its own.
+- **GPEN keeps the size you chose.** With little GPU memory the app used to lower GPEN 2048 or 1024 to as little as 512, which changes the look. It now keeps your size and says that memory is short, so such a render can be slow or run out of memory.
+- **A video that cannot be read to its end fails with a message.** The render used to hang without one.
+- **A GPU is used only after it proves it works (P8A).** The app used to trust the list of installed libraries. It now runs a small network on the GPU and compares the answer with the CPU's. A pass is remembered until the card, driver or libraries change, so the first start after a change takes up to about 15 seconds longer. The System screen shows the result.
+- **AMD and DirectML PCs no longer end up on the CPU in `auto`.** `auto` tried only NVIDIA. Not yet run on real AMD or DirectML hardware.
+- **AMD, DirectML and CoreML requests no longer end on the CPU unnoticed.** A model that cannot load there now reports it, as with CUDA.
+- **`--cuda_device_id` applies to the whole app.** Settings and memory limits were still taken from the first card.
 - **The updater no longer reads Windows line-ending conversion as changed files.** It compared converted files on disk with git's copies, so no update could be judged safe.
 - **Update refuses while work is waiting, even with no new code (P7C).** Pinokio reinstalls packages after the check, so paused or queued jobs and locally changed files now block it too. An update cut off while being applied is no longer reported as recovered.
 - **Opening the System screen no longer contacts GitHub.** It shows the last check and its time; only "Check now" looks again. Offline, it shows that same record.

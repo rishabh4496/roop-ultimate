@@ -656,6 +656,24 @@ class Adapter(RecordCase):
         self.assertEqual(int(mask.sum()), 11 + 51)
         self.assertEqual((st['total_frames'], st['active_frames'], st['restored']), (270, 62, True))
 
+    def test_a_restored_stage1_still_knows_its_scene_cuts(self):
+        """Stage 2 runs a full detection on each cut; a resume that redoes Stage 2 lost every one of them."""
+        cache, _ = self.adapter()
+        cache.save_stage1(frame_start=20, frame_count=300, ranges=[(0, 299)],
+                          stats={'mode': 'sparse_auto_range', 'scene_cuts_canonical': [5, 60, 280]})
+        _, _, st = self.adapter()[0].restore_stage1(frame_start=80, frame_count=200)     # absolute cuts 25, 80, 300
+        self.assertEqual(st['scene_cuts_canonical'], [])                                 # 80 is this window's first frame
+        _, _, st = self.adapter()[0].restore_stage1(frame_start=70, frame_count=250)
+        self.assertEqual(st['scene_cuts_canonical'], [10, 230])
+
+    def test_a_stage1_record_with_unusable_scene_cuts_is_refused(self):
+        cache, _ = self.adapter()
+        cache.save_stage1(frame_start=0, frame_count=300, ranges=[(0, 9)], stats={'mode': 'sparse_auto_range'})
+        fresh, logs = self.adapter()
+        fresh.usable()['stage1']['scene_cuts'] = ['x']
+        self.assertIsNone(fresh.restore_stage1(frame_start=0, frame_count=300))
+        self.assertTrue(any('scene cuts' in line for line in logs), logs)
+
     def test_a_failed_scan_is_not_frozen(self):
         cache, logs = self.adapter()
         self.assertFalse(cache.save_stage1(frame_start=0, frame_count=300, ranges=[(0, 299)],

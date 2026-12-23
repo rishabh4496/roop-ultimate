@@ -12,16 +12,17 @@ change first:
     1. the cross-frame swap batch cap, 8 -> 4 -> 2 -> 1   (throughput only)
     2. TensorRT pool widths, one pool one context at a time, whichever frees the
        most first                                          (throughput only)
-    3. GPEN 2048 -> 1024 -> 512                           (changes the look)
+
+GPEN 1024 / 2048 used to be the third step. It changes the look, and the look is the user's choice: the render
+keeps the size that was picked and says that memory is short, naming the smaller sizes to choose from.
 
 The plan is held to a ceiling of CEILING_FRACTION (90%) of the card, whatever the
 user's margin slider says: the projected peak must leave max(margin, 10% of total)
 free. Nothing here changes a model or a precision.
 
 Each step is printed as a `[VramGovernor]` line; the plan's `batch_cap` is read
-by `ProcessMgr._make_swap_batcher` and its `gpen_size` by
-`core.get_processing_plugins`. Nothing else consumes it. Preview never goes
-through admission, so it is never governed.
+by `ProcessMgr._make_swap_batcher`. Preview never goes through admission, so it
+is never governed.
 
 WHAT IT DOES NOT DO. It does not refuse a render -- `render_guard` does that,
 against a floor of its own. Pool widths are decided here, from the measured free
@@ -64,7 +65,6 @@ CRITICAL_FRACTION = 0.95
 _POOL_FIELDS = (('enhancer', 'enhancer_contexts'), ('swap', 'swap_contexts'),
                 ('detmask', 'detmask_contexts'))
 BATCH_STEPS = (8, 4, 2, 1)
-GPEN_STEPS = (2048, 1024, 512)
 # A learned ratio outside this band means the sample was polluted (another
 # process allocated mid-render, or the render died early); clamp rather than
 # let one bad render steer every later one.
@@ -370,13 +370,6 @@ def plan_job(job: JobSpec, free_mb: float, total_mb: float,
         _, key, field_name, width, current = best
         actions.append(f"{key} pool {width} -> {width - 1}")
         budget, parts = total(batch, gpen)
-    # Step 3: the enhancer resolution -- only once the batch and the pools are
-    # exhausted, because this one changes the look of the output.
-    while free_mb - budget < margin_mb and gpen and gpen > GPEN_STEPS[-1]:
-        lower = next(s for s in GPEN_STEPS if s < gpen)
-        actions.append(f"GPEN {gpen} -> {lower}")
-        gpen = lower
-        budget, parts = total(batch, gpen)
     return VramPlan(
         free_mb=round(free_mb, 1), total_mb=round(total_mb, 1),
         margin_mb=round(margin_mb, 1), budget_mb=round(budget, 1),
@@ -641,13 +634,6 @@ def governed_batch_cap(requested: int) -> int:
     return max(1, min(int(requested), int(plan.batch_cap)))
 
 
-def governed_gpen_size(requested: int) -> int:
-    plan = current_plan()
-    if plan is None or plan.gpen_size is None:
-        return requested
-    return min(int(requested), int(plan.gpen_size))
-
-
 def governed_memory_limits(width: int = 1920, height: int = 1080) -> Any:
     """Return the active dynamic runtime memory limits computed by VramRuntimeSelector."""
     from roop.vram_ram_manager import GLOBAL_MEMORY_SELECTOR
@@ -735,7 +721,10 @@ def admit(job: JobSpec, margin_gb: float, device_id: int = 0) -> Optional[VramPl
               f"ceiling {CEILING_FRACTION:.0%} of the card)", flush=True)
     if not plan.fits:
         print("[VramGovernor] WARNING: still short of the margin after every "
-              "step-down; the render continues on the smallest plan.", flush=True)
+              "step-down; the render continues on the smallest plan."
+              + (f" GPEN {plan.gpen_size} is kept because a smaller one changes the look: choose GPEN "
+                 f"{'1024 or 512' if plan.gpen_size > 1024 else '512'} if this render is slow or runs out of memory."
+                 if plan.gpen_size and plan.gpen_size > 512 else ''), flush=True)
     return plan
 
 

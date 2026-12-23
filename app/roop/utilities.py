@@ -26,6 +26,7 @@ from datetime import datetime
 import numpy as np
 
 import roop.template_parser as template_parser
+from roop.stage_profiler import count_transfer
 
 import roop.globals
 
@@ -124,6 +125,7 @@ class CudaOrtIOBinding:
                     # This is the sole unavoidable host -> device transfer for
                     # an external NumPy crop.  The ORT call itself does not copy.
                     device_tensor.copy_(torch.from_numpy(host), non_blocking=False)
+                    count_transfer('h2d', host.nbytes)
                     binding.bind_input(name, 'cuda', self.device_id, np.float32,
                                        tuple(host.shape), device_tensor.data_ptr())
 
@@ -155,7 +157,10 @@ class CudaOrtIOBinding:
         # One final D2H transfer is unavoidable for legacy CPU consumers.  It
         # replaces ORT's per-output transfer and happens only after all bound
         # GPU work for this inference has completed.
-        return [tensor.detach().cpu().numpy().copy() for tensor in outputs]
+        # `outputs` live on CUDA, so .cpu() has already made an array of its own.
+        arrays = [tensor.detach().cpu().numpy() for tensor in outputs]
+        count_transfer('d2h', sum(array.nbytes for array in arrays))
+        return arrays
 
 
 def cuda_warp_affine(image: np.ndarray, matrix: np.ndarray,

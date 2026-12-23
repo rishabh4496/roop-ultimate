@@ -340,6 +340,23 @@ def test_checks_at_the_same_time_all_agree_while_a_receipt_is_restored(app_out):
     assert set(seen) == {"VERIFIED_TRUSTED_KEY_AND_CONTENT"} and len(seen) == 120
 
 
+def test_a_receipt_someone_is_reading_is_restored_a_moment_later(app_out, monkeypatch):
+    """Windows refuses to replace an open file. Two checks at once then reported "verifier unavailable"."""
+    _, out = app_out
+    path = str(_png(out / "job.png"))
+    provenance_v2.publish_local_transaction([path], disclosure="synthetic", generator_version="t")
+    os.remove(path + ".provenance.json")
+    real, refused = os.replace, []
+
+    def replace(src, dst):
+        if str(dst) == path + ".provenance.json" and len(refused) < 3:
+            refused.append(dst)
+            raise PermissionError(13, "in use", dst)
+        return real(src, dst)
+    monkeypatch.setattr(os, "replace", replace)
+    assert _status(path) == "VERIFIED_TRUSTED_KEY_AND_CONTENT" and len(refused) == 3
+
+
 def load_tests(loader, tests, pattern):
     """Expose this module's bare `test_*` functions to `unittest discover`."""
     try:

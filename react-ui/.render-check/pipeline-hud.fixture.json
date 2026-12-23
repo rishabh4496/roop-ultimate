@@ -38,32 +38,32 @@
     "fps": 30.0,
     "ops": {
      "decode": {
-      "ms": 2.003,
+      "ms": 2.001,
       "calls": 5,
       "backend": "ffmpeg / cv2",
       "timing": "host wall (blocking call)"
      },
      "warp": {
-      "ms": 3.002,
+      "ms": 3.001,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "model": {
-      "ms": 11.009,
+      "ms": 11.004,
       "calls": 5,
       "backend": "TensorRT",
       "timing": "host wall (blocking call)"
      },
      "restore": null,
      "blend": {
-      "ms": 4.002,
+      "ms": 4.001,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "encode": {
-      "ms": 6.004,
+      "ms": 6.002,
       "calls": 5,
       "backend": "h264_nvenc",
       "timing": "host wall (blocking call)"
@@ -125,7 +125,10 @@
     "skipped_frames_pct": null,
     "keyframes_per_sec": 10.0,
     "scene_cuts": 3,
-    "scan_mode": "hardware-keyframe"
+    "scan_mode": "hardware-keyframe",
+    "decoded_frames": null,
+    "detector_calls": null,
+    "event_samples": null
    },
    "STAGE_2_ACTIVE_PREPASS": {
     "state": "DONE",
@@ -168,32 +171,32 @@
     "fps_basis": "retired (frames accepted by the output writer)",
     "ops": {
      "decode": {
-      "ms": 2.003,
+      "ms": 2.001,
       "calls": 5,
       "backend": "ffmpeg / cv2",
       "timing": "host wall (blocking call)"
      },
      "warp": {
-      "ms": 3.002,
+      "ms": 3.001,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "model": {
-      "ms": 11.009,
+      "ms": 11.004,
       "calls": 5,
       "backend": "TensorRT",
       "timing": "host wall (blocking call)"
      },
      "restore": null,
      "blend": {
-      "ms": 4.002,
+      "ms": 4.001,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "encode": {
-      "ms": 6.004,
+      "ms": 6.002,
       "calls": 5,
       "backend": "h264_nvenc",
       "timing": "host wall (blocking call)"

@@ -159,6 +159,7 @@ class ProjectIoTests(unittest.TestCase):
         import types
         from unittest import mock
         import roop.globals as globals_
+        import roop.startup_state_machine  # noqa: F401  (patch.dict below would unload a first import)
 
         started, events = [], []
         fake_api = types.SimpleNamespace(
@@ -197,6 +198,17 @@ class ProjectIoTests(unittest.TestCase):
                     mock.patch.object(project_render, "_ensure_checkpoint", return_value=record):
                 code = project_render.render_project(str(self.project), cfg=cfg)
             self.assertEqual(code, 0)
+            fake_api._stop_requested = {"flag": True}
+            with mock.patch.dict(sys.modules, {"api": fake_api, "routes_projects": fake_routes}), \
+                    mock.patch("roop.startup_state_machine.get_startup_state_machine", return_value=machine), \
+                    mock.patch("roop.journal.verify_and_recover_segments", return_value=([], [], [])), \
+                    mock.patch.object(project_checkpoint, "finalize_inputs", return_value=[]), \
+                    mock.patch.object(project_checkpoint, "load", return_value=record), \
+                    mock.patch.object(project_render, "_ensure_checkpoint", return_value=record):
+                kept = list(events), list(started)
+                self.assertEqual(project_render.render_project(str(self.project), cfg=cfg), 1,
+                                 "a stopped render is not a finished one")
+                events[:], started[:] = kept
             # The provider phase the UI runs (ui/main.py) must run here too, with the
             # config, and BEFORE the project loads: otherwise the render stays on the
             # module default (CUDA, fp32) and silently writes original frames.

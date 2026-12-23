@@ -894,8 +894,12 @@ class Settings:
             print(f"[Hardware] this config was tuned on '{_saved_sig}' but this "
                   f"machine is '{self.hardware_signature}'. Re-deriving the "
                   f"hardware-dependent settings (thread count, pool sizes, saved "
-                  f"benchmark results) from THIS GPU; your model and output "
-                  f"choices are untouched.")
+                  f"benchmark results) from THIS GPU and undoing what Auto-tune "
+                  f"set on the other one; your model and output choices are "
+                  f"untouched.")
+            # What Auto-tune measured on the other device goes back to what it was before.
+            from roop.benchmark.autotune import undo_on_other_hardware
+            data = {**(data or {}), **undo_on_other_hardware(data or {}, self.hardware_signature)}
 
         self.selected_theme = self.default_get(data, 'selected_theme', "Default")
         self.server_name = self.default_get(data, 'server_name', "")

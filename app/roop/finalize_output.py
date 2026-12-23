@@ -429,6 +429,15 @@ def find_orphans(temp_video: str, destination: str) -> List[str]:
     return sorted(set(found))
 
 
+def refused(temp_video: str, destination: str, reason: str) -> Dict[str, Any]:
+    """The result of a render that must not be published. Its video is kept to look at, and is taken off the list of
+    finished parts so that a resume renders it instead of publishing it."""
+    from roop.segment_writer import forget_merged
+    forget_merged(temp_video)
+    return {"stage": STAGE_4_FINALIZE, "ok": False, "output": destination, "problems": [reason], "orphans": [],
+            "notes": [], "kept_intermediate": temp_video if os.path.exists(temp_video) else None}
+
+
 def finalize_render(temp_video: str, destination: str, *,
                     audio_source: Optional[str], trim_start: Optional[int], trim_end: Optional[int],
                     expected_frames: Optional[int] = None, skip_audio: bool = False,

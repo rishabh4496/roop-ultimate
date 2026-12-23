@@ -62,6 +62,29 @@ def _torch_uuid(ordinal: int) -> Optional[str]:
         return None
 
 
+def pin_chosen_card(argv: List[str], environ: Any = os.environ) -> None:
+    """``--cuda_device_id N`` -> make card N the only visible one, and N = 0.
+
+    Some 25 places (settings, memory limits, NVDEC, diagnostics) read device 0, and the settings are built before the
+    option is applied, so a second card ran with the first card's provider decision and memory tier. Must run before
+    anything loads CUDA. An index outside an existing mask is left for CUDA to refuse."""
+    for i, arg in reversed(list(enumerate(argv))):      # argparse uses the last one
+        name, joined, value = arg.partition("=")
+        if name != "--cuda_device_id" or not (joined or i + 1 < len(argv)):
+            continue
+        value = value if joined else argv[i + 1]
+        mask = environ.get("CUDA_VISIBLE_DEVICES")
+        tokens = None if mask is None else [t.strip() for t in mask.split(",") if t.strip()]
+        if not value.isdigit() or int(value) == 0 or (tokens is not None and int(value) >= len(tokens)):
+            return
+        environ["CUDA_VISIBLE_DEVICES"] = value if tokens is None else tokens[int(value)]
+        if joined:
+            argv[i] = name + "=0"
+        else:
+            argv[i + 1] = "0"
+        return
+
+
 def nvml_handle(nvml: Any, ordinal: int = 0):
     """NVML handle of CUDA device ``ordinal`` of this process (see the module docstring). ``nvml`` is the initialised
     pynvml module. Raises whatever NVML raises when no device answers, like ``nvmlDeviceGetHandleByIndex`` did."""

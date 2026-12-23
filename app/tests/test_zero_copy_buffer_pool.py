@@ -98,6 +98,7 @@ class TestRing(unittest.TestCase):
     def test_load_gathers_a_strided_source(self):
         src = torch.arange(R * R * 3, dtype=torch.float32, device='cuda').reshape(R, R, 3)
         view = src.permute(2, 0, 1).flip(0).unsqueeze(0)          # non-contiguous
+        torch.cuda.synchronize()       # built on the default stream, read on the lease's: a busy GPU had not written it yet
         self.assertFalse(view.is_contiguous())
         with self.pool.lease(R, frame_idx=0) as slot:
             slot.load(view)

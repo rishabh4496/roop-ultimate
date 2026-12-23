@@ -28,7 +28,6 @@ from bisect import bisect_left, bisect_right
 import copy
 import json
 import os
-import queue
 import re
 import shutil
 import subprocess
@@ -46,10 +45,15 @@ while str(_ROOP_DIR) in sys.path:
     sys.path.remove(str(_ROOP_DIR))
 if str(_APP_DIR) not in sys.path:
     sys.path.insert(0, str(_APP_DIR))
+if str(_APP_DIR.parent) not in sys.path:
+    sys.path.append(str(_APP_DIR.parent))           # face_engine, which signs the finished file
 
 from roop.ffmpeg_path import ffmpeg_binary, ffprobe_binary
 from roop import project_io
-from roop.segment_commit import check_partition
+from roop import finalize_output
+from roop.degrade import swallowed as _swallowed
+from roop.journal import file_sha256, read_journal, write_journal
+from roop.segment_commit import CommitKey, SegmentLedger, WorkerCost, assign_chunk, check_partition
 
 
 # ── chunk sizing and worker count (2026-12-08, benchmarks/04_final_benchmark_report.md) ──────────────────────────
@@ -81,6 +85,8 @@ WORKER_RAM_GB = 17.0
 MAX_WORKERS_PER_GPU = 4
 WORKER_VRAM_GB = 4.5            # lean process on the 4070, 720p, hyperswap + Restore Ultra + RealityUX (measured)
 LEAN_WORKER_RAM_GB = 12.5       # its peak working set, same job (measured)
+CHUNK_STALL_S = 30 * 60.0        # a cold TensorRT build prints nothing for minutes; half an hour of silence is a hang
+RETRY_WAIT_S = 1.0               # how often a waiting card looks again
 LEAN_POOL_ENV = {"ROOP_TRT_POOL": "1", "ROOP_DETECTOR_POOL": "1", "ROOP_DETMASK_POOL": "1", "ROOP_EXPR_POOL": "1"}
 
 
@@ -186,24 +192,70 @@ class Chunk:
         return self.start_frame - self.decode.start_frame if self.decode else 0
 
 
+class ChildFailed(RuntimeError):
+    """A command that ended with an error. `returncode` 2 is a refusal: asking again gets the same answer."""
+
+    def __init__(self, message: str, returncode: int) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+
+
 def _run(command: list[str], *, timeout: int | None = None,
          env: dict | None = None, cwd: str | None = None,
-         log_path: str | None = None) -> subprocess.CompletedProcess:
+         log_path: str | None = None, stop: threading.Event | None = None) -> subprocess.CompletedProcess:
+    """`log_path`: a render child. Its output goes there as it comes, and it is ended when it stops getting on, when
+    `stop` is set, and when this process dies."""
+    flags = 0x08000000 if os.name == "nt" else 0
+    if log_path is not None:
+        return _run_watched(command, env, cwd, log_path, stop, flags)
     # UTF-8 with replacement, not the locale: `text=True` decoded a render child's output with the Windows ANSI code
     # page, the first box-drawing / em-dash byte raised UnicodeDecodeError in the reader thread, `stdout` came back
     # None and every chunk "failed" with "'NoneType' object is not subscriptable" (2026-12-08, the first real
     # distributed run on this machine). The child is told to write UTF-8 (`_child_env`).
-    kwargs = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace",
-              "timeout": timeout, "env": env, "cwd": cwd, "check": False}
-    if os.name == "nt":
-        kwargs["creationflags"] = 0x08000000
-    result = subprocess.run(command, **kwargs)
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            timeout=timeout, env=env, cwd=cwd, check=False, creationflags=flags)
     if result.returncode:
-        if log_path is not None:
-            Path(log_path).write_text((result.stdout or "") + "\n" + (result.stderr or ""), encoding="utf-8")
-        raise RuntimeError(f"command failed ({result.returncode}): {' '.join(command)}\n"
-                           f"{result.stdout[-1500:]}\n{result.stderr[-3000:]}")
+        raise ChildFailed(f"command failed ({result.returncode}): {' '.join(command)}\n"
+                          f"{result.stdout[-1500:]}\n{result.stderr[-3000:]}", result.returncode)
     return result
+
+
+def _run_watched(command, env, cwd, log_path, stop, flags) -> subprocess.CompletedProcess:
+    job = None
+    with open(log_path, "wb") as sink, open(log_path, "rb") as log:
+        proc = subprocess.Popen(command, stdout=sink, stderr=subprocess.STDOUT, env=env, cwd=cwd, creationflags=flags)
+        try:
+            if os.name == "nt":
+                from roop.segment_heap import _kill_on_close_job
+                try:
+                    job = _kill_on_close_job(proc)      # ends the child's own children too
+                except OSError as exc:
+                    _swallowed("roop/distributed_render.py:_run_watched", exc,
+                               "a render child could outlive a killed dispatcher")
+            progress, moved = b"", time.monotonic()
+            while proc.poll() is None:
+                if stop is not None and stop.is_set():
+                    raise RuntimeError("stopped")
+                for line in log.read().splitlines():
+                    if line.strip() and line != progress:       # the 2 s status line repeats while nothing happens
+                        progress, moved = line, time.monotonic()
+                if time.monotonic() - moved > CHUNK_STALL_S:
+                    raise RuntimeError(f"no progress for {CHUNK_STALL_S / 60:.0f} minutes; ended")
+                try:
+                    proc.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            if job is not None:
+                import ctypes
+                ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(job))
+            proc.wait()
+    if proc.returncode:
+        tail = Path(log_path).read_text(encoding="utf-8", errors="replace")[-4500:]
+        raise ChildFailed(f"command failed ({proc.returncode}): {' '.join(command)}\n{tail}", proc.returncode)
+    return subprocess.CompletedProcess(command, 0, "", "")
 
 
 def _probe(path: str, *, packets: bool = False) -> dict:
@@ -603,12 +655,167 @@ def _project_for_chunk(document: dict, project_path: str, source: str,
     project_io.save_project(destination, item, journal=False)
 
 
-def _export_elementary(container: str, output: str, codec: str) -> None:
-    fmt, bsf = (("h264", "h264_mp4toannexb") if codec == "h264" else
-                ("hevc", "hevc_mp4toannexb"))
-    _run([ffmpeg_binary(), "-v", "error", "-y", "-i", container,
-          "-map", "0:v:0", "-c:v", "copy", "-bsf:v", bsf,
-          "-f", fmt, output], timeout=300)
+def _child_command(project: str, output: str) -> list[str]:
+    return [sys.executable, str(_APP_DIR / "run.py"), "--project", project, "--render", "--output", output,
+            "--cuda_device_id", "0"]
+
+
+class _Dispatch:
+    """Which card renders which chunk next.
+
+    A free card takes the next chunk unless another card, by the speed measured in this render, would finish it sooner
+    even after what it is doing now. A failed chunk gets one more try, on another card when there is one."""
+
+    def __init__(self, chunks, slots, clock=time.monotonic) -> None:
+        self.todo, self.slots, self.clock = list(chunks), list(slots), clock
+        self.running: dict[int, Chunk] = {}
+        self.started: dict[int, float] = {}
+        self.rate: dict[str, float] = {}
+        self.failed_on: dict[int, str] = {}
+        self.error: BaseException | None = None
+        self.changed = threading.Condition()
+
+    def _left(self, slot: int) -> float:
+        """Seconds until a card is free. Overdue counts up again, so a stuck card stops being the best choice."""
+        chunk = self.running.get(slot)
+        if chunk is None:
+            return 0.0
+        return abs(chunk.frames / self.rate[self.slots[slot]] - (self.clock() - self.started[slot]))
+
+    def offer(self, slot: int):
+        with self.changed:
+            left = {s: self._left(s) for s, device in enumerate(self.slots) if device in self.rate}
+            for chunk in self.todo:
+                able = [s for s, device in enumerate(self.slots) if device != self.failed_on.get(chunk.index)]
+                able = able or list(range(len(self.slots)))
+                if slot not in able:
+                    continue
+                if slot in left:
+                    order = sorted((s for s in able if s in left), key=lambda s: s != slot)      # a tie is ours
+                    best = int(assign_chunk(chunk.frames, [
+                        WorkerCost(str(s), self.rate[self.slots[s]], wait_s=left[s]) for s in order]))
+                    if best != slot:
+                        left[best] += chunk.frames / self.rate[self.slots[best]]
+                        continue
+                self.todo.remove(chunk)
+                self.running[slot], self.started[slot] = chunk, self.clock()
+                return chunk
+            return None
+
+    def take(self, slot: int):
+        """The next chunk for this card, None when there is nothing left for it to do."""
+        with self.changed:
+            while self.error is None and (self.todo or self.running):
+                chunk = self.offer(slot)
+                if chunk is not None:
+                    return chunk
+                self.changed.wait(RETRY_WAIT_S)
+            return None
+
+    def halt(self) -> None:
+        """Hand out nothing more: a chunk that ends now was stopped, it did not fail."""
+        with self.changed:
+            self.error = self.error or RuntimeError("stopped")
+            self.changed.notify_all()
+
+    def done(self, slot: int, chunk) -> None:
+        with self.changed:
+            del self.running[slot]
+            self.rate[self.slots[slot]] = chunk.frames / max(self.clock() - self.started[slot], 1e-6)
+            self.changed.notify_all()
+
+    def failed(self, slot: int, chunk, exc: BaseException) -> None:
+        with self.changed:
+            del self.running[slot]
+            # An errno is Windows holding a file for a moment; without one it is our own refusal.
+            refusal = isinstance(exc, PermissionError) and exc.errno is None
+            final = refusal or getattr(exc, "returncode", None) == 2
+            if final or chunk.index in self.failed_on:
+                self.error = self.error or exc
+            else:
+                self.failed_on[chunk.index] = self.slots[slot]
+                self.todo.append(chunk)
+            self.changed.notify_all()
+
+
+def _discard(path) -> None:
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError as exc:
+        _swallowed("roop/distributed_render.py:_discard", exc, "a scratch file stays in the chunk folder")
+
+
+def _discard_checkpoint(project: str) -> None:
+    """Headless projects create durable checkpoints in app/projects; a chunk's is not a user project."""
+    from project_checkpoint import project_path
+    try:
+        with open(project, encoding="utf-8") as fh:
+            checkpoint = project_path(json.load(fh)["id"])
+    except (OSError, ValueError, KeyError):
+        return                              # never got that far
+    _discard(checkpoint)
+
+
+def _wait_tick(event: threading.Event) -> None:
+    event.wait(0.5)
+
+
+def _chunk_files(root: Path) -> list[Path]:
+    """Everything a chunk render writes; its half-finished parts start with a dot."""
+    return [path for pattern in ("chunk_*", ".chunk_*") for path in root.glob(pattern) if path.is_file()]
+
+
+def _open_workspace(root: Path, identity: dict) -> dict:
+    """The list of finished chunks in `root`: a new one, or the one a render of exactly this left behind."""
+    if root.exists() and any(root.iterdir()):
+        journal = read_journal(str(root))
+        if not journal or journal.get("kind") != "distributed_chunks":
+            raise FileExistsError(f"chunk workspace is not empty: {root}")
+        changed = [key for key in identity if journal["identity"].get(key) != identity[key]]
+        if changed:
+            raise ValueError(f"{', '.join(changed)} changed since the chunks in {root} were rendered; "
+                             "choose another --work-dir, or delete that folder to start over")
+    else:
+        root.mkdir(parents=True, exist_ok=True)
+        journal = {"kind": "distributed_chunks", "identity": identity, "generation": 0, "chunks": {}}
+    kept = {}
+    for index, entry in journal["chunks"].items():
+        path = root / entry["file"]
+        if path.is_file() and file_sha256(str(path)) == entry["sha256"]:
+            kept[index] = entry
+        else:
+            print(f"[Distributed] chunk {index} is missing or damaged; it is rendered again", flush=True)
+    listed = {entry["file"] for entry in kept.values()}
+    for path in _chunk_files(root):
+        if path.name not in listed and path.suffix != ".log":
+            _discard(path)                  # an attempt nobody finished
+    journal.update(chunks=kept, generation=int(journal["generation"]) + 1)
+    write_journal(str(root), journal)
+    return journal
+
+
+def _clear_workspace(root: Path) -> None:
+    """Our own files only; the folder goes when nothing else is in it."""
+    for path in [*_chunk_files(root), *(root / name for name in ("concat.txt", "joined.mp4", "journal.json"))]:
+        _discard(path)
+    try:
+        root.rmdir()
+    except OSError as exc:
+        _swallowed("roop/distributed_render.py:_clear_workspace", exc, "the chunk folder stays")
+
+
+def _publish_new(staged: str, output: str) -> None:
+    """Give the checked file its name; FileExistsError when something took that name meanwhile."""
+    try:
+        os.link(staged, output)
+    except FileExistsError:
+        raise
+    except OSError:
+        if os.name != "nt":
+            raise
+        os.rename(staged, output)           # no hard links here; a Windows rename refuses an existing name too
+    else:
+        os.remove(staged)
 
 
 def _verify_chunks(paths: list[str]) -> list[str]:
@@ -620,7 +827,21 @@ def _verify_chunks(paths: list[str]) -> list[str]:
 
 def render_distributed(project_path: str, output: str, *, target_seconds: float | None = None,
                        work_dir: str | None = None, worker_ram_gb: float = WORKER_RAM_GB,
-                       workers_per_gpu: int | str = 1) -> str:
+                       workers_per_gpu: int | str = 1, consent_attested: bool = False) -> str:
+    """One render at a time, and none during an update: this process holds that lock for all its children."""
+    import update_lock
+    lease = update_lock.try_acquire_runtime_lease()
+    if lease is None:
+        raise RuntimeError("another render or an update is active")
+    try:
+        return _render_distributed(project_path, output, target_seconds, work_dir, worker_ram_gb, workers_per_gpu,
+                                   consent_attested)
+    finally:
+        lease.release()
+
+
+def _render_distributed(project_path: str, output: str, target_seconds: float | None, work_dir: str | None,
+                        worker_ram_gb: float, workers_per_gpu: int | str, consent_attested: bool) -> str:
     """``target_seconds=None`` (the default since 2026-12-08) sizes the chunks with ``auto_chunk_count``.
 
     ``workers_per_gpu``: concurrent render processes per card - an int, or ``"auto"`` (as many as free VRAM and RAM
@@ -674,8 +895,7 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     print(f"[Distributed] plan: {len(chunks)} chunk(s) of "
           f"{', '.join(str(c.frames) for c in chunks)} frames on {n_workers} worker(s)"
           + (f", up to {per_gpu} per GPU (lean pools)" if lean else ""), flush=True)
-    # The existing renderer writes a CFR stream at its configured codec.  It
-    # must match the requested elementary type; no implicit transcode here.
+    # The existing renderer writes a CFR stream at its configured codec; the join copies it, so there is one codec.
     encoder = cfg.output_video_codec
     output_codec = "h264" if encoder in ("libx264", "h264_nvenc") else (
         "hevc" if encoder in ("libx265", "hevc_nvenc") else "")
@@ -687,9 +907,13 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
         raise ValueError("disable clear_output before distributed rendering")
     if cfg.video_swapping_method != "In-Memory processing":
         raise ValueError("distributed render requires in-memory video processing")
+    from roop import project_render, provenance
+    if not provenance.is_provenance_enabled():
+        raise RuntimeError("Verified output publication requires provenance signing to be enabled.")
+    parent, plan = project_render.authorize_split(document, project_path, cfg, consent_attested=consent_attested)
+    source_stat = os.stat(source)
+    config = _APP_DIR / "config.yaml"
     root = Path(work_dir).resolve() if work_dir else Path(output + ".chunks")
-    if root.exists() and any(root.iterdir()):
-        raise FileExistsError(f"chunk workspace is not empty: {root}")
     try:
         _source_bytes = os.path.getsize(source)
     except OSError:
@@ -702,86 +926,115 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
                     _free = shutil.disk_usage(str(_check_dir)).free
                 except OSError:
                     _free = None
+                    print(f"[Distributed] free disk space for the {_label} is unknown; going on without that check",
+                          flush=True)
                 if _free is not None and _free < _min_free:
                     raise RuntimeError(
                         f"insufficient disk space for {_label} in {_check_dir}: "
                         f"{_free / (1024 ** 3):.2f} GiB free, require at least "
                         f"{_min_free / (1024 ** 3):.2f} GiB"
                     )
-    root.mkdir(parents=True, exist_ok=True)
-    tasks: queue.Queue[Chunk] = queue.Queue()
-    for chunk in chunks:
-        tasks.put(chunk)
-    failures: list[Exception] = []
-    lock = threading.Lock()
-    app_dir = Path(__file__).resolve().parents[1]
+    journal = _open_workspace(root, {
+        "project": plan, "settings": file_sha256(str(config)) if config.is_file() else "",
+        "chunks": [[c.start_frame, c.end_frame, c.pre_roll, c.post_roll] for c in chunks], "codec": output_codec})
+    generation = journal["generation"]
+    ledger = SegmentLedger(generation)
+    keys = [CommitKey(generation, plan, journal["identity"]["settings"], c.start_frame, c.end_frame) for c in chunks]
     containers: list[str] = [""] * len(chunks)
     timings: list[dict] = []
+    lock, stop = threading.Lock(), threading.Event()
+    for index, entry in journal["chunks"].items():
+        ledger.reserve(keys[int(index)])
+        ledger.commit(keys[int(index)], entry["sha256"])
+        containers[int(index)] = str(root / entry["file"])
+    if journal["chunks"]:
+        print(f"[Distributed] {len(journal['chunks'])} of {len(chunks)} chunk(s) are already rendered", flush=True)
+    work = _Dispatch([c for c in chunks if not containers[c.index]], slots[:n_workers])
 
-    def worker(device: str) -> None:
-        while True:
-            try:
-                chunk = tasks.get_nowait()
-            except queue.Empty:
-                return
-            try:
-                name = f"chunk_{chunk.index:05d}"
-                sliced = str(root / f"{name}_source.mp4")
-                rendered = str(root / f"{name}_render.mp4")
-                child_project = str(root / f"{name}.roop")
-                copy_slice(source, chunk.decode or chunk, codec, sliced)
-                _project_for_chunk(document, project_path, sliced, chunk, rendered, child_project)
-                env = os.environ.copy()
-                if lean:
-                    for key, value in LEAN_POOL_ENV.items():
-                        env.setdefault(key, value)        # an exported value is the user's choice
-                env["CUDA_VISIBLE_DEVICES"] = device
-                # NVML (and nvidia-smi) number GPUs in PCI order; make CUDA agree, so any integer index means one card.
-                env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-                env["PYTHONIOENCODING"] = "utf-8"
-                if chunk.pre_roll or chunk.post_roll:
-                    env["ROOP_DISTRIBUTED_EMIT"] = f"{chunk.pre_roll}:{chunk.pre_roll + chunk.frames}"
-                    env["ROOP_RESUME"] = "0"  # writer cursor is relative to the emitted window
-                command = [sys.executable, str(app_dir / "run.py"), "--project", child_project,
-                           "--render", "--output", rendered, "--cuda_device_id", "0"]
-                t_chunk = time.perf_counter()
-                result = _run(command, env=env, cwd=str(app_dir), log_path=str(root / f"{name}.log"))
-                wall = time.perf_counter() - t_chunk
-                (root / f"{name}.log").write_text(result.stdout + "\n" + result.stderr,
-                                                  encoding="utf-8")
-                if not os.path.isfile(rendered) or _count(rendered) != chunk.frames:
-                    raise RuntimeError(f"worker {device} rendered wrong frame count for {name}")
-                _export_elementary(rendered, str(root / f"{name}.{output_codec}"), output_codec)
+    def render_chunk(device: str, chunk: Chunk, attempt: str) -> None:
+        sliced, rendered = str(root / f"{attempt}_source.mp4"), str(root / f"{attempt}_render.mp4")
+        child_project = str(root / f"{attempt}.roop")
+        key, committed = keys[chunk.index], False
+        try:
+            ledger.reserve(key)
+            copy_slice(source, chunk.decode or chunk, codec, sliced)
+            now = os.stat(source)
+            if (now.st_size, now.st_mtime_ns) != (source_stat.st_size, source_stat.st_mtime_ns):
+                raise PermissionError("the video changed while it was being rendered")
+            _project_for_chunk(document, project_path, sliced, chunk, rendered, child_project)
+            project_render.authorize_chunk(parent, child_project, cfg)
+            env = os.environ.copy()
+            if lean:
+                for name, value in LEAN_POOL_ENV.items():
+                    env.setdefault(name, value)        # an exported value is the user's choice
+            env["CUDA_VISIBLE_DEVICES"] = device
+            # NVML (and nvidia-smi) number GPUs in PCI order; make CUDA agree, so any integer index means one card.
+            env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["ROOP_RUNTIME_LEASE_HOLDER"] = str(os.getpid())
+            if chunk.pre_roll or chunk.post_roll:
+                env["ROOP_DISTRIBUTED_EMIT"] = f"{chunk.pre_roll}:{chunk.pre_roll + chunk.frames}"
+                env["ROOP_RESUME"] = "0"  # writer cursor is relative to the emitted window
+            t_chunk = time.perf_counter()
+            _run(_child_command(child_project, rendered), env=env, cwd=str(_APP_DIR),
+                 log_path=str(root / f"{attempt}.log"), stop=stop)
+            wall = time.perf_counter() - t_chunk
+            if not os.path.isfile(rendered) or _count(rendered) != chunk.frames:
+                raise RuntimeError(f"worker {device} rendered wrong frame count for {attempt}")
+            with open(rendered, "rb+") as fh:
+                os.fsync(fh.fileno())
+            digest = file_sha256(rendered)
+            with lock:
+                entry = {"file": os.path.basename(rendered), "sha256": digest, "generation": generation, "gpu": device}
+                finished = {**journal["chunks"], str(chunk.index): entry}
+                # This write finishes the chunk. A crash or a full disk before it is through renders the chunk again.
+                write_journal(str(root), {**journal, "chunks": finished})
+                journal["chunks"] = finished
+                ledger.commit(key, digest)
                 containers[chunk.index] = rendered
-                with lock:
-                    timings.append({"gpu": device, "chunk": chunk.index, "frames": chunk.frames, "wall_s": wall})
-                print(f"[Distributed] GPU {device} completed {name}: {chunk.frames} frames in {wall:.1f} s "
-                      f"({chunk.frames / max(wall, 1e-9):.2f} fps incl. process start)", flush=True)
-                # Headless projects create durable checkpoints in app/projects;
-                # this one is an implementation detail, not a user project.
-                from project_checkpoint import project_path as checkpoint_path
-                with open(child_project, encoding="utf-8") as fh:
-                    checkpoint_id = json.load(fh)["id"]
-                Path(checkpoint_path(checkpoint_id)).unlink(missing_ok=True)
-            except Exception as exc:
-                print(f"[Distributed] GPU {device} failed chunk {chunk.index}: {exc}",
-                      file=sys.stderr, flush=True)
-                with lock:
-                    failures.append(exc)
-            finally:
-                tasks.task_done()
+                committed = True
+                timings.append({"gpu": device, "chunk": chunk.index, "frames": chunk.frames, "wall_s": wall})
+            print(f"[Distributed] GPU {device} completed {attempt}: {chunk.frames} frames in {wall:.1f} s "
+                  f"({chunk.frames / max(wall, 1e-9):.2f} fps incl. process start)", flush=True)
+        finally:
+            _discard_checkpoint(child_project)
+            for path in (sliced, child_project, *(() if committed else (rendered,))):
+                _discard(path)
 
-    threads = [threading.Thread(target=worker, args=(gpu,), daemon=True)
-               for gpu in slots[:n_workers]]
+    def worker(slot: int) -> None:
+        while not stop.is_set():
+            chunk = work.take(slot)
+            if chunk is None:
+                return
+            attempt = f"chunk_{chunk.index:05d}.g{generation}a{2 if chunk.index in work.failed_on else 1}"
+            try:
+                render_chunk(work.slots[slot], chunk, attempt)
+            except Exception as exc:
+                print(f"[Distributed] GPU {work.slots[slot]} failed {attempt}: {exc}", file=sys.stderr, flush=True)
+                work.failed(slot, chunk, exc)
+            else:
+                work.done(slot, chunk)
+
+    threads = [threading.Thread(target=worker, args=(slot,), daemon=True) for slot in range(n_workers)]
     t_render = time.perf_counter()
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    try:
+        for thread in threads:
+            thread.start()
+        while any(thread.is_alive() for thread in threads):
+            _wait_tick(stop)
+    except BaseException:                   # Ctrl+C: end the children before leaving
+        work.halt()
+        raise
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join()
     render_wall = time.perf_counter() - t_render
-    if failures:
-        raise RuntimeError(f"{len(failures)} chunk(s) failed; intermediates kept in {root}: "
-                           f"{failures[0]}")
+    if work.error is not None:
+        raise RuntimeError(f"a chunk failed; the finished ones are kept in {root} and are used when this render is "
+                           f"started again: {work.error}") from work.error
+    if ledger.committed_count() != len(chunks):
+        raise RuntimeError(f"only {ledger.committed_count()} of {len(chunks)} chunks were rendered; they are kept in {root}")
     # Every chunk must exist, be non-empty and hold a decodable video stream BEFORE the join
     # list is written: a worker that "finished" with a truncated file would otherwise be
     # discovered only by the frame-count check after a full concat.
@@ -811,7 +1064,6 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
     expected_seconds = float(Fraction(expected, 1) / rate)
     if abs(_duration(joined) - expected_seconds) > max(0.002, float(1 / rate)):
         raise RuntimeError("concat timestamp duration mismatch; intermediates retained")
-    from roop.util_ffmpeg import restore_audio
     Path(output).parent.mkdir(parents=True, exist_ok=True)
     audio_source = source
     settings = document.get("settings") or {}
@@ -824,52 +1076,45 @@ def render_distributed(project_path: str, output: str, *, target_seconds: float 
         audio_source = override
     from roop import mouth_custody
     offset_ms = mouth_custody.clamp_offset_ms(settings.get("audio_offset_ms"))
-    # The synthetic-media label: each chunk worker labels its own chunk, but the remux below maps the SOURCE's global
-    # metadata, so before 2026-12-08 the joined deliverable carried no label. Written by the mux, as Stage 4 does.
+    from roop import synthetic_label
     label = bool(getattr(cfg, "synthetic_label", True))
-    # The join is rebuilt from elementary streams, which carry no rotation tag.
-    from roop.util_ffmpeg import carry_display_rotation
-    carry_display_rotation(str(joined), str(source))
-    # Stage the final deliverable to a temp sibling preserving extension (ffmpeg muxer hint)
-    # and promote atomically with os.replace only after verification succeeds.
+    # Checked under a private name (its extension tells ffmpeg the container), then given its own.
     staged = str(Path(output).parent / f".{uuid.uuid4().hex}.tmp.{Path(output).name}")
+    skip_audio = bool(settings.get("skip_audio"))
     try:
-        if settings.get("skip_audio"):
-            shutil.copyfile(joined, staged)
-            if label:
-                from roop import synthetic_label
-                synthetic_label.label_file(staged)
-        else:
-            # The historical five-argument call unless there is an override track or a slip to apply.
-            extra = {"timing_source": source, "audio_offset_ms": offset_ms} if (audio_source != source or offset_ms) else {}
-            if label:
-                from roop import synthetic_label
-                extra["metadata"] = synthetic_label.metadata_tags(getattr(cfg, "synthetic_label_text", None) or None)
-            if not restore_audio(joined, audio_source, chunks[0].start_frame, chunks[-1].end_frame, staged, **extra):
-                raise RuntimeError("audio remux failed; intermediates retained")
-        if _count(staged) != expected:
-            raise RuntimeError("final frame count mismatch; intermediates retained")
-        if abs(_duration(staged) - expected_seconds) > max(0.002, float(1 / rate)):
-            raise RuntimeError("final timestamp duration mismatch; intermediates retained")
-        os.replace(staged, output)
-    except BaseException:
-        try:
-            if os.path.exists(staged):
-                os.remove(staged)
-        except OSError:
-            pass
-        raise
+        final = finalize_output.finalize_render(
+            joined, staged, audio_source=None if skip_audio else audio_source, video_source=source,
+            audio_offset_ms=offset_ms, trim_start=chunks[0].start_frame, trim_end=chunks[-1].end_frame,
+            expected_frames=expected, skip_audio=skip_audio,
+            metadata=synthetic_label.metadata_tags(getattr(cfg, "synthetic_label_text", None) or None) if label else None)
+        if not final["ok"]:
+            raise RuntimeError(f"the finished file failed its check ({'; '.join(final['problems'])}); "
+                               f"the chunks are kept in {root}")
+        for note in final["notes"]:
+            print(f"[Distributed] {note}", flush=True)
+        if label and not final["labelled"]:
+            synthetic_label.label_file(staged)
+        described = finalize_output.export_receipt(staged)
+        _publish_new(staged, output)
+    finally:
+        Path(staged).unlink(missing_ok=True)
+    from roop.provenance_v2 import publish_local_receipt
+    publish_local_receipt(output, disclosure=provenance.get_provenance_disclosure(), generator_version="roop-ultimate-v5",
+                          settings={"swap_model": str(settings.get("swap_model") or ""), "export": described})
+    if not work_dir:
+        _clear_workspace(root)
     for device in sorted({t["gpu"] for t in timings}):
         mine = [t for t in timings if t["gpu"] == device]
         frames, wall = sum(t["frames"] for t in mine), sum(t["wall_s"] for t in mine)
         print(f"[Distributed] GPU {device}: {len(mine)} chunk(s), {frames} frames, {wall:.1f} s summed over its "
               f"workers, {frames / max(wall, 1e-9):.2f} fps per worker", flush=True)
     # Wall clock of the chunk phase: with several workers per card, the summed worker time above is not elapsed time.
-    print(f"[Distributed] chunk phase: {expected} frames in {render_wall:.1f} s = "
-          f"{expected / max(render_wall, 1e-9):.2f} fps across {len(threads)} worker(s), incl. process starts",
+    rendered_now = sum(t["frames"] for t in timings)
+    print(f"[Distributed] chunk phase: {rendered_now} frames in {render_wall:.1f} s = "
+          f"{rendered_now / max(render_wall, 1e-9):.2f} fps across {len(threads)} worker(s), incl. process starts",
           flush=True)
     print(f"[Distributed] {len(chunks)} GOP chunks, {expected} frames, "
-          f"{len(threads)} GPU worker(s) -> {output}; chunks: {root}", flush=True)
+          f"{len(threads)} GPU worker(s) -> {output}", flush=True)
     return output
 
 
@@ -882,15 +1127,22 @@ def main(argv: list[str] | None = None) -> int:
                              f"each >= {MIN_CHUNK_FRAMES} frames when the clip allows")
     parser.add_argument("--worker-ram-gb", type=float, default=WORKER_RAM_GB,
                         help="RAM one render process needs; limits how many GPUs run at once")
-    parser.add_argument("--work-dir", help="keep stream-copy slices, rendered chunks, and elementary streams here")
+    parser.add_argument("--work-dir", help="render the chunks here and keep them; the same folder continues a render that stopped")
     parser.add_argument("--workers-per-gpu", default="1",
                         help="concurrent render processes per GPU: a number, or 'auto' (what free VRAM and RAM hold, "
                              f"up to {MAX_WORKERS_PER_GPU}); more than one makes every worker lean (model pools of 1)")
+    parser.add_argument("--consent-attested", action="store_true",
+                        help="record that you have permission for the people in this project, as run.py does")
     args = parser.parse_args(argv)
     seconds = None if str(args.chunk_seconds).lower() == "auto" else float(args.chunk_seconds)
     per_gpu = args.workers_per_gpu if str(args.workers_per_gpu).lower() == "auto" else int(args.workers_per_gpu)
-    render_distributed(args.project, args.output, target_seconds=seconds,
-                       work_dir=args.work_dir, worker_ram_gb=args.worker_ram_gb, workers_per_gpu=per_gpu)
+    try:
+        render_distributed(args.project, args.output, target_seconds=seconds, work_dir=args.work_dir,
+                           worker_ram_gb=args.worker_ram_gb, workers_per_gpu=per_gpu,
+                           consent_attested=args.consent_attested)
+    except PermissionError as exc:
+        print(f"project render refused: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 

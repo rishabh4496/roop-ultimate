@@ -32,6 +32,7 @@ UNMANAGED = {
     "roop/processors/FaceSwapInsightFace.py": (4, "3 CPU-by-design converters/recognisers + the swap canary's reference session"),
     "roop/cudnn_algo.py": (1, "device probe: runs one conv model to see whether the cuDNN frontend fails"),
     "roop/gpu_preflight.py": (2, "the preflight probes that DECIDE admission; a tiny model on [TRT,CUDA,CPU] and [CUDA,CPU]"),
+    "roop/device_profile.py": (2, "the check that DECIDES admission: its CPU reference + the probe on the provider under test"),
     "roop/face_analyser.py": (1, "OpenVINO usability probe"),
 
     # -- own ladders that already verify the built session ---------------------

@@ -54,9 +54,29 @@ Frames are numbered in decode order from the clip's first frame. The plan contai
 **Keep, retry or delete.** An unfinished project keeps its parts. Resume continues them. "Delete finished parts" in Projects (`POST /api/projects/{id}/discard`) removes them
 and nothing else: a file whose hash is not the recorded one is left alone. It is refused while that project renders.
 
+## One video on several GPUs
+
+`python -m roop.distributed_render` cuts the clip into chunks and starts one render process per chunk. `journal.json` in the chunk folder lists the finished ones, with
+their SHA-256.
+
+| What happens | Result |
+|---|---|
+| The program dies, or Ctrl+C | its render processes end with it; the listed chunks stay |
+| It dies before a chunk is listed, or the disk is full at that moment | that chunk is rendered again |
+| A listed chunk is missing or its bytes changed | only that chunk is rendered again |
+| The project, a file it uses, `config.yaml` or the app version changed | refused; nothing is deleted |
+| The folder holds something else | refused; nothing is deleted |
+| A chunk fails, or prints nothing new for 30 minutes | one more try, on another GPU if there is one; then the job stops and keeps the rest |
+| A chunk is refused | no second try |
+
+Every try writes its own file, so a late one cannot replace a finished one. The main process holds the render lock, and each chunk borrows it. A chunk's permission is made
+from its project's: same people and faces, same end date, rendering only. It is checked again before each chunk.
+
+A GPU takes the next chunk unless another one, at the speed measured in this render, would finish it sooner.
+
 ## Limits
 
-- `record_commit` and `validate_intervals` in `queue_transitions.py` have no caller. The part list does their job; they stay as the interface for P8.
+- `record_commit` and `validate_intervals` in `queue_transitions.py` have no caller. The part list does their job, and split renders use `segment_commit.py`.
 - A part that fails its check is deleted, not kept aside.
 - The final step corrects timestamps and rotation in the merged video itself. A crash after that, on a variable-rate or rotated clip, renders the clip again.
 - The lock ends with the merge. A second copy of the app could take the same merged name while the first one adds the sound.

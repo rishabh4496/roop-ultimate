@@ -676,13 +676,13 @@ class Runner(QueueTestBase):
 
     def test_current_job_reports_request_then_ack_and_resumes(self):
         self.entries.append(_Entry("/media/a.mp4"))
-        entered = threading.Event()
+        entered, seen = threading.Event(), threading.Event()
 
         def pausable_run(_payload):
             self.progress["processing"] = True
             self.assertTrue(q.pause_controller.begin(lambda: self.progress["processing"]))
             entered.set()
-            time.sleep(0.05)
+            self.assertTrue(seen.wait(10.0))   # a fixed delay lost the race on a slow CI machine
             q.pause_controller.end()
             q.pause_controller.checkpoint(lambda: self.progress["processing"])
             self.progress.update({"processing": False, "progress": 1.0})
@@ -693,6 +693,7 @@ class Runner(QueueTestBase):
         self.assertTrue(entered.wait(1.0))
         requested = q.queue_pause()
         self.assertEqual(requested["jobs"][0]["state"], "PAUSE_REQUESTED")
+        seen.set()
         deadline = time.time() + 2.0
         while time.time() < deadline:
             if q._snapshot()["jobs"][0]["state"] == "PAUSED":

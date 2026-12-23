@@ -194,7 +194,7 @@ class TestSub7GbTensorRTPolicy(unittest.TestCase):
              patch("roop.session_pool._detect_vram_gb", return_value=0.0):
 
             decision = backend_manager.canonical_provider_decision("auto")
-            self.assertEqual(decision.admitted, "cuda")
+            self.assertEqual(decision.admitted, "cpu")
             self.assertEqual(decision.active, "CPUExecutionProvider")
             self.assertTrue(decision.degraded)
             # The true cause (no CUDA) must survive; the 7 GiB policy reason is CUDA-only.

@@ -506,6 +506,7 @@ def wrap_capture(cap, video_path, width, height, fps, tag="decode",
     file probes OK; otherwise return the cv2 capture untouched. The returned
     object always supports set/read/get/release."""
     from roop import hdr_pipeline
+    from roop.range_seek import exact_capture
     hdr_spec = hdr_pipeline.active_for(video_path)
     if hdr_spec is not None:
         # Pre-passes must see the same working view the render does, or a
@@ -519,7 +520,7 @@ def wrap_capture(cap, video_path, width, height, fps, tag="decode",
                                            prefetch=max(1, int(prefetch_depth or 2)))
     if not nvdec_wanted() or width <= 0 or height <= 0:
         _io_register(tag, "CPU-Fallback")
-        return cap
+        return exact_capture(cap, video_path)
     hwaccel = "cuda"
     if not _probe(video_path, "cuda"):
         # CUDA can't take this file. Prefer SOFTWARE decode through this same
@@ -548,7 +549,7 @@ def wrap_capture(cap, video_path, width, height, fps, tag="decode",
             print(f"[NVDEC] ffmpeg cannot decode {os.path.basename(video_path)} "
                   f"— falling back to cv2 for {tag}")
             _io_register(tag, "CPU-Fallback")
-            return cap
+            return exact_capture(cap, video_path)
     try:
         cap.release()
     except Exception as _degrade_error:

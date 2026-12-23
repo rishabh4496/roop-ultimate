@@ -430,6 +430,7 @@ def end_run(ok: bool = True) -> Dict[str, Any]:
         with _lock:
             _summary.clear()
             _summary.update(report)
+    _gpu_events.register(None)      # the report has its last reading; an idle app must not keep showing it
     return summary()
 
 
@@ -616,7 +617,9 @@ def build_summary(ok: bool = True, now: Optional[float] = None) -> Dict[str, Any
                   # Keyframe samples per second of the scan's own wall clock, and the cuts it found. None when
                   # the scan was restored from a checkpoint (it did not run) or the scanner did not report them.
                   "keyframes_per_sec": _rate(c1.get("sampled_frames"), s1),
-                  "scene_cuts": c1.get("scene_cuts"), "scan_mode": c1.get("scan_mode")}
+                  "scene_cuts": c1.get("scene_cuts"), "scan_mode": c1.get("scan_mode"),
+                  "decoded_frames": c1.get("decoded_frames"), "detector_calls": c1.get("detector_calls"),
+                  "event_samples": c1.get("event_samples")}
         stage2 = {"state": st[STAGE_2_ACTIVE_PREPASS]["state"], "wall_s": s2,
                   "active_ranges_count": run.get("active_ranges_count"),
                   "grab_calls": c2.get("grab_calls"), "set_calls": c2.get("set_calls"),

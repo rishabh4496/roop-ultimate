@@ -225,6 +225,9 @@ _EXPR_SMOOTHERS_LOCK = threading.Lock()
 _EXPR_BUILD_LOCK = Lock()
 # Guards the one-time build of the lip-sync restorer (see _lipsync_restorer).
 _LIPSYNC_BUILD_LOCK = Lock()
+
+# How long the end of a render waits for an encoder that writes nothing at all.
+WRITER_STALL_SECONDS = 15.0
 from queue import Queue, Full as _QueueFull, Empty as _QueueEmpty
 
 
@@ -774,6 +777,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # Otherwise workers stop on processing=False and a valid-looking partial
         # temp video is left for core.py to publish.
         self._writer_error = None
+        self._reader_error = None
+        self._stab_frozen_block = None
         self.progress_gradio = None
         self.total_frames = 0
         # Cumulative count of target faces handed to process_face — used by the
@@ -1586,6 +1591,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
 
     def run_batch(self, source_files, target_files, threads:int = 1):
         progress_bar_format = PROGRESS_BAR_FORMAT
+        _audit_reset()
         self.total_frames = len(source_files)
         self.num_threads = threads
         _hot_loop_gc_was_enabled = gc.isenabled()
@@ -1627,11 +1633,14 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             pass
         if gc.isenabled():
             gc.disable()
+        def _load(path):
+            return cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+
         for idx, f in enumerate(current_files):
             wait_while_paused()
             if not roop.globals.processing:
                 return
-            temp_frame = cv2.imdecode(np.fromfile(f, dtype=np.uint8), cv2.IMREAD_COLOR)
+            temp_frame = _load(f)
             resimg = None
             if temp_frame is not None:
                 try:
@@ -1654,19 +1663,29 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     else:
                         # process_frame serialises only its GPU primitives (under
                         # TensorRT); CPU work overlaps across threads.
-                        resimg = self.process_frame(temp_frame, output_pending=True)
+                        # A failed attempt may have painted into `temp_frame`, so the
+                        # retry and the original written below read the file again.
+                        resimg = _gpu_recovery.run_frame(
+                            lambda: self.process_frame(temp_frame, output_pending=True),
+                            lambda: self._process_frame_uncounted(_load(f), output_pending=True),
+                            site='process_frames', abort=lambda: not roop.globals.processing)
                         if resimg is not None:
                             pause_controller.pending_output(-1)
-                except RuntimeError as exc:
-                    # Catch per-frame GPU failures (CUDA error 999, OOM, etc.) so a
-                    # single bad frame does not abort the entire batch.  Write the
-                    # unprocessed original frame instead so the output is continuous.
-                    err_str = str(exc)
-                    if 'CUDA' in err_str or 'cuda' in err_str or 'onnxruntime' in err_str.lower():
-                        bar_write(f'[ProcessMgr] GPU error on {f} — writing original frame: {err_str[:200]}')
-                        resimg = temp_frame   # fall back to unmodified frame
-                    else:
+                except Exception as exc:
+                    # One bad picture must not end the batch: its original is written and the
+                    # failure counted. A dead CUDA context fails every later picture too.
+                    if _gpu_recovery.is_fatal_cuda_error(exc):
+                        audit_frame_failed(exc)
+                        roop.globals.processing = False
+                        bar_write(f'[ProcessMgr] fatal GPU error on {f} ({type(exc).__name__}): '
+                                  f'{str(exc)[:200]} — aborting')
+                        raise
+                    err_str = str(exc).lower()
+                    if _gpu_recovery.classify(exc) != 'oom' and 'cuda' not in err_str and 'onnxruntime' not in err_str:
                         raise   # non-GPU errors propagate normally
+                    audit_frame_failed(exc)
+                    bar_write(f'[ProcessMgr] {f}: {self._failure(exc)[0]}: {str(exc)[:200]}')
+                    resimg = _load(f)
                 if resimg is not None and not self.options.frame_processing:
                     i = source_files.index(f)
                     cv2.imwrite(target_files[i], _synthetic_label.maybe_stamp(self._bake_grade(resimg)))
@@ -1716,30 +1735,42 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # late would post its leftover sentinel into the NEXT render's queue and
         # retire one of its workers early.
         queues = self.frames_queue
-        if frame_start > 0:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_start)
+        scheduler = self._runtime_scheduler      # likewise this run's; the writer gives each lease back
+        try:
+            if frame_start > 0:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_start)
 
-        while True and roop.globals.processing:
-            # Pause the reader; consumers drain the queue then block on get(),
-            # so the whole pipeline pauses and resumes from the same frame.
-            wait_while_paused()
-            if not roop.globals.processing:
-                break
-            with _prof('decode'):
-                ret, frame = cap.read()
-            if not ret:
-                break
-            _thr = num_frame % num_threads
-            while True:
-                try:
-                    queues[_thr].put((num_frame, frame), timeout=0.1)
+            while True and roop.globals.processing:
+                # Pause the reader; consumers drain the queue then block on get(),
+                # so the whole pipeline pauses and resumes from the same frame.
+                wait_while_paused()
+                if not roop.globals.processing:
                     break
-                except _QueueFull:
-                    if not roop.globals.processing:
+                if scheduler is not None and not scheduler.lease(num_frame, lambda: bool(roop.globals.processing)):
+                    break
+                with _prof('decode'):
+                    ret, frame = cap.read()
+                if not ret:
+                    if scheduler is not None:
+                        scheduler.lease_done(num_frame, 'end_of_stream')
+                    break
+                _thr = num_frame % num_threads
+                while True:
+                    try:
+                        queues[_thr].put((num_frame, frame), timeout=0.1)
                         break
-            num_frame += 1
-            if num_frame == total_num:
-                break
+                    except _QueueFull:
+                        if not roop.globals.processing:
+                            break
+                num_frame += 1
+                if num_frame == total_num:
+                    break
+        except Exception as exc:
+            # The workers wait for a sentinel or a cleared `processing`: a reader that just died left them waiting
+            # for good, with no message. run_batch_inmem raises this once every thread has stopped.
+            bar_write(f'[ProcessMgr] read thread failed: {type(exc).__name__}: {exc}')
+            self._reader_error = exc
+            roop.globals.processing = False
 
         self._post_sentinels(queues, num_threads, 'ProcessMgr')
 
@@ -1748,9 +1779,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         """Feed pre-decoded BGR frames (from animated webp via PIL) into the processing queue."""
         subset = bgr_frames[frame_start:frame_end] if frame_end > frame_start else bgr_frames[frame_start:]
         queues = self.frames_queue   # bind this run's queues; see read_frames_thread
+        scheduler = self._runtime_scheduler
         for num_frame, frame in enumerate(subset):
             wait_while_paused()
             if not roop.globals.processing:
+                break
+            if scheduler is not None and not scheduler.lease(num_frame, lambda: bool(roop.globals.processing)):
                 break
             _thr = num_frame % num_threads
             while True:
@@ -2023,6 +2057,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
     def write_frames_thread(self):
         nextindex = 0
         num_producers = self.num_threads
+        scheduler = self._runtime_scheduler
 
         def _release_queued_outputs():
             """Release reservations for frames discarded after cancellation."""
@@ -2077,6 +2112,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             if hasattr(self, '_precomputed_kps') and self._precomputed_kps is not None:
                                 self._precomputed_kps.pop(nextindex - 1, None)
                     finally:
+                        if scheduler is not None:
+                            scheduler.lease_done(nextindex - 1)
                         pause_controller.pending_output(-1)
                     self._runtime_adaptive_boundary()
                     pause_controller.checkpoint(
@@ -2738,6 +2775,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # this value has to survive the whole run.
         WU, block, stab_width, blocks_per_chunk = self._stab_parallel_geometry(threads)
         CHUNK = blocks_per_chunk * block
+        if hasattr(self.videowriter, 'record_stab_block'):
+            self.videowriter.record_stab_block(block)
         try:
             explicit_chunk = int(os.environ.get('ROOP_STAB_CHUNK', '0') or '0')
             # The runtime profile's chunk value is a bounded recommendation for
@@ -2855,6 +2894,16 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             _stab_queue_capacity = 1
         prefetch_q = Queue(_stab_queue_capacity)
         self._runtime_read_queue = prefetch_q
+        _stab_depth = self._stab_overlap_depth(CHUNK)
+        if _runtime_scheduler is not None:
+            # One lease per chunk, keyed by its first frame. Most that can be alive: one being read, the read queue,
+            # the chunks in work plus one waiting for the writer, the write queue and the one being written. Tuning
+            # keeps the chunks in work, one read ahead and one being written. The byte cap is the stabilizer's own
+            # chunk budget, already counted into CHUNK. Holding a chunk back never changes the block grid.
+            _chunk_bytes = CHUNK * int(self._stab_frame_bytes or 1920 * 1080 * 3)
+            _max_chunks = 2 * _stab_queue_capacity + _stab_depth + 3
+            _runtime_scheduler.configure_leases('chunks', _chunk_bytes, _max_chunks, _stab_depth + 2,
+                                                host_cap=_max_chunks * _chunk_bytes)
         _reader_exc = [None]
         _reader_done = Event()
         _consumer_done = Event()
@@ -2878,11 +2927,15 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 _reader_done.set()
 
         def _read_loop():
+            _first = 0
             while roop.globals.processing:
                 # Pause: stop reading new frames while paused
                 while getattr(roop.globals, 'pause', False) and roop.globals.processing:
                     time.sleep(0.05)
                 if not roop.globals.processing:
+                    break
+                if _runtime_scheduler is not None and not _runtime_scheduler.lease(
+                        _first, lambda: bool(roop.globals.processing)):
                     break
                 chunk = []
                 _decode_started = time.perf_counter()
@@ -2891,7 +2944,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     if len(chunk) >= CHUNK:
                         break
                 if not chunk:
+                    if _runtime_scheduler is not None:
+                        _runtime_scheduler.lease_done(_first, 'end_of_stream')
                     break
+                _first += len(chunk)
                 if _runtime_scheduler is not None:
                     _runtime_scheduler.record_progress(decoded=len(chunk))
                     _runtime_scheduler.record_stage(
@@ -3051,6 +3107,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             calls=_encoded_count)
                     res.clear()
                     results = None
+                    # A paused chunk comes here twice: it is finished once its last frame has been written.
+                    if _runtime_scheduler is not None and cs + clen - 1 in _written_indices:
+                        _runtime_scheduler.lease_done(cs)
             except Exception as exc:
                 _release_pending_results(results)
                 _writer_exc[0] = exc
@@ -3137,7 +3196,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         # Output order is unchanged: chunks are retired strictly oldest-first
         # into `_write_q`. A pause/interrupt retires every in-flight chunk
         # together (see `_settle_oldest`).
-        _stab_depth = self._stab_overlap_depth(CHUNK)
         print(f"[Stabilize] chunk overlap {'ON' if _stab_depth > 1 else 'off'}: persistent pool of "
               f"{max(1, int(stab_width))} workers, up to {_stab_depth} chunk(s) in flight "
               f"(ROOP_STAB_OVERLAP=0 restores one chunk at a time).", flush=True)
@@ -3663,7 +3721,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     _writer_stop.set()
             else:
                 _writer_stop.set()
-            _wt.join(timeout=15)
+            # A slow encoder may still hold whole chunks here, and a paused one writes nothing until it is resumed.
+            _seen, _deadline = -1, 0.0
+            while _wt.is_alive() and (_seen != len(_written_indices) or time.perf_counter() < _deadline):
+                if _seen != len(_written_indices) or (
+                        roop.globals.processing and pause_controller.snapshot()['requested']):
+                    _seen, _deadline = len(_written_indices), time.perf_counter() + WRITER_STALL_SECONDS
+                _wt.join(timeout=0.25)
 
             # Interrupt a decode call before waiting for the reader. This is
             # important on cancellation and writer failure: a pipe read can
@@ -3689,6 +3753,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             except Exception as _degrade_error:
                 _swallowed("roop/ProcessMgr.py:3689", _degrade_error, "fallback continued")
                 pass
+            # Before the join: after a failure the reader may still be waiting for a lease.
+            if _runtime_scheduler is not None:
+                _runtime_scheduler.close_leases('finished' if roop.globals.processing else 'stopped')
             rt.join(timeout=5)
             if self._stab_raw is not None:
                 print(self._stab_raw.summary_line(), flush=True)

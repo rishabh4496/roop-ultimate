@@ -1418,6 +1418,12 @@ async function startServer() {
       ram_total_gb: isDesktop ? 32.0 : 16.0,
       ram_free_gb: isDesktop ? 22.4 : 10.1,
       active_profile: activeHardwareProfile,
+      device_profile: {
+        digest: 'mock-device-profile',
+        checks: {
+          CUDAExecutionProvider: { ok: true, ops_on_provider: 10, ops_total: 10, max_error: 1.2e-7, reason: '', remembered: true },
+        },
+      },
       profiles: {
         desktop: {
           name: 'Main Device (Desktop Workstation)',

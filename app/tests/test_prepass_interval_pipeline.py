@@ -248,6 +248,19 @@ def test_a_stage1_that_did_not_run_leaves_no_hints(monkeypatch):
     assert mgr._stage1_cut_hints == []
 
 
+@pytest.mark.parametrize('smart_skip', [False, True])
+def test_keyframes_are_probed_only_for_smart_skip_and_counted_from_the_scan_origin(smart_skip):
+    """The probe reads the whole file twice; smart-skip (off by default) is its only reader, and works in scan frames."""
+    mgr, probed = Mgr(), []
+    mgr._precompute_tracks = lambda *_a, **_k: []
+    with mock.patch('roop.temporal_smart_skip.is_smart_skip_enabled', lambda: smart_skip), \
+            mock.patch('roop.video_io_hw.keyframe_display_indices', lambda path: probed.append(path) or [0, 90, 130]), \
+            contextlib.redirect_stdout(io.StringIO()):
+        mgr._precompute_temporal(__file__, None, 100, 100 + N, N)
+    assert bool(probed) is smart_skip
+    assert mgr._keyframe_indices == ({30} if smart_skip else set())
+
+
 def test_the_batch_runner_forgets_a_previous_jobs_stage1_answer():
     text = open(os.path.join(APP, 'roop', 'procmgr_batch.py'), encoding='utf-8').read()
     assert 'self._active_ranges_stats = None' in text

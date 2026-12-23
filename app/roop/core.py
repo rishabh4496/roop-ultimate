@@ -958,12 +958,8 @@ def enhancer_plugin(selected_enhancer):
         # network and no extra VRAM over 'GPEN' -- see Enhance_GPENUltimate.
         return {"gpen_ultimate": {}}
     elif selected_enhancer in ('GPEN 1024', 'GPEN 2048'):
-        # The VRAM governor may step a render's GPEN down (2048 -> 1024 -> 512)
-        # when the job would not leave the safety margin free. Outside a
-        # governed render (preview, benches) this is the requested size.
-        from roop.vram_governor import governed_gpen_size, gpen_size_for
-        return {"gpen": {"size": governed_gpen_size(
-            gpen_size_for(selected_enhancer))}}
+        from roop.vram_governor import gpen_size_for
+        return {"gpen": {"size": gpen_size_for(selected_enhancer)}}
     elif selected_enhancer == 'UltraMax':
         # codeformer.fp16.onnx -- the same weights as 'Codeformer (fp16)' -- on
         # a leaner host path, followed by a structure-gated texture restore. See
@@ -1717,6 +1713,23 @@ def _warn_single_worker_on_gpu() -> None:
         pass
 
 
+def _failed_pictures(name: str, expected: int) -> str:
+    """Why this result must be refused, '' when it may be kept. A few failed pictures only get a line in the job log."""
+    from roop.procmgr_runtime import AUDIT_FRAME_FAILED, _audit, audit_all_failed
+    refused, failed = audit_all_failed(expected), _audit.get(AUDIT_FRAME_FAILED, 0)
+    if failed and not refused:
+        roop.globals.last_needs_review = [*(roop.globals.last_needs_review or []),
+                                          f'{name}: processing failed on {failed} picture(s); those are still the original']
+    return refused
+
+
+def _never_written(entry) -> None:
+    """A video without a result fails the job, even when the other videos of the job are fine."""
+    from roop import finalize_output
+    roop.globals.last_finalize.append(finalize_output.refused(
+        entry.finalname, '', f'{os.path.basename(entry.filename)}: no video was written'))
+
+
 def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                   *, preserve_processing_state=False, defer_provenance=False) -> None:
     global clip_text, process_mgr
@@ -1800,6 +1813,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
             _dashboard_begin(origimages[0], None, len(origimages), 0, len(origimages), is_image=True)
             try:
                 process_mgr.run_batch(origimages, fakeimages, roop.globals.execution_threads)
+                _refused = _failed_pictures('photos', len(fakeimages))
             finally:
                 from roop import terminal_dashboard as _dash
                 _dash.end_job(ok=bool(roop.globals.processing))
@@ -1807,7 +1821,13 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
             if synthetic_label.label_enabled():
                 for _out in fakeimages:
                     synthetic_label.label_file(_out)
-            if not defer_provenance:
+            if _refused:
+                for _out in fakeimages:             # copies of the originals under a result's name
+                    _remove_file_retry(_out)
+                from roop import finalize_output
+                roop.globals.last_finalize.append(finalize_output.refused(fakeimages[0], fakeimages[0], _refused))
+                update_status(f'FAILED: {_refused}')
+            elif not defer_provenance:
                 from roop import provenance as _prov
                 from roop.finalize_output import export_receipt
                 from roop.provenance_v2 import publish_local_receipt
@@ -1881,6 +1901,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         # Frame extraction produced no output — ffmpeg likely failed above.
                         # Log and skip this video rather than crashing on temp_frame_paths[0].
                         update_status(f'Frame extraction failed for {os.path.basename(v.filename)}, skipping...')
+                        _never_written(v)
                         continue
 
                     # Save unswapped originals BEFORE run_batch overwrites them in-place.
@@ -1955,7 +1976,15 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                 # through to the status line that references it.
                 destination = ''
                 _fin = None
-                if os.path.isfile(video_file_name):
+                _refused = _failed_pictures(os.path.basename(v.filename), v.endframe - v.startframe)
+                if stopped:
+                    _refused = ''
+                if _refused:
+                    from roop import finalize_output
+                    _fin = finalize_output.refused(video_file_name, destination, _refused)
+                    roop.globals.last_finalize.append(_fin)
+                    update_status(f'FAILED {os.path.basename(v.filename)}: {_refused}')
+                elif os.path.isfile(video_file_name):
                     if util.has_extension(v.filename, ['gif']) or util.is_animated_webp(v.filename):
                         gifname = util.get_destfilename_from_path(v.filename, roop.globals.output_path, '.gif')
                         destination = util.replace_template(gifname, index=index)
@@ -2044,6 +2073,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
 
                 elif is_streaming_only == False and not stopped:
                     update_status(f'Failed processing {os.path.basename(v.finalname)}!')
+                    _never_written(v)
                 elapsed_time = time() - start_processing
                 if stopped:
                     # Partial render: report what was actually saved, skip the runtime
@@ -2054,12 +2084,17 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                                       f'{os.path.basename(destination)}')
                     end_processing('Processing stopped!')
                     return
-                average_fps = (v.endframe - v.startframe) / elapsed_time
+                average_fps = (v.endframe - v.startframe) / max(elapsed_time, 1e-3)     # one clock tick can read as 0 s
                 update_status(f'\nProcessing {os.path.basename(destination or v.filename)} took {elapsed_time:.2f} secs, {average_fps:.2f} frames/s')
                 # The auto-tuner reads this rather than parsing the line above:
                 # models are loaded and warmed before start_processing, so this
                 # is the render's own rate, and the swap count is its guard.
+                from roop.model_lifecycle import bound_provider
+                from roop.procmgr_runtime import AUDIT_FRAME_FAILED, _audit
                 roop.globals.last_render_timing = {
+                    'provider': bound_provider('faceswap'),
+                    # Written untouched, though the swap count above already had them.
+                    'failed_frames': int(_audit.get(AUDIT_FRAME_FAILED, 0)),
                     'frames': int(v.endframe - v.startframe),
                     'elapsed': float(elapsed_time),
                     'fps': float(average_fps),

@@ -258,6 +258,7 @@ class SchedulerRungs(unittest.TestCase):
 
     def setUp(self):
         ps.reset()
+        self.now = 1000.0
         from roop import vram_governor
         from roop.runtime_optimizer import RuntimeTuning
         from roop.runtime_scheduler import UnifiedRuntimeScheduler
@@ -289,6 +290,8 @@ class SchedulerRungs(unittest.TestCase):
                   "ram_available_gb": 24.0, "ram_total_gb": 32.0}
         with patch.object(self.sched, "_resource_snapshot", return_value=sample):
             for _ in range(times):
+                self.now += 1.0                  # the governor counts seconds, not readings
+                self.sched._clock = lambda: self.now
                 self.sched.observe({}, force=True)
 
     def test_past_ninety_percent_it_flushes_steps_down_and_says_so(self):
@@ -315,7 +318,7 @@ class SchedulerRungs(unittest.TestCase):
             self.assertTrue(any("swap batch 8 ->" in line for line in self.said), self.said)
             throttle = [e for e in ps.snapshot()["events"] if e.get("action", "").startswith("swap batch")]
             self.assertTrue(throttle, "the status channel carries the batch step too")
-            self._observe(0.40, times=4 * (self.sched.budget.in_flight_limit + 2))
+            self._observe(0.40, times=12 * (self.sched.budget.in_flight_limit + 2))
         self.assertEqual(self.sched.effective_inflight, self.sched.budget.in_flight_limit)
         self.assertGreater(self.batcher.max_batch, lowered, "healthy again: the batch comes back")
         self.assertTrue(any("VRAM healthy again" in line for line in self.said), self.said)

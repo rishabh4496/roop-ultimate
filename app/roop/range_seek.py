@@ -232,3 +232,35 @@ def seeker_for(cap: Any, source_path: Optional[str], fps: float = 0.0,
                   f'{fps:.3f} fps grid (variable frame rate) - positioning ranges by decoding '
                   f'instead of by time, so every range starts on the right frame.', flush=True)
     return RangeSeeker(cap, sequential=sequential)
+
+
+class ExactCapture:
+    """A cv2 capture whose ``set(POS_FRAMES)`` decodes its way to the frame, for sources a time seek misses."""
+
+    def __init__(self, cap: Any):
+        self._cap = cap
+        self._seeker = RangeSeeker(cap, sequential=True)
+
+    def set(self, prop: int, value: float) -> bool:
+        return self._seeker.goto(int(value)) if prop == cv2.CAP_PROP_POS_FRAMES else self._cap.set(prop, value)
+
+    def get(self, prop: int) -> float:
+        return float(self._seeker.pos) if prop == cv2.CAP_PROP_POS_FRAMES else self._cap.get(prop)
+
+    def read(self):
+        return self._seeker.read()
+
+    def grab(self) -> bool:
+        ok = self._cap.grab()
+        self._seeker.pos += bool(ok)
+        return ok
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._cap, name)
+
+
+def exact_capture(cap: Any, source_path: Optional[str]) -> Any:
+    """`cap` itself, or an ExactCapture when it is a freshly opened cv2 capture of a variable-frame-rate file."""
+    if isinstance(cap, cv2.VideoCapture) and source_is_cfr(source_path, float(cap.get(cv2.CAP_PROP_FPS) or 0.0)) is False:
+        return ExactCapture(cap)
+    return cap

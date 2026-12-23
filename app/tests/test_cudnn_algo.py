@@ -132,6 +132,22 @@ class ProbeScope(unittest.TestCase):
         finally:
             cudnn_algo.known_algo = original
 
+    def test_the_probe_asks_cuda_even_when_tensorrt_leads_the_chain(self):
+        # TensorRT runs the whole graph, so its pass says nothing about CUDA: that verdict was saved as CUDA's, and the
+        # next CUDA render failed on every frame.
+        import onnxruntime
+        from unittest import mock
+        asked = []
+
+        def session(_path, _options, providers):
+            asked.extend(p[0] for p in providers)
+            raise RuntimeError('stop here')
+        with mock.patch.object(cudnn_algo, 'known_algo', return_value=None), \
+                mock.patch.object(onnxruntime, 'InferenceSession', session):
+            cudnn_algo.probe('restoreformer_pp', __file__, [
+                ('TensorrtExecutionProvider', {}), ('CUDAExecutionProvider', {}), 'CPUExecutionProvider'])
+        self.assertEqual(asked, ['CUDAExecutionProvider'])
+
     def test_a_cached_verdict_short_circuits_the_probe(self):
         # The fast path: once learned, no session is ever built again. The
         # bogus model path proves no probe ran.

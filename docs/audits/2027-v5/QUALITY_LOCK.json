@@ -12,7 +12,7 @@
    "retinaface_r50.onnx": "ea3f7d12894980d52d3fd7f3f5cab463d48e9cfbcc06f40616bdeeab3e3f31d1",
    "xseg.onnx": "0b57328efcb839d85973164b617ceee9dfe6cfcb2c82e8a033bba9f4f09b27e5"
   },
-  "path": "docs/audits/2027-v5/evidence/checks/P4C.CHALLENGE-MATRIX.json",
+  "path": "docs/audits/2027-v5/evidence/checks/P8G.CHALLENGE-MATRIX.json",
   "rendered_with_this_code": true,
   "scenes": [
    {
@@ -103,11 +103,11 @@
    "video_quality": 14
   },
   "settings_sha256": "a9689df3773b2ded13c6c8d6178b3b8071d3b344c0d14c493fd32fd9b44880f1",
-  "sha256": "2f797e290bb79c1566c694b65dee0262ba6b94164d6bf2ebdbf3f19d915707d8"
+  "sha256": "43a60cc7b8630a1ad157764086f5ae5819a3eb80a76273cf69eff9b4dd5791a4"
  },
  "files": {
   "compositing": {
-   "app/roop/ProcessMgr.py": "18f49f04f259274013e578a0c74c8725cf08e7fc657fa6bfa6ce768af34ed821",
+   "app/roop/ProcessMgr.py": "2342024f84edef83fd99cda24054f363076b3998f6b0619df1866565e275aac6",
    "app/roop/color_grade.py": "363ebf6279a8533bd610bd92bbab49794946d68b19633ebf776fab4d9b3afb59",
    "app/roop/compositing_engine.py": "3e3e49844e6b36a117983a58f841ffe289ffc551596a6ca91534ab03991c88b0",
    "app/roop/compositor.py": "a9d5b34b16c7066c5120f19d61bb78fedcee305e00402b419f75e73c35b3758b",
@@ -118,7 +118,7 @@
    "app/roop/identity_detail.py": "e88590ee4b3d36bf97c59b8d90994f6dbf765ad6bad8899f4c91956f5df9d67b",
    "app/roop/light_harmonizer.py": "987f24f7797794bd5e2c30a16e8fed460ca7b46528e37e2361038e9047d570ec",
    "app/roop/linear_blend.py": "087c4c026f9cf6b83c25cfd49250fb77e6887a4d82ac6cc162e2712eb057c608",
-   "app/roop/processors/Enhance_RestoreFormerPPlus.py": "1eb326a720a58cd48c3e2d8d1ff8c123d06f313d84c9b5b1643f2c4ccfe1e09d",
+   "app/roop/processors/Enhance_RestoreFormerPPlus.py": "855023d071932182c6df58d93869886b7af579efd3ac352682b5baa6342b9f0f",
    "app/roop/procmgr_color.py": "551516e6889bc4a3ddd72ddbcaae8a598cea94c26210edce26bdf5672482f00a",
    "app/roop/procmgr_merger.py": "953d2e0940f172248dbc0134bbf377c81e247035b8e56cf5526138afb2889f8d",
    "app/roop/procmgr_tiling.py": "e89c7515b46db12eccfddcae920e214017198bc9f057bed54fec209407e5ab98",
@@ -146,7 +146,7 @@
    "app/roop/face_sanity.py": "4462585622e25f5a2865b3a1626b4e7f7b9cd008ee2c0a732bde3b9231eac4f2",
    "app/roop/identity_lock.py": "169f62868e57d4a6af4c27961f4e85995b3c1f7bcc0b56004bb7029ef5b899b8",
    "app/roop/pose_source_selector.py": "b5a81ac207121aeff1b4481f926e09720dcc00798b5d6ac78552afeb337dec0d",
-   "app/roop/procmgr_tracking.py": "352948b4b2b7ac058a6cab95ad13604e0a47209c959c5c584b3ef1435a806f7b",
+   "app/roop/procmgr_tracking.py": "f736f4202972e52feb96b56b73a6c3a08362d6d5a5a8d16fed5365357e6a12ca",
    "app/roop/recognition_registry.py": "b2989aefa7fd0e033ff72b68c9a227b9280572258fc743286aa98a93d4f6abe0",
    "app/roop/recognizer_adaface.py": "6f08538c499e4d96b5348149a40f48e680372f2e81ae7cc0559930302185ec5a",
    "app/roop/selected_routing.py": "7417c2bcd6abc5bda0cafcc4447507c74c31bf227ff5001ced64564f4e124f69",
@@ -172,17 +172,17 @@
    "app/roop/roto_polygons.py": "a4c8c95b975e0d5a550cae521cb20090106c3700748aa6a30ed73e9405f04c8b"
   },
   "output": {
-   "app/roop/core.py": "6c02bc72cb0318625bdb32aa387c3822edd734db19e1d7279482e1e1f4c81abf",
+   "app/roop/core.py": "8909da74efb85c1b91f9ef935b8d4046b9b2d7d1f6942b7628b54871485f188a",
    "app/roop/ffmpeg_writer.py": "b5412356c190aba18e126fcdc7008657c0ccec241c1e08bd863bb52e9fd2e856",
-   "app/roop/finalize_output.py": "300abf5a529b48bc0a642beba02b1d313db424646eb84e873a053495fead5c49",
-   "app/roop/procmgr_batch.py": "289236311a8923829233895c9fbe43b325c21a6b6aa61dc637e38d06bd8bb217",
-   "app/roop/procmgr_runtime.py": "727fbeae0d63e901a641456b9bc76fdadf86cf200875f9ef6526a640f578da58",
+   "app/roop/finalize_output.py": "5863bc5d1ac9eceac3a5e08f6ddbb4ffd658a77da794b495da35ae38a7845f4c",
+   "app/roop/procmgr_batch.py": "4ae6771790078244367a3b03b1d6ee21abacced3cf93a9f50b08b1dd2fe21ee2",
+   "app/roop/procmgr_runtime.py": "ff59c4c21f68284b010d52c79f1627ad10059277ddbd177f95b756e6201436f1",
    "app/roop/provenance.py": "e1f3d11f377bf408ed5160aa1a9698328d6ec62f20a26df14196e3e59a8815cb",
-   "app/roop/provenance_v2.py": "d72dc32957c663a6a7a2f848d57ea486bc9dcba72d8ae51d930f3efcc26f32bc",
-   "app/roop/segment_writer.py": "346fc96cff1340d38f7f450f9c0bb8d7aaf8b237dc05de191169c9a3f267efa0",
-   "app/roop/util_ffmpeg.py": "8b77da12081b33f435175e1a1f820403c96701727dab0dd57b446ad657bc511e",
-   "app/roop/vfr_timing.py": "2df90e059db22a384536836d0026f5ccbba0ad6d17d89aa8aee010b0283d09cf",
-   "app/roop/video_stream.py": "affb962388fe5823267f79edb47b12ebaaeea7330da765216b0719b4832524e0"
+   "app/roop/provenance_v2.py": "09ed303876a0d72d3c2bc8a3310b9b6fa4027fa4a6f1dd0df2431a77cfe62629",
+   "app/roop/segment_writer.py": "073617cdac0cedd4a75dcff51ffdce513e1dde64c9b754c173ea5ecf17de1b10",
+   "app/roop/util_ffmpeg.py": "de020ddb16ef078b778f9035e0335d1a005d26cd96730479a03246ed24b90efd",
+   "app/roop/vfr_timing.py": "8bc1c8d7e71fcf8f017194b0cad1e22c240e57a65e8e9cde66865f58b088013d",
+   "app/roop/video_stream.py": "0311bcb20759688423b1721940429a5275d5106ed7bbfacbe546841d5175b5d1"
   },
   "review records": {
    "app/roop/applied_face.py": "6cbc676564e1e581f6cad51dad7a789cbc12418d6bfa0c1cfd153a577620c837",
@@ -192,7 +192,7 @@
   "settings and models": {
    "app/model_manifest.json": "7078e33071356562053b89a3cfd6604bd03ac282446aebec943c8a2bc8251960",
    "app/requirements.txt": "ef3f23a97ad1d7e953d1f7665df8a42ebe2f333839db52c20c70fe79c11a8606",
-   "app/settings.py": "88cd996f4c55fe5b4949836e68c4a0b7986a450e94bf1c8ab90ec7b12ffbbfa2"
+   "app/settings.py": "fb4f2791d72f5b94f40dc92a51f1408818ad167f75271ab63d59a2e2712e9320"
   },
   "source": {
    "app/roop/FaceSet.py": "756bdd1e45fa788e8d8e75f5f65f816129519b77f27a232f0ca556f6e787378c",
@@ -214,7 +214,7 @@
    "app/roop/flow_coast.py": "c577ee309decb307b3a939bc586b14ef6fff653f8d5c39dc0e23a69058071397",
    "app/roop/one_euro.py": "2306068b019080219963dd96d7ebd08232980c12dc551ac2da86bd074d8569fc",
    "app/roop/one_euro_vec.py": "829a139bec5e43c4fe2f1cb7ba5e6372f58ccc8761e51b80753b0c12dfd6244f",
-   "app/roop/procmgr_stabilization.py": "00a91c2ab887baa9570cee258cec48c83060b27a18527c80770d189349e7e394",
+   "app/roop/procmgr_stabilization.py": "d8ed20a826f86f481fbc7d38a15a158ef7271ded38264f676dcfb3f1d6a1868b",
    "app/roop/scene_detector.py": "a222c1b07b37bd43e07847f547c8f6432b03fb6d55ef0a518c0b23727ffb765c",
    "app/roop/stab_dedup.py": "5839551e59a2341ec6207f09754795d2c44603cb96400cfa7d74d8816188042f",
    "app/roop/temporal_compositing.py": "95a8f534f7d893a20d47749a5e6e76ef278526c50f40427b12f0b950d8add1b3",
@@ -222,7 +222,7 @@
    "app/roop/temporal_generation.py": "4ddb84c35a37556724b4ec043cc664656933266ceaa4eb911ed76d52e141e90c",
    "app/roop/temporal_occlusion.py": "99bfe5db0dc0e3b538363af77d480b93a3e6e52e2c50462e13b63926792b3dfd",
    "app/roop/temporal_smart_skip.py": "007ec51bda6d389f6d5d5c21b8ee6e14608e8393907b84e1f80e434c62157e4a",
-   "app/roop/temporal_smoother.py": "45e576e10c28345484b047ca2c6fdc6aa5f6bab5e1d54255558540af235ecf75",
+   "app/roop/temporal_smoother.py": "1eb1fea6f94e1644a39506f0e447e2315f7a9375cdaafd38bd94a636526d6a19",
    "app/roop/temporal_stabilizer.py": "2f8ba407f2135863bb66920d46c0148980174667af9e9acfec5e7dbe2c230246",
    "app/roop/temporal_tracker.py": "f9aa7754fed75fda86caa846999d167098be0cffb4472a60975abd132d24f059",
    "app/roop/trajectory_cache.py": "b0a1a5553b87bb6628b2674b0035bf1f95aa1b1dc1bc56dbd2c39719372e8737"
@@ -251,10 +251,11 @@
  ],
  "missing_files": [],
  "optional_slots": "3D geometry bridge, CanonSwap, 3DGS and DreamID-V stay disabled (docs/ENGINE_ROUTING.md)",
- "reviewer": "Two read-only reviews by Haiku agents that did not write the code; no human review.",
- "rollback": "927c537cbb4a82e9c75153fd588dfc0211cfb5e3",
+ "relocked_in": "P8G, 2026-12-23. The first lock is in git history (3e18df3).",
+ "reviewer": "One read-only review by a Haiku agent that did not write the code; no human review.",
+ "rollback": "89ac68ce7fb3ab31791d9d0bfafe1c38a99876e9",
  "schema": "roop.quality_lock",
- "source_commit": "dd46d6c9a27971fa3138dffd13e4ca18adb4fd92",
+ "source_commit": "89ac68ce7fb3ab31791d9d0bfafe1c38a99876e9",
  "stage": "P4C",
  "statistics": {
   "clips_with_a_hard_failure": 0,
@@ -264,10 +265,7 @@
  },
  "status": "PASS_WITH_LIMITS",
  "tests": {
-  "P2": "209 passed, 5 skipped, 0 failed",
-  "P3": "83 passed, 4 skipped, 0 failed",
-  "P4": "113 passed, 0 failed",
-  "full_non_gpu_suite": "9943 passed, 2 failed on Windows temporary-folder deletion (test_vram_governor, test_update_lock); both files pass alone"
+  "full_non_gpu_suite": "10,433 passed, 0 failed, 75 skipped, 2 expected failures, 361 GPU tests not run"
  },
  "unsupported": [
   "realswap: its second network is not installed",

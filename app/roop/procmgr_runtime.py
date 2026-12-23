@@ -207,6 +207,8 @@ def set_detailed_profiler(profiler):
     """Attach/detach the opt-in Phase 14 profiler."""
     global _DETAILED_PROFILER
     _DETAILED_PROFILER = profiler
+    from roop import stage_profiler
+    stage_profiler.active = profiler
 
 
 # ── Identity-lock source veto ────────────────────────────────────────────────
@@ -1258,6 +1260,18 @@ def audit_detect_miss_here(threshold):
     """
     audit_detect_miss(threshold)
     _det_ctx.best = None
+
+
+def audit_all_failed(expected):
+    """Why this file is not a swap at all, '' when at least one picture went through.
+
+    The untouched original is written for a failed picture, so a card that fails on all of them delivers the original
+    under the new name, with the faces already counted as swapped (2026-12-23: 150 of 150 frames, "297 swaps")."""
+    failed = _audit.get(AUDIT_FRAME_FAILED, 0)
+    if not failed or failed < (_audit_frames[0] or expected):
+        return ''
+    first = next((k.strip() for k in _audit if k.startswith('  first failure:')), '')
+    return f'processing failed on all {failed} picture(s), so this is still the original ({first})'
 
 
 def audit_frame_seen():

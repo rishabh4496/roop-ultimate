@@ -192,7 +192,7 @@ class SchedulerPrefersParallel(unittest.TestCase):
         equally correct paths."""
         self.assertIn('_stab_parallel_geometry', PM_CODE)
         self.assertRegex(PM_CODE, r'_width\s*<\s*2')
-        m = re.search(r'if _width < 2:(.*?)\n\s{8}\S', PM_CODE, re.S)
+        m = re.search(r'if _recorded == 0 or \(_width < 2 and not _recorded\):(.*?)\n\s{8}\S', PM_CODE, re.S)
         self.assertIsNotNone(m, 'the 1-wide downgrade block was not found')
         self.assertIn('use_parallel_stab = False', m.group(1))
         self.assertIn('threads = 1', m.group(1))
@@ -210,7 +210,7 @@ class SchedulerPrefersParallel(unittest.TestCase):
         RAM-derived chunk budget falls to 138MB, one 40-frame 720p block fits,
         and the whole pipeline ran at execution_threads=1.
         """
-        m = re.search(r'if _width < 2:(.*?)\n\s{8}\S', PM_CODE, re.S)
+        m = re.search(r'if _recorded == 0 or \(_width < 2 and not _recorded\):(.*?)\n\s{8}\S', PM_CODE, re.S)
         self.assertIsNotNone(m)
         block = m.group(1)
         self.assertRegex(
@@ -232,7 +232,7 @@ class SchedulerPrefersParallel(unittest.TestCase):
         cannot explain it -- that runs in batch_process, before this drop -- so
         this block is the only place that can, and it has to name the thread
         count rather than only its own chunk geometry."""
-        m = re.search(r'if _width < 2:(.*?)\n\s{8}\S', PM_CODE, re.S)
+        m = re.search(r'if _recorded == 0 or \(_width < 2 and not _recorded\):(.*?)\n\s{8}\S', PM_CODE, re.S)
         self.assertIsNotNone(m)
         block = m.group(1)
         self.assertIn('ONE worker thread', block,

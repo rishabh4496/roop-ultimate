@@ -86,6 +86,22 @@ class RealPipeTest(unittest.TestCase):
             self.assertEqual(frame.shape, (H, W, 3))
             self.assertTrue(np.all(frame == k))
 
+    def test_a_frame_cut_short_is_not_replaced_by_the_one_before(self):
+        reader = _Reader(frames=3)
+        code = reader._command()[-1] + f"out.write(bytes([9]) * {W * H})\nout.flush()\n"
+        reader._command = lambda: [sys.executable, "-I", "-c", code]
+        with self.assertLogs(video_stream.logger, "WARNING") as log:
+            got = [int(frame[0, 0, 0]) for _, frame in reader.read_frames()]
+        self.assertEqual(got, [0, 1, 2])
+        self.assertIn("Frame 3", log.output[0])
+
+    def test_a_frame_belongs_to_the_caller_alone(self):
+        got = []
+        for _, frame in _Reader(frames=3).read_frames():
+            got.append(int(frame[0, 0, 0]))
+            frame[:] = 255
+        self.assertEqual(got, [0, 1, 2])
+
     @unittest.skipUnless(os.name == "nt", "the large decode pipe is Windows-only")
     def test_the_pipe_has_the_large_kernel_buffer(self):
         reader = _Reader()

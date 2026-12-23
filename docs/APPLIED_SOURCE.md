@@ -54,6 +54,11 @@ that. The clips and sheets stay in the `--out` folder; never commit them.
 `app/tests/acceptance_challenge_matrix.py` does the same for hard scenes (rolls, profile, tiny, dark, blurred, cut by the frame edge, turned away,
 crossing, look-alike, a hand over the face, uneven frame times with a cut).
 
+Two more check the search for faces that runs before a render (Stage 1), with the same two facesets:
+`acceptance_stage1_recall.py` counts the frames with a briefly shown face that the search leaves out, and
+`acceptance_stage1_decisions.py` renders with and without the search and lists frames swapped only without it. Both should
+find none.
+
 ## The quality lock
 
 `docs/audits/2027-v5/QUALITY_LOCK.json` holds the digests of the files that decide which faces are swapped and with which pixels, and the scene

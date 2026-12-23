@@ -188,6 +188,14 @@ class TelemetryHook(unittest.TestCase):
         self._stage3()
         self.assertEqual(st.build_summary()["gpu_event_timing"]["names"]["trt"]["samples"], 3)
 
+    def test_the_job_s_report_keeps_its_timings_and_the_idle_view_does_not(self):
+        t = _timer()
+        _finish(_span(t, "swap", 0.0, 0.002))
+        get.register(t)
+        self._stage3()
+        self.assertEqual(st.end_run()["gpu_event_timing"]["names"]["swap"]["samples"], 1)
+        self.assertIsNone(get.registered())
+
     def test_ops_say_what_their_timing_is(self):
         self._stage3()
         st.record_op("swap", 0.010)

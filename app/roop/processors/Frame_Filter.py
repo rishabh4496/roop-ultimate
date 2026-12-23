@@ -95,6 +95,7 @@ class Frame_Filter():
             return self.RenderCartoon(temp_frame).astype(np.uint8)
         if subtype == "C64":
             return self.RenderC64Screen(temp_frame).astype(np.uint8)
+        raise ValueError(f"unknown filter {subtype!r}")
 
 
     def Release(self):

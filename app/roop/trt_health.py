@@ -11,6 +11,8 @@ import weakref
 
 import numpy as np
 
+from roop.stage_profiler import count_transfer
+
 
 TRT = 'TensorrtExecutionProvider'
 CUDA = 'CUDAExecutionProvider'
@@ -246,6 +248,13 @@ def cuda_replay_session(model, providers):
     return session
 
 
+def count_host_run(feed, outputs):
+    """Count what a run with host arrays moved to the GPU and back. Returns `outputs`."""
+    count_transfer('h2d', sum(getattr(value, 'nbytes', 0) for value in feed.values()))
+    count_transfer('d2h', sum(getattr(value, 'nbytes', 0) for value in outputs))
+    return outputs
+
+
 def guard_session(session, model=None, providers=None, tag=None):
     """Install at construction time while retaining the actual ORT session type."""
     import onnxruntime as ort
@@ -289,9 +298,10 @@ def guard_session(session, model=None, providers=None, tag=None):
                 options.terminate = False
 
     def run(output_names, input_feed, run_options=None):
-        return call(lambda opts: cls.run(session_ref(), output_names, input_feed, opts),
-                    lambda: validate(cuda().run(output_names, input_feed), reject_zero=False),
-                    run_options)
+        return count_host_run(input_feed, call(
+            lambda opts: cls.run(session_ref(), output_names, input_feed, opts),
+            lambda: validate(cuda().run(output_names, input_feed), reject_zero=False),
+            run_options))
 
     def io_binding():
         return _Binding(cls.io_binding(session_ref()))

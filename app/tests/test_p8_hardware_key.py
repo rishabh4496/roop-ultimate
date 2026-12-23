@@ -1,4 +1,4 @@
-"""P8A pure hardware key, provider admission and profile cache (roop/hardware_key.py)."""
+"""P8A hardware key and profile cache (roop/hardware_key.py). Admission: test_p8a_device_profile.py."""
 import json
 import os
 import sys
@@ -12,7 +12,6 @@ if APP not in sys.path:
 from roop import hardware_key as hk  # noqa: E402
 
 GPU = hk.HardwareKey(os="win32", platform="win", arch="x64", gpu_backend="cuda", gpu_uuid="GPU-abc", dedicated_bytes=12 * 2**30)
-ALL_OK = {step: True for step in hk.PROBE_STEPS}
 SW = hk.SoftwareKey(driver="555", runtime={"ort": "1.23.2"}, ffmpeg_build="x", app_schema=1)
 
 
@@ -34,38 +33,6 @@ def test_negative_or_nonint_capacity_is_rejected(field):
         hk.HardwareKey(os="a", platform="b", arch="c", **{field: -1})
     with pytest.raises(ValueError):
         hk.HardwareKey(os="a", platform="b", arch="c", **{field: True})
-
-
-def test_full_probe_admits_but_not_active_until_operators_confirmed():
-    st = hk.admit_provider(GPU, "cuda", ALL_OK, explicit_gpu=True)
-    assert st.admitted and not st.active and st.fallback is None
-    active = hk.confirm_active(st, ops_on_requested=10, ops_total=10)
-    assert active.active
-    partial = hk.confirm_active(st, ops_on_requested=9, ops_total=10)
-    assert not partial.active and partial.fallback == "operator_fallback"
-
-
-@pytest.mark.parametrize("bad", [None, False])
-def test_any_probe_step_not_exactly_true_refuses(bad):
-    probe = dict(ALL_OK, warmed=bad)
-    st = hk.admit_provider(GPU, "cuda", probe, explicit_gpu=True)
-    assert not st.admitted and "warmed" in st.reason
-
-
-def test_missing_probe_step_is_never_admitted():
-    st = hk.admit_provider(GPU, "cuda", {}, explicit_gpu=False, cpu_route_qualified=True)
-    assert not st.admitted and st.fallback == "cpu"
-
-
-def test_explicit_gpu_never_silently_runs_cpu():
-    st = hk.admit_provider(GPU, "cuda", {}, explicit_gpu=True, cpu_route_qualified=True)
-    assert st.fallback is None and "no CPU substitution" in st.reason
-
-
-def test_unknown_gpu_identity_is_not_admitted_even_with_probe():
-    anon = hk.HardwareKey(os="win32", platform="win", arch="x64", gpu_backend="cuda")
-    st = hk.admit_provider(anon, "cuda", ALL_OK, explicit_gpu=False, cpu_route_qualified=True)
-    assert not st.admitted and st.fallback == "cpu"
 
 
 def test_profile_key_changes_with_device_and_plan():

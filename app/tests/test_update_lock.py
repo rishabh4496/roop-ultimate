@@ -164,7 +164,7 @@ class UpdateActivityLeaseTests(unittest.TestCase):
                 mock.patch.object(autotune, "_last_payload", {"target": "target.mp4"}), \
                 mock.patch.object(autotune, "_last_project", "p1"), \
                 mock.patch.object(autotune, "_target_entry", return_value=(entry, None)), \
-                mock.patch.object(autotune, "_available_frames", return_value=120), \
+                mock.patch.object(autotune, "_available_frames", return_value=900), \
                 mock.patch.object(autotune, "_admitted_providers", return_value=(["cuda"], [])), \
                 mock.patch.object(autotune, "_current_arm", return_value=("cuda", 1)), \
                 mock.patch.object(autotune, "_render_threads", return_value=4), \
@@ -198,7 +198,7 @@ class UpdateActivityLeaseTests(unittest.TestCase):
                 mock.patch.object(autotune, "_last_payload", {"target": "target.mp4"}), \
                 mock.patch.object(autotune, "_last_project", "p1"), \
                 mock.patch.object(autotune, "_target_entry", return_value=(entry, None)), \
-                mock.patch.object(autotune, "_available_frames", return_value=120), \
+                mock.patch.object(autotune, "_available_frames", return_value=900), \
                 mock.patch.object(autotune, "_admitted_providers", return_value=(["cuda"], [])), \
                 mock.patch.object(autotune, "_current_arm", return_value=("cuda", 1)), \
                 mock.patch.object(autotune, "_render_threads", return_value=4), \

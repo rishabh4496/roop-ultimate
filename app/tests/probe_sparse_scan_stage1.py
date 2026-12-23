@@ -71,7 +71,7 @@ def summarise(name, ranges, mask, stats, truth, seconds):
                skipped_pct=round(100.0 * (1 - mask.mean()), 1),
                truth_frames=int(truth.sum()), missed=len(miss),
                missed_first=miss[:12], mode=stats.get('mode'), stride=stats.get('stride'),
-               cuts=stats.get('cuts'), mids=stats.get('mids_inspected'),
+               cuts=stats.get('cuts'), event_samples=stats.get('event_samples'),
                workers=stats.get('workers'), detector_errors=stats.get('detector_errors'))
     print(f"  {name:<22} {seconds:7.2f}s  ranges={len(ranges):3d}  active={row['active']}/{row['total']}"
           f"  skipped={row['skipped_pct']}%  truth={row['truth_frames']}  MISSED={len(miss)}"

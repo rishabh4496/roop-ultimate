@@ -125,6 +125,17 @@ def _listed(path):
         return {}
 
 
+def recorded_stab_block(target_video: str, signature: str):
+    """Block size the finished parts of this render were stabilised with (0 = one pass), None when nothing says."""
+    tag = hashlib.sha256(signature.encode("utf-8")).hexdigest()[:8] if signature else ""
+    for path in (manifest_path(target_video, tag), manifest_path(target_video)):
+        listed = _listed(path)
+        if listed.get("segments") and listed.get("signature", "") == signature:
+            block = listed.get("stab_block")
+            return block if isinstance(block, int) and not isinstance(block, bool) and block >= 0 else None
+    return None
+
+
 def forget_merged(target_video: str) -> None:
     """The merged video became the final file: drop the list that would have picked it up after a crash."""
     name = os.path.basename(target_video)
@@ -224,6 +235,8 @@ class SegmentedVideoWriter:
     def manifest(self):
         return manifest_path(self.target_video, self.tag)
 
+    stab_block = None          # see record_stab_block
+
     def __init__(self, target_video, size, fps, codec="libx264", crf=14,
                  source_video="", frame_start=0, frame_end=0, signature="",
                  preset=None, bitrate=None, threads=None,
@@ -279,6 +292,7 @@ class SegmentedVideoWriter:
         self._checkpoint_callback = checkpoint_callback
         self.cuts = getattr(getattr(roop.globals, "_segment_spec", None), "cuts", ())
         self._write_lock = threading.RLock()
+        self.stab_block = recorded_stab_block(target_video, signature or "")
 
         # Everything a resume must match on — resuming into a run with different
         # settings/trim/dims would silently mix outputs.
@@ -402,9 +416,16 @@ class SegmentedVideoWriter:
             _swallowed("roop/segment_writer.py:226", _degrade_error, "fallback continued")
             return [], 0
 
+    def record_stab_block(self, block: int) -> None:
+        """Remember the stabiliser's block size, so a resume on another day's free RAM keeps the same look."""
+        self.stab_block = int(block)
+        self._write_manifest()
+
     def _write_manifest(self):
         try:
             m = dict(self._identity)
+            if self.stab_block is not None:
+                m["stab_block"] = self.stab_block
             m["effective_codec"] = self._effective_codec or ""
             m["segments"] = self.segments
             from project_checkpoint import _atomic_write

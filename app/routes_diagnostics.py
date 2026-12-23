@@ -402,6 +402,11 @@ def get_hardware_profile(refresh: bool = False):
         return {"available": False, "message": "hardware probe unavailable"}
     result = profile.as_dict()
     result["available"] = bool(profile.cuda_available or profile.gpu_name)
+    try:
+        from roop.device_profile import effective_profile
+        result["device_profile"] = effective_profile(getattr(roop_globals.CFG, "provider", None))
+    except Exception as _degrade_error:
+        _swallowed("routes_diagnostics.py:device_profile", _degrade_error, "device check not reported")
     return result
 
 @router.get("/api/system/telemetry")
