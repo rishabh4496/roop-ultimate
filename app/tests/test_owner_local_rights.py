@@ -76,6 +76,39 @@ class OwnerLocalRightsTest(unittest.TestCase):
         with self.assertRaises(model_integrity.DownloadError):
             model_integrity.require_admitted_model_file(target)
 
+    def test_the_model_loader_accepts_an_approved_file_the_manifest_does_not_list(self):
+        from roop import utilities
+        folder = os.path.join(os.path.dirname(APP), "app", "models")
+        target = os.path.join(folder, "_owner_local_probe.onnx")
+        os.makedirs(folder, exist_ok=True)
+        self.addCleanup(lambda: os.path.exists(target) and os.unlink(target))
+        entry = {"path": "app/models/_owner_local_probe.onnx", "size": len(BYTES), "sha256": DIGEST}
+
+        def load():
+            utilities.conditional_download(folder, ["https://example.invalid/_owner_local_probe.onnx"])
+
+        self.assertIsNone(model_integrity.lookup(target))
+        with mock.patch.dict(os.environ, {ar.OWNER_LOCAL_ENV: self._write(_doc(artifacts=[entry]))}), \
+                mock.patch.object(model_integrity, "repair_artifact") as network:
+            with self.assertRaises(RuntimeError):
+                load()                                           # approved, but not on disk
+            with open(target, "wb") as fh:
+                fh.write(BYTES)
+            load()
+            with open(target, "wb") as fh:
+                fh.write(b"X" * len(BYTES))                      # same size, other bytes
+            with self.assertRaises(RuntimeError):
+                load()
+            with open(target, "wb") as fh:
+                fh.write(BYTES)
+            os.environ.pop(ar.OWNER_LOCAL_ENV)                   # opt-in gone
+            with self.assertRaises(RuntimeError):
+                load()
+            with mock.patch.dict(os.environ, {ar.OWNER_LOCAL_ENV: self._write(_doc())}), \
+                    self.assertRaises(RuntimeError):
+                load()                                           # the list names another file
+            network.assert_not_called()
+
     def test_the_sbom_generator_refuses_while_the_override_is_set(self):
         sys.path.insert(0, os.path.join(os.path.dirname(APP), "tools"))
         import gen_sbom

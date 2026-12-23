@@ -112,7 +112,7 @@ function Builder({ detectors, onChanged, focus, setFocus, buckets }) {
           if (r.video) { setVideo({ name: files[0].name, frames: Math.max(1, r.frames || 1), at: Date.now() }); setFrame(1); }
         });
       }} />
-      <input ref={fsz} type="file" accept=".fsz" className="hidden" onChange={(e) => {
+      <input ref={fsz} type="file" accept=".fsz,.fsz3d" className="hidden" onChange={(e) => {
         const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
         call('fsz', async () => { apply(await postFile('/api/facemgr/faceset', f, undefined, { timeout: 0 })); setPicked(new Set()); notify('Faceset opened'); });
       }} />

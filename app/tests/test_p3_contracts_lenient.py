@@ -10,10 +10,26 @@ import pytest
 
 from app.roop.applied_face import SwapOutputDecision, validate_swap_output
 from app.roop.engine3d.capabilities import CapabilityRegistry
-from app.roop.engine3d.contracts import EngineAdapter
+from app.roop.engine3d.adapter_host import EngineUnavailable, run_adapter
+from app.roop.engine3d.contracts import EngineAdapter, EngineFrame
 
 
 SHAPE = (4, 4, 3)
+RUNTIME = dict(provider="CUDAExecutionProvider", precision="fp32", available_memory=8 << 30,
+               input_color_contract="bt709_limited_sdr")
+CALL = dict(media_kind="video", permissions=frozenset({"consent"}), visibility_tier="private",
+            license_profile="FREE_PUBLIC", **RUNTIME)
+
+
+def qualified_registry():
+    """CanonSwap's slot made available by hand: only a test can do this."""
+    registry = CapabilityRegistry()
+    registry._slots["CanonSwap"] = replace(
+        registry.slots["CanonSwap"], status="available", license_status="FREE_PUBLIC_REVIEWED",
+        reason="", visibility_tiers=frozenset({"private"}), required_permissions=frozenset({"consent"}),
+        runtimes=frozenset({("CUDAExecutionProvider", "fp32")}),
+        color_contracts=frozenset({"bt709_limited_sdr"}), min_memory_bytes=6 << 30)
+    return registry
 
 
 def good_output():
@@ -75,7 +91,7 @@ def test_free_public_cannot_use_optional_slot(name):
     registry = CapabilityRegistry()
     media = registry.slots[name].media_kind
     ok, reason = registry.supports(name, media_kind=media, permissions=frozenset(),
-                                   visibility_tier="private", license_profile="FREE_PUBLIC")
+                                   visibility_tier="private", license_profile="FREE_PUBLIC", **RUNTIME)
     assert ok is False
     assert reason
 
@@ -83,50 +99,152 @@ def test_free_public_cannot_use_optional_slot(name):
 def test_unknown_slot_and_profile_are_refused():
     registry = CapabilityRegistry()
     ok, _ = registry.supports("NoSuchEngine", media_kind="video", permissions=frozenset(),
-                              visibility_tier="private", license_profile="FREE_PUBLIC")
+                              visibility_tier="private", license_profile="FREE_PUBLIC", **RUNTIME)
     assert ok is False
     ok, _ = registry.supports("CanonSwap", media_kind="video", permissions=frozenset(),
-                              visibility_tier="private", license_profile="UNKNOWN")
+                              visibility_tier="private", license_profile="UNKNOWN", **RUNTIME)
     assert ok is False
 
 
-def test_supports_admits_only_when_every_gate_passes():
-    registry = CapabilityRegistry()
-    registry._slots["CanonSwap"] = replace(
-        registry.slots["CanonSwap"], status="available", license_status="FREE_PUBLIC_REVIEWED",
-        reason="", visibility_tiers=frozenset({"private"}),
-        required_permissions=frozenset({"consent"}))
-    call = dict(media_kind="video", permissions=frozenset({"consent"}),
-                visibility_tier="private", license_profile="FREE_PUBLIC")
-    assert registry.supports("CanonSwap", **call) == (True, "")
-    assert registry.supports("CanonSwap", **{**call, "media_kind": "3d"})[0] is False
-    assert registry.supports("CanonSwap", **{**call, "visibility_tier": "public"})[0] is False
-    assert registry.supports("CanonSwap", **{**call, "permissions": frozenset()})[0] is False
+@pytest.mark.parametrize("change", [
+    {"media_kind": "3d"}, {"visibility_tier": "public"}, {"permissions": frozenset()}, {"license_profile": "OTHER"},
+    {"provider": "CPUExecutionProvider"}, {"precision": "fp16"}, {"available_memory": 1 << 30},
+    {"input_color_contract": "bt2020_pq"},
+])
+def test_supports_admits_only_when_every_gate_passes(change):
+    registry = qualified_registry()
+    assert registry.supports("CanonSwap", **CALL) == (True, "")
+    ok, reason = registry.supports("CanonSwap", **{**CALL, **change})
+    assert ok is False and reason
 
 
-class _Stub(EngineAdapter):
-    def __init__(self):
-        self.closed = False
+def test_an_unmeasured_memory_need_is_never_enough():
+    registry = qualified_registry()
+    registry._slots["CanonSwap"] = replace(registry.slots["CanonSwap"], min_memory_bytes=None)
+    assert registry.supports("CanonSwap", **CALL)[0] is False
+
+
+class _Fake(EngineAdapter):
+    """Inverts the frame. `break_it` replaces one output, to stand in for a broken engine."""
+
+    def __init__(self, break_it=lambda frame, out: out, fail_prepare=False):
+        self.break_it, self.fail_prepare, self.calls = break_it, fail_prepare, []
 
     def prepare(self, config):
-        self.config = dict(config)
+        self.calls.append("prepare")
+        if self.fail_prepare:
+            raise RuntimeError("no weights")
 
-    def render(self, frame_id, pts_num, pts_den, frame):
-        return frame
+    def render(self, frame):
+        self.calls.append(frame.frame_id)
+        return self.break_it(frame, replace(frame, image=1.0 - frame.image))
 
     def close(self):
-        self.closed = True
+        self.calls.append("close")
 
 
-def test_adapter_abi_is_abstract_and_runs_prepare_render_close():
+def frames(count=3):
+    protected = np.zeros(SHAPE[:2], dtype=bool)
+    protected[0] = True
+    return [(EngineFrame(f"f{i}", 3003 * i, 90000, np.full(SHAPE, 0.2, dtype=np.float32)), protected)
+            for i in range(count)]
+
+
+def run(adapter, registry=None, **kwargs):
+    return run_adapter(adapter, registry or qualified_registry(), "CanonSwap", CALL, {"seed": 1}, frames(), **kwargs)
+
+
+def test_adapter_abi_is_abstract():
     with pytest.raises(TypeError):
         EngineAdapter()
-    adapter = _Stub()
-    adapter.prepare({"seed": 1})
-    frame = good_output()
-    assert adapter.render("f1", 3003, 90000, frame) is frame
-    adapter.close()
-    assert adapter.closed
+
+
+def test_a_run_keeps_frame_order_time_and_protected_pixels():
+    adapter = _Fake()
+    results = list(run(adapter))
+    assert [(r.frame.frame_id, r.frame.pts_num, r.frame.pts_den, r.status) for r in results] == [
+        ("f0", 0, 90000, "applied"), ("f1", 3003, 90000, "applied"), ("f2", 6006, 90000, "applied")]
+    for (plate, protected), result in zip(frames(), results):
+        assert np.array_equal(result.frame.image[protected], plate.image[protected])
+        assert np.allclose(result.frame.image[~protected], 0.8)
+    assert adapter.calls == ["prepare", "f0", "f1", "f2", "close"]
+
+
+def _raise(frame, out):
+    raise RuntimeError("engine")
+
+
+def _overwrite_plate(frame, out):
+    """Try every way back to the caller's pixels."""
+    for image in (frame.image, frame.image.base):
+        if image is not None:
+            image.setflags(write=True)
+            image[:] = 0.0
+    return out
+
+
+def test_an_engine_cannot_reach_the_plate():
+    given = frames()
+    results = list(run_adapter(_Fake(_overwrite_plate), qualified_registry(), "CanonSwap", CALL, {}, given))
+    for (plate, protected), result in zip(given, results):
+        assert np.all(plate.image == np.float32(0.2))
+        assert np.array_equal(result.frame.image[protected], plate.image[protected])
+
+
+def _write_input(frame, out):
+    frame.image[:] = 0.0
+    return out
+
+
+@pytest.mark.parametrize("break_it, reason", [
+    (lambda f, o: replace(o, frame_id="f9"), "frame_or_pts_mismatch"),
+    (lambda f, o: replace(o, pts_num=o.pts_num + 1), "frame_or_pts_mismatch"),
+    (lambda f, o: replace(o, pts_den=1), "frame_or_pts_mismatch"),
+    (lambda f, o: replace(o, image=np.full(SHAPE, np.nan, dtype=np.float32)), "non_finite"),
+    (lambda f, o: replace(o, image=o.image[:2]), "shape_mismatch"),
+    (lambda f, o: replace(o, image=(o.image * 255).astype(np.uint8)), "dtype_not_float"),
+    (lambda f, o: o.image, "not_a_frame"),
+    (lambda f, o: None, "not_a_frame"),
+    (_raise, "engine_error:RuntimeError"),
+    (_write_input, "engine_error:ValueError"),
+])
+def test_a_bad_output_gives_the_untouched_plate(break_it, reason):
+    adapter = _Fake(break_it)
+    results = list(run(adapter))
+    assert [(r.status, r.reason) for r in results] == [("abstain", reason)] * 3
+    for (plate, _), result in zip(frames(), results):
+        assert np.array_equal(result.frame.image, plate.image)
+        assert (result.frame.frame_id, result.frame.pts_num) == (plate.frame_id, plate.pts_num)
+    assert adapter.calls[-1] == "close"
+
+
+def test_an_unqualified_or_missing_engine_never_starts():
+    adapter = _Fake()
+    with pytest.raises(EngineUnavailable, match="licence not reviewed"):
+        list(run(adapter, CapabilityRegistry()))
+    assert adapter.calls == []
+    with pytest.raises(EngineUnavailable, match="no adapter"):
+        list(run(None))
+
+
+def test_cancel_stops_closes_and_can_be_retried():
+    adapter = _Fake()
+    assert [r.frame.frame_id for r in run(adapter, cancelled=lambda: "f1" in adapter.calls)] == ["f0"]
+    assert adapter.calls == ["prepare", "f0", "f1", "close"]
+    adapter.calls.clear()
+    assert len(list(run(adapter))) == 3
+
+
+def test_the_engine_is_closed_when_it_fails_to_start_or_the_caller_stops():
+    adapter = _Fake(fail_prepare=True)
+    with pytest.raises(RuntimeError, match="no weights"):
+        list(run(adapter))
+    assert adapter.calls == ["prepare", "close"]
+    adapter = _Fake()
+    results = run(adapter)
+    next(results)
+    results.close()
+    assert adapter.calls == ["prepare", "f0", "close"]
 
 
 def load_tests(loader, tests, pattern):

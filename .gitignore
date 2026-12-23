@@ -69,6 +69,10 @@ app/facesets/
 # named people -- biometric data. `app/facesets/` was ignored and this one was
 # not, so a single `git add -A` at the repo root would have published it.
 /facesets/
+# Face data kept anywhere else, and what the .fsz3d migrator writes beside it.
+*.fsz
+*.fsz3d
+.fsz3d_migration*
 # Root-level benchmark/render outputs (generated, machine-local)
 /output/
 tests/fixtures/

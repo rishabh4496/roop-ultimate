@@ -43,6 +43,24 @@ class AssetCapability:
 
 
 @dataclass(frozen=True, slots=True)
+class BridgeCapability:
+    """What one render job may use of the optional 3D geometry bridge."""
+
+    version: int
+    requested: bool
+    active: bool
+    engine: str
+    reason: str
+
+
+def bridge_capability(requested: bool) -> BridgeCapability:
+    """The bridge never activates: no head asset, UV map or shot calibration is qualified (docs/3dmm_stage_status.md)."""
+    reason = ("no qualified head asset, UV map or calibrated shot is available" if requested
+              else "disabled in settings")
+    return BridgeCapability(version=1, requested=requested, active=False, engine="2d", reason=reason)
+
+
+@dataclass(frozen=True, slots=True)
 class EngineSlot:
     """A named optional engine. Unreviewed slots are never installed, downloaded or supported."""
 
@@ -53,6 +71,9 @@ class EngineSlot:
     reason: str
     visibility_tiers: frozenset[str] = frozenset()
     required_permissions: frozenset[str] = frozenset()
+    runtimes: frozenset[tuple[str, str]] = frozenset()        # qualified (provider, precision) pairs
+    color_contracts: frozenset[str] = frozenset()
+    min_memory_bytes: int | None = None                       # None = never measured, so never enough
 
 
 #: Licence statuses each license profile may use. FREE_PUBLIC admits only reviewed free licences.
@@ -81,8 +102,9 @@ class CapabilityRegistry:
         return MappingProxyType(self._slots.copy())
 
     def supports(self, name: str, *, media_kind: str, permissions: frozenset[str],
-                 visibility_tier: str, license_profile: str) -> tuple[bool, str]:
-        """(True, "") only for an available slot of this media kind, licence, tier and permissions."""
+                 visibility_tier: str, license_profile: str, provider: str, precision: str,
+                 available_memory: int, input_color_contract: str) -> tuple[bool, str]:
+        """(True, "") only when the slot is available and qualified for every one of these."""
         slot = self._slots.get(name)
         if slot is None:
             return False, "unknown engine slot"
@@ -96,6 +118,12 @@ class CapabilityRegistry:
             return False, "visibility tier not supported by this engine"
         if not slot.required_permissions <= permissions:
             return False, "missing required permissions"
+        if (provider, precision) not in slot.runtimes:
+            return False, f"not qualified on {provider} at {precision}"
+        if input_color_contract not in slot.color_contracts:
+            return False, "input colour contract not supported by this engine"
+        if slot.min_memory_bytes is None or available_memory < slot.min_memory_bytes:
+            return False, "not enough free memory, or the engine's need was never measured"
         return True, ""
 
     @property

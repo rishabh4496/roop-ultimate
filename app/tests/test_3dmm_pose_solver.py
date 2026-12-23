@@ -30,7 +30,6 @@ from roop.engine3d.pose_solver import (  # noqa: E402
     _joint_rotations_and_offsets,
     _mesh_edges,
     _pnp_initialize,
-    _raster_zbuffer,
     _select_contour_matches,
     _camera_projection,
     _pose_jacobian,
@@ -38,6 +37,7 @@ from roop.engine3d.pose_solver import (  # noqa: E402
 from roop.engine3d.projection import (  # noqa: E402
     head_rotation_to_camera,
     project_camera_points,
+    screen_zbuffer,
     transform_head_points,
 )
 from roop.engine3d.uv_baker import _model_digest  # noqa: E402
@@ -206,8 +206,8 @@ def _rigid_silhouette_oracle(asset, mesh, Q, t, calibration, rigid_edges):
     R_ch = head_rotation_to_camera(Q)
     camera_vertices = transform_head_points(mesh.vertices, R_ch, t)
     camera_normals = np.asarray(mesh.face_normals) @ R_ch.T
-    zbuffer = _raster_zbuffer(camera_vertices, asset.triangles, calibration,
-                              calibration.image_size, 0.05)
+    zbuffer = screen_zbuffer(camera_vertices, asset.triangles, calibration,
+                             calibration.image_size, 0.05)
     adjacency = _mesh_edges(asset)
     observations = []
     for edge_values in rigid_edges:
@@ -224,7 +224,7 @@ def _rigid_silhouette_oracle(asset, mesh, Q, t, calibration, rigid_edges):
         if not bool(projected_mid.valid):
             continue
         xy = np.asarray(projected_mid.pixels, dtype=np.float64)
-        x, y = np.rint(xy).astype(int)
+        x, y = np.floor(xy).astype(int)
         if not (0 <= x < calibration.image_size[0] and 0 <= y < calibration.image_size[1]):
             continue
         if not np.isfinite(zbuffer[y, x]) or abs(midpoint_C[2] - zbuffer[y, x]) > 0.005:
@@ -578,8 +578,8 @@ def test_contour_candidates_are_visible_semantic_geometry_edges_with_hysteresis(
     t = np.asarray((0.0, 0.0, 0.72))
     mesh = articulate(asset, target.beta, np.empty(0), np.tile(np.eye(3), (2, 1, 1)))
     camera_vertices = transform_head_points(mesh.vertices, head_rotation_to_camera(Q), t)
-    zbuffer = _raster_zbuffer(camera_vertices, asset.triangles, calibration,
-                              calibration.image_size, config.z_near)
+    zbuffer = screen_zbuffer(camera_vertices, asset.triangles, calibration,
+                             calibration.image_size, config.z_near)
     observations = []
     for edge in all_edges:
         endpoints = project_camera_points(camera_vertices[edge], calibration, config.z_near)
@@ -592,7 +592,7 @@ def test_contour_candidates_are_visible_semantic_geometry_edges_with_hysteresis(
             continue
         midpoint = 0.5 * (a + b)
         normal = np.asarray((-tangent[1], tangent[0])) / length
-        x, y = np.rint(midpoint).astype(int)
+        x, y = np.floor(midpoint).astype(int)
         if 0 <= x < calibration.image_size[0] and 0 <= y < calibration.image_size[1] and np.isfinite(zbuffer[y, x]):
             observations.append(ContourObservation(midpoint, normal, 1.0, 1.0, 1.0, 0.0, 1.0))
     frame = PoseFrame("contour-track", 0, 0.0, calibration.image_size,

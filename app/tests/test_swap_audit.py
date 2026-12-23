@@ -238,6 +238,36 @@ class TestAuditBuckets(unittest.TestCase):
         self.assertIn('5 of 10 detected faces', out)      # 2 refused + 3 undone
         self.assertIn('DISCARDED by the outcome check', out)
 
+    def test_a_face_withheld_at_the_render_gate_counts_as_not_swapped(self):
+        import contextlib
+        import io
+        from roop.procmgr_runtime import AUDIT_WITHHELD
+        _audit_hit('faces seen', 10)
+        _audit_hit('swapped (identity match)', 10)
+        _audit_hit(AUDIT_WITHHELD + 'coasted', 3)
+        _audit_hit(AUDIT_WITHHELD + 'occluded', 1)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            _audit_report()
+        self.assertIn('4 of 10 detected faces', buf.getvalue())
+        self.assertIn('4 of those were matched and then WITHHELD', buf.getvalue())
+
+    def test_track_status_is_one_line_and_not_a_swap_bucket(self):
+        import contextlib
+        import io
+        from roop.procmgr_runtime import AUDIT_STATUS
+        _audit_hit('faces seen', 10)
+        _audit_hit('swapped (identity match)', 10)
+        _audit_hit(AUDIT_STATUS + 'VISIBLE_VERIFIED', 9)
+        _audit_hit(AUDIT_STATUS + 'LOST', 1)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            _audit_report()
+        lines = [l for l in buf.getvalue().splitlines() if 'VISIBLE_VERIFIED' in l]
+        self.assertEqual(len(lines), 1)
+        self.assertIn('LOST 1', lines[0])
+        self.assertNotIn('NOT swapped', buf.getvalue())
+
     def test_the_report_says_so_when_a_face_is_counted_twice(self):
         """More swaps than faces is arithmetically impossible, and the report
         used to absorb it silently: `missed` went negative, the un-swapped line

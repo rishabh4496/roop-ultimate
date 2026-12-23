@@ -20,15 +20,17 @@ Routing contract:
   is offered to nobody -- there is no track to fall back on in this mode;
 * every remaining (face, selected-person) pair within ``id_threshold`` is a
   candidate; the route globally maximizes feasible one-to-one matches, then
-  minimizes their total distance. A globally ambiguous alternative abstains;
-  multi-person routes also abstain unless a calibrated global margin is supplied;
+  minimizes their total distance. A globally ambiguous alternative abstains, and
+  so does every contested pair unless a calibrated global margin is supplied;
 * the source is ``selected_index`` when a single person is selected, else the
   person's rank; a face whose person has no source faceset is refused, not
   redirected to person zero.
 
-The selected route requires an explicitly calibrated global near-tie margin
-for multi-person assignments. Without one, candidate rows are recorded but the
-route withholds every multi-person assignment. One addition to the contract is
+A pair is contested when its face also fits another selected person, or its
+person also fits another face. Contested pairs require an explicitly calibrated
+global near-tie margin; without one they are recorded and withheld, for one
+selected person or several. An uncontested pair has no alternative for a margin
+to compare, so it binds on the identity gate alone. One addition to the contract is
 ``track_binding``. Identity is a property of a
 PERSON, not of a frame, and a single frame's embedding is a noisy reading of it
 -- a turned head, motion blur or a shadow moves it well past the gate on a face
@@ -86,6 +88,7 @@ function -- and the audit now counts the population it would have to fix:
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 import math
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -311,8 +314,8 @@ def compute_selected_assignment(
     binding that answers None, which is every face on a run with no pre-pass)
     leaves the decision exactly as it was.
 
-    Multi-person assignment is withheld unless its global alternative-cost
-    margin is both supplied and explicitly calibrated. Synthetic tests can
+    A contested pair is withheld unless the global alternative-cost margin is
+    both supplied and explicitly calibrated. Synthetic tests can
     exercise the solver without making that claim for production data.
 
     """
@@ -356,6 +359,7 @@ def compute_selected_assignment(
     candidates: List[Tuple[float, int, int]] = []
     held: List[Tuple[float, int, int]] = []
     contaminated: set = set()
+    within_gate: set = set()
     for fidx, face in enumerate(faces):
         if unreliable(face):
             contaminated.add(fidx)
@@ -377,7 +381,9 @@ def compute_selected_assignment(
             # In multi-person runs, if this face is on a track bound to another person's source,
             # person g must not steal this track (anti identity-flip / anti hopping).
             cross_bound = (bound is not None and not single_person and source_of.get(g) != bound)
-            eligible = d is not None and d <= id_threshold and not cross_bound
+            if d is not None and d <= id_threshold:
+                within_gate.add((fidx, g))
+            eligible = (fidx, g) in within_gate and not cross_bound
             result.distances.append(CandidateDistance(
                 face_index=fidx, group=g, rank=rank[g],
                 best_reference_angle=actual_angle,
@@ -426,9 +432,16 @@ def compute_selected_assignment(
 
     claimed_faces: set = set()
     claimed_persons: set = set()
-    uncalibrated_single_competition = (
-        single_person and assignment_margin is None
-        and len({fidx for _d, _g, fidx in candidates + held}) > 1)
+    # Rivals are judged on the distances themselves. A held face is one, and so is a
+    # face whose track is bound to someone else: that binding may be the mistake.
+    pairs_seen = within_gate | {(fidx, g) for _d, g, fidx in held}
+    face_rivals = Counter(fidx for fidx, _g in pairs_seen)
+    person_rivals = Counter(g for _fidx, g in pairs_seen)
+
+    def withheld(fidx, g):
+        return (assignment_margin is None
+                and (face_rivals[fidx] > 1 or person_rivals[g] > 1))
+
     # Tier order, not one merged solve: confirmed per-frame matches must not
     # lose a source to a face admitted only by track continuity. Each tier is
     # globally assigned, and exact/global-margin ties abstain.
@@ -447,12 +460,12 @@ def compute_selected_assignment(
             [(d, fidx, g) for d, g, fidx in available],
             margin=assignment_margin if assignment_margin is not None else 0.0)
         margin_evidence['tier'] = reason
-        uncalibrated_multi = not single_person and assignment_margin is None
-        uncalibrated_route = uncalibrated_multi or uncalibrated_single_competition
         margin_evidence['margin_calibrated'] = assignment_margin is not None
         margin_evidence['assignment_status'] = (
-            'withheld_uncalibrated' if uncalibrated_route else
-            'single_person' if single_person else 'evaluated')
+            'withheld_uncalibrated' if any(
+                withheld(fidx, g) for _d, g, fidx in available) else
+            'single_person' if single_person else
+            'evaluated' if assignment_margin is not None else 'uncontested')
         result.assignment_margin_evidence.append(margin_evidence)
         result.ambiguous_faces.update(ambiguous_faces)
         result.ambiguous_persons.update(ambiguous_persons)
@@ -462,18 +475,18 @@ def compute_selected_assignment(
         for d, g, fidx in available:
             if fidx in ambiguous_faces or g in ambiguous_persons:
                 result.assignment_decisions[(fidx, g)] = REFUSED_AMBIGUOUS
-            elif uncalibrated_route and not (0 <= source_of[g] < num_sources):
+            elif withheld(fidx, g) and not (0 <= source_of[g] < num_sources):
                 result.assignment_decisions[(fidx, g)] = REFUSED_NO_SOURCE
                 result.reasons.setdefault(fidx, REFUSED_NO_SOURCE)
-            elif uncalibrated_route:
+            elif withheld(fidx, g):
                 result.assignment_decisions[(fidx, g)] = REFUSED_MARGIN_UNCALIBRATED
                 result.reasons[fidx] = REFUSED_MARGIN_UNCALIBRATED
             elif (fidx, g) not in chosen_pairs:
                 result.assignment_decisions[(fidx, g)] = REFUSED_GLOBAL_CONFLICT
         distance_by_pair = {(fidx, g): d for d, g, fidx in available}
-        if uncalibrated_route:
-            continue
         for fidx, g in sorted(pairs, key=lambda pair: distance_by_pair[pair]):
+            if withheld(fidx, g):
+                continue
             claimed_faces.add(fidx)
             claimed_persons.add(g)
             src_index = selected_index if single_person else rank[g]

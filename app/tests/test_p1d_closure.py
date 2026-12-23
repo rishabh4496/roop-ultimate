@@ -12,7 +12,7 @@ APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, APP)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from roop import safe_archive  # noqa: E402
+from roop import faceset_v2, safe_archive  # noqa: E402
 from roop.faceset_v2 import METADATA_MEMBER, read_faceset_archive, write_faceset_v2  # noqa: E402
 from roop.FaceSet import FaceSet  # noqa: E402
 from test_faceset_v2 import _face, _image  # noqa: E402
@@ -82,6 +82,61 @@ class UnzipPublishTest(unittest.TestCase):
             safe_archive.unzip(archive, target)
             with open(os.path.join(target, "ref.png"), "rb") as fh:
                 self.assertEqual(fh.read(), b"NEW")
+
+
+class HostileArchiveTest(unittest.TestCase):
+    """Found by fuzzing: each of these escaped as another exception type, or was accepted."""
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.good, self.bad = os.path.join(td.name, "good.fsz"), os.path.join(td.name, "bad.fsz")
+        fs = FaceSet()
+        fs.faces = [_face(70)]
+        write_faceset_v2(self.good, fs, [_image(20)], source_name="p", min_quality=0.0)
+
+    def _rejected(self):
+        with self.assertRaises(ValueError):
+            read_faceset_archive(self.bad)
+
+    def test_wrong_field_types(self):
+        for field, value in (("version", None), ("integrity", [1]), ("identity_details", 5), ("dermal_patch", {"texture": 5})):
+            _rewrite(self.good, self.bad, lambda meta: meta.__setitem__(field, value))
+            with self.subTest(field=field):
+                self._rejected()
+        for field in ("identity", "geometry", "identity_details"):
+            _rewrite(self.good, self.bad, lambda meta: meta["sources"][0].__setitem__(field, 5))
+            with self.subTest(source_field=field):
+                self._rejected()
+
+    def test_deeply_nested_json(self):
+        with zipfile.ZipFile(self.bad, "w") as z:
+            z.writestr(METADATA_MEMBER, "[" * 100000)
+        self._rejected()
+
+    def test_corrupt_deflate_stream(self):
+        with zipfile.ZipFile(self.good) as z:
+            info = z.getinfo("0.png")
+            start = info.header_offset + 30 + len(info.filename)
+        data = bytearray(open(self.good, "rb").read())
+        data[start:start + 8] = b"\xff" * 8
+        with open(self.bad, "wb") as fh:
+            fh.write(data)
+        self._rejected()
+
+    def test_archive_whose_directory_claims_no_members(self):
+        data = bytearray(open(self.good, "rb").read())
+        end = data.rindex(b"PK\x05\x06")
+        data[end + 8:end + 20] = bytes(12)
+        with open(self.bad, "wb") as fh:
+            fh.write(data)
+        self._rejected()
+
+    def test_small_png_that_decodes_to_too_many_pixels(self):
+        with mock.patch.object(faceset_v2, "MAX_REFERENCE_PIXELS", 10):
+            with self.assertRaisesRegex(ValueError, "too large"):
+                faceset_v2.read_faceset_reference_images(self.good)
+        self.assertEqual(len(faceset_v2.read_faceset_reference_images(self.good)), 1)
 
 
 if __name__ == "__main__":

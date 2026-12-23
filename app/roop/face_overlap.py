@@ -283,7 +283,7 @@ def _same_face(claim_a, claim_b):
     return False
 
 
-def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None):
+def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None, contest=None):
     """Ownership fields for `faces`, as ``{index: FaceRegion}``.
 
     `order` is the sequence in which the caller will paint them, back to front,
@@ -307,6 +307,9 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None)
     Indices are positions in `faces`; a face with no usable geometry, or one
     whose claim lands off-frame, is simply absent from the mapping and pastes
     unrestricted as before.
+
+    `contest`, if a dict is passed, receives the claims and fields decided here,
+    so `actor_territory` can answer for one face afterwards without redoing them.
     """
     if not ENABLED or faces is None or len(faces) < 2:
         return None
@@ -378,6 +381,9 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None)
                         claims[i] = None
                         break
 
+    if contest is not None:
+        contest.update(claims=claims, fields=[])
+
     hot = set()
     for i in range(len(claims)):
         if claims[i] is None:
@@ -443,7 +449,7 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None)
         radii = [claims[i][2] for i in comp]
         r_ref = float(np.exp(np.mean(np.log(radii))))
 
-        fields = {}
+        fields, depths, hulls = {}, {}, {}
         for i in sorted(comp):
             pts, _, r = claims[i]
             m = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
@@ -455,10 +461,10 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None)
             # Depth relative to this face's OWN size: without the normalisation a
             # big face is deeper everywhere simply for being big, and would take the
             # whole of a small face standing in front of it.
-            field = (inside - outside) / r
-            if depth_bias:
-                field += depth_bias * float(np.log2(r / r_ref))
-            fields[i] = field
+            depths[i], hulls[i] = (inside - outside) / r, m
+            fields[i] = depths[i] + depth_bias * float(np.log2(r / r_ref)) if depth_bias else depths[i]
+        if contest is not None:
+            contest['fields'].append((x0, y0, depths, hulls))
 
         if len(fields) < 2:
             continue
@@ -473,9 +479,16 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None)
             own = np.ones_like(field)
             # Against faces ALREADY painted: stop at the boundary.
             earlier = [f for j, f in fields.items()
-                       if j != i and paint_pos.get(j, -1) < paint_pos[i]]
+                       if j in painted and paint_pos[j] < paint_pos[i]]
             if earlier:
                 own *= np.clip(0.5 + (field - _best(earlier)) / band, 0.0, 1.0)
+            # Against faces NEVER painted: the whole ramp stays on this side, so no
+            # pixel of theirs is mixed (see actor_territory). Without the depth bias:
+            # "bigger is nearer" is a guess, and it handed a big swapped face skin
+            # that only the small face beside it covers.
+            unpainted = [d for j, d in depths.items() if j not in painted]
+            if unpainted:
+                own *= np.clip((depths[i] - _best(unpainted)) / band, 0.0, 1.0)
             # Against faces STILL TO COME: carry on one band past the boundary.
             later = [f for j, f in fields.items()
                      if j != i and paint_pos.get(j, -1) > paint_pos[i]]
@@ -484,3 +497,34 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None)
             regions[i] = FaceRegion(x0, y0, x1, y1, own.astype(np.float32))
 
     return regions if regions else None
+
+
+def actor_territory(contest, index, painted, frame_shape):
+    """The pixels that belong to an UNPAINTED face, as ``(x, y, bool mask)`` or None.
+
+    `painted` holds the indices that were really painted. Inside this face's own
+    outline it keeps every pixel no painted face is strictly deeper in, so a tie
+    is its own. None when the face has no usable claim: no geometry, off-frame, or
+    dropped by build_regions as a second box on a face that has one already.
+    """
+    claims = contest.get('claims')
+    if claims is None or claims[index] is None:
+        return None
+    for x, y, depths, hulls in contest['fields']:
+        if index in depths:
+            bx, by, bw, bh = cv2.boundingRect(hulls[index])
+            box = slice(by, by + bh), slice(bx, bx + bw)
+            mask = hulls[index][box] > 0
+            for j in painted:
+                if j in depths:
+                    mask &= depths[index][box] >= depths[j][box]
+            return (x + bx, y + by, mask) if mask.any() else None
+    pts = claims[index][0]
+    x, y, w, h = cv2.boundingRect(pts)
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(frame_shape[1], x + w), min(frame_shape[0], y + h)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    mask = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
+    cv2.fillConvexPoly(mask, pts - np.array([x0, y0], dtype=np.int32), 1)
+    return (x0, y0, mask > 0) if mask.any() else None

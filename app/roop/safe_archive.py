@@ -9,6 +9,7 @@ import struct
 import tempfile
 import unicodedata
 import zipfile
+import zlib
 
 
 _ZIP_MAX_ARCHIVE_BYTES = 512 * 1024 * 1024   # matches safe_paths' faceset upload cap
@@ -149,8 +150,8 @@ def _zip_member_path(info):
             raise ValueError(f"ZIP member has a non-portable path component: {name!r}")
         base = part.split(".", 1)[0].rstrip(" .").casefold()
         if (base in {"con", "prn", "aux", "nul"}
-                or base in {f"com{i}" for i in range(1, 10)}
-                or base in {f"lpt{i}" for i in range(1, 10)}):
+                or base in {f"com{i}" for i in "123456789¹²³"}
+                or base in {f"lpt{i}" for i in "123456789¹²³"}):
             raise ValueError(f"ZIP member uses a reserved device name: {name!r}")
 
     mode = (info.external_attr >> 16) & 0xFFFF
@@ -179,6 +180,8 @@ def _zip_preflight(zip_file, declared_count, *, allow_extensions=None):
     infos = zip_file.infolist()
     if len(infos) != declared_count or len(infos) > _ZIP_MAX_MEMBERS:
         raise ValueError("ZIP member count does not match its directory record or exceeds the limit")
+    if not infos:
+        raise ValueError("ZIP archive has no members")
 
     allowed_exts = None
     if allow_extensions is not None:
@@ -359,11 +362,14 @@ def _open_validated_zip(path, *, allow_extensions=None):
             raise ValueError(f"ZIP archive exceeds the {_ZIP_MAX_ARCHIVE_BYTES}-byte limit")
         declared_count = _zip_eocd_limits(archive_handle, opened_stat.st_size)
         archive_handle.seek(0)
-        with zipfile.ZipFile(archive_handle, "r") as zip_file:
-            entries, expanded_total = _zip_preflight(
-                zip_file, declared_count, allow_extensions=allow_extensions
-            )
-            yield zip_file, entries, expanded_total
+        try:
+            with zipfile.ZipFile(archive_handle, "r") as zip_file:
+                entries, expanded_total = _zip_preflight(
+                    zip_file, declared_count, allow_extensions=allow_extensions
+                )
+                yield zip_file, entries, expanded_total
+        except (zlib.error, EOFError, NotImplementedError, RecursionError) as exc:
+            raise ValueError("ZIP is corrupt, uses an unsupported feature or is nested too deeply") from exc
 
 
 @contextlib.contextmanager

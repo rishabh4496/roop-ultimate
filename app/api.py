@@ -39,6 +39,8 @@ from fastapi.responses import JSONResponse, StreamingResponse, Response
 import api_state as state
 from source_gallery import (
     _mask_offsets_from_cfg,
+    _shrink_for_thumb,
+    _source_thumbs,
     _sources_append,
     _sources_pop,
     _sources_move,
@@ -49,7 +51,9 @@ from source_gallery import (
     _ingest_faceset,
     face_pose_label,
     add_reference_folder,
+    missing_reason,
     revoke_source,
+    source_digests,
     rebake_source,
     relink_source,
     remove_source_cache,
@@ -807,6 +811,12 @@ def _project_sources():
             raise ValueError(
                 f"source faceset {index + 1} has no reloadable file; save it to the faceset library first")
         identity = _project_checkpoint.file_identity(path, defer_hash=True)
+        # Record the bytes this faceset was loaded from: if the file was replaced since,
+        # finalize_inputs then refuses the render instead of approving a face nobody rendered.
+        loaded_sha256 = getattr(faceset, "_source_sha256", None)
+        if loaded_sha256:
+            identity["sha256"] = loaded_sha256
+            identity.pop("sha256_pending", None)
         # The person->source mapping is keyed by this id.  Restoring a
         # multi-face image without it re-created ids as the bare path, so the
         # saved mapping matched nothing and every person silently skipped.
@@ -993,6 +1003,8 @@ def _create_preview_consent_session(processing_request, target_path):
             return None, "mapped preview source is unavailable"
         source_path = str(source.get("path") or "")
         identity = _project_checkpoint.file_identity(source_path)
+        if source.get("sha256") and source["sha256"] != identity["sha256"]:
+            return None, "mapped preview source changed on disk since it was loaded"
         source_key = _consent_source_key(source_id)
         digest = consent_record.input_set_sha256(
             target_sha256=target["sha256"],
@@ -2512,7 +2524,7 @@ def get_state():
     desync = _sources_desync()
     return {
         **({"desync": desync} if desync else {}),
-        "source_faces": [_rgb_to_dataurl(t) for t in ui_globals.ui_input_thumbs],
+        "source_faces": _source_thumbs(),
         "source_faces_info": _get_source_faces_info(),
         **_target_context_payload(),
         "targets": targets,
@@ -2561,7 +2573,7 @@ def source_add(files: list[UploadFile] = File(...)):
                            "error": "rejected", "message": str(exc.detail)})
             continue
         try:
-            if path.lower().endswith("fsz"):
+            if path.lower().endswith(("fsz", "fsz3d")):
                 try:
                     _ingest_faceset(path)
                 except ValueError as exc:
@@ -2674,6 +2686,57 @@ def source_select(payload: dict = Body(...)):
     with _target_context_lock:
         _save_active_target_context_locked()
     return {"selected": state.selected_input_face_index}
+
+
+@app.get("/api/source/inventory")
+def source_inventory():
+    """Versioned source DTO: no path, vector or landmark (docs/FACESET_V2.md, "Source inventory")."""
+    from roop import consent_record
+    from roop.engine3d.capabilities import bridge_capability
+
+    now = datetime.now(timezone.utc).isoformat()
+    authorized = collections.Counter(
+        key for project in _project_checkpoint.list_projects()
+        for key in {source for record in project.get("consent_records") or []
+                    if consent_record.still_valid(record, now=now)
+                    for source in (record.get("source_mapping") or {}).values()})
+    sources = []
+    loaded = zip(list(roop_globals.INPUT_FACESETS), _get_source_faces_info(), list(ui_globals.ui_input_thumbs))
+    for index, (fs, info, thumb) in enumerate(loaded):
+        local_id = _consent_source_key(info["id"])
+        reason = missing_reason(fs)
+        if not getattr(fs, "_thumb_token", None):
+            fs._thumb_token = secrets.token_urlsafe(16)
+        sources.append({
+            "index": index,
+            "local_id": local_id,
+            "name": info["name"],
+            "poses": info["poses"],
+            # Only a V2 archive measures quality; an empty list means "not measured".
+            "quality": [(entry.get("quality") or {}).get("score")
+                        for entry in getattr(fs, "face_metadata", None) or []],
+            "supported_engines": ["2d"] if info["count"] and reason is None else [],
+            "missing_reason": reason,
+            "content_pinned": bool(getattr(fs, "_source_sha256", None)),
+            "authorization": {"scope": "project", "active_projects": authorized[local_id]},
+            "thumbnail": None if thumb is None else f"/api/source/thumb/{fs._thumb_token}",
+        })
+    bridge = bridge_capability(bool(getattr(roop_globals.CFG, "engine3d_bridge_enabled", False)))
+    return {"contract": "roop-source-inventory", "version": 1, "sources": sources,
+            # Every archive the loader accepts has geometry_tier "none".
+            "geometry": {"tier": "none", "active": bridge.active, "reason": bridge.reason}}
+
+
+@app.get("/api/source/thumb/{token}")
+def source_thumb(token: str):
+    """One loaded source's thumbnail. The token lives on the loaded entry, so it dies when that is removed or rebaked."""
+    for fs, thumb in zip(list(roop_globals.INPUT_FACESETS), list(ui_globals.ui_input_thumbs)):
+        known = getattr(fs, "_thumb_token", None)
+        if known and thumb is not None and secrets.compare_digest(known.encode(), token.encode()):
+            ok, jpg = cv2.imencode(".jpg", cv2.cvtColor(_shrink_for_thumb(thumb), cv2.COLOR_RGB2BGR))
+            if ok:
+                return Response(jpg.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    raise HTTPException(status_code=404, detail="no such thumbnail")
 
 
 @app.post("/api/source/revoke")
@@ -6689,7 +6752,6 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             except Exception as _degrade_error:
                 _swallowed("api.py:3061", _degrade_error, "fallback continued")
                 pass
-        _clear_output_folder(has_checkpoint)
 
         enhancer = payload.get("enhancer", roop_globals.CFG.selected_enhancer)
         selection_state = processing_request["selection_state"]
@@ -6924,6 +6986,8 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             # API outputs can be modified by the optional post-swap passes. The final
             # detached receipt is committed only after those passes finish.
             defer_provenance=True,
+            # Only now: an engine that cannot load must not cost the user the previous results.
+            on_engines_ready=lambda: _clear_output_folder(has_checkpoint),
             cancelled=lambda: bool(_stop_requested["flag"]))
 
         # batch_process_regular can return at its cancellation guard before
@@ -6938,6 +7002,9 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         # A swallowed detector exception writes frames through unswapped; say so in the job log, not only the console.
         for _kind, _detail in detector_failure_signatures():
             _push_log(f"DETECTOR FAILED on at least one frame, which was left unswapped: {_kind}: {_detail}", force=True)
+
+        for _line in (getattr(roop_globals, "last_needs_review", None) or []):
+            _push_log(_line, force=True)
 
         # Stage 4 (roop/finalize_output.py): a render whose output failed verification is a FAILED job, not a
         # COMPLETED one. The intermediate video was kept; the post-passes below would run on a missing file.
@@ -7970,6 +8037,7 @@ _routes_queue._activate_target = _activate_target_media
 _routes_queue._ensure_target_media_id = _ensure_target_media_id
 _routes_queue._benchmark_running = lambda: bool(_benchmark_state["running"])
 _routes_queue._selection_invalidation = _selection_invalidation_for_active_context
+_routes_queue._source_digests = source_digests
 _routes_queue.load()
 
 # Helpers that left with their route groups but are still called by code that

@@ -61,6 +61,29 @@ def should_emit_frame(window, index):
     return window is None or window[0] <= index < window[1]
 
 
+def _publish_faces(mgr, video, frame_start, fps):
+    """Keep this video's per-face record for the review list and say in the job log what was left unswapped."""
+    ledger, mgr.face_ledger = mgr.face_ledger, None
+    if ledger is None:
+        return
+    import roop.globals
+    from roop import face_ledger
+    from roop.degrade import swallowed as _swallowed
+    try:
+        ledger.generation = mgr._dispatch_epoch
+        times = mgr._frame_times
+        report = face_ledger.build_report(ledger, video, frame_start, int(mgr.total_frames or 0), fps, times)
+        kept = getattr(roop.globals, 'last_face_ledgers', None) or []
+        roop.globals.last_face_ledgers = [*kept, {
+            'report': report, 'ledger': ledger, 'frame_start': frame_start, 'fps': fps, 'times': times}]
+        lines = face_ledger.review_lines(report)
+        for line in lines:
+            print(f'[Review] {line}', flush=True)
+        roop.globals.last_needs_review = [*(getattr(roop.globals, 'last_needs_review', None) or []), *lines]
+    except Exception as exc:
+        _swallowed('roop/procmgr_batch.py:publish_faces', exc, 'review list left out for this video')
+
+
 class BatchProcessingMixin:
     """Own the per-clip batch lifecycle separately from face operations."""
 
@@ -133,6 +156,10 @@ class BatchProcessingMixin:
         self._stab_active = False
         self._parallel_stab = False
         self._stab_chunk_queue_capacity = None
+        # Real frame times of a variable-rate clip (set once its timestamps are read); None = evenly spaced.
+        self._frame_times = self._frame_rates = None
+        self._time_breaks = frozenset()
+        self.face_ledger = None
         # fps is otherwise a local parameter never retained on self — lip-sync
         # needs it alongside self._tls.frame_idx to map a frame to a timestamp
         # in the driving audio (see roop.lipsync_audio.frame_time).
@@ -810,6 +837,13 @@ class BatchProcessingMixin:
         # bounded worker count above. GPU context limits do not force the host
         # writer/compositor to collapse to one worker.
         self.total_frames = frame_count
+        if not is_awebp:                        # after the resume shift: frame 0 is the first frame of THIS run
+            from roop import vfr_timing
+            from roop.temporal_stabilizer import frame_rates
+            self._frame_times = vfr_timing.frame_times(
+                vfr_timing.probe_source_timing(source_video), frame_start, frame_count)
+            if self._frame_times is not None:
+                self._frame_rates, self._time_breaks = frame_rates(self._frame_times, fps)
         self._distributed_emit = None
         raw_emit = os.environ.get('ROOP_DISTRIBUTED_EMIT')
         if raw_emit:
@@ -874,6 +908,7 @@ class BatchProcessingMixin:
         self._trajectory = None
         # What the pre-pass reports about itself is this job's, never the previous job's.
         self._prepass_schedule = {}
+        self._needs_review = None
         self._flow_backend_name = None
         self._prepass_filter = None
         if not _sparse_active:
@@ -1084,6 +1119,9 @@ class BatchProcessingMixin:
                     flow_backend=None if _stage2_restored else getattr(self, '_flow_backend_name', None),
                     landmark_filter=None if _stage2_restored else getattr(self, '_prepass_filter', None),
                     trajectory_faces=len(getattr(self, '_trajectory', None) or ()) or None)
+            from roop.rescue_budget import publish_review
+            publish_review(None if _stage2_restored or _prepass_failed else self._needs_review,
+                           frame_start, source_video)
             if _stage2_restored and not _prepass_failed:
                 _st.restored(_st.STAGE_2_ACTIVE_PREPASS)
             else:
@@ -1095,7 +1133,9 @@ class BatchProcessingMixin:
         _main_lbl = "3/3" if (_sparse_active and _prepass_active) else ("2/2" if (_sparse_active or _prepass_active) else "Main")
         print(f"[Pipeline] === Stage {_main_lbl}: Main Processing ===", flush=True)
         _st.enter(_st.STAGE_3_MAIN_SWAP, self.total_frames)
-        _swaps_at_stage3 = self.total_swaps
+        _swaps_at_stage3 = self.total_swaps - self.total_withheld
+        from roop.face_ledger import FaceLedger
+        self.face_ledger = FaceLedger(mode=self.options.swap_mode)
         # The sequential writer thread increments this per frame and nothing cleared it, so a second render on the
         # same ProcessMgr compared 2N encoded frames against N expected in the parity assertion below. None, not 0:
         # the other paths never touch it and the assertion falls back to the writer's own count for None.
@@ -1268,7 +1308,8 @@ class BatchProcessingMixin:
             self._track_assignments = None
             self._track_source_map = None
             self._lipsync_audio = None
-            _st.put(_st.STAGE_3_MAIN_SWAP, faces_swapped=int(self.total_swaps - _swaps_at_stage3))
+            _publish_faces(self, source_video, frame_start, fps)
+            _st.put(_st.STAGE_3_MAIN_SWAP, faces_swapped=int(self.total_swaps - self.total_withheld - _swaps_at_stage3))
             _st.leave(_st.STAGE_3_MAIN_SWAP, ok=sys.exc_info()[1] is None and self._writer_error is None)
             try:
                 _stage3_line = _st.stage3_line(getattr(self, 'total_frames', None))

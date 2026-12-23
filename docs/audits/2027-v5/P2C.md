@@ -31,3 +31,30 @@ No per-check evidence files exist under docs/audits/2027-v5/evidence/checks/ for
 - Real multi-actor / bystander-intrusion clips and independent human review (L4).
 - Default w600k recognition artifact stays blocked/incompatible; no restricted fallback.
 - Earlier independent review FAIL was on the pre-fix snapshot; not re-run under the lenient bar (single-agent self-check).
+
+## Follow-up, 2026-12-22 (branch `v5-p2c`)
+
+**Disposition:** still `PASS_WITH_LIMITS`. The hash-bound receipt and ledger are unchanged; this section is not a new receipt.
+Contract for P2D and P3: `docs/TRACK_PERMISSION.md`.
+
+| Defect | Fix | Test |
+|---|---|---|
+| Previews, image batches and rotated retries never swapped: no frame number, so permission was refused | each still call gets its own number | `test_p2c_still_paths.py` |
+| With no tracking scan, two or more selected people were never swapped | uncontested pairs bind; contested pairs stay withheld | `test_selected_face_regression.py`, `test_p2c_bystander_properties.py` |
+| The live tracker kept its tracks across a cut or a backwards seek | `FaceTracker.flush_state` | `test_face_tracker.py`, `test_dispatch_tracker_ordering.py` |
+| Faces matched but not painted were reported as swapped | withheld and undone swaps are subtracted | `test_swap_audit.py`, `test_track_permission.py` |
+| A recogniser change after the permission stamp was accepted | refused as `identity_namespace_changed` | `test_track_permission.py` |
+| The six track states did not exist | `TrackStatus`, reported in the swap audit | `test_track_permission.py` |
+
+Earlier review findings: P2C-01 (single-person near tie) and P2C-02 (uncalibrated margin binding a track) are closed in code and
+tested. P2C-03 (no covariance in the scan's motion term) remains open.
+
+Independent review of this change found six defects. Two could paint the wrong person and are fixed, as are the counting and
+recogniser gaps. Two are documented limits: cuts are only detected by the tracking scan or while stabilization is on, and track
+ids are unique only within one worker's block.
+
+Decision matrices (synthetic, 12 cases, written by `tools/p2c_decision_matrices.py`), in `evidence/matrices/`:
+`P2C.association-matrix.synthetic.20261222.json` and `P2C.eligible-swap-matrix.synthetic.20261222.json`.
+
+**UNVERIFIED / NOT RUN:** real multi-person clips, any GPU render including the regression benchmark, calibrated margins, FAR/FRR,
+HOTA/IDF1 (no consented calibration set, and no scorer was written without one), and the optional anchor fusion (not built).

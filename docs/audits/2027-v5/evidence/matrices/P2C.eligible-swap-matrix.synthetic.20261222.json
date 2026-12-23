@@ -1,0 +1,170 @@
+{
+ "evidence": "synthetic distances, no real faces",
+ "identity_gate": 0.5,
+ "hold_gate": 0.75,
+ "margin_calibrated": false,
+ "cases": {
+  "none_selected": [
+   {
+    "face": 0,
+    "source": null,
+    "swap": false,
+    "reason": "refused: over the identity threshold"
+   }
+  ],
+  "one_actor": [
+   {
+    "face": 0,
+    "source": 0,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   }
+  ],
+  "one_actor_and_bystander": [
+   {
+    "face": 0,
+    "source": 0,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   },
+   {
+    "face": 1,
+    "source": null,
+    "swap": false,
+    "reason": "refused: over the identity threshold"
+   }
+  ],
+  "one_actor_lookalike_bystander": [
+   {
+    "face": 0,
+    "source": null,
+    "swap": false,
+    "reason": "refused: assignment margin is uncalibrated"
+   },
+   {
+    "face": 1,
+    "source": null,
+    "swap": false,
+    "reason": "refused: assignment margin is uncalibrated"
+   }
+  ],
+  "two_actors_and_bystander": [
+   {
+    "face": 0,
+    "source": 0,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   },
+   {
+    "face": 1,
+    "source": 1,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   },
+   {
+    "face": 2,
+    "source": null,
+    "swap": false,
+    "reason": "refused: over the identity threshold"
+   }
+  ],
+  "two_actors_one_contested_by_bystander": [
+   {
+    "face": 0,
+    "source": 0,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   },
+   {
+    "face": 1,
+    "source": null,
+    "swap": false,
+    "reason": "refused: assignment margin is uncalibrated"
+   },
+   {
+    "face": 2,
+    "source": null,
+    "swap": false,
+    "reason": "refused: assignment margin is uncalibrated"
+   }
+  ],
+  "two_actors_exact_tie": [
+   {
+    "face": 0,
+    "source": null,
+    "swap": false,
+    "reason": "refused: global identity assignment is ambiguous"
+   },
+   {
+    "face": 1,
+    "source": null,
+    "swap": false,
+    "reason": "refused: global identity assignment is ambiguous"
+   }
+  ],
+  "three_actors": [
+   {
+    "face": 0,
+    "source": 0,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   },
+   {
+    "face": 1,
+    "source": 1,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   },
+   {
+    "face": 2,
+    "source": 2,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   }
+  ],
+  "second_actor_has_no_source": [
+   {
+    "face": 0,
+    "source": 0,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   },
+   {
+    "face": 1,
+    "source": null,
+    "swap": false,
+    "reason": "refused: no source faceset for that person"
+   }
+  ],
+  "actor_drifts_on_a_bound_track": [
+   {
+    "face": 0,
+    "source": 0,
+    "swap": true,
+    "reason": "swapped (track continuity)"
+   },
+   {
+    "face": 1,
+    "source": 1,
+    "swap": true,
+    "reason": "swapped (identity match)"
+   }
+  ],
+  "track_bound_to_the_other_actor": [
+   {
+    "face": 0,
+    "source": null,
+    "swap": false,
+    "reason": "refused: over the identity threshold"
+   }
+  ],
+  "crop_shared_with_neighbour": [
+   {
+    "face": 0,
+    "source": null,
+    "swap": false,
+    "reason": "refused: crop shared with the face beside it"
+   }
+  ]
+ }
+}

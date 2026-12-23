@@ -60,6 +60,33 @@ def _analyze_output_frame(img, src_embs):
             sim = None
     return {"emb": emb, "sharp": sharp, "sim": sim}
 
+@router.get("/api/quality/exceptions")
+def quality_exceptions():
+    """Per video of the last render: what became of its frames, and the ranges where a face was left unswapped.
+
+    An empty list means nothing was recorded (no render since start, or one that ran frame by frame through
+    files or in worker processes), not that nothing went wrong."""
+    return {"videos": [entry["report"] for entry in getattr(roop_globals, "last_face_ledgers", None) or []]}
+
+
+@router.get("/api/quality/events")
+def quality_events(frame: int, video: int = 0):
+    """The QualityEvents of one frame (1-based, as in the exception ranges)."""
+    from dataclasses import asdict
+    from roop.face_ledger import frame_events
+    entries = getattr(roop_globals, "last_face_ledgers", None) or []
+    if not 0 <= video < len(entries):
+        return JSONResponse(status_code=404, content={"message": "No render on record for that video"})
+    entry = entries[video]
+    index = frame - 1 - entry["frame_start"]
+    events = []
+    if 0 <= index < entry["report"]["frames"]:
+        events = frame_events(entry["ledger"], index, entry["frame_start"], entry["fps"], entry["times"])
+    if not events:
+        return JSONResponse(status_code=404, content={"message": "That frame was not recorded"})
+    return {"events": [asdict(event) for event in events]}
+
+
 @router.post("/api/quality/analyze")
 def quality_analyze(payload: dict = Body(...)):
     """Post-run quality report: identity likeness vs the source, sharpness,

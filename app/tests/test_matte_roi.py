@@ -362,7 +362,7 @@ def test_nonfinite_composite_without_plate_leaves_target_untouched(monkeypatch):
 def test_process_face_passes_plate_to_both_paste_paths():
     with open(os.path.join(APP, "roop", "ProcessMgr.py"), encoding="utf-8") as fh:
         source = fh.read()
-    assert source.count("stage4=stage4_layer, original_plate=plate)") == 2
+    assert source.count("stage4=stage4_layer, original_plate=plate,") == 2
 
 
 def load_tests(loader, tests, pattern):

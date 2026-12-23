@@ -35,6 +35,7 @@ plate rather than from the half-finished composite.
 
 import os
 import sys
+import types
 import unittest
 
 import numpy as np
@@ -222,6 +223,8 @@ class UnswappedBystanders(unittest.TestCase):
         """The wiring, not the geometry: `_composite_faces` has to be given the
         unmatched faces, or none of the above is reachable from a real render."""
         mgr = ProcessMgr.__new__(ProcessMgr)
+        mgr._tls = types.SimpleNamespace(frame_idx=0)
+        mgr._dispatch_epoch = 1
         painted = []
         mgr.process_face = lambda i, f, frame, plate=None, region=None: (
             painted.append(region) or frame)
@@ -591,13 +594,9 @@ class SwapFacesPaintsOnlyAtTheEnd(unittest.TestCase):
         calls = [ln.strip() for ln in body.splitlines()
                  if 'self.process_face(' in ln]
         self.assertEqual(
-            len(calls), 1,
-            'swap_faces may only call process_face once — the "first" mode, '
-            'which has a single face. Every other mode collects its matches and '
-            f'hands them to _composite_faces. Found: {calls}')
-        self.assertIn('plate=frame', calls[0],
-                      'even the single-face path must name its plate, or the '
-                      'next reader assumes frame is both')
+            calls, [],
+            'every mode hands its matches to _composite_faces, which is where the '
+            'faces that are not swapped keep their pixels')
 
 
 if __name__ == '__main__':

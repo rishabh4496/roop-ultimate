@@ -274,17 +274,17 @@ def facemgr_faceset(file: UploadFile = File(...)):
     fm_faces.clear()
     global fm_mean_embedding
     fm_mean_embedding = None
-    if path.lower().endswith("fsz"):
+    if path.lower().endswith(("fsz", "fsz3d")):
         unzipfolder = os.path.join(os.environ.get("TEMP", API_TEMP), "faceset")
         if os.path.isdir(unzipfolder):
             shutil.rmtree(unzipfolder, ignore_errors=True)
         os.makedirs(unzipfolder, exist_ok=True)
         util.unzip(path, unzipfolder)
 
-        from roop.faceset_v2 import read_faceset_archive
+        from roop.faceset_v2 import read_faceset_metadata
         metadata = None
         try:
-            metadata = read_faceset_archive(path)
+            metadata = read_faceset_metadata(path)
         except Exception as exc:
             _swallowed("routes_facemgr.py:facemgr_faceset:read_archive", exc, "metadata reading fallback")
 

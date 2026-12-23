@@ -2,7 +2,7 @@
 
 ## Decision
 
-**Stages 1–7 have isolated CPU reference modules; production asset/calibration qualification and application integration remain blocked.** `docs/3dmm_math_spec.md` is the normative coordinate/data/precision contract. `app/roop/engine3d/` is not imported by active swap paths, workers, routes, UI, or model loaders. `Pipeline3DMM` is an injected, default-off, fail-closed reference; it does not switch the application engine.
+**Stages 1–7 have isolated CPU reference modules; production asset/calibration qualification and application integration remain blocked.** `docs/3dmm_math_spec.md` is the normative coordinate/data/precision contract. `app/roop/engine3d/` is not imported by active swap paths, workers, routes, UI, or model loaders, except that a render with `engine3d_bridge_enabled` on reads `capabilities.bridge_capability` to log why the bridge is not used. `Pipeline3DMM` is an injected, default-off, fail-closed reference; it does not switch the application engine.
 
 ## Repository and workflows inspected
 
@@ -47,6 +47,15 @@ The active 3D integration seam is after target-face observations and before crop
 - TMJ slide is an asset-local engineering approximation behind an explicit qualification flag; default solver does not claim anatomical accuracy. Missing rear evidence yields degraded/lost or bounded short-gap pass-through. No hidden landmarks or yaw threshold synthesize a pose.
 - `TrackState` retains all jaw components; temporal angular/translation priors decay with confidence and reset on cuts, invalid time, long gaps, near-pi ambiguity, or predicted confidence below the configured gate. Calibration not marked `calibrated` produces degraded status.
 - This is a NumPy CPU reference using OpenCV PnP and SciPy articulation optimization. No production face model, detector mapping, eye/neck/ear rigid-anchor validation, collision/closure sweep, GPU path, renderer, or active-engine integration has been qualified.
+
+## V5 P1F corrections (2026-12-22)
+
+- All three rasterizers interpolated linearly in distorted or projectively cropped pixels. Against exact ray intersections on one synthetic triangle, depth was wrong by up to 7.6% (`k1=-0.25`, with 357 of 3,824 covered pixels missed) and up to 18.5% (projective crop). They now share `projection.triangle_pixels`; the same comparison gives errors below `2e-14` and no missed pixels. Pinhole results are unchanged. On a 9,660-face mesh at 512x512 the CPU z-buffer takes 1.2 s (was 0.8 s), or 2.8 s with distortion (was 1.0 s).
+- Points past the lens model's fold projected back inside the image and were marked valid. They are now invalid.
+- UV colour, mask and depth lookups were half a pixel off. On the five-view fixture, and UV coordinates now span the whole atlas (`u*W`, not `u*(W-1)`, which left the last row and column empty): observed coverage went from 25.12% to 39.00%, with median albedo error 0.00059 (was 0.00050). A view with neither a face mask nor an occluder mask has unknown occlusion, so it no longer contributes measured texels. The UV cache code version is now v4.4, so older caches are not reused.
+- A calibration record must also match the shot's `rectified` flag and distortion coefficients, so a distorted shot cannot qualify as distortion-free. The record's `verifier` must be text.
+- Any malformed input or stage exception returns the untouched plate; only an invalid frame raises. Stages receive read-only views of the plate, the previous plate, the protection mask and both identities. Protected pixels keep the plate's own precision.
+- Still blocked, unchanged: no licensed head asset, UV map, detector landmark map or calibrated shot exists, so nothing here is qualified for production.
 
 ## Test baseline and Stage 1 checks
 

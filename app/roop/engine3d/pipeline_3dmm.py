@@ -10,12 +10,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from typing import Mapping, Protocol, Sequence
 
 import numpy as np
 from numpy.typing import NDArray
 
+from ..degrade import swallowed as _swallowed
 from .capabilities import CapabilityRegistry
 from .checkpoint import CheckpointIdentity, deterministic_rng_seed
 from .contracts import (
@@ -140,6 +141,18 @@ _REQUIRED_COMPONENTS = (
 )
 
 
+def _read_only(array: NDArray) -> NDArray:
+    """A view stages cannot write through, so a faulty stage fails instead of altering the caller's data."""
+    view = np.asarray(array).view()
+    view.setflags(write=False)
+    return view
+
+
+def _read_only_identity(identity: IdentityState) -> IdentityState:
+    return replace(identity, **{item.name: _read_only(getattr(identity, item.name)) for item in fields(identity)
+                                if isinstance(getattr(identity, item.name), np.ndarray)})
+
+
 def _finite_buffers(buffers: object, image_shape: tuple[int, int]) -> bool:
     if not isinstance(buffers, RenderBuffers):
         return False
@@ -161,7 +174,7 @@ def _passthrough(frame_rgb: NDArray, status: str, reason: str) -> tuple[RenderBu
     """Build a zero-coverage buffer whose RGB samples exactly preserve linear input."""
     frame = np.asarray(frame_rgb)
     height, width = frame.shape[:2]
-    rgb = frame
+    rgb = frame.copy()
     zero = np.zeros((height, width), dtype=np.float32)
     buffers = RenderBuffers(
         linear_rgb=rgb,
@@ -245,9 +258,10 @@ def _verified_record(path: str | None, digest: str | None) -> tuple[dict | None,
         return None, "record sha256 does not match the declared digest"
     try:
         record = json.loads(payload.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return None, "record is not valid JSON"
-    if not isinstance(record, dict) or not str(record.get("verifier") or "").strip():
+    verifier = record.get("verifier") if isinstance(record, dict) else None
+    if not isinstance(verifier, str) or not verifier.strip():
         return None, "record does not name a verifier"
     return record, None
 
@@ -262,12 +276,17 @@ def _calibration_evidence_reason(calibration: Calibration | None) -> str | None:
         evidence_k = np.asarray(record["K"], dtype=float)
         calibration_k = np.asarray(calibration.K, dtype=float)
         same_k = evidence_k.shape == calibration_k.shape and np.allclose(evidence_k, calibration_k)
+        # A lens the record measured must not be claimed as rectified or distortion-free.
+        lens, claimed = record["distortion"], calibration.distortion
+        same_lens = record["rectified"] is calibration.rectified and (
+            lens is None if claimed is None else
+            np.array_equal(np.asarray(lens, dtype=float), np.asarray(claimed, dtype=float)))
     except (KeyError, TypeError, ValueError, OverflowError):
-        same_k = False
+        same_k = same_lens = False
     image_size = record.get("image_size")
     if (record.get("shot_id") != calibration.shot_id
             or not isinstance(image_size, list)
-            or image_size != list(calibration.image_size) or not same_k):
+            or image_size != list(calibration.image_size) or not same_k or not same_lens):
         return "camera calibration evidence does not match the shot"
     return None
 
@@ -346,7 +365,22 @@ class Pipeline3DMM:
             raise ValueError("frame_rgb must be finite")
         if np.any((frame < 0.0) | (frame > 1.0)):
             raise ValueError("linear frame_rgb values must be in [0,1]")
-        policy = context or PipelineContext()
+        try:
+            return self._render(_read_only(frame), source_identity, target_track, calibration,
+                                components or self._components, context or PipelineContext())
+        except Exception as exc:  # any malformed input or stage failure must fall back to the untouched plate
+            _swallowed("roop/engine3d/pipeline_3dmm.py:render", exc, "3DMM pipeline returned the original plate")
+            return _passthrough(frame, "degraded", f"3DMM pipeline failed: {type(exc).__name__}: {exc}")
+
+    def _render(
+        self,
+        frame: NDArray,
+        source_identity: IdentityState,
+        target_track: PoseFrame,
+        calibration: Calibration,
+        selected: PipelineComponents | None,
+        policy: PipelineContext,
+    ) -> tuple[RenderBuffers, Diagnostics]:
         if type(policy.enabled) is not bool:
             return _passthrough(frame, "degraded", "pipeline policy enabled value must be bool")
         if not policy.enabled:
@@ -355,7 +389,6 @@ class Pipeline3DMM:
             return _passthrough(frame, "degraded", "camera calibration is missing or invalid")
         if frame.shape[:2] != (calibration.image_size[1], calibration.image_size[0]):
             return _passthrough(frame, "degraded", "frame dimensions do not match calibration")
-        selected = components or self._components
         if source_identity.identity_role != "source" or not source_identity.identity_id:
             return _passthrough(frame, "degraded", "source identity must be explicitly role-qualified")
         if not isinstance(target_track, PoseFrame):
@@ -384,6 +417,7 @@ class Pipeline3DMM:
         foreground = np.asarray(foreground)
         if foreground.shape != frame.shape[:2] or not np.isfinite(foreground).all() or np.any((foreground < 0) | (foreground > 1)):
             return _passthrough(frame, "degraded", "foreground protection mask is invalid")
+        foreground = _read_only(foreground)
         qualified, reason = _qualified(selected, source_identity, calibration)
         if not qualified:
             return _passthrough(frame, "unavailable", reason or "3DMM capability is unavailable")
@@ -393,103 +427,102 @@ class Pipeline3DMM:
                 frame, "unavailable", "required 3DMM stage components are missing: " + ", ".join(missing_components)
             )
 
-        target = selected.target_identity
+        source_identity = _read_only_identity(source_identity)
+        target = _read_only_identity(selected.target_identity)
+        previous_rgb = None if policy.previous_frame_rgb is None else _read_only(policy.previous_frame_rgb)
         rng_seed, seed_reason = _checkpoint_seed(
             policy.checkpoint_identity, calibration, source_identity, target, target_track
         )
         if rng_seed is None:
             return _passthrough(frame, "unavailable", seed_reason or "identity-bound random seed unavailable")
-        try:
-            # Stage order is contractual: decode/validate and target-only fit, then temporal update.
-            fitted_track, fit_diag = selected.pose_solver.solve(
-                selected.asset, target, calibration, target_track, policy.prior, track_history
+        # Stage order is contractual: decode/validate and target-only fit, then temporal update.
+        fitted_track, fit_diag = selected.pose_solver.solve(
+            selected.asset, target, calibration, target_track, policy.prior, track_history
+        )
+        if fit_diag.status not in ("valid", "ok"):
+            return _passthrough(
+                frame, fit_diag.status, fit_diag.reason or "target pose/articulation solve is not qualified"
             )
-            if fit_diag.status not in ("valid", "ok"):
-                return _passthrough(
-                    frame, fit_diag.status, fit_diag.reason or "target pose/articulation solve is not qualified"
-                )
-            current = selected.temporal.filter(
-                track_history, fitted_track, cut=target_track.cut
-            )
-            if current.status not in ("valid", "ok"):
-                return _passthrough(frame, current.status, "temporal target pose is not valid")
-            if current.track_id != target_track.track_id:
-                return _passthrough(frame, "degraded", "temporal stage changed target track identity")
+        current = selected.temporal.filter(
+            track_history, fitted_track, cut=target_track.cut
+        )
+        if current.status not in ("valid", "ok"):
+            return _passthrough(frame, current.status, "temporal target pose is not valid")
+        if current.track_id != target_track.track_id:
+            return _passthrough(frame, "degraded", "temporal stage changed target track identity")
 
-            # Geometry/appearance stages: morphology -> LBS -> raster -> relight/oral/eyes/flow.
-            shaped = np.asarray(selected.morphology.refine(selected.asset, target, current))
-            if shaped.shape != target.neutral_vertices.shape or not np.isfinite(shaped).all():
-                return _passthrough(frame, "degraded", "morphology produced invalid target geometry")
-            vertices = np.asarray(selected.skinning.deform(selected.asset, target, current, shaped))
-            if vertices.shape != target.neutral_vertices.shape or not np.isfinite(vertices).all():
-                return _passthrough(frame, "degraded", "LBS produced invalid target geometry")
-            buffers = selected.rasterizer.render(
-                selected.asset, target, current, vertices, calibration, calibration.image_size
+        # Geometry/appearance stages: morphology -> LBS -> raster -> relight/oral/eyes/flow.
+        shaped = np.asarray(selected.morphology.refine(selected.asset, target, current))
+        if shaped.shape != target.neutral_vertices.shape or not np.isfinite(shaped).all():
+            return _passthrough(frame, "degraded", "morphology produced invalid target geometry")
+        vertices = np.asarray(selected.skinning.deform(selected.asset, target, current, shaped))
+        if vertices.shape != target.neutral_vertices.shape or not np.isfinite(vertices).all():
+            return _passthrough(frame, "degraded", "LBS produced invalid target geometry")
+        buffers = selected.rasterizer.render(
+            selected.asset, target, current, vertices, calibration, calibration.image_size
+        )
+        if not _finite_buffers(buffers, frame.shape[:2]):
+            return _passthrough(frame, "degraded", "rasterizer produced invalid render buffers")
+        buffers, relight_diag = selected.relighter.apply(
+            buffers, source_identity, target, current, frame
+        )
+        if not _finite_buffers(buffers, frame.shape[:2]):
+            return _passthrough(frame, "degraded", "relighting produced invalid render buffers")
+        if relight_diag.status not in ("valid", "ok"):
+            return _passthrough(
+                frame, relight_diag.status, relight_diag.reason or "surface relight is not qualified"
             )
-            if not _finite_buffers(buffers, frame.shape[:2]):
-                return _passthrough(frame, "degraded", "rasterizer produced invalid render buffers")
-            buffers, relight_diag = selected.relighter.apply(
-                buffers, source_identity, target, current, frame
-            )
-            if not _finite_buffers(buffers, frame.shape[:2]):
-                return _passthrough(frame, "degraded", "relighting produced invalid render buffers")
-            if relight_diag.status not in ("valid", "ok"):
-                return _passthrough(
-                    frame, relight_diag.status, relight_diag.reason or "surface relight is not qualified"
-                )
-            buffers = selected.oral.apply(buffers, frame, source_identity, target, current)
-            if not _finite_buffers(buffers, frame.shape[:2]):
-                return _passthrough(frame, "degraded", "oral stage produced invalid render buffers")
-            buffers = selected.eyes.apply(selected.asset, buffers, target, current, calibration)
-            if not _finite_buffers(buffers, frame.shape[:2]):
-                return _passthrough(frame, "degraded", "eye stage produced invalid render buffers")
-            previous = max(
-                (*track_history, *((policy.prior,) if policy.prior is not None else ())),
-                key=lambda state: state.PTS,
-                default=None,
-            )
-            detail = np.asarray(selected.flow.apply(policy.previous_frame_rgb, frame, previous, current))
-            if not np.isfinite(detail).all():
-                return _passthrough(frame, "degraded", "flow stage produced non-finite detail")
+        buffers = selected.oral.apply(buffers, frame, source_identity, target, current)
+        if not _finite_buffers(buffers, frame.shape[:2]):
+            return _passthrough(frame, "degraded", "oral stage produced invalid render buffers")
+        buffers = selected.eyes.apply(selected.asset, buffers, target, current, calibration)
+        if not _finite_buffers(buffers, frame.shape[:2]):
+            return _passthrough(frame, "degraded", "eye stage produced invalid render buffers")
+        previous = max(
+            (*track_history, *((policy.prior,) if policy.prior is not None else ())),
+            key=lambda state: state.PTS,
+            default=None,
+        )
+        detail = np.asarray(selected.flow.apply(previous_rgb, frame, previous, current))
+        if not np.isfinite(detail).all():
+            return _passthrough(frame, "degraded", "flow stage produced non-finite detail")
 
-            # Candidate effects see hard protection only; fractional occlusion is applied once at final composite.
-            hard_protection = (foreground >= 1.0).astype(np.float32, copy=False)
-            optical = selected.optics.apply(
-                buffers, calibration, hard_protection, rng_seed=rng_seed
-            )
-            if not _finite_buffers(optical, frame.shape[:2]):
-                return _passthrough(frame, "degraded", "optics stage produced invalid render buffers")
-            blended = selected.blender.blend(frame, optical, source_identity, detail, current)
-            if not _finite_buffers(blended, frame.shape[:2]):
-                return _passthrough(frame, "degraded", "blend stage produced invalid render buffers")
-            final = selected.protected_composite.composite(frame, blended, foreground)
-            if not _finite_buffers(final, frame.shape[:2]):
-                return _passthrough(frame, "degraded", "3DMM output contains non-finite values")
-            protected = (foreground >= 1.0) | (final.alpha <= 0.0)
-            if np.any(protected):
-                rgb = np.array(final.linear_rgb, copy=True)
-                rgb[protected] = frame[protected]
-                alpha = np.array(final.alpha, copy=True)
-                alpha[protected] = 0.0
-                final = replace(final, linear_rgb=rgb, alpha=alpha)
-            residuals = {**fit_diag.residuals, **relight_diag.residuals}
-            residuals["source_observed_uv_coverage"] = float(np.mean(source_identity.observed_mask))
-            if source_identity.inferred_mask is not None:
-                residuals["source_inferred_uv_coverage"] = float(np.mean(source_identity.inferred_mask))
-            residuals["camera_metric_calibrated"] = 1.0
-            diagnostics = Diagnostics(
-                status="ok",
-                reason=fit_diag.reason or relight_diag.reason,
-                residuals=residuals,
-                rank=fit_diag.rank, coverage=float(np.mean(final.alpha)),
-                timings_s={**fit_diag.timings_s, **relight_diag.timings_s},
-                provider=selected.provider, memory_bytes={**fit_diag.memory_bytes, **relight_diag.memory_bytes},
-                dtype=str(final.linear_rgb.dtype), device="cpu",
-            )
-            selected.checkpoint.checkpoint(current, final, diagnostics, policy.checkpoint_data)
-            return final, diagnostics
-        except (ValueError, TypeError, FloatingPointError, np.linalg.LinAlgError) as exc:
-            return _passthrough(frame, "degraded", f"3DMM stage rejected input/output: {exc}")
+        # Candidate effects see hard protection only; fractional occlusion is applied once at final composite.
+        hard_protection = (foreground >= 1.0).astype(np.float32, copy=False)
+        optical = selected.optics.apply(
+            buffers, calibration, hard_protection, rng_seed=rng_seed
+        )
+        if not _finite_buffers(optical, frame.shape[:2]):
+            return _passthrough(frame, "degraded", "optics stage produced invalid render buffers")
+        blended = selected.blender.blend(frame, optical, source_identity, detail, current)
+        if not _finite_buffers(blended, frame.shape[:2]):
+            return _passthrough(frame, "degraded", "blend stage produced invalid render buffers")
+        final = selected.protected_composite.composite(frame, blended, foreground)
+        if not _finite_buffers(final, frame.shape[:2]):
+            return _passthrough(frame, "degraded", "3DMM output contains non-finite values")
+        protected = (foreground >= 1.0) | (final.alpha <= 0.0)
+        if np.any(protected):
+            rgb = np.array(final.linear_rgb, dtype=np.result_type(final.linear_rgb, frame), copy=True)
+            rgb[protected] = frame[protected]
+            alpha = np.array(final.alpha, copy=True)
+            alpha[protected] = 0.0
+            final = replace(final, linear_rgb=rgb, alpha=alpha)
+        residuals = {**fit_diag.residuals, **relight_diag.residuals}
+        residuals["source_observed_uv_coverage"] = float(np.mean(source_identity.observed_mask))
+        if source_identity.inferred_mask is not None:
+            residuals["source_inferred_uv_coverage"] = float(np.mean(source_identity.inferred_mask))
+        residuals["camera_metric_calibrated"] = 1.0
+        diagnostics = Diagnostics(
+            status="ok",
+            reason=fit_diag.reason or relight_diag.reason,
+            residuals=residuals,
+            rank=fit_diag.rank, coverage=float(np.mean(final.alpha)),
+            timings_s={**fit_diag.timings_s, **relight_diag.timings_s},
+            provider=selected.provider, memory_bytes={**fit_diag.memory_bytes, **relight_diag.memory_bytes},
+            dtype=str(final.linear_rgb.dtype), device="cpu",
+        )
+        selected.checkpoint.checkpoint(current, final, diagnostics, policy.checkpoint_data)
+        return final, diagnostics
 
 
 __all__ = ["Pipeline3DMM", "PipelineComponents", "PipelineContext"]

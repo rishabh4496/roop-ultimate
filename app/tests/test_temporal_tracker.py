@@ -178,6 +178,18 @@ class DetectionPolicyTest(unittest.TestCase):
         self.assertEqual(
             tracker.plan(2, (480, 640, 3), force_full=True).mode, "full")
 
+    def test_the_whole_picture_is_searched_until_the_cut_frame_has_been_read(self):
+        # Frames are planned while earlier ones are still in the detector. Only one person is tracked before the cut; a
+        # region around them cannot contain somebody the new shot shows elsewhere.
+        tracker = TemporalFaceTracker(full_interval=20)
+        for frame in range(3):
+            _step(tracker, frame, [_face(100)], tracker.plan(frame, (480, 640, 3)).mode)
+        tracker.plan(3, (480, 640, 3), force_full=True)
+        self.assertEqual([tracker.plan(f, (480, 640, 3)).mode for f in (4, 5)], ["full", "full"])
+        _step(tracker, 3, [_face(100), _face(500, identity=1)])
+        after = tracker.plan(6, (480, 640, 3))
+        self.assertEqual((after.mode, len(after.track_ids)), ("roi", 2))
+
     def test_stable_roi_periodic_recovery_and_lost_full_fallback(self):
         tracker = TemporalFaceTracker(full_interval=4, max_misses=1)
         self.assertEqual(tracker.plan(0, (480, 640, 3)).mode, "full")

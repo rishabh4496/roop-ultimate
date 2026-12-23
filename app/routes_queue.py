@@ -91,6 +91,8 @@ _benchmark_running = lambda: False           # noqa: E731
 # Called AFTER the job's target is activated, so the person/reference ids it
 # compares against belong to that media.  None (tests) skips validation.
 _selection_invalidation = None
+# api.py's () -> {source id: SHA-256 of the loaded archive}. None (tests) skips the content check.
+_source_digests = None
 
 
 def _terms_refusal():
@@ -386,6 +388,14 @@ def _job_selection(payload: dict) -> dict:
     return selection
 
 
+def _selected_source_digests(selection: dict) -> dict:
+    """Content of the sources a selection uses. Ids are paths, so an id alone does not pin the face."""
+    loaded = _source_digests() if _source_digests is not None else {}
+    used = {selection.get("source_identity_id"),
+            *(selection.get("target_person_source_mapping") or {}).values()}
+    return {source: loaded[source] for source in used if source in loaded}
+
+
 def _clean_segment(value):
     """A well-formed segment marker or None. Never raises: a bad marker is an ordinary job."""
     if not isinstance(value, dict):
@@ -414,6 +424,7 @@ def _normalize_job(payload: dict) -> dict:
         # Immutable from here on. queue_update replaces it wholesale when the
         # client explicitly edits the job; nothing else touches it.
         "processing_selection": selection,
+        "source_sha256": _selected_source_digests(selection),
         "selection_version": selection.get("selection_version"),
         "request_id": selection.get("request_id"),
         "frame_start": payload.get("frame_start"),
@@ -557,6 +568,7 @@ def queue_update(payload: dict = Body(...)):
             merged = {**job, **payload}
             selection = _job_selection(merged)
             job["processing_selection"] = selection
+            job["source_sha256"] = _selected_source_digests(selection)
             job["selection_version"] = selection.get("selection_version")
             job["request_id"] = selection.get("request_id")
         # An edited job is worth running again even if it already ran.
@@ -870,6 +882,12 @@ def _run_one(job, runtime_lease=None):
                  f"source_identity_id={diag['source_identity_id']} "
                  f"selection_version={diag['selection_version']}")
             return "FAILED", "selection invalidated: " + "; ".join(reasons)
+    current = _selected_source_digests(selection)
+    changed = [source for source, digest in (job.get("source_sha256") or {}).items()
+               if current.get(source) != digest]
+    if changed:
+        return "FAILED", ("source content changed since this job was queued; edit or re-add the job: "
+                          + ", ".join(os.path.basename(source) for source in changed))
 
     # Dynamically re-resolve source_index by source_name if faceset list shifted.
     # The queue stores the source name alongside the numeric index because the

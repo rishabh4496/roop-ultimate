@@ -80,7 +80,7 @@ from roop.procmgr_runtime import (_DEBUG_MATCH, _TRACK_EMB_MAX, _TRACK_ASSIGN_MA
                                   _COAST_MIN_HITS,
                                   _FLOW_COAST, _FLOW_MAX_GAP, _FLOW_ALIGN,
                                   _BYSTANDER_VETO, _BYSTANDER_MIN_OBS)
-from roop.association_cost import legacy_cost
+from roop.association_cost import legacy_cost, uncross_shared_crops
 from roop.flow_coast import (FlowCoaster, bridge_gap, spread_residual, chain_policy,
                              SUBSTITUTE, REFRESH, CONTINUE, REANCHOR)
 from roop.bystander_bank import TargetBank, bystanders_from_tracks
@@ -592,6 +592,7 @@ class TrackingMixin:
         except ValueError:
             _every = 8
         rescue_backoff = RescueBackoff(every=_every)
+        self._needs_review = {}      # reason -> frames left with fewer faces than people selected
         if small_card_scan:
             print(f'[Track] small-card scan: ROI crops skip the rescue ladder '
                   f'(a ROI that finds fewer faces than people selected, or none, falls back to a '
@@ -723,6 +724,13 @@ class TrackingMixin:
             st = getattr(res, 'rescue', None)
             if rescue_backoff is not None and st is not None:
                 rescue_backoff.record(f_idx, st[0], st[1])
+            mode = getattr(res, 'mode', 'full')
+            if mode in ('coast', 'stop') or not _roi_came_up_short(res):
+                return
+            # A short ROI answer is only returned when the backoff stood the full-frame pass down.
+            skipped = mode == 'roi' or (st is not None and not st[0])
+            reason = 'rescue_skipped' if skipped else ('partial_miss' if len(res) else 'no_detection')
+            self._needs_review.setdefault(reason, []).append(f_idx)
 
         def _detect_one(fr, crop_bbox=None, expected_count=None, skip_detection=False,
                         rescue_ok=True, rotation_action=None):
@@ -913,6 +921,7 @@ class TrackingMixin:
             best_assignments = {}
             if active and faces:
                 cost_matrix = np.full((len(faces), len(active)), 1e5, dtype=np.float32)
+                dist_matrix = np.zeros_like(cost_matrix)
                 for fi, face in enumerate(faces):
                     bb = np.asarray(face.bbox, dtype=np.float32)
                     e = np.asarray(face.embedding, dtype=np.float32)
@@ -922,7 +931,7 @@ class TrackingMixin:
                         iou = self._bbox_iou(bb, pred_bb)
                         if iou < IOU_MIN:
                             continue
-                        cos_dist = compute_cosine_distance(t['emb_mean'], e)
+                        cos_dist = dist_matrix[fi, ti] = compute_cosine_distance(t['emb_mean'], e)
                         # Source binding later consumes these track observations.
                         # Keep the historical cost here until composite terms have
                         # subject-disjoint calibration. Stage 16 measured contact-case
@@ -930,8 +939,9 @@ class TrackingMixin:
                         cost = legacy_cost(iou, cos_dist, is_dirty, IOU_MIN, EMB_MAX)
                         if cost is not None:
                             cost_matrix[fi, ti] = cost
-                for r, c in _linear_assignment_with_unmatched(cost_matrix):
-                    best_assignments[r] = active[c]
+                pairs = uncross_shared_crops(dict(_linear_assignment_with_unmatched(cost_matrix)), cost_matrix,
+                                             dist_matrix, [face_contact.unreliable(f) for f in faces], EMB_MAX)
+                best_assignments = {r: active[c] for r, c in pairs.items()}
 
             for face_idx, face in enumerate(faces):
                 bbox = np.asarray(face.bbox, dtype=np.float32)
@@ -1916,6 +1926,15 @@ class TrackingMixin:
             bb = np.asarray(bb, np.float32)
             return max(1.0, float(bb[2] - bb[0]))
 
+        def _claimed_by_another(a, b):
+            """Recognisably somebody else? The rule `_absorb_occlusion_fragments` applies: another established track
+            explains the fragment better, and within association range."""
+            if a.get('emb_mean') is None or b.get('emb_mean') is None:
+                return False
+            limit = min(compute_cosine_distance(a['emb_mean'], b['emb_mean']), _TRACK_EMB_MAX or 0.7)
+            return any(o is not a and o is not b and int(o.get('emb_n') or 0) >= 3 and o.get('emb_mean') is not None
+                       and compute_cosine_distance(o['emb_mean'], b['emb_mean']) < limit for o in tracks)
+
         # Earliest first, so a fragment only ever looks BACKWARD for a
         # predecessor and every candidate it could take has already been placed.
         order = sorted(tracks, key=lambda t: (int(t.get('first_seen', 0)),
@@ -1977,6 +1996,8 @@ class TrackingMixin:
                 # appearance has collapsed — which is the wrong instinct here,
                 # where appearance is all there is. Require a real appearance
                 # match, on the same scale the tracker's own Re-ID uses.
+                if _claimed_by_another(a, b):
+                    continue
                 if _cut_in(a_last, b_first):
                     if a.get('emb_mean') is None or b.get('emb_mean') is None:
                         continue
@@ -2733,6 +2754,22 @@ class TrackingMixin:
                 break
 
         self._identity_assignment_ambiguous_tracks = frozenset(ambiguous_tracks)
+        # Tracks left unbound here are matched frame by frame while rendering, where whichever of two look-alikes
+        # reads closer on that one frame took the source. The whole clip already says which of two people seen side
+        # by side fits better, so the other one may never take it: {(track, person): how much worse it fits}.
+        self._outmatched_tracks = {}
+        for tid in ambiguous_tracks:
+            mine = self._track_frames(track_map[tid], frames_of)
+            if not mine:
+                continue
+            for g in persons:
+                gaps = [photo_d[(tid, g)] - photo_d[(rival, g)] for rival in ambiguous_tracks
+                        if (tid, g) in photo_d and (rival, g) in photo_d
+                        and photo_d[(rival, g)] < photo_d[(tid, g)]
+                        and len(mine.intersection(self._track_frames(track_map[rival], frames_of) or ()))
+                        > _TRACK_OVERLAP_FRAC * len(mine)]
+                if gaps:
+                    self._outmatched_tracks[(tid, g)] = max(gaps)
         self._identity_assignment_no_source_tracks = frozenset(no_source_tracks)
 
         # ── Second pass: judge the leftovers against the TRACK, not the photo ──
@@ -3645,6 +3682,13 @@ class TrackingMixin:
             filled += 1
         return filled, refused
 
+    def _gap_fraction(self, lo, frame, hi):
+        """How far `frame` is from `lo` to `hi`: in time when the clip's frame times are known, else in frames."""
+        times = getattr(self, '_frame_times', None)
+        if times is not None and hi < len(times) and times[lo] < times[hi]:
+            return (times[frame] - times[lo]) / (times[hi] - times[lo])
+        return (frame - lo) / float(hi - lo)
+
     def _build_temporal_faces(self, tracks, gap_max):
         """Build {frame_idx: [Face, ...]} from tracked observations: gap-fill
         detection misses <= gap_max frames, then (when stabilize_face is on)
@@ -3775,7 +3819,7 @@ class TrackingMixin:
                         prev = i                    # not verified: the coast keeps it
                         continue
                     for g in range(prev + 1, i):
-                        cand = self._interp_face(a, b, (g - prev) / span, emb_mean)
+                        cand = self._interp_face(a, b, self._gap_fraction(prev, g, i), emb_mean)
                         if bridged is not None and g in bridged:
                             # Flow supplies the SHAPE of the path through the
                             # dropout; the closing detection pins its end.
@@ -3847,7 +3891,7 @@ class TrackingMixin:
                         template=getattr(swapper, 'model_template', 'arcface'), size=crop_size,
                         sar=float(getattr(roop.globals, 'video_sar', 1.0) or 1.0),
                         landmarks=getattr(self.options, 'stabilize_landmarks', True),
-                        min_cutoff=mc, beta=bt)
+                        min_cutoff=mc, beta=bt, times=getattr(self, '_frame_times', None))
             elif stab_on:
                 _seg_id = getattr(getattr(roop.globals, '_segment_spec', None), 'index', 0) or 0
                 _filters = {}

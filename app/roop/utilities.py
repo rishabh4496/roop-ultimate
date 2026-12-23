@@ -966,13 +966,8 @@ def conditional_download(download_directory_path: str, urls: List[str], required
             continue
 
         from roop import model_integrity
-        entry = model_integrity.lookup(download_file_path)
-        if entry is None or url not in entry.urls:
-            _handle_missing_model(download_file_path, download_directory_path,
-                                  required, reason="model has no approved size and SHA256")
-            continue
-
         from roop import artifact_registry
+        # Before the manifest: an approved local file need not have a download entry.
         if (artifact_registry.owner_local_override_file() is not None
                 and os.path.isfile(download_file_path) and not os.path.islink(download_file_path)):
             try:
@@ -980,6 +975,12 @@ def conditional_download(download_directory_path: str, urls: List[str], required
                 continue                                                          # already local: no network
             except model_integrity.DownloadError:
                 pass                                                              # fall through to the normal gate
+        entry = model_integrity.lookup(download_file_path)
+        if entry is None or url not in entry.urls:
+            _handle_missing_model(download_file_path, download_directory_path,
+                                  required, reason="model has no approved size and SHA256")
+            continue
+
         try:
             model_integrity.require_admitted_entry(entry, download_file_path)
         except model_integrity.DownloadError as exc:

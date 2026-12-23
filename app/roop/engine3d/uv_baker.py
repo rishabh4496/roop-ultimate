@@ -30,13 +30,14 @@ from .projection import (
     CAMERA_FROM_HEAD,
     head_rotation_to_camera,
     project_camera_points,
+    screen_zbuffer,
     transform_head_points,
 )
 from .topology import analyze_topology, barycentric_landmarks
 
 _SRGB_Y0 = 0.282094792
 _SH_EPS = 1e-10
-_CODE_VERSION = "stage2b-uv-baker-v4.3"
+_CODE_VERSION = "stage2b-uv-baker-v4.4"
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,7 +396,7 @@ def _image_mask(observation: Mapping[str, Any], key: str, shape: tuple[int, int]
 
 def _interpolate_image(image: NDArray, pixels: NDArray) -> tuple[NDArray, NDArray]:
     height, width = image.shape[:2]
-    x, y = pixels[:, 0], pixels[:, 1]
+    x, y = pixels[:, 0] - 0.5, pixels[:, 1] - 0.5  # sample (i, j) sits at pixel coordinate (i+0.5, j+0.5)
     valid = np.isfinite(pixels).all(axis=1) & (x >= 0.0) & (x <= width - 1) & (y >= 0.0) & (y <= height - 1)
     output = np.zeros((pixels.shape[0], image.shape[2]), dtype=np.float64)
     if np.any(valid):
@@ -414,8 +415,8 @@ def _interpolate_image(image: NDArray, pixels: NDArray) -> tuple[NDArray, NDArra
 
 def _nearest_image(image: NDArray, pixels: NDArray) -> NDArray:
     height, width = image.shape[:2]
-    x = np.clip(np.rint(pixels[:, 0]).astype(np.int64), 0, width - 1)
-    y = np.clip(np.rint(pixels[:, 1]).astype(np.int64), 0, height - 1)
+    x = np.clip(np.floor(pixels[:, 0]).astype(np.int64), 0, width - 1)
+    y = np.clip(np.floor(pixels[:, 1]).astype(np.int64), 0, height - 1)
     return image[y, x]
 
 
@@ -434,7 +435,7 @@ def _barycentric(points: NDArray, triangle: NDArray) -> tuple[NDArray, NDArray]:
 
 
 def _uv_to_atlas(uv: NDArray, width: int, height: int) -> NDArray:
-    return np.stack((uv[..., 0] * (width - 1), (1.0 - uv[..., 1]) * (height - 1)), axis=-1)
+    return np.stack((uv[..., 0] * width, (1.0 - uv[..., 1]) * height), axis=-1)
 
 
 def _triangle_grid(triangle: NDArray, width: int, height: int) -> tuple[NDArray, NDArray, NDArray]:
@@ -519,49 +520,6 @@ def _build_chart_map(asset: ModelAsset, size: tuple[int, int], gutter: int) -> t
     return atlas, face_charts
 
 
-def _clip_camera_triangle(points: NDArray, near: float) -> list[NDArray]:
-    polygon = [np.asarray(point, dtype=np.float64) for point in points]
-    clipped: list[NDArray] = []
-    for current, following in zip(polygon, polygon[1:] + polygon[:1]):
-        in_current, in_following = current[2] > near, following[2] > near
-        if in_current:
-            clipped.append(current)
-        if in_current != in_following:
-            fraction = (near - current[2]) / (following[2] - current[2])
-            clipped.append(current + fraction * (following - current))
-    return clipped
-
-
-def _raster_screen_zbuffer(vertices_camera: NDArray, triangles: NDArray, calibration: Calibration,
-                           image_shape: tuple[int, int], near: float) -> NDArray:
-    height, width = image_shape
-    zbuffer = np.full((height, width), np.inf, dtype=np.float64)
-    for triangle_indices in triangles:
-        clipped = _clip_camera_triangle(vertices_camera[triangle_indices], near)
-        if len(clipped) < 3:
-            continue
-        polygon = np.asarray(clipped)
-        projected = project_camera_points(polygon, calibration, near)
-        if not np.all(projected.valid):
-            continue
-        for index in range(1, len(polygon) - 1):
-            tri_xyz = polygon[[0, index, index + 1]]
-            tri_xy = projected.pixels[[0, index, index + 1]]
-            flat, points_xy, bary = _triangle_grid(tri_xy, width, height)
-            if flat.size == 0:
-                continue
-            reciprocal_z = np.sum(bary / tri_xyz[:, 2][None, :], axis=1)
-            valid = reciprocal_z > 0.0
-            flat, reciprocal_z, bary = flat[valid], reciprocal_z[valid], bary[valid]
-            if flat.size == 0:
-                continue
-            depth = 1.0 / reciprocal_z
-            old = zbuffer.ravel()[flat]
-            update = depth < old
-            zbuffer.ravel()[flat[update]] = depth[update]
-    return zbuffer
-
-
 def _chart_surface_samples(asset: ModelAsset, vertices_camera: NDArray, normals_camera: NDArray,
                            image: NDArray, encoded: NDArray, calibration: Calibration,
                            chart_map: NDArray, face_charts: NDArray, zbuffer: NDArray,
@@ -582,7 +540,9 @@ def _chart_surface_samples(asset: ModelAsset, vertices_camera: NDArray, normals_
     shadow = np.zeros(count, dtype=np.float64)
     occupied = np.zeros(count, dtype=bool)
     image_h, image_w = image.shape[:2]
-    occluder = _image_mask(observation, "occluder_mask", (image_h, image_w), 0.0)
+    # With neither mask, occlusion is unknown rather than absent, so nothing counts as measured.
+    unknown = 0.0 if observation.get("face_mask") is not None else 1.0
+    occluder = _image_mask(observation, "occluder_mask", (image_h, image_w), unknown)
     face_mask = _image_mask(observation, "face_mask", (image_h, image_w), 1.0)
     specular = _image_mask(observation, "specular_mask", (image_h, image_w), 0.0)
     shadow_mask = _image_mask(observation, "shadow_mask", (image_h, image_w), 0.0)
@@ -615,12 +575,12 @@ def _chart_surface_samples(asset: ModelAsset, vertices_camera: NDArray, normals_
         pixels = projection.pixels[projection.valid]
         if flat.size == 0:
             continue
-        ix = np.clip(np.rint(pixels[:, 0]).astype(np.int64), 0, image_w - 1)
-        iy = np.clip(np.rint(pixels[:, 1]).astype(np.int64), 0, image_h - 1)
+        ix = np.clip(np.floor(pixels[:, 0]).astype(np.int64), 0, image_w - 1)
+        iy = np.clip(np.floor(pixels[:, 1]).astype(np.int64), 0, image_h - 1)
         px_depth = zbuffer[iy, ix]
         is_visible = np.isfinite(px_depth) & (xyz_samples[:, 2] <= px_depth + np.maximum(1e-5, px_depth * 1e-4))
-        is_visible &= (pixels[:, 0] >= 0.0) & (pixels[:, 0] <= image_w - 1)
-        is_visible &= (pixels[:, 1] >= 0.0) & (pixels[:, 1] <= image_h - 1)
+        is_visible &= (pixels[:, 0] >= 0.0) & (pixels[:, 0] < image_w)
+        is_visible &= (pixels[:, 1] >= 0.0) & (pixels[:, 1] < image_h)
         new = is_visible & ~occupied[flat]
         if not np.any(new):
             continue
@@ -1031,14 +991,14 @@ def _silhouette_snapshot(asset: ModelAsset, view: _PreparedView, beta: NDArray,
     projected = project_camera_points(camera_samples, view.calibration, config.z_near)
     image_height, image_width = view.image.shape[:2]
     xy = projected.pixels
-    inside = (projected.valid & (xy[:, 0] >= 0.0) & (xy[:, 0] <= image_width - 1)
-              & (xy[:, 1] >= 0.0) & (xy[:, 1] <= image_height - 1))
+    inside = (projected.valid & (xy[:, 0] >= 0.0) & (xy[:, 0] < image_width)
+              & (xy[:, 1] >= 0.0) & (xy[:, 1] < image_height))
     visible = np.zeros(projected.valid.shape, dtype=bool)
     if np.any(inside):
-        ix = np.rint(xy[inside, 0]).astype(np.int64)
-        iy = np.rint(xy[inside, 1]).astype(np.int64)
-        zbuffer = _raster_screen_zbuffer(camera_vertices, asset.triangles, view.calibration,
-                                         view.image.shape[:2], config.z_near)
+        ix = np.floor(xy[inside, 0]).astype(np.int64)
+        iy = np.floor(xy[inside, 1]).astype(np.int64)
+        zbuffer = screen_zbuffer(camera_vertices, asset.triangles, view.calibration,
+                                 view.image.shape[1::-1], config.z_near)
         depth = zbuffer[iy, ix]
         visible[inside] = (np.isfinite(depth)
                            & (camera_samples[inside, 2] <= depth + np.maximum(1e-5, depth * 1e-4)))
@@ -1517,8 +1477,8 @@ def _fit_atlas(asset: ModelAsset, views: list[_PreparedView], beta: NDArray,
         camera_normals = articulated.vertex_normals @ camera_rotation.T
         normals_length = np.linalg.norm(camera_normals, axis=1)
         camera_normals = camera_normals / np.maximum(normals_length[:, None], _SH_EPS)
-        zbuffer = _raster_screen_zbuffer(camera_vertices, asset.triangles, view.calibration,
-                                         view.image.shape[:2], config.z_near)
+        zbuffer = screen_zbuffer(camera_vertices, asset.triangles, view.calibration,
+                                 view.image.shape[1::-1], config.z_near)
         samples.append(_chart_surface_samples(asset, camera_vertices, camera_normals,
                                                view.image, view.encoded_rgb, view.calibration,
                                                chart_map, face_charts, zbuffer, view._observation,

@@ -7,7 +7,10 @@ import pytest
 from roop.ProcessMgr import ProcessMgr
 from roop import recognizer_adaface as ada
 from roop.recognition_registry import get_model_spec
-from roop.track_permission import TrackPermission, get_track_permission
+from roop.track_permission import (
+    TrackPermission, TrackStatus, TrackStatusBook, get_track_permission,
+    next_track_status,
+)
 
 
 def _permission(**changes):
@@ -153,6 +156,111 @@ def test_permission_reader_accepts_face_mapping_and_rejects_untyped_values():
     assert get_track_permission({"_track_permission": permission}) is permission
     assert get_track_permission({"_track_permission": {"source_index": 1}}) is None
     assert get_track_permission(None) is None
+
+
+_UNSURE = {"source_index": None, "refusal_reason": "over threshold"}
+
+
+@pytest.mark.parametrize(("previous", "changes", "expected"), [
+    (None, {}, "VISIBLE_VERIFIED"),
+    ("LOST", {}, "VISIBLE_VERIFIED"),
+    ("OCCLUDED", {"visibility_state": "partial"}, "PARTIAL_VERIFIED"),
+    (None, _UNSURE, "VISIBLE_UNCERTAIN"),
+    ("VISIBLE_VERIFIED", _UNSURE, "VISIBLE_UNCERTAIN"),
+    ("VISIBLE_VERIFIED", {"visibility_state": "unknown"}, "VISIBLE_UNCERTAIN"),
+    ("LOST", _UNSURE, "REACQUIRING"),
+    ("OCCLUDED", _UNSURE, "REACQUIRING"),
+    ("REACQUIRING", _UNSURE, "REACQUIRING"),
+    ("VISIBLE_VERIFIED", {"visibility_state": "occluded"}, "OCCLUDED"),
+    ("VISIBLE_VERIFIED", {"visibility_state": "coasted"}, "OCCLUDED"),
+    ("VISIBLE_VERIFIED", {"visibility_state": "imputed"}, "OCCLUDED"),
+])
+def test_track_status_transitions(previous, changes, expected):
+    previous = None if previous is None else TrackStatus(previous)
+    assert next_track_status(previous, _permission(**changes)) == expected
+
+
+def test_a_track_with_no_observation_is_lost():
+    assert next_track_status(TrackStatus.VISIBLE_VERIFIED, None) is TrackStatus.LOST
+
+
+def _tracked(track_id=3, **changes):
+    return {"_track_permission": _permission(track_id=track_id, **changes)}
+
+
+def test_status_book_loses_a_track_once_then_reacquires_it():
+    book = TrackStatusBook()
+    assert book.observe(7, 1, [_tracked()]) == ["VISIBLE_VERIFIED"]
+    assert book.observe(7, 2, []) == ["LOST"]
+    assert book.observe(7, 3, []) == []
+    assert book.observe(7, 4, [_tracked(**_UNSURE)]) == ["REACQUIRING"]
+    assert book.observe(7, 5, [_tracked()]) == ["VISIBLE_VERIFIED"]
+
+
+@pytest.mark.parametrize("after", [(8, 5), (7, 1)])
+def test_status_book_forgets_on_a_new_run_or_a_backwards_seek(after):
+    book = TrackStatusBook()
+    book.observe(7, 3, [_tracked()])
+    book.observe(7, 4, [])
+    assert book.observe(*after, [_tracked(**_UNSURE)]) == ["VISIBLE_UNCERTAIN"]
+
+
+def _render_manager():
+    manager = object.__new__(ProcessMgr)
+    manager._dispatch_epoch = 7
+    manager._tls = SimpleNamespace(frame_idx=42)
+    return manager
+
+
+def test_a_recogniser_change_after_assignment_refuses_the_face(monkeypatch):
+    manager = _render_manager()
+    monkeypatch.setattr(ada, "ready", lambda: False)
+    face = {"_track_id": 3}
+    manager._stamp_track_permission(face, 1, 42)
+    monkeypatch.setattr(ada, "ready", lambda: True)
+
+    refreshed = manager._refresh_track_permission_visibility(face, 1)
+    assert refreshed.refusal_reason == "identity_namespace_changed"
+    assert not manager._track_permission_allows_render(face, 1, 42, mask_available=True)
+
+
+def test_withheld_face_is_audited_and_removed_from_the_committed_count():
+    from roop.procmgr_runtime import AUDIT_WITHHELD, _audit, _audit_reset
+    _audit_reset()
+    manager = _render_manager()
+    manager.total_withheld = 0
+    manager._withhold_render(_tracked(visibility_state="coasted"))
+    manager._withhold_render(_tracked(visibility_state="occluded"))
+
+    assert manager.total_withheld == 2
+    assert manager._committed_swaps(3) == 1
+    assert manager._committed_swaps(2) == 0
+    assert _audit[AUDIT_WITHHELD + "coasted"] == 1
+    _audit_reset()
+
+
+def test_a_swap_undone_by_the_outcome_check_is_not_committed(monkeypatch):
+    import numpy as np
+    import roop.ProcessMgr as procmgr
+    manager = _render_manager()
+    monkeypatch.setattr(procmgr, "swap_moved_the_face", lambda *a, **k: True)
+    result = np.ones((8, 8, 3), np.uint8)
+    snap = (None, None, (0, 0, 8, 8), np.zeros((8, 8, 3), np.uint8))
+
+    ProcessMgr._verify_after(result, snap, on_discard=manager._count_unpainted)
+    assert not result.any()
+    assert manager._committed_swaps(1) == 0
+
+
+def test_observed_statuses_reach_the_audit():
+    from roop.procmgr_runtime import AUDIT_STATUS, _audit, _audit_reset
+    _audit_reset()
+    manager = _render_manager()
+    manager._observe_track_status([_tracked()], 42)
+    manager._observe_track_status([], 43)
+    assert _audit[AUDIT_STATUS + "VISIBLE_VERIFIED"] == 1
+    assert _audit[AUDIT_STATUS + "LOST"] == 1
+    _audit_reset()
 
 
 def load_tests(loader, tests, pattern):

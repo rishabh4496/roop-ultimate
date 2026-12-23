@@ -1,0 +1,277 @@
+{
+ "challenge": {
+  "gpu": "NVIDIA GeForce RTX 4070",
+  "models": {
+   "buffalo_l/1k3d68.onnx": "df5c06b8a0c12e422b2ed8947b8869faa4105387f199c477af038aa01f9a45cc",
+   "buffalo_l/2d106det.onnx": "f001b856447c413801ef5c42091ed0cd516fcd21f2d6b79635b1e733a7109dbf",
+   "buffalo_l/det_10g.onnx": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
+   "buffalo_l/genderage.onnx": "4fde69b1c810857b88c64a335084f1c3fe8f01246c9a191b48c7bb756d6652fb",
+   "buffalo_l/w600k_r50.onnx": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+   "hyperswap_1a_256.onnx": "c0e98a8a03a238f461ed3d2570e426b49f46745ee400854a60dceeb70c246add",
+   "restoreformer_plus_plus.onnx": "f4db5a89902b6a2d452446f5721245a6f7185f699b6aec7b77285adb4d504337",
+   "retinaface_r50.onnx": "ea3f7d12894980d52d3fd7f3f5cab463d48e9cfbcc06f40616bdeeab3e3f31d1",
+   "xseg.onnx": "0b57328efcb839d85973164b617ceee9dfe6cfcb2c82e8a033bba9f4f09b27e5"
+  },
+  "path": "docs/audits/2027-v5/evidence/checks/P4C.CHALLENGE-MATRIX.json",
+  "rendered_with_this_code": true,
+  "scenes": [
+   {
+    "clip_sha256": "e27da8def3e2837ad6c6eb9cafc4202ee33708278a7b295d1fbc82da80831876",
+    "hard_failures": [],
+    "scene": "turns"
+   },
+   {
+    "clip_sha256": "664f3bb7f301570a2771d4469ae43a4960b5928e20c6415276eb7d9278b7157b",
+    "hard_failures": [],
+    "scene": "rolls"
+   },
+   {
+    "clip_sha256": "d2c7dff217b0472c8f73924988ee10aabb6c08f1f0364a0f13e10160eef73324",
+    "hard_failures": [],
+    "scene": "views"
+   },
+   {
+    "clip_sha256": "e91bd10d2d71e0eb0e7a19552799ae75694b92dc9d86269a9b01b55bc09bd5f5",
+    "hard_failures": [],
+    "scene": "away"
+   },
+   {
+    "clip_sha256": "9a3364dcd98573b01692a8c163aaf83a286bee11820798ab198300096fc4af34",
+    "hard_failures": [],
+    "scene": "crossing"
+   },
+   {
+    "clip_sha256": "d493bae492ba32fb5a90c5ccd87a6c308c070dda03fb55033bc939e5986e3bb1",
+    "hard_failures": [],
+    "scene": "twin"
+   },
+   {
+    "clip_sha256": "6df80c39f1ae574faf3623c98a8c2fbbd979947a55e0c0de57cd50e1a03fd6fb",
+    "hard_failures": [],
+    "scene": "hand"
+   },
+   {
+    "clip_sha256": "1146da5eb90fb4e969448ccc74b69a00064322c7216c33979633f121b15bbd3b",
+    "hard_failures": [],
+    "scene": "vfr cut"
+   }
+  ],
+  "scenes_not_run": [],
+  "settings": {
+   "adaptive_enhancer_profile": "BALANCED",
+   "autorotate_faces": true,
+   "blend_ratio": 1,
+   "color_match_after_enhance": true,
+   "color_transfer_mode": "lct",
+   "detector_engine": "retinaface_r50",
+   "enhancer_align": false,
+   "eyes_blend_amount": 1,
+   "eyes_feather_blend": 25,
+   "face_detector_nms": 0.3,
+   "face_detector_size": "512",
+   "face_detector_threshold": 0.5,
+   "face_mask_blend": 25,
+   "mask_engine": "DFL XSeg",
+   "mask_engine_2": "None",
+   "merger_clarity": 1,
+   "merger_degrade": 0,
+   "merger_grain_match": 0.75,
+   "merger_hist_match": 0.45,
+   "merger_motion_blur": 0,
+   "merger_sharpen": 0.45,
+   "mouth_mask_blend": 10,
+   "output_video_codec": "hevc_nvenc",
+   "provider": "tensorrt",
+   "selected_enhancer": "Restore Ultra",
+   "stabilize_beta": 0.1,
+   "stabilize_enhancer": true,
+   "stabilize_enhancer_strength": 0.6,
+   "stabilize_face": true,
+   "stabilize_hf_texture": true,
+   "stabilize_hf_texture_weight": 0.15,
+   "stabilize_landmarks": true,
+   "stabilize_mask": true,
+   "stabilize_mask_strength": 0.6,
+   "stabilize_method": "one_euro",
+   "stabilize_min_cutoff": 0.1,
+   "subsample_upscale": "256px",
+   "swap_model": "hyperswap",
+   "swap_model_mask_strength": 0,
+   "temporal_detection": true,
+   "track_identities": true,
+   "trt_precision": "mixed",
+   "video_quality": 14
+  },
+  "settings_sha256": "a9689df3773b2ded13c6c8d6178b3b8071d3b344c0d14c493fd32fd9b44880f1",
+  "sha256": "2f797e290bb79c1566c694b65dee0262ba6b94164d6bf2ebdbf3f19d915707d8"
+ },
+ "files": {
+  "compositing": {
+   "app/roop/ProcessMgr.py": "18f49f04f259274013e578a0c74c8725cf08e7fc657fa6bfa6ce768af34ed821",
+   "app/roop/color_grade.py": "363ebf6279a8533bd610bd92bbab49794946d68b19633ebf776fab4d9b3afb59",
+   "app/roop/compositing_engine.py": "3e3e49844e6b36a117983a58f841ffe289ffc551596a6ca91534ab03991c88b0",
+   "app/roop/compositor.py": "a9d5b34b16c7066c5120f19d61bb78fedcee305e00402b419f75e73c35b3758b",
+   "app/roop/dense_warp.py": "20aa47b58d17bcde5f415f790a345c57c68c72842d01a58b822dc1eba9abe77c",
+   "app/roop/enhance_blend.py": "838239b94d2732724cf8008677fb3a59f58582b7d19dbccf4e796e326db6b80e",
+   "app/roop/expression_fidelity.py": "f10a46d72d42b74963942e1fa483f5dcc553d4e176f2963b701f8a73fd27cfec",
+   "app/roop/grain_match.py": "4fe21859d4359491e45c60485a77b0674a2c392bc9c7a35b04ba88658f7a2a66",
+   "app/roop/identity_detail.py": "e88590ee4b3d36bf97c59b8d90994f6dbf765ad6bad8899f4c91956f5df9d67b",
+   "app/roop/light_harmonizer.py": "987f24f7797794bd5e2c30a16e8fed460ca7b46528e37e2361038e9047d570ec",
+   "app/roop/linear_blend.py": "087c4c026f9cf6b83c25cfd49250fb77e6887a4d82ac6cc162e2712eb057c608",
+   "app/roop/processors/Enhance_RestoreFormerPPlus.py": "1eb326a720a58cd48c3e2d8d1ff8c123d06f313d84c9b5b1643f2c4ccfe1e09d",
+   "app/roop/procmgr_color.py": "551516e6889bc4a3ddd72ddbcaae8a598cea94c26210edce26bdf5672482f00a",
+   "app/roop/procmgr_merger.py": "953d2e0940f172248dbc0134bbf377c81e247035b8e56cf5526138afb2889f8d",
+   "app/roop/procmgr_tiling.py": "e89c7515b46db12eccfddcae920e214017198bc9f057bed54fec209407e5ab98",
+   "app/roop/smart_restorer_bypass.py": "09954a9eb96947e440764364dc2961d043662f10b9b3a97d506700546e35bfb2",
+   "app/roop/source_color.py": "28e27501b7451be36116a2c3e8ae969161e25f11237ff1917eb4a198e8ce57c7",
+   "app/roop/stage4_settings.py": "b9e5a672a9e4dfc2f159dbadb0ca82d23ba71dd780f68cf8759203f3dbdab787"
+  },
+  "detector": {
+   "app/roop/face_analyser.py": "9cb3f5df0292599029f58f1b8defa3c5044bf3a827faf492640623033d41cb0a",
+   "app/roop/face_detector.py": "a4082ad7ba99fa5177cb57f3e506e22f4fef0157b5a0bf745cb44ad7ffde6a08",
+   "app/roop/face_util.py": "6a26eb7be50732dc7e05d5640e8610edf12f1917a799612f1d660519c5dcb10e",
+   "app/roop/nms.py": "57ac3b5ed00b28bc4195a13d07eedfc4d3ad2d7ff699d891159a8f7f22eddacd",
+   "app/roop/observation_geometry.py": "dacff13a7646c9029dd444b8a43f691b8632e8e9eb810c5abfc9030650be7f44",
+   "app/roop/rescue_budget.py": "776023fef787cc427fa0874b00132c3cc9faecb6dac496617d017f1633da0ee2",
+   "app/roop/retinaface.py": "beb207f858af5e5482dd42513b5f82cf6725cfa3c5dc5cec37a95dd5b19b6b64",
+   "app/roop/retinaface_gpu_engine.py": "0126fa1bf38e53d35204a505df72f837a5e5ed395a7b060541d94a0ba8b16395",
+   "app/roop/yoloface.py": "a6b8734a07352d39e21b934d515f1972de877d6a5815c32906e1eefb80103b57",
+   "app/roop/yunet.py": "c248f46f327ecad2289081d2287af465a2021e00cf00bbb0c9ed9ee14665cb06"
+  },
+  "identity and routing": {
+   "app/roop/artifact_registry.py": "670f256de9dd1f95b6e952bacfe3b7a3c5cf14ff89c061c13af8ba21e207b7e9",
+   "app/roop/association_cost.py": "2dd22ce7b04a65027029a0bebbb7b7583de9f21e326d28bac3e1d3e9cf0a867b",
+   "app/roop/bystander_bank.py": "ebcdc5553d100b2c93c733423c8b1843ed7885bb38b4363093bd6f1d09a2fa97",
+   "app/roop/face_contact.py": "ec9c52c282f9d8949e71fdcab0cb3b19f19569cdd7f6eca63674f2a138d28da6",
+   "app/roop/face_sanity.py": "4462585622e25f5a2865b3a1626b4e7f7b9cd008ee2c0a732bde3b9231eac4f2",
+   "app/roop/identity_lock.py": "169f62868e57d4a6af4c27961f4e85995b3c1f7bcc0b56004bb7029ef5b899b8",
+   "app/roop/pose_source_selector.py": "b5a81ac207121aeff1b4481f926e09720dcc00798b5d6ac78552afeb337dec0d",
+   "app/roop/procmgr_tracking.py": "352948b4b2b7ac058a6cab95ad13604e0a47209c959c5c584b3ef1435a806f7b",
+   "app/roop/recognition_registry.py": "b2989aefa7fd0e033ff72b68c9a227b9280572258fc743286aa98a93d4f6abe0",
+   "app/roop/recognizer_adaface.py": "6f08538c499e4d96b5348149a40f48e680372f2e81ae7cc0559930302185ec5a",
+   "app/roop/selected_routing.py": "7417c2bcd6abc5bda0cafcc4447507c74c31bf227ff5001ced64564f4e124f69",
+   "app/roop/source_portfolio.py": "7e18c1ab768abbf87ded1f6f23311805cb7bb865ee2a8fb1f1a8dcb732a7ec81",
+   "app/roop/target_selection.py": "62a4f3f68630e6f2e893848d936a5fb571d5a7a3e252777c2a066cfe19db1e9e",
+   "app/roop/track_permission.py": "06eb5320e81156b8171f773b9ca899a52f06d9e05735433d94c8b876b95c0227",
+   "app/roop/visibility_alignment.py": "d57becb7227479fc3aec35819f11f9834cc4b1f2101036cea64d7ae9db290c80"
+  },
+  "masks and ownership": {
+   "app/roop/face_overlap.py": "5d630773af6f4356900a8c73012bc899a88858230fd54a6c7f050bb00da1234f",
+   "app/roop/mask_engine.py": "8f0e3b553e16665f013445041bfce709d36a0c3400e97b21438facea4f6b8269",
+   "app/roop/mask_fusion.py": "9746094cbdc4c36cd054392fe7b8e96a96282cb708470f46c66ff7099e7b3fc3",
+   "app/roop/mask_roi.py": "97a2d15f1ce0123467a9294e2098cf9b22474bc1f026b5fe9b113f915df333b8",
+   "app/roop/mouth_custody.py": "e9bd3362cfe7b9d5cc7e535276ba42d5502bac10dcc8432fac407cfe57044010",
+   "app/roop/occlusion_mask.py": "eb762ef5eb49b646e4eae78370f53b3e665f57d42f178f626f48ac2b503e408b",
+   "app/roop/oral_cavity.py": "68d7b55d11df1a0af1b64c95c060da293b44d3961f99387f400f6b5afe592283",
+   "app/roop/ownership_receipt.py": "9fdb84d3a9d55a3b4f10cf89e77abf2245a20ea23e9515920ae51f65d62d3940",
+   "app/roop/processors/Mask_Occluder.py": "850bcf494581ee5e08ec1bbe0044cdeacbbf9b808dd033cfa6ea0b6a11891105",
+   "app/roop/processors/Mask_XSeg.py": "06bd0638505f36b0b1d9584f7c68495f29b46f4e791dcda430932dbd04095828",
+   "app/roop/procmgr_masking.py": "7a929e8c460da5b7243e67c135c4cd3170dce3a5e22ca316b0264087dbc52d7b",
+   "app/roop/profile_feather.py": "98aeb86054c8c9281c8859e833ffb51ca1713caa9f8bcf70783b86084ce6f19c",
+   "app/roop/restore_regions.py": "9e213c1dffef763e74e79086f7d7596830ba196ceeb31c48354c75731b78d4ae",
+   "app/roop/roto_polygons.py": "a4c8c95b975e0d5a550cae521cb20090106c3700748aa6a30ed73e9405f04c8b"
+  },
+  "output": {
+   "app/roop/core.py": "6c02bc72cb0318625bdb32aa387c3822edd734db19e1d7279482e1e1f4c81abf",
+   "app/roop/ffmpeg_writer.py": "b5412356c190aba18e126fcdc7008657c0ccec241c1e08bd863bb52e9fd2e856",
+   "app/roop/finalize_output.py": "300abf5a529b48bc0a642beba02b1d313db424646eb84e873a053495fead5c49",
+   "app/roop/procmgr_batch.py": "289236311a8923829233895c9fbe43b325c21a6b6aa61dc637e38d06bd8bb217",
+   "app/roop/procmgr_runtime.py": "727fbeae0d63e901a641456b9bc76fdadf86cf200875f9ef6526a640f578da58",
+   "app/roop/provenance.py": "e1f3d11f377bf408ed5160aa1a9698328d6ec62f20a26df14196e3e59a8815cb",
+   "app/roop/provenance_v2.py": "d72dc32957c663a6a7a2f848d57ea486bc9dcba72d8ae51d930f3efcc26f32bc",
+   "app/roop/segment_writer.py": "346fc96cff1340d38f7f450f9c0bb8d7aaf8b237dc05de191169c9a3f267efa0",
+   "app/roop/util_ffmpeg.py": "8b77da12081b33f435175e1a1f820403c96701727dab0dd57b446ad657bc511e",
+   "app/roop/vfr_timing.py": "2df90e059db22a384536836d0026f5ccbba0ad6d17d89aa8aee010b0283d09cf",
+   "app/roop/video_stream.py": "affb962388fe5823267f79edb47b12ebaaeea7330da765216b0719b4832524e0"
+  },
+  "review records": {
+   "app/roop/applied_face.py": "6cbc676564e1e581f6cad51dad7a789cbc12418d6bfa0c1cfd153a577620c837",
+   "app/roop/face_ledger.py": "65f5c558de55ba26f271d89c9d3e2fbe471ab2ae7ca79589a2f077d30c9a1963",
+   "app/roop/quality_event.py": "aa3829a110a2e8a71d58e016316a3861c7aadcce4ec524046f04184afc4c5d8a"
+  },
+  "settings and models": {
+   "app/model_manifest.json": "7078e33071356562053b89a3cfd6604bd03ac282446aebec943c8a2bc8251960",
+   "app/requirements.txt": "ef3f23a97ad1d7e953d1f7665df8a42ebe2f333839db52c20c70fe79c11a8606",
+   "app/settings.py": "88cd996f4c55fe5b4949836e68c4a0b7986a450e94bf1c8ab90ec7b12ffbbfa2"
+  },
+  "source": {
+   "app/roop/FaceSet.py": "756bdd1e45fa788e8d8e75f5f65f816129519b77f27a232f0ca556f6e787378c",
+   "app/roop/faceset_manager.py": "eb0e6e3c0566cba3eaece940580a33ea56ef517f8b284e674944c30784b8c45b",
+   "app/roop/faceset_v2.py": "bca8eca8893b818b69c5f6a2200d05a482fbb2790216deceb91788377ed1bee4",
+   "app/source_gallery.py": "7024e63dae8be97d03662d8938387b1017acae45ca98b8efe4b7d5ee67a7d502"
+  },
+  "swapper": {
+   "app/roop/appearance_conditioning.py": "f475f2860ba5026bfacfb54760baa2bb90fab7c7bb7d3d88ed7a6400a8d4f3c8",
+   "app/roop/identity_strength.py": "10a3e8fc2bc8912a138ecea08e77de71ae11170644392a578073e9de34461559",
+   "app/roop/precision_policy.py": "a903488bd6277d4f416a31289d505207a183355046b4c6c277df53a45162ab87",
+   "app/roop/processors/FaceSwapInsightFace.py": "384199a9619dbe0c958b3e8e5abf13369d407c0c2707cfc07e829c801f37fcf9",
+   "app/roop/processors/frame/model_registry.py": "ca0365678597b0df94de76d93fb012aa9ae93e3e348102cf1c2d5bf2d1ee469b",
+   "app/roop/swap_batcher.py": "843027bf25750d9c74b71990fdde3a2e0f52721122b58e9bac76913c7ff31eb4",
+   "app/roop/swapper_contract.py": "ee310b4abedfcb96c24d08116326d7773305dab0eb92f050196100fca07925b0"
+  },
+  "temporal": {
+   "app/roop/flow_backend.py": "181598d046c74798183544455402958c2828abb1d66c274b357cf4f6b8a7ae54",
+   "app/roop/flow_coast.py": "c577ee309decb307b3a939bc586b14ef6fff653f8d5c39dc0e23a69058071397",
+   "app/roop/one_euro.py": "2306068b019080219963dd96d7ebd08232980c12dc551ac2da86bd074d8569fc",
+   "app/roop/one_euro_vec.py": "829a139bec5e43c4fe2f1cb7ba5e6372f58ccc8761e51b80753b0c12dfd6244f",
+   "app/roop/procmgr_stabilization.py": "00a91c2ab887baa9570cee258cec48c83060b27a18527c80770d189349e7e394",
+   "app/roop/scene_detector.py": "a222c1b07b37bd43e07847f547c8f6432b03fb6d55ef0a518c0b23727ffb765c",
+   "app/roop/stab_dedup.py": "5839551e59a2341ec6207f09754795d2c44603cb96400cfa7d74d8816188042f",
+   "app/roop/temporal_compositing.py": "95a8f534f7d893a20d47749a5e6e76ef278526c50f40427b12f0b950d8add1b3",
+   "app/roop/temporal_expression.py": "5886f1ab9e4c8c45474ddd11303b8948cb68fc87517451562fbaf3cd34a4f4aa",
+   "app/roop/temporal_generation.py": "4ddb84c35a37556724b4ec043cc664656933266ceaa4eb911ed76d52e141e90c",
+   "app/roop/temporal_occlusion.py": "99bfe5db0dc0e3b538363af77d480b93a3e6e52e2c50462e13b63926792b3dfd",
+   "app/roop/temporal_smart_skip.py": "007ec51bda6d389f6d5d5c21b8ee6e14608e8393907b84e1f80e434c62157e4a",
+   "app/roop/temporal_smoother.py": "45e576e10c28345484b047ca2c6fdc6aa5f6bab5e1d54255558540af235ecf75",
+   "app/roop/temporal_stabilizer.py": "2f8ba407f2135863bb66920d46c0148980174667af9e9acfec5e7dbe2c230246",
+   "app/roop/temporal_tracker.py": "f9aa7754fed75fda86caa846999d167098be0cffb4472a60975abd132d24f059",
+   "app/roop/trajectory_cache.py": "b0a1a5553b87bb6628b2674b0035bf1f95aa1b1dc1bc56dbd2c39719372e8737"
+  }
+ },
+ "hard_constraints": [
+  "An unselected or unknown face keeps every pixel up to encoding.",
+  "A selected person only ever gets the source mapped to them.",
+  "A face with no visible evidence is not painted, and the frame is still written.",
+  "Every input frame is written once, in order, at its own time.",
+  "No recorded swap without changed pixels, and the reverse.",
+  "A change to a locked file goes back through the P2-P4 tests and the scenes. Speed gains do not excuse a changed result."
+ ],
+ "legal_route": {
+  "active": "owner-local approval of exact files (ROOP_OWNER_LOCAL_RIGHTS), this machine only, not for release",
+  "public_licensing_path": "OPEN: owner decision",
+  "rights_reviewer": "none; the approval is not a licence finding"
+ },
+ "missing_evidence": [
+  "UNVERIFIED: consented camera footage and human review",
+  "UNVERIFIED: real hands, glasses, facial hair, pitch, open mouth and blinks",
+  "UNVERIFIED: a sealed holdout",
+  "UNVERIFIED: other GPUs, providers and precisions",
+  "UNVERIFIED: frame seek, retries, a model or selection change mid-job",
+  "UNVERIFIED: the web render route (the intended-use terms of this copy are not accepted)"
+ ],
+ "missing_files": [],
+ "optional_slots": "3D geometry bridge, CanonSwap, 3DGS and DreamID-V stay disabled (docs/ENGINE_ROUTING.md)",
+ "reviewer": "Two read-only reviews by Haiku agents that did not write the code; no human review.",
+ "rollback": "927c537cbb4a82e9c75153fd588dfc0211cfb5e3",
+ "schema": "roop.quality_lock",
+ "source_commit": "dd46d6c9a27971fa3138dffd13e4ca18adb4fd92",
+ "stage": "P4C",
+ "statistics": {
+  "clips_with_a_hard_failure": 0,
+  "independent_clips": 8,
+  "note": "Frames of one clip are not independent. The scenes were also used to find the faults fixed here, so they are a calibration set, not a sealed holdout.",
+  "upper_95_bound_on_clip_failure_rate": 0.312
+ },
+ "status": "PASS_WITH_LIMITS",
+ "tests": {
+  "P2": "209 passed, 5 skipped, 0 failed",
+  "P3": "83 passed, 4 skipped, 0 failed",
+  "P4": "113 passed, 0 failed",
+  "full_non_gpu_suite": "9943 passed, 2 failed on Windows temporary-folder deletion (test_vram_governor, test_update_lock); both files pass alone"
+ },
+ "unsupported": [
+  "realswap: its second network is not installed",
+  "mouth and blink movement on photographed people: the photos do not move"
+ ],
+ "version": 2
+}

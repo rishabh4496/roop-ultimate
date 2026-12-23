@@ -2096,7 +2096,7 @@ export default function FaceSwap({
       }
       if (res.unsupported?.length) {
         notify(
-          `Unsupported file type(s) — only images (.png/.jpg/.jpeg/.webp) and .fsz facesets are accepted as source: ${res.unsupported.join(', ')}`,
+          `Unsupported file type(s) — only images (.png/.jpg/.jpeg/.webp) and .fsz / .fsz3d facesets are accepted as source: ${res.unsupported.join(', ')}`,
           'error'
         );
       } else if (added > 0) notify(`Loaded ${added} face(s) — ${res.faceset_count} faceset(s) total`);
@@ -4341,7 +4341,7 @@ export default function FaceSwap({
           </Section>
           
           <Section title="Source images / facesets" icon={Icon.faces}>
-          <FileDrop accept="image/*,.fsz" multiple label="Add source faces" onFiles={onAddSource} busy={uploadingSrc} hint="drop images or .fsz here"
+          <FileDrop accept="image/*,.fsz,.fsz3d" multiple label="Add source faces" onFiles={onAddSource} busy={uploadingSrc} hint="drop images or .fsz here"
                     progress={srcProgress} onCancel={() => srcAbortRef.current?.abort()} />
           <label className="mt-2 flex cursor-pointer items-center justify-center rounded-xl border border-dashed border-white/15 px-3 py-2 text-xs text-white/55 transition hover:border-[var(--accent)] hover:text-white">
             Build one multi-angle faceset from a folder

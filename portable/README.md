@@ -21,9 +21,9 @@ The first run installs everything under `portable/runtime/`; later runs start at
 4. A static **FFmpeg 8.1** build goes into `runtime/ffmpeg/bin/` and is put first on
    `PATH` for the app.
 5. It starts `app/run.py --ui react` on a free port and opens the browser as soon as
-   the API answers. On a first run the **model splash** then shows each missing model
-   downloading. The downloads resume after an interruption and are checked against
-   SHA256 hashes (`app/model_manifest.json`).
+   the API answers. Models are **not** downloaded at startup: the model splash shows
+   which are missing or not rights-admitted. `app/run.py --check-assets` prints the
+   same report without a UI.
 
 A stamp (`runtime/deps.json`) skips step 3 until `requirements.txt`,
 `provision_runtime.py` or `bootstrap.py` changes.

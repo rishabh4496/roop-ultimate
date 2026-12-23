@@ -53,3 +53,5 @@ This matrix maps every explicit scenario in the request and every changed public
 ## Acceptance boundary
 
 The implementation and detector/geometry regressions are validated. Complete applied-source acceptance is not. The required next acceptance artifact is a continuous full-source-video render with per-frame and per-face swap counts, source-identity or visual audit, and a nonzero applied-source result. A short output that merely differs from its input is insufficient.
+
+**Update 2026-12-22 (V5 P4B).** A continuous 150-frame render was judged from the decoded file, face by face and frame by frame, for A only, B only, both, both with the sources exchanged, and nobody: `docs/audits/2027-v5/P4B.md`, script `app/tests/acceptance_applied_source.py`. The people are drawn. The same acceptance on consented real footage is still open.

@@ -5,7 +5,12 @@ not measured ones; they are locked before any holdout is read. A denied request 
 as ``needs_review`` so an uncertain frame is reported, never filled with invented detections.
 """
 from collections import Counter, deque
+import os
 import threading
+
+import roop.globals
+from roop import stage_telemetry
+from roop.timeline_tracks import frames_to_ranges, ui_ranges
 
 REASONS = ("no_detection", "partial_miss", "small_face", "huge_face", "high_roll",
            "low_visibility", "border_clip", "outlier_landmark", "scene_cut", "periodic_scan")
@@ -101,3 +106,34 @@ class RescueBudget:
                 self._active_leases -= 1
             else:
                 self.lease_underflows += 1
+
+
+def review_report(review, frame_start=0):
+    """{reason: clip-relative frames} -> per-reason count and the 1-based source ranges the UI shows.
+
+    None (the scan did not run) stays None; {} means it ran and every frame was resolved."""
+    if review is None:
+        return None
+    return {reason: {"frames": len(frames), "ranges": ui_ranges(frames_to_ranges(frames), frame_start)}
+            for reason, frames in review.items()}
+
+
+def review_lines(report, max_ranges=8):
+    """One log line per reason, for frames that ended with fewer faces than people selected."""
+    lines = []
+    for reason, entry in (report or {}).items():
+        shown = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in entry["ranges"][:max_ranges])
+        more = len(entry["ranges"]) - max_ranges
+        lines.append(f"NEEDS REVIEW ({reason}): {entry['frames']} frame(s) had fewer faces than people selected: "
+                     f"{shown}" + (f" and {more} more range(s)" if more > 0 else ""))
+    return lines
+
+
+def publish_review(review, frame_start, video) -> None:
+    """Stage 2 report plus one line per reason for the console and the job log (api._run_swap)."""
+    report = review_report(review, frame_start)
+    stage_telemetry.put(stage_telemetry.STAGE_2_ACTIVE_PREPASS, needs_review=report)
+    lines = [f"{os.path.basename(str(video or ''))}: {line}" for line in review_lines(report)]
+    for line in lines:
+        print(f"[Track] {line}", flush=True)
+    roop.globals.last_needs_review = [*(getattr(roop.globals, "last_needs_review", None) or []), *lines]

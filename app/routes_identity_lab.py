@@ -193,14 +193,14 @@ def _library_embedding(path):
 
     V2: the centroid of the embeddings cached in its metadata. Legacy: the mean of the embeddings the
     detector finds in its images (what V1 loading does), computed once per file version and cached."""
-    from roop.faceset_v2 import read_faceset_archive
+    from roop.faceset_v2 import read_faceset_metadata
     from roop.identity_algebra import blend_embeddings
     revision = _archive_revision(path)
     key = (os.path.abspath(path), *revision)
     if key in _embedding_cache:
         return _embedding_cache[key]
     if _is_v2(path):
-        md = read_faceset_archive(path)
+        md = read_faceset_metadata(path)
         space_id = _valid_space_id(
             md.get("embedding_space_id") or (md.get("identity") or {}).get("embedding_space_id"))
         vectors = [v for v in ((md.get("index") or {}).get("normalized_embeddings") or []) if v]
@@ -227,7 +227,7 @@ def _library_embedding(path):
 
 def _library_anchor(path):
     """(reference BGR image, reference face) a blend of this identity can be anchored to."""
-    from roop.faceset_v2 import read_faceset_archive
+    from roop.faceset_v2 import read_faceset_metadata
     revision = _archive_revision(path)
     if _is_v2(path):
         img = None
@@ -239,7 +239,7 @@ def _library_anchor(path):
                     img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
         except zipfile.BadZipFile as exc:
             raise ValueError("invalid or corrupt .fsz ZIP archive") from exc
-        src0 = ((read_faceset_archive(path) or {}).get("sources") or [{}])[0]
+        src0 = ((read_faceset_metadata(path) or {}).get("sources") or [{}])[0]
         if _archive_revision(path) != revision:
             raise ValueError("FaceSet archive changed while its anchor was being read")
         bbox = (src0.get("geometry") or {}).get("bbox")
@@ -260,7 +260,7 @@ def _candidates():
     """Every identity the lab can mix, with an ``available`` flag and the reason when it is not."""
     import ui.globals as ui_globals
     from routes_faceset import _library_entries
-    from roop.faceset_v2 import read_faceset_archive
+    from roop.faceset_v2 import read_faceset_metadata
     from roop.identity_algebra import faceset_identity_vector
     out = []
     for i, fs in enumerate(roop_globals.INPUT_FACESETS):
@@ -284,7 +284,7 @@ def _candidates():
             if legacy:
                 space_id = get_model_spec("default").embedding_space_id
             else:
-                md = read_faceset_archive(entry["path"])
+                md = read_faceset_metadata(entry["path"])
                 space_id = _valid_space_id(
                     md.get("embedding_space_id") or (md.get("identity") or {}).get("embedding_space_id"))
             reason = None
@@ -314,7 +314,7 @@ def _library_path(ref):
     from routes_faceset import _faceset_library_dir
     fn = os.path.basename(ref)
     path = os.path.join(_faceset_library_dir(), fn)
-    if not (fn.lower().endswith(".fsz") and os.path.exists(path)):
+    if not (fn.lower().endswith((".fsz", ".fsz3d")) and os.path.exists(path)):
         raise ValueError(f"saved identity '{fn}' not found")
     return fn, path
 

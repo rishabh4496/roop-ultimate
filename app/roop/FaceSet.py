@@ -5,6 +5,7 @@ from roop.faceset_v2 import (
     FORMAT_NAME,
     FORMAT_VERSION,
     get_pose_matched_embedding,
+    stored_space_is_foreign,
     measure_lighting,
     parse_pose_matrix_key,
     pose_matrix_cell,
@@ -67,6 +68,20 @@ class FaceSet:
         self.format_name = metadata.get('schema', FORMAT_NAME)
         self.format_version = int(metadata.get('version', FORMAT_VERSION))
         self.face_metadata = list(metadata.get('sources') or [])
+        # Stored vectors replace the source identity at swap time, so they must be in the
+        # swap space; otherwise the vectors of the faces detected from the archive are used.
+        self.identity_embedding = self.normalized_embedding = self.mean_embedding = None
+        detected = self.default_embedding
+        foreign = stored_space_is_foreign(metadata)
+        if foreign:
+            print('[FaceSet] stored vectors ignored: recorded under another recognition model')
+
+        def usable(value):
+            vector = None if foreign else self._unit_vector(value)
+            if vector is not None and detected is not None and vector.size != detected.size:
+                return None
+            return vector
+
         self.face_poses = [
             (float((s.get('geometry') or {}).get('yaw', 0.0)),
              float((s.get('geometry') or {}).get('pitch', 0.0)))
@@ -77,7 +92,7 @@ class FaceSet:
             if not isinstance(cell, dict):
                 continue
             parsed = parse_pose_matrix_key(key)
-            vec = self._unit_vector(cell.get('embedding'))
+            vec = usable(cell.get('embedding'))
             if parsed is not None and vec is not None:
                 self.pose_bins[parsed] = vec
         self.dermal_patch = metadata.get('dermal_patch') or None
@@ -88,12 +103,10 @@ class FaceSet:
         value = (metadata.get('default_embedding')
                  or identity.get('embedding')
                  or identity.get('normalized_embedding'))
-        if value is not None:
-            arr = np.asarray(value, dtype=np.float32).reshape(-1)
-            norm = float(np.linalg.norm(arr))
-            if norm > 1e-8 and np.isfinite(arr).all():
-                self.identity_embedding = (arr / norm).astype(np.float32)
-                self.normalized_embedding = self.identity_embedding.copy()
+        vector = usable(value)
+        if vector is not None:
+            self.identity_embedding = vector
+            self.normalized_embedding = vector.copy()
 
         mean_val = metadata.get('mean_embedding')
         if mean_val is None:
@@ -101,7 +114,7 @@ class FaceSet:
         if mean_val is None:
             mean_val = value
         if mean_val is not None:
-            self.mean_embedding = self._unit_vector(mean_val)
+            self.mean_embedding = usable(mean_val)
         for index, face in enumerate(self.faces):
             try:
                 face['faceset_v2_index'] = index

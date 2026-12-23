@@ -376,16 +376,26 @@ class Diagnostics:
             raise ValueError("memory_bytes values must be non-negative")
 
 
+@dataclass(frozen=True, slots=True)
+class EngineFrame:
+    """One decoded frame: float [H,W,3], with its exact ID and presentation time (pts_num/pts_den seconds)."""
+
+    frame_id: str
+    pts_num: int
+    pts_den: int
+    image: NDArray
+
+
 class EngineAdapter(ABC):
-    """ABI for an optional engine: prepare -> render* -> close. Render output must be finite."""
+    """ABI for an optional engine: prepare -> render* -> close, run only by adapter_host.run_adapter."""
 
     @abstractmethod
     def prepare(self, config: Mapping[str, Any]) -> None:
         """Load the engine for one job; raise on any unavailable prerequisite."""
 
     @abstractmethod
-    def render(self, frame_id: str, pts_num: int, pts_den: int, frame: NDArray) -> NDArray:
-        """Return the output for one frame at the same frame_id and PTS."""
+    def render(self, frame: EngineFrame) -> EngineFrame:
+        """Return the output for one frame with the same frame_id and PTS. The input image is read-only."""
 
     @abstractmethod
     def close(self) -> None:

@@ -548,11 +548,13 @@ class FaceTracker:
             if frame_index is None:
                 frame_index = 0 if self._last_frame_index is None else self._last_frame_index + 1
             frame_index = int(frame_index)
+            if self._last_frame_index is not None and frame_index < self._last_frame_index:
+                # Each dispatch path advances its own tracker in order, so going
+                # back is a seek: the old tracks say nothing about this frame.
+                self.flush_state()
             if self._last_frame_index is None:
                 dt = 1.0
             else:
-                # A worker may finish an old frame after a newer one.  It may use
-                # the current prediction, but must not rewind the persistent state.
                 dt = max(1.0, float(frame_index - self._last_frame_index))
             for track in self.tracks.values():
                 self._predict(track, dt)
@@ -791,10 +793,15 @@ class FaceTracker:
                    s['coast_refused_young'], s['coast_expired'], self.max_coast,
                    s['retired'], self.max_age))
 
-    def reset(self) -> None:
+    def flush_state(self) -> None:
+        """Forget every track (shot cut, seek). Tallies stay, and IDs are never reused."""
         with self._lock:
             self.tracks.clear()
             self._last_frame_index = None
+
+    def reset(self) -> None:
+        with self._lock:
+            self.flush_state()
             for key in self.stats:
                 self.stats[key] = 0
 

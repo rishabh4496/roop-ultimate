@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 import roop.globals
+from roop import linear_blend
 from roop.typing import Frame
 from roop.degrade import swallowed as _swallowed
 
@@ -284,7 +285,6 @@ def reconstruct_inner_mouth_geometry(swapped_frame: Frame, plate_frame: Frame, f
     if not cavity_sub.any():
         return swapped_frame
 
-    swap_roi = swapped_frame[ry1:ry2, rx1:rx2].astype(np.float32)
     plate_roi = plate_frame[ry1:ry2, rx1:rx2].astype(np.float32)
 
     # ── 1. Teeth Boundary Delineation & Sharpness Reconstruction ──────────
@@ -347,14 +347,13 @@ def reconstruct_inner_mouth_geometry(swapped_frame: Frame, plate_frame: Frame, f
             alpha *= np.clip(own, 0.0, 1.0)
 
     # Blend restored inner mouth into swapped ROI
-    blended_roi = swap_roi * (1.0 - alpha) + restored_interior * alpha
     out = swapped_frame.copy()
-    out[ry1:ry2, rx1:rx2] = np.clip(blended_roi, 0, 255).astype(np.uint8)
+    out[ry1:ry2, rx1:rx2] = linear_blend.blend(restored_interior, swapped_frame[ry1:ry2, rx1:rx2], alpha)
     return out
 
 
 def coarticulate_jawline_frame(frame: Frame, target_face, phoneme_energy: float = 0.0,
-                              viseme_openness: float = 0.0, strength: float = 0.6) -> Frame:
+                              viseme_openness: float = 0.0, strength: float = 0.6, region=None) -> Frame:
     """Dynamically alter mouth and jawline geometry conditioned on speech phonemes.
     In 'Re-dub Sync' mode, this depresses and flexes the mandible / chin contour
     in sync with speech vowels and acoustic energy, producing authentic audio-driven
@@ -444,8 +443,11 @@ def coarticulate_jawline_frame(frame: Frame, target_face, phoneme_energy: float 
                             (int(face_h * 0.45), int(face_h * 0.35)),
                             0, 0, 180, 255, -1)
                 mask = cv2.GaussianBlur(mask, (15, 15), 0)
-                alpha = (mask.astype(np.float32) / 255.0)[:, :, None]
-                out_roi = (roi.astype(np.float32) * (1.0 - alpha) + warped_roi.astype(np.float32) * alpha).clip(0, 255).astype(np.uint8)
+                alpha = mask.astype(np.float32) / 255.0
+                own = region.crop(rx0, ry0, rx1, ry1) if region is not None else None
+                if own is not None:
+                    alpha *= own
+                out_roi = linear_blend.blend(warped_roi, roi, alpha)
                 out = frame.copy()
                 out[ry0:ry1, rx0:rx1] = out_roi
                 return out

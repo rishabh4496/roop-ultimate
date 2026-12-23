@@ -172,7 +172,7 @@ class FlowHysteresisFuser:
 
 
 
-from roop.one_euro import MaskStabilizer                                  # noqa: E402
+from roop.one_euro import MaskStabilizer, keep_solid                                  # noqa: E402
 
 
 class FusionMaskStabilizer(MaskStabilizer):
@@ -201,5 +201,5 @@ class FusionMaskStabilizer(MaskStabilizer):
         out = self._fuser.update(m2, guide, key=track_id, frame_index=int(t))
         if self.guided:
             out = guided_matte(out, guide, 4, 1e-3)
-        return np.clip(out, 0.0, 1.0).astype(np.float32).reshape(shape)
+        return np.clip(keep_solid(out, m2), 0.0, 1.0).astype(np.float32).reshape(shape)
 

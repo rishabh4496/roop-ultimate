@@ -61,6 +61,7 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
         'smart_skip_patches': False,
         'temporal_color': False,
         'enhancer_stabilizer': False,
+        'face_tracker': False,
     }
 
     def _flush_manager_engine(attr, name, method):
@@ -154,6 +155,17 @@ def flush_pipeline_temporal_buffers(mgr: Optional[Any] = None) -> Dict[str, bool
                         flushed['enhancer_stabilizer'] = True
                 except Exception as _exc:
                     _swallowed("scene_detector.py:flush_enh_stabilizer", _exc, "fallback continued")
+
+    # 6. The live tracker: a track from the last shot must not coast into, or claim a face in, this one.
+    dispatch_tracker = getattr(mgr, '_dispatch_tracker', None)
+    if callable(dispatch_tracker):
+        try:
+            tracker, _ = dispatch_tracker()
+            if tracker is not None:
+                tracker.flush_state()
+                flushed['face_tracker'] = True
+        except Exception as _exc:
+            _swallowed("scene_detector.py:flush_face_tracker", _exc, "fallback continued")
 
     return flushed
 

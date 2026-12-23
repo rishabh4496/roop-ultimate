@@ -138,6 +138,18 @@ def seek_time(video_path: str, frame: int) -> Optional[float]:
     return float((timing.pts[k - 1] + timing.pts[k]) / 2)
 
 
+def frame_times(timing: Optional[SourceTiming], start: int, count: int) -> Optional[List[float]]:
+    """Seconds of each rendered frame, for the temporal filters. None = constant rate, or the range does not fit the
+    timestamps: the filters keep their ``1 / fps`` step."""
+    if timing is None or not timing.is_vfr:
+        return None
+    span = _slice(timing, start, int(start or 0) + int(count))
+    if span is None:
+        print('[VFR] the frame range does not fit the source timestamps; smoothing assumes evenly spaced frames')
+        return None
+    return [float(p) for p in timing.pts[span[0]:span[1]]]
+
+
 @dataclass(frozen=True)
 class AudioWindow:
     start_s: float

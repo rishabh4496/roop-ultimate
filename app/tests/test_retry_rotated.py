@@ -1,5 +1,6 @@
 import os
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -11,6 +12,7 @@ from roop.ProcessMgr import ProcessMgr                                 # noqa: E
 def _mgr(matching_call):
     m = ProcessMgr.__new__(ProcessMgr)
     m.calls = []
+    m._tls = SimpleNamespace()
 
     def swap(frame, temp_frame=None, stabilize=False, frame_idx=None):
         m.calls.append(frame.shape[:2])

@@ -28,6 +28,8 @@ def _require_str(name, value):
 def _freeze(value):
     if isinstance(value, Mapping):
         return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if hasattr(value, "tolist"):             # numpy arrays stay writable through the caller's reference
+        value = value.tolist()
     if isinstance(value, (list, tuple)):
         return tuple(_freeze(item) for item in value)
     return value
@@ -48,6 +50,8 @@ class ObservationPoint:
         object.__setattr__(self, "weight", _finite("weight", self.weight))
         if not 0.0 <= self.weight <= 1.0:
             raise ValueError("point weight must lie in [0, 1]")
+        if self.state == "missing" and self.weight != 0.0:
+            raise ValueError("a missing point must have weight 0")
 
 
 @dataclass(frozen=True)
@@ -107,9 +111,17 @@ class FaceObservation:
             if not isinstance(point, ObservationPoint):
                 raise ValueError("points must be ObservationPoint records")
         object.__setattr__(self, "points", pts)
+        if isinstance(self.flags, str):
+            raise ValueError("flags must be a collection of strings")
         object.__setattr__(self, "flags", frozenset(self.flags))
         object.__setattr__(self, "masks", tuple(self.masks))
-        object.__setattr__(self, "transforms", tuple(self.transforms))
+        object.__setattr__(self, "transforms", _freeze(tuple(self.transforms)))
+        object.__setattr__(self, "provenance_transform", _freeze(self.provenance_transform))
         if self.detector_config is not None and not isinstance(self.detector_config, Mapping):
             raise ValueError("detector_config must be a mapping or None")
         object.__setattr__(self, "detector_config", _freeze(self.detector_config))
+
+    @property
+    def eligible(self) -> bool:
+        """Some of the face was actually seen. The back of a head is never eligible for a swap."""
+        return self.visible_fraction > 0.0 and any(p.state == "observed" for p in self.points)

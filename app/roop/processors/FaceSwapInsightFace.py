@@ -1044,8 +1044,13 @@ class FaceSwapInsightFace():
                 sub = FaceSwapInsightFace()
                 sub_options = dict(plugin_options)
                 sub_options["swap_model"] = secondary_key
-                sub.Initialize(sub_options)
-                self.secondary = sub
+                self.secondary = sub           # before it loads, so Release() frees a half-loaded one too
+                try:
+                    sub.Initialize(sub_options)
+                except Exception:
+                    # Left loaded, the retry would find this key "ready" and render with one net only.
+                    self.Release()
+                    raise
                 self.secondary_template = SWAP_MODELS[secondary_key].get(
                     "template", "arcface")
                 # Both branches are batch-capable when ROOP_BATCH_SWAP is on.

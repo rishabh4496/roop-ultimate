@@ -831,12 +831,17 @@ def _stash_recognition_crops(frame, faces) -> None:
 
 def _scale_face_coords(face, inv_scale: float) -> None:
     """Scale a Face's spatial fields by inv_scale in place (used to map faces
-    detected on an upscaled frame back to original-frame coordinates)."""
-    for attr in ('bbox', 'kps', 'landmark_2d_106'):
+    detected on an upscaled frame back to original-frame coordinates).
+
+    The box is pixel EDGES and scales plainly; points are pixel CENTRES, which cv2.resize
+    maps as x = (x' + 0.5) * inv_scale - 0.5."""
+    shift = 0.5 * inv_scale - 0.5
+    for attr in ('bbox', 'kps', 'landmark_2d_106', 'landmark_2d_68'):
         v = getattr(face, attr, None)
         if v is not None:
             try:
-                setattr(face, attr, np.asarray(v, dtype=np.float32) * inv_scale)
+                scaled = np.asarray(v, dtype=np.float32) * inv_scale
+                setattr(face, attr, scaled if attr == 'bbox' else scaled + shift)
             except Exception as _degrade_error:
                 _swallowed("roop/face_util.py:425", _degrade_error, "fallback continued")
                 pass
@@ -844,7 +849,7 @@ def _scale_face_coords(face, inv_scale: float) -> None:
     if lm68 is not None:
         try:
             lm68 = np.asarray(lm68, dtype=np.float32).copy()
-            lm68[:, :2] *= inv_scale   # only x,y are pixel coords; z is depth
+            lm68[:, :2] = lm68[:, :2] * inv_scale + shift   # only x,y are pixel coords; z is depth
             face.landmark_3d_68 = lm68
         except Exception as _degrade_error:
             _swallowed("roop/face_util.py:433", _degrade_error, "fallback continued")
@@ -1312,6 +1317,9 @@ def _rescue_downscaled(frame: Frame):
     drop sharply. By dropping the detector's input size to 320, the image is shrunk 
     more aggressively before passing through the network, putting the face back 
     within the anchor sweet-spot.
+
+    Engines whose input `_detect_faces_raw` fixes at 640 (scrfd, retinaface, retinaface_r50)
+    ignore the 320; on those only the threshold below changes.
 
     Also lowers the detection threshold slightly for this rescue attempt since
     close-up faces that partially exit the frame may have lower confidence."""

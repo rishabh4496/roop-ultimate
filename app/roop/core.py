@@ -188,6 +188,8 @@ def parse_args() -> None:
                          help='UI to launch: react (default for React launcher) or legacy/gradio')
     program.add_argument('--react', action='store_true', default=False,
                          help='Force React client mode')
+    program.add_argument('--offline', action='store_true',
+                         help='Refuse all non-loopback network access (same as ROOP_OFFLINE=1)')
     roop.globals.startup_args = program.parse_args()
     from settings import apply_execution_batch_size
     apply_execution_batch_size(getattr(roop.globals.startup_args, 'execution_batch_size', None))
@@ -1430,7 +1432,8 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
                           stabilize_landmarks=True, stabilize_hf_texture=True,
                           stabilize_hf_texture_weight=0.15,
                           input_facesets=None, selection_state=None,
-                          processing_request=None, cancelled=None, defer_provenance=False, **kwargs) -> None:
+                          processing_request=None, cancelled=None, defer_provenance=False,
+                          on_engines_ready=None, **kwargs) -> None:
     global clip_text, process_mgr
 
     # API-owned runs supply a cooperative cancellation predicate. Check before
@@ -1446,6 +1449,11 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
     roop.globals.is_preview = False
     release_resources()
     limit_resources()
+    if getattr(roop.globals.CFG, 'engine3d_bridge_enabled', False):
+        from roop.engine3d.capabilities import bridge_capability
+        bridge = bridge_capability(True)
+        print(f"[Engine3D] bridge v{bridge.version} requested but not used: {bridge.reason}. "
+              f"Rendering with the {bridge.engine.upper()} engine.", flush=True)
     # Do this before ProcessMgr.initialize() creates ONNX/TensorRT sessions.
     # When another process owns almost all VRAM, engine construction can look
     # like a deadlock for minutes and may leave a partial temp video behind.
@@ -1524,6 +1532,8 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
 
         if cancelled is not None and cancelled():
             return
+        if on_engines_ready is not None:
+            on_engines_ready()
 
         # Stash per-frame mask map and batch options on globals so batch_process can access them
         roop.globals.mask_per_frame = _parse_per_frame_masks(mask_per_frame_json)
@@ -1543,7 +1553,8 @@ def batch_process_regular(output_method, files:list[ProcessEntry], masking_engin
         roop.globals._batch_stabilize_hf_texture_weight = stabilize_hf_texture_weight
 
         batch_process(output_method, files, use_new_method,
-                      preserve_processing_state=cancelled is not None)
+                      preserve_processing_state=cancelled is not None,
+                      defer_provenance=defer_provenance)
     finally:
         from roop import vram_governor
         vram_governor.finish()
@@ -1578,6 +1589,7 @@ def batch_process_with_options(files:list[ProcessEntry], options, progress):
     if process_mgr is None:
         process_mgr = ProcessMgr(progress)
     process_mgr.initialize(roop.globals.INPUT_FACESETS, roop.globals.TARGET_FACES, options)
+    roop.globals._batch_swap_model = options.swap_model     # signed into the output's provenance
     roop.globals.keep_frames = False
     roop.globals.wait_after_extraction = False
     roop.globals.skip_audio = False
@@ -1704,7 +1716,7 @@ def _warn_single_worker_on_gpu() -> None:
 
 
 def batch_process(output_method, files:list[ProcessEntry], use_new_method,
-                  *, preserve_processing_state=False) -> None:
+                  *, preserve_processing_state=False, defer_provenance=False) -> None:
     global clip_text, process_mgr
 
     if preserve_processing_state:
@@ -1720,6 +1732,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
 
     # One Stage 4 result per finished video (roop/finalize_output.py); api._run_swap reads it.
     roop.globals.last_finalize = []
+    roop.globals.last_needs_review = []      # per-video log lines, same lifetime as last_finalize
+    roop.globals.last_face_ledgers = []      # per-video FaceLedger + its report (roop/face_ledger.py)
     # Marks the encode as live so a terminal Ctrl-C (destroy()) can wait for the
     # output video to be finalized before exiting. Cleared in end_processing.
     roop.globals.batch_active = True
@@ -1802,7 +1816,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                     publish_local_receipt(
                         _out, disclosure=_prov.get_provenance_disclosure(),
                         generator_version='roop-ultimate-v5',
-                        settings={'swap_model': str(swap_model)})
+                        settings={'swap_model': str(getattr(
+                            roop.globals, '_batch_swap_model', 'inswapper'))})
             origimages.clear()
             fakeimages.clear()
 
@@ -1836,6 +1851,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                                  batch_files=[x.filename for x in videofiles])
                 start_processing = time()
                 _swaps_before = getattr(process_mgr, 'total_swaps', 0)
+                _withheld_before = getattr(process_mgr, 'total_withheld', 0)
                 _has_per_frame_masks = bool(getattr(roop.globals, 'mask_per_frame', {}))
                 if (is_streaming_only == False and roop.globals.keep_frames) or not use_new_method or (is_streaming_only == False and _has_per_frame_masks):
                     try:
@@ -2010,7 +2026,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                             publish_local_receipt(
                                 destination, disclosure=_prov.get_provenance_disclosure(),
                                 generator_version='roop-ultimate-v5',
-                                settings={'swap_model': str(swap_model)})
+                                settings={'swap_model': str(getattr(
+                            roop.globals, '_batch_swap_model', 'inswapper'))})
 
                 elif is_streaming_only == False and not stopped:
                     update_status(f'Failed processing {os.path.basename(v.finalname)}!')
@@ -2033,7 +2050,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                     'frames': int(v.endframe - v.startframe),
                     'elapsed': float(elapsed_time),
                     'fps': float(average_fps),
-                    'swaps': int(getattr(process_mgr, 'total_swaps', 0) - _swaps_before),
+                    'swaps': int((getattr(process_mgr, 'total_swaps', 0) - _swaps_before)
+                                 - (getattr(process_mgr, 'total_withheld', 0) - _withheld_before)),
                     'output': destination,
                 }
                 # Fold this run into the learned runtime estimator. Signature =

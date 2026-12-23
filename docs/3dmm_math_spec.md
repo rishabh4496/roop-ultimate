@@ -79,6 +79,8 @@ Fix scale with a calibrated model/measurement or prior. Do not claim metric tran
 
 ## 4. Near-plane raster and interpolation rules
 
+These hold only in the **rectified pinhole** image. Lens distortion bends triangle edges, and a projective crop adds its own homogeneous divide, so neither may be interpolated linearly on screen.
+
 For screen barycentrics `b_i`, positive camera depths `Z_i`, and valid triangle pixels:
 
 \[
@@ -90,7 +92,9 @@ Z_{pixel}=\frac{1}{\sum_i b_i/Z_i},\qquad
 n_{pixel}=\operatorname{normalize}(\sum_i a_i n_i).
 \]
 
-Use camera `Z`, not Euclidean range, for visibility and ordering. Geometry face indices and `UV_faces` are independent; UV seams are expected. Rasterize only clipped, valid triangles. `engine3d/projection.py` supplies near-plane clipping, stable camera-Z ordering, and perspective-correct attribute interpolation; the future rasterizer must consume the same distortion and crop transform as fitting.
+Use camera `Z`, not Euclidean range, for visibility and ordering. Geometry face indices and `UV_faces` are independent; UV seams are expected. Rasterize only clipped, valid triangles. `engine3d/projection.py` supplies near-plane clipping, stable camera-Z ordering, and perspective-correct attribute interpolation; the rasterizer consumes the same distortion and crop transform as fitting.
+
+`projection.triangle_pixels` is the one implementation (surface raster, pose and UV z-buffers). It maps each pixel centre `(i+0.5, j+0.5)` back through `A K` and the lens to a ray `r=(X/Z,Y/Z,1)`, then solves `r = sum_i w_i X_i`; `Z=1/sum_i w_i` and `a_i=Z w_i`. This equals the formulas above for a pinhole image and stays exact otherwise. Images, masks and z-buffers are indexed with `floor(p)` and sampled bilinearly at `p-0.5`. The lens model is used only inside its one-to-one radius (first positive root of `1+3k1 r^2+5k2 r^4+7k3 r^6`, and a positive Jacobian determinant); points beyond it are invalid. That radius ignores the tangential terms: fuzzing found it dropping 3 of 3,072 corner pixels at `k1=-0.4, p=0.01`, and accepting points past the true fold only for far stronger lenses.
 
 The shared utility is:
 

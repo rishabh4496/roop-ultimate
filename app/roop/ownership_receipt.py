@@ -5,16 +5,18 @@ uncertain or unknown pixel is hard-protected (fail closed):
 
     M_allow = observed & ~protected & ~uncertain
     P_h     = ~M_allow   (the immutable original plate is kept there)
+
+The render publishes one receipt per face it did not paint; see docs/PIXEL_OWNERSHIP.md.
 """
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+import cv2
 import numpy as np
 
 OBSERVED_VISIBLE = 0
 CONFIDENTLY_PROTECTED = 1
 UNCERTAIN = 2
-_STATES = (OBSERVED_VISIBLE, CONFIDENTLY_PROTECTED, UNCERTAIN)
 
 
 def _flag_map(name, value, shape=None):
@@ -50,7 +52,7 @@ def _validate_state(state):
     arr = np.asarray(state)
     if arr.ndim != 2 or not np.issubdtype(arr.dtype, np.integer):
         raise ValueError("ownership state must be a 2-D integer map")
-    if not np.isin(arr, _STATES).all():
+    if arr.size and not (arr.min() >= OBSERVED_VISIBLE and arr.max() <= UNCERTAIN):
         raise ValueError("ownership state has values outside the tri-state set")
     return arr
 
@@ -70,25 +72,50 @@ def _count(name, value):
 class OwnershipReceipt:
     frame_id: int
     generation: int
-    track_id: int
+    track_id: int | None
     observed_count: int
     protected_count: int
     uncertain_count: int
     protected_sha256: str
     reasons: tuple
+    origin: tuple          # (x, y) of hard_mask[0, 0] in the decoded frame
+    frame_shape: tuple     # (height, width) of that frame
+    hard_mask: np.ndarray = field(compare=False, repr=False)   # P_h, read-only; the hash stands for it
+
+    def full_mask(self):
+        """P_h over the whole frame."""
+        out = np.zeros(self.frame_shape, dtype=bool)
+        out[self.window] = self.hard_mask
+        return out
+
+    @property
+    def window(self):
+        (x, y), (h, w) = self.origin, self.hard_mask.shape
+        return slice(y, y + h), slice(x, x + w)
 
 
-def build_ownership_receipt(frame_id, generation, track_id, state, reasons=()):
-    """Receipt for one frame's ownership map; the hash covers P_h, so it is stable for equal protection."""
+def build_ownership_receipt(frame_id, generation, track_id, state, reasons=(), *,
+                            origin=(0, 0), frame_shape=None):
+    """Receipt for an ownership map; the hash covers P_h, so it is stable for equal protection.
+
+    `state` may cover only a window of the frame, placed at `origin`. `track_id` is None
+    for a face no track was assigned to.
+    """
     frame_id = _count("frame_id", frame_id)
     generation = _count("generation", generation)
-    track_id = _count("track_id", track_id)
+    track_id = None if track_id is None else _count("track_id", track_id)
     s = _validate_state(state)
     reasons = tuple(reasons)
     if not all(isinstance(r, str) for r in reasons):
         raise ValueError("reasons must be strings")
-    hard = np.ascontiguousarray(~allowed_edit_mask(s), dtype=np.uint8)
-    digest = hashlib.sha256(repr(hard.shape).encode() + hard.tobytes()).hexdigest()
+    origin = (_count("origin x", origin[0]), _count("origin y", origin[1]))
+    frame_shape = s.shape if frame_shape is None else (int(frame_shape[0]), int(frame_shape[1]))
+    if origin[0] + s.shape[1] > frame_shape[1] or origin[1] + s.shape[0] > frame_shape[0]:
+        raise ValueError(f"mask {s.shape} at {origin} reaches outside the frame {frame_shape}")
+    hard = np.ascontiguousarray(~allowed_edit_mask(s))
+    hard.flags.writeable = False
+    digest = hashlib.sha256(repr((origin, frame_shape, hard.shape)).encode())
+    digest.update(hard)
     return OwnershipReceipt(
         frame_id=frame_id,
         generation=generation,
@@ -96,6 +123,22 @@ def build_ownership_receipt(frame_id, generation, track_id, state, reasons=()):
         observed_count=int(np.count_nonzero(s == OBSERVED_VISIBLE)),
         protected_count=int(np.count_nonzero(s == CONFIDENTLY_PROTECTED)),
         uncertain_count=int(np.count_nonzero(s == UNCERTAIN)),
-        protected_sha256=digest,
+        protected_sha256=digest.hexdigest(),
         reasons=reasons,
+        origin=origin,
+        frame_shape=frame_shape,
+        hard_mask=hard,
     )
+
+
+def restore_protected(receipt, image, plate, *, frame_id, generation):
+    """Put the original pixels back, in place, wherever `receipt` hard-protects them."""
+    if (receipt.frame_id, receipt.generation) != (frame_id, generation):
+        raise ValueError(f"ownership receipt is for frame {receipt.frame_id} of run {receipt.generation}, "
+                         f"not frame {frame_id} of run {generation}")
+    if image.shape != plate.shape or image.dtype != plate.dtype or image.shape[:2] != receipt.frame_shape:
+        raise ValueError(f"image {image.shape} and plate {plate.shape} do not match "
+                         f"the receipt's frame {receipt.frame_shape}")
+    target = image[receipt.window]
+    # copyTo returns its destination; assigning it back covers a view OpenCV could not write through.
+    target[...] = cv2.copyTo(plate[receipt.window], receipt.hard_mask.view(np.uint8), target)

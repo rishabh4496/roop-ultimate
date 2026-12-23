@@ -154,7 +154,7 @@ export default function FacesetLibrary({ canSave, onLoaded, notify }) {
             <Button size="sm" variant="secondary" onClick={openFolder}>Open folder</Button>
             <Button size="sm" variant="secondary" disabled={busy || entries.length === 0} onClick={rebuildThumbs} title="Regenerate previews, picking the most frontal face in each set">Fix thumbnails</Button>
             <Button size="sm" variant="secondary" onClick={refresh}>↻</Button>
-            <input ref={importRef} type="file" accept=".fsz" multiple className="hidden" onChange={onImport} />
+            <input ref={importRef} type="file" accept=".fsz,.fsz3d" multiple className="hidden" onChange={onImport} />
           </div>
 
           {entries.length === 0 ? (

@@ -78,6 +78,33 @@ def test_default_off_returns_exact_plate_without_constructing_components():
     assert result[1].reason == "3DMM pipeline policy is disabled"
 
 
+@pytest.mark.parametrize("requested", (False, True))
+def test_bridge_setting_reports_its_fallback_and_never_activates(monkeypatch, capsys, requested):
+    from types import SimpleNamespace
+
+    import roop.core as core
+    import roop.globals
+    from roop.engine3d.capabilities import bridge_capability
+
+    assert bridge_capability(requested).active is False
+
+    class Admitted(Exception):
+        pass
+
+    def stop(*_args):
+        raise Admitted
+
+    monkeypatch.setattr(roop.globals, "CFG", SimpleNamespace(engine3d_bridge_enabled=requested, provider="cpu"))
+    monkeypatch.setattr(roop.globals, "is_preview", False)
+    monkeypatch.setattr(core, "release_resources", lambda: None)
+    monkeypatch.setattr(core, "limit_resources", lambda: None)
+    monkeypatch.setattr(core, "check_render_gpu_headroom", stop)
+    with pytest.raises(Admitted):  # the job carries on to the normal 2D path either way
+        core.batch_process_regular(None, [], "None", "", False, None, False, 1, None)
+    output = capsys.readouterr().out
+    assert ("[Engine3D] bridge v1 requested but not used: no qualified head asset" in output) is requested
+
+
 def test_missing_components_and_disabled_policy_are_fail_closed():
     asset = create_synthetic_head_fixture()
     source = _identity(asset, role="source", identity_id="source-A")
@@ -311,6 +338,59 @@ def test_injected_stage_order_with_test_only_mock_qualification(monkeypatch):
     assert rejected[1].reason == "rasterizer produced invalid render buffers"
     assert events == ["pose", "temporal", "morphology", "lbs", "raster"]
 
+    # A stage that crashes, or scribbles on the plate or its protection mask, leaves both untouched.
+    component_stages["raster"].invalid = False
+    foreground = np.zeros((3, 4), dtype=np.float32)
+    foreground_before, frame_before = foreground.copy(), frame.copy()
+
+    def crash(*_args):
+        raise RuntimeError("missing dependency")
+
+    def scribble(plate, *_args):
+        plate[...] = 0.0
+
+    def unprotect(_plate, _candidate, protection):
+        protection[...] = 1.0
+
+    def repaint_source(_buffers, identity, *_args):
+        identity.uv_albedo[...] = 0.0
+
+    for stage, method, fault in (("pose", "solve", crash), ("blend", "blend", scribble),
+                                 ("composite", "composite", unprotect), ("relight", "apply", repaint_source)):
+        monkeypatch.setattr(component_stages[stage], method, fault)
+        failed = Pipeline3DMM().render(
+            frame, source, _track(), _calibration(), components=components,
+            context=PipelineContext(
+                enabled=True, foreground_opacity=foreground,
+                checkpoint_identity=_checkpoint_identity(source, target),
+            ),
+        )
+        _assert_exact_passthrough(failed, frame_before)
+        assert "3DMM pipeline failed" in failed[1].reason
+        monkeypatch.undo()
+        monkeypatch.setattr(pipeline_module, "_qualified", lambda *_args: (True, None))
+        np.testing.assert_array_equal(frame, frame_before)
+        np.testing.assert_array_equal(foreground, foreground_before)
+        assert np.all(source.uv_albedo == 0.5)
+
+    malformed = Pipeline3DMM().render(
+        frame, source, _track(), _calibration(), components=components,
+        context=PipelineContext(enabled=True, history=None, foreground_opacity=foreground),
+    )
+    _assert_exact_passthrough(malformed, frame)
+
+    # Protected pixels keep the plate's own precision even when a stage returns FP32.
+    plate = np.full((3, 4, 3), 0.1, dtype=np.float64)
+    protected = Pipeline3DMM().render(
+        plate, source, _track(), _calibration(), components=components,
+        context=PipelineContext(
+            enabled=True, foreground_opacity=np.ones((3, 4), dtype=np.float32),
+            checkpoint_identity=_checkpoint_identity(source, target),
+        ),
+    )
+    assert protected[1].status == "ok"
+    np.testing.assert_array_equal(protected[0].linear_rgb, plate)
+
     events.clear()
     out_of_order = (
         replace(target_state, frame_id=0, PTS=0.8),
@@ -477,6 +557,15 @@ def test_free_text_rights_strings_and_bad_records_never_qualify(tmp_path):
     ok, reason = pipeline_module._qualified(_components(unnamed, target), source, calibration)
     assert ok is False and "verifier" in reason
 
+    not_a_name = _with_rights_record(forged, tmp_path, verifier=True)
+    ok, reason = pipeline_module._qualified(_components(not_a_name, target), source, calibration)
+    assert ok is False and "verifier" in reason
+
+    path = tmp_path / "nested.json"
+    path.write_bytes(b"[" * 200_000 + b"]" * 200_000)
+    digest = __import__("hashlib").sha256(path.read_bytes()).hexdigest()
+    assert pipeline_module._verified_record(str(path), digest) == (None, "record is not valid JSON")
+
     # A verifiable record clears the rights stage; later stages (no target metadata) still refuse this fixture.
     ok, reason = pipeline_module._qualified(_components(valid, target), source, calibration)
     assert ok is False and "rights" not in (reason or "")
@@ -490,12 +579,24 @@ def test_calibration_metric_flag_alone_never_qualifies(tmp_path):
     assert "does not verify" in pipeline_module._calibration_evidence_reason(calibration)  # flag alone
 
     path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": [4, 3],
-                                            "K": calibration.K.tolist(), "verifier": "unit-test reviewer"})
+                                            "K": calibration.K.tolist(), "rectified": True, "distortion": None,
+                                            "verifier": "unit-test reviewer"})
     evidenced = replace(calibration, evidence=path, evidence_sha256=digest)
     assert pipeline_module._calibration_evidence_reason(evidenced) is None
     assert "does not verify" in pipeline_module._calibration_evidence_reason(
         replace(calibration, evidence=path, evidence_sha256="0" * 64))
     assert "does not match" in pipeline_module._calibration_evidence_reason(replace(evidenced, shot_id="other"))
+
+    # The record measured lens distortion; claiming a rectified or differently distorted shot must not pass.
+    lens = [-0.2, 0.03, 0.0, 0.0, 0.0]
+    path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": [4, 3], "K": calibration.K.tolist(),
+                                            "rectified": False, "distortion": lens, "verifier": "unit-test reviewer"})
+    measured = replace(calibration, rectified=False, distortion=np.asarray(lens),
+                       distortion_model="brown_conrady_5", evidence=path, evidence_sha256=digest)
+    assert pipeline_module._calibration_evidence_reason(measured) is None
+    for wrong in (replace(evidenced, evidence=path, evidence_sha256=digest), replace(measured, rectified=True),
+                  replace(measured, distortion=np.zeros(5))):
+        assert "does not match" in pipeline_module._calibration_evidence_reason(wrong)
 
 
 def test_malformed_calibration_image_size_fails_closed(tmp_path):
@@ -503,7 +604,8 @@ def test_malformed_calibration_image_size_fails_closed(tmp_path):
 
     calibration = _calibration()
     path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": 4,
-                                            "K": calibration.K.tolist(), "verifier": "unit-test reviewer"})
+                                            "K": calibration.K.tolist(), "rectified": True, "distortion": None,
+                                            "verifier": "unit-test reviewer"})
     evidenced = replace(calibration, evidence=path, evidence_sha256=digest)
     assert "does not match" in pipeline_module._calibration_evidence_reason(evidenced)
 
@@ -515,13 +617,15 @@ def test_malformed_calibration_matrix_fails_closed(tmp_path):
     matrix = calibration.K.tolist()
     oversized = [matrix, matrix]
     path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": [4, 3],
-                                            "K": oversized, "verifier": "unit-test reviewer"})
+                                            "K": oversized, "rectified": True, "distortion": None,
+                                            "verifier": "unit-test reviewer"})
     evidenced = replace(calibration, evidence=path, evidence_sha256=digest)
     assert "does not match" in pipeline_module._calibration_evidence_reason(evidenced)
 
     matrix[0][0] = 10**400
     path, digest = _write_record(tmp_path, {"shot_id": "shot", "image_size": [4, 3],
-                                            "K": matrix, "verifier": "unit-test reviewer"})
+                                            "K": matrix, "rectified": True, "distortion": None,
+                                            "verifier": "unit-test reviewer"})
     evidenced = replace(calibration, evidence=path, evidence_sha256=digest)
     assert "does not match" in pipeline_module._calibration_evidence_reason(evidenced)
 

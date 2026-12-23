@@ -42,6 +42,8 @@ MANIFEST_V3_MEMBER = "manifest.json"
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _M01_EPS = 1e-10
 DEFAULT_MIN_QUALITY = 0.35
+# About 1.2 GB decoded: 32 references of 12 megapixels. Compressed-size limits cannot see this.
+MAX_REFERENCE_PIXELS = 400_000_000
 DEFAULT_MAX_ENTRIES = 32
 DEFAULT_MAX_PER_BIN = 6
 
@@ -1061,6 +1063,13 @@ def write_faceset_v2(path, faceset, images, source_name="", min_quality=None,
 
 def validate_metadata(metadata):
     """Validate a decoded metadata object and return a compact report."""
+    try:
+        return _validate_metadata(metadata)
+    except (AttributeError, KeyError, OverflowError, TypeError) as exc:
+        raise ValueError("FaceSet metadata has a field of the wrong type") from exc
+
+
+def _validate_metadata(metadata):
     if not isinstance(metadata, dict):
         raise ValueError("FaceSet metadata is not an object")
     if metadata.get("schema") != FORMAT_NAME:
@@ -1264,6 +1273,9 @@ def validate_v3_manifest(manifest, *, expected_namespace=None, expected_members=
     if geometry_tier != "none":
         raise ValueError(f"unsupported FaceSet V3 geometry_tier: {geometry_tier!r}")
 
+    if manifest.get("scope") != "local-only":
+        raise ValueError("FaceSet V3 manifest requires scope 'local-only'")
+
     namespace = manifest.get("embedding_namespace")
     if not isinstance(namespace, dict):
         raise ValueError("FaceSet V3 manifest requires embedding_namespace")
@@ -1422,6 +1434,24 @@ def read_faceset_archive(path):
         raise ValueError("FaceSet metadata is invalid JSON") from exc
 
 
+def read_faceset_metadata(path):
+    """V2 metadata for a ``.fsz`` or ``.fsz3d``: the V3 archive's own ``metadata.json``, or ``None`` if it has none.
+
+    A V3 manifest has already verified every member's sha256 in ``read_faceset_archive``, so the metadata is
+    used exactly as a V2 archive's is.
+    """
+    manifest = read_faceset_archive(path)
+    if manifest is None or manifest.get("schema") != FORMAT_NAME_V3:
+        return manifest
+    with open_validated_zip(path) as zf:
+        if METADATA_MEMBER not in zf.namelist():
+            return None
+        raw = read_member_bounded(zf, zf.getinfo(METADATA_MEMBER))
+    metadata = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    validate_metadata(metadata)
+    return metadata
+
+
 def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
                        source_name=""):
     """Create a V2 archive from a legacy archive or an already-loaded FaceSet.
@@ -1485,13 +1515,13 @@ def migrate_legacy_fsz(path, output_path=None, faceset=None, images=None,
 
 
 def read_faceset_reference_images(path):
-    """Read RGB reference images from a validated V1 or V2 ``.fsz`` archive without mutation."""
+    """Read RGB reference images from a validated ``.fsz`` or ``.fsz3d`` archive without mutation."""
     try:
         with open_validated_zip(path) as zf:
             infos = zf.infolist()
             name_to_info = {info.filename: info for info in infos}
             if MANIFEST_V3_MEMBER in name_to_info:
-                raise ValueError("FaceSet V3 archive is not supported by read_faceset_reference_images")
+                _parse_v3_from_zip(zf)  # verifies every member; its references then read as V1/V2
             if METADATA_MEMBER in name_to_info:
                 metadata = json.loads(read_member_bounded(zf, name_to_info[METADATA_MEMBER]).decode("utf-8"),
                                       parse_constant=_reject_json_constant)
@@ -1511,6 +1541,7 @@ def read_faceset_reference_images(path):
                     raise ValueError("FaceSet contains no root PNG references")
             checked = {METADATA_MEMBER} if METADATA_MEMBER in name_to_info else set()
             decoded = []
+            pixels = 0
             for member in members:
                 data = read_member_bounded(zf, name_to_info[member])
                 checked.add(member)
@@ -1520,6 +1551,10 @@ def read_faceset_reference_images(path):
                     raise ValueError(f"FaceSet checksum missing for member: {member}")
                 if expected and _sha256(data) != expected:
                     raise ValueError(f"FaceSet checksum mismatch: {member}")
+                if data[:8] == b"\x89PNG\r\n\x1a\n":  # IHDR holds the size, so a bomb is refused undecoded
+                    pixels += int.from_bytes(data[16:20], "big") * int.from_bytes(data[20:24], "big")
+                if pixels > MAX_REFERENCE_PIXELS:
+                    raise ValueError("FaceSet reference images are too large to decode")
                 bgr = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
                 if bgr is None:
                     raise ValueError(f"could not decode FaceSet reference image: {member}")
@@ -1571,6 +1606,15 @@ def measure_lighting(image, bbox=None):
     return _appearance(crop)
 
 
+def stored_space_is_foreign(metadata):
+    """True when the archive's vectors were recorded under a recogniser other than the swap space's."""
+    from roop.recognition_registry import get_model_spec
+    spaces = {metadata.get("embedding_space_id")}
+    spaces.update((s.get("identity") or {}).get("embedding_space_id")
+                  for s in metadata.get("sources") or [] if isinstance(s, dict))
+    return bool(spaces - {None, get_model_spec("default").embedding_space_id})
+
+
 def slerp_vectors(v0, v1, t: float, eps: float = 1e-7):
     """Spherical linear interpolation between two normalized vectors on GPU/CPU."""
     import torch
@@ -1587,7 +1631,9 @@ def slerp_vectors(v0, v1, t: float, eps: float = 1e-7):
     t1_norm = torch.nn.functional.normalize(t1, p=2, dim=-1)
 
     dot = torch.clamp(torch.sum(t0_norm * t1_norm, dim=-1, keepdim=True), -1.0, 1.0)
-    if torch.abs(dot) > 0.9995:
+    if dot < -0.9995:
+        raise ValueError("antipodal embeddings have no unique interpolation")
+    if dot > 0.9995:
         res = (1.0 - t) * t0_norm + t * t1_norm
         out = torch.nn.functional.normalize(res, p=2, dim=-1)
         return out if is_tensor else out.cpu().numpy()
@@ -1638,7 +1684,10 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
             getattr(bank_or_faceset, "default_embedding", None),
         )
 
-    for entry in sources:
+    foreign = stored_space_is_foreign(bank_or_faceset if isinstance(bank_or_faceset, dict) else meta)
+    if foreign and isinstance(bank_or_faceset, dict):
+        return None
+    for entry in [] if foreign else sources:
         if not isinstance(entry, dict):
             continue
         geom = entry.get("geometry") or {}
@@ -1654,8 +1703,10 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
         norm = float(np.linalg.norm(arr))
         if norm <= 1e-8:
             continue
-        yaw = _json_float(geom.get("yaw"), 0.0)
-        pitch = _json_float(geom.get("pitch"), 0.0)
+        yaw = _json_float(geom.get("yaw"))
+        pitch = _json_float(geom.get("pitch"))
+        if yaw is None or pitch is None:
+            continue
         dist = math.hypot(yaw - float(target_yaw), pitch - float(target_pitch))
         candidates.append((dist, arr / norm))
 
@@ -1663,6 +1714,10 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
         faces = getattr(bank_or_faceset, "faces", None) or []
         poses = getattr(bank_or_faceset, "face_poses", None) or []
         for idx, face in enumerate(faces):
+            if idx < len(sources):  # face_poses stores an unrecorded pose as (0, 0)
+                geom = sources[idx].get("geometry") or {}
+                if _json_float(geom.get("yaw")) is None or _json_float(geom.get("pitch")) is None:
+                    continue
             vec = face.get("embedding") if isinstance(face, dict) else getattr(face, "embedding", None)
             if vec is None:
                 continue
@@ -1699,7 +1754,10 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
     for (_, vec), w in zip(top[1:], weights[1:]):
         t_next = torch.as_tensor(vec, dtype=torch.float32, device=device)
         w_acc_new = w_acc + w
-        acc = slerp_vectors(acc, t_next, w / w_acc_new, eps=eps)
+        try:
+            acc = slerp_vectors(acc, t_next, w / w_acc_new, eps=eps)
+        except ValueError:
+            continue  # opposite direction: keep what the nearer views agree on
         w_acc = w_acc_new
     return torch.nn.functional.normalize(acc, p=2, dim=-1)
 
@@ -1712,7 +1770,7 @@ __all__ = [
     "parse_pose_matrix_key", "select_reference_index",
     "weighted_unit_mean", "validate_v3_manifest", "read_faceset_v3_archive",
     "prepare_faceset_v2", "write_faceset_v2", "read_faceset_archive",
-    "read_faceset_reference_images",
+    "read_faceset_reference_images", "read_faceset_metadata",
     "validate_metadata", "migrate_legacy_fsz", "measure_lighting",
     "slerp_vectors", "get_pose_matched_embedding",
 ]

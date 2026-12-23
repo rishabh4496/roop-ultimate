@@ -21,6 +21,8 @@ import roop.globals
 from roop import mask_roi
 from roop import grain_match
 from roop import linear_blend
+from roop.mask_engine import fit_mask
+from roop.occlusion_mask import OCCLUDER_FAMILY
 from roop.typing import Frame, Face
 from roop.face_util import clamp_cut_values
 from roop.procmgr_runtime import _prof
@@ -120,6 +122,18 @@ def nonfrontal_mask_mode():
 def nonfrontal_routing_enabled():
     """Whether the pose router's verdict can change anything."""
     return nonfrontal_mask_mode() == 'auto'
+
+
+def _unknown_keeps_original(mask):
+    """NaN or inf from a mask engine becomes 1.0, "keep the original".
+
+    Both consumers downstream read a non-finite value as "nothing there": the
+    occluder's `> 0.35` test is False for it and linear_blend weighs it as 0, so
+    the swap was painted over a region the engine could not read.
+    """
+    arr = np.asarray(mask)
+    finite = np.isfinite(arr)
+    return mask if finite.all() else np.where(finite, arr, 1.0).astype(np.float32)
 
 
 def _region_owner_in_crop(region, orig_frame, matrix, shape, src_shape=None):
@@ -239,6 +253,36 @@ def _face_floor_ellipse(kps, M, shape):
     except Exception as _degrade_error:
         _swallowed("roop/procmgr_masking.py:203", _degrade_error, "fallback continued")
         return None
+
+
+def keep_union(keep, mask):
+    """`keep` (1 = keep the original; None = nothing yet) grown by another crop-space mask."""
+    mask = 1.0 - fit_mask(1.0 - np.asarray(mask, dtype=np.float32))     # NaN keeps the original
+    return mask if keep is None else np.maximum(keep, mask)
+
+
+class EditSupport:
+    """`region` for the steps that write AFTER the paste (mouth, eyes, iris, creases, teeth, lip-sync).
+
+    They multiply their mask by `crop()`. Ownership alone let them recolour a hand lying over the
+    mouth, so this also takes out what the object masks hid. Nothing was pasted outside the crop,
+    so nothing may be edited there either.
+    """
+
+    def __init__(self, region, keep, M, crop_size):
+        self._region = region
+        self._visible = 1.0 - keep
+        self._to_frame = cv2.invertAffineTransform(np.asarray(M, np.float64) * (keep.shape[1] / crop_size))
+
+    def crop(self, x0, y0, x1, y1):
+        if x1 <= x0 or y1 <= y0:
+            return None
+        matrix = self._to_frame.copy()
+        matrix[:, 2] -= (x0, y0)
+        out = cv2.warpAffine(self._visible, matrix, (int(x1 - x0), int(y1 - y0)), flags=cv2.INTER_LINEAR,
+                             borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+        own = self._region.crop(x0, y0, x1, y1) if self._region is not None else None
+        return out if own is None else out * own
 
 
 def _recover_undersized_mask(img_mask, kps, M):
@@ -675,7 +719,7 @@ class MaskingMixin:
             return None
         return scale if scale < 0.92 else None
 
-    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None, original_plate=None):
+    def paste_upscale(self, fake_face, upsk_face, M, target_img, scale_factor, mask_offsets, face_landmarks=None, face_kps=None, region=None, model_mask=None, model_mask_weight=0.0, inplace=False, target_face=None, appearance=None, temporal_compositor=None, track_id=None, frame_index=None, occlusion_score=0.0, motion=0.0, extend=None, stage4=None, original_plate=None, plate_keep=None):
         # The production caller passes the immutable full-frame source. Confirm
         # it occupies the same coordinate space as the destination before using
         # it for any fail-closed pixel restoration. Direct callers may omit it.
@@ -1099,12 +1143,21 @@ class MaskingMixin:
             out_img = target_img
         else:
             out_img = target_img.copy()
-        if blended_roi.dtype == np.uint8:
-            out_img[y0:y1, x0:x1] = blended_roi
-        else:
+        if blended_roi.dtype != np.uint8:
             # Round, never truncate: `astype(uint8)` floors and darkens every partial pixel.
-            out_img[y0:y1, x0:x1] = cv2.convertScaleAbs(
+            blended_roi = cv2.convertScaleAbs(
                 np.clip(np.nan_to_num(blended_roi, nan=0.0), 0, 255))
+        # Final selection: a pixel the matte or a mask closed is the destination's own, whatever the
+        # blend did. A masked object otherwise came back resampled through the crop, visibly softer.
+        closed = roi_matte[:, :, 0] <= 0.0
+        if plate_keep is not None and not getattr(self.options, 'show_face_masking', False):
+            keep_IM = cv2.invertAffineTransform(
+                np.asarray(M, np.float64) * (plate_keep.shape[1] * scale_factor / upsk_face.shape[1]))
+            keep_IM[:, 2] -= (x0, y0)
+            closed |= cv2.warpAffine(plate_keep, keep_IM, (x1 - x0, y1 - y0),
+                                     flags=cv2.INTER_LINEAR) >= 0.999
+        cv2.copyTo(target_img[y0:y1, x0:x1], closed.astype(np.uint8), blended_roi)
+        out_img[y0:y1, x0:x1] = blended_roi
 
         if self.options.show_face_area_overlay:
             overlay = np.zeros_like(target_img, dtype=np.uint8)
@@ -1753,6 +1806,8 @@ class MaskingMixin:
                     with _prof('mask_refine'):
                         img_mask = refine_mask_edges(img_mask, frame)
 
+        img_mask = _unknown_keeps_original(img_mask)
+
         # Specific improvement for the occluder family: threshold and blur to
         # prevent ghosting (xseg_3 shares the face_occluder output convention).
         self._tls._occ_yielded_to_rux = None
@@ -1777,7 +1832,11 @@ class MaskingMixin:
                     if _turned_or_contact or (_rux_keep > 0.12 and _occ_keep < 0.65 * _rux_keep):
                         # Trust Mask_RealityUX's XSeg + FaceParser segmentation instead
                         # of letting face_occluder erase profile/kissing cheeks or jaws.
-                        img_mask = np.zeros_like(img_mask, dtype=np.float32)
+                        # Except where only the landmark floor said face: two models disagree there.
+                        _widened = getattr(self._tls, '_floor_widened', None)
+                        img_mask = (np.zeros_like(img_mask, dtype=np.float32) if _widened is None else
+                                    np.minimum(np.asarray(img_mask, dtype=np.float32), cv2.resize(
+                                        _widened, _occ_arr.shape[::-1]).reshape(img_mask.shape)))
                         self._tls._occ_yielded_to_rux = (
                             id(target_face),
                             getattr(self._tls, 'frame_idx', None),
@@ -1805,7 +1864,15 @@ class MaskingMixin:
 
         if (p_name in dense_maskers and p_name not in ('mask_occluder', 'mask_xseg3')
                 and kps is not None and M is not None):
-            img_mask = _recover_undersized_mask(img_mask, kps, M)
+            # The floor cannot tell a tilted head from a hand, so it may only widen the swap when
+            # the occluder also runs and can close what it opened.
+            self._tls._floor_widened = None
+            if any(getattr(p, 'processorname', None) in OCCLUDER_FAMILY
+                   for p in getattr(self, 'processors', None) or ()):
+                _recovered = _recover_undersized_mask(img_mask, kps, M)
+                if _recovered is not img_mask:
+                    self._tls._floor_widened = np.squeeze(img_mask - _recovered).astype(np.float32)
+                    img_mask = _recovered
 
         # Anti-flicker: smooth the mask edge over time, before anything reads it. sam2 tracks its own mask and
         # a rotated crop space is not comparable frame to frame.
@@ -2041,11 +2108,11 @@ class MaskingMixin:
 
             if float(alpha.max()) <= 1e-4:
                 return frame
-            out = frame.astype(np.float32)
-            source = original.astype(np.float32)
-            a = alpha[:, :, None]
-            out = out * (1.0 - a) + source * a
-            return np.clip(out, 0.0, 255.0).astype(np.uint8)
+            y0, x0, y1, x1 = max(0, min_y), max(0, min_x), min(h, max_y + 1), min(w, max_x + 1)
+            box = np.s_[y0:y1, x0:x1]
+            out = frame.copy()
+            out[box] = linear_blend.blend(original[box], frame[box], alpha[box])
+            return out
         except (cv2.error, TypeError, ValueError, FloatingPointError) as _teeth_err:
             _swallowed('roop/procmgr_masking.py:preserve_visible_teeth', _teeth_err,
                        'visible teeth not restored')
@@ -2158,8 +2225,7 @@ class MaskingMixin:
             # enhancer and any colour transfer have already moved the result.
             plate = self.apply_color_transfer(plate, roi)
 
-            m = mask[:, :, np.newaxis]
-            frame[min_y:max_y, min_x:max_x] = (plate * m + roi * (1 - m)).astype(np.uint8)
+            frame[min_y:max_y, min_x:max_x] = linear_blend.blend(plate, roi, mask)
 
             if self.options.show_face_area_overlay:
                 blue = np.zeros_like(frame[min_y:max_y, min_x:max_x])
@@ -2235,9 +2301,7 @@ class MaskingMixin:
 
             mask *= max(0.0, min(1.0, float(strength)))
 
-            mask = mask[:, :, np.newaxis]
-            blended = (color_corrected_mouth * mask + roi * (1 - mask)).astype(np.uint8)
-            frame[min_y:max_y, min_x:max_x] = blended
+            frame[min_y:max_y, min_x:max_x] = linear_blend.blend(color_corrected_mouth, roi, mask)
 
             if self.options.show_face_area_overlay:
                 # Draw a red overlay on the mouth restore region so it's visible

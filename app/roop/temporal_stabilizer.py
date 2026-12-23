@@ -62,18 +62,48 @@ def _alpha(speed, fps, min_cutoff, beta):
     return cutoff / (cutoff + fps / (2 * math.pi))
 
 
+# shortcut: one fixed limit (0.25 s, or 3 average steps on a slow clip); calibrate it if real clips with short stalls flicker.
+MAX_STEP_S = 0.25
+
+
+def frame_rates(times, fps):
+    """(rate of the step into each frame, frames whose predecessor is no usable reference) from real frame times.
+
+    A repeated, backward or non-finite time, or a long stall, breaks the history. A very short step counts as a quarter
+    of an average one, or the filter would hold the face still for that frame."""
+    fps = float(fps or 30.0)
+    steps = np.diff(np.asarray(times, np.float64), prepend=np.nan)
+    valid = np.isfinite(steps) & (steps > 0) & (steps <= max(MAX_STEP_S, 3.0 / fps))
+    rates = np.full(len(steps), fps)
+    rates[valid] = np.minimum(1.0 / steps[valid], 4.0 * fps)
+    return rates, frozenset(np.flatnonzero(~valid).tolist()) - {0}
+
+
 def _scan_ema(values, alpha):
     alpha = np.asarray(alpha, dtype=values.dtype).reshape(
         (-1,) + (1,) * (values.ndim - 1))
     return _scan(1 - alpha, alpha * values)
 
 
+_END_PAD = 48           # frames; at the default cutoff the filter has forgotten its start by then
+
+
 def _zero_phase(values, edges):
-    """Matched edge weights in both directions, including at either endpoint."""
+    """Matched edge weights in both directions, including at either endpoint.
+
+    The run is first extended by mirroring it through its end values. Started cold at an end, the filter lagged there:
+    a face moving 1-2 px a frame was drawn 3-4 px off its true position beside every cut."""
+    pad = min(len(values) - 1, _END_PAD)
+    if pad < 1:
+        return values
+    low, high = values.min(axis=0), values.max(axis=0)
+    values = np.concatenate((2 * values[:1] - values[pad:0:-1], values, 2 * values[-1:] - values[-2:-pad - 2:-1]))
+    edges = np.concatenate((edges[:pad][::-1], edges, edges[-pad:][::-1]))
     forward = np.r_[1.0, edges]
     reverse = np.r_[1.0, edges[::-1]]
-    return 0.5 * (_scan_ema(_scan_ema(values, forward)[::-1], reverse)[::-1]
-                  + _scan_ema(_scan_ema(values[::-1], reverse)[::-1], forward))
+    out = 0.5 * (_scan_ema(_scan_ema(values, forward)[::-1], reverse)[::-1]
+                 + _scan_ema(_scan_ema(values[::-1], reverse)[::-1], forward))
+    return np.clip(out[pad:len(out) - pad], low, high)
 
 
 def _shape_runs(values):
@@ -91,13 +121,16 @@ def _shape_runs(values):
 
 
 def smooth_track(faces, cuts, fps, template=None, size=None, sar=1.0, landmarks=True,
-                 min_cutoff=0.05, beta=0.02):
-    """Smooth one pre-pass track in place, breaking at gaps, cuts and teleports."""
+                 min_cutoff=0.05, beta=0.02, times=None):
+    """Smooth one pre-pass track in place, breaking at gaps, cuts, teleports and (with `times`) stalls."""
     from roop.trajectory_cache import similarity_matrices, template_points
 
     indices = np.asarray(sorted(faces))
     if len(indices) == 0:
         return
+    if times is not None:
+        rates, stalls = frame_rates(times, fps)
+        fps, cuts = rates[indices[1:]], set(cuts) | stalls
     ordered = [faces[i] for i in indices]
     # Use NaNs to break runs with unavailable anchors while preserving every face.
     points = np.asarray([f['kps'] if f.get('kps') is not None
@@ -307,6 +340,5 @@ def flow_reprojection(shape, current_gray, previous_gray, flow):
 
 
 def _pose(face):
-    from roop.face_util import solve_pose_5pt
     from roop.face_util import solve_pose_5pt
     return solve_pose_5pt(face.get('kps'))

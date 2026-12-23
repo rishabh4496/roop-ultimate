@@ -64,6 +64,32 @@ class FaceObservationTest(unittest.TestCase):
         self.assertEqual(obs.unclipped_bbox, (-5.0, 0.0, 100.0, 120.0))
 
 
+class EligibilityTest(unittest.TestCase):
+
+    def test_an_invisible_head_is_never_eligible_for_a_swap(self):
+        self.assertTrue(_obs().eligible)
+        self.assertFalse(_obs(visible_fraction=0.0).eligible)              # back of the head
+        guessed = (ObservationPoint(12.0, 30.0, "imputed", 0.9), ObservationPoint(1.0, 1.0, "missing", 0.0))
+        self.assertFalse(_obs(points=guessed).eligible)                    # nothing was actually seen
+        self.assertFalse(_obs(points=()).eligible)
+
+    def test_a_missing_point_cannot_carry_weight(self):
+        with self.assertRaises(ValueError):
+            ObservationPoint(1.0, 2.0, "missing", 0.5)
+
+    def test_flags_must_be_a_collection_not_one_string(self):
+        with self.assertRaises(ValueError):
+            _obs(flags="blur")                                             # was frozenset({"b", "l", "u", "r"})
+
+    def test_transforms_cannot_be_changed_afterwards(self):
+        import numpy as np
+        matrix = np.eye(3)
+        obs = _obs(transforms=[matrix], provenance_transform=matrix)
+        matrix[0, 0] = 99.0
+        self.assertEqual(obs.transforms[0][0], (1.0, 0.0, 0.0))
+        self.assertEqual(obs.provenance_transform[0], (1.0, 0.0, 0.0))
+
+
 class ObservationHardeningTest(unittest.TestCase):
 
     def test_detector_config_is_frozen_at_every_depth(self):

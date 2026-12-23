@@ -218,7 +218,7 @@ export default function FaceManager({ notify, registerFileListener, setTab }) {
           </label>
           <label className="block cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)]">
             <div className="px-4 py-3 rounded-lg border border-white/10 hover:border-white/30 text-center text-sm text-white/50">Load existing faceset (.fsz)</div>
-            <input type="file" accept=".fsz" onChange={onLoadFaceset} className="sr-only" />
+            <input type="file" accept=".fsz,.fsz3d" onChange={onLoadFaceset} className="sr-only" />
           </label>
           {video && (
             <div className="space-y-2">

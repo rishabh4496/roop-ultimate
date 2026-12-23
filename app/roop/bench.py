@@ -561,14 +561,16 @@ def build_catalogue(faces_per_frame=1.0):
 
     # ── swap: tiles per face is the number that matters, not ms/call ─────────
     swap_key = getattr(cfg, 'swap_model', 'inswapper')
-    spec = SWAP_MODELS.get(swap_key) or SWAP_MODELS['inswapper']
-    swap_path = _exists(spec['file'])
+    from roop.processors.frame.model_registry import canonical_swap_model
+    # An engine without a table entry is reported, never timed as a different one.
+    spec = SWAP_MODELS.get(canonical_swap_model(swap_key))
+    swap_path = _exists(spec['file']) if spec else None
     try:
         subsample = int(str(getattr(cfg, 'subsample_upscale', '256px'))[:3])
     except Exception as _degrade_error:
         _swallowed("roop/bench.py:530", _degrade_error, "fallback continued")
         subsample = 256
-    out_size = int(spec.get('output_size', 128))
+    out_size = int((spec or {}).get('output_size', 128))
     tiles = max(1, (subsample // out_size) ** 2)
     if swap_path:
         stages.append(Stage(
@@ -578,7 +580,7 @@ def build_catalogue(faces_per_frame=1.0):
                  'FP32-forced under TRT (FP16 overflows to rainbow smudge)',
             in_modes=('standard', 'enhanced', 'heavy'), batch_relax=True))
     else:
-        warnings.append(f'swap model missing: {spec["file"]}')
+        warnings.append(f'swap model missing: {spec["file"] if spec else swap_key}')
 
     # ── enhance ──────────────────────────────────────────────────────────────
     enh_name = getattr(cfg, 'selected_enhancer', 'None')

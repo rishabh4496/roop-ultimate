@@ -449,7 +449,7 @@ class TestDurableTrackGlobalAssignment(unittest.TestCase):
         return {'id': tid, 'emb_mean': embedding,
                 'first_seen': first, 'last_seen': last}
 
-    def _assign(self, matrix):
+    def _assign(self, matrix, seen=None):
         targets = [np.array([1.0, 0.0], np.float32),
                    np.array([0.0, 1.0], np.float32)]
         tracks = [self._track(10, np.array([10.0], np.float32), 0, 9),
@@ -469,8 +469,21 @@ class TestDurableTrackGlobalAssignment(unittest.TestCase):
               unittest.mock.patch.object(tracking._ada, 'metric_name',
                                          return_value='w600k'),
               unittest.mock.patch.object(tracking.roop.globals, 'identity_pins', [])):
-            assigned, _gate, _refused, _inherited = mgr._assign_track_sources(tracks)
+            per_frame = {f: [(None, tid) for tid, frames in (seen or {}).items() if f in frames] for f in range(20)}
+            assigned, _gate, _refused, _inherited = mgr._assign_track_sources(tracks, per_frame if seen else None)
         return mgr, assigned
+
+    def test_the_worse_of_two_look_alikes_seen_together_is_named(self):
+        # Neither is bound. Track 20 fits person 0 worse and may never take their source on a lucky frame.
+        matrix = {(10, 0): 0.01, (10, 1): 0.90, (20, 0): 0.03, (20, 1): 0.90}
+        for seen, expected in (({10: range(20), 20: range(20)}, {(20, 0)}),
+                               ({10: range(10), 20: range(10, 20)}, set()),       # never together: maybe one person
+                               ({10: range(18, 20), 20: range(20)}, set())):      # a blip must not cost 20 the clip
+            with self.subTest(seen=seen):
+                mgr, assigned = self._assign(matrix, seen)
+                if expected:
+                    self.assertEqual(assigned, {10: None, 20: None})
+                self.assertEqual(set(mgr._outmatched_tracks), expected)
 
     def test_global_assignment_resolves_the_greedy_cardinality_conflict(self):
         # Greedy takes track 10 -> person 0 (0.10) and leaves track 20 with no

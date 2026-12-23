@@ -6,6 +6,21 @@ import socket
 import sys
 import time
 
+# Armed before anything heavy is imported, so an import-time fetch is refused too.
+if __name__ == "__main__" and "--offline" in sys.argv:
+    os.environ["ROOP_OFFLINE"] = "1"
+# Not under __main__: a multiprocessing spawn child imports this file as __mp_main__.
+from roop import offline_guard as _offline_guard
+_offline_guard.install()
+if __name__ == "__main__":
+    # Before the segment-heap relaunch and GPU preflight: no GPU needed, stdout stays JSON.
+    if {"--check-assets", "--repair-assets"} & set(sys.argv):
+        _repair = "--repair-assets" in sys.argv
+        if _repair and os.environ.get("ROOP_OFFLINE") == "1":
+            sys.exit("--repair-assets needs the network; remove --offline / ROOP_OFFLINE")
+        from roop import model_integrity
+        sys.exit(model_integrity.run_asset_check(repair=_repair))
+
 # Windows: run on the segment heap. On the default NT heap a long job's numpy allocations
 # (made with the GIL held) slowed Stage 3 from ~27 fps to ~1.6 fps (roop/segment_heap.py).
 # Must run before anything imports ctypes/ssl (the relaunched child registers conda's DLLs).
@@ -273,6 +288,13 @@ parser.add_argument('--react', action='store_true', default=False,
                     help='force React client mode')
 parser.add_argument('--diagnose-runtime', action='store_true', default=False,
                     help='run standalone diagnostic probe and print runtime environment report without launching servers or models')
+parser.add_argument('--offline', action='store_true',
+                    help='refuse all non-loopback network access (same as ROOP_OFFLINE=1)')
+parser.add_argument('--check-assets', action='store_true',
+                    help='hash every manifest model, print a JSON report and exit; no network')
+parser.add_argument('--repair-assets', action='store_true',
+                    help='ONLINE: --check-assets, and fetch missing or corrupt models that are '
+                         'rights-admitted')
 args = parser.parse_args()
 _project_flags = ('render', 'output', 'export_fcpxml', 'export_edl', 'scene_detect')
 if not getattr(args, 'project', None) and any(getattr(args, flag, None) for flag in _project_flags):

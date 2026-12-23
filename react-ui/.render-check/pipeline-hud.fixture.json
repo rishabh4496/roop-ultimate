@@ -50,20 +50,20 @@
       "timing": "host wall (blocking call)"
      },
      "model": {
-      "ms": 11.007,
+      "ms": 11.009,
       "calls": 5,
       "backend": "TensorRT",
       "timing": "host wall (blocking call)"
      },
      "restore": null,
      "blend": {
-      "ms": 4.003,
+      "ms": 4.002,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "encode": {
-      "ms": 6.006,
+      "ms": 6.004,
       "calls": 5,
       "backend": "h264_nvenc",
       "timing": "host wall (blocking call)"
@@ -142,6 +142,7 @@
     "flow_backend": null,
     "landmark_filter": null,
     "trajectory_faces": null,
+    "needs_review": null,
     "neural_detected_frames": 25,
     "flow_tracked_frames": 75,
     "flow_ratio_pct": 75.0,
@@ -179,20 +180,20 @@
       "timing": "host wall (blocking call)"
      },
      "model": {
-      "ms": 11.007,
+      "ms": 11.009,
       "calls": 5,
       "backend": "TensorRT",
       "timing": "host wall (blocking call)"
      },
      "restore": null,
      "blend": {
-      "ms": 4.003,
+      "ms": 4.002,
       "calls": 5,
       "backend": "cv2 (CPU)",
       "timing": "host wall (blocking call)"
      },
      "encode": {
-      "ms": 6.006,
+      "ms": 6.004,
       "calls": 5,
       "backend": "h264_nvenc",
       "timing": "host wall (blocking call)"
