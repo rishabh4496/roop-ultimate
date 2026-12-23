@@ -8579,14 +8579,14 @@
       "dirty": false
     },
     {
-      "path": "app\\facesets\\laurel anjali.fsz",
+      "path": "app\\facesets\\laurel three.fsz",
       "size_bytes": 1169898,
       "sha256": "e6083a255d15a5362070f723349c035d21a6b85020554a8fa06fad2a4ce9adea",
       "tracked": false,
       "dirty": false
     },
     {
-      "path": "app\\facesets\\laurel anjali.png",
+      "path": "app\\facesets\\laurel three.png",
       "size_bytes": 71771,
       "sha256": "394c595b6136284d6eec19397d0428a6b1c34542d22553dff4146c52645f6903",
       "tracked": false,
@@ -8719,28 +8719,28 @@
       "dirty": false
     },
     {
-      "path": "app\\facesets\\ash kansal.fsz",
+      "path": "app\\facesets\\ash one.fsz",
       "size_bytes": 1092157,
       "sha256": "9f0ea18ff27088f5926c8349499216d7b0a9c7f8e3ad6d06f60590f378f9889a",
       "tracked": false,
       "dirty": false
     },
     {
-      "path": "app\\facesets\\ash kansal.png",
+      "path": "app\\facesets\\ash one.png",
       "size_bytes": 73429,
       "sha256": "38b09fed66e16d3c603c952ffb5c0af6efb30f1279a9a63fb304364f4f6498ed",
       "tracked": false,
       "dirty": false
     },
     {
-      "path": "app\\facesets\\ash shukla.fsz",
+      "path": "app\\facesets\\ash two.fsz",
       "size_bytes": 1142608,
       "sha256": "42a3da8b4b77445a7285b34e732dc3f07db1aa8680baf88b0ca43ce117235366",
       "tracked": false,
       "dirty": false
     },
     {
-      "path": "app\\facesets\\ash shukla.png",
+      "path": "app\\facesets\\ash two.png",
       "size_bytes": 75302,
       "sha256": "96d9ab6d371db56aa9dcda344ea236bfdaf33a113044031ed7d8a06bb4fcbfa0",
       "tracked": false,

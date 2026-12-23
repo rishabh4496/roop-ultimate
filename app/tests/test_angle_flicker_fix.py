@@ -54,7 +54,7 @@ class AngleFlickerFixTest(unittest.TestCase):
     def test_faceset_canonical_face_index(self):
         fs = FaceSet()
         fs.faces = [0, 1, 2, 3, 4]
-        # Poses matching ash kansal.fsz: Face 0 is profile (82 deg), Face 2 is frontal (2.6 deg)
+        # Poses matching ash one.fsz: Face 0 is profile (82 deg), Face 2 is frontal (2.6 deg)
         fs.face_poses = [(82.3, 31.9), (34.2, 3.8), (2.6, 1.1), (35.3, 4.0), (81.4, 25.9)]
         self.assertEqual(fs.canonical_face_index(), 2)
 

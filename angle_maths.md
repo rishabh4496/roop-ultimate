@@ -8899,7 +8899,7 @@ def build(input_face_datas: List[Any], *, swap_mode: str, use_source_bank: bool,
 
         `face_poses` cannot be used to ask "which face is frontal": on a V1 set it
         holds `ensure_face_poses`' EPnP angles, where a frontal head reads yaw
-        ~ +-170 and pitch ~ -50 (measured on 5 banks in roop-keep; ash kansal:
+        ~ +-170 and pitch ~ -50 (measured on 5 banks in roop-keep; ash one:
         frontal 175.6, profile 99.8), so min(yaw^2 + pitch^2) picks the PROFILE.
         A V2 set's `face_poses` come from its metadata and are already canonical.
         V1 faces are solved from their own keypoints, the way a target is.

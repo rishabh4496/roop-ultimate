@@ -38,6 +38,9 @@ import occlusion_gates as gates      # noqa: E402
 @pytest.fixture(scope='session')
 def metrics(tmp_path_factory):
     import occlusion_interaction as oi
+    import synthetic_scenes as sc
+    if not all(os.path.isfile(sc.faceset_png(n)) for n in (sc.TARGET, sc.BYSTANDER, sc.SOURCE)):
+        pytest.skip('no local facesets; name three in ROOP_TEST_FACESETS')
     return oi.run_all(str(tmp_path_factory.mktemp('s19')))
 
 

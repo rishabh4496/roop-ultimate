@@ -6,7 +6,7 @@ mixing them, both on the multi-face (V1 .fsz) source-bank path:
   * `FaceSet.canonical_face_index` ranked faces by min(yaw^2 + pitch^2) over
     `face_poses`, which on a V1 set are EPnP angles where a frontal head reads
     ~+-170 degrees. It returned the PROFILE photograph. Measured on the banks in
-    roop-keep: ash kansal frontal 175.6 / profile 99.8; birch frontal -170.4 /
+    roop-keep: ash one frontal 175.6 / profile 99.8; birch frontal -170.4 /
     profile -89.3; the old test fixture's "frontal 2.6" was never what production
     computed, so it passed while the real thing was wrong.
   * The tracking pre-pass asked the bank for a TARGET pose through
@@ -130,7 +130,7 @@ class HeadPoseType(unittest.TestCase):
         self.assertIsNone(head_pose_from_kps(np.zeros((5, 2), np.float32)))
 
 
-# Poses of the real "ash kansal" bank, as the production code computes them:
+# Poses of the real "ash one" bank, as the production code computes them:
 # ensure_face_poses' EPnP angles (frontal = 175.6) beside solve_pose_5pt's yaw
 # for the same five photographs (frontal = 1.0). Measured 2026-10-19.
 ASH_EPNP = [(99.8, -11.1), (140.2, 38.2), (175.6, -7.4), (138.9, 37.6), (100.8, -10.2)]

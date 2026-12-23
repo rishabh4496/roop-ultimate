@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import io
+import sys
 import types
 import unittest
 from pathlib import Path
@@ -77,16 +78,31 @@ class PreflightImportOrdering(unittest.TestCase):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.module:
-                names = [node.module]
+                names = [f"{node.module}.{alias.name}" for alias in node.names]
             else:
                 continue
             offenders.extend(
                 name for name in names
-                if name == "settings" or name == "roop" or name.startswith("roop.")
+                if (name == "settings" or name == "roop" or name.startswith(("settings.", "roop.")))
+                and name != "roop.offline_guard"  # armed first on purpose; stdlib only, see below
             )
         self.assertEqual(
             offenders, [],
             "run.py imports %s before DLL registration" % offenders)
+
+    def test_the_offline_guard_loads_only_the_standard_library(self):
+        """It is the one app module allowed before DLL registration."""
+        for name in ("__init__.py", "offline_guard.py"):
+            tree = ast.parse((RUN_PY.parent / "roop" / name).read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    found = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom):
+                    found = [node.module or "."]
+                else:
+                    continue
+                for module in found:
+                    self.assertIn(module.split(".")[0], sys.stdlib_module_names, name)
 
     def test_dll_registration_helper_exists_and_is_self_contained(self):
         """The helper must resolve DLL directories without the app packages."""

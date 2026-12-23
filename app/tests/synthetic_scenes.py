@@ -36,8 +36,9 @@ APP = os.path.dirname(HERE)
 W, H, FPS, N_FRAMES = 960, 540, 30, 30
 SIZE = 220                      # sprite edge, px
 CENTRE = (480, 270)             # the target's centre
-TARGET, BYSTANDER = 'aspen', 'willow'
-SOURCE = 'hazel'                # the faceset that is swapped IN (a third person)
+# Three local facesets: the target, the bystander and the one that is swapped IN.
+# The recorded gates belong to the owner's own three; name yours in ROOP_TEST_FACESETS="a,b,c".
+TARGET, BYSTANDER, SOURCE = os.environ.get('ROOP_TEST_FACESETS', 'aspen,willow,hazel').split(',')
 
 
 def faceset_png(name):

@@ -22,7 +22,7 @@ class SaveNameDropsTheExtension(unittest.TestCase):
     def test_a_trailing_fsz_is_not_doubled(self):
         self.assertEqual(_slugify_faceset_name("oak.fsz"), "oak")
         self.assertEqual(_slugify_faceset_name("Mix.FSZ"), "Mix")
-        self.assertEqual(_slugify_faceset_name("  ash kansal.fsz "), "ash kansal")
+        self.assertEqual(_slugify_faceset_name("  ash one.fsz "), "ash one")
 
     def test_other_names_are_unchanged(self):
         self.assertEqual(_slugify_faceset_name("Mix A"), "Mix A")
