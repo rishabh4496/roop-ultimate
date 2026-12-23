@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { dragPointer } from '../../ui/drag';
 
 /** Subscribe to one primitive derived from the view (re-renders only when that primitive changes). */
 export function useViewSel(view, select) {
@@ -43,23 +44,11 @@ export function WipeHandle({ label, orient, value, onCommit }) {
     const stage = stageOf();
     if (!stage) return;
     const r = stage.getBoundingClientRect();
-    let raf = 0;
-    let pending = live.current;
-    const move = (ev) => {
-      pending = clampPct(((orient === 'h' ? ev.clientY - r.top : ev.clientX - r.left) / (orient === 'h' ? r.height : r.width)) * 100);
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; write(pending); });
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      if (raf) cancelAnimationFrame(raf);
-      write(pending);
-      onCommit(pending);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    const from = live.current;
+    let moved = false;
+    const move = ({ x, y }) => { moved = true; write(clampPct(((orient === 'h' ? y - r.top : x - r.left) / (orient === 'h' ? r.height : r.width)) * 100)); };
+    // A press without a move leaves the wipe where it is.
+    dragPointer(e, { move, end: (p) => { if (moved) move(p); onCommit(live.current); }, cancel: () => write(from) });
   };
 
   const key = (e) => {

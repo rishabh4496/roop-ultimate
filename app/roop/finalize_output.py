@@ -21,8 +21,9 @@ WHAT THIS DOES, in order (`finalize_render`):
        - the colour tags (matrix / primaries / transfer / range, bt709 or bt2020) are the reference's,
        - when the source had audio: audio is present, starts within one frame of the video and does not run
          past it by more than a frame (lip-sync cannot drift by a frame),
-  4. run FFmpeg through every video frame and optional audio stream to a null muxer; any decoder error fails
-     finalization even if the container header looked valid,
+  4. decode every video frame and the audio, and hold what came out against what was meant: the number of frames, each
+     frame's time against the source's, and the length of the sound. Any decoder error fails finalization even if the
+     container header looked valid,
   5. ONLY IF every check passed: delete the intermediate and the helper files of this job.
      If any failed: keep the intermediate, remove the partial destination, say why.
 """
@@ -33,7 +34,9 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
+from fractions import Fraction
 from typing import Any, Callable, Dict, List, Optional
 
 STAGE_4_FINALIZE = "STAGE_4_FINALIZE"
@@ -41,6 +44,8 @@ STAGE_4_FINALIZE = "STAGE_4_FINALIZE"
 # ffprobe prints these for an untagged stream; they are "no information", not a colour space.
 _UNSET = {"", "unknown", "unspecified", "reserved", "n/a", "na", "none"}
 _COLOR_KEYS = ("color_space", "color_primaries", "color_transfer", "color_range")
+TIME_TOLERANCE_S = Fraction(2, 1000)    # MKV and WebM store whole milliseconds
+AUDIO_SLACK_S = 0.1                     # a stream-copied track ends on a packet, and its header length is rounded
 
 
 def _probe_binary() -> str:
@@ -72,9 +77,9 @@ def probe_container(path: str, timeout: float = 20.0) -> Optional[Dict[str, Any]
     ``{"size", "format_duration", "video": {...}|None, "audio": {...}|None}``."""
     cmd = [_probe_binary(), "-v", "error", "-of", "json",
            "-show_entries",
-           "format=duration,size:stream=index,codec_type,codec_name,duration,nb_frames,avg_frame_rate,"
+           "format=duration,size,start_time:stream=index,codec_type,codec_name,duration,nb_frames,avg_frame_rate,"
            "r_frame_rate,start_time,width,height,sample_aspect_ratio," + ",".join(_COLOR_KEYS)
-           + ":stream_side_data=side_data_type,rotation:stream_tags=rotate"]
+           + ":stream_side_data=side_data_type,rotation:stream_tags=rotate,DURATION"]
     cmd.append(path)
     kwargs: Dict[str, Any] = {"capture_output": True, "text": True, "timeout": timeout, "check": False}
     if os.name == "nt":
@@ -109,6 +114,13 @@ def probe_container(path: str, timeout: float = 20.0) -> Optional[Dict[str, Any]
         return out
 
     reduced_audio = _reduce(audio)
+    if reduced_audio is not None and reduced_audio["duration_s"] is None:       # MKV and WebM keep it in a tag
+        try:
+            h, m, s = (audio.get("tags") or {})["DURATION"].split(":")
+            end = int(h) * 3600 + int(m) * 60 + float(s)            # where the track ends, not how long it is
+            reduced_audio["duration_s"] = end - (reduced_audio["start_s"] or 0.0)
+        except (KeyError, ValueError):
+            pass
     if reduced_audio is not None and path.lower().endswith((".mp4", ".mov", ".m4v")):
         # ffprobe's audio duration is the MEDIA length: it ignores an edit list that skips the head of the audio (the
         # exact trim cut, util_ffmpeg._skip_audio_head) or ends it with the video. What a player presents is the edits.
@@ -121,6 +133,8 @@ def probe_container(path: str, timeout: float = 20.0) -> Optional[Dict[str, Any]
             from roop.degrade import swallowed as _swallowed
             _swallowed("roop/finalize_output.py:edit_span", exc, "audio duration stays ffprobe's media length")
     return {"size": _float(fmt.get("size")), "format_duration": _float(fmt.get("duration")),
+            "start_s": _float(fmt.get("start_time")) or 0.0,
+            "audio_tracks": sum(s.get("codec_type") == "audio" for s in streams),
             "video": _reduce(video), "audio": reduced_audio}
 
 
@@ -132,6 +146,17 @@ def _frames_of(video: Dict[str, Any]) -> Optional[int]:
     return int(round(d * fps)) if d and fps else None
 
 
+def _count_packets(path: str) -> Optional[int]:
+    """Video packets in the file, by reading it through without decoding."""
+    try:
+        out = subprocess.run([_probe_binary(), "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries",
+                              "stream=nb_read_packets", "-of", "csv=p=0", path], capture_output=True, text=True,
+                             creationflags=0x08000000 if os.name == "nt" else 0, check=True).stdout
+        return int(out.strip().strip(",")) or None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def color_tags(probe: Optional[Dict[str, Any]]) -> Dict[str, Optional[str]]:
     video = (probe or {}).get("video") or {}
     return {k: video.get(k) for k in _COLOR_KEYS}
@@ -139,8 +164,10 @@ def color_tags(probe: Optional[Dict[str, Any]]) -> Dict[str, Optional[str]]:
 
 def verify_output(path: str, reference: Optional[Dict[str, Any]] = None,
                   expected_frames: Optional[int] = None, expect_audio: bool = False,
-                  probe: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                  probe: Optional[Dict[str, Any]] = None, audio_offset_s: float = 0.0) -> Dict[str, Any]:
     """Check `path` with one header probe. `ok` is False when any hard problem is listed.
+
+    `audio_offset_s`: how long after the picture the sound starts in the source (0 when they start together).
 
     `reference` is the probe of the intermediate video the file was made from; passing it adds the checks
     that a mux must not change anything about the video (frame count, colour tags)."""
@@ -187,7 +214,9 @@ def verify_output(path: str, reference: Optional[Dict[str, Any]] = None,
         if ref_frames is not None and frames is not None and abs(frames - ref_frames) > slack:
             problems.append(f"the mux changed the frame count: {ref_frames} -> {frames}")
         ref_tags, tags = color_tags(reference), color_tags(probe)
-        changed = {k: (ref_tags[k], tags[k]) for k in _COLOR_KEYS if ref_tags[k] != tags[k]}
+        # An MP4 has no way to write "limited" beyond leaving "full" out, so a missing range tag means limited.
+        changed = {k: (ref_tags[k], tags[k]) for k in _COLOR_KEYS
+                   if ref_tags[k] != tags[k] and not (k == "color_range" and {ref_tags[k], tags[k]} == {"tv", None})}
         out["color_preserved"] = not changed
         # "Preserved" is vacuous when the intermediate carried no tags at all (None == None); say so.
         out["color_tagged"] = any(ref_tags.values())
@@ -205,51 +234,162 @@ def verify_output(path: str, reference: Optional[Dict[str, Any]] = None,
             overrun = a_end - ((duration or 0.0) + v_start)
             out["audio_start_offset_ms"] = round(offset * 1000.0, 2)
             out["audio_overrun_ms"] = round(overrun * 1000.0, 2)
-            if abs(offset) > frame_s:
-                problems.append(f"audio starts {offset * 1000:.1f} ms from the video (> 1 frame)")
+            if abs(offset - audio_offset_s) > frame_s:
+                problems.append(f"audio starts {offset * 1000:.1f} ms from the video, {audio_offset_s * 1000:.1f} ms in the "
+                                "source (> 1 frame apart)")
             if overrun > frame_s:
                 problems.append(f"audio runs {overrun * 1000:.1f} ms past the video (> 1 frame)")
     out["ok"] = not problems
     return out
 
 
-def verify_full_decode(path: str) -> Dict[str, Any]:
+def verify_full_decode(path: str, times: Optional[List[Fraction]] = None) -> Dict[str, Any]:
     """Decode the complete video and optional audio streams without writing another media file.
 
     ffprobe validates the container header but does not read every encoded packet. ``-xerror`` makes
     FFmpeg fail on decode errors; mapping the intended video and every optional audio stream ensures the
     check consumes the media that finalization promises to deliver. No fixed timeout is used because this
     check must cover long exports to completion.
+
+    ``framecrc`` prints one line per decoded frame and audio packet, so the same pass counts them: `frames`,
+    `audio_samples` (of the first track) and, appended to `times` when given, each frame's presentation time.
+    ``wrapped_avframe`` hands the frames over without copying their pixels.
     """
     from roop.ffmpeg_path import ffmpeg_binary
 
     t0 = time.perf_counter()
-    cmd = [ffmpeg_binary(), "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-i", path,
-           "-map", "0:v:0", "-map", "0:a?", "-f", "null", "-"]
-    kwargs: Dict[str, Any] = {
-        "stdout": subprocess.DEVNULL,
-        "stderr": subprocess.PIPE,
-        "text": True,
-        "check": False,
-    }
-    if os.name == "nt":
-        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW (see util_ffmpeg.run_ffmpeg)
+    options = ["-hide_banner", "-nostdin", "-v", "error", "-xerror", "-copyts", "-noautorotate", "-i"]
+    checks = ["-map", "0:v:0", "-map", "0:a?", "-c:v", "wrapped_avframe", "-fps_mode", "passthrough",
+              "-enc_time_base:v", "-1", "-c:a", "pcm_s16le", "-f", "framecrc", "-"]
+    cmd = [ffmpeg_binary(), *options, path, *checks]
+    kwargs: Dict[str, Any] = {"creationflags": 0x08000000} if os.name == "nt" else {}   # CREATE_NO_WINDOW
+    frames, samples, units = 0, 0, {}
     try:
-        proc = subprocess.run(cmd, **kwargs)
-    except (OSError, subprocess.SubprocessError) as exc:
+        with tempfile.TemporaryFile() as errors:        # not a pipe: nobody reads it while stdout is being read
+            with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors, text=True, **kwargs) as proc:
+                for line in proc.stdout:
+                    if line.startswith("#tb "):
+                        index, _, unit = line[4:].partition(":")
+                        units[int(index)] = Fraction(unit.strip())
+                    elif line[:1].isdigit():
+                        index, _, pts, length, _ = line.split(",", 4)
+                        if index == "0":
+                            frames += 1
+                            if times is not None:
+                                times.append(int(pts) * units[0])
+                        elif index == "1":
+                            samples += int(length)
+            errors.seek(0)
+            stderr = errors.read().decode("utf-8", "replace")
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         return {"ok": False, "skipped": False, "elapsed_s": round(time.perf_counter() - t0, 3),
                 "problem": f"FFmpeg full decode could not run: {exc}"}
 
     elapsed = round(time.perf_counter() - t0, 3)
     if proc.returncode != 0:
-        detail = (proc.stderr or "").strip()
+        detail = stderr.strip()
         if len(detail) > 1600:
             detail = "..." + detail[-1600:]
         problem = f"FFmpeg full decode failed (exit code {proc.returncode})"
         if detail:
             problem += f": {detail}"
         return {"ok": False, "skipped": False, "elapsed_s": elapsed, "problem": problem}
-    return {"ok": True, "skipped": False, "elapsed_s": elapsed, "problem": None}
+    if not frames:
+        return {"ok": False, "skipped": False, "elapsed_s": elapsed, "problem": "FFmpeg decoded no video frame"}
+    return {"ok": True, "skipped": False, "elapsed_s": elapsed, "problem": None, "frames": frames,
+            "timebase": str(units[0].numerator) + "/" + str(units[0].denominator),
+            "audio_samples": samples if 1 in units else None,
+            "audio_rate": units[1].denominator if 1 in units else None,
+            "command": " ".join(["ffmpeg", *options, os.path.basename(path), *checks])}
+
+
+def check_times(times: List[Fraction], wanted: Optional[List[Fraction]], stamped: bool) -> Dict[str, Any]:
+    """Hold the delivered frames' times against the source's (`wanted`) or, without those, against an even grid.
+
+    Counted from the first frame; how far the sound is from it is `verify_output`'s check.
+    `stamped`: the render says it put every frame at its source time, so being off is a fault. Otherwise the worst
+    distance is only reported: the render says itself that this file keeps an even frame rate."""
+    problems: List[str] = []
+    if any(b <= a for a, b in zip(times, times[1:])):
+        problems.append("two frames share one time, or a frame's time runs backwards")
+    even = [times[0] + (times[-1] - times[0]) * k / max(1, len(times) - 1) for k in range(len(times))]
+    use_source = wanted is not None and len(wanted) == len(times)
+    against = wanted if use_source else even
+    worst = max(abs((a - times[0]) - (b - against[0])) for a, b in zip(times, against))
+    if stamped and (not use_source or worst > TIME_TOLERANCE_S):
+        problems.append(f"a frame is {float(worst) * 1000:.1f} ms from its time in the source" if use_source
+                        else f"{len(times)} frames cannot be matched to the source's times")
+    return {"against": "source" if use_source else "even frame rate",
+            "max_error_ms": round(float(worst) * 1000.0, 3), "problems": problems}
+
+
+_finished: Dict[str, Dict[str, Any]] = {}       # what finalize_render measured, until the file is signed
+
+
+def _stamp(path: str):
+    st = os.stat(path)
+    return st.st_size, st.st_mtime_ns
+
+
+def export_receipt(path: str) -> Dict[str, Any]:
+    """What the finished file holds, from decoding all of it: the part of the signed receipt that describes the media.
+
+    Raises ValueError when the file cannot be decoded or described, so it cannot be published. A video that is still
+    byte for byte what `finalize_render` checked is not decoded again; one that was upscaled or relabelled since is."""
+    from roop.pts_rescale import RECEIPT_SCHEMA_VERSION, validate_export_receipt
+    from roop.provenance_v2 import file_sha256
+    name = os.path.basename(path)
+    known = _finished.pop(os.path.abspath(path), {})
+    receipt: Dict[str, Any] = {"schema_version": RECEIPT_SCHEMA_VERSION, "output_sha256": file_sha256(path)}
+    if path.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")):
+        from PIL import Image, ImageSequence
+        try:
+            with Image.open(path) as image:
+                size, frames = image.size, sum(1 for frame in ImageSequence.Iterator(image) if frame.load())
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+            raise ValueError(f"{name} is not a whole, readable image") from exc
+        return {**receipt, "kind": "image", "width": size[0], "height": size[1], "frames": frames}
+    probe = probe_container(path)
+    if probe is None or probe.get("video") is None:
+        raise ValueError(f"{name} has no readable video")
+    video = probe["video"]
+    decode, timing = known.get("decode"), known.get("timing")
+    if known.get("stamp") != _stamp(path):
+        times: List[Fraction] = []
+        decode = verify_full_decode(path, times)
+        if not decode["ok"]:
+            raise ValueError(f"{name}: {decode['problem']}")
+        timing = check_times(times, None, False)
+        if timing.pop("problems"):
+            raise ValueError(f"{name}: two frames share one time")
+    colour = color_tags(probe)
+    receipt.update(
+        kind="video", codec=video.get("codec"), width=video.get("width"), height=video.get("height"),
+        frames=decode["frames"], timebase=decode["timebase"], timing=timing,
+        audio_samples=decode["audio_samples"], audio_rate=decode["audio_rate"],
+        audio_tracks={"kept": probe.get("audio_tracks"), "source": known.get("audio_tracks_source")},
+        rotation=video.get("rotation"), sample_aspect_ratio=video.get("sample_aspect_ratio"),
+        color={key: colour["color_" + tag] for key, tag in
+               (("matrix", "space"), ("primaries", "primaries"), ("transfer", "transfer"), ("range", "range"))},
+        notes=known.get("notes") or [], checked_with=decode["command"])
+    problems = validate_export_receipt(receipt)
+    if problems:
+        raise ValueError(f"{name}: " + "; ".join(problems))
+    return receipt
+
+
+def _source_times(video_source: Optional[str], trim_start: Optional[int], frames: int) -> Optional[List[Fraction]]:
+    from roop import vfr_timing
+    timing = vfr_timing.probe_source_timing(video_source) if video_source else None
+    return vfr_timing.source_times(timing, trim_start, frames) if timing is not None else None
+
+
+def _first_frame_s(video_source: Optional[str], trim_start: Optional[int]) -> float:
+    """When the render's first frame is shown in the source, seconds from the start of the file."""
+    from roop import vfr_timing
+    timing = vfr_timing.probe_source_timing(video_source) if video_source else None
+    lo = int(trim_start or 0)
+    return float(timing.pts[lo]) if timing is not None and 0 <= lo < timing.frames else 0.0
 
 
 def _remove(path: str, attempts: int = 5, delay: float = 0.3) -> bool:
@@ -322,6 +462,8 @@ def finalize_render(temp_video: str, destination: str, *,
         result["wall_s"] = round(time.perf_counter() - t_all, 3)
         return result
     ref_video = reference["video"]
+    if ref_video.get("frames") is None:         # MKV and WebM headers carry no count
+        ref_video["frames"] = _count_packets(temp_video)
     result["reference_frames"] = _frames_of(ref_video)
 
     if not stopped and expected_frames is not None:
@@ -347,6 +489,7 @@ def finalize_render(temp_video: str, destination: str, *,
         result["vfr"] = vfr_timing.retime_intermediate(temp_video, vsrc, trim_start, int(result["reference_frames"]))
 
     expect_audio = False
+    audio_offset_s, audio_end_s = 0.0, None
     if not skip_audio and audio_source:
         if source_has_audio is None:
             from roop import utilities as _util
@@ -358,8 +501,28 @@ def finalize_render(temp_video: str, destination: str, *,
             _swallowed("roop/finalize_output.py:source_has_audio", exc,
                        "the source's audio could not be probed; audio presence is not verified")
             expect_audio = False
-    result["expect_audio"] = expect_audio
+    silent_range = False
+    if expect_audio:
+        own = not video_source or audio_source == video_source
+        src_audio = probe_container(audio_source) or {}
+        result["source_audio_tracks"] = src_audio.get("audio_tracks")
+        track = src_audio.get("audio") or {}
+        starts = (track.get("start_s") or 0.0) - src_audio.get("start_s", 0.0) if own else 0.0
+        first = _first_frame_s(vsrc, trim_start)
+        if track.get("duration_s") and result["reference_frames"] and ref_video.get("fps"):
+            begins = starts - first + float(audio_offset_ms or 0.0) / 1000.0
+            length = result["reference_frames"] / ref_video["fps"]
+            # Less than an audio packet or two in the picture's time: there is nothing to put into the file.
+            silent_range = min(begins + track["duration_s"], length) - max(begins, 0.0) < 0.05 < length
+        if not abs(float(audio_offset_ms or 0.0)) > 1e-9:
+            # A trimmed render cuts the sound at its first frame; an untrimmed one keeps both starts.
+            audio_offset_s = max(0.0, starts - first) if trim_start else starts - first
+            if own and track.get("duration_s"):
+                audio_end_s = starts + track["duration_s"] - first
 
+    if silent_range:
+        expect_audio, skip_audio = False, True
+    result["expect_audio"] = expect_audio
     t_mux = time.perf_counter()
     mux_ok = True
     try:
@@ -386,13 +549,38 @@ def finalize_render(temp_video: str, destination: str, *,
     if not mux_ok:
         result["problems"].append("the audio mux failed")
 
-    check = verify_output(destination, reference=reference,
+    finished = probe_container(destination) if expect_audio and os.path.isfile(destination) else None
+    if finished and not trim_start and (abs(float(audio_offset_ms or 0.0)) > 1e-9 or
+                                        (finished.get("audio") or {}).get("codec") != track.get("codec")):
+        audio_offset_s = -first         # encoded again: the sound track runs from the file's start, silence included
+    check = verify_output(destination, reference=reference, probe=finished,
                           expected_frames=None if stopped else expected_frames,
-                          expect_audio=expect_audio)
+                          expect_audio=expect_audio, audio_offset_s=audio_offset_s)
     result["verify"] = {k: v for k, v in check.items() if k not in ("ok", "problems")}
     result["problems"] += check["problems"]
     if mux_ok and check["ok"]:
-        decode = verify_full_decode(destination)
+        times: List[Fraction] = []
+        decode = verify_full_decode(destination, times)
+        if decode["ok"]:
+            problems = []
+            for wanted, what in ((None if stopped else expected_frames, "the trim implies"),
+                                 (ref_video.get("frames"), "the encoder wrote")):
+                if wanted is not None and decode["frames"] != wanted:
+                    problems.append(f"{decode['frames']} frames can be decoded, not the {wanted} {what}")
+            retimed = bool((result.get("vfr") or {}).get("retimed"))
+            result["verify"]["timing"] = timing = check_times(
+                times, _source_times(vsrc, trim_start, len(times)), retimed)
+            problems += timing.pop("problems")
+            if expect_audio and not decode["audio_samples"]:
+                problems.append("the sound cannot be decoded")
+            elif expect_audio and audio_end_s is not None:
+                picture_s = float(times[-1] - times[0]) + 1.0 / (check.get("fps") or 25.0)
+                sound_s = check.get("audio_start_offset_ms", 0.0) / 1000.0 + decode["audio_samples"] / decode["audio_rate"]
+                missing = min(audio_end_s, picture_s) - sound_s
+                if missing > AUDIO_SLACK_S:
+                    problems.append(f"the last {missing * 1000:.0f} ms of the source's sound are missing")
+            if problems:
+                decode.update(ok=False, problem="; ".join(problems))
     else:
         decode = {"ok": False, "skipped": True, "elapsed_s": 0.0,
                   "problem": "FFmpeg full decode skipped because an earlier finalization check failed"}
@@ -400,9 +588,24 @@ def finalize_render(temp_video: str, destination: str, *,
     if not decode["ok"] and mux_ok and check["ok"]:
         result["problems"].append(decode["problem"] or "FFmpeg full decode failed")
     result["ok"] = bool(mux_ok and check["ok"] and decode["ok"])
+    result["notes"] = notes = []
+    vfr = result.get("vfr") or {}
+    if vfr.get("vfr") and not vfr.get("retimed"):
+        notes.append(f"the source's frames are unevenly spaced and this file's are not ({vfr.get('reason')})")
+    if silent_range:
+        notes.append("the source has no sound in this range, so the file has none")
+    if any("rotation" in p for p in result["problems"]):
+        notes.append("the source's rotation could not be copied, so the picture may play sideways")
+    if expect_audio and (result.get("source_audio_tracks") or 0) > 1:
+        notes.append(f"only the first of the source's {result['source_audio_tracks']} audio tracks is in the output")
 
     if result["ok"]:
+        _finished[os.path.abspath(destination)] = {
+            "stamp": _stamp(destination), "decode": decode, "timing": result["verify"]["timing"], "notes": notes,
+            "audio_tracks_source": result.get("source_audio_tracks")}
         result["temp_deleted"] = True if moved else _remove(temp_video)
+        from roop.segment_writer import forget_merged
+        forget_merged(temp_video)
         for path in _helper_files(temp_video, destination):
             _remove(path)
         if not stopped:

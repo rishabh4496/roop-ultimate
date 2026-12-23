@@ -1,4 +1,6 @@
 import { postJSON } from '@engine/api';
+import { peopleOf } from '../studio/people';
+import { confirmFirst } from './ask';
 
 /** A readable summary of the target, people and source mapping a user is authorizing. */
 export function consentScope(job, studio) {
@@ -11,31 +13,38 @@ export function consentScope(job, studio) {
   const allPersonIds = Array.isArray(payload.target_person_ids) ? payload.target_person_ids
     : (studio?.targetPersonIds || []);
   const personIds = selectedPersonId ? [selectedPersonId] : allPersonIds;
+  // Named as on screen; someone who is not in the open clip (a queued job) keeps their id.
+  const people = peopleOf(studio || {});
+  const nameOf = (id) => people.find((p) => !p.legacy && String(p.id) === String(id))?.name || id;
   const requestMapping = payload.target_person_source_mapping;
   const mapping = requestMapping && Object.keys(requestMapping).length ? requestMapping : (studio?.faceMapping || {});
   const entries = Object.entries(mapping);
   const selectedSourceId = payload.selected_source_id || selection.source_identity_id;
   if (!entries.length && selectedPersonId && selectedSourceId) entries.push([selectedPersonId, selectedSourceId]);
   const pairs = entries.map(([personId, sourceId]) => {
-    const personName = studio?.targetNames?.[personIds.indexOf(personId)] || personId;
     const sourceName = studio?.sourcesInfo?.find((item) => item.id === sourceId)?.name || sourceId;
-    return `${personName} → ${sourceName}`;
+    return `${nameOf(personId)} → ${sourceName}`;
   });
   const selectedSource = payload.selected_source_name || job?.source_name ||
     studio?.sourcesInfo?.[studio?.selectedSource || 0]?.name || 'selected source';
   return `${targetName} (${targetId})\n` +
-    `Target people: ${personIds.length ? personIds.join(', ') : 'selection from target'}\n` +
+    `Target people: ${personIds.length ? [...new Set(personIds)].map(nameOf).join(', ') : 'selection from target'}\n` +
     `Source mapping: ${pairs.length ? pairs.join('; ') : selectedSource}`;
 }
 
-export function confirmAuthorization(operation, scopes) {
-  if (!Array.isArray(scopes) || !scopes.length || typeof window === 'undefined' || typeof window.confirm !== 'function') return false;
-  const shown = scopes.map((scope, index) => `${index + 1}. ${scope}`).join('\n');
-  return window.confirm(
-    `Authorize ${operation}?\n\n${shown}\n\n` +
-    'I confirm I have the right to use these materials and informed consent from the people whose likenesses are involved. ' +
-    'I will label output as synthetic where required. This is a local self-attestation; the app cannot verify real-world permission.'
-  );
+/** Resolves true only when the user pressed Authorize. */
+export async function confirmAuthorization(operation, scopes, stale) {
+  if (!Array.isArray(scopes) || !scopes.length) return false;
+  return confirmFirst({
+    title: `Authorize ${operation}?`,
+    facts: [
+      ...scopes.map((scope, index) => (scopes.length > 1 ? `${index + 1}. ${scope}` : scope)),
+      'I confirm I have the right to use these materials and informed consent from the people whose likenesses are involved. '
+        + 'I will label output as synthetic where required.',
+      'This is a local self-attestation; the app cannot verify real-world permission.',
+    ],
+    verb: 'Authorize', safe: true, stale,
+  });
 }
 
 function stableObject(value) {
@@ -107,7 +116,8 @@ export async function authorizePreview(payload, studio) {
     // If revocation fails, don't replace the old scope with a new permission token.
     await flushRevocations();
     if (ticket !== generation) return null;
-    if (!confirmAuthorization('creating a swapped preview', [consentScope({ payload }, studio)])) return null;
+    const superseded = () => ticket !== generation;
+    if (!await confirmAuthorization('creating a swapped preview', [consentScope({ payload }, studio)], superseded) || superseded()) return null;
 
     const result = await postJSON('/api/preview/authorize', { ...payload, consent_attested: true }, { timeout: 0 });
     const id = result?.preview_consent_id;

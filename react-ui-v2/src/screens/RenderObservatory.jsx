@@ -1,40 +1,57 @@
 import React, { useEffect, useState } from 'react';
+import { useTelemetryStore, selectRenderProgress } from '@engine/store/telemetryStore';
 import { useRun } from '../engine/run';
+import { STAGE_NAME, stageStatus } from '../studio/panels/stageStatus';
 import { Panel } from '../fx/effects';
-import { frameRatio, elapsedSeconds } from './observatory';
+import { clock } from './a/format';
+import { activity, elapsedSeconds, frameRatio } from './observatory';
 
-const clock = (s) => {
-  if (s == null) return 'not measured';
-  const t = Math.floor(s);
-  return `${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
-};
-
-// Render Observatory: the running job's own counters, each shown only when the engine supplies it.
-// Elapsed time comes from the backend's started_at, so reloading the view does not reset it.
+// The render in progress, as the engine reports it, wherever it was started. Nothing is shown when nothing renders. When the engine
+// goes quiet every number stops where it was and says how old it is.
 export default function RenderObservatory() {
-  const p = useRun((s) => s.progress) || {};
+  const p = useRun((s) => s.progress);
+  const online = useRun((s) => s.online);
+  const heardAt = useRun((s) => s.heardAt);
+  const dashboard = useTelemetryStore((s) => s.dashboard);
+  const done = useTelemetryStore((s) => selectRenderProgress(s).done);
+  const total = useTelemetryStore((s) => selectRenderProgress(s).total);
+  const etaMs = useTelemetryStore((s) => selectRenderProgress(s).etaMs);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!p.processing) return undefined;
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    if (!p.processing || !online) return undefined;
+    setNow(Date.now());
+    const id = setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 1000);
     return () => clearInterval(id);
-  }, [p.processing]);
-  const fp = p.runtime?.frame_progress || {};
-  const ratio = frameRatio({ done: fp.done, total: fp.total });
-  const eta = Number.isFinite(Number(p.eta_s)) && Number(p.eta_s) >= 0 ? Number(p.eta_s) : null;
-  const elapsed = elapsedSeconds(p.started_at, now);
+  }, [p.processing, online]);
+  if (!p.processing) return null;
+  const stages = dashboard?.active ? dashboard.stages || {} : {};
+  const ratio = frameRatio({ done, total });
+  const slow = dashboard?.active ? dashboard.telemetry?.bottleneck : null;
+  const known = (v) => (v && v !== 'UNKNOWN' ? v : 'unknown');
+  const facts = [
+    ['Frames in this step', ratio == null ? 'unknown' : `${done.toLocaleString()} of ${total.toLocaleString()}`],
+    ['Running for', elapsedSeconds(p.started_at, now) == null ? 'unknown' : clock(elapsedSeconds(p.started_at, now))],
+    ['Time left', etaMs > 0 && online ? `about ${clock(etaMs / 1000)}` : 'not measured'],
+    ['Provider', known(p.runtime?.provider)],
+    ['Precision', known(p.runtime?.precision)],
+    slow?.label && ['Slowest part', `${slow.label}${Number.isFinite(slow.share_pct) ? ` ${Math.round(slow.share_pct)}%` : ''}`],
+  ].filter(Boolean);
 
   return (
-    <Panel title="Render observatory" accent={p.processing ? 'running' : 'idle'} data-testid="render-observatory">
-      <div className="grid grid-cols-2 gap-2 font-mono text-[12px] sm:grid-cols-4">
-        <div><div className="text-[var(--fg-faint)]">stage</div><div className="text-white">{fp.stage || p.status_line || '—'}</div></div>
-        <div><div className="text-[var(--fg-faint)]">frames</div><div className="text-white">{ratio == null ? 'unknown' : `${fp.done}/${fp.total}`}</div></div>
-        <div><div className="text-[var(--fg-faint)]">elapsed</div><div className="text-white">{clock(elapsed)}</div></div>
-        <div><div className="text-[var(--fg-faint)]">eta</div><div className="text-white">{clock(eta)}</div></div>
-        <div><div className="text-[var(--fg-faint)]">provider</div><div className="text-white">{p.runtime?.provider || '—'}</div></div>
-        <div><div className="text-[var(--fg-faint)]">precision</div><div className="text-white">{p.runtime?.precision || '—'}</div></div>
-      </div>
-      {ratio != null && <div className="bar mt-2" aria-label={`Frames ${Math.round(ratio * 100)}%`}><i style={{ width: `${ratio * 100}%` }} /></div>}
+    <Panel title="Render observatory" accent={online ? activity(p, ratio, stages) : 'no answer'} data-testid="render-observatory">
+      {!online && <p className="mb-2 text-[12px] text-[var(--warn)]" role="status">These numbers are old: the engine was last heard at {heardAt ? new Date(heardAt).toLocaleTimeString() : 'an unknown time'}. The render may still be running.</p>}
+      <ol className="ob-stages" aria-label="Pipeline stages">
+        {Object.entries(STAGE_NAME).map(([id, name]) => {
+          const { pct, text } = stages[id]?.state ? stageStatus(stages[id]) : { pct: null, text: 'unknown' };
+          return (
+            <li key={id} data-state={String(stages[id]?.state || 'unknown').toLowerCase()}>
+              <span><b>{id}</b> {name}</span><span>{text}</span>
+              <span className="bar" aria-hidden="true"><i style={{ width: `${pct ?? 0}%` }} /></span>
+            </li>
+          );
+        })}
+      </ol>
+      <dl className="mc-facts mt-3">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     </Panel>
   );
 }

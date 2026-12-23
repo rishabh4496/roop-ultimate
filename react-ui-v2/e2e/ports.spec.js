@@ -103,8 +103,8 @@ test('timeline: the clip\'s audio waveform row reads /api/target/waveform', asyn
 
 test('people: Face Bank scans and clusters the clip with apply:true', async ({ page, v2 }) => {
   await readyStudio(page, v2);
-  page.on('dialog', (d) => d.accept());
   await page.getByTestId('people-facebank').click();
+  await page.getByTestId('two-step-go').click();
   await expect.poll(() => v2.bodiesOf('/api/target/face_bank').length).toBe(1);
   const body = v2.bodiesOf('/api/target/face_bank')[0];
   expect(body.apply).toBe(true);

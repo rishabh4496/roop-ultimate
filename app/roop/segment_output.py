@@ -53,6 +53,7 @@ class SegmentSpec:
     count: int
     start_frame: int
     end_frame: int
+    cuts: tuple = ()    # frames of this slice that must begin a new encoder part, so the file can be cut there without encoding
 
 
 def safe_stem(name: str) -> str:

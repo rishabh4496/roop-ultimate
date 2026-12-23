@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { getJSON } from '@engine/api';
 import { useTelemetryStore, engineTextOf, videoIoTextOf } from '@engine/store/telemetryStore';
+import { useRun } from '../../engine/run';
 import { useRunStats, summarise } from '../../engine/runStats';
 import { Sparkline, Gauge } from './ui';
+import { STAGE_NAME, stageStatus } from './stageStatus';
 
 // Everything here is read from telemetry the engine already sends (React UI 1.0's telemetry store):
 //   run.*                         fps_now / fps, started_at, engine_*, io_*
@@ -10,7 +12,6 @@ import { Sparkline, Gauge } from './ui';
 //   dashboard.telemetry           latency_ms per stage of one frame, bottleneck {label, share_pct}
 //   pipeline.summary (when done)  total_wall_s, effective_fps, stage3.faces_swapped / wall_s / peak_vram_gb
 //   GET /api/system/telemetry     vram_used / vram_total / ram_used / ram_total (GB), polled while rendering
-const STAGE_NAME = { S1: 'Probe', S2: 'Analysis', S3: 'Swap', S4: 'Finalize' };
 const LATENCY_NAME = { decode: 'Decode', detect: 'Detect', swap: 'Swap', mask: 'Mask', lipsync: 'Lip-sync', restore: 'Restore', blend: 'Blend', encode: 'Encode', other: 'Other' };
 
 const fmtDur = (s) => {
@@ -26,6 +27,7 @@ function useSystemPoll(active) {
     if (!active) return undefined;
     let alive = true;
     const tick = async () => {
+      if (document.hidden) return;
       try { const r = await getJSON('/api/system/telemetry', { timeout: 8000 }); if (alive) setSys(r); } catch { /* the gauges just hold their last reading */ }
     };
     tick();
@@ -87,7 +89,7 @@ export function LiveStats() {
   const load = useLoadHistory(sys);
   const stat = summarise(samples);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => { const h = setInterval(() => setNow(Date.now() / 1000), 1000); return () => clearInterval(h); }, []);
+  useEffect(() => { const h = setInterval(() => { if (!document.hidden && useRun.getState().online) setNow(Date.now() / 1000); }, 1000); return () => clearInterval(h); }, []);
   const elapsed = startedAt > 1e9 && startedAt < 4e9 ? now - startedAt : 0;
 
   const stages = dashboard?.active ? ['S1', 'S2', 'S3', 'S4'].map((id) => ({ id, ...dashboard.stages?.[id] })).filter((s) => s.state) : [];
@@ -114,13 +116,12 @@ export function LiveStats() {
       {stages.length > 0 && (
         <ul className="st-stages" aria-label="Pipeline stages" data-testid="run-stages">
           {stages.map((s) => {
-            const done = s.state === 'DONE' || s.state === 'RESTORED' || s.state === 'SKIPPED';
-            const pct = done ? 100 : Number.isFinite(Number(s.pct)) ? Number(s.pct) : null;
+            const { pct, text } = stageStatus(s);
             return (
               <li key={s.id} data-state={String(s.state).toLowerCase()}>
                 <span>{STAGE_NAME[s.id]}</span>
                 <div className={`bar ${s.state === 'RUNNING' && pct === null ? 'indeterminate' : ''}`}><i style={{ width: `${pct ?? 0}%` }} /></div>
-                <span className="font-mono">{done ? (s.state === 'DONE' ? 'done' : s.state.toLowerCase()) : pct !== null ? `${Math.round(pct)}%` : s.state === 'PENDING' ? 'wait' : '…'}</span>
+                <span className="font-mono">{text}</span>
               </li>
             );
           })}

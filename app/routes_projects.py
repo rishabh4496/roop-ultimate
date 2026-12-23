@@ -342,11 +342,33 @@ def project_consent_revoke(project_id: str, payload: dict = Body(default={})):
             if callable(revoke_previews):
                 revoke_previews(revoked_records)
         disabled_jobs = routes_queue.revoke_project_jobs(project_id)
+    import routes_autotune
+    if routes_autotune.replaying(project_id):
+        routes_autotune.autotune_cancel()
+    stop_camera = getattr(api, "_stop_live_camera", None)
+    if callable(stop_camera):
+        stop_camera()
     if (getattr(api, "_active_project_id", "") == project_id
             and getattr(api, "_progress", {}).get("processing")):
         api.stop_swap()
     return {"project_id": project_id, "revoked_record_ids": revoked_ids,
             "disabled_queue_jobs": disabled_jobs}
+
+
+@router.post("/api/projects/{project_id}/discard")
+def project_discard(project_id: str):
+    """Delete the rendered parts of an unfinished project. Its sources, target and finished videos stay."""
+    api = _api()
+    import routes_queue
+    if (getattr(api, "_progress", {}).get("processing")
+            and getattr(api, "_active_project_id", "") in ("", project_id)) or routes_queue.project_is_running(project_id):
+        return JSONResponse(status_code=409, content={"message": "this project is rendering; stop it first"})
+    try:
+        freed = checkpoints.discard_parts(project_id)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return JSONResponse(status_code=404 if isinstance(exc, (FileNotFoundError, ValueError)) else 409,
+                            content={"message": f"the finished parts could not be deleted: {exc}"})
+    return {**freed, "project": checkpoints.summarize(checkpoints.load(project_id))}
 
 
 @router.post("/api/projects/{project_id}/validate")

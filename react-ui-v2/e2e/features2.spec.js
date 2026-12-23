@@ -1,6 +1,6 @@
 // Second batch of 1.0 features brought to 2.0: split-render segments (Batch) and persistent
 // projects (History), plus the extras added with them.
-import { test, expect, openScreen } from './fixtures.js';
+import { test, expect, openScreen, answer } from './fixtures.js';
 
 const post = (page, path, body = {}) => page.evaluate(([p, b]) => fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), [path, body]);
 const get = (page, path) => page.evaluate((p) => fetch(p).then((r) => r.json()), path);
@@ -55,12 +55,11 @@ test.describe('split renders', () => {
     await page.getByTestId('seg-pill-2').click();
     await expect(page.getByTestId('seg-detail')).toContainText('frames 61-120');
     // Dismiss: nothing is sent.
-    page.once('dialog', (d) => d.dismiss());
     await page.getByTestId('seg-rerender').click();
-    await page.waitForTimeout(300);
+    await answer(page, false);
     expect(v2.posted('/api/queue/segments/rerender')).toBe(false);
-    page.once('dialog', (d) => { expect(d.message()).toContain('other slices are not touched'); d.accept(); });
     await page.getByTestId('seg-rerender').click();
+    await answer(page, true, 'other slices are not touched');
     await expect.poll(() => v2.bodiesOf('/api/queue/segments/rerender')).toEqual([expect.objectContaining({ start: true })]);
     const seen = new Set();
     await expect.poll(async () => {
@@ -79,7 +78,7 @@ test.describe('split renders', () => {
 // The engine's shape: project_checkpoint.summarize (id, name, job_id, state, recoverable, safe_frame,
 // next_frame, segments, updated_at, error, validation_errors, project_file). The mock lists none.
 const PROJECTS = [
-  { id: 'proj-interrupted', name: 'wedding_cut.mp4', job_id: 'j1', state: 'INTERRUPTED', recoverable: true, safe_frame: 480, next_frame: 481, segments: 4, updated_at: Math.floor(Date.now() / 1000) - 600, error: '', validation_errors: [], project_file: 'app/projects/proj-interrupted.json' },
+  { id: 'proj-interrupted', name: 'wedding_cut.mp4', job_id: 'j1', state: 'INTERRUPTED', recoverable: true, safe_frame: 480, next_frame: 481, segments: 4, permission: true, updated_at: Math.floor(Date.now() / 1000) - 600, error: '', validation_errors: [], project_file: 'app/projects/proj-interrupted.json' },
   { id: 'proj-moved', name: 'interview.mp4', job_id: 'j2', state: 'INTERRUPTED', recoverable: false, safe_frame: 120, next_frame: 121, segments: 1, updated_at: Math.floor(Date.now() / 1000) - 7200, error: '', validation_errors: ['the swap model changed since this project started'], project_file: 'app/projects/proj-moved.json' },
   { id: 'proj-done', name: 'clip.mp4', job_id: 'j3', state: 'COMPLETED', recoverable: false, safe_frame: 300, next_frame: null, segments: 3, updated_at: Math.floor(Date.now() / 1000) - 86400 * 2, error: '', validation_errors: [], project_file: 'app/projects/proj-done.json' },
 ];
@@ -107,14 +106,38 @@ test('history lists projects; Resume is offered only where the engine allows it,
   await expect.poll(() => v2.posted('/api/projects/proj-interrupted/validate')).toBe(true);
 
   // A refused load shows the server's reason on the card.
-  page.once('dialog', (d) => d.accept());
   await projects.nth(1).getByTestId('project-load').click();
+  await expect(page.getByTestId('two-step')).toContainText('Nothing renders until you press Start');
+  await page.getByTestId('two-step-go').click();
+  await expect(page.getByTestId('two-step')).toContainText('swap model changed');
+  await page.getByTestId('two-step-cancel').click();
   await expect(projects.nth(1).getByTestId('project-why')).toContainText('swap model changed');
 
   // Resume asks first, then posts and re-reads the studio.
-  page.once('dialog', (d) => { expect(d.message()).toContain('4 segment(s) already written'); d.accept(); });
   await projects.first().getByTestId('project-resume').click();
+  await answer(page, false, 'uses the GPU');
+  expect(v2.posted('/api/projects/proj-interrupted/resume')).toBe(false);
+  await projects.first().getByTestId('project-resume').click();
+  await answer(page, true, '4 segment(s) already written');
   await expect.poll(() => v2.posted('/api/projects/proj-interrupted/resume')).toBe(true);
+
+  // Its finished parts can be deleted: asked first, only on an unfinished project that has some.
+  await page.route((u) => /\/api\/projects\/[^/]+\/discard$/.test(u.pathname), (r) => r.fulfill({ json: { files: 4, bytes: 12 * 1048576, project: PROJECTS[0] } }));
+  await expect(projects.nth(2).getByTestId('project-discard')).toHaveCount(0);
+  await projects.first().getByTestId('project-discard').click();
+  await answer(page, false, 'cannot be undone');
+  expect(v2.posted('/api/projects/proj-interrupted/discard')).toBe(false);
+  await projects.first().getByTestId('project-discard').click();
+  await answer(page, true, 'original video and finished videos are not touched');
+  await expect.poll(() => v2.posted('/api/projects/proj-interrupted/discard')).toBe(true);
+  // Permission can be withdrawn, asked first, only on a project that has it.
+  await expect(projects.nth(2).getByTestId('project-withdraw')).toHaveCount(0);
+  await projects.first().getByTestId('project-withdraw').click();
+  await answer(page, false, 'already made are not deleted');
+  expect(v2.posted('/api/projects/proj-interrupted/consent/revoke')).toBe(false);
+  await projects.first().getByTestId('project-withdraw').click();
+  await answer(page, true, 'queued jobs are turned off');
+  await expect.poll(() => v2.posted('/api/projects/proj-interrupted/consent/revoke')).toBe(true);
   // The 409 is the test's own answer, not a 2.0 defect.
   expect(v2.errors.filter((e) => !/409/.test(e) && !/swap model changed/.test(e))).toEqual([]);
 });
@@ -160,18 +183,19 @@ test('people tools: add an angle, find angles, merge two people, scan the clip a
   const before = await people.count();
   await people.nth(1).locator('button[aria-pressed]').first().click();
   await expect(people.nth(1).getByTestId('person-tools')).toBeVisible();
-  page.once('dialog', (d) => d.accept());
   const merge = people.nth(1).getByTestId('person-merge');
   const firstName = (await people.first().getByTestId('person-name').textContent()).trim();
   await merge.selectOption({ label: firstName });
+  await page.getByTestId('two-step-go').click();
   await expect(people).toHaveCount(before - 1);
   expect(v2.bodiesOf('/api/target/group').at(-1)).toHaveProperty('groups');
 
   await page.getByTestId('people-autogroup').click();
   await expect.poll(() => v2.posted('/api/target/autocluster')).toBe(true);
 
-  page.once('dialog', (d) => { expect(d.message()).toContain('replaces the people'); d.accept(); });
   await page.getByTestId('people-autocapture').click();
+  await expect(page.getByTestId('two-step')).toContainText('replaces the people');
+  await page.getByTestId('two-step-go').click();
   await expect.poll(() => v2.bodiesOf('/api/target/auto_capture')).toEqual([expect.objectContaining({ replace: true })]);
   expect(v2.errors).toEqual([]);
 });
@@ -182,12 +206,11 @@ test('settings → tuning: TRT cache clear, recognition apply, benchmark run + a
 
   await expect(page.getByTestId('trt-status')).toBeVisible();
   await expect(page.getByTestId('trt-ns').first()).toBeVisible();
-  page.once('dialog', (d) => d.dismiss());
   await page.getByTestId('trt-clear-all').click();
-  await page.waitForTimeout(200);
+  await answer(page, false, 'rebuilt on the next render');
   expect(v2.posted('/api/trt_cache/clear')).toBe(false);
-  page.once('dialog', (d) => d.accept());
   await page.getByTestId('trt-clear-stale').click();
+  await answer(page, true);
   await expect.poll(() => v2.bodiesOf('/api/trt_cache/clear')).toEqual([{ scope: 'stale' }]);
 
   const model = page.getByTestId('recog-model');
@@ -221,16 +244,17 @@ test('live: start opens the camera after the engine confirms it, shows the previ
   await page.keyboard.press('Alt+0');
   await page.getByTestId('live').waitFor();
   await page.getByTestId('live-cam').fill('1');
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByTestId('live-start').click();
+  await page.getByTestId('two-step-go').click();
   await expect(page.getByTestId('live-stop')).toBeVisible({ timeout: 10_000 });
   expect(v2.bodiesOf('/api/livecam/start')[0]).toMatchObject({ cam_number: 1, resolution: '1280x720', consent_attested: true });
   await expect(page.locator('[data-testid="live-preview"] img')).toHaveAttribute('src', /\/api\/livecam\/frame\?t=\d+/);
   await page.getByTestId('live-stop').click();
   await expect(page.getByTestId('live-start')).toBeVisible();
   expect(v2.posted('/api/livecam/stop')).toBe(true);
-  page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByTestId('live-start').click();
+  await page.getByTestId('two-step-cancel').click();
+  await expect(page.getByTestId('live-start')).toBeEnabled();
   expect(v2.bodiesOf('/api/livecam/start')).toHaveLength(1);
   expect(v2.errors.filter((e) => !/livecam\/frame/.test(e))).toEqual([]);
 });

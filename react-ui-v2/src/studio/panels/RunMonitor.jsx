@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { Download } from 'lucide-react';
 import { getJSON } from '@engine/api';
@@ -21,6 +21,9 @@ import { useStudio } from '../../engine/studio';
 
 export const LIVE_SEQ_OF = (p, run) => Math.max(Number(p?.live_seq) || 0, Number(p?.runtime?.frame_progress?.live_seq) || 0, Number(run?.live_seq) || 0);
 
+const onVisibility = (cb) => { document.addEventListener('visibilitychange', cb); return () => document.removeEventListener('visibilitychange', cb); };
+const useVisible = () => useSyncExternalStore(onVisibility, () => !document.hidden);
+
 /** The newest frame the render published, double-buffered so a refetch never blanks the picture. */
 export function LivePeek() {
   const pollSeq = useRun((s) => LIVE_SEQ_OF(s.progress, null));
@@ -29,7 +32,9 @@ export function LivePeek() {
   const seq = Math.max(pollSeq, sockSeq);
   const [shown, setShown] = useState({ src: '', size: '' });
   const [state, setState] = useState('waiting');
+  const visible = useVisible();
   useEffect(() => {
+    if (!visible) return undefined;   // a hidden tab fetches no pictures; the newest one is fetched when it shows again
     let alive = true;
     const src = `/api/live_frame?seq=${seq}`;
     const img = new Image();
@@ -38,7 +43,7 @@ export function LivePeek() {
     img.onerror = () => { if (alive) setState((s) => (s === 'live' ? 'live' : 'waiting')); };
     img.src = src;
     return () => { alive = false; img.onload = null; img.onerror = null; };
-  }, [seq]);
+  }, [seq, visible]);
   return (
     <figure className="st-peek" data-testid="run-peek" data-state={shown.src ? state : 'waiting'}>
       {shown.src
@@ -62,6 +67,7 @@ export function HeadPose() {
     // The frame being rendered: the socket's counter, else the poll's. Read at most twice a second,
     // and asked only when it moved, so a stalled run costs no requests.
     const tick = () => {
+      if (document.hidden) return;
       // /api/progress carries the count only under runtime.frame_progress (checked on a live render 2026-12-11).
       const pr = useRun.getState().progress;
       const frame = frameOf(useTelemetryStore.getState()) || Math.max(0, Math.floor(Number(pr.runtime?.frame_progress?.done ?? pr.current_frame) || 0));
@@ -103,6 +109,7 @@ export function StageProfile() {
   useEffect(() => {
     let alive = true;
     const poll = async () => {
+      if (document.hidden) return;
       try { const d = await getJSON('/api/system/profile', { timeout: 6000 }); if (alive) setProf(d); } catch { /* keep the last reading */ }
     };
     poll();

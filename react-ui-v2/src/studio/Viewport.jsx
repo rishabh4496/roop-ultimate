@@ -21,8 +21,11 @@ import Toolbar from './preview/Toolbar';
 import { InspectorBar, MaskOverlay, TrackerHud, DiagLegend } from './preview/Diagnostics';
 import Guides from './preview/Guides';
 import Loupe from './preview/Loupe';
+import { RAW_WIDTH, frameSize } from './preview/pixelMath';
 import Scopes from './preview/Scopes';
 import Minimap from './preview/Minimap';
+import Rulers from './preview/Rulers';
+import { useStyle } from '../ui/workstations';
 import { useGestures } from './preview/gestures';
 import { useViewportKeys } from './preview/keys';
 import { captureBlob, canCopyImage, copyBlob, downloadBlob, DIFF_GAIN } from './preview/sample';
@@ -115,7 +118,7 @@ function Loaded({ scrubbing, target }) {
 
   // One scheduler for target changes, scrubbing and the end of a render.
   const deps = JSON.stringify([s.previewRevision, frame, selectedTarget, previewMode, s.targetMediaId, s.faceMapping, s.selectedTargetPersonId, s.selTargetFace,
-    s.selectedSource, s.sources.length, s.targetPersonIds, s.settings, mask.version, clipFxOf(s), s.identityBlend, s.diagView]);
+    s.selectedSource, s.sources.length, s.sourcesInfo.map((i) => i.id), s.targetPersonIds, s.settings, mask.version, clipFxOf(s), s.identityBlend, s.diagView]);
   useEffect(() => {
     // The sweep makes its own nine swaps; the frame's swap preview would only queue in front of them.
     if (scrubbing || processing || sweepOn) return undefined;
@@ -141,9 +144,10 @@ function Loaded({ scrubbing, target }) {
     if (t0.current) { setLatency(preview.error ? null : Math.round(performance.now() - t0.current)); t0.current = 0; }
   }, [preview.loading, preview.error]);
 
-  const rawUrl = frameUrl(selectedTarget, frame, 1280) + (rawNonce ? `&r=${rawNonce}` : '');
+  const rawUrl = frameUrl(selectedTarget, frame, RAW_WIDTH) + (rawNonce ? `&r=${rawNonce}` : '');
   const showRaw = scrubbing || !preview.image;
   const mainSrc = showRaw ? rawUrl : preview.image;
+  const { rulers } = useStyle();
   const quad = previewMode === 'quad' && !showRaw;
   const refView = previewMode === 'reference' && !showRaw;
   const compare = previewMode === 'compare' && !showRaw;
@@ -172,8 +176,10 @@ function Loaded({ scrubbing, target }) {
   const sweep = useSweep({ enabled: sweepOn && !processing, frame, deps });
 
   const onNat = (e) => {
-    const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-    if (!w || !h) return;
+    const { naturalWidth, naturalHeight } = e.currentTarget;
+    if (!naturalWidth || !naturalHeight) return;
+    // Everything drawn over the picture is in frame pixels, also while the picture is a reduced raw frame.
+    const { w, h } = frameSize(naturalWidth, naturalHeight, target);
     setNat((n) => (n.w === w && n.h === h ? n : { w, h }));
     view.setNat(w, h);
   };
@@ -311,6 +317,7 @@ function Loaded({ scrubbing, target }) {
         onSnapshot={() => grab(false)} onCopy={() => grab(true)} canCopy={canCopyImage()} onFullscreen={toggleFullscreen} />
       {previewMode === 'grid' && <GridBar status={{ busy: gridBusy, done: gridDone, total: gridValues.length, processing, scrubbing }} sweep={sweep} />}
 
+      {rulers && !quad && !refView && !grid && <Rulers view={zv} />}
       <div ref={canvasRef} className={`pv-canvas ${pannable ? 'pv-pannable' : ''}`} data-testid="viewport-canvas"
         onPointerDownCapture={gestures.onPointerDownCapture} onPointerDown={gestures.onPointerDown} onPointerMove={onCanvasMove}
         onPointerUp={gestures.onPointerUp} onPointerCancel={gestures.onPointerCancel} onClickCapture={gestures.onClickCapture} onDoubleClick={gestures.onDoubleClick}>
@@ -420,14 +427,15 @@ function Loaded({ scrubbing, target }) {
             <span className="text-[var(--accent-2)]">F</span><span className="tnum">{frame}</span>
             <span className="text-[var(--fg-faint)]">/ {target.frames || 1}</span>
             <span className="pv-hud-more text-[var(--fg-faint)]">·</span>
-            <span className="tnum pv-hud-more">{timecode(frame, target.fps)}</span>
+            <span className="tnum pv-hud-more" title="Counted at the clip's average frame rate. In a clip with a variable frame rate the real time can differ.">{timecode(frame, target.fps)}</span>
             {nat.w > 0 && <><span className="pv-hud-more text-[var(--fg-faint)]">·</span><span className="pv-hud-more">{nat.w}×{nat.h}</span></>}
             <span className="text-[var(--fg-faint)]">·</span><ZoomText view={view} />
             {latency != null && <><span className="pv-hud-more text-[var(--fg-faint)]">·</span><span className="pv-hud-more tnum" title="Time the last swap preview took">{latency} ms</span></>}
           </div>
         )}
         {!grid && !sweepOn && <InspectorBar />}
-        {diagOn && <DiagLegend view={s.diagView} diagnostics={preview.diagnostics} loading={preview.loading} />}
+        {diagOn && <DiagLegend view={s.diagView} diagnostics={preview.diagnostics} loading={preview.loading}
+          from={preview.from && { ...preview.from, frame: preview.frame, time: timecode(preview.frame, target.fps), size: `${nat.w}×${nat.h}` }} />}
         {(style === 'wipe' || refView) && (
           <span className="hud pv-ab" data-testid="pv-ab">{previewMode === 'reference' ? 'ref' : 'original'} {prefs.orient === 'h' ? '↕' : '↔'} {previewMode === 'reference' ? 'live' : 'swap'}</span>
         )}
@@ -449,6 +457,12 @@ function Loaded({ scrubbing, target }) {
                 <button type="button" className="chip !h-6" onClick={() => useStudio.getState().requestPreview()} data-testid="pv-retry"><RefreshCw size={11} /> Retry</button>
               </>
             )
+            : preview.diagnostic === 'not_authorized' && !preview.loading ? (
+              <>
+                <span className="text-[var(--warn)]">{preview.message}</span>
+                <button type="button" className="chip !h-6" onClick={() => useStudio.getState().requestPreview()} data-testid="pv-retry">Ask again</button>
+              </>
+            )
             : preview.message && preview.diagnostic ? <span className="text-[var(--warn)]">{preview.message}</span>
             : scrubbing ? <span className="text-[var(--fg-dim)]">scrubbing · raw frames</span>
             : preview.loading ? <span className="text-[var(--accent-2)]">rendering preview…</span>
@@ -458,7 +472,7 @@ function Loaded({ scrubbing, target }) {
         </div>}
 
         {prefs.minimap && pannable && nat.w > 0 && !sweepOn && <Minimap view={view} src={mainSrc} nat={nat} />}
-        {prefs.loupe && <Loupe hostRef={canvasRef} />}
+        {prefs.loupe && <Loupe hostRef={canvasRef} nat={nat} />}
         {prefs.scopes && !grid && !sweepOn && <Scopes swapSrc={preview.image && preview.frame === frame ? preview.image : null} origSrc={rawUrl} />}
       </div>
     </div>

@@ -10,7 +10,6 @@ const requests = [];
 let nextToken = 1;
 globalThis.window = {
   location: { origin: 'http://127.0.0.1', host: '127.0.0.1' },
-  confirm: (message) => { prompts.push(message); return confirmAnswer; },
 };
 globalThis.fetch = async (url, init) => {
   const path = new URL(url).pathname;
@@ -26,6 +25,8 @@ globalThis.fetch = async (url, init) => {
   return new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
 };
 
+const { answerWith } = await import('./answer.mjs');
+answerWith((message) => { prompts.push(message); return confirmAnswer; });
 const { useStudio } = await import('../src/engine/studio.js');
 const { useRun } = await import('../src/engine/run.js');
 const { paneRequest } = await import('../src/studio/preview/grid.js');
@@ -51,6 +52,12 @@ const state = {
   diagView: 'none',
 };
 useStudio.setState(state);
+
+useStudio.setState({ targetPersonIds: [] });
+await useStudio.getState().requestPreview();
+ok('with nobody picked the plain frame is shown and nothing is asked', prompts.length === 0 && requests.length === 1 && !requests[0].body.preview_consent_id);
+requests.length = 0;
+useStudio.setState({ targetPersonIds: ['person-1'] });
 
 await useStudio.getState().requestPreview();
 ok('cancel sends no authorization or preview request', requests.length === 0);
@@ -93,6 +100,27 @@ confirmAnswer = true;
 await useRun.getState().control('resume');
 const resume = requests.findLast((r) => r.path === '/api/resume');
 ok('confirmed resume sends consent_attested true', resume?.body?.consent_attested === true);
+
+// Another render replaces this one while the question is open.
+const { useAsk, closeAsk } = await import('../src/engine/ask.js');
+const resumed = requests.filter((r) => r.path === '/api/resume').length;
+useRun.setState({ busy: '', progress: { ...useRun.getState().progress, processing: true, paused: true, started_at: 1 } });
+const swapRender = useAsk.subscribe(({ ask }) => { if (ask) useRun.setState({ progress: { ...useRun.getState().progress, started_at: 2 } }); });
+await useRun.getState().control('resume');
+swapRender();
+ok('a yes given for one render does not resume another', requests.filter((r) => r.path === '/api/resume').length === resumed);
+
+// Two scopes at once: the first question is out of date, so only the second one counts.
+await useStudio.getState().setPreviewMode('original');
+const { authorizePreview } = await import('../src/engine/consent.js');
+useAsk.setState({ ask: { title: 'something else', facts: [], run: async () => {} } }, true);
+const before = prompts.length;
+const old = authorizePreview({ target_media_id: 'x', selected_source_id: 'a' }, state);
+const fresh = authorizePreview({ target_media_id: 'x', selected_source_id: 'b' }, state);
+closeAsk();
+const [oldId, freshId] = await Promise.all([old, fresh]);
+ok('a question about an old choice is not asked, and gives no permission', oldId === null && typeof freshId === 'string' && prompts.slice(before).filter((p) => p.startsWith('Authorize')).length === 1,
+  JSON.stringify([oldId, freshId, prompts.slice(before)]));
 
 globalThis.__RENDER_CHECK_FAILURES__ = failures;
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

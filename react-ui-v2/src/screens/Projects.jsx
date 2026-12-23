@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { FolderClock, Play, Upload, ShieldCheck, Loader2, PanelRight, RefreshCw, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FolderClock, Play, Trash2, Upload, ShieldCheck, ShieldOff, Loader2, PanelRight, RefreshCw, X } from 'lucide-react';
 import { getJSON, postJSON, timeoutFor } from '@engine/api';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
 import SplitPane from './a/SplitPane';
 import { ago, when } from './a/format';
 
@@ -14,12 +15,14 @@ import { ago, when } from './a/format';
 //   Check   - POST /validate: may this record still be resumed on this machine?
 //   Load    - POST /load: put its media, sources and settings back into the Studio.
 //   Resume  - POST /resume: reload it and continue after its last committed segment.
+//   Delete finished parts - POST /discard: remove those segments; the project, its media and finished videos stay.
 // Whether a project MAY resume is the server's call (project_checkpoint.validate): a record whose
 // provider, precision, models, hardware or inputs moved is not the same render, so Resume is offered
 // only on records the server calls recoverable, and its refusal reasons are shown as sent.
 // The list is on the left; a project's full record opens in a resizable drawer on the right.
 
 const RESUMABLE = ['PAUSED', 'INTERRUPTED', 'RECOVERABLE'];
+const UNFINISHED = [...RESUMABLE, 'FAILED'];
 const TONE = {
   PROCESSING: 'var(--accent-2)', PREPARING: 'var(--accent-2)', PAUSED: 'var(--warn)', COMPLETED: 'var(--ok)',
   FAILED: 'var(--danger)', CANCELLED: 'var(--fg-faint)', INTERRUPTED: 'var(--warn)', RECOVERABLE: 'var(--accent-2)', QUEUED: 'var(--fg-faint)',
@@ -51,6 +54,17 @@ function Actions({ p, busy, processing, act }) {
       {canResume && (
         <button type="button" className="btn btn-primary btn-sm" disabled={!!busy || processing} onClick={() => act('resume', p)} data-testid="project-resume">
           {spin('resume') ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />} Resume
+        </button>
+      )}
+      {p.segments > 0 && UNFINISHED.includes(p.state) && (
+        <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy || processing} onClick={() => act('discard', p)} data-testid="project-discard">
+          {spin('discard') ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Delete finished parts
+        </button>
+      )}
+      {p.permission && (
+        // Not disabled during a render: withdrawing permission is how you stop one.
+        <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => act('consent/revoke', p)} data-testid="project-withdraw">
+          {spin('consent/revoke') ? <Loader2 size={12} className="animate-spin" /> : <ShieldOff size={12} />} Withdraw permission
         </button>
       )}
     </>
@@ -112,21 +126,58 @@ export default function Projects() {
     return () => clearInterval(id);
   }, [processing, refresh]);
 
-  const act = async (kind, p) => {
+  const now = useRef(list);
+  now.current = list;
+  const act = (kind, p) => {
+    if (kind === 'validate') { perform(kind, p).catch((e) => notify(e.message, 'error')); return; }
     const label = p.name || p.id;
-    if (kind === 'resume' && !window.confirm(`Resume “${label}”?\n\n${p.segments > 0
-      ? `The ${p.segments} segment(s) already written stay on disk and the render continues after them.`
-      : 'Nothing was committed to disk before it stopped, so its range renders from the start.'}\nThe Studio's current source, target and settings are replaced by this project's.`)) return;
-    if (kind === 'load' && !window.confirm(`Load “${label}” into the Studio?\n\nIts media, sources, settings and timeline replace the current ones.`)) return;
+    askFirst({
+      ...(kind === 'resume' ? {
+        title: `Resume “${label}”?`, verb: 'Resume the render',
+        facts: [
+          p.segments > 0 ? `The ${p.segments} segment(s) already written stay on disk and the render continues after them.`
+            : 'Nothing was committed to disk before it stopped, so its range renders from the start.',
+          'The render starts at once and uses the GPU.',
+          'The Studio’s current source, target and settings are replaced by this project’s.',
+        ],
+      } : kind === 'discard' ? {
+        title: `Delete the finished parts of “${label}”?`, verb: 'Delete the parts',
+        facts: [
+          `The ${p.segments} segment(s) already rendered are removed from disk. This cannot be undone.`,
+          'The project stays, and would render from the start.',
+          'Your source faces, the original video and finished videos are not touched.',
+        ],
+      } : kind === 'consent/revoke' ? {
+        title: `Withdraw permission for “${label}”?`, verb: 'Withdraw permission',
+        facts: [
+          'A render of this project that is running is stopped, and its queued jobs are turned off. The live camera stops.',
+          'It cannot be resumed or repaired unless you give permission again.',
+          'Videos already made are not deleted or recalled.',
+        ],
+      } : {
+        title: `Load “${label}” into the Studio?`, verb: 'Load',
+        facts: ['Its media, sources, settings and timeline replace the current ones.', 'Nothing renders until you press Start.'],
+      }),
+      safe: kind !== 'discard' && kind !== 'consent/revoke',
+      digest: () => { const q = (now.current || []).find((x) => x.id === p.id); return JSON.stringify(q ? [q.id, q.state, q.segments, q.next_frame] : null); },
+      blocked: () => (kind !== 'consent/revoke' && useRun.getState().progress.processing ? 'A render is running.' : null),
+      run: () => perform(kind, p),
+    });
+  };
+  const perform = async (kind, p) => {
+    const label = p.name || p.id;
     setBusy(`${kind}:${p.id}`);
     // A settings edit still waiting for its debounce would otherwise land on top of the project's values.
-    if (kind !== 'validate') await useStudio.getState().flushSettings();
+    if (kind === 'load' || kind === 'resume') await useStudio.getState().settle();
     const path = `/api/projects/${encodeURIComponent(p.id)}/${kind}`;
+    const done = kind === 'consent/revoke' ? `Permission withdrawn for “${label}”` : '';
     try {
       const res = await postJSON(path, {}, { timeout: timeoutFor('POST', path) });
       const warnings = Array.isArray(res?.warnings) ? res.warnings : [];
       setReasons((r) => ({ ...r, [p.id]: warnings.join('; ') }));
       if (warnings.length) notify(`Loaded with differences from when it was saved: ${warnings.join('; ')}`, 'warn');
+      if (kind === 'discard') notify(`Deleted ${res.files} part(s) of “${label}” (${(res.bytes / 1048576).toFixed(0)} MB)`);
+      if (done) notify(done);
       if (kind === 'validate') notify(`“${label}” can be resumed on this machine`);
       if (kind === 'load' || kind === 'resume') {
         // The engine replaced the media, sources and settings: re-read all of them.
@@ -139,7 +190,7 @@ export default function Projects() {
       // A 409 carries the server's own reasons: "cannot resume" without why is not actionable.
       setReasons((r) => ({ ...r, [p.id]: e.message || `${kind} failed` }));
       setOpen(p.id);
-      notify(e.message || `${kind} failed`, 'error');
+      throw new Error(e.message || `${kind} failed`);
     } finally { setBusy(''); refresh(); }
   };
 

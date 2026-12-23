@@ -107,7 +107,7 @@ class SpecAndPersistence(QueueTestBase):
         self.assertIsNone(specs[2])
         self.assertIsNone(specs[3])
 
-    def test_the_state_on_disk_is_the_state_the_job_is_in_for_all_ten(self):
+    def test_the_state_on_disk_is_the_state_the_job_is_in_for_every_state(self):
         self._add("a.mp4")
         job = q._queue["jobs"][0]
         for state in q.JOB_STATES:
@@ -116,7 +116,7 @@ class SpecAndPersistence(QueueTestBase):
                 on_disk = json.load(fh)["jobs"][0]
             self.assertEqual(on_disk["state"], state)
             self.assertEqual(on_disk["progress"]["phase"], state)
-        self.assertEqual(len(q.JOB_STATES), 10)
+        self.assertEqual(len(q.JOB_STATES), 12)
 
     def test_processing_is_on_disk_while_the_render_runs(self):
         """Before: PROCESSING reached the file only when a project checkpoint was created, so a
@@ -222,6 +222,11 @@ class SplitThroughTheRunner(QueueTestBase):
         super().setUp()
         pipeline_status.reset()
         self.out = tempfile.mkdtemp(prefix="split_out_")
+        keys = tempfile.mkdtemp(prefix="split_keys_")            # a signing key that is not the user's
+        from unittest.mock import patch
+        env = patch.dict(os.environ, {"LOCALAPPDATA": keys, "XDG_CONFIG_HOME": keys})
+        env.start()
+        self.addCleanup(env.stop)
         self.src = os.path.join(self.out, "clip.mp4")
         _make_clip(self.src, 30, audio=True)
         entry = _Entry(self.src, total=30)
@@ -251,6 +256,8 @@ class SplitThroughTheRunner(QueueTestBase):
         dest = so.segment_destination(g.output_path, spec, ".mp4")
         os.makedirs(os.path.dirname(dest), exist_ok=True)      # core.batch_process_regular does the same
         _make_clip(dest, spec.end_frame - spec.start_frame + 1, audio=True)
+        from roop.provenance_v2 import publish_local_receipt   # _run_swap signs what it renders
+        publish_local_receipt(dest, disclosure="synthetic", generator_version="test")
         self.progress["progress"] = 1.0
         self.progress["processing"] = False
 
@@ -268,7 +275,7 @@ class SplitThroughTheRunner(QueueTestBase):
         self.assertEqual(states, ["COMPLETED"] * 3, [j["error"] for j in q._queue["jobs"]])
         names = sorted(os.listdir(self.out))
         seg_dir = so.segments_dir(self.out, "G1")
-        self.assertEqual(sorted(os.listdir(seg_dir)),
+        self.assertEqual(sorted(n for n in os.listdir(seg_dir) if n.endswith(".mp4")),   # each has a receipt beside it
                          ["seg_0001_1_10.mp4", "seg_0002_11_20.mp4", "seg_0003_21_30.mp4"])
         self.assertIn("clip_concat_list.txt", names)
         self.assertIn("clip_joined.mp4", names)
@@ -279,7 +286,8 @@ class SplitThroughTheRunner(QueueTestBase):
         result = q._queue["jobs"][0]["group_join"]
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["source_audio"], "slices cover the whole source: use its own audio")
-        self.assertEqual(result["segments"], [os.path.join(seg_dir, n) for n in sorted(os.listdir(seg_dir))])
+        self.assertEqual(result["segments"], [os.path.join(seg_dir, n) for n in sorted(os.listdir(seg_dir))
+                                              if n.endswith(".mp4")])
         for name in os.listdir(seg_dir):
             self.assertGreater(os.path.getsize(os.path.join(seg_dir, name)), 0)
 

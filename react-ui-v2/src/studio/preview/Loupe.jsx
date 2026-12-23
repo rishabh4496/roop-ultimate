@@ -11,7 +11,8 @@ import { screenToImage } from './pixelMath';
 const CELLS_AT = { 3.5: 49, 8: 15 };
 const hex = (n) => n.toString(16).padStart(2, '0');
 
-export default function Loupe({ hostRef }) {
+/** `nat`: the frame's size. The picture on screen may be a reduced copy; the numbers shown are always frame pixels. */
+export default function Loupe({ hostRef, nat }) {
   const box = useRef(null);
   const cv = useRef(null);
   const txt = useRef(null);
@@ -48,7 +49,8 @@ export default function Loupe({ hostRef }) {
       ctx.strokeStyle = '#000'; ctx.strokeRect(c0 - 0.5, c0 - 0.5, zoom + 1, zoom + 1);
       ctx.strokeStyle = '#fff'; ctx.strokeRect(c0 + 0.5, c0 + 0.5, zoom - 1, zoom - 1);
       const rgb = readPixel(hit.el, px, py);
-      txt.current.textContent = `${px}, ${py}${rgb ? `  #${hex(rgb[0])}${hex(rgb[1])}${hex(rgb[2])}  rgb(${rgb.join(' ')})` : ''}`;
+      const k = nat.w / nw;
+      txt.current.textContent = `${Math.floor(q.x * k)}, ${Math.floor(q.y * k)}${rgb ? `  #${hex(rgb[0])}${hex(rgb[1])}${hex(rgb[2])}  rgb(${rgb.join(' ')})` : ''}`;
       const h = host.getBoundingClientRect();
       const bw = SIDE + 2;
       const bh = SIDE + 28;
@@ -68,7 +70,7 @@ export default function Loupe({ hostRef }) {
       host.removeEventListener('pointerleave', leave);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [hostRef, zoom, CELLS, SIDE]);
+  }, [hostRef, nat.w, zoom, CELLS, SIDE]);
 
   return (
     <div ref={box} className="pv-loupe" style={{ display: 'none' }} aria-hidden="true" data-testid="pv-loupe" data-zoom={zoom}>

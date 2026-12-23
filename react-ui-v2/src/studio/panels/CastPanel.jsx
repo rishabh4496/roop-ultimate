@@ -7,6 +7,7 @@ import { sourceNameAt } from '../../engine/payload';
 import { duplicateSources, rangeBetween } from '../people';
 import { notify } from '../../ui/controls';
 import { Section } from './ui';
+import { confirmFirst } from '../../engine/ask';
 import { useStudioUi, THUMB_SIZES } from './uiStore';
 
 /** Drag payload of a cast face (its index): the cast reorders on it, a person maps on it. */
@@ -141,7 +142,7 @@ export function CastPanel({ onOpenLibrary }) {
 
   const nameOf = (i) => info[i]?.name || `Face ${i + 1}`;
   const removeMany = async (list) => {
-    if (list.length > 1 && !window.confirm(`Remove ${list.length} faces from the cast?`)) return;
+    if (list.length > 1 && !await confirmFirst({ title: `Remove ${list.length} faces from the cast?`, verb: 'Remove' })) return;
     setMulti(new Set());
     await useStudio.getState().removeSources(list);
   };

@@ -178,6 +178,11 @@ def probe_segment_with_ffprobe(file_path: str, fps: float = 30.0) -> Tuple[bool,
         return False, 0
 
 
+def frames_match(path: str, probed: int, recorded: int) -> bool:
+    """mp4/mov store their frame count; for other containers it is worked out from the duration, so one frame of slack."""
+    return abs(probed - recorded) <= (0 if path.lower().endswith((".mp4", ".mov", ".m4v")) else 1)
+
+
 def verify_and_recover_segments(
     seg_dir: str,
     segments: List[Dict[str, Any]],
@@ -219,7 +224,11 @@ def verify_and_recover_segments(
         ok, probed_frames = probe_segment_with_ffprobe(full_path, fps=fps)
         if ok:
             recorded_frames = int(seg.get("frames", 0) or 0)
-            frames = probed_frames if probed_frames > 0 else recorded_frames
+            if recorded_frames and not frames_match(fn, probed_frames, recorded_frames):
+                print(f"[Journal] {fn} holds {probed_frames} frame(s), {recorded_frames} were listed; "
+                      "it is rendered again", flush=True)
+                break
+            frames = recorded_frames or probed_frames
             entry = dict(seg)
             entry["frames"] = frames
             try:

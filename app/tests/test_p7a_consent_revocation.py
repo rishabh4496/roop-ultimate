@@ -352,6 +352,7 @@ class TestConsentRouteTests:
         monkeypatch.setattr(checkpoints, "load", lambda _project_id: record)
         monkeypatch.setattr(checkpoints, "save", lambda value: value)
         monkeypatch.setattr(checkpoints, "finalize_inputs", lambda _project_id: [])
+        monkeypatch.setattr(checkpoints, "bind_plan", lambda _project_id: ("", []))
         monkeypatch.setattr(checkpoints, "update_state", update_state)
         monkeypatch.setattr(checkpoints, "update_runtime", lambda *_args, **_kwargs: None)
         monkeypatch.setattr(api, "_terms_refusal", lambda: None)

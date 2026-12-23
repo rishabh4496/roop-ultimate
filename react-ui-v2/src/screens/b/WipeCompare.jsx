@@ -18,7 +18,7 @@ function Media({ item, vref, onMeta, onTime, onEnded }) {
   return <img src={item.url} alt={item.label} className="h-full w-full object-contain" draggable={false} />;
 }
 
-function WipeHandle({ stageRef, pos, onCommit }) {
+export function WipeHandle({ stageRef, pos, onCommit }) {
   const ref = useRef(null);
   const live = useRef(pos);
   useEffect(() => { live.current = pos; }, [pos]);

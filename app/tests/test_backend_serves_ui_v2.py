@@ -28,6 +28,13 @@ BUILT2 = api.ui2_dist_ready()
 BUILT1 = api.ui_dist_ready()
 
 
+class RequiredBuilds(unittest.TestCase):
+    def test_a_job_that_requires_both_builds_has_them(self):
+        """The serving tests below skip without a build; a release job must not pass that way."""
+        if os.environ.get('ROOP_REQUIRE_UI_BUILDS') == '1':
+            self.assertTrue(BUILT1 and BUILT2, 'build react-ui and react-ui-v2 before this job')
+
+
 class StatusReportsBothClients(unittest.TestCase):
     def test_status_names_the_v2_build_and_its_path(self):
         with TestClient(api.app) as client:

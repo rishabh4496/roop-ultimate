@@ -518,7 +518,7 @@ class ModelOptQuantizer:
         """Build or load a 64-face calibration cache (batch_size=1) for model quantization."""
         if cache_path is not None and Path(cache_path).is_file():
             try:
-                with np.load(str(cache_path), allow_pickle=True) as data:
+                with np.load(str(cache_path), allow_pickle=False) as data:
                     crops = data["crops"]
                     feeds = []
                     for i in range(len(crops)):

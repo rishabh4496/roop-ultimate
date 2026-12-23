@@ -47,6 +47,12 @@ export function foldEngineLog(map, log, cap = ENGINE_CAP, now = Date.now()) {
   return added;
 }
 
+/** Every word of `find`, anywhere in the line's text or source. */
+export const matchesText = (line, find) => {
+  const hay = `${line.src} ${line.msg}`.toLowerCase();
+  return find.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+};
+
 export function matchesFilter(line, filter) {
   switch (filter) {
     case 'ENGINE': return line.origin === 'engine';

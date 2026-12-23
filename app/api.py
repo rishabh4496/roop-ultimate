@@ -131,9 +131,9 @@ app.add_middleware(
 )
 # Cap multipart bodies before Starlette spools their file parts to temporary disk.
 app.add_middleware(_api_access.UploadBodyLimitMiddleware)
-# Outermost: a foreign Origin is refused (403) before any handler runs, and in
-# share mode a non-loopback caller without the launch token gets 401. Covers
-# every /api and /ws route, the telemetry WebSocket included. See api_access.
+# Outermost: a foreign Origin or host name is refused (403) before any handler
+# runs. Covers every /api and /ws route, the telemetry WebSocket included. There
+# is no token in any mode. See api_access.
 app.add_middleware(_api_access.AccessControlMiddleware)
 
 
@@ -787,6 +787,11 @@ _run_control_lock = threading.Lock()
 _PROJECT_ID_KEY = "_project_id"
 
 
+def _client_fields(payload):
+    """A request body without "_" keys: those carry server decisions (project, consent operation, auto-tune)."""
+    return {key: value for key, value in (payload or {}).items() if not str(key).startswith("_")}
+
+
 def _checkpoint_payload(payload):
     """Remove dispatch-only fields before binding settings to a project."""
     from roop import render_policy
@@ -939,6 +944,22 @@ def _authorize_project_consent(project_id, payload, operation="render"):
             if not allowed:
                 return False, f"target person {scope['subject_id']}: {why}"
         return True, "ok"
+
+
+def _replay_consent(project_id, payload):
+    """May auto-tune replay that project's render? Only on the same bytes, under its own unrevoked permission."""
+    try:
+        inputs = _project_checkpoint.load(project_id)["inputs"]
+        target = list_files_process[int(payload["target_index"])].filename
+        now = [(s.get("source_id"), s.get("sha256") or _project_checkpoint.file_sha256(s["path"]))
+               for s in _project_sources()]
+        same = (_project_checkpoint.file_sha256(target) == inputs["target"]["sha256"]
+                and now == [(s.get("source_id"), s.get("sha256")) for s in inputs["sources"]])
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+        return False, f"the last render's record is unavailable: {exc}"
+    if not same:
+        return False, "the video or the faces changed since the last render; render once more"
+    return _authorize_project_consent(project_id, {}, "render")
 
 
 def _preview_request_binding(processing_request):
@@ -1107,6 +1128,13 @@ def _remember_preview_output(token, image):
             outputs.append(digest)
         del outputs[:-32]
     return True
+
+
+def _stop_live_camera():
+    """The live camera has no project record, so any withdrawn permission stops it."""
+    from roop import virtualcam
+    if virtualcam.cam_active:
+        virtualcam.stop_virtual_cam()
 
 
 def _revoke_preview_consent(token):
@@ -1386,14 +1414,17 @@ def _checkpoint_segment(project_id, writer=None, frame_idx=None, manager=None):
             # `segments: 0` however many parts it actually wrote — which is
             # also what left safe_frame as the only thing a resume could look
             # at, and safe_frame is not backed by anything on disk.
-            manifest = segment_writer.manifest_path(writer.target_video)
+            manifest = segment_writer.manifest_path(writer.target_video, writer.tag)
         else:
             manifest = ""
         paused = _procmgr_runtime.pause_controller.snapshot()["acknowledged"]
+        stopping = _stop_requested["flag"]          # the last part of a stopped run must not undo the stop
         _project_checkpoint.update_checkpoint(
             project_id, safe_frame=safe_frame, next_frame=safe_frame,
             segments=segments, manifest=manifest, partial_files=files,
-            state="PAUSED" if paused else "PROCESSING")
+            state=None if stopping else "PAUSED" if paused else "PROCESSING")
+        if stopping:
+            return
         try:
             import routes_queue as _queue_routes
             _queue_routes.mark_project_checkpoint(
@@ -1463,6 +1494,9 @@ def _start_existing_project(project_id, payload, *, output_directory=None, runti
     if _benchmark_state["running"]:
         return JSONResponse(status_code=409, content={
             "message": "The hardware benchmark is running — cancel it first, or wait for it to finish."})
+    unsigned = _publication_refusal()
+    if unsigned is not None:
+        return unsigned
     resumed = dict(payload or {})
     if resumed.get("consent_attested") is not True:
         operation = str(resumed.get("_consent_operation") or "resume")
@@ -1998,8 +2032,8 @@ def save_settings(settings: dict = Body(...)):
                 continue
             if k == 'server_share' and bool(v) and not bool(getattr(roop_globals.CFG, k, False)):
                 print("[Backend] server_share ENABLED in settings: on the next launch the API"
-                      " binds to all interfaces, requires the per-launch token, and refuses"
-                      " direct remote HTTP. Remote access needs a same-host HTTPS reverse"
+                      " binds to all interfaces with no password, so anyone who can reach it"
+                      " can use the app. Remote access needs a same-host HTTPS reverse"
                       " proxy. It is not active until then.", flush=True)
             setattr(roop_globals.CFG, k, v)
             if hasattr(roop_globals, k):
@@ -2744,6 +2778,8 @@ def source_revoke(payload: dict = Body(...)):
     revoked_index = payload.get("index")
     result = revoke_source(revoked_index)
     if result.get("status") == "ok":
+        _stop_live_camera()
+    if result.get("status") == "ok":
         remaining = len(roop_globals.INPUT_FACESETS)
         if remaining == 0:
             state.selected_input_face_index = 0
@@ -3122,10 +3158,19 @@ def _refresh_target_frames(idx):
         total = 1
         entry.fps = 0
     entry.total_frames = total
+    entry.width = entry.height = 0
+    if os.path.isfile(entry.filename) and not util.is_video(entry.filename):
+        try:
+            from PIL import Image
+            with Image.open(entry.filename) as img:  # the header only
+                entry.width, entry.height = img.size
+        except Exception as _degrade_error:
+            _swallowed("api.py:target_size", _degrade_error, "size unknown")
     if os.path.isfile(entry.filename) and util.is_video(entry.filename):
         try:
             from roop.capturer import _probe_video
             pinfo = _probe_video(entry.filename) or {}
+            entry.width, entry.height = int(pinfo.get("w") or 0), int(pinfo.get("h") or 0)
             entry.color_badge = pinfo.get("color_badge", "")
             entry.bit_depth = pinfo.get("bit_depth", 8)
             entry.pix_fmt = pinfo.get("pix_fmt", "")
@@ -3168,6 +3213,10 @@ def _target_entry_dict(entry):
         "end_frame": entry.endframe,
         "frames": total,
         "fps": entry.fps or 0,
+        # The media's own size, 0 when unknown. /api/target/frame may send a reduced picture; masks and zones are
+        # read in these pixels, so the client needs the real size to place them.
+        "width": getattr(entry, "width", 0) or 0,
+        "height": getattr(entry, "height", 0) or 0,
         "color_badge": getattr(entry, "color_badge", None) or "",
         "bit_depth": getattr(entry, "bit_depth", 8),
         "pix_fmt": getattr(entry, "pix_fmt", ""),
@@ -6416,8 +6465,17 @@ def trigger_swap(payload: dict = Body(...)):
         return JSONResponse(status_code=403, content={
             "message": "Confirm project-specific rights and subject consent before rendering.",
             "consent_required": True})
+    import command_ledger
+    payload = _client_fields(payload)
+    return command_ledger.ledger.run("swap", payload, _admit_swap, remember=("status", "project_id"))
+
+
+def _admit_swap(payload):
     if _progress["processing"]:
         return JSONResponse(status_code=409, content={"message": "already processing"})
+    unsigned = _publication_refusal()
+    if unsigned is not None:
+        return unsigned
     # The benchmark holds several pools of TensorRT contexts and is timing them.
     # Starting a render on top of that gives the render a card that is already
     # busy AND makes the benchmark recommend settings for a machine nobody has —
@@ -6430,7 +6488,6 @@ def trigger_swap(payload: dict = Body(...)):
         return JSONResponse(status_code=400, content={"message": "no target media"})
     if len(roop_globals.INPUT_FACESETS) < 1:
         return JSONResponse(status_code=400, content={"message": "no source faces"})
-    payload = dict(payload)
     _mouth_error = _normalize_mouth_custody(payload)
     if _mouth_error is not None:
         return _mouth_error
@@ -6525,8 +6582,14 @@ def _commit_output_provenance(paths, payload):
     for path in paths:
         if not os.path.isfile(path):
             raise RuntimeError(f"Final output disappeared before provenance commit: {path}")
+    from roop.finalize_output import export_receipt
+    try:
+        exports = {os.path.basename(path): export_receipt(path) for path in paths}
+    except ValueError as exc:
+        raise RuntimeError(f"Final output failed its last check: {exc}") from exc
     results = publish_local_transaction(
         paths,
+        exports=exports,
         disclosure=provenance.get_provenance_disclosure(),
         generator_version="roop-ultimate-v5",
         settings={"swap_model": model},
@@ -6540,9 +6603,17 @@ def _commit_output_provenance(paths, payload):
     return list(paths)
 
 
-def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_runtime_lease=True):
+def _publication_refusal():
+    """Refuse a render whose result could not be signed at its last step."""
+    blocker = _routes_output.publication_blocker()
+    return JSONResponse(status_code=409, content={
+        "message": f"A finished render could not be saved: {blocker}."}) if blocker else None
+
+
+def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_runtime_lease=True, replay_of=""):
     refused = _terms_refusal()
-    if refused is not None:
+    unsigned = _publication_refusal() if refused is None else None
+    if refused is not None or unsigned is not None:
         # This is the shared execution seam for the queue worker and autotune,
         # in addition to the HTTP/CLI admission checks above. A refusal must not
         # leave their synchronous busy flag set or look like a completed run.
@@ -6550,12 +6621,13 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         _progress.update({
             "processing": False,
             "progress": 0.0,
-            "error": "Accept the current intended-use terms before processing.",
-            "desc": "Terms required",
+            "error": ("Accept the current intended-use terms before processing." if refused is not None
+                      else json.loads(unsigned.body)["message"]),
+            "desc": "Terms required" if refused is not None else "Cannot sign the output",
         })
         if runtime_lease is not None and release_runtime_lease:
             runtime_lease.release()
-        return refused
+        return refused if refused is not None else unsigned
     if runtime_lease is None:
         from update_lock import try_acquire_runtime_lease
         try:
@@ -6633,7 +6705,8 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         payload["target_index"] = target_index
         payload["target_media_id"] = target_media_id
         project_id = str(payload.get(_PROJECT_ID_KEY) or "")
-        global _active_project_id
+        roop_globals._render_plan_hash = ""
+        global _active_project_id, _project_autosave
         _active_project_id = project_id
         if project_id:
             # The request that started (or resumed) this run only compared sizes; the digests are
@@ -6648,6 +6721,11 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             operation = str(payload.get("_consent_operation") or
                             ("render" if payload.get("consent_attested") is True else "resume"))
             allowed, consent_reason = _authorize_project_consent(project_id, payload, operation)
+            if not allowed:
+                raise PermissionError("project-specific authorization required: " + consent_reason)
+        elif replay_of:
+            # Auto-tune's scratch arms: the last render's permission, and nothing written to its record.
+            allowed, consent_reason = _replay_consent(replay_of, payload)
             if not allowed:
                 raise PermissionError("project-specific authorization required: " + consent_reason)
         else:
@@ -6935,6 +7013,16 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
                     _checkpoint_payload(payload), roop_globals.CFG,
                     effective_provider=(roop_globals.execution_providers or
                                         getattr(roop_globals.CFG, "provider", ""))))
+            plan_hash, changed = _project_checkpoint.bind_plan(project_id)
+            if changed:
+                raise ValueError("this project cannot go on: " + "; ".join(changed))
+            roop_globals._render_plan_hash = plan_hash
+            print(f"[Project] plan {plan_hash[:16] or 'none (begun by an older version)'}", flush=True)
+            try:
+                if _project_autosave is not None:
+                    _project_autosave.save_now()         # the .roop file now has every digest
+            except Exception as exc:
+                _swallowed("api.py:project_autosave_bound", exc, "the next autosave retries")
 
         # Snapshot the output dir so we can tell which files THIS run produces
         # (for the optional AI upscale second pass below).
@@ -7012,6 +7100,7 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
             _stage_telemetry.set_finalize(_fin_result)
         _failed_finalize = [f for f in (getattr(roop_globals, "last_finalize", None) or []) if not f.get("ok")]
         if _failed_finalize:
+            _routes_review.record(payload, project=_project_checkpoint.load(project_id) if project_id else None)
             raise RuntimeError("Output verification failed: " + "; ".join(_failed_finalize[0].get("problems") or ["unknown"])
                                + (f" (the intermediate video is kept at {_failed_finalize[0]['kept_intermediate']})"
                                   if _failed_finalize[0].get("kept_intermediate") else ""))
@@ -7082,6 +7171,8 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         if not media_outputs:
             raise RuntimeError("No final media output was produced; the job cannot be published.")
         _commit_output_provenance(media_outputs, payload)
+        _routes_review.record(payload, project=_project_checkpoint.load(project_id) if project_id else None, changed_after=(
+            "given more frames" if interp_mode != "off" else "upscaled" if getattr(roop_globals, "upscale_after_swap", False) else ""))
 
         _progress["progress"] = 1.0
         _progress["desc"] = "Done with detector failures" if detector_failure_signatures() else "Done"
@@ -7096,7 +7187,7 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
                     _project_checkpoint.file_identity(path) for path in produced
                     if os.path.isfile(path)], state="COMPLETED")
             _set_processing_project_state(project_id, "COMPLETED")
-        if not payload.get("_autotune"):
+        if not payload.get("_autotune") and getattr(roop_globals, "_segment_spec", None) is None:       # a slice is no result yet
             _record_run_history(payload, produced, target=(
                 files_to_process[0].filename if len(files_to_process) == 1 else None))
             _record_last_output(
@@ -7151,7 +7242,6 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         if project_id:
             roop_globals._checkpoint_segment_callback = None
         roop_globals._stage_cache = None
-        global _project_autosave
         if _project_autosave is not None and project_id:
             try:
                 _project_autosave.stop(save=True)
@@ -7321,7 +7411,7 @@ def resume_swap(payload: dict = Body(default={})):
     return {"status": "resumed", "pause": state}
 
 
-# P5A: one process-wide counter stamps every status and preview response. The UI keeps the
+# P5A: one process-wide counter stamps every status poll, telemetry frame and preview response. The UI keeps the
 # highest seq it has accepted and drops older ones (transactions.js acceptSnapshot). The epoch
 # changes on every backend start, so a restart is never mistaken for a stale snapshot.
 _snapshot_lock = threading.Lock()
@@ -7588,6 +7678,7 @@ def render_preflight(payload: dict = Body(default=None)):
       2. Hardware Encoder Mismatch (NVIDIA GPU active + CPU libx264)
       3. Precision / TRT Warmth Check ([TRT Ready] vs [Will Compile ~90s])
       4. Pose / Resolution Mismatch (Restore Ultra disabled when face bbox > 256px)
+      5. Chosen models that cannot run on this machine, and output that could not be signed
     """
     p = payload or {}
 
@@ -7705,8 +7796,19 @@ def render_preflight(payload: dict = Body(default=None)):
         "auto_fix": "enable_restore_ultra" if resolution_mismatch else None,
     }
 
+    # Check 5: models and signing. The render would refuse or fail on these.
+    from roop import engine_inventory
+    chosen = dict(vars(roop_globals.CFG)) if getattr(roop_globals, "CFG", None) is not None else {}
+    chosen.update({k: p[k] for k in ("swap_model", "selected_enhancer") if p.get(k)})
+    blocked_models = engine_inventory.blocked_choices(chosen)
+    signing = _routes_output.publication_blocker()
+
     warnings = []
     auto_fixes = []
+    if signing:
+        warnings.append({"check": "signing", "message": f"A finished render could not be saved: {signing}."})
+    for m in blocked_models:
+        warnings.append({"check": "model", "message": f"{m['name']} cannot run on this PC ({m['reason']}). Choose another model."})
     if disk_check["warning"]:
         warnings.append({"check": "disk", "message": disk_check["warning"]})
     if encoder_check["warning"]:
@@ -7726,6 +7828,8 @@ def render_preflight(payload: dict = Body(default=None)):
             "encoder": encoder_check,
             "trt": trt_check,
             "resolution": resolution_check,
+            "models": {"ok": not blocked_models, "blocked": blocked_models},
+            "signing": {"ok": not signing, "warning": signing or None},
         },
         "warnings": warnings,
         "auto_fixes": auto_fixes,
@@ -7811,6 +7915,7 @@ import routes_quality as _routes_quality
 import routes_extras as _routes_extras
 import routes_queue as _routes_queue
 import routes_projects as _routes_projects
+import routes_review as _routes_review
 import routes_export as _routes_export
 import routes_storage as _routes_storage
 import routes_benchmark as _routes_benchmark
@@ -7832,6 +7937,7 @@ app.include_router(_routes_quality.router)
 app.include_router(_routes_extras.router)
 app.include_router(_routes_queue.router)
 app.include_router(_routes_projects.router)
+app.include_router(_routes_review.router)
 app.include_router(_routes_export.router)
 app.include_router(_routes_storage.router)
 app.include_router(_routes_benchmark.router)
@@ -8038,6 +8144,12 @@ _routes_queue._ensure_target_media_id = _ensure_target_media_id
 _routes_queue._benchmark_running = lambda: bool(_benchmark_state["running"])
 _routes_queue._selection_invalidation = _selection_invalidation_for_active_context
 _routes_queue._source_digests = source_digests
+_routes_queue._restore_original = _routes_review.restore_original
+_routes_queue._finish_repair = _routes_review.finish_repair
+_routes_review.list_files_process = list_files_process
+_routes_review._ensure_target_media_id = _ensure_target_media_id
+_routes_review._sign = _commit_output_provenance
+_routes_review._note_output = _record_last_output
 _routes_queue.load()
 
 # Helpers that left with their route groups but are still called by code that
@@ -8214,6 +8326,7 @@ _telemetry_rate = _routes_telemetry.RateWindow(30.0)
 
 
 _routes_telemetry.progress_snapshot = _telemetry_snapshot
+_routes_telemetry.snapshot_stamp = lambda: {"snapshot_seq": _next_snapshot_seq(), "snapshot_epoch": _SNAPSHOT_EPOCH}
 
 
 @contextlib.asynccontextmanager
@@ -8354,33 +8467,15 @@ def _ui_file(request_path):
     """Resolve a URL path to a file inside 1.0's dist/, or None (see _dist_file)."""
     return _dist_file(_UI_DIST, request_path)
 
-def _serve_index(request, index=None):
-    """index.html, gated by the share-mode token for non-loopback visitors.
-
-    Opening the printed URL (`/?token=...`) sets an HttpOnly, SameSite=Strict
-    cookie so every later same-origin request -- fetch, <img>, <video>, the
-    telemetry socket -- carries the token without the UI knowing about it.
-    Without a valid token the visitor gets a small form, not the app. This
-    applies to loopback too: the Pinokio sidebar link carries the token.
-    """
+def _serve_index(index=None):
+    """index.html of one of the two UIs."""
     index = index or _UI_INDEX
     # `no-cache` = revalidate on every load (the ETag answers 304 when nothing changed). Without it a
     # browser kept index.html by heuristic freshness after an Update rebuilt the UI and showed the
     # previous version until a hard refresh (2026-12-12). The hashed /assets files keep their default
     # caching: a rebuild gives them new names.
     nocache = {"Cache-Control": "no-cache"}
-    policy = _api_access.get_policy()
-    if not policy.share:
-        return _FileResponse(index, headers=nocache)
-    query_token = _api_access.token_from_request_query(request.url.query)
-    if query_token is not None and policy.token_ok(query_string=request.url.query):
-        response = _FileResponse(index, headers=nocache)
-        response.set_cookie(_api_access.TOKEN_COOKIE, policy.token, httponly=True,
-                            samesite="strict", path="/")
-        return response
-    if policy.token_ok(cookie_header=request.headers.get("cookie")):
-        return _FileResponse(index, headers=nocache)
-    return _HTMLResponse(status_code=401, content=_api_access.TOKEN_PAGE)
+    return _FileResponse(index, headers=nocache)
 
 
 def _serve_ui2(request, path):
@@ -8406,7 +8501,7 @@ def _serve_ui2(request, path):
     _, ext = os.path.splitext(rel)
     if rel.startswith("assets/") or ext.lower() in _STATIC_EXTENSIONS:
         return JSONResponse(status_code=404, content={"detail": "Asset not found"})
-    return _serve_index(request, _UI2_INDEX)
+    return _serve_index(_UI2_INDEX)
 
 
 
@@ -8510,12 +8605,16 @@ async def provenance_verify(request: Request):
         "manifest": result.get("manifest"),
         "reason": result.get("reason", ""),
         "origin_claim": result.get("origin_claim", ""),
+        "media": _routes_output.media_facts(confined_path),
     }
 
 
 @app.get("/api/provenance/receipt")
 def provenance_receipt():
     from roop import provenance
+    blocker = _routes_output.publication_blocker()
+    if blocker:
+        return {"status": "unavailable", "reason": blocker}
     from roop import provenance_v2
     return {
         "status": "ok",
@@ -8552,9 +8651,9 @@ async def _spa_fallback(request, exc):
     if path == _UI2_PREFIX or path.startswith(_UI2_PREFIX + "/"):
         return _serve_ui2(request, path)
     if path in ("/v1", "/v1/") and ui_dist_ready():
-        return _serve_index(request)
+        return _serve_index()
     if path in ("/", "/index.html") and ui2_dist_ready():
-        return _serve_index(request, _UI2_INDEX)
+        return _serve_index(_UI2_INDEX)
     if ui_dist_ready():
         found = _ui_file(path)
         if found is not None:
@@ -8562,7 +8661,7 @@ async def _spa_fallback(request, exc):
         _, ext = os.path.splitext(path)
         if path.startswith("/assets/") or ext.lower() in _STATIC_EXTENSIONS:
             return JSONResponse(status_code=404, content={"detail": "Asset not found"})
-        return _serve_index(request)
+        return _serve_index()
     return _HTMLResponse(
         status_code=503,
         content=(
@@ -8597,8 +8696,7 @@ def run_api():
     except ValueError:
         port = 8001
     # Loopback unless share mode was asked for explicitly; then every
-    # interface, announced, with the per-launch token and HTTPS-only remote
-    # access. Trust forwarded HTTPS only from the same-host loopback proxy.
+    # interface, announced, with HTTPS-only remote access. Trust forwarded HTTPS only from the same-host loopback proxy.
     policy = _api_access.get_policy()
     if policy.share:
         print(policy.banner(port), flush=True)

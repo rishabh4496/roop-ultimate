@@ -631,7 +631,7 @@ def get_video_frame(video_path: str, frame_number: int = 0,
                 except (cv2.error, AttributeError) as _e:
                     _swallowed("roop/capturer.py:orient_auto", _e, "cv2 orientation auto fallback")
             current_video_path = video_path
-            current_frame_total = current_capture.get(cv2.CAP_PROP_FRAME_COUNT)
+            current_frame_total = _without_hidden(video_path, current_capture.get(cv2.CAP_PROP_FRAME_COUNT))
             info = _probe_video(video_path)
             if info and "sar_val" in info:
                 try:
@@ -774,6 +774,19 @@ def release_video():
     # this, is what bounds the memory.
 
 
+def _without_hidden(video_path: str, total) -> int:
+    """The header's frame count less the frames an MP4 cut without re-encoding hides: no decoder delivers those, so a
+    render that waits for them fails after its last frame."""
+    total = int(total or 0)
+    if total > 0 and video_path.lower().endswith((".mp4", ".mov", ".m4v")):
+        try:
+            from roop.mp4_timing import shown_frames
+            return shown_frames(video_path) or total
+        except Exception as exc:
+            _swallowed("roop/capturer.py:hidden_frames", exc, "the header's frame count is used")
+    return total
+
+
 def get_video_frame_total(video_path: str) -> int:
     # Animated WebP — use PIL
     if video_path.lower().endswith(".webp"):
@@ -787,7 +800,7 @@ def get_video_frame_total(video_path: str) -> int:
     capture = None
     try:
         capture = cv2.VideoCapture(video_path)
-        video_frame_total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        video_frame_total = _without_hidden(video_path, capture.get(cv2.CAP_PROP_FRAME_COUNT))
     finally:
         if capture is not None:
             capture.release()

@@ -47,7 +47,8 @@ export default function useSegmentGroups({ notify, running = false } = {}) {
       const res = await postJSON('/api/queue/segments/rerender', { id: jobId, start: true });
       if (alive.current) setGroups(visibleGroups(res.groups));
       notify?.(`Re-rendering ${label || 'the chunk'}`);
-    } catch (e) { notify?.(e.message, 'error'); }
+      return true;
+    } catch (e) { notify?.(e.message, 'error'); return false; }
     finally { if (alive.current) setBusy(''); }
   }, [notify]);
 

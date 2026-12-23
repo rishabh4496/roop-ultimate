@@ -78,12 +78,16 @@ export const test = base.extend({
         localStorage.setItem('roop_v2_fx', JSON.stringify({ ambient: false }));
       } catch { /* storage blocked: the app still renders */ }
     });
-    // P7A: every swapped preview asks for an attestation (window.confirm) and a backend token. The
-    // mock has no such endpoint, so answer both here; other dialogs still reach each test's own handler.
+    // P7A: every swapped preview asks for an attestation and a backend token. The mock has no such endpoint, so answer both
+    // here; other questions still reach each test. A browser pop-up is an error: an embedded browser answers it "no" unseen.
     await page.addInitScript(() => {
-      const ask = window.confirm.bind(window);
+      window.confirm = (m) => { console.error(`window.confirm was used: ${m}`); return false; };
       // Live face swapping is left out: features2.spec.js drives both its accept and its dismiss.
-      window.confirm = (m) => (/^Authorize (?!starting live face swapping)/.test(String(m)) ? true : ask(m));
+      new MutationObserver(() => {
+        if (window.__askByHand) return;
+        const box = document.querySelector('[data-testid="two-step"][data-state="ARMED"]');
+        if (/^\s*Authorize (?!starting live face swapping)/.test(box?.querySelector('#ts-title')?.textContent || '')) box.querySelector('[data-testid="two-step-go"]').click();
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] });
     });
     await page.route((u) => u.pathname === '/api/preview/authorize', (route) => route.fulfill({ json: { preview_consent_id: 'e2e-preview-consent' } }));
     await page.route((u) => u.pathname === '/api/preview/consent/revoke', (route) => route.fulfill({ json: { ok: true } }));
@@ -103,6 +107,9 @@ export const test = base.extend({
       posted: (path) => posts.some((p) => p.path === path),
       bodiesOf: (path) => posts.filter((p) => p.path === path).map((p) => p.body),
     };
+    // One mock serves the whole run: a job an earlier test left waiting would turn Start into "Start batch".
+    for (const path of ['/api/queue/stop', '/api/stop']) await page.request.post(path, { data: {} });
+    await page.request.post('/api/queue/clear', { data: { keep_running: false } });
     await use(v2);
   }, { auto: true }],
 });
@@ -120,6 +127,7 @@ export const SCREENS = [
   { route: 'history', root: 'history' },
   { route: 'settings', root: 'settings' },
   { route: 'live', root: 'live' },
+  { route: 'model-center', root: 'model-center' },
 ];
 const rootOf = (route) => SCREENS.find((s) => s.route === route)?.root || route;
 
@@ -149,6 +157,15 @@ export async function readyStudio(page, v2) {
     await expect.poll(() => v2.posted('/api/target/use_face')).toBe(true);
   }
   await expect(page.locator('[data-testid="people"] select').first(), 'a target person exists').toBeVisible();
+}
+
+// The question before anything that cannot be undone (ui/TwoStep.jsx): read it, then answer.
+export async function answer(page, go, text) {
+  const box = page.getByTestId('two-step');
+  await expect(box).toBeVisible();
+  if (text) await expect(box).toContainText(text);
+  await page.getByTestId(go ? 'two-step-go' : 'two-step-cancel').click();
+  await expect(box).toBeHidden();
 }
 
 // Leave the shared mock idle for the next test: no render, no queue run.

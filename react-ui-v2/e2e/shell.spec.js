@@ -80,7 +80,7 @@ test('all dock actions remain on screen at phone width', async ({ page }) => {
       return { id: button.dataset.testid, left, right, width };
     }),
   );
-  expect(bounds.map((b) => b.id)).toEqual([...SCREENS.map(({ route }) => `dock-${route}`), 'dock-model-center', 'dock-terminal']);
+  expect(bounds.map((b) => b.id)).toEqual([...SCREENS.map(({ route }) => `dock-${route}`), 'dock-terminal']);
   for (const { id, left, right, width } of bounds) {
     expect(left, `${id} left`).toBeGreaterThanOrEqual(0);
     expect(right, `${id} right`).toBeLessThanOrEqual(390);

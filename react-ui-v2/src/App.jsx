@@ -13,10 +13,12 @@ import FxPanel from './fx/FxPanel';
 import StyleDeck from './ui/StyleDeck';
 import { Dock, SplitText } from './fx/effects';
 import { useFxStore } from './fx/fxStore';
+import { useMotionGovernor } from './fx/motionGovernor';
 import { variantsFor } from './fx/transitions';
 import { termLog } from './fx/termFeed';
 import { Toasts, notify } from './ui/controls';
 import TermsGate, { useTerms } from './ui/TermsGate';
+import TwoStepDialog from './ui/TwoStep';
 import CommandPalette from './ui/CommandPalette';
 import ScreenBoundary from './shell/ScreenBoundary';
 import StatusBar from './shell/StatusBar';
@@ -27,7 +29,9 @@ import OfflineBanner, { useAutoRetry } from './shell/OfflineBanner';
 import NavRail from './shell/NavRail';
 import Breadcrumb from './shell/Breadcrumb';
 import RunLifecycle from './shell/RunLifecycle';
-import { useShellPrefs, useLite } from './shell/prefs';
+import { useShellPrefs, useLite, navOf } from './shell/prefs';
+import { useStyle } from './ui/workstations';
+import { useMedia } from './ui/Split';
 import { useApplyPrefs } from './shell/applyPrefs';
 import { useStatusPolls, useShellStatus } from './shell/status';
 import { emitShell } from './shell/events';
@@ -98,8 +102,8 @@ export default function App() {
   const sunray = useFxStore((s) => s.sunray);
   const terminal = useFxStore((s) => s.terminal);
   const toggleFx = useFxStore((s) => s.toggleFx);
-  const nav = useShellPrefs((s) => s.nav);
-  const railCollapsed = useShellPrefs((s) => s.railCollapsed);
+  const style = useStyle();
+  const { nav, collapsed: railCollapsed } = navOf(useShellPrefs(), style, useMedia('(min-width: 1280px)'));
   const statusbar = useShellPrefs((s) => s.statusbar);
   const setPref = useShellPrefs((s) => s.setPref);
   const queuePending = useShellStatus((s) => s.queue.pending);
@@ -107,6 +111,7 @@ export default function App() {
 
   const lite = useLite(!!processing);
   useApplyPrefs(lite);
+  const motionMode = useMotionGovernor(lite);
 
   const termsState = useTerms(booted);
   const gated = !!termsState.terms && !termsState.terms.acknowledged;
@@ -122,6 +127,12 @@ export default function App() {
     try { await useStudio.getState().boot(); } catch (e) { setError(e.message || String(e)); }
   }, []);
   useEffect(() => { boot(); }, [boot]);
+  // Another tab may have saved settings while this one was away.
+  useEffect(() => {
+    const sync = () => { useStudio.getState().syncSettings().catch(() => {}); };
+    window.addEventListener('focus', sync);
+    return () => window.removeEventListener('focus', sync);
+  }, []);
   // The first boot failed: keep trying, with a countdown, until the engine answers.
   const bootAttempt = useCallback(async () => {
     try { await useStudio.getState().boot(); setError(null); return true; } catch (e) { setError(e.message || String(e)); return false; }
@@ -157,6 +168,7 @@ export default function App() {
   const toggleTerminal = useCallback(() => { if (!useFxStore.getState().terminal) toggleFx('terminal'); toggleFx('terminalOpen'); }, [toggleFx]);
 
   const current = SCREENS.find((s) => s.id === screen) || SCREENS[0];
+  const Title = ['studio', 'batch'].includes(current.id) ? 'h1' : 'div';
   const navItems = [
     ...SCREENS.map((s) => ({ id: s.id, label: s.label, icon: s.icon, kbd: s.kbd, badge: s.id === 'batch' ? queuePending : 0 })),
     { sep: true, key: 'sep' },
@@ -172,9 +184,9 @@ export default function App() {
   const bottomPad = `calc(${reserve} + ${nav === 'dock' ? '86px' : '12px'})`;
 
   return (
-    <MotionConfig reducedMotion={lite ? 'always' : 'user'}>
-      <button type="button" className="sr-only panel px-3 py-2 text-[13px] focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60]" onClick={() => mainRef.current?.focus()}>Skip to content</button>
-      <HorizonCanvas busy={!!processing} lite={lite} />
+    <MotionConfig reducedMotion={lite || motionMode === 'instant' ? 'always' : 'user'}>
+      <button type="button" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:border focus:border-[var(--rule-strong)] focus:bg-[var(--ink-2)] focus:px-3 focus:py-2 focus:text-[13px]" onClick={() => mainRef.current?.focus()}>Skip to content</button>
+      <HorizonCanvas busy={!!processing} lite={lite || !style.ambient} />
       {grain && !lite && <div className="v2-grain" aria-hidden="true" />}
       <BootSequence meta={meta} settings={settings} error={error} />
 
@@ -183,9 +195,10 @@ export default function App() {
       <div className="relative z-10 flex h-full flex-col" inert={gated || undefined} aria-hidden={gated || undefined}>
         <header className="topbar">
           {nav === 'hidden' && (
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Show navigation" title="Show navigation" onClick={() => setPref({ nav: 'dock' })} data-testid="show-nav"><PanelLeftOpen size={16} /></button>
+            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Show navigation" title="Show navigation" onClick={() => setPref({ nav: 'style' })} data-testid="show-nav"><PanelLeftOpen size={16} /></button>
           )}
-          <a href="#/studio" className="flex items-center gap-2.5" aria-label="Roop Ultimate 2.0, Studio">
+          {/* On a phone, Pause and Stop need the room of the logo; the navigation still leads to the Studio. */}
+          <a href="#/studio" className={`flex items-center gap-2.5 ${processing ? 'max-sm:hidden' : ''}`} aria-label="Roop Ultimate 2.0, Studio">
             <span className="brand-mark"><Zap size={15} /></span>
             <span className="hidden leading-tight sm:block">
               <span className="block text-[13.5px] font-semibold tracking-tight"><span className="sunray">Roop Ultimate</span> <span className="font-mono text-[11px] text-[var(--accent-2)]">2.0</span></span>
@@ -195,14 +208,15 @@ export default function App() {
           <span className="mx-1 hidden h-6 w-px bg-white/10 md:block" aria-hidden="true" />
           <div className="min-w-0">
             <Breadcrumb screen={screen} label={current.label} hash={hash} go={go} />
-            <h1 className="truncate text-[15px] font-semibold leading-tight"><SplitText key={screen} text={current.label} /></h1>
+            {/* Every other screen has its own h1. */}
+            <Title className="truncate text-[15px] font-semibold leading-tight"><SplitText key={screen} text={current.label} /></Title>
           </div>
           <div className="ml-auto flex items-center gap-2">
             <EngineChip />
             <StyleDeck />
             <RunControls compact />
             <button type="button" className="btn btn-sm sh-palette-btn" onClick={() => emitShell('palette')} aria-label="Open the command palette" title={`Command palette (${HINTS.palette()})`} data-testid="open-palette">
-              <Search size={14} /> <span className="max-lg:hidden">Search</span> <kbd className="sh-kbd max-lg:hidden">{HINTS.palette()}</kbd>
+              <Search size={14} /> <span className="max-lg:hidden">Search</span> <kbd className="sh-kbd max-lg:!hidden">{HINTS.palette()}</kbd>
             </button>
             <NotificationCenter />
             <FxPanel />
@@ -215,7 +229,7 @@ export default function App() {
           {nav === 'rail' && !gated && (
             <NavRail items={navItems} active={screen} onSelect={onNav} collapsed={railCollapsed} onToggle={() => setPref({ railCollapsed: !railCollapsed })} />
           )}
-          <main id="main" ref={mainRef} tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3" style={{ paddingBottom: bottomPad }}>
+          <main id="main" ref={mainRef} tabIndex={0} aria-label={current.label} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pt-3" style={{ paddingBottom: bottomPad }}>
             {error && !booted ? (
               <div className="mx-auto mt-16 max-w-lg panel p-6 text-center" role="alert">
                 <WifiOff size={28} className="mx-auto text-[var(--danger)]" />
@@ -235,7 +249,7 @@ export default function App() {
               // scrolls itself (Settings ?q=, History #run) still wins.
               <AnimatePresence mode="wait" onExitComplete={() => { if (mainRef.current) mainRef.current.scrollTop = 0; }}>
                 <motion.div key={screen} variants={variantsFor(lite ? 'none' : transition)} initial="initial" animate="animate" exit="exit"
-                  data-transition={lite ? 'none' : transition} className={screen === 'studio' ? 'xl:h-full xl:min-h-[640px]' : ''}>
+                  data-transition={lite || motionMode !== 'signature' ? 'none' : transition} className={screen === 'studio' ? 'lg:h-full lg:min-h-[640px]' : ''}>
                   <ScreenBoundary key={screen} name={screen} onHome={() => go('studio')}>
                     <Suspense fallback={<div className="grid h-[40vh] place-items-center" role="status" aria-label={`Loading ${current.label}`}><div className="bar indeterminate w-64"><i /></div></div>}>
                       {current.render({ onOpenLibrary: () => go('library'), meta })}
@@ -251,6 +265,7 @@ export default function App() {
       {!gated && nav === 'dock' && <Dock items={navItems} active={screen} onSelect={onNav} />}
       {!gated && booted && <CommandPalette screens={SCREENS} screen={screen} go={go} toggleTerminal={toggleTerminal} />}
       {!gated && <ShortcutsOverlay screens={SCREENS} />}
+      {!gated && <TwoStepDialog />}
       {!gated && booted && <DropOverlay />}
       {terminal && !gated && <TerminalDock progress={progress} tabs={SCREENS} onNavigate={go} onOpenPalette={() => emitShell('palette')} />}
       {statusbar && !gated && booted && <StatusBar go={go} lite={lite} />}

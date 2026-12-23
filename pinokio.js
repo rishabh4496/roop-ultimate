@@ -48,17 +48,11 @@ module.exports = {
         let has_valid_url = local && typeof local.url === "string"
           && /^https?:\/\/(?:localhost|127\.0\.0\.1|[0-9.:]+)(?:\/|$)/.test(local.url)
         if (has_valid_url) {
-          // Share mode: the backend is on every interface and every /api call
-          // needs this launch's token. Show it here (the console has it too)
-          // and open the UI through the URL that hands the browser the cookie.
-          let share_token = (local && typeof local.share_token === "string") ? local.share_token : ""
           let has_v2 = info.exists("react-ui-v2/dist/index.html")
           let default_path = has_v2 ? "/v2/" : "/"
-          let open_ui = (path) => `${local.url}${path}${share_token ? `?token=${share_token}` : ""}`
+          let open_ui = (path) => `${local.url}${path}`
           let ui_name = has_v2 ? "React UI 2.0" : "React UI 1.0"
-          let open_text = share_token
-            ? `<div><strong>Open ${ui_name}</strong><div>SHARE MODE ON - token for other machines: <code>${share_token}</code></div></div>`
-            : `Open ${ui_name}`
+          let open_text = `Open ${ui_name}`
           let v1_items = has_v2 && info.exists("react-ui/dist/index.html") ? [{
             icon: "fa-solid fa-window-restore",
             text: "Open React UI 1.0",
@@ -73,17 +67,17 @@ module.exports = {
             icon: "fa-solid fa-circle-stop",
             text: "<div><strong>Stop Swap</strong><div>Abort the current job and finalize a playable video</div></div>",
             href: "stop.js",
-            params: { api_url: local.api_url, share_token: share_token },
+            params: { api_url: local.api_url },
           }, {
             icon: "fa-solid fa-pause",
             text: "<div><strong>Pause</strong><div>Hold the running job</div></div>",
             href: "pause.js",
-            params: { api_url: local.api_url, share_token: share_token },
+            params: { api_url: local.api_url },
           }, {
             icon: "fa-solid fa-play",
             text: "<div><strong>Resume</strong><div>Continue a paused job</div></div>",
             href: "resume.js",
-            params: { api_url: local.api_url, share_token: share_token },
+            params: { api_url: local.api_url },
           }, {
             icon: 'fa-solid fa-terminal',
             text: "Terminal - React UI",

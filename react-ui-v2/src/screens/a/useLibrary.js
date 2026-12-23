@@ -16,7 +16,7 @@ export function useLibrary() {
   const reload = useCallback(async () => {
     try {
       const r = await getJSON('/api/faceset/library');
-      setEntries(r.entries || []); setDir(r.dir || ''); setError(null);
+      setEntries(Array.isArray(r?.entries) ? r.entries : []); setDir(r.dir || ''); setError(null);
     } catch (e) { setError(e.message); setEntries((x) => x || []); }
   }, []);
   useEffect(() => { reload(); }, [reload]);

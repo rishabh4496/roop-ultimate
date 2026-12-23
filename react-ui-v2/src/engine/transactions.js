@@ -9,6 +9,8 @@ const BACKEND_PHASE = {
   PROCESSING: 'executing',
   PAUSE_REQUESTED: 'pausing',
   PAUSED: 'paused',
+  CANCEL_REQUESTED: 'cancelling',
+  VERIFYING: 'verifying',
   CANCELLED: 'cancelled',
   FAILED: 'failed',
   INTERRUPTED: 'interrupted',
@@ -19,23 +21,26 @@ const BACKEND_PHASE = {
 export const jobPhase = (state) => BACKEND_PHASE[state] ?? null;
 
 /**
- * Accept a full job snapshot only if it is newer than the one held, in the same job generation.
- * A new explicit start resets `held` to null first, so a new generation is accepted.
+ * The snapshot to hold after `next` arrives, or null when `next` is stale and must be dropped. `generation` is one
+ * engine process: a restarted engine counts from 1 again, so a new generation is followed and the ones it replaced are not.
  */
 export function acceptSnapshot(held, next) {
-  if (!next || !Number.isInteger(next.seq)) return false;
-  if (!held) return true;
-  return next.generation === held.generation && next.seq > held.seq;
+  if (!next || !Number.isInteger(next.seq)) return null;
+  const past = held?.past || [];
+  if (next.generation === held?.generation) return next.seq > held.seq ? { ...next, past } : null;
+  if (past.includes(next.generation)) return null;
+  return { ...next, past: held ? [...past, held.generation] : past };
 }
 
-const PREVIEW_FIELDS = ['targetId', 'frame', 'selectionVersion', 'generation'];
+const PREVIEW_FIELDS = ['targetId', 'frame', 'selectionVersion', 'generation', 'request'];
 
-/** A preview key: the state a preview request was asked under. */
-export const previewKey = (s) => ({
+/** A preview key: the state a preview request was asked under. `request` is what the engine is asked to draw. */
+export const previewKey = (s, request = null) => ({
   targetId: s.targetMediaId ?? null,
   frame: s.frame,
   selectionVersion: s.selectionVersion,
   generation: s.previewRevision,
+  request,
 });
 
 /** True only when every field of the asked key still equals the current one. */

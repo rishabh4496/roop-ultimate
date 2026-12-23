@@ -16,7 +16,7 @@ const FILL = 'absolute inset-0 h-full w-full select-none';
 
 /** Is `value` what the render would use now? (the pane that needs no "Use"). */
 function isCurrent(kind, value, settings) {
-  if (!settings) return false;
+  if (!settings || kind.id === 'stages') return false;
   if (kind.id === 'upscale') return !!settings.upscale_after_swap && settings.upscale_model_after === value;
   return settings[kind.key] === value;
 }
@@ -93,6 +93,7 @@ export function GridBar({ status, sweep }) {
         {GRID_KINDS.map((k) => (
           <button key={k.id} type="button" role="radio" aria-checked={k.id === kind.id} className={`chip pv-mode ${k.id === kind.id ? 'on' : ''}`}
             onClick={() => setKind(k.id)} title={k.id === 'upscale' ? 'Upscale: the swap preview upscaled by each model'
+              : k.id === 'stages' ? 'Stages: the original, the swap alone, the restored swap and the final preview'
               : k.id === 'sweep' ? 'Sweep: two settings x three values each, on the face (nine swaps in one request)'
                 : `${k.label}: the frame rendered with each ${k.label.toLowerCase()}`}
             data-testid={`pv-grid-kind-${k.id}`}>{k.label}</button>
@@ -170,7 +171,7 @@ export function GridView({ view, nat, kind, values, panes, rawUrl, activePane, p
               {cur && <span className="badge badge-accent !py-0">in use</span>}
             </span>
             <span className="hud pv-grid-stat" aria-live="polite"><PaneStatus pane={p} /></span>
-            {!cur && p?.src && (
+            {!cur && p?.src && kind.id !== 'stages' && (
               <button type="button" className="chip pv-grid-use" onClick={() => applyPane(kind, v)}
                 title={kind.id === 'upscale' ? `Upscale renders after the swap with ${tags[i]}` : `Render with ${tags[i]}`} data-testid="pv-grid-use">
                 <Check size={12} /> Use

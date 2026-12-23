@@ -25,6 +25,8 @@ import importlib.abc
 import os
 import sys
 
+os.environ.setdefault("ROOP_ALLOWED_HOSTS", "testserver")   # Starlette's TestClient (app/api_access.py)
+
 # albumentations phones home at import and prints "A new version is available" on stderr.
 # The launchers already opt out (start_react.js, portable/bootstrap.py); a bare `pytest`
 # did not, so every run made a network call and a CI log carried a warning nobody can act on.

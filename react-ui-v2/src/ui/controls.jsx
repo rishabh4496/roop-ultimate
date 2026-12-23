@@ -48,8 +48,10 @@ export function Slider({ label, value, min = 0, max = 1, step = 0.01, onChange, 
         <label className="field-label" htmlFor={id}>{label}</label>
         <span className="font-mono text-[11.5px] text-[var(--accent-2)] tnum">{format ? format(v) : v}</span>
       </div>
-      <input id={id} type="range" className="range" min={min} max={max} step={step} value={v}
-        style={{ '--fill': fill }} onChange={(e) => onChange(Number(e.target.value))} />
+      <div className="range-row" style={{ '--fill': fill }}>
+        <i className="dial" aria-hidden="true" />
+        <input id={id} type="range" className="range" min={min} max={max} step={step} value={v} onChange={(e) => onChange(Number(e.target.value))} />
+      </div>
       {hint && <div className="field-hint">{hint}</div>}
     </div>
   );

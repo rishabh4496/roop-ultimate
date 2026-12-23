@@ -154,6 +154,7 @@ class RunSwapExecutesTheFixedFlags(unittest.TestCase):
                         }), \
                         mock.patch.object(api._project_checkpoint, 'update_state', return_value={}), \
                         mock.patch.object(api._project_checkpoint, 'update_runtime', return_value=None), \
+                        mock.patch.object(api._project_checkpoint, 'bind_plan', return_value=('', [])), \
                         mock.patch.object(api, '_set_processing_project_state'), \
                         mock.patch.object(api, '_target_index_for_ref', lambda p, index=None: (0, 'm1')), \
                         mock.patch.object(api, '_activate_target_media', lambda **k: None), \

@@ -992,7 +992,7 @@ class HighFrequencyFlowStabilizer:
                 import torch
                 from torchvision.models.optical_flow import raft_small
                 model = raft_small(weights=None)
-                checkpoint = torch.load(key, map_location='cpu')
+                checkpoint = torch.load(key, map_location='cpu', weights_only=True)
                 if isinstance(checkpoint, dict) and 'state_dict' in checkpoint:
                     checkpoint = checkpoint['state_dict']
                 if isinstance(checkpoint, dict):

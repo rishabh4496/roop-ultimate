@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileJson, FileSpreadsheet, GitCompare, History as HistoryIcon, X } from 'lucide-react';
 import { getJSON, postJSON } from '@engine/api';
+import { sendOnce } from '@engine/sendOnce';
 import { useStudio } from '../engine/studio';
 import { buildQueueJob, clipKeyOf, readiness } from '../engine/payload';
 import { NumberTicker, Panel, SplitText } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
 import CompareDrawer from './a/CompareDrawer';
 import { Empty, SearchBox } from './a/Controls';
 import HistoryRow from './a/HistoryRow';
@@ -46,7 +48,7 @@ export default function History() {
   const pins = useMemo(() => new Set(pinList), [pinList]);
 
   const load = useCallback(async () => {
-    try { setEntries(((await getJSON('/api/history')).entries || []).map(hydrateRun).filter(Boolean)); } catch (e) { notify(e.message, 'error'); setEntries([]); }
+    try { const r = await getJSON('/api/history'); setEntries((Array.isArray(r?.entries) ? r.entries : []).map(hydrateRun).filter(Boolean)); } catch (e) { notify(e.message, 'error'); setEntries([]); }
     try {
       const o = await getJSON('/api/output');
       setOutputPath(o.output_path || '');
@@ -122,18 +124,22 @@ export default function History() {
     if (why) { notify(`Cannot queue a re-render: ${why}`, 'error'); return; }
     try {
       const job = buildQueueJob(merged, { label: `Re-render of ${runName(e)}` });
-      await postJSON('/api/queue/add', job);
+      await sendOnce('/api/queue/add', job, (b) => postJSON('/api/queue/add', b));
       notify(`Queued “${job.target_name}” with that run's settings — see Batch`);
     } catch (err) { notify(err.message, 'error'); }
   };
-  const remove = async (e) => {
-    try {
+  const remove = (e) => askFirst({
+    title: `Delete “${runName(e)}” from the history?`,
+    facts: ['Its numbers and settings go. The output file stays where it is.', 'This cannot be undone.'],
+    verb: 'Delete',
+    digest: () => String(e.id),
+    run: async () => {
       await postJSON('/api/history/delete', { id: e.id });
       setEntries((x) => x.filter((y) => y.id !== e.id));
       setCompare((c) => c.filter((id) => id !== e.id));
       setPinList((p) => p.filter((id) => id !== e.id));
-    } catch (err) { notify(err.message, 'error'); }
-  };
+    },
+  });
   const reveal = async (name) => { try { await postJSON('/api/reveal', { path: `${outputPath}/${name}` }); } catch (err) { notify(err.message, 'error'); } };
   const exportAs = async (name, preset) => {
     try { const r = await postJSON('/api/export/apply', { source: name, preset }, { timeout: 0 }); notify(`Exported ${r.name}`); }

@@ -178,6 +178,8 @@ def parse_args() -> None:
                          help='Render the --project headlessly and exit')
     program.add_argument('--output', dest='output', default=None,
                          help='Override the output directory or exact filename for a headless project render')
+    program.add_argument('--relink', action='append', default=None, metavar='FILE',
+                         help='Where a moved clip, face or audio file of the --project is now')
     program.add_argument('--export-fcpxml', dest='export_fcpxml', default=None,
                          help='Export the --project timeline as Final Cut Pro XML')
     program.add_argument('--export-edl', dest='export_edl', default=None,
@@ -1807,6 +1809,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                     synthetic_label.label_file(_out)
             if not defer_provenance:
                 from roop import provenance as _prov
+                from roop.finalize_output import export_receipt
                 from roop.provenance_v2 import publish_local_receipt
                 if not _prov.is_provenance_enabled():
                     raise RuntimeError('Verified output publication requires provenance signing to be enabled.')
@@ -1817,7 +1820,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         _out, disclosure=_prov.get_provenance_disclosure(),
                         generator_version='roop-ultimate-v5',
                         settings={'swap_model': str(getattr(
-                            roop.globals, '_batch_swap_model', 'inswapper'))})
+                            roop.globals, '_batch_swap_model', 'inswapper')),
+                                  'export': export_receipt(_out)})
             origimages.clear()
             fakeimages.clear()
 
@@ -1963,6 +1967,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         ffmpeg.create_gif_from_video(video_file_name, destination, target_fps=fps)
                         if os.path.isfile(destination):
                             _remove_file_retry(video_file_name)
+                            from roop.segment_writer import forget_merged
+                            forget_merged(video_file_name)
                     else:
                         skip_audio = roop.globals.skip_audio
                         destination = final_video_destination(video_file_name, v.filename, index)
@@ -2007,9 +2013,14 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                                           + (f' - the intermediate video is kept at {video_file_name}'
                                              if _fin.get('kept_intermediate') else ''))
                             destination = ''
-                        elif _fin['orphans']:
+                        for _note in _fin.get('notes') or [] if _fin['ok'] else []:
+                            update_status(f'[Finalize] {os.path.basename(destination)}: {_note}')
+                        if _fin['ok'] and _fin['orphans']:
                             update_status('[Finalize] leftover files of this render: '
                                           + ', '.join(os.path.basename(o) for o in _fin['orphans']))
+                    _ledgers = getattr(roop.globals, 'last_face_ledgers', None)
+                    if _ledgers and 'output' not in _ledgers[-1]:       # the review list needs to know which file it is about
+                        _ledgers[-1].update(output=destination, source=v.filename)
                     # Synthetic-media tag on the file the user receives (after the
                     # A/V remux, which maps the ORIGINAL's metadata and would drop it),
                     # unless Stage 4's mux already wrote it (`labelled`).
@@ -2020,6 +2031,7 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                         # Sign the finalized file only after all media metadata edits are complete.
                         if (_fin is None or _fin.get('ok')) and not defer_provenance:
                             from roop import provenance as _prov
+                            from roop.finalize_output import export_receipt
                             from roop.provenance_v2 import publish_local_receipt
                             if not _prov.is_provenance_enabled():
                                 raise RuntimeError('Verified output publication requires provenance signing to be enabled.')
@@ -2027,7 +2039,8 @@ def batch_process(output_method, files:list[ProcessEntry], use_new_method,
                                 destination, disclosure=_prov.get_provenance_disclosure(),
                                 generator_version='roop-ultimate-v5',
                                 settings={'swap_model': str(getattr(
-                            roop.globals, '_batch_swap_model', 'inswapper'))})
+                            roop.globals, '_batch_swap_model', 'inswapper')),
+                                          'export': export_receipt(destination)})
 
                 elif is_streaming_only == False and not stopped:
                     update_status(f'Failed processing {os.path.basename(v.finalname)}!')
@@ -2326,6 +2339,7 @@ def run() -> None:
     roop.globals.max_memory = roop.globals.CFG.memory_limit if roop.globals.CFG.memory_limit > 0 else None
     project_action = getattr(roop.globals.startup_args, 'project', None) and (
             getattr(roop.globals.startup_args, 'render', False)
+            or getattr(roop.globals.startup_args, 'relink', None)
             or getattr(roop.globals.startup_args, 'export_fcpxml', None)
             or getattr(roop.globals.startup_args, 'export_edl', None)
             or getattr(roop.globals.startup_args, 'scene_detect', False)

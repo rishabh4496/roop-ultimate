@@ -54,6 +54,8 @@ test('the audition track loads beside the waveform and M adds a marker', async (
 
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await page.keyboard.press('Shift+ArrowRight');
+  // M marks the playhead, so wait for it: on a slow runner it can still be on frame 1, which already starts a scene.
+  await expect(page.getByRole('slider', { name: 'Timeline' })).toHaveAttribute('aria-valuenow', '11');
   await page.keyboard.press('m');
   await expect(page.getByTestId('marker-delete')).toBeVisible();
   await page.getByTestId('marker-delete').click();

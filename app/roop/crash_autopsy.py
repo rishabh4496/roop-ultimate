@@ -18,6 +18,21 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from roop import watchdog
 
+# A path that ends at the user's own folder would otherwise leave their name as the "file name".
+_HOME = re.compile(r'(?i)(?<![a-z])(?:[a-z]:)?[\\/](?:users|home)[\\/][^\\/\r\n"\':*?<>|]+(?=$|["\'\r\n:])')
+_FOLDERS = re.compile(r'(?i)(?:(?<![a-z])[a-z]:[\\/]|\\\\|/(?:home|users)/)(?:[^\\/\r\n"\'<>|:*?]+[\\/])*')
+
+
+def without_folders(value):
+    """Crash bundles keep file names, not the folders (and user names) above them."""
+    if isinstance(value, str):
+        return _FOLDERS.sub("", _HOME.sub("~", value))
+    if isinstance(value, dict):
+        return {key: without_folders(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [without_folders(item) for item in value]
+    return value
+
 _RESET = "\033[0m"
 _BOLD = "\033[1m"
 _RED = "\033[91m"
@@ -320,7 +335,7 @@ def generate_crash_report(
 
     try:
         with open(dump_path, "w", encoding="utf-8") as f:
-            json.dump(crash_data, f, indent=2)
+            json.dump(without_folders(crash_data), f, indent=2)
     except Exception as io_err:
         dump_path = f"Failed to save crash dump: {io_err}"
 

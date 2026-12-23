@@ -5,8 +5,77 @@ full session record is [`SESSION_LOGS.md`](SESSION_LOGS.md); the running enginee
 state lives outside the repository (`RECODE_STATUS.md` in the operator's `roop-keep`
 folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22.
 
+## 2026-12-23
+
+- **The updater no longer reads Windows line-ending conversion as changed files.** It compared converted files on disk with git's copies, so no update could be judged safe.
+- **Update refuses while work is waiting, even with no new code (P7C).** Pinokio reinstalls packages after the check, so paused or queued jobs and locally changed files now block it too. An update cut off while being applied is no longer reported as recovered.
+- **Opening the System screen no longer contacts GitHub.** It shows the last check and its time; only "Check now" looks again. Offline, it shows that same record.
+- **Releases can be signed:** `tools/release_manifest.py` signs a commit for the updater and builds a signed record of a release with its SBOM (`docs/RELEASE_SIGNING.md`).
+- **Exported, transformed, upscaled and joined videos open again.** Since receipts became required, a copy made by Export, Editor transform or upscale, or a join had no receipt and the app refused to show it. Each now gets one, if every file it was made from still checks out.
+- **Signing keys can be rotated and revoked,** and a damaged key no longer stops the app from checking older files (`docs/EXPORT_CONTRACT.md`).
+- **Checking a file never removes its receipt,** and a crafted job record can no longer break the output list.
+- **"Check this file" says why it failed:** changed after it was made, damaged receipt, or signing not finished.
+- **No token in Share server mode either (owner's decision):** anyone who can reach a shared address can use the app, change its settings and open its outputs. The launch token, its page, the cookie and the bearer header in Stop/Pause/Resume are gone. Still in force, none of it a password: remote HTTPS only, the foreign-Origin refusal, share-mode path confinement, and a `Host` check that now covers share mode too (loopback names, IP addresses, this computer's name; a proxy on a domain needs `ROOP_ALLOWED_HOSTS`).
+- **Output names stay in the output folder:** the filename template could point a finished video anywhere on the disk.
+- **Only local names are answered (P7A):** outside share mode the server refuses a `Host` that is not a loopback or `*.localhost` name, so a website pointed at your PC can no longer read it. `ROOP_ALLOWED_HOSTS` adds names for a proxy you run yourself. The separate `face_engine` server also refuses posts from other sites.
+- **Auto-tune runs again (P7A):** it replays the last render under that render's permission, and only on the same video and faces.
+- **Withdraw permission (P7A):** a button on each project. It stops that project's render and the live camera and turns off its queued jobs; videos already made stay. Removing a source's permission also stops the live camera.
+- **Privacy (P7A):** offline mode no longer asks GitHub for updates, crash dumps keep file names without folders, re-exporting an output needs the accepted terms, and requests cannot set the server's internal fields.
+- **A clip that was cut without re-encoding renders again.** Phones and simple cutters hide the frames before the cut instead of removing them. The app counted them, and the render failed at its last step.
+- **Sound and picture stay as far apart as in the source.** When the picture starts later than the sound, the lip-sync used to shift by that much. When the sound started later, the finished render was refused.
+- **You can render a part of a clip that has no sound.** It used to fail at the last step. A part that starts before the sound does now keeps the silence; the sound used to come too early.
+- **Clips with uneven frame times keep them in MKV and WebM too, and through upscaling and interpolation.**
+- **The place of filming is no longer copied into the output.** Phones write it into their videos.
+- **A finished video is decoded completely and counted:** every frame, its time, and the length of the sound. The result is signed with the file, and "Check this file" shows it (`docs/EXPORT_CONTRACT.md`).
+- **An upscale or interpolation that goes wrong leaves the finished video alone.** It could replace it with one without sound. HDR videos are left as they are, because these steps would make them ordinary video.
+- **The render says when it keeps only the first of several audio tracks.**
+
 ## 2026-12-22
 
+- **You can go through a finished video and repair one range of it.** Outputs > Review shows the original and the finished file frame by frame (wipe, changes, face boxes, loop), keeps your answers,
+  and renders a missed range again or puts the original back. The result is a new file in which every other frame is proven unchanged (`docs/REVIEW_WORKFLOW.md`).
+- **A split render finishes again.** Every slice was reported as failed, because its finished file was looked for in the wrong folder, so the slices were never joined.
+- **A stopped or crashed render continues from its finished parts,** also when it stopped while they were being merged. Each part is checked first (`docs/JOB_LIFECYCLE.md`).
+- **Two jobs on the same clip no longer overwrite each other's parts,** and a changed or copied job starts a render of its own.
+- **One job that cannot resume no longer holds up the queue,** and a damaged queue file no longer loses the other jobs.
+- **A queued job counts as finished only when its file is on disk.** Projects has "Delete finished parts" for renders you will not continue.
+- **A render no longer continues from another render's finished parts.** After a stop or a crash, the next job on the same clip could keep frames made with a different face, person
+  mapping or audio. Parts are now kept only when everything that affects the picture is the same (`docs/PROJECT_FORMAT.md`).
+- **`run.py --project FILE --render` renders what the file says.** After a first render it used to ignore edits. Resuming a changed project is refused, with what changed.
+- **A project file is safer to keep and edit:** autosave stops instead of overwriting a newer save or a hand edit, and a damaged file opens from its journal.
+- **`run.py --project FILE --relink PATH`** tells a project where a moved clip, face or audio file is. Only identical content is accepted.
+- **Timeline exports use the clip's own frame rate, size and sound,** and name the edits they cannot carry.
+- **Every question is asked in the page itself,** including the permission question before a preview, a render, a resume or the live camera. It was a browser pop-up, which embedded browsers block and answer with "no", so previews and renders could not be started there (`docs/audits/2027-v5/P5F.md`).
+- **The permission question names the right person.** With the second of two people picked, it used to name the first. It is also asked only once someone is picked, and "Ask again" appears after a no.
+- **Deleting a run from the history asks first.** It used to go at the first click.
+- **Settings saved in one tab reach the other** when you go back to it. The other tab used to keep the old values and could render with them.
+- **A render whose result could not be signed is refused before it starts,** with the reason. It used to render every frame and then fail at the last step.
+- **Model Center says what your current setup can run, and why any other choice cannot.** The Models screen marks those choices and no longer lets you pick one (`docs/audits/2027-v5/P5E.md`).
+- **Models you approved for this PC are checked against your approval and shown as such.** They used to be listed as missing.
+- **Outputs lists the frames a render left alone, with the reason,** and opens each range in the Studio. "Save report" writes it without file names or folders.
+- **The output viewer can check a file:** its hash, codec, size, length and sound, or why it is unverified.
+- **The terminal has a search box, and copying a log leaves out folders, file names and keys.**
+- **Loading or resuming a project asks in the page itself,** and says when it will use the GPU.
+- **Zones and brush masks on clips wider than 1280 px are saved where you draw them.** Drawn before the first preview or during a render, they used to land in the wrong place, on a 4K clip at a third of the distance. Redraw zones you made that way.
+- **The render panel says when Start will empty the output folder,** with a button to keep your files. That setting is on by default.
+- **Deleting asks in the page itself,** with what is affected and its size, and does nothing if it changed in the meantime. Clearing the queue or the TensorRT engines works the same way.
+- **The interface quiets down while the engine works** and says why in the style drawer; it follows your system's reduced-motion setting at once.
+- **Grid has a Stages view:** the original, the swap alone, the restored swap and the final preview of one frame.
+- **When the engine stops answering during a render,** the panel says that its numbers are old and when it was last heard.
+- **Each of the 12 styles now has its own layout,** not only its own colours: for example the timeline on top (04, 07), side panels as drawers over the picture (11), or the engine's stages as modules (09). Switching keeps your clip, frame, focus and a running render (`docs/audits/2027-v5/P5C.md`).
+- **Panel sizes and folds are remembered per style.** The sizes you already had belong to 01.
+- **The navigation moves with the style** (dock or side rail) unless you chose a place for it. "Follow the style" is a new choice under Appearance.
+- **The Studio shows its side panels from 1024 px wide;** it used to stack everything in one column below 1280 px.
+- **The style switcher is in the top bar, and its list opens inside the window.** Its fixed corner position put it off the top of the page, or under the terminal bar when effects were off.
+- **The timeline and its In and Out handles work from the keyboard:** arrow keys, Shift for 10 frames, Home and End. The picture of the hovered frame is visible again; the strip used to cut it off.
+- **Text is easier to read in every style.** "Start render" was white on pink at about 2.5:1 and is now dark; faint text, the terminal bar and the output badges are lighter or have a darker backing.
+- **On a phone or at 200% zoom** the Models screen no longer runs off the side, small buttons are at least 24 px, and the frame line and view switch no longer overlap.
+- **The empty band above the page header is gone.**
+- **An open tab follows the engine again after it restarts.** It used to ignore every status until the page was reloaded.
+- **Pressing Start or Add to queue again after a lost answer no longer runs it twice.** The engine remembers the last 200 commands by id (`docs/audits/2027-v5/P5A.md`).
+- **Start saves pending settings first.** If the engine refuses one, nothing starts and the setting is named. Before, the render ran with the old value.
+- **People found on one clip no longer appear on another** when you switch clips before the answer arrives, and the clip chosen last is the one that opens.
+- **A preview is shown only for the sources and settings it was made with.**
 - **Two people who pass in front of each other keep their own new face.** For a few frames after one came out from behind the other, both could get the other's source, because overlapping faces were matched by position alone.
 - **A look-alike beside the selected person no longer takes the swap on single frames.** The one who fits better over the whole clip gets it. If they are almost equal, the other one's frames are listed for review.
 - **A piece of a face track is no longer joined to a person when it clearly belongs to somebody else in the clip,** for example after people change places in a cut that was not detected.

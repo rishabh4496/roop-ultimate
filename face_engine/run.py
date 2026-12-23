@@ -196,7 +196,7 @@ _HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
         "trailers", "transfer-encoding", "upgrade", "host"}
 
 
-def ui_proxy_app(api_url: str, ui: Path, transport: Any = None) -> Any:
+def ui_proxy_app(api_url: str, ui: Path, transport: Any = None, bind_host: str = "127.0.0.1") -> Any:
     """The built UI, with ``/api/*`` and ``/ws/*`` forwarded to ``api_url``.
 
     ``transport``: an ``httpx`` transport for the HTTP side (tests pass an
@@ -223,6 +223,8 @@ def ui_proxy_app(api_url: str, ui: Path, transport: Any = None) -> Any:
         await client.aclose()
 
     app = FastAPI(title="face_engine UI", lifespan=lifespan)
+    from face_engine.server.api import LocalOnly
+    app.add_middleware(LocalOnly, bind_host=bind_host)
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE",
                                                   "HEAD", "OPTIONS"])
@@ -334,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn
 
-    app = (ui_proxy_app(args.api_url, ui) if args.mode == "ui"  # type: ignore[arg-type]
+    app = (ui_proxy_app(args.api_url, ui, bind_host=args.host) if args.mode == "ui"  # type: ignore[arg-type]
            else api_app(args, params, ui))
     log.info("serving %s on http://%s:%d (profile %s)", args.mode, args.host, args.port,
              args.profile)

@@ -25,17 +25,17 @@ import type { Express, Request, Response } from 'express';
 import { randomBytes } from 'crypto';
 
 export const JOB_STATES = [
-  'QUEUED', 'PREPARING', 'PROCESSING', 'PAUSE_REQUESTED', 'PAUSED', 'COMPLETED',
+  'QUEUED', 'PREPARING', 'PROCESSING', 'PAUSE_REQUESTED', 'PAUSED', 'CANCEL_REQUESTED', 'VERIFYING', 'COMPLETED',
   'FAILED', 'CANCELLED', 'INTERRUPTED', 'RECOVERABLE',
 ] as const;
 export type JobState = typeof JOB_STATES[number];
 
 const LEGACY_STATUS: Record<JobState, string> = {
   QUEUED: 'pending', PREPARING: 'running', PROCESSING: 'running',
-  PAUSE_REQUESTED: 'running', PAUSED: 'running', COMPLETED: 'finished',
+  PAUSE_REQUESTED: 'running', PAUSED: 'running', CANCEL_REQUESTED: 'running', VERIFYING: 'running', COMPLETED: 'finished',
   FAILED: 'failed', CANCELLED: 'stopped', INTERRUPTED: 'stopped', RECOVERABLE: 'pending',
 };
-const RUNNING_STATES: JobState[] = ['PREPARING', 'PROCESSING', 'PAUSE_REQUESTED', 'PAUSED'];
+const RUNNING_STATES: JobState[] = ['PREPARING', 'PROCESSING', 'PAUSE_REQUESTED', 'PAUSED', 'CANCEL_REQUESTED', 'VERIFYING'];
 const RETRYABLE_STATES: JobState[] = ['FAILED', 'CANCELLED', 'INTERRUPTED'];
 
 export interface JobProgress {
@@ -478,7 +478,8 @@ export class MockQueue {
       return { status: 409, body: { message: `job is already ${job.state.toLowerCase()}` } };
     }
     job.cancel_requested = true;
-    if (this.current !== id) {
+    if (this.current === id) this.setState(job, 'CANCEL_REQUESTED');
+    else {
       this.setState(job, 'CANCELLED');
       job.error = 'cancelled before processing';
       job.finished = now();

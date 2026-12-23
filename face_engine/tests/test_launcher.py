@@ -157,12 +157,18 @@ def test_ui_mode_proxies_the_api(tmp_path: Path, ui_dir: Path) -> None:
     import httpx
 
     api = launcher.api_app(_args(tmp_path), launcher.profile_params("cinema"), None)
-    proxy = launcher.ui_proxy_app("http://api.test", ui_dir, transport=httpx.ASGITransport(app=api))
+    proxy = launcher.ui_proxy_app("http://127.0.0.1:8765", ui_dir, transport=httpx.ASGITransport(app=api))
     with TestClient(proxy) as client:
         opts = client.get("/api/options")
         assert opts.status_code == 200
         assert opts.json()["defaults"]["enhancer_model"] == "gpen_bfr_512"
         assert client.get("/api/does-not-exist").status_code == 404  # upstream status kept
+        # A page on another site cannot post through the proxy; the UI served here can.
+        assert client.post("/api/pipeline/start", json={},
+                           headers={"origin": "https://attacker.example"}).status_code == 403
+        assert client.post("/api/pipeline/start", json={},
+                           headers={"origin": "http://127.0.0.1:5173"}).status_code != 403
+        assert client.get("/api/options", headers={"host": "rebound.attacker.example"}).status_code == 403
         part = client.get("/assets/app.js", headers={"Range": "bytes=0-3"})
         assert part.status_code == 206 and part.content == bytes(range(4))
 

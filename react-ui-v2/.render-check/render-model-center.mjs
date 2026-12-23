@@ -4,11 +4,12 @@
  *   node .render-check/run-module.mjs render-model-center.mjs
  *
  *   * the Model Center capability join (screens/modelCapability.js): blocked files, selection, readiness;
- *   * the Render Observatory numbers (screens/observatory.js): a ratio only from valid counters, ETA only
- *     from a positive rate, elapsed from the backend's started_at.
+ *   * the Render Observatory numbers (screens/observatory.js): a ratio only from valid counters, elapsed from the
+ *     backend's started_at, and "frames done" never called finished.
  */
 import { joinCapabilities } from '../src/screens/modelCapability.js';
-import { frameRatio, etaSeconds, elapsedSeconds } from '../src/screens/observatory.js';
+import { choiceState, fileState } from '../src/screens/modelCapability.js';
+import { activity, frameRatio, elapsedSeconds } from '../src/screens/observatory.js';
 
 let failures = 0;
 const ok = (name, cond, detail = '') => {
@@ -49,6 +50,17 @@ console.log('── capability join ──────────────�
 {
   const cap = joinCapabilities({ meta, settings: {}, integrity: { phase: 'done', busy: false, files: [integrity.files[0]] } });
   ok('all required files verified => ready', cap.ready === true && cap.checked === true);
+  const engines = { swap_engines: [{ name: 'hyperswap', state: 'ready', reason: '', files: [] }, { name: 'inswapper', state: 'unavailable', reason: 'x.onnx: not installed', files: [] }], families: { mask_engine: [{ name: 'DFL XSeg', state: 'ready' }] } };
+  ok('a choice the engine does not answer for is unknown', choiceState(engines, 'selected_enhancer', 'GFPGAN').state === 'unknown' && choiceState(null, 'swap_model', 'hyperswap').state === 'unknown');
+  ok('the second mask reads the mask list', choiceState(engines, 'mask_engine_2', 'DFL XSeg').state === 'ready');
+  const join = (swap, signing) => joinCapabilities({ meta, settings: { swap_model: swap }, integrity: { phase: 'done', files: [] }, engines, signing });
+  ok('a selected model that cannot run blocks readiness, with its reason', join('inswapper').ready === false && join('inswapper').setup[0].reason === 'x.onnx: not installed');
+  ok('a selected model that can run is ready', join('hyperswap', { status: 'ok' }).ready === true);
+  ok('output that cannot be signed blocks readiness', join('hyperswap', { status: 'unavailable', reason: 'no signer' }).ready === false);
+  ok('no answer about signing is not a yes', join('hyperswap', { status: 'unknown' }).ready === false);
+  const held = { file: 'a', required: true, status: 'missing', integrity_status: 'verified', admission_status: 'blocked' };
+  ok('a verified file without a licence is not called missing', fileState(held) === 'blocked' && /licence not approved/.test(joinCapabilities({ integrity: { phase: 'done', files: [held] } }).blocked[0].reason));
+  ok('a file that is not there stays missing', fileState({ ...held, integrity_status: 'missing' }) === 'missing');
   ok('no selection shows null, not a guess', cap.families[0].selected === null);
 }
 {
@@ -64,10 +76,13 @@ console.log('── render observatory ─────────────�
   ok('done above total is unknown', frameRatio({ done: 5, total: 4 }) === null);
   ok('a fractional count is unknown', frameRatio({ done: 1.5, total: 4 }) === null);
   ok('a missing counter is unknown', frameRatio({}) === null);
-  ok('ETA from a positive rate', etaSeconds(100, 4) === 25);
-  ok('ETA without a rate is unknown', etaSeconds(100, 0) === null && etaSeconds(0, 4) === null);
+  ok('a boolean, NaN or text count is unknown', [true, NaN, '5'].every((done) => frameRatio({ done, total: 10 }) === null));
   ok('elapsed from the backend start epoch', elapsedSeconds(1000, 1005000) === 5);
   ok('elapsed without a start is unknown', elapsedSeconds(0, 1005000) === null);
+  ok('every frame done is not a finished file', activity({}, 1, { S3: { state: 'DONE' }, S4: { state: 'PENDING' } }) === 'Frames done, finishing the file');
+  ok('the file being checked is said', activity({}, 1, { S3: { state: 'DONE' }, S4: { state: 'RUNNING' } }) === 'Writing and checking the file');
+  ok('a finished scan is not a finished swap', activity({}, 1, { S2: { state: 'RUNNING' } }) === 'Finding and following faces');
+  ok('pausing and paused differ', activity({ pause_requested: true }, 0.5) !== activity({ paused: true }, 0.5));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');

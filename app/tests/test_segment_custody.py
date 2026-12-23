@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, APP)
@@ -25,6 +26,7 @@ import api  # noqa: E402,F401  (module level on purpose: importing api inside se
 #               target list over the harness's and every job fails with "target media is no longer loaded")
 import roop.globals as g  # noqa: E402
 from roop import pipeline_status, segment_output as so  # noqa: E402
+from roop.provenance_v2 import publish_local_receipt  # noqa: E402
 from roop.ffmpeg_path import ffmpeg_binary, ffprobe_binary  # noqa: E402
 import routes_queue as q  # noqa: E402
 from test_queue import QueueTestBase, _Entry  # noqa: E402
@@ -47,6 +49,10 @@ class Custody(QueueTestBase):
         super().setUp()
         pipeline_status.reset()
         self.out = tempfile.mkdtemp(prefix="custody_out_")
+        keys = tempfile.mkdtemp(prefix="custody_keys_")          # a signing key that is not the user's
+        env = patch.dict(os.environ, {"LOCALAPPDATA": keys, "XDG_CONFIG_HOME": keys})
+        env.start()
+        self.addCleanup(env.stop)
         self.src = os.path.join(self.out, "clip.mp4")
         _make_clip(self.src, 30, audio=True)
         entry = _Entry(self.src, total=30)
@@ -76,6 +82,7 @@ class Custody(QueueTestBase):
         dest = so.segment_destination(g.output_path, spec, ".mp4")
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         _make_clip(dest, spec.end_frame - spec.start_frame + 1, audio=True)
+        publish_local_receipt(dest, disclosure="synthetic", generator_version="test")   # _run_swap signs it
         self.progress["progress"] = 1.0
         self.progress["processing"] = False
 
@@ -158,7 +165,7 @@ class Custody(QueueTestBase):
         self.assertEqual(after[1], before[1], "slice 1 was touched")
         self.assertEqual(after[3], before[3], "slice 3 was touched")
         self.assertGreater(after[2][0], before[2][0], "slice 2 was not rewritten")
-        self.assertEqual(sorted(os.listdir(so.segments_dir(self.out, "G1"))),
+        self.assertEqual(sorted(n for n in os.listdir(so.segments_dir(self.out, "G1")) if n.endswith(".mp4")),
                          ["seg_0001_1_10.mp4", "seg_0002_11_20.mp4", "seg_0003_21_30.mp4"])
         grp = self._group()
         self.assertTrue(grp["can_join"])

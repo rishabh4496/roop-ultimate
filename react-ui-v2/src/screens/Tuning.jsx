@@ -5,6 +5,8 @@ import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
+import { confirmFirst } from '../engine/ask';
 import { Spark } from './b/Chart';
 import { useHardware, deviceLabel } from './b/hardware';
 import TelemetryPanel from './b/TelemetryPanel';
@@ -56,7 +58,7 @@ function BenchHistory({ revision, onApplied }) {
   if (!rows?.length) return null;
   const oldestFirst = [...rows].reverse();
   const apply = async (row) => {
-    if (!window.confirm(`Apply the settings recommended by run ${row.run_id}?\n\nThis changes engine settings (threads, temp format, provider options).`)) return;
+    if (!await confirmFirst({ title: `Apply the settings recommended by run ${row.run_id}?`, facts: ['This changes engine settings (threads, temp format, provider options).'], verb: 'Apply', safe: true })) return;
     setBusy(row.run_id);
     try {
       const r = await postJSON(PROFILES_ROUTE.apply, { run_id: row.run_id, recommended_settings: row.recommended_settings });
@@ -213,7 +215,7 @@ export function BenchmarkPanel() {
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn-primary btn-sm" disabled={!!busy || report.applied || !hasChanges} onClick={() => act('apply', 'Recommended settings applied')} data-testid="bench-apply"><Check size={13} /> {report.applied ? 'Applied' : 'Apply'}</button>
             <button type="button" className="btn btn-sm" disabled={!!busy || report.applied} onClick={() => act('decline', 'Kept your settings')} data-testid="bench-decline"><X size={13} /> Keep mine</button>
-            <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => { if (window.confirm('Undo every setting a benchmark has changed, back to the shipped defaults for those settings?')) act('revert', 'Benchmark changes reverted'); }} data-testid="bench-revert"><Undo2 size={13} /> Revert benchmark changes</button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={async () => { if (await confirmFirst({ title: 'Undo every setting a benchmark has changed?', facts: ['Those settings go back to the shipped defaults.'], verb: 'Undo' })) act('revert', 'Benchmark changes reverted'); }} data-testid="bench-revert"><Undo2 size={13} /> Revert benchmark changes</button>
           </div>
         </div>
       )}
@@ -363,17 +365,25 @@ export function TrtCachePanel() {
   const [busy, setBusy] = useState('');
   const load = useCallback(async () => { try { setD(await getJSON('/api/trt_cache', { timeout: 20000 })); } catch (e) { notify(`TensorRT cache: ${e.message}`, 'error'); } }, []);
   useEffect(() => { load(); }, [load]);
+  const now = useRef(d);
+  now.current = d;
+  const ask = (scope) => askFirst({
+    title: scope === 'all' ? 'Clear ALL TensorRT engines?' : `Clear ${d?.stale_mb ?? 0} MB of stale engines?`,
+    facts: scope === 'all'
+      ? [`${d.total_mb} MB on disk`, 'Every engine is rebuilt on the next render: 2-18 minutes before the first frame, per model set.']
+      : ['Built for settings or versions this app no longer uses. The active namespace is kept.'],
+    verb: 'Clear',
+    digest: () => JSON.stringify([now.current?.active_namespace, now.current?.total_mb, now.current?.stale_mb]),
+    blocked: () => (useRun.getState().progress.processing ? 'A render is running and uses these engines.' : null),
+    run: () => clear(scope),
+  });
   const clear = async (scope) => {
-    const msg = scope === 'all'
-      ? 'Clear ALL TensorRT engines?\n\nEvery engine is rebuilt on the next render: 2-18 minutes before the first frame, per model set.'
-      : `Clear ${d?.stale_mb ?? 0} MB of stale engines (built for settings or versions this app no longer uses)?\n\nThe active namespace is kept.`;
-    if (!window.confirm(msg)) return;
     setBusy(scope);
     try {
       const r = await postJSON('/api/trt_cache/clear', { scope }, { timeout: 0 });
       notify(`Freed ${r.freed_mb} MB${r.failed?.length ? `, ${r.failed.length} in use (retry after a restart)` : ''}`);
       if (r.after) setD(r.after); else load();
-    } catch (e) { notify(e.message, 'error'); } finally { setBusy(''); }
+    } finally { setBusy(''); }
   };
   if (!d) return <Panel title="TensorRT engines" data-testid="trt-cache"><div className="bar indeterminate"><i /></div></Panel>;
   const [label, tone] = TRT_STATUS[d.status] || [d.status, 'var(--fg-dim)'];
@@ -381,7 +391,7 @@ export function TrtCachePanel() {
     <Panel title="TensorRT engines" accent={`${d.total_mb} MB`} data-testid="trt-cache"
       actions={<button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Refresh" onClick={load} disabled={!!busy}><RefreshCw size={13} /></button>}>
       <div className="flex flex-wrap items-center gap-2 text-[12px]"><Cpu size={13} style={{ color: tone }} /><span style={{ color: tone }} data-testid="trt-status">{label}</span>{d.active_engines > 0 && <span className="text-[var(--fg-faint)]">· {d.active_engines} active engine(s)</span>}</div>
-      <div className="mt-2 max-h-48 overflow-y-auto">
+      <div className="mt-2 max-h-48 overflow-y-auto" role="region" aria-label="Engine files" tabIndex={0}>
         <table className="w-full text-left font-mono text-[11px]">
           <tbody>
             {(d.namespaces || []).filter((r) => r.size_mb > 0).map((r) => (
@@ -397,10 +407,10 @@ export function TrtCachePanel() {
         </table>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className="btn btn-sm" disabled={!!busy || !d.active_namespace || !(d.stale_mb > 0)} onClick={() => clear('stale')} data-testid="trt-clear-stale">
+        <button type="button" className="btn btn-sm" disabled={!!busy || !d.active_namespace || !(d.stale_mb > 0)} onClick={() => ask('stale')} data-testid="trt-clear-stale">
           {busy === 'stale' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear stale TRT engines ({d.stale_mb} MB)
         </button>
-        <button type="button" className="btn btn-danger btn-sm" disabled={!!busy} onClick={() => clear('all')} data-testid="trt-clear-all">
+        <button type="button" className="btn btn-danger btn-sm" disabled={!!busy} onClick={() => ask('all')} data-testid="trt-clear-all">
           {busy === 'all' ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />} Clear all
         </button>
       </div>

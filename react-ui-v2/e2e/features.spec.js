@@ -1,7 +1,7 @@
 // Features 2.0 gained on 11-28 that 1.0 had and 2.0 did not: the intended-use terms gate, renaming
 // and removing a target person, Settings' Storage and System pages, reset-all, the output-codec and
 // tristate dropdowns, and the render pre-flight check.
-import { test, expect, openScreen, readyStudio } from './fixtures.js';
+import { test, expect, openScreen, readyStudio, answer } from './fixtures.js';
 
 const TERMS = { text: 'Use it only on material you have the right to use.', version: 'v-test-1', acknowledged: false };
 
@@ -106,13 +106,15 @@ test('settings: reset all puts every changed setting back to the default, after 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByTestId('settings').waitFor();
   await page.waitForTimeout(800);
-  let prompt = '';
   // v2.posts also records this test's own setup POST: count only what the click sends.
   const sent = v2.bodiesOf('/api/settings').length;
-  page.once('dialog', (d) => { prompt = d.message(); d.accept(); });
   await page.getByTestId('settings-reset-all').click();
+  await expect(page.getByTestId('two-step')).toContainText(/Reset \d+ setting/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('settings-reset-all')).toBeFocused();
+  await page.getByTestId('settings-reset-all').click();
+  await page.getByTestId('two-step-go').click();
   await expect.poll(() => v2.bodiesOf('/api/settings').length, { timeout: 5000 }).toBeGreaterThan(sent);
-  expect(prompt).toMatch(/Reset \d+ setting/);
   const patch = Object.assign({}, ...v2.bodiesOf('/api/settings').slice(sent));
   expect(patch.max_threads).toBe(defaults.max_threads);
   const now = await page.evaluate(() => fetch('/api/settings').then((r) => r.json()));
@@ -130,12 +132,11 @@ test('settings → storage lists the engine review and deletes one safe item aft
   // Only SAFE_TO_DELETE items carry a delete button.
   expect(await deletable.count()).toBeLessThan(before);
   // Dismissing the confirmation deletes nothing.
-  page.once('dialog', (d) => d.dismiss());
   await deletable.first().click();
-  await page.waitForTimeout(300);
+  await answer(page, false);
   expect(v2.posted('/api/storage/delete')).toBe(false);
-  page.once('dialog', (d) => d.accept());
   await deletable.first().click();
+  await answer(page, true, 'cannot be undone');
   await expect(items).toHaveCount(before - 1);
   expect(v2.bodiesOf('/api/storage/delete')[0]).toMatchObject({ confirm: true });
   expect(v2.errors).toEqual([]);

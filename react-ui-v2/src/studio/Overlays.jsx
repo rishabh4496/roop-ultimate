@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { flatten, newZone, addPoint, closeZone, MODE_COLOR, activeAt } from '@engine/components/faceswap/rotoModel.js';
 import { useStudio } from '../engine/studio';
 import { clipFxOf, maskOf } from '../engine/payload';
+import { screenToImage } from './preview/pixelMath';
 
 // Viewport overlays for the tools. Both sit inside the viewport's stage (the box the frame is drawn
 // in, zoom and pan included), so a pointer maps to FRAME PIXELS as
@@ -11,6 +12,12 @@ import { clipFxOf, maskOf } from '../engine/payload';
 const toFrame = (e, el, nat) => {
   const r = el.getBoundingClientRect();
   return [((e.clientX - r.left) / r.width) * nat.w, ((e.clientY - r.top) / r.height) * nat.h];
+};
+
+/** The frame pixel under a press, or null outside the picture: a press there starts nothing, it is not moved onto the edge. */
+const pressAt = (e, nat) => {
+  const p = screenToImage({ x: e.clientX, y: e.clientY }, e.currentTarget.getBoundingClientRect(), nat.w, nat.h);
+  return p && [p.x, p.y];
 };
 
 // ── Mask brush ───────────────────────────────────────────────────────────────
@@ -71,8 +78,9 @@ export function MaskCanvas({ nat, editing }) {
   const down = (e) => {
     if (!editing || e.button !== 0) return;
     e.stopPropagation();
+    const p = pressAt(e, nat);
+    if (!p) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const p = toFrame(e, e.currentTarget, nat);
     const radius = (brush.size / 2) * (nat.w / e.currentTarget.getBoundingClientRect().width);
     last.current = { p, radius };
     stroke(p, p, radius);
@@ -116,7 +124,9 @@ export function RotoLayer({ nat, editing, frame }) {
   const click = (e) => {
     if (!editing || e.button !== 0) return;
     e.stopPropagation();
-    const [x, y] = toFrame(e, e.currentTarget, nat);
+    const p = pressAt(e, nat);
+    if (!p) return;
+    const [x, y] = p;
     update((fx) => {
       const list = fx.roto;
       const cur = list.find((z) => !z.closed);

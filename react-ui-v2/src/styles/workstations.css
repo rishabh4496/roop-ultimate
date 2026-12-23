@@ -1,0 +1,203 @@
+/* React UI 2.0 - the look of the twelve workstation styles. Where the regions go, the typefaces and the motion are in
+   ui/workstations.js; this file is surfaces, corners, the look of each kind of control and what a press does.
+   Token blocks use [data-workstation] so the style drawer's options wear them too; rules about components are scoped to html.
+   --ws-rcap caps every small corner. A style's own accents apply while the palette is the default one.
+   A press never moves or resizes the button itself, so the pointer cannot fall off it. */
+
+body { font-stretch: var(--ws-stretch, 100%); }
+.btn:active:not(:disabled) { transform: none; }
+html:not([data-workstation="01"], [data-workstation="02"]) :is(.panel, .topbar, .dock, .sh-sb, .sh-rail, .hud) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.is-rendering :is(.panel, .topbar, .dock, .sh-sb, .hud) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+:is(.dock-item.active, .dock-item .dock-dot, .tl-playhead) { box-shadow: var(--ws-glow, 0 0 10px var(--accent)); }
+
+/* ── 01 Obsidian Reference: matte neutral, hairlines, 4px corners, crisp faders, an edge light on press ── */
+[data-workstation="01"] { --bg: #0d0e11; --ink-1: #121317; --ink-2: #17181d; --ink-3: #202228; --ws-panel: #131418; --ws-radius: 4px; --ws-radius-ctl: 4px; --ws-rcap: 4px; --sw-r: 4px;
+  --rg-h: 2px; --rg-tw: 8px; --rg-th: 18px; --rg-tr: 2px; --rg-ts: 0 0 0 1px #0d0e11, 0 0 0 2px color-mix(in oklab, var(--accent) 60%, transparent); }
+html[data-workstation="01"] .panel { box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html[data-workstation="01"] .btn:active:not(:disabled) { box-shadow: inset 0 1px 0 var(--accent-2), inset 0 0 0 1px color-mix(in oklab, var(--accent-2) 45%, transparent); }
+
+/* ── 02 Liquid Glass Spatial: detached translucent islands, segmented glass, a bloom on press ── */
+[data-workstation="02"] { --bg: #07080c; --ink-1: #10131a; --ink-2: #161a23; --ink-3: #252b38; --ws-panel: linear-gradient(160deg, rgba(120, 150, 200, 0.16), rgba(30, 36, 52, 0.5) 45%, rgba(20, 24, 36, 0.62)); --ws-radius: 18px; --ws-radius-ctl: 999px;
+  --rule: rgba(210, 225, 255, 0.13); --rule-strong: rgba(210, 225, 255, 0.24);
+  --rg-h: 12px; --rg-tw: 20px; --rg-th: 20px; --rg-tb: linear-gradient(#fff, #cfd9ee); --rg-ts: 0 2px 8px rgba(0, 0, 0, 0.6); }
+[data-palette="magenta"][data-workstation="02"] { --accent: #8fb4ff; --accent-2: #a5f0ea; }
+html[data-workstation="02"] .panel { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 26px 50px -26px #000; backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%); }
+html[data-workstation="02"].is-rendering .panel { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--ink-2); }
+html[data-workstation="02"] .topbar { margin: 8px 12px 0; border: 1px solid var(--rule-strong); border-radius: 18px; }
+html[data-workstation="02"] .topbar::after { display: none; }
+html[data-workstation="02"] .lay-gutter:not(:hover, :focus-visible, .is-active)::before { background: transparent; }
+html[data-workstation="02"] .lay-seg { border-radius: 999px; background: rgba(255, 255, 255, 0.07); }
+html[data-workstation="02"] .lay-tool { border-radius: 999px; }
+html[data-workstation="02"] .btn { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); }
+html[data-workstation="02"] .btn:active:not(:disabled) { box-shadow: 0 0 0 7px color-mix(in oklab, var(--accent) 26%, transparent), inset 0 0 14px color-mix(in oklab, var(--accent) 50%, transparent); }
+
+/* ── 03 Industrial Hardware: warm machined chassis, recessed wells, keycaps with a 2px travel, amber lamps, dials ── */
+[data-workstation="03"] { --bg: #17130e; --ink-1: #1e1913; --ink-2: #272018; --ink-3: #3a3024; --fg: #f4ead9; --fg-dim: #d6c7a8; --fg-faint: #ab9b7e; --rule: rgba(255, 220, 160, 0.12); --rule-strong: rgba(255, 220, 160, 0.24);
+  --ws-panel: linear-gradient(180deg, #2c251c, #221c15); --ws-radius: 6px; --ws-radius-ctl: 6px; --ws-rcap: 6px; --sw-r: 3px;
+  --rg-h: 6px; --rg-r: 2px; --rg-tw: 12px; --rg-th: 16px; --rg-tr: 2px; --rg-tb: linear-gradient(90deg, #6b5c46 0 45%, #17130e 45% 55%, #6b5c46 55%); --rg-ts: 0 0 0 1px #0d0a07; }
+[data-palette="magenta"][data-workstation="03"] { --accent: #ffa726; --accent-2: #ffd27a; }
+html[data-workstation="03"] .panel { box-shadow: inset 0 1px 0 rgba(255, 230, 180, 0.14), inset 0 -2px 0 rgba(0, 0, 0, 0.5); }
+html[data-workstation="03"] :is(.input, .select, .viewport, .tl-strip, .switch) { box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.7); }
+html[data-workstation="03"] .btn { box-shadow: inset 0 1px 0 rgba(255, 230, 180, 0.2), inset 0 -3px 0 rgba(0, 0, 0, 0.45); padding-bottom: 2px; }
+html[data-workstation="03"] .btn:active:not(:disabled) { padding-top: 2px; padding-bottom: 0; box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.6); }
+html[data-workstation="03"] .dial { display: block; flex: none; width: 24px; height: 24px; border-radius: 99px; box-shadow: 0 0 0 1px #0d0a07;
+  background: radial-gradient(circle, #4a3e2e 0 6px, #0d0a07 6.5px 7.5px, transparent 8px), conic-gradient(from 225deg, var(--accent) calc(var(--fill, 50%) * 0.75), #0d0a07 0 75%, #2a2219 0); }
+
+/* ── 04 Swiss Broadcast Grid: strict flat rows, one signal colour, an oversized timecode, rulers for sliders ── */
+[data-workstation="04"] { --bg: #0b0b0b; --ink-1: #101010; --ink-2: #161616; --ink-3: #2a2a2a; --rule: rgba(255, 255, 255, 0.16); --rule-strong: rgba(255, 255, 255, 0.32);
+  --ws-panel: #0f0f0f; --ws-radius: 0px; --ws-radius-ctl: 0px; --ws-rcap: 0px; --sw-r: 0px; --ease: linear; --ws-glow: none;
+  --rg-h: 12px; --rg-r: 0; --rg-tw: 3px; --rg-th: 22px; --rg-tr: 0; --rg-ts: none; }
+[data-palette="magenta"][data-workstation="04"] { --accent: #ff4b2b; --accent-2: #f2f2f2; }
+html[data-workstation="04"] .panel { box-shadow: none; border-width: 2px 0 0; border-color: var(--fg); }
+html[data-workstation="04"] .panel-title { font-size: 15px; font-weight: 700; letter-spacing: 0; color: var(--fg); }
+html[data-workstation="04"] .btn-primary { background: var(--accent); box-shadow: none; }
+html[data-workstation="04"] .btn-primary::before { display: none; }
+html[data-workstation="04"] .btn:active:not(:disabled) { background: var(--fg); color: var(--bg); }
+html[data-workstation="04"] .range::-webkit-slider-runnable-track { background:
+  linear-gradient(var(--accent), var(--accent)) 0 100% / var(--fill, 50%) 3px no-repeat, repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.45) 0 1px, transparent 1px 10%); }
+@media (min-width: 1024px) {
+  html[data-workstation="04"] .tl-time { border: 0; background: none; }
+  html[data-workstation="04"] .tl-time > .tnum:first-child { font-size: 30px; line-height: 1; font-weight: 700; }
+}
+
+/* ── 05 Cinema Colorist Theater: neutral black round the picture, rectangular transport, a restrained spotlight ── */
+[data-workstation="05"] { --bg: #050505; --ink-1: #090909; --ink-2: #0e0e0e; --ink-3: #1e1e1e; --fg: #e6e6e6; --fg-dim: #b4b4b4; --fg-faint: #8c8c8c; --rule: rgba(255, 255, 255, 0.07); --rule-strong: rgba(255, 255, 255, 0.14);
+  --ws-panel: #0a0a0a; --ws-radius: 3px; --ws-radius-ctl: 2px; --ws-rcap: 3px; --sw-r: 2px; --ws-glow: none;
+  --rg-h: 3px; --rg-r: 0; --rg-tw: 14px; --rg-th: 10px; --rg-tr: 1px; --rg-tb: #d0d0d0; --rg-ts: none; }
+[data-palette="magenta"][data-workstation="05"] { --accent: #aeb4ba; --accent-2: #d8dcdf; }
+html[data-workstation="05"] .panel { box-shadow: none; }
+html[data-workstation="05"] .viewport { border-color: transparent; background: #050505; }
+html[data-workstation="05"] .viewport-corner { display: none; }
+html[data-workstation="05"] .btn-primary::before { display: none; }
+html[data-workstation="05"] .btn-primary { box-shadow: none; }
+html[data-workstation="05"] .btn:hover:not(:disabled, .btn-primary) { background: radial-gradient(circle, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04)); }
+html[data-workstation="05"] .btn:active:not(:disabled) { box-shadow: inset 0 0 0 1px var(--fg-dim); }
+
+/* ── 06 Avionics HUD: a telemetry band on top, bevelled corners, segmented meters, registration marks, no blur ── */
+[data-workstation="06"] { --bg: #02080c; --ink-1: #04111a; --ink-2: #071823; --ink-3: #12303f; --fg: #e3fbff; --fg-dim: #9fd8e8; --fg-faint: #6fa9ba; --rule: rgba(120, 220, 255, 0.18); --rule-strong: rgba(120, 220, 255, 0.34);
+  --ws-panel: rgba(4, 17, 26, 0.96); --ws-radius: 0px; --ws-radius-ctl: 0px; --ws-rcap: 0px; --sw-r: 0px; --ws-glow: none;
+  --rg-h: 10px; --rg-r: 0; --rg-tw: 4px; --rg-th: 20px; --rg-tr: 0; --rg-tb: var(--fg); --rg-ts: none; }
+[data-palette="magenta"][data-workstation="06"] { --accent: #45e08a; --accent-2: #7fe3ff; }
+@supports (corner-shape: bevel) {
+  html[data-workstation="06"] :is(.panel, .viewport, .hud) { border-radius: 12px 0; corner-shape: bevel; }
+  html[data-workstation="06"] :is(.btn, .lay-tool) { border-radius: 6px 0; corner-shape: bevel; }
+}
+html[data-workstation="06"] .panel { box-shadow: none; }
+html[data-workstation="06"].sh-has-status { --sh-status-h: 0px; }
+html[data-workstation="06"].sh-has-status .topbar { margin-top: 26px; }
+html[data-workstation="06"] .sh-sb { top: 0; bottom: auto; border-top: 0; border-bottom: 1px solid var(--accent); }
+html[data-workstation="06"] .sh-sb-bar { top: auto; bottom: -1px; }
+html[data-workstation="06"] .range::-webkit-slider-runnable-track { background: repeating-linear-gradient(90deg, transparent 0 4px, var(--ink-1) 4px 6px), linear-gradient(90deg, var(--accent) 0 var(--fill, 50%), var(--ink-3) var(--fill, 50%)); }
+html[data-workstation="06"] .bar > i { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 6px); }
+html[data-workstation="06"] .viewport-corner { width: 26px; height: 26px; }
+html[data-workstation="06"] .lay-view::after { content: ''; position: absolute; inset: 0; pointer-events: none; background:
+  linear-gradient(var(--accent-2), var(--accent-2)) 50% 0 / 1px 12px, linear-gradient(var(--accent-2), var(--accent-2)) 50% 100% / 1px 12px,
+  linear-gradient(var(--accent-2), var(--accent-2)) 0 50% / 12px 1px, linear-gradient(var(--accent-2), var(--accent-2)) 100% 50% / 12px 1px; background-repeat: no-repeat; }
+html[data-workstation="06"] .btn:active:not(:disabled) { background: color-mix(in oklab, var(--accent-2) 30%, transparent); }
+
+/* ── 07 Machined Titanium: brushed slate bays, pills in recessed slots, one sheen along the edge ── */
+[data-workstation="07"] { --danger: #fca5a5; --bg: #1b1e22; --ink-1: #202429; --ink-2: #272c32; --ink-3: #3a4149; --fg: #eef2f6; --fg-dim: #c3ccd5; --fg-faint: #9ba6b1; --rule: rgba(220, 235, 255, 0.12); --rule-strong: rgba(220, 235, 255, 0.24);
+  --ws-panel: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px), linear-gradient(180deg, #30363d, #252a30); --ws-radius: 16px; --ws-radius-ctl: 999px;
+  --rg-h: 12px; --rg-tw: 26px; --rg-th: 14px; --rg-tb: linear-gradient(#f4f7fa, #aab4be); --rg-ts: 0 1px 3px #000; }
+[data-palette="magenta"][data-workstation="07"] { --accent: #8fb9e6; --accent-2: #cfe0f2; }
+html[data-workstation="07"] .panel { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.6), 0 12px 24px -16px #000; }
+html[data-workstation="07"] .range::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--accent) 0 var(--fill, 50%), transparent var(--fill, 50%)) 0 50% / 100% 4px no-repeat, #15181b; box-shadow: inset 0 2px 4px #000; }
+html[data-workstation="07"] .btn:not(.btn-primary, .btn-ghost, .btn-warn, .btn-danger) { background: linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, 0.28) 50%, transparent 60%) 130% 0 / 250% 100% no-repeat, linear-gradient(#3b424a, #2b3036);
+  transition: background-position calc(var(--ws-dur) * 2) var(--ws-ease), border-color var(--ws-dur) var(--ws-ease); }
+html[data-workstation="07"] .btn:not(.btn-primary, .btn-ghost, .btn-warn, .btn-danger):hover:not(:disabled) { background-position: -30% 0, 0 0; }
+html[data-workstation="07"] .btn:active:not(:disabled) { box-shadow: inset 0 2px 6px #000; }
+
+html:is([data-workstation="07"], [data-workstation="10"]) .sh-rail:not(.is-collapsed) { width: 200px; }
+
+/* ── 08 Ceramic Daylight: charcoal cards on daylight stone; text always sits on a card ── */
+[data-workstation="08"] { --danger: #fca5a5; --bg: #d8cfbf; --ink-1: #2b2621; --ink-2: #342e28; --ink-3: #4a423a; --fg: #f6efe3; --fg-dim: #d8cbb6; --fg-faint: #b1a48f; --rule: rgba(255, 240, 215, 0.12); --rule-strong: rgba(255, 240, 215, 0.24);
+  --ws-panel: linear-gradient(180deg, #37312b, #2c2722); --ws-radius: 20px; --ws-radius-ctl: 14px; --ws-glow: none;
+  --rg-h: 8px; --rg-tw: 20px; --rg-th: 20px; --rg-tb: radial-gradient(circle at 40% 30%, #fffaf0, #d9cdb9); --rg-ts: 0 2px 5px rgba(0, 0, 0, 0.55); }
+[data-palette="magenta"][data-workstation="08"] { --accent: #eb9a6c; --accent-2: #f2cfa4; }
+.ws-option[data-workstation="08"] { background: var(--ink-1); }
+.ws-option[data-workstation="08"] .ws-thumb i:not([data-area="view"]) { background: var(--ink-1); }
+html[data-workstation="08"] .panel { box-shadow: 0 10px 22px -12px rgba(60, 45, 25, 0.75), inset 0 1px 0 rgba(255, 245, 225, 0.12); }
+html[data-workstation="08"] :is(.panel-title, h1) { font-family: var(--font-title); text-transform: none; letter-spacing: 0; }
+html[data-workstation="08"] .panel-title { font-size: 15px; }
+html[data-workstation="08"] :is(.topbar, .sh-rail, .dock, .lay-bar) { background: var(--ink-1); }
+html[data-workstation="08"] .lay-bar { height: 32px; margin-bottom: 4px; padding: 0 6px 0 12px; border-radius: 12px; }
+html[data-workstation="08"] .lay-gutter:not(:hover, :focus-visible, .is-active)::before { background: rgba(70, 55, 35, 0.28); }
+html[data-workstation="08"] #main > div:not(:has(.lay-root)) { padding: 14px; border-radius: 20px; background: var(--ink-1); }
+html[data-workstation="08"] :focus-visible:is(.lay-gutter, main) { outline-color: #7a3d14; }
+html[data-workstation="08"] .btn:not(.btn-ghost) { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 245, 225, 0.2); }
+html[data-workstation="08"] .btn:active:not(:disabled) { box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5); }
+@media (min-width: 1024px) {
+  html[data-workstation="08"] .lay-col-left { flex-direction: row; padding: 0; overflow: hidden; }
+  html[data-workstation="08"] .lay-col-left > * { flex: 1 1 0; min-width: 0; overflow: hidden auto; }
+}
+
+/* ── 09 Modular Patch Rack: faceplates with screws, knurled faders, detented switches ── */
+[data-workstation="09"] { --bg: #0c0f0d; --ink-1: #121613; --ink-2: #191f1b; --ink-3: #2b352e; --fg: #e9f3ec; --fg-dim: #b5c6ba; --fg-faint: #8ba193; --rule: rgba(190, 230, 200, 0.12); --rule-strong: rgba(190, 230, 200, 0.26);
+  --ws-panel: linear-gradient(180deg, #1c231e, #151a17); --ws-radius: 2px; --ws-radius-ctl: 2px; --ws-rcap: 2px; --sw-r: 2px;
+  --rg-h: 4px; --rg-r: 0; --rg-tw: 18px; --rg-th: 20px; --rg-tr: 2px; --rg-tb: repeating-linear-gradient(90deg, #dfe9e2 0 1px, #56645b 1px 3px); --rg-ts: 0 0 0 1px #000; }
+[data-palette="magenta"][data-workstation="09"] { --accent: #ffb648; --accent-2: #7fe0a8; }
+html[data-workstation="09"] .panel { box-shadow: none; }
+html[data-workstation="09"] .panel-head { background: radial-gradient(circle at 7px 7px, #7d8c82 0 2px, transparent 2.5px), radial-gradient(circle at calc(100% - 7px) 7px, #7d8c82 0 2px, transparent 2.5px); }
+html[data-workstation="09"] .switch i { height: 13px; background: repeating-linear-gradient(90deg, #dfe9e2 0 1px, #56645b 1px 3px); }
+html[data-workstation="09"] .btn:active:not(:disabled) { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* ── 10 Monolith Brutalist: raw blocks, 2px lines, a 4px offset shadow that a press stamps flat ── */
+[data-workstation="10"] { --bg: #000; --ink-1: #000; --ink-2: #0d0d0d; --ink-3: #2b2b2b; --fg: #fff; --fg-dim: #d6d6d6; --fg-faint: #a3a3a3; --rule: rgba(255, 255, 255, 0.4); --rule-strong: #fff;
+  --ws-panel: #000; --ws-radius: 0px; --ws-radius-ctl: 0px; --ws-rcap: 0px; --sw-r: 0px; --ws-glow: none;
+  --rg-h: 8px; --rg-r: 0; --rg-tw: 16px; --rg-th: 22px; --rg-tr: 0; --rg-ts: none; }
+[data-palette="magenta"][data-workstation="10"] { --accent: #ffe500; --accent-2: #ffe500; }
+html[data-workstation="10"] .panel { border: 2px solid #fff; box-shadow: 4px 4px 0 #fff; }
+html[data-workstation="10"] .lay-col { gap: 18px; padding: 0 8px 6px 0; }
+html[data-workstation="10"] .panel-title { font-size: 15px; letter-spacing: -0.02em; color: #fff; }
+html[data-workstation="10"] .btn:not(.btn-ghost) { border: 2px solid #fff; box-shadow: 4px 4px 0 #8a8a8a; }
+html[data-workstation="10"] .btn:not(.btn-sm, .btn-icon, .btn-lg) { height: 2.75rem; font-weight: 900; }
+html[data-workstation="10"] .btn-lg { height: 3.5rem; font-size: 18px; font-weight: 900; }
+html[data-workstation="10"] .btn-primary { background: var(--accent); }
+html[data-workstation="10"] .btn-primary::before { display: none; }
+html[data-workstation="10"] .btn:active:not(:disabled) { padding-top: 6px; box-shadow: 1px 1px 0 #8a8a8a; }
+html[data-workstation="10"] .btn:has(+ .btn) { margin-right: 4px; }
+
+/* ── 11 Sumi & Washi: warm stone, ink rules instead of boxes, drawers that fade in like ink ── */
+[data-workstation="11"] { --bg: #1b1814; --ink-1: #211d18; --ink-2: #29241e; --ink-3: #3e372e; --fg: #efe7d8; --fg-dim: #c9bda7; --fg-faint: #a29680; --rule: rgba(235, 220, 190, 0.12); --rule-strong: rgba(235, 220, 190, 0.22);
+  --ws-panel: transparent; --ws-radius: 0px; --ws-radius-ctl: 2px; --ws-rcap: 2px; --ws-glow: none;
+  --rg-h: 1px; --rg-r: 0; --rg-tw: 12px; --rg-th: 12px; --rg-tb: var(--fg); --rg-ts: none; }
+[data-palette="magenta"][data-workstation="11"] { --accent: #e0694c; --accent-2: #e2cfa6; }
+html[data-workstation="11"] .panel { border-width: 1px 0 0; border-color: var(--rule-strong); box-shadow: none; }
+html[data-workstation="11"] .panel-head { border-bottom: 0; }
+html[data-workstation="11"] .panel-title { font-size: 15px; font-weight: 400; text-transform: none; letter-spacing: 0.01em; }
+html[data-workstation="11"] .btn:not(.btn-primary, .btn-danger, .btn-warn) { background: transparent; }
+html[data-workstation="11"] .btn-primary::before { display: none; }
+html[data-workstation="11"] .btn-primary { background: var(--accent); box-shadow: none; }
+html[data-workstation="11"] .btn:active:not(:disabled) { opacity: 0.65; }
+html[data-workstation="11"] .lay-rail { border-color: transparent; background: none; }
+html[data-workstation="11"] [data-lay-overlay] > .lay-col { animation: ws-ink var(--ws-dur) var(--ws-ease); }
+@keyframes ws-ink { from { opacity: 0; } }
+
+/* ── 12 Kinetic Blueprint: Prussian drafting grid, vernier sliders, registration marks, measured rulers ── */
+[data-workstation="12"] { --bg: #16283b; --ink-1: #1a2f45; --ink-2: #1f3750; --ink-3: #30506e; --fg: #eaf3fd; --fg-dim: #b7cee4; --fg-faint: #93b0cb; --rule: rgba(160, 205, 255, 0.18); --rule-strong: rgba(160, 205, 255, 0.36);
+  --ws-panel: #182c41; --ws-radius: 2px; --ws-radius-ctl: 2px; --ws-rcap: 2px; --sw-r: 2px; --ws-glow: none;
+  --rg-h: 12px; --rg-r: 0; --rg-tw: 9px; --rg-th: 18px; --rg-tr: 0; --rg-tb: linear-gradient(90deg, transparent 4px, var(--fg) 4px 5px, transparent 5px), rgba(160, 205, 255, 0.35); --rg-ts: 0 0 0 1px var(--fg); }
+[data-palette="magenta"][data-workstation="12"] { --accent: #6fc3ff; --accent-2: #ffd479; }
+html[data-workstation="12"] body { background-image: linear-gradient(rgba(160, 205, 255, 0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(160, 205, 255, 0.07) 1px, transparent 1px); background-size: 24px 24px; }
+html[data-workstation="12"] .panel { box-shadow: none; }
+html[data-workstation="12"] .panel::before { content: ''; position: absolute; inset: -4px; pointer-events: none; background:
+  linear-gradient(var(--fg-faint), var(--fg-faint)) 0 0 / 9px 1px, linear-gradient(var(--fg-faint), var(--fg-faint)) 0 0 / 1px 9px,
+  linear-gradient(var(--fg-faint), var(--fg-faint)) 100% 100% / 9px 1px, linear-gradient(var(--fg-faint), var(--fg-faint)) 100% 100% / 1px 9px; background-repeat: no-repeat; }
+html[data-workstation="12"] .range::-webkit-slider-runnable-track { background:
+  linear-gradient(var(--accent), var(--accent)) 0 100% / var(--fill, 50%) 2px no-repeat, repeating-linear-gradient(90deg, var(--fg-dim) 0 1px, transparent 1px 10%) 0 100% / 100% 9px no-repeat, repeating-linear-gradient(90deg, var(--fg-faint) 0 1px, transparent 1px 2%) 0 100% / 100% 5px no-repeat; }
+html[data-workstation="12"] .btn:active:not(:disabled) { box-shadow: inset 0 0 0 1px var(--accent-2); }
+@media (min-width: 1024px) {
+  html[data-workstation="12"] .lay-col-left { height: var(--lay-t); }
+  html[data-workstation="12"] .lay-rail-left .lay-rail-label { display: none; }
+  /* No media yet, so no timeline: the cast takes its place as well. */
+  html[data-workstation="12"] [data-lay-empty] > .lay-col-left { grid-column: l-start / tl-end; }
+  html[data-workstation="12"] [data-lay-empty] > .lay-g1 { display: none; }
+}
+
+/* High contrast draws its own colours: bring back the edges the styles replaced. */
+@media (forced-colors: active) {
+  .panel { border: 1px solid CanvasText !important; }
+  .btn { border: 1px solid ButtonText !important; }
+  .dial { display: none !important; }
+  .lay-vu > i { background: Highlight; }
+}

@@ -43,9 +43,17 @@ def list_presets():
 
 @router.post("/api/export/apply")
 def apply_export(payload: dict = Body(...)):
+    from api import _terms_refusal
+    refused = _terms_refusal()
+    if refused is not None:
+        return refused
     source = _resolve_output_path(payload.get("source"))
     if source is None:
         return JSONResponse(status_code=404, content={"message": "output file not found"})
+    from routes_output import sign_derived, unverified_source
+    reason = unverified_source([source])
+    if reason:
+        return JSONResponse(status_code=409, content={"message": reason})
     preset_key = payload.get("preset")
     preset = PRESETS.get(preset_key)
     if preset is None:
@@ -63,4 +71,8 @@ def apply_export(payload: dict = Body(...)):
     if not ok or not os.path.exists(dest):
         return JSONResponse(status_code=500, content={
             "message": "export failed — see the terminal log"})
+    try:
+        sign_derived([dest], sources=[source])
+    except RuntimeError as exc:
+        return JSONResponse(status_code=500, content={"message": f"exported, but it could not be signed: {exc}"})
     url = f"/outputs/{os.path.basename(dest)}"; return {"path": url, "url": url, "name": os.path.basename(dest), "absolute_path": dest}

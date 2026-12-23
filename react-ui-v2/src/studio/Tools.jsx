@@ -209,7 +209,7 @@ function BlendExport({ blend, frame }) {
       const index = studio.sourcesInfo.findIndex((source) => source.id === component.source_id);
       return index >= 0 ? sourceNameAt(studio, index) : component.source_id;
     }).filter(Boolean);
-    if (!confirmAuthorization('exporting this blended identity as a faceset', [labels.join(', ')])) return;
+    if (!await confirmAuthorization('exporting this blended identity as a faceset', [labels.join(', ')])) return;
     setBusy(true);
     try {
       const res = await postJSON('/api/identity/export_fsz', { recipe: { ...blend, enabled: true }, frame_index: keyed ? frameIndexOf(frame) : null, name: name.trim(), consent_attested: true }, { timeout: 0 });

@@ -3,6 +3,7 @@ import { ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, Play, Pause, Fl
 import { getJSON, postJSON } from '@engine/api';
 import { cutListDocument, downloadText } from '../engine/interchange';
 import { notify } from '../ui/controls';
+import { dragPointer } from '../ui/drag';
 import { useStudio, currentTarget, isVideoTarget } from '../engine/studio';
 import { timecode, frameUrl, hueOf } from './people';
 import FrameImg from '../ui/FrameImg';
@@ -113,20 +114,38 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
     setHover({ f, x: xOf(f) });
     if (scrubbing) setFrame(f);
   };
+  /** Arrow keys (Shift = 10), Home and End on a focused slider: `apply` gets the frame it moves to. */
+  const slideKeys = (value, { min, max, home = min, end = max }, apply) => (e) => {
+    const by = e.shiftKey ? 10 : 1;
+    const to = { ArrowRight: value + by, ArrowUp: value + by, ArrowLeft: value - by, ArrowDown: value - by, Home: home, End: end }[e.key];
+    if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    apply(clamp(to, min, max));
+  };
+  // A held key moves the handle on screen; the engine is told once, when the key is released.
+  const nudged = useRef(false);
+  const nudge = (next) => { nudged.current = true; setRangeLocal(next); };
+  const sendNudge = (which) => {
+    if (!nudged.current) return;
+    nudged.current = false;
+    setRange(which, which === 'start' ? range.a : range.b);
+  };
   const endScrub = () => { if (scrubbing) { setScrubbing(false); onScrub?.(false); } };
 
   const dragHandle = (which) => (e) => {
+    if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
-    const move = (ev) => {
-      const f = fOf(ev.clientX);
-      setRangeLocal((r) => (which === 'start' ? { ...r, a: Math.min(f, r.b) } : { ...r, b: Math.max(f, r.a) }));
-    };
-    const up = (ev) => {
-      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
-      const f = fOf(ev.clientX);
-      setRange(which, which === 'start' ? Math.min(f, range.b) : Math.max(f, range.a));
-    };
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    dragPointer(e, {
+      move: ({ x }) => {
+        const f = fOf(x);
+        setRangeLocal((r) => (which === 'start' ? { ...r, a: Math.min(f, r.b) } : { ...r, b: Math.max(f, r.a) }));
+      },
+      end: ({ x }) => {
+        const f = fOf(x);
+        setRange(which, which === 'start' ? Math.min(f, range.b) : Math.max(f, range.a));
+      },
+      cancel: () => setRangeLocal(range),
+    });
   };
 
   // Playback over raw frames (cheap GETs), swap preview when it stops.
@@ -141,7 +160,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
     const h = setInterval(() => {
       const f = useStudio.getState().frame;
       const end = range.b || total;
-      if (f >= end) { setPlaying(false); return; }
+      if (f >= end || document.hidden) { setPlaying(false); return; }
       if (f !== sent) { from = f; t0 = performance.now(); }    // the playhead was moved while playing
       sent = playbackFrame(from, performance.now() - t0, fps, end);
       setFrame(sent);
@@ -200,7 +219,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
         </button>
         <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Next frame" onClick={() => setFrame(frame + 1)}><ChevronRight size={16} /></button>
         <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="To out point" onClick={() => setFrame(range.b || total)}><ChevronsRight size={16} /></button>
-        <div className="ml-1 flex items-center gap-1.5 rounded-lg border border-[var(--rule-strong)] bg-black/50 px-2 py-1 font-mono text-[12px]">
+        <div className="tl-time ml-1 flex items-center gap-1.5 rounded-lg border border-[var(--rule-strong)] bg-black/50 px-2 py-1 font-mono text-[12px]">
           <span className="tnum text-white">{timecode(frame, fps)}</span>
           <span className="text-[var(--fg-faint)]">/</span>
           <span className="tnum text-[var(--fg-dim)]">{timecode(total, fps)}</span>
@@ -245,7 +264,8 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
       </div>
 
       {/* Strip + playhead + range */}
-      <div ref={strip} className="tl-strip flex" role="slider" tabIndex={0} aria-label="Timeline" aria-valuemin={1} aria-valuemax={total} aria-valuenow={frame}
+      <div className="tl-track">
+      <div ref={strip} className="tl-strip flex" role="slider" tabIndex={0} aria-label="Timeline" aria-valuemin={1} aria-valuemax={total} aria-valuenow={frame} onKeyDown={slideKeys(frame, { min: 1, max: total, home: range.a, end: range.b }, setFrame)}
         onPointerDown={startScrub} onPointerMove={moveScrub} onPointerUp={endScrub} onPointerLeave={() => setHover(null)} data-testid="timeline-strip">
         {thumbs.map((f) => <FrameImg key={`${sel}-${f}`} src={frameUrl(sel, f, 160)} loading="lazy" draggable={false} className="h-full min-w-0 flex-1 object-cover" />)}
         {video && (
@@ -253,18 +273,26 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
             <div className="tl-out" style={{ left: 0, width: xOf(range.a) }} />
             <div className="tl-out" style={{ left: xOf(range.b), right: 0 }} />
             <div className="tl-range" style={{ left: xOf(range.a), width: Math.max(2, xOf(range.b) - xOf(range.a)) }} />
-            <div data-handle className="tl-handle" style={{ left: xOf(range.a) - 6 }} onPointerDown={dragHandle('start')} role="slider" aria-label="In point" aria-valuenow={range.a} tabIndex={0} />
-            <div data-handle className="tl-handle" style={{ left: xOf(range.b) - 6 }} onPointerDown={dragHandle('end')} role="slider" aria-label="Out point" aria-valuenow={range.b} tabIndex={0} />
           </>
         )}
         {cuts.map((c) => <span key={`c${c}`} className="tl-cut" style={{ left: xOf(c) }} title={`Scene cut · frame ${c}`} />)}
         <div className="tl-playhead" style={{ left: xOf(frame) - 1 }} />
-        {hover && !scrubbing && video && (
-          <div className="tl-hover" style={{ left: clamp(hover.x, 70, w - 70) }}>
-            <img src={frameUrl(sel, hover.f, 240)} alt="" className="block h-[78px] w-[138px] object-cover" />
-            <div className="px-2 py-0.5 text-center font-mono text-[10.5px] text-white">{timecode(hover.f, fps)} · f{hover.f}</div>
-          </div>
-        )}
+      </div>
+      {/* Beside the strip, not inside it: a slider may not contain other controls, and the strip clips what leaves it. */}
+      {hover && !scrubbing && video && (
+        <div className="tl-hover" style={{ left: clamp(hover.x, 70, w - 70) }}>
+          <img src={frameUrl(sel, hover.f, 240)} alt="" className="block h-[78px] w-[138px] object-cover" />
+          <div className="px-2 py-0.5 text-center font-mono text-[10.5px] text-white">{timecode(hover.f, fps)} · f{hover.f}</div>
+        </div>
+      )}
+      {video && (
+        <>
+          <div data-handle className="tl-handle" style={{ left: xOf(range.a) - 6 }} onPointerDown={dragHandle('start')} onKeyDown={slideKeys(range.a, { min: 1, max: range.b }, (a) => nudge({ ...range, a }))} onKeyUp={() => sendNudge('start')} onBlur={() => sendNudge('start')}
+            role="slider" aria-label="In point" aria-valuemin={1} aria-valuemax={range.b} aria-valuenow={range.a} tabIndex={0} />
+          <div data-handle className="tl-handle" style={{ left: xOf(range.b) - 6 }} onPointerDown={dragHandle('end')} onKeyDown={slideKeys(range.b, { min: range.a, max: total }, (b) => nudge({ ...range, b }))} onKeyUp={() => sendNudge('end')} onBlur={() => sendNudge('end')}
+            role="slider" aria-label="Out point" aria-valuemin={range.a} aria-valuemax={total} aria-valuenow={range.b} tabIndex={0} />
+        </>
+      )}
       </div>
 
       {/* Scene keyframe markers: their own lane under the strip, clear of the In / Out handles. */}
@@ -312,7 +340,7 @@ export default function Timeline({ onScrub, collapsed = false, onToggleCollapsed
         <div className="mt-2 space-y-1" aria-label="Who appears when">
           {presence.slice(0, 6).map((p, i) => (
             <div key={p.person_id || i} className="flex items-center gap-2">
-              <span className="w-24 shrink-0 truncate text-[11px] font-medium" style={{ color: hueOf(i) }} title={p.name}>{p.name}</span>
+              <span className="w-24 shrink-0 truncate text-[11px] font-medium" style={{ color: `color-mix(in oklab, ${hueOf(i)} 80%, white)` }} title={p.name}>{p.name}</span>
               <div className="tl-lane flex-1" style={{ width: w }}>
                 {(p.intervals || []).map(([a, b], k) => (
                   <i key={k} style={{ left: `${((a - 1) / Math.max(1, total - 1)) * 100}%`, width: `${Math.max(0.4, ((b - a + 1) / total) * 100)}%`, background: hueOf(i), boxShadow: `0 0 8px ${hueOf(i)}` }} />

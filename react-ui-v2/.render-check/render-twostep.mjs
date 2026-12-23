@@ -5,10 +5,23 @@
  *
  *   * twoStepReducer: arm -> confirm commits only the armed digest, inside the timeout; else IDLE (stale);
  *   * cancel / tick clear an arm; ack and fail only move SUBMITTING;
+ *   * the motion governor's decisions, the spring curves against the closed form, the stage panes' requests;
  *   * pixelMath: image<->screen mapping under rotation, fit, crop and DPR (applied once), and rejection outside.
  */
 import { twoStepReducer, initialTwoStep, ARM_TIMEOUT_MS, IDLE, ARMED, SUBMITTING, ACK, ERROR } from '../src/engine/twoStep.js';
-import { screenToImage, imageToScreen, fitRect, toBacking } from '../src/studio/preview/pixelMath.js';
+import { screenToImage, imageToScreen, fitRect, toBacking, frameSize, RAW_WIDTH } from '../src/studio/preview/pixelMath.js';
+
+// The modules below read the browser when they load: give them an empty one.
+const none = () => {};
+const store = { getItem: () => null, setItem: none, removeItem: none };
+const root = { dataset: {}, style: { setProperty: none }, classList: { toggle: none, add: none, remove: none } };
+globalThis.localStorage = store;
+globalThis.window = { location: { origin: 'http://localhost', hash: '', search: '', protocol: 'http:', host: 'localhost' }, localStorage: store, sessionStorage: store, addEventListener: none, removeEventListener: none, matchMedia: () => ({ matches: false, addEventListener: none, removeEventListener: none }) };
+globalThis.document = { documentElement: root, addEventListener: none, removeEventListener: none, querySelector: () => null, hidden: false };
+const { governed, busyWith } = await import('../src/fx/motionGovernor.js');
+const { springEase } = await import('../src/ui/workstations.js');
+const { kindOf, optionsFor } = await import('../src/studio/preview/grid.js');
+const { FLICKER_HZ } = await import('../src/studio/preview/prefs.js');
 
 let failures = 0;
 const ok = (name, cond) => {
@@ -79,6 +92,60 @@ const css = { x: 50, y: 30 };
 ok('DPR scales a CSS point exactly once', same(toBacking(css, 2), { x: 100, y: 60 }));
 ok('DPR of 1 is the identity', same(toBacking(css, 1), css));
 ok('a bad DPR is rejected', toBacking(css, 0) === null && toBacking(css, NaN) === null);
+
+const long = run({ type: 'arm', digest: 'a', now: 0, ttl: 60_000 });
+ok('an arm with its own time limit keeps it, for the tick and for the confirm',
+  twoStepReducer(long, { type: 'tick', now: ARM_TIMEOUT_MS + 1 }).state === ARMED && twoStepReducer(long, { type: 'confirm', digest: 'a', now: 59_999 }).state === SUBMITTING
+  && twoStepReducer(long, { type: 'confirm', digest: 'a', now: 60_001 }).state === IDLE);
+
+// checkerboard: every cell centre lands on its own cell, also when the box is fractional and the picture is zoomed
+const cells = [];
+for (let j = 0; j < 9; j += 1) for (let i = 0; i < 16; i += 1) cells.push([i, j]);
+for (const [zoom, left, top] of [[1, 0, 0], [0.33, 10.5, 7.25], [3.7, -913.4, -222.8]]) {
+  const b = { left, top, width: 1920 * zoom, height: 1080 * zoom };
+  ok(`checkerboard at zoom ${zoom}: every press lands on the cell under it`, cells.every(([i, j]) => {
+    const p = screenToImage({ x: left + (i + 0.5) * 120 * zoom, y: top + (j + 0.5) * 120 * zoom }, b, 1920, 1080);
+    return p && Math.floor(p.x / 120) === i && Math.floor(p.y / 120) === j;
+  }));
+}
+for (const dpr of [1.25, 1.5, 2.625]) ok(`fractional DPR ${dpr} is applied once`, same(toBacking({ x: 8, y: 16 }, dpr), { x: 8 * dpr, y: 16 * dpr }));
+
+// a raw frame is sent at most RAW_WIDTH wide; what is drawn on it is saved in the pixels of the whole frame
+const size = (w, h, media) => { const r = frameSize(w, h, media); return `${r.w}x${r.h}`; };
+ok('a reduced 4K frame reports the clip\'s own size', size(RAW_WIDTH, 720, { width: 3840, height: 2160 }) === '3840x2160');
+ok('a phone clip stored lying down is measured upright', size(RAW_WIDTH, 2276, { width: 3840, height: 2160 }) === '2160x3840');
+ok('odd heights survive the server\'s rounding', size(RAW_WIDTH, 533, { width: 4096, height: 1706 }) === '4096x1706');
+ok('a picture that is not reduced keeps its size', size(1920, 1080, { width: 1920, height: 1080 }) === '1920x1080' && size(RAW_WIDTH, 720, { width: 1280, height: 720 }) === '1280x720');
+ok('another shape, or no known size, changes nothing', size(RAW_WIDTH, 720, { width: 3840, height: 1600 }) === '1280x720' && size(RAW_WIDTH, 720, {}) === '1280x720');
+
+// ---- the motion governor
+const is = (r, mode, why) => r.mode === mode && (why ? new RegExp(why).test(r.why || '') : r.why === null);
+ok('idle: what was asked for', is(governed('signature'), 'signature') && is(governed('quiet'), 'quiet') && is(governed('instant'), 'instant'));
+ok('reduced motion wins over every mode', is(governed('signature', { reduced: true }), 'instant', 'reduced motion') && is(governed('quiet', { reduced: true, busy: 'x' }), 'instant', 'reduced motion'));
+ok('a busy engine turns Signature into Quiet and says why', is(governed('signature', { busy: 'A render is running' }), 'quiet', 'render'));
+ok('a busy engine never adds motion to Quiet or Instant', is(governed('quiet', { busy: 'x' }), 'quiet') && is(governed('instant', { busy: 'x' }), 'instant'));
+ok('Performance mode is Quiet, with its reason', is(governed('signature', { lite: true }), 'quiet', 'Performance'));
+const idle = { processing: false, engineState: 'IDLE', online: true, held: false };
+ok('an idle engine holds nothing', busyWith(idle) === null && busyWith({ ...idle, engineState: undefined }) === null);
+ok('a render, a compile and a canary count as busy', busyWith({ ...idle, processing: true }) && busyWith({ ...idle, engineState: 'COMPILING_TRT' }) && busyWith({ ...idle, engineState: 'RUNNING_CANARY' }));
+ok('an engine that goes silent while busy stays busy', !!busyWith({ ...idle, online: false, processing: true }) && !!busyWith({ ...idle, online: false, held: true }));
+ok('an engine that goes silent while idle does not', busyWith({ ...idle, online: false }) === null);
+
+// ---- springs: the shipped curve against m e'' + c e' + k e = 0 solved in closed form
+const points = (motion) => { const s = springEase(motion); return { ms: s.ms, at: s.ease.slice(7, -1).split(', ').map(Number) }; };
+const [m, k] = [1, 400];
+const crit = points([m, k, 2 * Math.sqrt(k * m)]);
+const wn = Math.sqrt(k / m);
+ok('critically damped: e(t) = (1 + w t) e^(-w t) at every sample', crit.at.slice(1, -1).every((v, i) => {
+  const t = ((i + 1) / 20) * (crit.ms / 1000);
+  return Math.abs((1 - v) - (1 + wn * t) * Math.exp(-wn * t)) < 2e-3;
+}));
+ok('critically damped never overshoots', crit.at.every((v) => v <= 1));
+ok('every curve starts at 0, ends at 1 and is finite', [[1, 420, 32], [1, 260, 22], [1.4, 300, 34], [1, 100, 60]].every((s) => {
+  const p = points(s); return p.at[0] === 0 && p.at.at(-1) === 1 && p.at.every(Number.isFinite) && p.ms > 0;
+}));
+ok('the Stages grid is the engine\'s own four pictures, with nothing to configure', optionsFor(kindOf('stages'), {}).join() === 'original,swap,restore,final' && kindOf('stages').key === null);
+ok('the flicker compare never passes three flashes a second', Math.max(...FLICKER_HZ) <= 3);
 
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 globalThis.__RENDER_CHECK_FAILURES__ = failures;

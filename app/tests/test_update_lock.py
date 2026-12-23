@@ -157,11 +157,12 @@ class UpdateActivityLeaseTests(unittest.TestCase):
         import routes_autotune as autotune
 
         entry = SimpleNamespace(filename="target.mp4", startframe=0, endframe=100)
-        api = SimpleNamespace(_available_video_codecs=lambda: [])
+        api = SimpleNamespace(_available_video_codecs=lambda: [], _terms_refusal=lambda: None)
         with mock.patch.object(autotune, "is_running", return_value=False), \
                 mock.patch.object(autotune, "_progress", {"processing": False}), \
                 mock.patch.object(autotune, "_run_swap", mock.Mock()), \
                 mock.patch.object(autotune, "_last_payload", {"target": "target.mp4"}), \
+                mock.patch.object(autotune, "_last_project", "p1"), \
                 mock.patch.object(autotune, "_target_entry", return_value=(entry, None)), \
                 mock.patch.object(autotune, "_available_frames", return_value=120), \
                 mock.patch.object(autotune, "_admitted_providers", return_value=(["cuda"], [])), \
@@ -179,7 +180,7 @@ class UpdateActivityLeaseTests(unittest.TestCase):
         import routes_autotune as autotune
 
         entry = SimpleNamespace(filename="target.mp4", startframe=0, endframe=100)
-        api = SimpleNamespace(_available_video_codecs=lambda: [])
+        api = SimpleNamespace(_available_video_codecs=lambda: [], _terms_refusal=lambda: None)
         lease = mock.Mock()
         session = SimpleNamespace(run=lambda: {"status": "finished"})
         captured = {}
@@ -195,6 +196,7 @@ class UpdateActivityLeaseTests(unittest.TestCase):
                 mock.patch.object(autotune, "_progress", {"processing": False}), \
                 mock.patch.object(autotune, "_run_swap", mock.Mock()), \
                 mock.patch.object(autotune, "_last_payload", {"target": "target.mp4"}), \
+                mock.patch.object(autotune, "_last_project", "p1"), \
                 mock.patch.object(autotune, "_target_entry", return_value=(entry, None)), \
                 mock.patch.object(autotune, "_available_frames", return_value=120), \
                 mock.patch.object(autotune, "_admitted_providers", return_value=(["cuda"], [])), \
@@ -415,7 +417,8 @@ class UpdateActivityLeaseTests(unittest.TestCase):
                 queue._project_consent_refusal = None
                 queue._activate_target = None
                 generation = queue._generation
-                queue._loop(generation)
+                with mock.patch.object(queue, "_outputs_since", None):      # this render makes no file to look for
+                    queue._loop(generation)
                 self.assertTrue(saw_block.is_set())
                 self.assertEqual(queue._state(queue._queue["jobs"][0]), "COMPLETED")
                 self.assertIsNone(queue._queue["current"])

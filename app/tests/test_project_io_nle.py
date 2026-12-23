@@ -175,12 +175,12 @@ class ProjectIoTests(unittest.TestCase):
         machine = types.SimpleNamespace(
             execute_phase=lambda phase, fn, *args: events.append(("phase", phase.value, args)))
         cfg = object()
-        record = {"id": "headless-1", "output": {"directory": str(self.root / "out"),
-                                                 "filename": "clip.mp4"},
-                  "settings": {"payload": {"swap_model": "hyperswap",
-                                             "consent_attested": True}}}
         document = self.document()
-        document["id"] = "headless-1"
+        document.update(id="headless-1", settings={"swap_model": "hyperswap"},
+                        render={"directory": str(self.root / "out"), "filename": "clip.mp4"})
+        record = project_render._checkpoint_from_project(document, str(self.project), cfg)
+        record["settings"]["payload"]["consent_attested"] = True
+        payload = {k: v for k, v in record["settings"]["payload"].items() if k != "consent_attested"}
         self.project.write_text(json.dumps(document), encoding="utf-8")
         saved = (getattr(globals_, "output_path", None),
                  getattr(globals_, "_project_output_file", None))
@@ -204,8 +204,7 @@ class ProjectIoTests(unittest.TestCase):
                 "finalize", ("consent", "headless-1", False, "render"), "finalize", "recover",
                 ("phase", "MODEL_RUNTIME_INIT", (cfg,)), "finalize",
                 ("consent", "headless-1", False, "render"), "load"])
-            self.assertEqual(started, [("headless-1", {
-                "swap_model": "hyperswap", "_consent_operation": "render"},
+            self.assertEqual(started, [("headless-1", {**payload, "_consent_operation": "render"},
                 str(self.root / "out"))])
             self.assertEqual(globals_.output_path, str(self.root / "out"))
             self.assertEqual(globals_._project_output_file, "clip.mp4")
@@ -408,7 +407,7 @@ class ProjectIoTests(unittest.TestCase):
         fake_api = types.SimpleNamespace(
             _terms_refusal=lambda: None, _project_consent_scopes=_test_project_scopes,
             _authorize_project_consent=authorize)
-        record = {"id": "session-1", "checkpoint": {"segments": []}, "output": {}}
+        record = project_render._checkpoint_from_project(self.document(), str(self.project), object())
         events = []
         routes = types.SimpleNamespace(_load_into_runtime=mock.Mock())
         self.project.write_text(json.dumps(self.document()), encoding="utf-8")

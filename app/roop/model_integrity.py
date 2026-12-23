@@ -819,7 +819,7 @@ class IntegrityStatus:
             "byte_integrity_ok": bool(files) and all(
                 f.get("integrity_status") == "verified" for f in files),
             "strict_free_ready": bool(files) and phase == "ready" and all(
-                f.get("usable") is True for f in files),
+                f.get("usable") is True and f.get("admission_status") != "owner_local" for f in files),
             "files": files,
             "download_bytes_done": done,
             "download_bytes_total": total,
@@ -937,6 +937,7 @@ def verify_and_repair(models_dir: Optional[str] = None,
     The returned report -- and the splash -- say exactly what is wrong.
     """
     models_dir = models_dir or DEFAULT_MODELS_DIR
+    from roop import artifact_registry
     status = status or STATUS
     entries = manifest if manifest is not None else load_manifest()
     if download:
@@ -952,14 +953,16 @@ def verify_and_repair(models_dir: Optional[str] = None,
             results[entry.file] = "corrupt"
             continue
         admitted = _strict_free_admitted(path)
+        # Approved by the owner for this PC (ROOP_OWNER_LOCAL_RIGHTS): usable, never STRICT_FREE, never downloaded.
+        owner_local = admitted and not artifact_registry.is_admitted_path(path)
         admission_error = "STRICT_FREE rights admission is blocked."
-        if admitted:
+        if admitted and not owner_local:
             try:
                 require_admitted_entry(entry, path)
             except DownloadError as exc:
                 admitted = False
                 admission_error = str(exc)
-        admission = "admitted" if admitted else "blocked"
+        admission = "owner_local" if owner_local else "admitted" if admitted else "blocked"
         status.update(entry.file, admission_status=admission)
         if os.path.isfile(path):
             status.update(entry.file, status="verifying", bytes_done=0)
@@ -982,7 +985,7 @@ def verify_and_repair(models_dir: Optional[str] = None,
                 continue
             log("[ModelIntegrity] %s FAILED its SHA256 check (got %s, expected %s)"
                 % (entry.file, digest[:16], entry.sha256[:16]))
-            if not download or not admitted:
+            if not download or not admitted or owner_local:
                 status.update(
                     entry.file,
                     status="corrupt",
@@ -1056,8 +1059,10 @@ def verify_and_repair(models_dir: Optional[str] = None,
             messages.append("Unverified models: " + ", ".join(unverified))
         status.finish("degraded", "; ".join(messages))
     else:
-        status.finish("ready", "All %d model files are byte-verified and STRICT_FREE-admitted"
-                      % len(results))
+        owned = sum(row.get("admission_status") == "owner_local" for row in file_rows.values())
+        status.finish("ready", "All %d model files are byte-verified; %d approved by the owner for this PC only"
+                      % (len(results), owned) if owned else
+                      "All %d model files are byte-verified and STRICT_FREE-admitted" % len(results))
     byte_integrity_ok = bool(results) and all(
         file_rows.get(name, {}).get("integrity_status") == "verified"
         for name in results

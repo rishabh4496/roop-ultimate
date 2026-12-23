@@ -1898,6 +1898,7 @@ async function startServer() {
   app.get('/api/jobs/active', (req, res) => res.json({ jobs: [] }));
   app.get('/api/projects', (req, res) => res.json({ projects: [] }));
   app.post('/api/projects/:action', (req, res) => res.json({ ok: true }));
+  app.post('/api/projects/:id/consent/revoke', (req, res) => res.json({ project_id: req.params.id, revoked_record_ids: [], disabled_queue_jobs: [] }));
   app.get('/api/faceset/library', (req, res) => res.json({ items: [] }));
   app.post('/api/faceset/library/:action', (req, res) => res.json({ ok: true }));
   app.get('/api/update/check', (req, res) => res.json({
@@ -2589,6 +2590,32 @@ async function startServer() {
     wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(data, 40);
     res.type('audio/wav').send(wav);
   });
+
+  // The engine's shape (app/roop/engine_inventory.py): one choice of each family that cannot run, the rest not checked.
+  app.get('/api/models/engines', (_req, res) => {
+    const file = (name: string, state: string, rights: string) => ({ file: name, state, rights, sha256: 'b'.repeat(64) });
+    const ready = (name: string, f?: string) => ({ name, state: 'ready', reason: '', files: f ? [file(f, 'ready', 'STRICT_FREE')] : [] });
+    res.json({
+      swap_engines: [
+        ready('inswapper', 'inswapper_128.onnx'), ready('hyperswap_1a_256', 'hyperswap_1a_256.onnx'), ready('realswap', 'hififace_unofficial_256.onnx'),
+        { name: 'simswap', state: 'unavailable', reason: 'simswap_256.onnx: rights not approved', files: [file('simswap_256.onnx', 'blocked', 'BLOCKED')] },
+      ],
+      families: {
+        selected_enhancer: [ready('None'), ready('GFPGAN', 'GFPGANv1.4.onnx'), { name: 'GPEN 1024', state: 'unavailable', reason: 'gpen_bfr_1024.onnx: not installed', files: [file('gpen_bfr_1024.onnx', 'missing', 'BLOCKED')] }],
+        mask_engine: [ready('None'), ready('DFL XSeg', 'xseg.onnx')], detector_engine: [ready('scrfd', 'buffalo_l/det_10g.onnx')], recognizer: [ready('default', 'buffalo_l/w600k_r50.onnx')],
+      },
+    });
+  });
+  app.get('/api/provenance/receipt', (_req, res) => res.json({ status: 'ok', enabled: true }));
+  app.post('/api/provenance/verify', (_req, res) => res.json({
+    status: 'VERIFIED_TRUSTED_KEY_AND_CONTENT', verified: true, content_verified: true, trusted: true, reason: '',
+    manifest: { sha256: 'c'.repeat(64), size_bytes: 18_400_000, settings: { export: {
+      kind: 'video', frames: 180, audio_samples: 288_000, audio_rate: 48_000, timing: { against: 'source', max_error_ms: 0 },
+      notes: ["only the first of the source's 2 audio tracks is in the output"] } } },
+    media: { codec: 'h264', width: 1920, height: 1080, fps: 30, frames: 180, rotation: 0, duration_s: 6, audio_codec: 'aac' },
+  }));
+  app.get('/api/quality/exceptions', (_req, res) => res.json({ videos: [] }));
+  app.get('/api/reviews', (_req, res) => res.json({ reviews: [], keep: 50 }));
 
   // ── Models Integrity ────────────────────────────────────────────────
   app.get('/api/models/integrity', (req, res) => {

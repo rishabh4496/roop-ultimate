@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { getJSON, postJSON, timeoutFor } from '@engine/api';
+import { sendOnce } from '@engine/sendOnce';
 import useTelemetrySocket from '@engine/useTelemetrySocket';
 import { setRunTelemetry, setPipelineTelemetry, setDashboardTelemetry, clearEngineTelemetry } from '@engine/store/telemetryStore';
 import { usePipelineStatusSocket } from '@engine/usePipelineStatus';
@@ -21,15 +22,14 @@ import { consentScope, confirmAuthorization } from './consent';
 
 export { consentScope, confirmAuthorization } from './consent';
 
-// P5A: the highest /api/progress snapshot accepted so far. A poll that arrives after a newer one
-// (out-of-order response) is dropped instead of merged over fresher state.
+// P5A: the newest status accepted so far, from the poll or the socket (the engine numbers both in one
+// sequence). One that arrives after a newer one is not merged over fresher state.
 let heldSnapshot = null;
-const acceptPoll = (pr) => {
-  if (!Number.isInteger(pr.snapshot_seq)) return true; // older backend without a seq
-  const next = { seq: pr.snapshot_seq, generation: pr.snapshot_epoch };
-  if (!acceptSnapshot(heldSnapshot, next)) return false;
-  heldSnapshot = next;
-  return true;
+const isNewest = (status) => {
+  if (!Number.isInteger(status.snapshot_seq)) return true; // older backend without a seq
+  const next = acceptSnapshot(heldSnapshot, { seq: status.snapshot_seq, generation: status.snapshot_epoch });
+  if (next) heldSnapshot = next;
+  return !!next;
 };
 
 // Spelled out (not `/api/${action}`) so every endpoint this client calls can be found by name.
@@ -54,9 +54,13 @@ export function outputPath(o) {
   return '';
 }
 
+// When the engine last answered, by the poll or the socket. Kept outside the store: it changes with every message.
+let heard = 0;
+
 export const useRun = create((set, get) => ({
   progress: IDLE,
   online: true,
+  heardAt: 0,             // set when the engine goes silent: when it was last heard
   socket: false,
   busy: '',
 
@@ -64,14 +68,20 @@ export const useRun = create((set, get) => ({
 
   start: async () => {
     if (get().busy || get().progress.processing) return false;
-    const st = useStudio.getState();
     set({ busy: 'start' });
     try {
+      // The engine reads some settings from its own copy, so nothing starts on one it does not have.
+      const unsaved = await useStudio.getState().settle();
+      if (unsaved.length) {
+        notify(`Not started: ${unsaved.join(', ')} not saved. Press Start to try again, or undo the change.`, 'error');
+        return false;
+      }
+      const st = useStudio.getState();
       const queue = await getJSON('/api/queue');
       if (queue.running) return false;
       if (queue.jobs?.some((job) => RUNNABLE_STATES.includes(jobState(job)))) {
         const jobs = queue.jobs.filter((job) => RUNNABLE_STATES.includes(jobState(job)));
-        if (!confirmAuthorization('starting the queued render(s)', jobs.map((job) => consentScope(job, st)))) return false;
+        if (!await confirmAuthorization('starting the queued render(s)', jobs.map((job) => consentScope(job, st)))) return false;
         await postJSON('/api/queue/start', { consent_attested: true });
         return true;
       }
@@ -87,16 +97,20 @@ export const useRun = create((set, get) => ({
           ...job,
           payload: { ...job.payload, consent_attested: true },
         }));
-        if (!confirmAuthorization('rendering the queued pieces', jobs.map((job) => consentScope(job, st)))) return false;
-        await postJSON('/api/queue/add_batch', { jobs });
+        if (!await confirmAuthorization('rendering the queued pieces', jobs.map((job) => consentScope(job, st)))) return false;
+        await sendOnce('/api/queue/add_batch', { jobs }, (b) => postJSON('/api/queue/add_batch', b));
         await postJSON('/api/queue/start', { consent_attested: true });
         termLog(`render queued as ${plan.pieces.length} piece(s) for scene overrides / curves`, 'ok', 'run');
         notify(`Rendering in ${plan.pieces.length} piece${plan.pieces.length === 1 ? '' : 's'} (scene overrides / curves) - see Batch`);
         return true;
       }
       const body = buildEnginePayload(st);
-      if (!confirmAuthorization('rendering this target', [consentScope(body, st)])) return false;
-      await postJSON('/api/swap', { ...body, consent_attested: true }, { timeout: 0 });
+      if (!await confirmAuthorization('rendering this target', [consentScope(body, st)])) return false;
+      const res = await sendOnce('/api/swap', { ...body, consent_attested: true }, (b) => postJSON('/api/swap', b, { timeout: 0 }));
+      if (res?.replayed) {
+        notify('The engine had already started this render, so it was not started twice', 'info');
+        return true;
+      }
       get().merge({ processing: true, paused: false, pause_requested: false, stop_requested: false, error: null, desc: 'Starting…' });
       termLog(`render started · ${st.targets[st.selectedTarget]?.name || 'target'} · ${st.settings?.swap_model}`, 'ok', 'run');
       return true;
@@ -109,7 +123,9 @@ export const useRun = create((set, get) => ({
     if (action === 'resume') {
       const studio = useStudio.getState();
       const resumeBody = buildEnginePayload(studio);
-      if (!confirmAuthorization('resuming this render', [consentScope(resumeBody, studio)])) return;
+      if (!await confirmAuthorization('resuming this render', [consentScope(resumeBody, studio)])) return;
+      const now = get();
+      if (now.busy || !now.progress.processing || now.progress.started_at !== before.started_at) return; // it ended while the question was open
     }
     set({ busy: action });
     try {
@@ -146,6 +162,8 @@ export function useRunSync() {
   const telemetryRevision = useRef(0);
   const onFrame = useCallback((frame) => {
     if (!frame || !['progress', 'hello', 'heartbeat'].includes(frame.event)) return;
+    heard = Date.now();
+    if (!isNewest(frame)) return;
     telemetryRevision.current += 1;
     setRunTelemetry(frame);
     setPipelineTelemetry(frame);
@@ -181,15 +199,17 @@ export function useRunSync() {
         const pr = await getJSON('/api/progress', { timeout: 8000 });
         if (!alive) return;
         fails = 0;
+        heard = Date.now();
         useRun.setState({ online: true });
-        if (!acceptPoll(pr)) return;
         const current = useRun.getState().progress;
-        if (revision !== telemetryRevision.current && pr.started_at === current.started_at && pr.processing === current.processing) {
+        const behind = !isNewest(pr) || revision !== telemetryRevision.current;
+        // The socket is ahead: only what it does not carry is taken from the poll.
+        if (behind && pr.started_at === current.started_at && pr.processing === current.processing) {
           const { log, parts, runtime, output, duration_s } = pr;
           useRun.getState().merge({ log, parts, runtime, output, duration_s });
           return;
         }
-        if (revision !== telemetryRevision.current) return;
+        if (behind) return;
         const counts = pr.runtime?.frame_progress;
         setRunTelemetry(pr.processing ? {
           ...pr,
@@ -200,7 +220,7 @@ export function useRunSync() {
       } catch {
         if (!alive) return;
         fails += 1;
-        if (fails >= 3) useRun.setState({ online: false });
+        if (fails >= 3) useRun.setState({ online: false, heardAt: heard });
       } finally {
         polling = false;
       }

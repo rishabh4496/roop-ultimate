@@ -24,7 +24,11 @@ ok('an unknown state is null, not "complete"', jobPhase('DONE') === null && jobP
 ok('the first snapshot is accepted', acceptSnapshot(null, { seq: 1, generation: 'a' }));
 ok('a newer snapshot of the same generation is accepted', acceptSnapshot({ seq: 1, generation: 'a' }, { seq: 2, generation: 'a' }));
 ok('a stale or repeated snapshot is dropped', !acceptSnapshot({ seq: 2, generation: 'a' }, { seq: 2, generation: 'a' }) && !acceptSnapshot({ seq: 2, generation: 'a' }, { seq: 1, generation: 'a' }));
-ok('another generation is dropped', !acceptSnapshot({ seq: 2, generation: 'a' }, { seq: 9, generation: 'b' }));
+const restarted = acceptSnapshot({ seq: 900, generation: 'a' }, { seq: 1, generation: 'b' });
+ok('a restarted engine is followed, although its count starts again', restarted?.generation === 'b' && restarted.seq === 1);
+ok('a late answer from before the restart is dropped', !acceptSnapshot(restarted, { seq: 901, generation: 'a' }));
+const again = acceptSnapshot(restarted, { seq: 1, generation: 'c' });
+ok('after two restarts, a late answer from the first process is still dropped', again?.generation === 'c' && !acceptSnapshot(again, { seq: 902, generation: 'a' }));
 ok('a snapshot without an integer seq is dropped', !acceptSnapshot(null, { generation: 'a' }) && !acceptSnapshot(null, null));
 
 const base = { targetMediaId: 't1', frame: 12, selectionVersion: 3, previewRevision: 7 };

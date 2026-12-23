@@ -50,7 +50,7 @@ export function liveConsentScope(form, target, studio) {
 
 /** The UI's existing prompt may pass an explicit true; direct hook callers must confirm here. */
 export async function requestLiveCameraStart({ form, target, audioIn, audioOut, studio, consentAttested = false }) {
-  if (consentAttested !== true && !confirmAuthorization('starting live face swapping', [liveConsentScope(form, target, studio)])) {
+  if (consentAttested !== true && !await confirmAuthorization('starting live face swapping', [liveConsentScope(form, target, studio)])) {
     return { cancelled: true };
   }
   const body = {

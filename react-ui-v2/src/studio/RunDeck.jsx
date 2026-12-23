@@ -7,7 +7,7 @@ import { useStudio, currentTarget } from '../engine/studio';
 import { useRun, outputLabel, outputPath } from '../engine/run';
 import { useRunPrefs, setNotifyOptIn } from '../engine/runStats';
 import QualityReport from '../ui/QualityReport';
-import { readiness, buildQueueJob, inOutOf, sourceNameAt } from '../engine/payload';
+import { readiness, buildQueueJob, clipFxOf, inOutOf, renderPlan, sourceNameAt } from '../engine/payload';
 import { NumberTicker } from '../fx/effects';
 import { notify, Switch } from '../ui/controls';
 import Preflight from './Preflight';
@@ -26,12 +26,12 @@ const fmtEta = (ms) => {
 };
 
 /** Progress ring: an SVG arc in the accent gradient. */
-function Ring({ fraction, size = 84 }) {
+function Ring({ fraction, still = false, size = 84 }) {
   const r = size / 2 - 6;
   const c = 2 * Math.PI * r;
   const f = fraction == null ? 0.25 : Math.max(0, Math.min(1, fraction));
   return (
-    <svg width={size} height={size} className={fraction == null ? 'animate-spin' : ''} style={{ animationDuration: '2.4s' }} aria-hidden="true">
+    <svg width={size} height={size} className={fraction == null && !still ? 'animate-spin' : ''} style={{ animationDuration: '2.4s' }} aria-hidden="true">
       <defs>
         <linearGradient id="ring-grad" x1="0" x2="1" y1="0" y2="1">
           <stop offset="0" stopColor="var(--accent)" /><stop offset="1" stopColor="var(--accent-2)" />
@@ -164,6 +164,12 @@ export default function RunDeck() {
     targetFacesInfo: s.targetFacesInfo, faceMapping: s.faceMapping, selTargetFace: s.selTargetFace, selectedTargetPersonId: s.selectedTargetPersonId,
     targetMediaId: s.targetMediaId, selectedReferenceFaceId: s.selectedReferenceFaceId,
   })));
+  // The plan is only worked out for a clip that has overrides or curves: this runs on every store change.
+  const clears = useStudio((s) => {
+    if (!s.settings?.clear_output) return false;
+    const fx = clipFxOf(s);
+    return !(fx.overrides?.length || Object.keys(fx.curves || {}).length) || !renderPlan(s).has;
+  });
   const queue = useQueue({ notify });
   const p = useRun((r) => r.progress);
   useCollectFrameTiming(!!p.processing);
@@ -175,6 +181,8 @@ export default function RunDeck() {
   const total = useTelemetryStore((s) => selectRenderProgress(s).total);
   const fps = useTelemetryStore((s) => selectRenderProgress(s).fpsNow);
   const etaMs = useTelemetryStore((s) => selectRenderProgress(s).etaMs);
+  const online = useRun((r) => r.online);
+  const heardAt = useRun((r) => r.heardAt);
   const why = readiness(view);
   const target = view.targets[view.selectedTarget] || null;
 
@@ -188,11 +196,13 @@ export default function RunDeck() {
 
   if (p.processing) {
     const paused = p.paused || p.pause_requested;
+    const now = !online ? 'no answer' : p.stop_requested ? 'stopping' : p.paused ? 'paused' : p.pause_requested ? 'pausing' : 'live';
     return (
-      <Section id="run" title="Render" pinned accent={`${p.stop_requested ? 'stopping' : paused ? 'paused' : 'live'}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ''}`} beam={!paused} data-testid="run-deck">
+      <Section id="run" title="Render" pinned accent={`${now}${fraction != null ? ` ${Math.round(fraction * 100)}%` : ''}`} beam={now === 'live'} data-testid="run-deck">
+        {!online && <div className="st-note st-note-warn mb-2" role="status" data-testid="run-stale">These numbers are old: the engine was last heard at {heardAt ? new Date(heardAt).toLocaleTimeString() : 'an unknown time'}. The render may still be running.</div>}
         <div className="st-run-head">
           <div className="relative grid place-items-center">
-            <Ring fraction={fraction} />
+            <Ring fraction={fraction} still={now !== 'live'} />
             <span className="absolute font-mono text-[15px] font-semibold text-white">
               {fraction == null ? '…' : <NumberTicker value={fraction * 100} suffix="%" />}
             </span>
@@ -231,6 +241,13 @@ export default function RunDeck() {
       {!why && <RunEstimate />}
       {!why && <Preflight />}
       {p.error && !why && <div className="mb-3 rounded-xl border border-[var(--rule-strong)] p-2 text-[12px] text-[var(--danger)]">Last render: {p.error}</div>}
+      {/* A batch, and a render cut into pieces, run as queue jobs, and those never empty the folder. */}
+      {!why && !queue.pending.length && clears && (
+        <div className="st-note st-note-warn mb-3" role="note" data-testid="run-clears">
+          <span className="min-w-0 flex-1">Start deletes your earlier renders first: the output folder is emptied.</span>
+          <button type="button" className="btn btn-sm" onClick={() => useStudio.getState().setSetting('clear_output', false)}>Keep my files</button>
+        </div>
+      )}
       <Ctl label="Start render">
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-primary btn-lg flex-1" onClick={start} disabled={!!busy || queue.busy || queue.running || (!!why && !queue.pending.length)} data-testid="run-start"

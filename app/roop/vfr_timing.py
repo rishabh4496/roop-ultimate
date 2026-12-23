@@ -23,7 +23,6 @@ stream-copied; the un-trimmed case is sample-exact.
 """
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 from dataclasses import dataclass
@@ -49,6 +48,11 @@ class SourceTiming:
     @property
     def frames(self) -> int:
         return len(self.pts)
+
+    @property
+    def needs_times(self) -> bool:
+        """``frame / fps`` is not where this clip's frames are: uneven frames, or a picture that starts after the sound."""
+        return self.is_vfr or (bool(self.pts) and self.pts[0] > GRID_TOLERANCE_S)
 
     def summary(self) -> Dict[str, Any]:
         steps = [float(b - a) * 1000.0 for a, b in zip(self.pts, self.pts[1:])]
@@ -95,22 +99,34 @@ def probe_source_timing(path: str) -> Optional[SourceTiming]:
     timing = None
     try:
         from roop.ffmpeg_path import ffprobe_binary
-        out = subprocess.run(
+        # One line per packet, read as it comes: an hour of video is hundreds of thousands of them.
+        proc = subprocess.Popen(
             [ffprobe_binary(), "-v", "error", "-select_streams", "v:0", "-show_entries",
-             "stream=r_frame_rate,avg_frame_rate,time_base:packet=pts,dts", "-of", "json", path],
-            capture_output=True, text=True, timeout=120).stdout
-        blob = json.loads(out or "{}")
-        stream = (blob.get("streams") or [{}])[0]
-        tb = _frac(stream.get("time_base"))
+             "stream=r_frame_rate,avg_frame_rate,time_base:packet=pts,dts,flags:format=start_time", "-of", "compact", path],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            creationflags=0x08000000 if os.name == "nt" else 0)
+        stream: Dict[str, str] = {}
         ticks: List[int] = []
-        for pkt in blob.get("packets") or []:
-            v = pkt.get("pts")
-            if v in (None, "N/A"):
-                v = pkt.get("dts")
-            if v not in (None, "N/A"):
-                ticks.append(int(v))
+        file_start = Fraction(0)
+        with proc:
+            for line in proc.stdout:
+                kind, _, rest = line.strip().partition("|")
+                row = dict(part.partition("=")[::2] for part in rest.split("|"))
+                if kind == "packet":
+                    v = row.get("pts") if row.get("pts") not in (None, "N/A") else row.get("dts")
+                    # "D": hidden by the edit list of a clip cut without re-encoding; no decoder delivers it.
+                    if v not in (None, "N/A") and "D" not in row.get("flags", ""):
+                        ticks.append(int(v))
+                elif kind == "stream":
+                    stream = row
+                elif kind == "format" and row.get("start_time") not in (None, "N/A"):
+                    file_start = Fraction(row["start_time"])
+        if proc.returncode != 0:
+            raise ValueError("ffprobe could not read the packets")
+        tb = _frac(stream.get("time_base"))
         if tb > 0 and ticks:
-            pts = tuple(t * tb for t in sorted(ticks))
+            # Counted from the file's start, as ffmpeg's seeks and muxes count (a transport stream starts at 1.4 s).
+            pts = tuple(t * tb - file_start for t in sorted(ticks))
             r, avg = _frac(stream.get("r_frame_rate")), _frac(stream.get("avg_frame_rate"))
             if avg == 0 and len(pts) > 1 and pts[-1] > pts[0]:
                 avg = Fraction(len(pts) - 1) / (pts[-1] - pts[0])
@@ -168,7 +184,7 @@ def audio_window(video_path: str, trim_start: Optional[int], trim_end: Optional[
     """Where a trimmed audio cut must start and how long it runs, from the TRUE timestamps. None = not a VFR clip (or
     the range does not fit the timestamps): the caller keeps its ``frame / constant_fps`` arithmetic."""
     timing = probe_source_timing(video_path)
-    if timing is None or not timing.is_vfr:
+    if timing is None or not timing.needs_times:
         return None
     span = _slice(timing, trim_start, trim_end)
     if span is None:
@@ -176,13 +192,31 @@ def audio_window(video_path: str, trim_start: Optional[int], trim_end: Optional[
     lo, hi = span
     last_step = (timing.pts[hi] - timing.pts[hi - 1]) if hi < timing.frames else (
         (timing.pts[hi - 1] - timing.pts[hi - 2]) if hi - lo > 1 else 1 / timing.avg_frame_rate)
-    start = float(timing.pts[lo])
-    duration = float(timing.pts[hi - 1] + last_step - timing.pts[lo]) if trim_end is not None else None
+    begin = timing.pts[lo] if lo > 0 else Fraction(0)       # untrimmed: the sound plays from the file's start
+    start = float(begin)
+    duration = float(timing.pts[hi - 1] + last_step - begin) if trim_end is not None else None
     return AudioWindow(start_s=start, duration_s=duration)
 
 
-def retime_intermediate(intermediate: str, video_source: str, trim_start: Optional[int], frames: int) -> Dict[str, Any]:
+def source_times(timing: SourceTiming, trim_start: Optional[int], frames: int) -> Optional[List[Fraction]]:
+    """Where the first ``frames`` rendered frames belong, or None when the range does not fit the source.
+
+    A trimmed render starts its own timeline at its first frame (its audio is cut from there); an untrimmed one keeps
+    the source's start offset, so sound and picture stay as far apart as in the source."""
+    lo = int(trim_start or 0)
+    if lo < 0 or lo + frames > timing.frames:
+        return None
+    window = timing.pts[lo:lo + frames]
+    base = window[0] if lo > 0 else Fraction(0)
+    return [p - base for p in window]
+
+
+def retime_intermediate(intermediate: str, video_source: str, trim_start: Optional[int], frames: int,
+                        steps: int = 1) -> Dict[str, Any]:
     """Re-stamp the intermediate's ``frames`` video samples at the source's timestamps (in place, atomically).
+
+    ``steps`` > 1: the file holds ``steps - 1`` in-between frames after each source frame (frame interpolation); they are
+    spread evenly over the gap they fill.
 
     Always returns a report dict; never raises. ``retimed`` is False with a ``reason`` whenever the intermediate was
     left exactly as it was."""
@@ -193,37 +227,53 @@ def retime_intermediate(intermediate: str, video_source: str, trim_start: Option
             report["reason"] = "the source's timestamps could not be read"
             return report
         report.update(timing.summary())
-        if not timing.is_vfr:
+        lo = int(trim_start or 0)
+        if not (timing.is_vfr or (lo == 0 and timing.needs_times)):
             report["reason"] = "constant frame rate: nothing to re-stamp"
             return report
-        lo = int(trim_start or 0)
-        if lo < 0 or lo + frames > timing.frames:
-            report["reason"] = f"the range ({lo}..{lo + frames}) does not fit the source's {timing.frames} timestamps"
+        source_frames = (frames - 1) // steps + 1
+        targets = source_times(timing, lo, source_frames)
+        if targets is None:
+            report["reason"] = f"the range ({lo}..{lo + source_frames}) does not fit the source's {timing.frames} timestamps"
             return report
+        if steps > 1:
+            targets = [a + (b - a) * k / steps for a, b in zip(targets, targets[1:]) for k in range(steps)] + targets[-1:]
         from roop import mp4_timing
-        window = timing.pts[lo:lo + frames]
-        # A trimmed render starts its own timeline at its first frame (its audio is cut from there); an untrimmed one
-        # keeps the source's start offset so the A/V relation is the source's.
-        base = window[0] if lo > 0 else Fraction(0)
-        targets = [p - base for p in window]
-        have = mp4_timing.read_track(intermediate)[2].samples
-        if have != frames:
-            report["reason"] = f"the intermediate has {have} video samples, expected {frames}"
-            return report
-        tmp = intermediate + ".vfr.mp4"
+        from roop.util_ffmpeg import run_ffmpeg
+        tmp, as_mp4 = intermediate + ".vfr.mp4", intermediate + ".vfr.in.mp4"
+        back = intermediate + ".vfr" + os.path.splitext(intermediate)[1]
+        other = not intermediate.lower().endswith((".mp4", ".mov", ".m4v"))
         try:
-            mp4_timing.retime(intermediate, tmp, targets)
+            # Only an MP4's times can be rewritten exactly; an MKV or WebM goes through one, as a stream copy. An AVI has none.
+            if other and not (intermediate.lower().endswith((".mkv", ".webm")) and run_ffmpeg(
+                    ["-i", intermediate, "-map", "0:v:0", "-c", "copy", as_mp4])):
+                report["reason"] = "this video format cannot carry the source's timestamps"
+                return report
+            stamped = as_mp4 if other else intermediate
+            have = mp4_timing.read_track(stamped)[2].samples
+            if have != frames:
+                report["reason"] = f"the intermediate has {have} video samples, expected {frames}"
+                return report
+            mp4_timing.retime(stamped, tmp, targets)
             got = mp4_timing.presentation_seconds(tmp)
-            worst = max(abs(float(g - t)) for g, t in zip(got, targets))
-            if len(got) != len(targets) or worst > 1e-4:
+            # A late start is an edit in whole milliseconds, which moves every frame alike; the frames keep their distances.
+            shift = got[0] - targets[0]
+            worst = max(abs(float(g - t - shift)) for g, t in zip(got, targets))
+            if len(got) != len(targets) or worst > 1e-4 or abs(shift) > GRID_TOLERANCE_S:
                 raise mp4_timing.Mp4Error(f"re-read timestamps differ from the targets by {worst * 1000:.4f} ms")
-            os.replace(tmp, intermediate)
+            if other:
+                if not run_ffmpeg(["-copyts", "-i", tmp, "-map", "0:v:0", "-c", "copy", back]):
+                    raise mp4_timing.Mp4Error("the re-stamped video could not be written back")
+                os.replace(back, intermediate)
+            else:
+                os.replace(tmp, intermediate)
         finally:
-            if os.path.exists(tmp):
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
+            for path in (tmp, as_mp4, back):
+                if os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
         report.update(retimed=True, max_error_ms=round(worst * 1000.0, 5), timescale=mp4_timing.TIMESCALE,
                       first_frame_s=float(targets[0]))
     except Exception as exc:                                  # a failed re-stamp must never fail the render

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { RotateCcw, Merge, Loader2, Film, Download, Puzzle } from 'lucide-react';
 import useSegmentGroups from '@engine/components/segments/useSegmentGroups';
 import { canRerender, groupSummary, joinDisabledReason, pillCounts, verifyLabel, wornPill } from '@engine/components/segments/segmentModel';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
+import { askFirst } from '../ui/TwoStep';
 
 // ── Segments: a video rendered as N slices (N queue jobs whose files wait in .segments/<group>/) ──
 // One pill per slice. A slice that finished or failed can be re-rendered on its own - the others are
@@ -15,6 +16,19 @@ const PILL_TONE = { queued: 'var(--fg-faint)', rendering: 'var(--accent-2)', com
 function Group({ g, busy, rerender, join }) {
   const [sel, setSel] = useState(null);
   const seg = g.segments.find((s) => s.index === sel) || null;
+  const segsNow = useRef(g.segments);
+  segsNow.current = g.segments;
+  const askRerender = (s) => {
+    const now = () => segsNow.current.find((x) => x.job_id === s.job_id);
+    askFirst({
+      title: `Re-render slice ${s.index}?`,
+      facts: [`Frames ${s.start_frame}-${s.end_frame}, ${s.end_frame - s.start_frame + 1} frames`, `It replaces ${s.name} when it finishes; the other slices are not touched.`],
+      verb: 'Re-render',
+      digest: () => JSON.stringify([now()?.name, now()?.state, now()?.start_frame, now()?.end_frame]),
+      blocked: () => (now() && canRerender(now()) ? null : 'This slice cannot be re-rendered now.'),
+      run: async () => { if (!await rerender(s.job_id, `slice ${s.index}`)) throw new Error('The engine did not start the slice.'); },
+    });
+  };
   const joining = busy === `join:${g.group}`;
   const blocked = joinDisabledReason(g, joining);
   const verify = verifyLabel(g.joined?.result?.verify);
@@ -58,10 +72,7 @@ function Group({ g, busy, rerender, join }) {
           <span className="min-w-0 flex-1 truncate font-mono text-[var(--fg-dim)]" title={seg.name}>{seg.name} · frames {seg.start_frame}-{seg.end_frame}</span>
           {wornPill(seg).note && <span className="w-full text-[var(--danger)]">{wornPill(seg).note}</span>}
           <button type="button" className="btn btn-sm" disabled={!canRerender(seg) || !!busy} data-testid="seg-rerender"
-            onClick={() => {
-              if (!window.confirm(`Re-render slice ${seg.index} (frames ${seg.start_frame}-${seg.end_frame})?\n\nIt replaces ${seg.name} when it finishes. The other slices are not touched.`)) return;
-              rerender(seg.job_id, `slice ${seg.index}`);
-            }}>
+            onClick={() => askRerender(seg)}>
             {busy === `rerender:${seg.job_id}` ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />} Re-render slice
           </button>
         </div>

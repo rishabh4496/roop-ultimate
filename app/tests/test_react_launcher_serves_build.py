@@ -136,8 +136,7 @@ class LauncherServesTheBuild(unittest.TestCase):
     def test_only_the_backend_publishes_a_url(self):
         """One server means one URL, and it is the backend's."""
         self.assertEqual(len(self.backend_steps), 1)
-        # Group 1 is the loopback URL; a later optional group carries the
-        # share-mode token (test_api_access.LauncherCarriesTheToken).
+        # Group 1 is the loopback URL (test_api_access.LauncherOpensPlainLinks).
         url_events = [o for o in self.backend_steps[0]['params']['on']
                       if o.get('event', '').startswith('/(http:\\/\\/[0-9.:]+)')]
         self.assertEqual(len(url_events), 1)
@@ -265,20 +264,20 @@ class InstallAndUpdateProduceABuild(unittest.TestCase):
                                         for o in build['on']))
 
     @unittest.skipUnless(NODE, 'node is not on PATH')
-    def test_pinokio_opens_v2_first_and_preserves_shared_access(self):
+    def test_pinokio_opens_v2_first_with_plain_links(self):
         script = """
           const menu = (await import('./pinokio.js')).default.menu;
           const items = await menu(null, {
             exists: (p) => !p.includes('incomplete'),
             running: (p) => p === 'start.js',
-            local: () => ({ url: 'http://127.0.0.1:42003', share_token: 'share-test' }),
+            local: () => ({ url: 'http://127.0.0.1:42003', share_token: 'left-over-from-an-old-run' }),
           });
           console.log(JSON.stringify(items));
         """
         items = _node(script, ROOT)
         default, = [item for item in items if item.get('default')]
-        self.assertEqual(default['href'], 'http://127.0.0.1:42003/v2/?token=share-test')
-        self.assertIn('http://127.0.0.1:42003/v1/?token=share-test', [item['href'] for item in items])
+        self.assertEqual(default['href'], 'http://127.0.0.1:42003/v2/')
+        self.assertIn('http://127.0.0.1:42003/v1/', [item['href'] for item in items])
         self.assertIn('start.js', [item['href'] for item in items])
 
 

@@ -136,7 +136,8 @@ def test_audio_the_mp4_cannot_carry_is_encoded_not_a_failed_render(tmp_path, av_
     assert res["ok"], res["problems"]
     assert _video_hash(dest) == before, "the video was re-encoded"
     assert _probe(dest)[0] == {"video": "h264", "audio": "aac"}
-    d = av_drift.measure(dest, src, trim[0] / FPS, 3.0)
+    from roop import vfr_timing     # WMV: the picture starts a few hundredths after the sound, so frame k is not at k / FPS
+    d = av_drift.measure(dest, src, float(vfr_timing.probe_source_timing(src).pts[trim[0]]), 3.0)
     assert abs(d["head"]["drift_ms"]) < 1.0 and abs(d["tail"]["drift_ms"]) < 1.0, d   # AAC re-encode: sub-ms
 
 

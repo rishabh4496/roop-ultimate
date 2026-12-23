@@ -1,3 +1,69 @@
+# P7A follow-up, 2026-12-23 - access, consent and privacy
+
+**Disposition:** `PASS_WITH_LIMITS`. Branch `v5-p7a-trust`, base `a67e889`. The record of 2026-12-21 follows below unchanged; `P7A.json` and the ledger are not edited.
+
+## Data flow
+
+| From | To | What | Trust |
+|---|---|---|---|
+| Browser page | Loopback API (`127.0.0.1:8001`), REST and WebSocket | settings, selections, uploads, previews | untrusted until the Host and Origin checks pass |
+| Request body | render worker and queue worker | the swap request | "_" keys dropped: project, consent operation and auto-tune are decided by the server |
+| User-typed path | engine | media and facesets on this PC | the user's choice; UNC paths refused |
+| Uploaded, project and archive files | decoders | media, `.fsz3d`, `.roop` | untrusted: size and member limits, no pickle on load |
+| Engine | disk | projects and consent records (`app/projects`), outputs, logs, crash dumps, caches | local, git-ignored |
+| Engine | network | nothing during a render | the update check (`git`) on the System screen, asset repair when run on purpose, share mode when chosen |
+
+## Threat table
+
+| # | Severity | Precondition | Fault and fix | Negative test (`test_p7a_trust.py`) | Residual |
+|---|---|---|---|---|---|
+| 1 | High | The user visits a hostile page while the app runs | DNS rebinding read settings, projects and output files. Only loopback Host names are answered now | `test_a_rebound_host_name_is_refused`, `test_a_rebound_web_socket_is_refused`, `test_a_host_with_a_user_part_is_refused` | A request with no Host, or two, is accepted; no browser sends either |
+| 2 | Medium | A request from the UI's origin or a local program | It could set `_autotune` or `_consent_operation`, which hid a render from history or chose the consent operation | `test_a_browser_cannot_send_internal_render_fields` | - |
+| 3 | Medium | Permission withdrawn | There was no button, and the live camera kept running. "Withdraw permission" on each project; it stops the render, queued jobs, previews, auto-tune and the live camera | `test_revoking_a_source_stops_the_live_camera`, `test_withdrawing_a_project_stops_the_camera_and_its_auto_tune`, `test_a_replay_is_refused_by_the_real_record_once_revoked`, `test_a_project_says_whether_it_still_has_permission`, browser test `history lists projects` | Files already made are not recalled. Removing or clearing sources is not a withdrawal and stops nothing |
+| 4 | Medium | Auto-tune | Every run was refused, because the replay dropped the project its permission hangs on. It now runs under that permission, on the same bytes only | `test_a_replay_of_other_inputs_is_refused`, `test_auto_tune_needs_the_terms` | Not run on the GPU |
+| 5 | Medium | A local request sets the optical-flow weights path | `torch.load` accepted any pickle; a calibration cache was read with pickles on. Both off | `test_no_model_or_cache_file_can_run_code_when_loaded` | - |
+| 6 | Medium | `face_engine` started by hand, user visits a hostile page | It accepted posts from any site and any Host name. Refused now, in both of its server modes | `test_face_engine_refuses_*`, `test_ui_mode_proxies_the_api` | Bound to `0.0.0.0` it has no authentication at all |
+| 7 | Low | Offline mode | Opening System still contacted GitHub through `git`, which the socket guard cannot see | `test_offline_mode_does_not_ask_github_for_updates` | Other native programs need an OS firewall rule |
+| 8 | Low | A crash dump is shared | It carried folders and the user's name | `test_crash_dumps_carry_file_names_not_folders` | File names stay; the terminal and engine log show full paths |
+| 9 | Low | Terms not accepted | An output could be re-exported and auto-tune started | `test_re_exporting_needs_the_terms`, `test_auto_tune_needs_the_terms` | Extras tools and faceset import and export do not ask (they swap nothing) |
+
+## Open, for the owner
+
+- `face_engine` bound to a network address has no token. The app never starts it. Refusing that bind, or giving it a token, changes how that separate product is used, so it was not done.
+- **Decided 2026-12-23: no token anywhere.** The owner wants the app free to use with no password, first on the PC itself and then in share mode too. On the PC the gap stays as rated (Medium: another program or Windows account can use the API, including reading outputs) and is accepted, which also answers the reviewer's dissent below. **In share mode it is High and accepted by the owner:** anyone who can reach the shared address can use the app, change settings, delete its data and open outputs. Share mode is off by default. What still guards it needs no password: remote HTTPS only, the foreign-Origin refusal, share-mode path confinement, and the `Host` check, which now covers share mode (loopback names, IP addresses, this computer's name, `ROOP_ALLOWED_HOSTS`). The same change keeps the output name template inside the output folder; a saved setting could point a video anywhere. Tests: `test_api_access.py` (`ShareModeHasNoToken`), `test_p7a_trust.py`.
+- The live camera asks a checkbox at each start and keeps no scoped consent record.
+- One upload request may be 64 GiB; image pixel limits are those of the decoding libraries.
+- Removing or clearing sources (not "revoke") does not stop a running live camera.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Full non-GPU backend suite | 10,215 passed, 2 failed (Windows temporary-folder cleanup in `test_aux_canary.py` and `test_project_io_nle.py`; both files pass alone, 101 passed) |
+| `test_p7a_trust.py` | 28 passed |
+| V2 lint, build, browser tests on the demo engine | lint and build clean; 172 browser tests passed, 0 failed |
+| Real engine on the RTX 4070 | started on this code; its one project has no permission and shows no button |
+
+**Quality lock:** `--check` names the files already listed in P6D plus `temporal_smoother.py` (the weights-only load, which changes no pixels). The lock was not rewritten.
+
+## Reviews
+
+Four Haiku agents that wrote none of this code audited routes, file handling and privacy, then attacked the fixes. The attack found the `user@localhost` Host and a user name left in a redacted path; both are fixed. A fifth then reviewed the table: it agreed on rows 1, 2 and 5-9, and found rows 3 and 4 tested more weakly than claimed (tests added). It dissents on one rating: the loopback token gap could be called High, which would fail this gate until the owner accepts it. It is rated Medium here.
+
+## UNVERIFIED / NOT RUN
+
+- Outbound traffic denied at the operating system.
+- Share mode behind a real TLS proxy.
+- A second person on this PC or network trying to get in.
+
+The token removal (after the table above): full non-GPU suite 10,214 passed, 1 failed (Windows temporary-folder cleanup in `test_segment_parts.py`; 17 pass alone). The real engine serves `/` and `/v2/` with no token or cookie.
+
+## Rollback
+
+Revert the commit. Consent records and projects are unchanged.
+
+---
+
 # P7A — Consent, privacy, process limits and API trust
 
 **Disposition: `PASS_WITH_LIMITS`**  

@@ -54,6 +54,21 @@ export function imageToScreen(s, box, W, H, rot = 0, crop = FULL) {
   return { x: box.left + cx * box.width, y: box.top + cy * box.height };
 }
 
+// The engine never sends a raw frame wider than this (Viewport asks for it), so a picture exactly this wide may be a reduced one.
+export const RAW_WIDTH = 1280;
+
+/**
+ * The size of the FRAME a loaded picture shows, which is the space the engine reads masks and zones in. `media` is the clip's own
+ * width and height as stored; a phone clip is stored lying down, so the picture says which way up it is.
+ */
+export function frameSize(w, h, media) {
+  const [a, b] = [Number(media?.width), Number(media?.height)];
+  if (w !== RAW_WIDTH || !finitePos(a) || !finitePos(b)) return { w, h };
+  const [mw, mh] = (w >= h) === (a >= b) ? [a, b] : [b, a];
+  // The same shape, only larger: anything else is not a reduced copy of this clip.
+  return mw > w && Math.abs((h * mw) / w - mh) <= mw / w + 1 ? { w: mw, h: mh } : { w, h };
+}
+
 /** Largest rect of the oriented image (rotated W×H) that fits inside a box, centred (letterbox). */
 export function fitRect(W, H, rot, boxW, boxH) {
   if (!finitePos(W) || !finitePos(H) || !finitePos(boxW) || !finitePos(boxH) || !ROTS.includes(rot)) return null;

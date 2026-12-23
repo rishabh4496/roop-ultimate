@@ -19,9 +19,11 @@ import argparse
 import base64
 import binascii
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -81,11 +83,12 @@ def _npm_component(key: str, entry: dict) -> dict | None:
     return component
 
 
-def _source_properties(paths: list[str]) -> list[dict]:
+def _source_properties(paths: list[str], base: Path | None = None) -> list[dict]:
     properties = []
     for path in sorted(set(paths)):
         raw = Path(path).read_bytes()
-        label = Path(path).as_posix() if not Path(path).is_absolute() else Path(path).name
+        label = (Path(path).relative_to(base).as_posix() if base
+                 else Path(path).as_posix() if not Path(path).is_absolute() else Path(path).name)
         properties.extend((
             {"name": "roop:source-file", "value": label},
             {"name": "roop:source-sha256", "value": hashlib.sha256(raw).hexdigest()},
@@ -197,6 +200,91 @@ def build_model_bom(registries: list[str]) -> dict:
         },
         "components": [components[k] for k in sorted(components)],
     }
+
+
+_LOCKS = ("package-lock.json", "react-ui-v2/package-lock.json", "react-ui/package-lock.json")
+_FONTS = (".woff", ".woff2", ".ttf", ".otf")
+
+
+def _refuse_owner_rights() -> None:
+    if os.environ.get("ROOP_OWNER_LOCAL_RIGHTS", "").strip():
+        raise ValueError("ROOP_OWNER_LOCAL_RIGHTS is set: owner-local rights are never for release; unset it first")
+
+
+def _command_line(*command: str) -> str | None:
+    try:
+        result = subprocess.run(list(command), capture_output=True, text=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.splitlines()[0].strip() if result.returncode == 0 and result.stdout else None
+
+
+def _installed_components() -> list[dict]:
+    """What this interpreter actually has, plus the encoder and Node on PATH."""
+    found = []
+    for dist in importlib.metadata.distributions():
+        name, version = (dist.metadata["Name"] or "").lower().replace("_", "-"), dist.version
+        if not name or not version:
+            continue
+        purl = f"pkg:pypi/{name}@{version}"
+        props = [{"name": "roop:installed", "value": "true"}]
+        declared = dist.metadata.get("License-Expression") or "; ".join(
+            value.split(" :: ")[-1] for value in dist.metadata.get_all("Classifier") or []
+            if value.startswith("License ::"))
+        props.append({"name": "roop:license-declared", "value": declared or "UNVERIFIED"})
+        found.append({"type": "library", "bom-ref": purl, "name": name, "version": version,
+                      "purl": purl, "properties": props})
+    for name, command in (("ffmpeg", ("ffmpeg", "-version")), ("node", ("node", "--version"))):
+        line = _command_line(*command)
+        if line:
+            found.append({"type": "application", "bom-ref": f"urn:roop:binary:{name}", "name": name,
+                          "version": line, "properties": [{"name": "roop:installed", "value": "true"}]})
+    return found
+
+
+def build(repo: str | Path, installed: bool = False) -> tuple[dict, dict]:
+    """The software BOM and the separate model BOM of one checkout.
+
+    Adds fonts, source lineage and (with `installed`) the running interpreter's
+    packages to what `build_sbom` reads from the lock files.
+    """
+    _refuse_owner_rights()
+    repo = Path(repo).resolve()
+    requirements = [str(repo / "app" / "requirements.txt")]
+    locks = [str(repo / name) for name in _LOCKS if (repo / name).is_file()]
+    registry = str(repo / "app" / "artifact_registry.json")
+    sbom, mlbom = build_sbom(requirements, locks), build_model_bom([registry])
+    components = {item["bom-ref"]: item for item in sbom["components"]}
+    if installed:
+        for item in _installed_components():
+            known = components.get(item["bom-ref"])
+            if known:
+                known["properties"] = known["properties"] + item["properties"]
+            else:
+                components[item["bom-ref"]] = item
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=str(repo), capture_output=True,
+                             check=True).stdout.decode("utf-8").split("\0")
+    for name in tracked:
+        if name.lower().endswith(_FONTS):
+            ref = f"urn:roop:font:{name}"
+            components[ref] = {
+                "type": "file", "bom-ref": ref, "name": Path(name).name,
+                "hashes": [{"alg": "SHA-256", "content": hashlib.sha256((repo / name).read_bytes()).hexdigest()}],
+                "properties": [{"name": "roop:path", "value": name},
+                               {"name": "roop:license-declared", "value": "UNVERIFIED"}]}
+    sbom["components"] = [components[key] for key in sorted(components)]
+    scope = ("declared requirements, npm lock entries and fonts"
+             + ("; plus the Python packages installed in the building interpreter, ffmpeg and node" if installed
+                else "; not the installed closure"))
+    commit = _command_line("git", "-C", str(repo), "rev-parse", "HEAD") or "UNVERIFIED"
+    sbom["metadata"]["properties"] = _source_properties(requirements + locks, repo) + [
+        {"name": "roop:inventory-scope", "value": scope},
+        {"name": "roop:source-commit", "value": commit},
+        {"name": "roop:vulnerability-audit", "value": "UNVERIFIED: no scanner database was consulted"},
+    ]
+    mlbom["metadata"]["properties"] = (_source_properties([registry], repo)
+                                       + mlbom["metadata"]["properties"][-1:])
+    return sbom, mlbom
 
 
 def main(argv: list[str] | None = None) -> int:

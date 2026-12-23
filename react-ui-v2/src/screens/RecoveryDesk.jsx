@@ -1,6 +1,7 @@
-// Read-only recovery desk (P5E): lists the renders the engine reports as unfinished, with the engine's own
-// resumability verdict and reason. It starts, resumes and deletes nothing; resuming stays on the Projects screen.
+// Renders that stopped before the end, where the user looks for their files. Shown only when there are any. Checking, loading and
+// resuming one is done in Projects, on the History screen.
 import React, { useEffect, useState } from 'react';
+import { FolderClock } from 'lucide-react';
 import { getJSON } from '@engine/api';
 import { Panel } from '../fx/effects';
 import { ago } from './a/format';
@@ -12,48 +13,36 @@ export function unfinishedRows(payload) {
   return Array.isArray(payload?.projects) ? payload.projects.filter((p) => UNFINISHED.includes(p?.state)) : [];
 }
 
-export default function RecoveryDesk() {
-  const [rows, setRows] = useState(null);   // null while the first answer is pending
+export default function RecoveryDesk({ processing }) {
+  const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
   useEffect(() => {
+    if (processing) return undefined;
     let live = true;
     getJSON('/api/projects', { timeout: 30000 })
-      .then((r) => {
-        if (!live) return;
-        setRows(unfinishedRows(r));
-        setError('');
-      })
-      .catch((e) => { if (live) { setRows([]); setError(e.message || 'the engine did not answer'); } });
+      .then((r) => { if (live) { setRows(unfinishedRows(r)); setError(''); } })
+      .catch((e) => { if (live) setError(e.message || 'the engine did not answer'); });
     return () => { live = false; };
-  }, []);
-
-  const body = () => {
-    if (rows === null) return <p className="text-[12px] text-[var(--fg-faint)]">Checking recorded renders…</p>;
-    if (error) return <p className="text-[12px] text-[var(--warn)]" role="status">Recovery status unavailable: {error}.</p>;
-    if (!rows.length) return <p className="text-[12px] text-[var(--fg-dim)]">No interrupted, recoverable or paused renders are recorded.</p>;
-    return (
-      <ul className="space-y-1 font-mono text-[11px]">
-        {rows.map((p) => (
-          <li key={p.id} className="flex flex-wrap justify-between gap-3 border-b border-[var(--rule)] py-1 last:border-0">
-            <span className="min-w-0 truncate text-[var(--fg)]" title={p.name}>{p.name || p.id}</span>
-            <span className="shrink-0 text-[var(--fg-faint)]">
-              {p.state} · {p.recoverable ? 'resumable' : 'not resumable'}
-              {p.safe_frame != null ? ` · safe frame ${p.safe_frame}` : ''}
-              {p.updated_at ? ` · ${ago(p.updated_at)}` : ''}
-            </span>
-            {(!p.recoverable && ((p.validation_errors || []).join('; ') || p.error)) && (
-              <span className="w-full text-[var(--warn)]">{(p.validation_errors || []).join('; ') || p.error}</span>
-            )}
-          </li>
-        ))}
-      </ul>
-    );
-  };
-
+  }, [processing]);
+  if (processing || (!rows.length && !error)) return null;
+  const can = rows.filter((p) => p.recoverable).length;
   return (
-    <Panel title="Recovery desk" accent={rows ? `${rows.length} unfinished` : 'checking'} data-testid="recovery-desk">
-      <p className="mb-2 text-[12px] text-[var(--fg-dim)]">Read-only. To resume a render, use the Projects screen.</p>
-      {body()}
+    <Panel title="Unfinished renders" accent={error ? 'unknown' : `${rows.length} · ${can} can be resumed`} data-testid="recovery-desk"
+      actions={<a className="btn btn-sm" href="#/history"><FolderClock size={13} /> Open Projects</a>}>
+      {error && <p className="text-[12px] text-[var(--warn)]" role="status">Could not read the unfinished renders: {error}.</p>}
+      <ul>
+        {rows.slice(0, 3).map((p) => {
+          const why = (p.validation_errors || []).join('; ') || p.error;
+          return (
+            <li key={p.id} className="mc-choice">
+              <div className="mc-row"><span className="min-w-0 flex-1 truncate text-white" title={p.name}>{p.name || p.id}</span>
+                <span className="shrink-0 text-[var(--fg-dim)]">{p.recoverable ? `can be resumed${p.next_frame != null ? ` from frame ${p.next_frame}` : ''}` : 'cannot be resumed'}{p.updated_at ? ` · ${ago(p.updated_at)}` : ''}</span></div>
+              {!p.recoverable && why && <p className="mc-why">{why}</p>}
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length > 3 && <p className="mt-1 text-[12px] text-[var(--fg-dim)]">and {rows.length - 3} more in Projects.</p>}
     </Panel>
   );
 }

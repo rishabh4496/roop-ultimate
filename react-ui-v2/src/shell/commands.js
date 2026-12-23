@@ -4,12 +4,15 @@
 // the reason instead of being hidden.
 import { useMemo } from 'react';
 import { postJSON } from '@engine/api';
+import { sendOnce } from '@engine/sendOnce';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
 import { readiness, buildQueueJob } from '../engine/payload';
 import { useFxStore, TRANSITIONS, PALETTES } from '../fx/fxStore';
 import { notify } from '../ui/controls';
-import { useShellPrefs, DENSITIES, NAV_MODES, SCALE_MIN, SCALE_MAX, SCALE_STEP } from './prefs';
+import { workstation, useWorkstation } from '../ui/workstations';
+import { navOf, useShellPrefs, DENSITIES, NAV_MODES, SCALE_MIN, SCALE_MAX, SCALE_STEP } from './prefs';
+import { confirmFirst, RESCAN } from '../engine/ask';
 import { emit, emitShell } from './events';
 import { HINTS } from './shortcuts';
 
@@ -26,6 +29,7 @@ export function useCommands({ screens, screen, go, toggleTerminal }) {
   const start = useRun((r) => r.start);
   const fx = useFxStore();
   const prefs = useShellPrefs();
+  const style = useWorkstation((s) => s.id);
   const why = readiness(studio);
 
   return useMemo(() => {
@@ -71,13 +75,14 @@ export function useCommands({ screens, screen, go, toggleTerminal }) {
       cmd('Render', 'run-start', 'Start render', () => { go('studio'); start(); }, { disabled: p.processing ? 'a render is running' : why || '' }),
       cmd('Render', 'run-queue', 'Add the current setup to the batch', async () => {
         const job = buildQueueJob(studio);
-        try { await postJSON('/api/queue/add', job); notify(`Queued “${job.target_name}”`); } catch (e) { notify(e.message, 'error'); }
+        try { await sendOnce('/api/queue/add', job, (b) => postJSON('/api/queue/add', b)); notify(`Queued “${job.target_name}”`); } catch (e) { notify(e.message, 'error'); }
       }, { disabled: why || '' }),
       cmd('Render', 'run-pause', p.paused ? 'Resume render' : 'Pause render', () => control(p.paused ? 'resume' : 'pause'), { disabled: p.processing ? '' : 'no render is running' }),
       cmd('Render', 'run-stop', 'Stop render', () => control('stop'), { disabled: p.processing ? '' : 'no render is running' }),
-      cmd('Render', 'people-scan', 'Scan the clip for people (auto-capture)', () => {
+      cmd('Render', 'people-scan', 'Scan the clip for people (auto-capture)', async () => {
+        if (studio.targetFaces.length && !await confirmFirst(RESCAN)) return;
         go('studio');
-        if (!studio.targetFaces.length || window.confirm('Scan the clip and capture everyone from scratch?\n\nThis replaces the people you already have.')) studio.autoCapture();
+        studio.autoCapture();
       }, { disabled: studio.targets.length ? '' : 'no target loaded', keywords: ['faces', 'capture'] }),
     );
 
@@ -96,8 +101,9 @@ export function useCommands({ screens, screen, go, toggleTerminal }) {
     app('scale-up', 'UI scale: larger', () => prefs.setPref({ uiScale: prefs.uiScale + SCALE_STEP }), { disabled: prefs.uiScale >= SCALE_MAX ? `already ${SCALE_MAX}%` : '', keywords: ['zoom', 'font', 'bigger'], state: `${prefs.uiScale}%` });
     app('scale-down', 'UI scale: smaller', () => prefs.setPref({ uiScale: prefs.uiScale - SCALE_STEP }), { disabled: prefs.uiScale <= SCALE_MIN ? `already ${SCALE_MIN}%` : '', keywords: ['zoom', 'font'], state: `${prefs.uiScale}%` });
     app('scale-reset', 'UI scale: reset to 100%', () => prefs.setPref({ uiScale: 100 }), { disabled: prefs.uiScale === 100 ? 'already 100%' : '', keywords: ['zoom', 'font'] });
+    const rail = navOf(prefs, workstation(style), window.matchMedia('(min-width: 1280px)').matches);
     NAV_MODES.forEach((m) => app(`nav-${m.id}`, `Navigation: ${m.label}`, () => prefs.setPref({ nav: m.id }), { keywords: ['menu', 'dock', 'rail', 'sidebar'], state: prefs.nav === m.id ? 'current' : '' }));
-    app('nav-collapse', 'Collapse or expand the side rail', () => prefs.togglePref('railCollapsed'), { disabled: prefs.nav === 'rail' ? '' : 'the side rail is not the navigation', keywords: ['sidebar'] });
+    app('nav-collapse', 'Collapse or expand the side rail', () => prefs.setPref({ railCollapsed: !rail.collapsed }), { disabled: rail.nav === 'rail' ? '' : 'the side rail is not the navigation', keywords: ['sidebar'] });
     app('statusbar', 'Toggle the status bar', () => prefs.togglePref('statusbar'), { keywords: ['footer', 'telemetry'], state: on(prefs.statusbar) });
     app('prefs-reset', 'Reset appearance and performance preferences', () => { prefs.resetPrefs(); notify('Appearance and performance preferences reset', 'info'); }, { keywords: ['defaults'] });
 

@@ -115,7 +115,14 @@ function ExecutionPill({ execution }) {
   return <span className={`badge ${state.ok ? 'badge-ok' : 'badge-warn'}`} title={state.why || undefined} data-testid="pv-diag-execution">{state.label}</span>;
 }
 
-export function DiagLegend({ view, diagnostics, loading }) {
+/** Where the picture under the layers comes from: always a preview of one frame, never a finished render. */
+function MadeWith({ from }) {
+  const made = [`frame ${from.frame} · ${from.time}`, 'preview, not a finished render', from.source && `source ${from.source}`, from.model,
+    `restorer ${from.restorer || 'none'}`, `mask ${from.mask || 'none'}`, `in frame pixels, ${from.size}`, `setup ${from.setup}`];
+  return <span className="pv-diag-from" data-testid="pv-diag-from">{made.filter(Boolean).join(' · ')}</span>;
+}
+
+export function DiagLegend({ view, diagnostics, loading, from }) {
   if (view === 'none') return null;
   const faces = diagnostics?.faces || [];
   const noLayers = view === 'mask' && diagnostics && !diagnostics.mask_overlay;
@@ -131,6 +138,7 @@ export function DiagLegend({ view, diagnostics, loading }) {
           <span><i style={{ background: '#e60000' }} />XSeg carve</span>
           <span><i style={{ background: '#003ce6' }} />BiSeNet preserved</span>
           <span><i style={{ background: '#ffdc00' }} />brush</span>
+          <span className="text-[var(--fg-faint)]">vacated edge and inner mouth: not reported by the engine</span>
         </>
       ) : (
         <>
@@ -141,6 +149,7 @@ export function DiagLegend({ view, diagnostics, loading }) {
       )}
       {view === 'hud' && <ExecutionPill execution={diagnostics?.execution} />}
       {why && <span className="text-[var(--warn)]">{why}</span>}
+      {from && diagnostics && <MadeWith from={from} />}
     </div>
   );
 }
