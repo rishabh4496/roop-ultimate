@@ -256,7 +256,10 @@ class TestNvof:
 
 # ── selection ────────────────────────────────────────────────────────────────────────────────────
 class TestSelect:
-    def test_auto_is_the_cpu_call_unless_the_engine_is_really_there(self):
+    def test_auto_is_the_cpu_call_unless_the_engine_is_really_there(self, monkeypatch):
+        def blocked():
+            raise fb._NotAvailable('not on this machine')
+        monkeypatch.setattr(fb, '_open_neuflow', blocked)      # test_neuflow_v2.py covers it when it is there
         t = fb.select('auto')
         assert t.name == ('nvof' if fb.nvof_unavailable_reason() is None else 'cv')
 

@@ -116,7 +116,7 @@ and are not bundled with this source tree.
 ### Tracking: SAMURAI, TAPNext++ and NeuFlow v2
 
 - **SAMURAI** (<https://github.com/yangchris11/samurai>), Apache-2.0. Credited for its motion-aware memory selection
-  on top of SAM 2. No SAMURAI code or weights are included today.
+  on top of SAM 2, which `app/roop/samurai_sentry.py` implements from the paper. No SAMURAI code or weights are included.
 - **TAPNext++ / BootsTAPNext** (<https://github.com/google-deepmind/tapnet>), copyright Google LLC, code and
   checkpoints Apache-2.0. Only the PyTorch code is used. TAPNext++ was fine-tuned on PointOdyssey, whose project page
   states CC BY-NC-SA 4.0.

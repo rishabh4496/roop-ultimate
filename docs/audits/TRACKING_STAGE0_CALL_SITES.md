@@ -10,7 +10,7 @@ found no import or call. It is not proof that an outside script does not use it.
 
 | Step | Where | Uses |
 |---|---|---|
-| Entry | `_precompute_temporal` 3131 | everything below; also `sam2_runs` 233 for SAM 2 masks |
+| Entry | `_precompute_temporal` 3131 | everything below. SAM 2 masks (stage 2): `_run_sam2_prepass` reads its result through `sam2_runs.shots_from_tracks` and follows it with `samurai_sentry.py`; the old frame-0 pass is gone |
 | Find and link faces | `_precompute_tracks` 356 | `temporal_tracker.TemporalFaceTracker` 96, `association_cost` 83 |
 | Carry a lost face by optical flow | 805, 839 | `flow_coast.FlowCoaster` 84, `flow_backend.select` (since stage 1: NeuFlow v2, else NVOF or OpenCV LK; made at the first lost face) |
 | Join broken tracks | `_stitch_tracks` 1888, `_absorb_occlusion_fragments` 2077 | |

@@ -1,13 +1,6 @@
-"""SAM 2 gated to the frames the earlier stages kept (Phase 7).
+"""Whom SAM 2 follows, on which frames and from where (`roop/sam2_runs.py`), and that the render uses it.
 
-Two layers, both without the SAM 2 checkpoint (it is not downloaded here):
-  * `roop/sam2_runs.py`: which frames, which seeds, where the memory bank must reset - pure functions
-  * `Mask_SAM2.precompute_runs` / `ProcessMgr._precompute_sam2_runs` against a FAKE predictor that records every
-    call, so the claims "only these frames are decoded", "a fresh bank per run", "seeded at the run's first frame
-    with the plan's own boxes" and "masks land at absolute indices" are asserted on the real orchestration code
-CPU only, no torch needed (the predictor is a stand-in; `torch` is imported by `_propagate`, so the test skips
-where it is absent).
-"""
+No network and no GPU: the tracker itself is tested in `tests/test_samurai_sentry.py`."""
 import os
 import sys
 from types import SimpleNamespace
@@ -19,7 +12,8 @@ APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if APP not in sys.path:
     sys.path.insert(0, APP)
 
-from roop import sam2_runs  # noqa: E402
+from roop import sam2_runs as sr  # noqa: E402
+from roop.samurai_sentry import BYSTANDER, TARGET, TrackedFace, rle_encode  # noqa: E402
 
 
 def load_tests(loader, tests, pattern):
@@ -27,188 +21,139 @@ def load_tests(loader, tests, pattern):
     return load_tests_for(globals())
 
 
-def rec(box):
-    return SimpleNamespace(bbox=np.array(box, np.float32))
+ANNA, BEN = np.eye(4)[0], np.eye(4)[1]
+
+
+def face(tid, x, look=ANNA, score=0.9, **more):
+    return SimpleNamespace(_track_id=tid, bbox=np.array([x, 100, x + 100, 220], np.float32), det_score=score,
+                           embedding=look, **more)
+
+
+def ids(shot, role):
+    return [p.id for p in shot[2] if p.role == role]
 
 
 # ── which frames ─────────────────────────────────────────────────────────────────────────────────────────────
-def test_consecutive_plan_frames_are_one_run_and_a_gap_over_one_starts_another():
-    plan = {f: [rec([1, 2, 3, 4])] for f in (5, 6, 7, 9, 10, 20)}
-    runs = sam2_runs.runs_from_plan(plan, 100)
-    assert [(a, b) for a, b, _ in runs] == [(5, 7), (9, 10), (20, 20)]      # 7 -> 9 is a gap of 2: a_{i+1} - b_i > 1
+def test_a_shot_is_followed_from_its_first_to_its_last_frame_and_a_cut_starts_the_next():
+    faces = {f: [face(1 if f < 50 else 2, 100)] for f in range(10, 90)}
+    shots = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (0, ANNA)}, {50}, 100)
+    assert [(s[0], s[1]) for s in shots] == [(0, 49), (50, 99)]
+    assert [ids(s, TARGET) for s in shots] == [[1], [2]]                 # nothing crosses a cut
+    assert all(s[0] <= seed.frame <= s[1] for s in shots for seed in s[3])
 
 
-def test_a_single_missing_frame_is_a_boundary():
-    plan = {f: [rec([0, 0, 1, 1])] for f in (0, 1, 3, 4)}
-    assert [(a, b) for a, b, _ in sam2_runs.runs_from_plan(plan, 10)] == [(0, 1), (3, 4)]
+def test_long_stretches_without_a_target_are_left_out():
+    faces = {f: [face(1, 100)] for f in [*range(500, 520), *range(1500, 1510)]}
+    shots = sr.shots_from_tracks(faces, {1: (0, ANNA)}, None, 3000)
+    assert [(s[0], s[1]) for s in shots] == [(500 - sr.GAP, 519 + sr.GAP), (1500 - sr.GAP, 1509 + sr.GAP)]
+    assert sr.coverage(shots, 3000)[0] < 400
 
 
-def test_each_run_is_seeded_with_the_plans_own_boxes_at_its_first_frame():
-    plan = {10: [rec([1, 1, 5, 5]), rec([20, 20, 30, 30])], 11: [rec([2, 2, 6, 6])], 40: [rec([9, 9, 19, 19])]}
-    runs = sam2_runs.runs_from_plan(plan, 100)
-    assert len(runs[0][2]) == 2 and np.array_equal(runs[0][2][1], [20, 20, 30, 30])    # frame 10, not frame 11
-    assert len(runs[1][2]) == 1 and np.array_equal(runs[1][2][0], [9, 9, 19, 19])
-    assert all(b.dtype == np.float32 for _, _, bs in runs for b in bs)
+def test_a_shot_without_a_target_is_skipped():
+    faces = {f: [face(1 if f < 50 else 2, 100, ANNA if f < 50 else BEN)] for f in range(100)}
+    assert [(s[0], s[1]) for s in sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN)}, {50}, 100)] == [(0, 49)]
 
 
-def test_seeds_are_copies_not_views_of_the_plan():
-    r = rec([1, 2, 3, 4])
-    runs = sam2_runs.runs_from_plan({0: [r]}, 5)
-    runs[0][2][0][0] = 99
-    assert r.bbox[0] == 1
+# ── whom ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_roles_and_sources_come_from_the_track_map():
+    faces = {f: [face(1, 100), face(2, 260, BEN), face(3, 420, np.eye(4)[2])] for f in range(20)}
+    (shot,) = sr.shots_from_tracks(faces, {1: (4, ANNA), 2: (None, BEN), 3: (7, np.eye(4)[2])}, None, 20)
+    assert ids(shot, TARGET) == [1, 3] and ids(shot, BYSTANDER) == [2]
+    assert {p.id: p.source_face_id for p in shot[2]} == {1: 4, 2: None, 3: 7}
 
 
-def test_frames_outside_the_clip_and_empty_records_are_dropped():
-    plan = {-3: [rec([0, 0, 1, 1])], 2: [rec([0, 0, 1, 1])], 3: [], 50: [rec([0, 0, 1, 1])]}
-    assert [(a, b) for a, b, _ in sam2_runs.runs_from_plan(plan, 10)] == [(2, 2)]
+def test_pieces_of_one_persons_track_become_one_person():
+    faces = {f: [face(1 if f < 20 else 5, 100), face(2 if f < 30 else 6, 260, BEN)] for f in range(60)}
+    bindings = {1: (0, ANNA), 5: (0, ANNA), 2: (None, BEN), 6: (None, BEN)}
+    (shot,) = sr.shots_from_tracks(faces, bindings, None, 60)
+    assert len(ids(shot, TARGET)) == 1 and len(ids(shot, BYSTANDER)) == 1
+    assert {s.frame for s in shot[3] if s.person_id == ids(shot, TARGET)[0]} == set(range(60))
 
 
-def test_stage1_ranges_become_unseeded_runs_clipped_to_the_clip():
-    runs = sam2_runs.runs_from_ranges([(0, 4), (8, 30), (50, 60)], 12)
-    assert runs == [(0, 4, None), (8, 11, None)]
+def test_two_people_on_the_same_frame_are_never_joined():
+    faces = {f: [face(1, 100), face(2, 300)] for f in range(20)}         # twins, same source
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (0, ANNA)}, None, 20)
+    assert sorted(ids(shot, TARGET)) == [1, 2]
 
 
-def test_choose_prefers_the_plan_then_the_ranges_then_the_whole_clip():
-    plan = {3: [rec([0, 0, 1, 1])], 4: [rec([0, 0, 1, 1])]}
-    assert sam2_runs.choose(plan, [(0, 9)], 20)[1] == 'plan'
-    assert sam2_runs.choose({}, [(0, 9)], 20)[1] == 'ranges'
-    assert sam2_runs.choose(None, None, 20) == ([(0, 19, None)], 'clip')
-    assert sam2_runs.choose({}, [], 20)[1] == 'clip'
+def test_an_unmatched_piece_of_the_target_is_not_followed_as_a_rival():
+    faces = {f: [face(1 if f < 30 else 9, 100)] for f in range(60)}
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 9: (None, ANNA)}, None, 60)
+    assert [p.id for p in shot[2]] == [1] and max(s.frame for s in shot[3]) == 29
 
 
-def test_an_all_empty_plan_falls_through_to_the_ranges():
-    assert sam2_runs.choose({1: []}, [(2, 5)], 10)[1] == 'ranges'
+def test_only_lasting_bystanders_who_come_near_a_target_are_followed():
+    far, near, blink = 5000, 260, 420
+    faces = {f: [face(1, 100), face(2, far, BEN), face(3, near, np.eye(4)[2])]
+             + ([face(4, blink, np.eye(4)[3])] if f < 3 else []) for f in range(20)}
+    bindings = {1: (0, ANNA), 2: (None, BEN), 3: (None, np.eye(4)[2]), 4: (None, np.eye(4)[3])}
+    (shot,) = sr.shots_from_tracks(faces, bindings, None, 20)
+    assert ids(shot, BYSTANDER) == [3]
 
 
-def test_coverage():
-    runs = [(0, 9, None), (20, 29, None)]
-    assert sam2_runs.coverage(runs, 100) == (20, 20.0)
+def test_with_no_source_at_all_everybody_is_a_target():
+    faces = {f: [face(1, 100), face(2, 260, BEN)] for f in range(20)}
+    (shot,) = sr.shots_from_tracks(faces, {1: (None, ANNA), 2: (None, BEN)}, None, 20)
+    assert ids(shot, TARGET) == [1, 2]
 
 
-# ── the orchestration, against a fake predictor ──────────────────────────────────────────────────────────────
-class FakePredictor:
-    image_size = 8
-
-    def __init__(self):
-        self.calls = []
-        self.live_states = 0
-
-    def init_state(self, video_path=None, offload_video_to_cpu=True, offload_state_to_cpu=True):
-        self.live_states += 1
-        self.calls.append(('init', None))
-        return {'n': 0}
-
-    def add_new_points_or_box(self, state, frame_idx, obj_id, box):
-        self.calls.append(('box', (frame_idx, obj_id, tuple(np.asarray(box).tolist()))))
-        state['n'] = max(state['n'], 1)
-
-    def propagate_in_video(self, state):
-        import torch
-        for i in range(state['len']):
-            yield i, [0], torch.ones((1, 1, 4, 4))
-
-    def reset_state(self, state):
-        self.live_states -= 1
-        self.calls.append(('reset', None))
+# ── from where ───────────────────────────────────────────────────────────────────────────────────────────────
+def test_guessed_and_covered_boxes_are_no_starting_points():
+    faces = {0: [face(1, 100, _interpolated=True)], 1: [face(1, 100, _coasted=True)],
+             2: [face(1, 100), face(2, 150, BEN)], 3: [face(1, 100), face(2, 400, BEN)]}
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN)}, None, 4)
+    assert [s.frame for s in shot[3] if s.person_id == 1] == [3]
 
 
-@pytest.fixture
-def sam2():
-    torch = pytest.importorskip('torch')                                # noqa: F841
-    from roop.processors import Mask_SAM2 as mod
-    m = mod.Mask_SAM2()
-    m.predictor = FakePredictor()
-    m.device = 'cpu'
-    # the frame buffer is a real preprocessing step (resize + normalise); replace it with a counter so the test
-    # stays about WHICH frames are handed over, and let the fake propagate exactly what was buffered
-    class Buf:
-        def __init__(self, capacity=0):
-            self.count = 0
-
-        def add(self, fr):
-            self.count += 1
-    m.new_frame_buffer = lambda capacity=0: Buf(capacity)
-    orig_init = m.predictor.init_state
-
-    def init(video_path=None, **kw):
-        state = orig_init(video_path=video_path, **kw)
-        state['len'] = m._current_len
-        return state
-
-    m.predictor.init_state = init
-    m._current_len = 0
-    mod_in_memory = mod._in_memory_frames
-
-    class Loader:
-        def __init__(self, buf):
-            m._current_len = buf.count
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-    mod._in_memory_frames = Loader
-    mod.SAM2FrameBuffer = Buf
-    yield m
-    mod._in_memory_frames = mod_in_memory
+def test_a_sure_look_beats_one_that_could_be_somebody_else():
+    unsure = (ANNA + BEN) / 2
+    faces = {f: [face(1, 100, unsure if f == 0 else ANNA), face(2, 400, BEN)] for f in range(20)}
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (0, BEN)}, None, 20)
+    quality = {s.frame: s.quality for s in shot[3] if s.person_id == 1}
+    assert quality[0] < 0.6 * quality[1]
 
 
-def test_only_the_runs_are_decoded_and_each_gets_a_fresh_bank(sam2):
-    decoded = []
-
-    def read_run(first, last):
-        for f in range(first, last + 1):
-            decoded.append(f)
-            yield np.zeros((4, 4, 3), np.uint8)
-
-    runs = [(5, 7, [np.array([1, 2, 3, 4], np.float32)]), (20, 21, [np.array([5, 6, 7, 8], np.float32),
-                                                                   np.array([9, 9, 9, 9], np.float32)])]
-    stats = sam2.precompute_runs(runs, read_run, (4, 4))
-    assert decoded == [5, 6, 7, 20, 21]                                  # nothing else was read
-    assert stats == {'runs': 2, 'frames': 5, 'resets': 2}
-    kinds = [c[0] for c in sam2.predictor.calls]
-    assert kinds == ['init', 'box', 'reset', 'init', 'box', 'box', 'reset']     # init/reset around EVERY run
-    assert sam2.predictor.live_states == 0                               # no tracker state outlives its run
-    assert sorted(sam2.precomputed) == [5, 6, 7, 20, 21]                 # absolute indices, never 0..n
+def test_without_tracks_the_fullest_frame_starts_everybody():
+    seen = {0: [face(None, 100)], 10: [face(None, 100), face(None, 300)], 20: []}
+    first, last, people, seeds = sr.shot_from_detections(0, 40, seen)
+    assert (first, last) == (0, 40) and [p.role for p in people] == [TARGET, TARGET]
+    assert {s.frame for s in seeds} == {10} and [s.box[0] for s in seeds] == [100, 300]
+    assert sr.shot_from_detections(0, 40, {0: [], 10: []}) is None
 
 
-def test_the_first_box_of_each_run_goes_in_at_the_runs_own_first_frame(sam2):
-    runs = [(30, 31, [np.array([1, 1, 2, 2], np.float32)])]
-    sam2.precompute_runs(runs, lambda a, b: (np.zeros((2, 2, 3), np.uint8) for _ in range(b - a + 1)), (2, 2))
-    assert sam2.predictor.calls[1] == ('box', (0, 0, (1.0, 1.0, 2.0, 2.0)))      # frame_idx 0 OF THE RUN'S BUFFER
+def test_without_tracks_the_ranges_or_the_clip_are_followed():
+    assert sr.spans_without_tracks([(0, 4), (8, 30), (50, 60)], 12) == [(0, 4), (8, 11)]
+    assert sr.spans_without_tracks(None, 20) == [(0, 19)]
+    assert sr.frames_to_look_at(10, 12) == [10, 11, 12]
 
 
-def test_a_run_whose_frames_cannot_be_read_is_skipped_without_a_bank(sam2):
-    stats = sam2.precompute_runs([(5, 7, [np.zeros(4, np.float32)])], lambda a, b: iter(()), (4, 4))
-    assert stats['runs'] == 0 and sam2.predictor.calls == [] and sam2.precomputed == {}
+# ── what is kept, and its use in the render ──────────────────────────────────────────────────────────────────
+def tracked(role, mask):
+    return TrackedFace(0, 1, role, None, np.zeros(4), 1.0, False, False, None if mask is None else rle_encode(mask))
 
 
-def test_a_run_without_seeds_is_skipped(sam2):
-    stats = sam2.precompute_runs([(0, 3, [])], lambda a, b: iter(()), (4, 4))
-    assert stats['runs'] == 0 and sam2.predictor.calls == []
+def test_the_swap_mask_is_the_targets_and_never_a_bystander():
+    left, right = np.zeros((4, 8), bool), np.zeros((4, 8), bool)
+    left[:, :3], right[:, 5:] = True, True
+    assert np.array_equal(sr.target_mask({1: tracked(TARGET, left), 2: tracked(BYSTANDER, right)}), left)
+    assert np.array_equal(sr.target_mask({1: tracked(TARGET, left), 2: tracked(TARGET, right)}), left | right)
+    assert sr.target_mask({2: tracked(BYSTANDER, right)}) is None
 
 
-def test_the_whole_clip_path_is_unchanged_and_also_releases_its_state(sam2):
-    from roop.processors import Mask_SAM2 as mod
-    buf = mod.SAM2FrameBuffer()
-    for _ in range(3):
-        buf.add(None)
-    sam2.precompute(buf, [np.array([1, 2, 3, 4], np.float32)], (4, 4))
-    assert sorted(sam2.precomputed) == [0, 1, 2]
-    assert [c[0] for c in sam2.predictor.calls] == ['init', 'box', 'reset']
+@pytest.mark.parametrize("people, keeps_original", [
+    ({1: tracked(TARGET, np.ones((4, 4), bool))}, 0.0),
+    ({1: tracked(TARGET, None)}, 1.0),                                   # followed but hidden: do not swap over it
+    ({}, 0.0),                                                           # not followed: no extra masking
+])
+def test_the_crop_mask(people, keeps_original):
+    from roop.processors.Mask_SAM2 import Mask_SAM2
+    m = Mask_SAM2()
+    m.precomputed, m._orig_hw = {5: people}, (4, 4)
+    crop = m.get_crop_mask(5, np.eye(2, 3, dtype=np.float32), (4, 4))
+    assert crop.shape == (4, 4) and np.allclose(crop[1:3, 1:3], keeps_original, atol=0.35)
+    assert m.get_crop_mask(6, np.eye(2, 3, dtype=np.float32), (4, 4)).max() == 0.0
 
 
-def test_get_crop_mask_knows_nothing_about_frames_outside_the_runs(sam2):
-    sam2.precompute_runs([(5, 6, [np.array([0, 0, 1, 1], np.float32)])],
-                         lambda a, b: (np.zeros((4, 4, 3), np.uint8) for _ in range(b - a + 1)), (4, 4))
-    M = np.eye(2, 3, dtype=np.float32)
-    outside = sam2.get_crop_mask(100, M, (4, 4))
-    assert outside.shape == (4, 4) and float(outside.max()) == 0.0       # "swap the whole crop": no extra masking
-    assert 5 in sam2.precomputed and 100 not in sam2.precomputed
-
-
-# ── the wiring: where SAM 2 is called from (sites named, so a refactor cannot silently restore the full-clip pass) ──
 def _src(rel):
     with open(os.path.join(APP, rel), encoding='utf-8') as fh:
         return fh.read()
@@ -217,14 +162,7 @@ def _src(rel):
 def test_batch_runs_sam2_after_stage2_in_temporal_mode_and_before_it_otherwise():
     s = _src('roop/procmgr_batch.py')
     assert s.count('self._run_sam2_prepass(') == 3                       # early (non-temporal), after Stage 2, fallback
-    assert 'self._precompute_sam2(' not in s                             # nothing calls the whole-clip pass directly
     assert 'not is_awebp and not self._temporal_mode' in s
     after_stage2 = s.index('_stage_cache.save_stage2(self')
     assert s.index('self._run_sam2_prepass(', after_stage2) > after_stage2
     assert s.index('self._run_sam2_prepass(', after_stage2) < s.index('_release_replayed_analysis', after_stage2)
-
-
-def test_tracking_gates_through_runs_and_falls_back_to_the_whole_clip():
-    s = _src('roop/procmgr_tracking.py')
-    assert 'sam2_runs.choose(' in s and 'runs=None if source == \'clip\' else runs' in s
-    assert 'if runs:\n            return self._precompute_sam2_runs(' in s.replace('\r\n', '\n')

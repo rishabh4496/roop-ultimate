@@ -1,78 +1,182 @@
-"""Which frames SAM 2 is allowed to look at.
+"""Which frames SAM 2 looks at, whom it follows there, and what is kept of it.
 
-The SAM 2 mask engine used to decode and propagate the WHOLE trimmed clip from a memory bank seeded on frame 0,
-whatever Stage 1 and Stage 2 had already proved: on the Phase 5 test clip 444 of 600 frames hold no target face
-and were tracked anyway, the frames were buffered in RAM (12.6 MB each at 1080p), and the one memory bank ran
-across every cut and every empty stretch, so a mask could drift from one appearance of a person into the next.
+The tracker (`roop/samurai_sentry.py`) follows every person of a shot from the frames where they are clearest. This
+turns the Stage 2 result into that: the faces of `ProcessMgr._temporal_faces`, their tracks' sources in
+`_track_source_map` and the cuts in `_shot_boundaries`. A track with a source is a TARGET, one without is a BYSTANDER,
+who is followed only so that a target cannot be confused with them, and only when they come near one.
 
-A RUN is a maximal stretch of frames that are consecutive in the Stage 2 frame plan (`a_{i+1} - b_i > 1` starts a
-new one). Each run is propagated on its own fresh memory bank, seeded with the boxes of the faces the plan holds
-for the run's FIRST frame - the matched targets, not whatever happened to be on frame 0 - and nothing outside a
-run is decoded, buffered or tracked. Without a plan (temporal detection off) the Stage 1 active ranges are the
-runs, seeded by a detection on each range's first frame; without either, the clip is one run, as before.
+A shot is followed from its first to its last frame, except more than GAP frames away from any target: on a long take
+most of the clip can be empty, and SAM 2 would cost 13 ms on each of those frames.
+
+Without tracks (temporal detection off, or nothing found) the Stage 1 ranges, else the whole clip, are followed from
+the faces a detector finds on a few frames; every face is a target then, as before.
 
 Pure functions, no models: `tests/test_sam2_runs.py`.
 """
 from __future__ import annotations
 
-from typing import Any, List, Mapping, Optional, Sequence, Tuple
+from bisect import bisect_right
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-Run = Tuple[int, int, Optional[List[np.ndarray]]]       # (first, last inclusive, seed boxes or None = detect)
+from roop.face_contact import contact_closeness
+from roop.samurai_sentry import BYSTANDER, TARGET, Person, Seed, TrackedFace, rle_decode
+from roop.stage2_plan import _field, _source_of
+
+Shot = Tuple[int, int, List[Person], List[Seed]]        # (first, last inclusive, who, where they are clear)
+
+GAP = 90
+MIN_SIGHTS = 5                      # a bystander seen less often is a false detection or passes by
+MAX_BYSTANDERS = 4                  # shortcut: each person costs ~5 ms a frame, raise when crowds must be cut out
+NEAR = 1 / 3                        # contact_closeness: two face heights apart
+SAME_PERSON = 0.55                  # cosine, as in bystander_bank.bystanders_from_tracks
+CLEAR = 0.7                         # share of a face box that no other face box covers
 
 
-def runs_from_plan(plan: Mapping[int, Sequence[Any]], frame_count: Optional[int] = None) -> List[Run]:
-    """Runs of consecutive plan frames, seeded with the plan's own boxes at each run's first frame."""
-    frames = sorted(int(f) for f in plan if f is not None and int(f) >= 0
-                    and (frame_count is None or int(f) < int(frame_count)) and plan[f])
-    spans: List[List[int]] = []
+def _cosine(a, b) -> float:
+    if a is None or b is None:
+        return 0.0
+    a, b = np.asarray(a, float).ravel(), np.asarray(b, float).ravel()
+    size = np.linalg.norm(a) * np.linalg.norm(b)
+    return float(a @ b / size) if a.shape == b.shape and size > 0 else 0.0
+
+
+def _uncovered(box, others) -> float:
+    area = max(1e-6, (box[2] - box[0]) * (box[3] - box[1]))
+    worst = 0.0
+    for o in others:
+        w, h = min(box[2], o[2]) - max(box[0], o[0]), min(box[3], o[3]) - max(box[1], o[1])
+        worst = max(worst, max(0.0, w) * max(0.0, h) / area)
+    return 1.0 - worst
+
+
+def _spans(frames: Sequence[int], first: int, last: int) -> List[List[int]]:
+    """`frames` (sorted) grown by GAP on both sides, joined where they meet, inside first..last."""
+    out: List[List[int]] = []
     for f in frames:
-        if spans and f - spans[-1][1] == 1:
-            spans[-1][1] = f
+        a, b = max(first, f - GAP), min(last, f + GAP)
+        if out and a <= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], b)
         else:
-            spans.append([f, f])
-    runs: List[Run] = []
-    for first, last in spans:
-        boxes = []
-        for rec in plan[first]:
-            bbox = getattr(rec, "bbox", None)
-            if bbox is None and isinstance(rec, Mapping):
-                bbox = rec.get("bbox")
-            if bbox is not None:
-                boxes.append(np.asarray(bbox, dtype=np.float32).reshape(4).copy())
-        runs.append((first, last, boxes))
-    return runs
-
-
-def runs_from_ranges(ranges: Optional[Sequence[Sequence[int]]], frame_count: int) -> List[Run]:
-    """Stage 1's inclusive ranges as runs with no seeds (the caller detects on each first frame)."""
-    out: List[Run] = []
-    for a, b in ranges or []:
-        lo, hi = max(int(a), 0), min(int(b), int(frame_count) - 1)
-        if hi >= lo:
-            out.append((lo, hi, None))
+            out.append([a, b])
     return out
 
 
-def whole_clip(frame_count: int) -> List[Run]:
-    return [(0, max(int(frame_count) - 1, 0), None)]
+def shots_from_tracks(faces_by_frame: Mapping[int, Sequence[Any]], track_source_map: Mapping[Any, Any],
+                      cuts: Optional[Iterable[int]], frame_count: int) -> List[Shot]:
+    bindings = track_source_map or {}
+    source = {tid: _source_of(b) for tid, b in bindings.items()}
+    mean = {tid: b[1] for tid, b in bindings.items() if isinstance(b, (tuple, list)) and len(b) > 1}
+    everyone = not any(s is not None for s in source.values())       # "swap all": nobody is bound to a source
+    starts = [0] + sorted({int(c) for c in cuts or () if 0 < int(c) < frame_count})
+    by_shot: Dict[int, List[int]] = {}
+    for f in sorted(int(f) for f in faces_by_frame if 0 <= int(f) < frame_count and faces_by_frame[f]):
+        by_shot.setdefault(bisect_right(starts, f) - 1, []).append(f)
+
+    shots: List[Shot] = []
+    for s, frames in sorted(by_shot.items()):
+        first, last = starts[s], (starts[s + 1] if s + 1 < len(starts) else frame_count) - 1
+        sights: Dict[int, Dict[int, Any]] = {}
+        for f in frames:
+            for face in faces_by_frame[f]:
+                tid = _field(face, "_track_id")
+                if tid is not None and _field(face, "bbox") is not None:
+                    sights.setdefault(int(tid), {})[f] = face
+        # pieces of one person's track become one person: two on the same face would fight over its pixels
+        groups: List[Tuple[Person, List[int]]] = []
+        order = sorted(sights, key=lambda t: (not everyone and source.get(t) is None, -len(sights[t]), t))
+        for tid in order:
+            target = everyone or source.get(tid) is not None
+            if not target and len(sights[tid]) < MIN_SIGHTS:
+                continue
+            home = None
+            for person, members in groups:
+                if any(sights[tid].keys() & sights[m].keys() for m in members):
+                    continue
+                alike = _cosine(mean.get(tid), mean.get(members[0])) >= SAME_PERSON
+                same_source = target and not everyone and person.source_face_id == source[tid]
+                if alike or (person.role == TARGET and same_source):
+                    home = person, members
+                    break
+            if home is None:
+                groups.append((Person(tid, TARGET if target else BYSTANDER, source.get(tid)), [tid]))
+            elif target or home[0].role == BYSTANDER:
+                home[1].append(tid)              # an unmatched piece that looks like a target is left out altogether
+        boxes = {p.id: {f: np.asarray(_field(face, "bbox"), float) for m in members for f, face in sights[m].items()}
+                 for p, members in groups}
+        targets = [p for p, _ in groups if p.role == TARGET]
+        if not targets:
+            continue
+        reach = {}
+        for p, _ in groups:
+            if p.role == BYSTANDER:
+                reach[p.id] = max((contact_closeness(box, boxes[t.id][f], max(1.0, box[3] - box[1]))
+                                   for t in targets for f, box in boxes[p.id].items() if f in boxes[t.id]), default=0.0)
+        close = sorted((pid for pid, c in reach.items() if c >= NEAR), key=lambda pid: -reach[pid])[:MAX_BYSTANDERS]
+        people = targets + [p for p, _ in groups if p.id in close]
+
+        seeds = []
+        for person, members in groups:
+            if person not in people:
+                continue
+            strangers = [mean.get(ms[0]) for q, ms in groups if q.id != person.id]
+            for m in members:
+                for f, face in sights[m].items():
+                    if _field(face, "_interpolated") or _field(face, "_coasted"):
+                        continue                 # nobody saw this box
+                    box = boxes[person.id][f]
+                    clear = _uncovered(box, [_field(x, "bbox") for x in faces_by_frame[f]
+                                            if x is not face and _field(x, "bbox") is not None])
+                    if clear < CLEAR:
+                        continue
+                    score = _field(face, "det_score")
+                    quality = clear * (float(score) if score is not None and np.isfinite(score) else 0.5)
+                    look = _field(face, "embedding")
+                    if look is not None and mean.get(m) is not None:
+                        margin = _cosine(look, mean[m]) - max((_cosine(look, e) for e in strangers), default=0.0)
+                        quality *= float(np.clip(0.5 + margin, 0.1, 1.0))
+                    seeds.append(Seed(person.id, f, box, quality))
+        for a, b in _spans(sorted({f for t in targets for f in boxes[t.id]}), first, last):
+            shots.append((a, b, people, seeds))
+    return shots
 
 
-def choose(plan: Optional[Mapping[int, Sequence[Any]]], ranges: Optional[Sequence[Sequence[int]]],
-           frame_count: int) -> Tuple[List[Run], str]:
-    """The runs SAM 2 will use and where they came from: 'plan' | 'ranges' | 'clip'."""
-    if plan:
-        runs = runs_from_plan(plan, frame_count)
-        if runs:
-            return runs, "plan"
-    if ranges:
-        runs = runs_from_ranges(ranges, frame_count)
-        if runs:
-            return runs, "ranges"
-    return whole_clip(frame_count), "clip"
+def spans_without_tracks(ranges: Optional[Sequence[Sequence[int]]], frame_count: int) -> List[Tuple[int, int]]:
+    """Stage 1's inclusive ranges, else the whole clip."""
+    out = [(max(int(a), 0), min(int(b), int(frame_count) - 1)) for a, b in ranges or []]
+    return [(a, b) for a, b in out if b >= a] or [(0, max(int(frame_count) - 1, 0))]
 
 
-def coverage(runs: Sequence[Run], frame_count: int) -> Tuple[int, float]:
-    n = sum(last - first + 1 for first, last, _ in runs)
+def frames_to_look_at(first: int, last: int) -> List[int]:
+    return sorted({int(round(v)) for v in np.linspace(first, last, 5)})
+
+
+def shot_from_detections(first: int, last: int, seen: Mapping[int, Sequence[Any]]) -> Optional[Shot]:
+    """Everybody on the frame that shows the most people most surely. No identity, so one frame has to do."""
+    def worth(f):
+        return len(seen[f]), sum(float(_field(face, "det_score") or 0.0) for face in seen[f]), -f
+    frames = [f for f in seen if seen[f]]
+    if not frames:
+        return None
+    best = max(frames, key=worth)
+    people = [Person(i, TARGET) for i in range(len(seen[best]))]
+    return first, last, people, [Seed(i, best, np.asarray(_field(face, "bbox"), float))
+                                 for i, face in enumerate(seen[best])]
+
+
+def coverage(shots: Sequence[Sequence[Any]], frame_count: int) -> Tuple[int, float]:
+    n = sum(s[1] - s[0] + 1 for s in shots)
     return n, (100.0 * n / frame_count if frame_count else 0.0)
+
+
+def target_mask(people: Mapping[int, TrackedFace]) -> Optional[np.ndarray]:
+    """What of this frame may be swapped: the visible pixels of all targets. None when no target was followed here."""
+    masks = [f.rle for f in people.values() if f.role == TARGET]
+    if not masks:
+        return None
+    out = None
+    for rle in masks:
+        if rle is not None:
+            out = rle_decode(rle) if out is None else out | rle_decode(rle)
+    return np.zeros((1, 1), bool) if out is None else out       # followed, but hidden
