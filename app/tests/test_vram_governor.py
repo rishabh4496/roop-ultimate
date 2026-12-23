@@ -2,12 +2,12 @@
 
 What must hold:
   * the planner steps the cheap thing down first (the swap batch) and the
-    look-changing thing (GPEN resolution) only once the batch is exhausted;
+    look (GPEN resolution) is never touched, however little memory is free;
   * it does NOTHING on the two machines this project ships to, at their live
     configurations and ordinary free VRAM -- a safety net that fires on a
     healthy 4070 or 3060 is a silent perf regression;
-  * its outputs actually reach the two consumers (the batcher and the GPEN
-    size), and stop reaching them once the render ends.
+  * its batch cap actually reaches the batcher, and stops reaching it once the
+    render ends.
 """
 import json
 import os
@@ -63,15 +63,14 @@ class Planner(unittest.TestCase):
         free = (roomy + batch1) / 2 + 1.5 * 1024
         plan = vg.plan_job(j, free_mb=free, total_mb=12282, margin_gb=1.5)
         self.assertLess(plan.batch_cap, 8)
-        self.assertEqual(plan.gpen_size, 2048, 'GPEN must not drop while a batch step remains')
+        self.assertEqual(plan.gpen_size, 2048)
         self.assertTrue(all('batch' in a for a in plan.actions))
 
-    def test_gpen_steps_2048_1024_512_when_the_batch_is_exhausted(self):
+    def test_gpen_keeps_the_chosen_size_when_the_batch_is_exhausted(self):
         plan = vg.plan_job(job(enhancer='GPEN 2048'), free_mb=2000, total_mb=12282)
         self.assertEqual(plan.batch_cap, 1)
-        self.assertEqual(plan.gpen_size, 512)
-        self.assertEqual([a for a in plan.actions if 'GPEN' in a],
-                         ['GPEN 2048 -> 1024', 'GPEN 1024 -> 512'])
+        self.assertEqual(plan.gpen_size, 2048)
+        self.assertEqual([a for a in plan.actions if 'GPEN' in a], [])
         self.assertFalse(plan.fits)
 
     def test_an_unsized_enhancer_is_never_resized(self):
@@ -145,24 +144,23 @@ class RenderSession(unittest.TestCase):
     def test_no_plan_means_requested_values(self):
         self.assertIsNone(vg.current_plan())
         self.assertEqual(vg.governed_batch_cap(8), 8)
-        self.assertEqual(vg.governed_gpen_size(2048), 2048)
 
-    def test_a_tight_plan_reaches_both_consumers_then_clears(self):
+    def test_a_tight_plan_reaches_the_batcher_then_clears(self):
         plan = self._admit(free_mb=2000)
         self.assertEqual(vg.governed_batch_cap(8), plan.batch_cap)
-        self.assertEqual(vg.governed_gpen_size(2048), 512)
         vg.finish()
         self.assertEqual(vg.governed_batch_cap(8), 8)
-        self.assertEqual(vg.governed_gpen_size(2048), 2048)
 
-    def test_gpen_size_reaches_get_processing_plugins(self):
+    def test_a_tight_plan_says_so_and_leaves_the_enhancer_alone(self):
         from roop.core import get_processing_plugins
         saved = getattr(roop.globals, 'selected_enhancer', None)
         roop.globals.selected_enhancer = 'GPEN 2048'
         try:
             self.assertEqual(get_processing_plugins(None)['gpen'], {'size': 2048})
-            self._admit(free_mb=2000)
-            self.assertEqual(get_processing_plugins(None)['gpen'], {'size': 512})
+            with mock.patch('builtins.print') as said:
+                self._admit(free_mb=2000)
+            self.assertIn('GPEN 2048 is kept', ' '.join(str(c.args[0]) for c in said.call_args_list))
+            self.assertEqual(get_processing_plugins(None)['gpen'], {'size': 2048})
         finally:
             roop.globals.selected_enhancer = saved
 

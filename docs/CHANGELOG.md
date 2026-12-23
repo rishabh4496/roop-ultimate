@@ -7,6 +7,11 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **One memory gate for every render (P8B).** A frame now needs a place in memory before it is decoded and gives it back once it is written. The limit was printed before, but the normal render route never obeyed it. When memory is nearly gone a render slows to one frame (or one block of frames) at a time and keeps the same picture.
+- **A healthy render is no longer reported as short of memory.** Full work queues, normal when the GPU is the slowest part, counted as pressure. They also stopped a lowered swap batch from ever coming back up.
+- **A resumed render keeps its look.** The stabiliser's block size came from the RAM free that day and it shows in the picture, so the second half could differ from the first. Unfinished renders now record it. A render started by an older version has no record and still picks its own.
+- **GPEN keeps the size you chose.** With little GPU memory the app used to lower GPEN 2048 or 1024 to as little as 512, which changes the look. It now keeps your size and says that memory is short, so such a render can be slow or run out of memory.
+- **A video that cannot be read to its end fails with a message.** The render used to hang without one.
 - **A GPU is used only after it proves it works (P8A).** The app used to trust the list of installed libraries. It now runs a small network on the GPU and compares the answer with the CPU's. A pass is remembered until the card, driver or libraries change, so the first start after a change takes up to about 15 seconds longer. The System screen shows the result.
 - **AMD and DirectML PCs no longer end up on the CPU in `auto`.** `auto` tried only NVIDIA. Not yet run on real AMD or DirectML hardware.
 - **AMD, DirectML and CoreML requests no longer end on the CPU unnoticed.** A model that cannot load there now reports it, as with CUDA.

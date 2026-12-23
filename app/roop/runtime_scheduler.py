@@ -12,7 +12,10 @@ Two execution modes are intentional:
   frames in presentation order.  Keeping one owner for CUDA contexts avoids the
   GIL/ORT/TensorRT thread stampede and is also the only correct execution order
   for temporal filters.
-* ``admit``/``observe`` is the control plane used at queue boundaries.
+* ``observe`` is the control plane used at queue boundaries, and ``lease`` /
+  ``lease_done`` is the one memory gate: the threaded workers, the stabilizer's
+  chunks and ``run`` all take a lease (roop/byte_budget.py) before they decode
+  and give it back once the frame is written.
 
 All limits are derived from the detected hardware profile and workload.  No
 GPU model, VRAM capacity, or architecture is selected by name here.
@@ -25,10 +28,11 @@ import os
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from queue import Empty, Full, Queue
 from typing import Any, Callable, Mapping, Optional
 
+from roop import byte_budget
 from roop.runtime_optimizer import (
     HardwareProfile,
     RuntimeTuning,
@@ -68,6 +72,27 @@ def _integer(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return int(default)
+
+
+# Recovery needs this much more of the card / RAM free than the step down did, so a render sitting on the line does
+# not switch back and forth.
+_RECOVERY_BAND = 0.02
+
+
+def _commit_available_gb() -> Optional[float]:
+    """Windows: what this process may still commit. With a small page file it runs out before free RAM does."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    class _Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                    ("free", ctypes.c_ulonglong), ("total_commit", ctypes.c_ulonglong),
+                    ("free_commit", ctypes.c_ulonglong), ("rest", ctypes.c_ulonglong * 3)]
+    status = _Status(length=ctypes.sizeof(_Status))
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return None
+    return status.free_commit / 2**30
 
 
 def _enabled(value: Any, default: bool = False) -> bool:
@@ -280,6 +305,11 @@ class UnifiedRuntimeScheduler:
         self._active = 0
         self._last_snapshot = None
         self.live_queues = None
+        self._sampling = threading.Lock()
+        self._ledger: Optional[byte_budget.DeviceBudget] = None
+        self._tickets: dict = {}
+        self._route = ("", 0, 0, 0, "")      # name, bytes per lease, max live, floor live, job id
+        self.last_pressure: Optional[byte_budget.PressureDecision] = None
 
     @property
     def worker_count(self) -> int:
@@ -293,6 +323,84 @@ class UnifiedRuntimeScheduler:
     def effective_inflight(self) -> int:
         with self._lock:
             return max(1, int(self._effective_inflight))
+
+    # -- the memory gate --------------------------------------------------
+    def configure_leases(self, route: str, lease_bytes: int, max_live: int, floor_live: int,
+                         job_id: str = "", host_cap: Optional[int] = None) -> None:
+        """Start this render's ledger. Called once, before the route's reader starts.
+
+        `max_live` is what the route's own queues can hold, so a healthy render never waits here. `floor_live` is
+        the working set that keeps its workers fed: tuning never goes under it, only a real shortage does."""
+        lease_bytes, max_live = max(1, int(lease_bytes)), max(1, int(max_live))
+        floor_live = max(1, min(max_live, int(floor_live)))
+        cap = self.budget.ram_budget_bytes if host_cap is None else int(host_cap)
+        total = int(_number(self.hardware.ram_total_gb) * 2**30)
+        self._route = (str(route), lease_bytes, max_live, floor_live, str(job_id or "render"))
+        with self._lock:
+            self._tickets = {}
+            self._ledger = byte_budget.DeviceBudget(
+                "host", {"host": max(cap, floor_live * lease_bytes)},
+                {"host": max(512 * 2**20, total // 40)}, {"host": 0})
+        self._apply_limit(host_known=True)
+        self.observe(force=True)
+
+    def _limit_for(self, inflight: int) -> int:
+        _name, _bytes, max_live, floor_live, _job = self._route
+        full = max(1, self.budget.in_flight_limit)
+        return max(floor_live, -(-max_live * min(full, inflight) // full))
+
+    def _apply_limit(self, host_known: bool) -> int:
+        """Publish the live-lease limit. An unreadable RAM sensor means the proven working set and no more."""
+        floor_live = self._route[3]
+        limit = self._limit_for(self.effective_inflight) if host_known else floor_live
+        if self._ledger is not None:
+            self._ledger.set_limit(limit, 1 if host_known else floor_live)
+        return limit
+
+    def _try_lease(self, index: int, timeout: float = 0.0):
+        name, lease_bytes, _max, _floor, job = self._route
+        ledger = self._ledger
+        if ledger is None:
+            return None
+        ticket = ledger.acquire(name, job, int(index), {"host": lease_bytes}, f"{name}-{index}", timeout=timeout)
+        if ticket is not None:
+            with self._lock:
+                self._tickets[int(index)] = ticket
+        return ticket
+
+    def lease(self, index: int, should_continue: Callable[[], bool]) -> bool:
+        """Wait for room for frame (or chunk) `index`. False when the render stopped or was closed.
+
+        Leases are taken in decode order, so the frame the writer needs next always holds one and the wait ends."""
+        while should_continue():
+            if self._try_lease(index, timeout=0.25) is not None:
+                return True
+            if self._ledger is None or self._ledger.closed:
+                return False
+            self.observe()                   # nobody else may be sampling while the reader is held back
+        return False
+
+    def lease_done(self, index: int, event: str = "encoded") -> bool:
+        """Give back the lease of `index`. False when it has none (already returned, or drained)."""
+        with self._lock:
+            ticket = self._tickets.pop(int(index), None)
+            if ticket is None or self._ledger.closed:        # drained: `close_leases` already gave it back
+                return False
+            self._ledger.release(ticket, event)
+        return True
+
+    def close_leases(self, reason: str) -> int:
+        """End of the render. Returns how many leases were still out: 0 unless it was stopped or failed."""
+        with self._lock:
+            self._tickets = {}
+            return len(self._ledger.drain(reason)) if self._ledger is not None else 0
+
+    def lease_status(self) -> dict:
+        name, lease_bytes, max_live, floor_live, job = self._route
+        if self._ledger is None:
+            return {}
+        return dict(self._ledger.status(), route=name, job_id=job, lease_bytes=lease_bytes,
+                    max_live=max_live, floor_live=floor_live)
 
     def frame_pipeline_allowed(self, stateful_stabilization: bool = False) -> bool:
         """Whether the ordered one-owner frame stream runs this render.
@@ -408,6 +516,9 @@ class UnifiedRuntimeScheduler:
             memory = psutil.virtual_memory()
             result["ram_available_gb"] = float(memory.available) / 2**30
             result["ram_total_gb"] = float(memory.total) / 2**30
+            commit = _commit_available_gb()
+            if commit is not None:
+                result["commit_available_gb"] = commit
             result["cpu_utilization_pct"] = float(psutil.cpu_percent(interval=None))
         except Exception as _degrade_error:
             _swallowed("roop/runtime_scheduler.py:358", _degrade_error, "fallback continued")
@@ -448,6 +559,15 @@ class UnifiedRuntimeScheduler:
         interval = _number(os.environ.get("ROOP_SCHEDULER_SAMPLE_INTERVAL", "1.0"), 1.0)
         if not force and now - self._last_resource_sample < max(0.25, interval):
             return self._last_snapshot or self.snapshot()
+        # The reader and the writer both get here; one reading must not be counted twice.
+        if not self._sampling.acquire(blocking=force):
+            return self._last_snapshot or self.snapshot()
+        try:
+            return self._observe(now, queue_depths)
+        finally:
+            self._sampling.release()
+
+    def _observe(self, now: float, queue_depths: Optional[Mapping[str, int]]) -> dict:
         self._last_resource_sample = now
         resource = self._resource_snapshot()
         resource["queue_depths"] = dict(queue_depths or {})
@@ -477,7 +597,12 @@ class UnifiedRuntimeScheduler:
         vram_total = _number(resource.get("vram_total_gb"))
         vram_free = _number(resource.get("vram_free_gb"))
         ram_total = _number(resource.get("ram_total_gb"))
-        ram_available = _number(resource.get("ram_available_gb"))
+        # The tighter of free RAM and what Windows will still let this process commit.
+        ram_available = min(_number(resource.get("ram_available_gb")),
+                            _number(resource.get("commit_available_gb"), float("inf")))
+        ram_known = bool(ram_total and resource.get("ram_available_gb") is not None)
+        if self._ledger is not None:
+            self._ledger.set_device_free("host", int(ram_available * 2**30) if ram_known else None)
         # An ABSOLUTE floor beside the proportional margin: on a 12 GB card the ratio
         # leaves several GB, on a small one it can leave less than a single 4K frame's
         # working set. Under the floor the cache is flushed (the allocator holds freed
@@ -493,19 +618,27 @@ class UnifiedRuntimeScheduler:
             self._flush_vram_cache()
         vram_pressure = bool(vram_total and
                              vram_free <= vram_total * self.budget.vram_margin_ratio) or below_floor or over_ceiling
-        ram_pressure = bool(ram_total and
+        ram_pressure = bool(ram_known and
                             ram_available <= ram_total * self.budget.ram_margin_ratio)
-        queue_depths = resource.get("queue_depths") or {}
-        queue_pressure = any(
-            _number(depth) >= self.queue_capacity for depth in queue_depths.values())
-        pressured = vram_pressure or ram_pressure or queue_pressure
+        # A full queue is NOT pressure: a GPU-bound render keeps its input queues full, and counting that as
+        # memory pressure stepped every healthy render down to 1 and never let a lowered swap batch recover.
+        pressured = vram_pressure or ram_pressure
+        vram_clear = not vram_total or vram_free > _RECOVERY_BAND * vram_total + max(
+            vram_total * self.budget.vram_margin_ratio, floor_gb,
+            vram_total * (1.0 - vram_governor.RUNTIME_FRACTION))
+        ram_clear = ram_known and ram_available > ram_total * (self.budget.ram_margin_ratio + _RECOVERY_BAND)
+        unknown = [name for name, known in (("host", ram_known), ("vram", bool(
+            vram_total) or not _number(getattr(self.hardware, "vram_total_gb", 0)))) if not known]
+        limit_before = self._limit_for(self.effective_inflight)
         stepped = healthy_tick = False
         with self._lock:
             if pressured:
                 self._pressure_samples += 1
                 self._healthy_samples = 0
             else:
-                self._healthy_samples += 1
+                self._healthy_samples = self._healthy_samples + 1 if (
+                    vram_clear and ram_clear and
+                    ("vram" not in unknown or not getattr(self, "_vram_throttled", False))) else 0
                 self._pressure_samples = 0
             old = self._effective_inflight
             if self._pressure_samples >= 2:
@@ -517,10 +650,27 @@ class UnifiedRuntimeScheduler:
                 self._healthy_samples = 0
                 healthy_tick = True
             new = self._effective_inflight
+        if self._ledger is not None:
+            suggested = self._apply_limit(ram_known)
+            status = self.lease_status()
+            free = status["free_bytes"].get("host")
+            crossings = [name for name, crossed in (
+                ("host_emergency", free is not None and
+                 free < status["reserve_bytes"]["host"] + status["lease_bytes"]),
+                ("host_margin", ram_pressure), ("vram_floor", below_floor), ("vram_ceiling", over_ceiling),
+                ("vram_margin", vram_pressure)) if crossed]
+            measured = {name: int(value * 2**30) for name, value, known in (
+                ("host", ram_available, ram_known), ("host_total", ram_total, ram_known),
+                ("vram", vram_free, vram_total), ("vram_total", vram_total, vram_total)) if known}
+            self.last_pressure = byte_budget.PressureDecision(
+                measured, tuple(unknown), tuple(crossings), status["live"], limit_before, suggested,
+                status["max_live"])
+            from roop import pipeline_status as _status
+            _status.admission(dict(asdict(self.last_pressure), leases=status))
         used_mb = (vram_total - vram_free) * 1024.0 if vram_total else None
         total_mb = vram_total * 1024.0 if vram_total else None
         # Second rung: in-flight frames cannot go below 1, so VRAM pressure that persists at 1 lowers the
-        # swap batch instead (vram_governor.runtime_step_down). Queue / RAM pressure is not VRAM: it is left alone.
+        # swap batch instead (vram_governor.runtime_step_down). RAM pressure is not VRAM: it is left alone.
         if stepped and new == old and vram_pressure:
             action = vram_governor.runtime_step_down()
             if action:
@@ -553,13 +703,13 @@ class UnifiedRuntimeScheduler:
                     reason=("vram_floor" if below_floor else "resource_pressure"),
                     in_flight_before=old, in_flight_after=new,
                     vram_free_gb=round(vram_free, 3), vram_floor_gb=floor_gb,
-                    queue_pressure=bool(queue_pressure), ram_pressure=bool(ram_pressure))
+                    ram_pressure=bool(ram_pressure), frames_limit=self._limit_for(new))
                 if vram_pressure:
                     self._vram_throttled = True
                     vram_governor.announce(f"in-flight frames {old} -> {new}", used_mb=used_mb, total_mb=total_mb,
                                            detail="VRAM cache flushed" if (below_floor or over_ceiling) else "")
             elif vram_total and getattr(self, "_vram_throttled", False):
-                # Only when VRAM caused the step down: queue or RAM pressure recovering is not this governor's news.
+                # Only when VRAM caused the step down: RAM pressure recovering is not this governor's news.
                 self._vram_throttled = new < self.budget.in_flight_limit
                 vram_governor.announce(f"in-flight frames {old} -> {new}", used_mb=used_mb, total_mb=total_mb,
                                        detail="VRAM healthy again")
@@ -649,6 +799,7 @@ class UnifiedRuntimeScheduler:
                 "queue_capacity": self.queue_capacity,
                 "in_flight_limit": self.budget.in_flight_limit,
                 "effective_inflight": self._effective_inflight,
+                "leases": self.lease_status(),
                 "worker_limit": self.worker_count,
                 "frame_bytes": self.budget.frame_bytes,
                 "ram_budget_bytes": self.budget.ram_budget_bytes,
@@ -702,19 +853,14 @@ class UnifiedRuntimeScheduler:
         # This is deliberately shared by both queues and the active CUDA
         # owner.  It is the real memory bound; queue.maxsize alone cannot bound
         # the sum of decode waiting + processing + encode waiting frames.
-        lease_limit = min(_MAX_STREAM_INFLIGHT, self.effective_inflight)
-        frame_leases = threading.BoundedSemaphore(lease_limit)
+        lease_limit = min(_MAX_STREAM_INFLIGHT, self.budget.in_flight_limit)
+        self.configure_leases("stream", self.budget.frame_bytes * 2, lease_limit, 1)
         packet_pool = _FramePacketPool(lease_limit)
 
-        def acquire_frame_lease() -> bool:
-            while not self._stop.is_set():
-                if frame_leases.acquire(timeout=0.25):
-                    return True
-                self.observe({"decode": decode_q.qsize(),
-                              "encode": encode_q.qsize()})
-                if not should_continue():
-                    self._stop.set()
-                    return False
+        def acquire_frame_lease(index: int) -> bool:
+            if self.lease(index, lambda: not self._stop.is_set() and should_continue()):
+                return True
+            self._stop.set()
             return False
 
         def release_packet(packet: Any) -> None:
@@ -723,15 +869,12 @@ class UnifiedRuntimeScheduler:
             # Clear the sole scheduler-owned reference before returning its
             # capacity.  This is what makes refcount reclamation deterministic
             # while the render has intentionally disabled generational GC.
+            index = packet.index
             packet_pool.release(packet)
             with self._lock:
                 self.metrics.active_frames = max(0, self.metrics.active_frames - 1)
-            try:
-                frame_leases.release()
-            except ValueError:
-                # Error shutdown can race a queue drain.  The packet is already
-                # frame-free, so a duplicate release must not mask the real error.
-                pass
+            # Error shutdown can race a queue drain: a second return of one index is a no-op.
+            self.lease_done(index)
 
         def put_until(queue: Queue, item: Any) -> bool:
             while not self._stop.is_set():
@@ -751,14 +894,14 @@ class UnifiedRuntimeScheduler:
             lease_owned_here = False
             try:
                 while should_continue() and not self._stop.is_set():
-                    if not acquire_frame_lease():
+                    if not acquire_frame_lease(index):
                         break
                     lease_owned_here = True
                     started = time.perf_counter()
                     frame = decode()
                     self.record_stage("decode", time.perf_counter() - started)
                     if frame is None:
-                        frame_leases.release()
+                        self.lease_done(index, "end_of_stream")
                         lease_owned_here = False
                         break
                     packet = packet_pool.acquire(index=index, frame=frame)
@@ -779,7 +922,7 @@ class UnifiedRuntimeScheduler:
             except Exception as exc:
                 _swallowed("roop/runtime_scheduler.py:645", exc, "fallback continued")
                 if lease_owned_here:
-                    frame_leases.release()
+                    self.lease_done(index, "decode_failed")
                 errors.append(exc)
                 self._stop.set()
             finally:
@@ -882,6 +1025,7 @@ class UnifiedRuntimeScheduler:
                     release_packet(queue.get_nowait())
             except Empty:
                 pass
+        self.close_leases("failed" if errors else "finished")
         if errors:
             with self._lock:
                 self.metrics.errors.extend("%s: %s" % (type(e).__name__, e)

@@ -43,7 +43,7 @@ _seq = 0
 _active: Dict[int, Dict[str, Any]] = {}
 _events: Deque[Dict[str, Any]] = deque(maxlen=_EVENT_LIMIT)
 _segments: Dict[str, Dict[str, Any]] = {}
-_governor: Dict[str, Any] = {"throttles": 0, "last": None}
+_governor: Dict[str, Any] = {"throttles": 0, "last": None, "admission": None}
 _last_compile: Dict[str, Any] = {}
 _listeners: List[Callable[[Dict[str, Any]], None]] = []
 _token = 0
@@ -222,6 +222,12 @@ def governor_throttle(**detail: Any) -> None:
         _emit(VRAM_GOVERNOR_THROTTLE, **detail)
 
 
+def admission(decision: Dict[str, Any]) -> None:
+    """The render's latest memory reading, its live-frame limit and leases (`UnifiedRuntimeScheduler`)."""
+    with _lock:
+        _governor["admission"] = decision
+
+
 def segment_update(group: str, index: int, count: int, state: str, **detail: Any) -> None:
     """Per-segment state for a split render (`state` is the queue job state)."""
     with _lock:
@@ -313,4 +319,4 @@ def reset() -> None:
         _events.clear()
         _segments.clear()
         _last_compile.clear()
-        _governor.update({"throttles": 0, "last": None})
+        _governor.update({"throttles": 0, "last": None, "admission": None})

@@ -109,6 +109,7 @@ class BatchProcessingMixin:
         except Exception:
             pass
         self._writer_error = None
+        self._reader_error = None
         if getattr(self, '_nonfrontal_router', None) is not None:
             self._nonfrontal_router.reset()   # latched verdicts must not leak between clips
         # Dependencies are bound at call time because ProcessMgr owns the
@@ -665,12 +666,22 @@ class BatchProcessingMixin:
         # dimensions known, can we tell how wide a stabilized run can actually
         # go — so the parallel/sequential choice made above gets one last look.
         self._stab_frame_bytes = int(width) * int(height) * 3
+        self._stab_frozen_block = None
+        _stab_one_pass = False
         if use_parallel_stab:
             # The stabilization path owns its chunk queues. Never reuse the
             # frame scheduler's depth for whole decoded chunks.
             self._stab_chunk_queue_capacity = 1
+            # Finished parts of this same render were stabilised in blocks of this size (0 = one pass over the
+            # clip). The size came from the RAM free that day and it shows in the picture, so the rest keeps it.
+            _recorded = None
+            if output_method != "Virtual Camera" and os.environ.get('ROOP_RESUME', '1') == '1':
+                from roop.segment_writer import recorded_stab_block
+                _recorded = recorded_stab_block(target_video, _resume_signature())
+            self._stab_frozen_block = _recorded or None
             _wu, _blk, _width, _bpc = self._stab_parallel_geometry(threads)
-            if _width < 2:
+            if _recorded == 0 or (_width < 2 and not _recorded):
+                _stab_one_pass = True
                 # 1-wide is single-threaded anyway, and paying the chunk
                 # buffering and block bookkeeping on top of that measured SLOWER
                 # than the plain sequential path (2.65 vs 2.92 fps at strength
@@ -693,7 +704,9 @@ class BatchProcessingMixin:
                 orig_threads = threads
                 if _want_temporal_ordered:
                     threads = 1
-                print(f"[Stabilize] warm-up {_wu}f needs {_blk}f blocks and only "
+                print("[Stabilize] the finished parts of this render were made in one pass, "
+                      "so the rest is too." if _recorded == 0 else
+                      f"[Stabilize] warm-up {_wu}f needs {_blk}f blocks and only "
                       f"one fits the memory budget — not chunking "
                       f"(1-wide chunking is slower than the sequential path). "
                       f"Raise ROOP_STAB_CHUNK_MB to widen it.")
@@ -775,6 +788,8 @@ class BatchProcessingMixin:
                         roop.globals, '_checkpoint_segment_callback', None),
                     lut_path=getattr(roop.globals, 'lut_path', None),
                     lut_bake=bool(getattr(roop.globals, 'lut_bake', False)))
+                if _stab_one_pass:
+                    self.videowriter.record_stab_block(0)
                 skip = self.videowriter.resume_frames
                 if skip >= frame_count > 0:
                     # Everything was already encoded by the interrupted run —
@@ -1217,6 +1232,15 @@ class BatchProcessingMixin:
                 # with _post_sentinels: that one stops it wedging, this one stops a
                 # wedge from being fatal.
                 readthread.daemon = True
+                if self._runtime_scheduler is not None:
+                    # Two host copies per frame (the decoded one and the untouched original kept for a retry).
+                    # Most that can be alive: both queues, one per worker and one in the reader's hand. Tuning keeps
+                    # one in work and one waiting per worker. The queues already bound the bytes, so the cap is
+                    # theirs: a smaller one would hold back a healthy 4K render.
+                    _live = threads * (2 * qdepth + 1) + 1
+                    self._runtime_scheduler.configure_leases(
+                        'frames', 2 * self._stab_frame_bytes, _live, 2 * threads + 1,
+                        host_cap=_live * 2 * self._stab_frame_bytes)
                 readthread.start()
 
                 writethread = Thread(target=self.write_frames_thread)
@@ -1249,6 +1273,15 @@ class BatchProcessingMixin:
                     # already set roop.globals.processing=False and sent their sentinels.
                     readthread.join(timeout=5)
                     writethread.join(timeout=10)
+                    if self._runtime_scheduler is not None:
+                        _left = self._runtime_scheduler.close_leases(
+                            'finished' if roop.globals.processing else 'stopped')
+                        if _left and roop.globals.processing and sys.exc_info()[1] is None:
+                            print(f'[RuntimeScheduler] {_left} frame lease(s) were never returned', flush=True)
+                    if self._reader_error is not None and sys.exc_info()[1] is None:
+                        raise IOError(
+                            "Roop Ultimate error: reading the video failed: "
+                            f"{self._reader_error}") from self._reader_error
                     if self._writer_error is not None:
                         raise IOError(
                             "Roop Ultimate error: the frame output thread failed: "
@@ -1373,7 +1406,7 @@ class BatchProcessingMixin:
                     print('[RuntimeScheduler] summary=' + str({
                         key: self._runtime_scheduler_summary.get(key) for key in (
                             'decoded', 'processed', 'encoded', 'queue_capacity',
-                            'effective_inflight', 'max_queue_depths', 'bottleneck',
+                            'effective_inflight', 'leases', 'max_queue_depths', 'bottleneck',
                             'actions', 'errors')
                     }), flush=True)
                 self._runtime_scheduler = None

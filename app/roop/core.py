@@ -958,12 +958,8 @@ def enhancer_plugin(selected_enhancer):
         # network and no extra VRAM over 'GPEN' -- see Enhance_GPENUltimate.
         return {"gpen_ultimate": {}}
     elif selected_enhancer in ('GPEN 1024', 'GPEN 2048'):
-        # The VRAM governor may step a render's GPEN down (2048 -> 1024 -> 512)
-        # when the job would not leave the safety margin free. Outside a
-        # governed render (preview, benches) this is the requested size.
-        from roop.vram_governor import governed_gpen_size, gpen_size_for
-        return {"gpen": {"size": governed_gpen_size(
-            gpen_size_for(selected_enhancer))}}
+        from roop.vram_governor import gpen_size_for
+        return {"gpen": {"size": gpen_size_for(selected_enhancer)}}
     elif selected_enhancer == 'UltraMax':
         # codeformer.fp16.onnx -- the same weights as 'Codeformer (fp16)' -- on
         # a leaner host path, followed by a structure-gated texture restore. See

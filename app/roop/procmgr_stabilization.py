@@ -330,6 +330,11 @@ class StabilizationSchedulingMixin:
         _mult = max(2, min(16, _mult))
         block = max(_floor,
                     max(2 * wu, 16) if self._runtime_stab_small else max(_mult * wu, 24))
+        # A resumed render keeps the block size of the parts it already has: free RAM then only sets how many
+        # blocks run at once, never the picture.
+        _frozen = getattr(self, '_stab_frozen_block', None)
+        if _frozen:
+            block = int(_frozen)
         budget_mb = self._default_stab_chunk_mb()
         _budget_source = 'derived from free RAM'
         _env_budget = (os.environ.get('ROOP_STAB_CHUNK_MB', '') or '').strip()
@@ -353,13 +358,13 @@ class StabilizationSchedulingMixin:
         # Measured 2026-10-02 (D:\k1.mp4, 480x854, 4600 frames, A B C C B A,
         # identity unchanged): default 18.77 fps, 8x 20.58 fps (+9.6%); the two
         # default runs differed by 0.4%.
-        if (not _explicit_mult and not self._runtime_stab_small and wu > 0
+        if (not _frozen and not _explicit_mult and not self._runtime_stab_small and wu > 0
                 and threads >= 2):
             _big = max(8 * wu, 24)
             if _big > block and int((budget_mb / frame_mb) // _big) >= 2 * threads:
                 block = _big
         fits = max(1, int((budget_mb / frame_mb) // block))
-        if fits < threads and threads >= 2 and wu > 0:
+        if not _frozen and fits < threads and threads >= 2 and wu > 0:
             adaptive_block = max(_floor, max(2 * wu, 16))
             adaptive_fits = max(1, int((budget_mb / frame_mb) // adaptive_block))
             if adaptive_fits > fits:
