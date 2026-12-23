@@ -1629,11 +1629,14 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             pass
         if gc.isenabled():
             gc.disable()
+        def _load(path):
+            return cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+
         for idx, f in enumerate(current_files):
             wait_while_paused()
             if not roop.globals.processing:
                 return
-            temp_frame = cv2.imdecode(np.fromfile(f, dtype=np.uint8), cv2.IMREAD_COLOR)
+            temp_frame = _load(f)
             resimg = None
             if temp_frame is not None:
                 try:
@@ -1656,19 +1659,29 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     else:
                         # process_frame serialises only its GPU primitives (under
                         # TensorRT); CPU work overlaps across threads.
-                        resimg = self.process_frame(temp_frame, output_pending=True)
+                        # A failed attempt may have painted into `temp_frame`, so the
+                        # retry and the original written below read the file again.
+                        resimg = _gpu_recovery.run_frame(
+                            lambda: self.process_frame(temp_frame, output_pending=True),
+                            lambda: self._process_frame_uncounted(_load(f), output_pending=True),
+                            site='process_frames', abort=lambda: not roop.globals.processing)
                         if resimg is not None:
                             pause_controller.pending_output(-1)
-                except RuntimeError as exc:
-                    # Catch per-frame GPU failures (CUDA error 999, OOM, etc.) so a
-                    # single bad frame does not abort the entire batch.  Write the
-                    # unprocessed original frame instead so the output is continuous.
-                    err_str = str(exc)
-                    if 'CUDA' in err_str or 'cuda' in err_str or 'onnxruntime' in err_str.lower():
-                        bar_write(f'[ProcessMgr] GPU error on {f} — writing original frame: {err_str[:200]}')
-                        resimg = temp_frame   # fall back to unmodified frame
-                    else:
+                except Exception as exc:
+                    # One bad picture must not end the batch: its original is written and the
+                    # failure counted. A dead CUDA context fails every later picture too.
+                    if _gpu_recovery.is_fatal_cuda_error(exc):
+                        audit_frame_failed(exc)
+                        roop.globals.processing = False
+                        bar_write(f'[ProcessMgr] fatal GPU error on {f} ({type(exc).__name__}): '
+                                  f'{str(exc)[:200]} — aborting')
+                        raise
+                    err_str = str(exc).lower()
+                    if _gpu_recovery.classify(exc) != 'oom' and 'cuda' not in err_str and 'onnxruntime' not in err_str:
                         raise   # non-GPU errors propagate normally
+                    audit_frame_failed(exc)
+                    bar_write(f'[ProcessMgr] {f}: {self._failure(exc)[0]}: {str(exc)[:200]}')
+                    resimg = _load(f)
                 if resimg is not None and not self.options.frame_processing:
                     i = source_files.index(f)
                     cv2.imwrite(target_files[i], _synthetic_label.maybe_stamp(self._bake_grade(resimg)))

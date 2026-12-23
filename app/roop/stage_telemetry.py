@@ -430,6 +430,7 @@ def end_run(ok: bool = True) -> Dict[str, Any]:
         with _lock:
             _summary.clear()
             _summary.update(report)
+    _gpu_events.register(None)      # the report has its last reading; an idle app must not keep showing it
     return summary()
 
 

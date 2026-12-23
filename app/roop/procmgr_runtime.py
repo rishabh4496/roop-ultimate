@@ -207,6 +207,8 @@ def set_detailed_profiler(profiler):
     """Attach/detach the opt-in Phase 14 profiler."""
     global _DETAILED_PROFILER
     _DETAILED_PROFILER = profiler
+    from roop import stage_profiler
+    stage_profiler.active = profiler
 
 
 # ── Identity-lock source veto ────────────────────────────────────────────────

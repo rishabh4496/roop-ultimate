@@ -7,6 +7,11 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-23
 
+- **A failing GPU no longer passes originals off as results (P8D).** For pictures and extracted frames, a fatal GPU
+  error now stops the job. Running out of GPU memory gets one retry, then the untouched original is saved and counted
+  as failed. A video that breaks off inside a frame fails the frame-count check instead of repeating the frame before.
+- **The texture stabiliser averages on the CPU by default (P8D).** Same pixels, about 12 MB per face less over the bus,
+  no measurable change in render speed. `hf_flow_vram: on` still uses the GPU.
 - **Faces that show for a moment are no longer skipped (P8C).** Before a render the app looks for the parts of the video that hold a face, and leaves the rest alone. It looked at one frame in six and could step over a face that was there for up to five frames, or that appeared just before a cut. It now also looks at every frame that differs visibly from both frames it already checked, and at the last frame before each cut. Face-free footage with a lot of movement takes longer to check.
 - **A clear face the app cannot identify keeps its part of the video in the render.** It used to count as "somebody else". Who gets swapped is still decided later, frame by frame.
 - **A damaged spot in a video no longer leaves faces unswapped behind it.** When a frame could not be read, the tracking pass went on with the next part and marked the gap as "nobody there". It now stops there, and the render detects faces itself from that point on.

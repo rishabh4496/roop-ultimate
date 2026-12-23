@@ -245,7 +245,7 @@ class BatchProcessingMixin:
                 print(f'[Phase14] detailed stage profiler unavailable: {_exc}', flush=True)
         else:
             set_detailed_profiler(None)
-        _gpu_event_timer.register(None)
+            _gpu_event_timer.register(None)
         if getattr(self, '_temporal_expression', None) is not None:
             self._temporal_expression.reset()
         if getattr(self, '_target_appearance', None) is not None:

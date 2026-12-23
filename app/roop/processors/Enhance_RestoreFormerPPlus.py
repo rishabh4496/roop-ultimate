@@ -13,6 +13,7 @@ from roop.processors.enhance_common import (is_usable, looks_collapsed, sized,
 from roop.precision_policy import providers_for
 from roop import session_pool, baseline_probe
 from roop.processors import graph_tune
+from roop.stage_profiler import count_transfer
 
 try:
     import torch
@@ -255,6 +256,8 @@ class Enhance_RestoreFormerPPlus():
                     print("[RestoreFormer++] collapsed output — using unenhanced frame")
                     return sized(src.astype(np.uint8), input_size)
                 result = res.cpu().numpy()
+                count_transfer('h2d', src.nbytes)
+                count_transfer('d2h', result.nbytes)
         except Exception as error:
             from roop.degrade import swallowed
             swallowed("roop/processors/Enhance_RestoreFormerPPlus.py:zero_copy", error, "host path used")

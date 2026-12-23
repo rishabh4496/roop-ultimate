@@ -418,7 +418,6 @@ class NVHardwareVideoReader:
                 frame_idx += 1
         self._start()
         frame_idx = 0
-        last_valid_frame: Optional[np.ndarray] = None
         reached_end = False
         try:
             assert self.proc is not None and self.proc.stdout is not None
@@ -448,33 +447,19 @@ class NVHardwareVideoReader:
                 if bytes_read < self.frame_size:
                     reached_end = True
                     if bytes_read:
+                        # Not a frame. Repeating the one before would pass the
+                        # frame-count check with a picture the video never had.
                         logger.warning(
-                            "Frame %d decode ended after %d/%d bytes. "
-                            "Interpolating previous frame.",
+                            "Frame %d decode ended after %d/%d bytes.",
                             frame_idx,
                             bytes_read,
                             self.frame_size,
                         )
-                        if last_valid_frame is not None:
-                            self._frames_read += 1
-                            yield frame_idx, last_valid_frame.copy()
                     break
-                try:
-                    # Keep a private previous-frame snapshot because callers
-                    # are allowed to mutate the yielded BGR array in place.
-                    last_valid_frame = frame.copy()
-                    self._frames_read += 1
-                    if self._fallback_capture is not None:
-                        self._release_fallback()
-                    yield frame_idx, frame
-                except Exception as exc:
-                    logger.warning(
-                        "Frame %d decode error: %s. Interpolating previous frame.",
-                        frame_idx,
-                        exc,
-                    )
-                    if last_valid_frame is not None:
-                        yield frame_idx, last_valid_frame.copy()
+                self._frames_read += 1
+                if self._fallback_capture is not None:
+                    self._release_fallback()
+                yield frame_idx, frame
                 frame_idx += 1
         finally:
             self._eof = True

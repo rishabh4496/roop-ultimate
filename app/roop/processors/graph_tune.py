@@ -37,6 +37,7 @@ import time
 import numpy as np
 
 from roop.degrade import swallowed as _swallowed
+from roop.stage_profiler import count_transfer
 
 # The graph must be at least this much faster, single-threaded, to be kept. 3% was not enough:
 # measured 2026-12-05 on an RTX 4070 (tools/ab_enhancer_graph_run.py), the 512-px GPEN networks
@@ -318,7 +319,11 @@ class FixedIOSlot:
 
     def run(self, x):
         """``x``: host array shaped like the first input -> first output as a host array."""
-        return self._call(lambda: self._run(x))
+        out = self._call(lambda: self._run(x))
+        # counted here, not in _copy: a pinned slot copies on a thread of its own, which is in no stage
+        count_transfer('h2d', np.size(x) * np.dtype(self._x_dtype).itemsize)
+        count_transfer('d2h', getattr(out, 'nbytes', 0))
+        return out
 
     def _run(self, x):
         with self._lock:
@@ -349,7 +354,10 @@ class FixedIOSlot:
     def run_many(self, feed):
         """Refill the inputs in ``feed`` (others keep their last value), run, and return every
         output as a host array, in the session's output order."""
-        return self._call(lambda: self._run_many(feed))
+        outs = self._call(lambda: self._run_many(feed))
+        count_transfer('h2d', sum(np.size(a) * self.initial[n].dtype.itemsize for n, a in feed.items()))
+        count_transfer('d2h', sum(getattr(out, 'nbytes', 0) for out in outs))
+        return outs
 
     def _run_many(self, feed):
         with self._lock:

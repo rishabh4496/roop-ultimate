@@ -486,6 +486,62 @@ class TestStage3ProcessMgrFatalAbort(unittest.TestCase):
         self.assertFalse(roop.globals.processing)
         self.assertEqual(mgr.processed_queue[0].get_nowait(), (False, None))
 
+    def _picture_job(self, process_frame):
+        """Two pictures on disk, a manager whose `process_frame` is the given stub, and a runner for the image route."""
+        import tempfile
+        import cv2
+        from roop.ProcessMgr import ProcessMgr
+
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        sources, targets = [], []
+        for k in range(2):
+            sources.append(os.path.join(folder.name, f"in{k}.png"))
+            targets.append(os.path.join(folder.name, f"out{k}.png"))
+            cv2.imwrite(sources[k], np.full((16, 16, 3), 40 + k, dtype=np.uint8))
+        mgr = ProcessMgr(None)
+        mgr.options = types.SimpleNamespace(frame_processing=False)
+        mgr.process_frame = process_frame
+        return targets, lambda: mgr.process_frames(sources, targets, sources, None), cv2
+
+    def test_a_fatal_error_stops_the_picture_route_and_writes_nothing(self):
+        def _fatal(*_a, **_k):
+            raise RuntimeError("CUDA failure 700: an illegal memory access was encountered")
+
+        targets, run, _ = self._picture_job(_fatal)
+        with self.assertRaises(RuntimeError):
+            run()
+        self.assertFalse(roop.globals.processing)
+        self.assertEqual([os.path.exists(t) for t in targets], [False, False])
+
+    def test_a_picture_that_ran_out_of_memory_is_retried_once_on_untouched_pixels(self):
+        seen = []
+
+        def _once(frame, **_k):
+            seen.append(int(frame[0, 0, 0]))
+            frame[:] = 0                         # a failed attempt may leave the array half painted
+            if len(seen) == 1:
+                raise RuntimeError("CUDA failure 2: out of memory")
+            return np.full_like(frame, 200)
+
+        targets, run, cv2 = self._picture_job(_once)
+        run()
+        self.assertEqual(seen, [40, 40, 41])
+        self.assertEqual([int(cv2.imread(t)[0, 0, 0]) for t in targets], [200, 200])
+
+    def test_a_picture_that_cannot_be_swapped_keeps_its_own_pixels_and_is_counted(self):
+        from roop import procmgr_runtime as rt
+
+        def _always(frame, **_k):
+            frame[:] = 0
+            raise RuntimeError("CUDA failure 2: out of memory")
+
+        targets, run, cv2 = self._picture_job(_always)
+        before = rt._audit[rt.AUDIT_FRAME_FAILED]
+        run()
+        self.assertEqual([int(cv2.imread(t)[0, 0, 0]) for t in targets], [40, 41])
+        self.assertEqual(rt._audit[rt.AUDIT_FRAME_FAILED] - before, 2)
+
     def test_unified_scheduler_reraises_fatal_error(self):
         from roop.ProcessMgr import ProcessMgr
         from roop.runtime_scheduler import HardwareProfile, RuntimeTuning, UnifiedRuntimeScheduler, WorkloadProfile

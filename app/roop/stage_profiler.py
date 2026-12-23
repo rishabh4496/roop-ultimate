@@ -59,6 +59,17 @@ def _memory_snapshot(torch):
         return None
 
 
+OUTSIDE = "outside a stage"
+active = None          # the attached profiler; procmgr_runtime.set_detailed_profiler owns it
+
+
+def count_transfer(direction, nbytes):
+    """Credit one host<->GPU copy to the stage this thread is in. Costs one read when no profiler is attached."""
+    profiler = active
+    if profiler is not None:
+        profiler.record_transfer(profiler.open_stage(), direction, nbytes)
+
+
 class StageProfiler:
     """Collect per-stage CPU/GPU/allocator evidence without owning execution."""
 
@@ -82,12 +93,20 @@ class StageProfiler:
             "transfer_attribution": "unavailable: ORT provider transfers are opaque",
         })
         self._lock = threading.RLock()
+        self._open = threading.local()          # each thread's stack of open stages
         self._calls = 0
         self._started = time.perf_counter()
         self._peak_allocated_mb = None
         self._peak_reserved_mb = None
 
+    def open_stage(self):
+        stack = getattr(self._open, "stack", None)
+        return stack[-1] if stack else OUTSIDE
+
     def begin(self, stage):
+        if not hasattr(self._open, "stack"):
+            self._open.stack = []
+        self._open.stack.append(str(stage))
         token = {"stage": str(stage), "cpu_start": time.perf_counter(),
                  "mem_start": _memory_snapshot(self.torch) if self.torch else None,
                  "event_pair": None, "sync_start": None}
@@ -106,6 +125,8 @@ class StageProfiler:
     def end(self, token):
         if token is None:
             return
+        if getattr(self._open, "stack", None):
+            self._open.stack.pop()
         stage = token["stage"]
         cpu_seconds = max(0.0, time.perf_counter() - token["cpu_start"])
         sync_seconds = 0.0
@@ -248,8 +269,9 @@ class StageProfiler:
                 "peak_allocated_mb": self._peak_allocated_mb,
                 "peak_reserved_mb": self._peak_reserved_mb,
                 "host_device_transfer_note": (
-                    "Explicit boundary bytes only; ONNX Runtime provider transfers "
-                    "remain opaque unless a boundary calls record_transfer()."),
+                    "Counted where the app copies: fixed I/O slots, host feeds and results of guarded "
+                    "TensorRT sessions, the bound swapper and RestoreFormer++. Other copies are missing, "
+                    "so a total is a lower bound."),
                 "gpu_time_note": (
                     "CUDA event time covers the current PyTorch stream. In synchronized "
                     "mode the sync window also fences other device work, but includes "
@@ -283,4 +305,4 @@ class StageProfiler:
         print("=======================================================\n", flush=True)
 
 
-__all__ = ["StageProfiler"]
+__all__ = ["StageProfiler", "count_transfer"]
