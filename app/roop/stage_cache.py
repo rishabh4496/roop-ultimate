@@ -41,7 +41,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from roop import track_lock
+from roop import tracking_config
 
 #: Rows per JSON block of a face column that has no dtype-uniform array form (the nested pose block, mixed
 #: scalar types). Written and parsed one block at a time, so a 100k-face clip never holds one document of
@@ -49,7 +49,7 @@ from roop import track_lock
 JSON_BLOCK_ROWS = 2048
 
 FORMAT_NAME = "roop-stage-cache"
-FORMAT_VERSION = 3                       # 2: `points`, whether faces were placed by tracked points; 3: `lock`
+FORMAT_VERSION = 4                       # 4: `tracking` and `sam2`, what solved the faces, and ragged columns
 META_MEMBER = "meta.json"
 
 # Stage-1 modes worth keeping. `fail_safe_full` is a scan that FAILED (stopped, demux error, nothing
@@ -321,9 +321,11 @@ def _column_kind(values: List[Any]) -> Optional[str]:
         if first.dtype.kind not in "biufc":
             return None
         for v in values:
-            if (not isinstance(v, np.ndarray) or v.dtype != first.dtype or v.shape != first.shape):
+            if not isinstance(v, np.ndarray) or v.dtype != first.dtype or v.ndim != first.ndim:
                 return None
-        return "nd"
+        if all(v.shape == first.shape for v in values):
+            return "nd"
+        return "ragged" if first.ndim == 1 else None
     if isinstance(first, np.generic) and first.dtype.kind in "biufc":
         for v in values:
             if not isinstance(v, np.generic) or v.dtype != first.dtype:
@@ -377,6 +379,10 @@ def write_faces(w: SidecarWriter, faces_by_frame: Mapping[int, Sequence[Any]], f
         if kind == "nd" or kind == "np":
             entry["kind"] = kind
             w.array("faces/%d.data" % n, np.stack(values) if kind == "nd" else np.array(values))
+        elif kind == "ragged":
+            entry["kind"] = kind
+            w.array("faces/%d.end" % n, np.cumsum([len(v) for v in values], dtype=np.int64))
+            w.array("faces/%d.data" % n, np.concatenate(values))
         elif kind in ("float", "int", "bool"):
             entry["kind"] = kind
             w.array("faces/%d.data" % n, np.array(values, dtype={"float": np.float64, "int": np.int64,
@@ -437,6 +443,10 @@ def read_faces(r: SidecarReader, block: Mapping[str, Any], first_abs: int, last_
                     rows[p][key] = int(v)
                 else:
                     rows[p][key] = bool(v)
+        elif kind == "ragged":
+            data, end = r.array("faces/%d.data" % n), r.array("faces/%d.end" % n)
+            for k, p in zip(np.arange(n_total if entry["all"] else len(sel))[sel], positions):
+                rows[p][key] = data[end[k - 1] if k else 0:end[k]].copy()
         else:
             # value index k -> destination row. `all`: the column has one value per face, so k is the row.
             if entry["all"]:
@@ -564,7 +574,7 @@ def write_stage2(path: str, pm: Any, *, frame_start: int, frame_count: int,
             "faces": block, "assignments": assign_enc, "source_map": smap_enc,
             "arrays": reg.group_names(), "shots": shots_enc,
             "plan": serialize_plan(plan, frame_start), "points": getattr(pm, "_points_mode", "off"),
-            "lock": track_lock.enabled(),
+            "tracking": tracking_config.solved_with(), "sam2": getattr(pm, "_sam2_ran", None),
         }
         w.json(META_MEMBER, meta)
     digest, size = file_digest(path)
@@ -576,7 +586,7 @@ def write_stage2(path: str, pm: Any, *, frame_start: int, frame_count: int,
 
 def restore_stage2(path: str, pm: Any, *, new_start: int, new_count: int,
                    current_ranges_abs: Optional[Sequence[Sequence[int]]], build_plan,
-                   points_mode: str = "off") -> Dict[str, Any]:
+                   points_mode: str = "off", sam2: Optional[str] = None) -> Dict[str, Any]:
     """Apply a stored hand-off to `pm` for a run whose window is [new_start, new_start + new_count).
 
     `build_plan(faces_by_frame, track_source_map)` -> (plan, stats) is `stage2_plan.build_stage2_plan`
@@ -592,8 +602,10 @@ def restore_stage2(path: str, pm: Any, *, new_start: int, new_count: int,
                                  % (b_start, b_end - 1, new_start, new_start + new_count - 1))
         if meta["points"] != points_mode and (meta["points"] != "easy" or points_mode == "full_shot"):
             raise Unserializable("point tracking was '%s' and is now '%s'" % (meta["points"], points_mode))
-        if meta["lock"] != track_lock.enabled():
-            raise Unserializable("the track lock was %s" % ("on" if meta["lock"] else "off"))
+        if meta["tracking"] != tracking_config.solved_with():
+            raise Unserializable("the tracking settings were different")
+        if meta["sam2"] not in (sam2, "unused"):
+            raise Unserializable("people were followed by SAM 2 '%s' and now by '%s'" % (meta["sam2"], sam2))
         first, last = int(new_start), int(new_start) + int(new_count)
         saved_ranges = meta.get("ranges_abs")
         if ((saved_ranges is None) != (current_ranges_abs is None)
@@ -630,7 +642,7 @@ def restore_stage2(path: str, pm: Any, *, new_start: int, new_count: int,
         pm._track_pose_source_map = {}
         pm._shot_boundaries = shots
         pm.stage2_frame_plan = plan
-        pm._points_mode = points_mode
+        pm._points_mode, pm._sam2_ran = points_mode, meta["sam2"]
         return {"frames": len(faces), "faces": sum(len(v) for v in faces.values()),
                 "plan_frames": len(plan), "assignments": len(assignments)}
     finally:

@@ -40,6 +40,12 @@ test('render monitors: live frame keyed on live_seq, head pose, per-frame timing
   await expect(page.getByTestId('head-pose-face')).toHaveCount(2);
   await expect(page.getByTestId('head-pose-hud')).toHaveAttribute('data-status', 'live');
 
+  // Tracking: which tracker ran, the hard spans and the lock.
+  await page.getByTestId('run-mon-tracking').click();
+  await expect(page.getByTestId('run-tracking')).toContainText('samurai_sentry_tapnext · adaptive_fast');
+  await expect(page.getByTestId('run-tracking')).toContainText('3 (36 faces placed by points)');
+  await expect(page.getByTestId('run-tracking')).toContainText('on: 300 of 300 faces');
+
   // Per-frame timing: nothing invented before the engine sends a split; then the table and the report.
   await page.getByTestId('run-mon-timing').click();
   await expect(page.getByTestId('run-timing-empty')).toBeVisible();

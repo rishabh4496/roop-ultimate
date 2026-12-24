@@ -15,6 +15,7 @@ import { useStudio } from '../../engine/studio';
 //                                 Fetching marks the frame as watched, which raises publishing from one
 //                                 per 3 s to two per second (3.7 ms of encode each at 1080p, roop/live_preview.py).
 //   GET /api/trajectory/pose      yaw / pitch / roll from the Stage 2 trajectory cache, at most twice a second.
+//   GET /api/trajectory/tracking  which tracker ran on this job, its hard stretches and the flicker lock, every 4 s.
 //   GET /api/system/profile       per-stage wall time, only when the engine runs with ROOP_PROFILE=1.
 //   dashboard.telemetry.latency_ms  the per-frame split over the engine's trailing 10 s window.
 // 1.0's flamegraph showed made-up timings (DEFAULT_LATENCY_MS) whenever no sample had arrived; this does not.
@@ -99,6 +100,50 @@ export function HeadPose() {
         </div>
       ))}
       {model.status === 'live' && <div className="st-mon-cap">{CONVENTION}</div>}
+    </div>
+  );
+}
+
+const PEOPLE = { tiny: 'SAM 2 tiny', small: 'SAM 2 small', unused: 'SAM 2 (not needed: nobody came close)', 'mask engine': 'SAM 2 (as mask engine)', failed: 'SAM 2 failed', off: 'off' };
+const LOCK = { on: 'on', off: 'off', failed: 'failed: faces stay as tracked' };
+
+/** What the tracking stages of this job did, as [label, value] rows; the settings alone before they are done. */
+export function trackingRows(data) {
+  const set = data?.settings || {};
+  const classic = set.tracking_engine === 'classic';
+  const rows = [['Tracker', classic ? 'classic' : `${set.tracking_engine || '—'} · ${set.tracking_speed_mode || '—'}`]];
+  const job = data?.job;
+  if (classic || !job) return rows;
+  const n = (v) => Number(v || 0).toLocaleString();
+  return [...rows,
+    ['People followed by', `${PEOPLE[job.people] || job.people || '—'}${job.people_frames ? `, ${n(job.people_frames)} frames` : ''}`],
+    ['Hard spans tracked', job.points === 'off' || job.points === 'failed' ? `none (point tracking ${job.points === 'off' ? 'did not run' : 'failed'})` : `${n(job.hard_spans)} (${n(job.placed_by_points)} faces placed by points)`],
+    ['Zero-flicker lock', job.lock === 'on' ? `on: ${n(job.smoothed)} of ${n(job.swapped_faces)} faces smoothed both ways` : LOCK[job.lock] || '—'],
+    ['Fading in or out', `${n(job.fading)} faces`],
+    ['Somebody in front', `${n(job.cutouts)} faces`],
+  ];
+}
+
+/** Tracker mode, hard spans and lock status of this job. The switches are in Settings. */
+export function TrackingReadout() {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      if (document.hidden) return;
+      try { const d = await getJSON('/api/trajectory/tracking', { timeout: 6000 }); if (alive) setData(keep(d)); } catch { /* keep the last reading */ }
+    };
+    poll();
+    const h = setInterval(poll, 4000);
+    return () => { alive = false; clearInterval(h); };
+  }, []);
+  if (!data) return <div className="st-mon-cap">reading…</div>;
+  return (
+    <div data-testid="run-tracking">
+      <table className="st-mon-table">
+        <tbody>{trackingRows(data).map(([label, value]) => <tr key={label}><th scope="row">{label}</th><td className="!whitespace-normal">{value}</td></tr>)}</tbody>
+      </table>
+      <div className="st-mon-cap">{data.available ? 'What tracking did on this job.' : 'The tracking stage of this job has not finished yet.'} Change it in Settings, for the next render.</div>
     </div>
   );
 }
@@ -270,6 +315,7 @@ export function TimingReportButton() {
 const TABS = [
   { id: 'frame', label: 'Frame' },
   { id: 'pose', label: 'Head pose' },
+  { id: 'tracking', label: 'Tracking' },
   { id: 'timing', label: 'Per frame' },
   { id: 'profile', label: 'Stages' },
 ];
@@ -290,6 +336,7 @@ export function RunMonitor() {
       </div>
       {tab === 'frame' && <LivePeek />}
       {tab === 'pose' && <HeadPose />}
+      {tab === 'tracking' && <TrackingReadout />}
       {tab === 'timing' && <FrameTiming />}
       {tab === 'profile' && <StageProfile />}
     </div>

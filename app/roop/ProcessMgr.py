@@ -75,7 +75,7 @@ from roop.one_euro import _MAX_WARMUP as _MAX_STAB_WARMUP, StreamingStabilizatio
 from roop.face_overlap import actor_territory, build_regions as build_face_regions, FaceRegion
 from roop.ownership_receipt import (CONFIDENTLY_PROTECTED, OBSERVED_VISIBLE, UNCERTAIN,
                                     build_ownership_receipt, restore_protected)
-from roop import face_contact, face_ledger, track_lock
+from roop import face_contact, face_ledger, foreground_cutout, track_lock
 from roop import recognizer_adaface as _ada
 from roop.quality_event import QualityStatus
 from roop.temporal_state_machine import PRESENT
@@ -1081,7 +1081,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         if monitor.diagnostics:
             print('[RuntimeAdaptive] ' + str(action), flush=True)
 
-    def _release_replayed_analysis(self, frame_count):
+    def _release_replayed_analysis(self, frame_count, restored=False):
         """Drop the analysis sessions once a complete temporal replay exists.
 
         The temporal pre-pass has already materialized the detector,
@@ -1105,6 +1105,11 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             # processors. Do not change g_desired_face_analysis here: doing so
             # would rebuild the analyser without its landmark contract during
             # the main pass and can alter autorotation quality.
+            if restored and getattr(roop.globals, 'autorotate_faces', False):
+                # No pre-pass built the analyser, so the main pass would, complete, and measure turned faces
+                # with models the unbroken render no longer had: other points, another picture.
+                face_util.shrink_analysis_pools(1)
+                face_util._ensure_face_analyser()
             face_util.release_face_analyser_aux()
             _released = 'auxiliary analysis sessions'
             self._replay_analysis_released = True
@@ -5970,6 +5975,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                               generation=self._dispatch_epoch)
             receipts.append(receipt)
             protected_px[i] = receipt.protected_count + receipt.uncertain_count
+        foreground_cutout.keep_in_front(temp_frame, plate, [pending[k][1] for k in painted])
         if _tls is not None:
             _tls.ownership_receipts = tuple(receipts)
             outcomes = {}
@@ -6143,9 +6149,10 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         if lm68 is not None:
             updates['landmark_3d_68'] = ProcessMgr._unrotate_points(
                 lm68, rotation_action, orig_cut_w, orig_cut_h, startX, startY)
+        # insightface works `normed_embedding` out from `embedding`, and refuses to have it set
         for emb_key in ('embedding', 'normed_embedding'):
             emb = getattr(rotface, emb_key, None)
-            if emb is not None:
+            if emb is not None and not isinstance(getattr(type(target_face), emb_key, None), property):
                 updates[emb_key] = emb
         for key, value in updates.items():
             if isinstance(target_face, dict):

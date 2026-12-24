@@ -46,6 +46,7 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from roop import tracking_config
 from roop.degrade import swallowed as _swallowed
 
 logger = logging.getLogger("roop.advanced_settings")
@@ -820,6 +821,7 @@ PRESET_CONFIGS: Dict[PresetMode, Dict[str, Any]] = {
         "track_stitch": "off",
         "face_demarcate": "off",
         "verify_swap": "off",
+        **tracking_config.DEFAULTS,
         "enhancer_model": "none",
         "expression_restore_strength": 0.0,
         "light_harmonizer": False,
@@ -842,6 +844,7 @@ PRESET_CONFIGS: Dict[PresetMode, Dict[str, Any]] = {
         "track_stitch": "auto",
         "face_demarcate": "auto",
         "verify_swap": "auto",
+        **tracking_config.DEFAULTS,
         "enhancer_model": "gpen_256",
         "expression_restore_strength": 0.0,
         "light_harmonizer": False,
@@ -864,6 +867,7 @@ PRESET_CONFIGS: Dict[PresetMode, Dict[str, Any]] = {
         "track_stitch": "on",
         "face_demarcate": "on",
         "verify_swap": "on",
+        **tracking_config.DEFAULTS,
         "enhancer_model": "gpen_512",
         "color_match_after_enhance": True,
         "expression_restore_strength": 0.3,
@@ -888,6 +892,7 @@ PRESET_CONFIGS: Dict[PresetMode, Dict[str, Any]] = {
         "track_stitch": "on",
         "face_demarcate": "on",
         "verify_swap": "on",
+        **tracking_config.DEFAULTS, "sam2_tracker_model": "sam2.1_hiera_small",
         "upright_remeasure": "on",
         "enhancer_model": "gpen_512",
         "color_match_after_enhance": True,

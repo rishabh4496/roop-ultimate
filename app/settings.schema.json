@@ -56,7 +56,13 @@
     "verify_swap",
     "upright_remeasure",
     "prepass_landmark_filter",
-    "point_tracking",
+    "tracking_engine",
+    "tracking_speed_mode",
+    "temporal_smoother_mode",
+    "occlusion_gated_identity",
+    "bystander_foreground_cutout",
+    "sam2_tracker_model",
+    "flow_backend",
     "process_priority",
     "output_image_format",
     "output_video_format",
@@ -1806,15 +1812,87 @@
         "kind": "value"
       }
     },
-    "point_tracking": {
-      "default": "adaptive_fast",
+    "tracking_engine": {
+      "default": "samurai_sentry_tapnext",
       "type": "str",
       "ui": {
-        "label": "Point tracking on covered faces",
+        "label": "Tracking engine",
         "section": "Identity & tracking"
       },
       "env": {
-        "var": "ROOP_POINT_TRACKING",
+        "var": "ROOP_TRACKING_ENGINE",
+        "kind": "value"
+      }
+    },
+    "tracking_speed_mode": {
+      "default": "adaptive_fast",
+      "type": "str",
+      "ui": {
+        "label": "Where faces are followed closely",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_TRACKING_SPEED_MODE",
+        "kind": "value"
+      }
+    },
+    "flow_backend": {
+      "default": "neuflow_v2",
+      "type": "str",
+      "ui": {
+        "label": "Motion model for lost faces",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_FLOW_BACKEND",
+        "kind": "value"
+      }
+    },
+    "temporal_smoother_mode": {
+      "default": "bidirectional_rts",
+      "type": "str",
+      "ui": {
+        "label": "Face position smoothing",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_TEMPORAL_SMOOTHER",
+        "kind": "value"
+      }
+    },
+    "occlusion_gated_identity": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "No likeness check on covered faces",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_OCCLUSION_GATED_IDENTITY",
+        "kind": "bool"
+      }
+    },
+    "bystander_foreground_cutout": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Keep people in front of a swapped face",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_BYSTANDER_CUTOUT",
+        "kind": "bool"
+      }
+    },
+    "sam2_tracker_model": {
+      "default": "sam2.1_hiera_tiny",
+      "type": "str",
+      "ui": {
+        "label": "Model that follows people (SAM 2)",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_SAM2_TRACKER_MODEL",
         "kind": "value"
       }
     },

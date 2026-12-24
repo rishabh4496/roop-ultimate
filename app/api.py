@@ -6736,8 +6736,9 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
                     project_id, writer, frame_idx, manager))
             # Stage 1 / Stage 2 results are recorded under this project the moment each finishes, and a
             # resumed run loads them instead of recomputing (roop/stage_cache.py, stage_checkpoint.py).
-            roop_globals._stage_cache = _stage_checkpoint.ProjectStageCache(
-                project_id, app_version=_get_git_version())
+            _shared = os.environ.get("ROOP_DISTRIBUTED_TRACKS")
+            roop_globals._stage_cache = (_stage_checkpoint.shared_tracks(_shared) if _shared else
+                                         _stage_checkpoint.ProjectStageCache(project_id, app_version=_get_git_version()))
             _set_processing_project_state(project_id, "PROCESSING")
         else:
             roop_globals._stage_cache = None

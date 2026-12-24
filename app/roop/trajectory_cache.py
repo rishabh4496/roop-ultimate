@@ -1,5 +1,15 @@
 """The Stage 2 smoothed face trajectory: alignment matrices and head pose for every face of every frame.
 
+VERSION 2 (tracking stage 5) adds to a row
+
+    opacity f4      how strongly the swap is painted (1 outside a fade)
+    state   u1      index into `STATES`: why the swap is on, fading or off; 0 = nobody decided (not a swapped face)
+    anchors f4      share of the 24 tracked points that were visible; NaN where no points were tracked
+    cut     u4 2    where this row's cut-out lies in the second array of the file (start, length; length 0 = none)
+
+and after the rows a second array: the run-length cut-outs of people in front (`foreground_cutout.py`), kept only for
+faces that have one. A version 1 file opens as version 2 with every swap fully on and no cut-out.
+
 WHAT IT HOLDS. One row per face per frame, sorted by (frame, track), in ONE structured array so a single
 `np.load(..., mmap_mode='r')` maps the whole thing and a lookup by frame is a binary search:
 
@@ -46,18 +56,21 @@ import numpy as np
 from roop.degrade import swallowed as _swallowed
 
 FORMAT_NAME = "roop-trajectory"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 FLAG_INTERPOLATED = 1
 FLAG_FLOW = 2
 FLAG_COASTED = 4
 FLAG_REUSE_FLOW_WARP = 8
 
-ROW = np.dtype([
+ROW_V1 = np.dtype([
     ("frame", "<i4"), ("track", "<i4"), ("flags", "u1"),
     ("kps", "<f4", (5, 2)), ("bbox", "<f4", (4,)), ("pose", "<f4", (3,)),
     ("M", "<f8", (2, 3)), ("M_inv", "<f8", (2, 3)),
 ])
+ROW = np.dtype(ROW_V1.descr + [("opacity", "<f4"), ("state", "u1"), ("anchors", "<f4"), ("cut", "<u4", (2,))])
+STATES = (None, "locked_clean", "locked_occluded", "locked_motion_blur", "exit_fading", "absent")    # SwapState
+_NO_CUTOUTS = np.zeros(0, np.uint32)
 
 TEMPLATE = "arcface"
 TEMPLATE_SIZE = 112
@@ -141,10 +154,11 @@ def _get(face: Any, name: str):
 class TrajectoryCache:
     """Rows (see the module docstring) plus the facts needed to read them."""
 
-    def __init__(self, rows: np.ndarray, meta: Optional[Mapping[str, Any]] = None):
+    def __init__(self, rows: np.ndarray, meta: Optional[Mapping[str, Any]] = None,
+                 cutouts: np.ndarray = _NO_CUTOUTS):
         if rows.dtype != ROW:
             raise ValueError("trajectory rows have the wrong dtype")
-        self.rows = rows
+        self.rows, self.cutouts = rows, cutouts
         self.meta: Dict[str, Any] = dict(meta or {})
         self.meta.setdefault("format", FORMAT_NAME)
         self.meta.setdefault("version", FORMAT_VERSION)
@@ -195,9 +209,24 @@ class TrajectoryCache:
     def build(cls, faces_by_frame: Mapping[int, List[Any]], *, frame_start: int = 0, sar: float = 1.0,
               fps: Optional[float] = None, total_frames: Optional[int] = None) -> "TrajectoryCache":
         """From `ProcessMgr._temporal_faces` ({scan frame: [Face]})."""
-        frames, tracks, flags, kps_arr, bbox_arr, _faces = cls._collect(faces_by_frame, frame_start)
+        frames, tracks, flags, kps_arr, bbox_arr, held = cls._collect(faces_by_frame, frame_start)
         n = len(frames)
         rows = np.zeros(n, dtype=ROW)
+        rows["opacity"], rows["anchors"] = 1.0, np.nan
+        pieces, start = [], 0
+        for i, face in enumerate(held):
+            weight, state, anchors, piece = (_get(face, k) for k in (
+                "swap_weight", "_swap_state", "_visible_anchors", "_front_cutout"))
+            if weight is not None:
+                rows["opacity"][i] = weight
+            if state in STATES:
+                rows["state"][i] = STATES.index(state)
+            if anchors is not None:
+                rows["anchors"][i] = anchors
+            if piece is not None:
+                rows["cut"][i] = start, len(piece)
+                pieces.append(np.asarray(piece, np.uint32))
+                start += len(piece)
         if n:
             poses = np.full((n, 3), np.nan, dtype=np.float32)          # NaN = no solvable pose for that face
             from roop.head_pose import head_pose_from_kps
@@ -217,7 +246,12 @@ class TrajectoryCache:
             meta["fps"] = float(fps)
         if total_frames is not None:
             meta["total_frames"] = int(total_frames)
-        return cls(rows, meta)
+        return cls(rows, meta, np.concatenate(pieces) if pieces else _NO_CUTOUTS)
+
+    def cutout(self, row: Any) -> Optional[np.ndarray]:
+        """The cut-out of one row (see `foreground_cutout.py`), None when nobody stands in front."""
+        start, length = (int(v) for v in row["cut"])
+        return self.cutouts[start:start + length] if length else None
 
     def window_for(self, faces_by_frame: Mapping[int, List[Any]], *, frame_start: int = 0
                    ) -> Optional["TrajectoryCache"]:
@@ -236,7 +270,7 @@ class TrajectoryCache:
             return None
         meta = dict(self.meta, frame_start=int(frame_start), faces=int(len(sub)),
                     frames=int(len(np.unique(frames))), tracks=int(len(np.unique(tracks))))
-        return TrajectoryCache(sub, meta)
+        return TrajectoryCache(sub, meta, self.cutouts)
 
     # -- persistence ---------------------------------------------------------------------------------
     def save(self, path: str) -> Dict[str, Any]:
@@ -247,6 +281,7 @@ class TrajectoryCache:
         try:
             with os.fdopen(fd, "wb") as fh:
                 np.save(fh, np.ascontiguousarray(self.rows), allow_pickle=False)
+                np.save(fh, self.cutouts, allow_pickle=False)
             digest = hashlib.sha256()
             with open(tmp, "rb") as fh:
                 for block in iter(lambda: fh.read(1 << 20), b""):
@@ -265,9 +300,20 @@ class TrajectoryCache:
     def open(cls, path: str, meta: Optional[Mapping[str, Any]] = None, mmap: bool = True) -> "TrajectoryCache":
         """Map a saved cache. `allow_pickle=False`: a tampered file cannot execute code."""
         rows = np.load(path, mmap_mode="r" if mmap else None, allow_pickle=False)
+        if rows.dtype == ROW_V1:
+            new = np.zeros(len(rows), dtype=ROW)
+            for name in ROW_V1.names:
+                new[name] = rows[name]
+            new["opacity"], new["anchors"] = 1.0, np.nan
+            return cls(new, dict(meta or {}, version=FORMAT_VERSION))
         if rows.dtype != ROW:
             raise ValueError("%s is not a trajectory cache (dtype %s)" % (path, rows.dtype))
-        return cls(rows, meta)
+        with open(path, "rb") as fh:                   # the second array starts where the first one ends
+            np.lib.format.read_magic(fh)
+            np.lib.format.read_array_header_1_0(fh)
+            fh.seek(rows.nbytes, os.SEEK_CUR)
+            cutouts = np.load(fh, allow_pickle=False)
+        return cls(rows, meta, cutouts)
 
     # -- queries -------------------------------------------------------------------------------------
     def __len__(self) -> int:
@@ -455,6 +501,8 @@ class TrajectoryCache:
     def summary(self) -> Dict[str, Any]:
         out = dict(self.meta)
         out["faces"], out["bytes"] = len(self), self.nbytes
+        out["states"] = {STATES[i]: int(n) for i, n in enumerate(np.bincount(self.rows["state"], minlength=1)) if i and n}
+        out["cutouts"] = int(np.count_nonzero(self.rows["cut"][:, 1]))
         rng = self.frame_range
         out["first_frame"], out["last_frame"] = (rng if rng else (None, None))
         out["track_ids"] = sorted({int(t) for t in np.unique(self.rows["track"])}) if len(self.rows) else []
@@ -476,7 +524,9 @@ def pose_payload(cache: Optional["TrajectoryCache"], frame: int, absolute: bool 
         faces.append({"track": int(r["track"]), "yaw": _num(r["pose"][0]), "pitch": _num(r["pose"][1]),
                       "roll": _num(r["pose"][2]), "flags": int(r["flags"]),
                       "bbox": [round(float(x), 1) for x in r["bbox"]],
-                      "scale": round(float(math.hypot(r["M"][0, 0], r["M"][1, 0])), 4)})
+                      "scale": round(float(math.hypot(r["M"][0, 0], r["M"][1, 0])), 4),
+                      "state": STATES[r["state"]], "opacity": _num(r["opacity"]),
+                      "visible_anchor_ratio": _num(r["anchors"]), "cutout": bool(r["cut"][1])})
     return {"available": True, "frame": used, "requested": int(frame), "faces": faces,
             "frame_start": int(cache.meta.get("frame_start", 0)), "pose_convention": POSE_CONVENTION,
             "first_frame": cache.frame_range[0] if cache.frame_range else None,

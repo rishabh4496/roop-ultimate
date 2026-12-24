@@ -27,11 +27,14 @@ from roop.stage2_plan import _field, _source_of
 Shot = Tuple[int, int, List[Person], List[Seed]]        # (first, last inclusive, who, where they are clear)
 
 GAP = 90
+PAD = 10
+TOUCHING = 0.8                      # contact_closeness: a quarter of a face height apart
 MIN_SIGHTS = 5                      # a bystander seen less often is a false detection or passes by
 MAX_BYSTANDERS = 4                  # shortcut: each person costs ~5 ms a frame, raise when crowds must be cut out
 NEAR = 1 / 3                        # contact_closeness: two face heights apart
 SAME_PERSON = 0.55                  # cosine, as in bystander_bank.bystanders_from_tracks
 CLEAR = 0.7                         # share of a face box that no other face box covers
+SAME_VIEW = 25.0                    # degrees a head may have turned while the finder did not see it
 
 
 def _cosine(a, b) -> float:
@@ -51,11 +54,11 @@ def _uncovered(box, others) -> float:
     return 1.0 - worst
 
 
-def _spans(frames: Sequence[int], first: int, last: int) -> List[List[int]]:
-    """`frames` (sorted) grown by GAP on both sides, joined where they meet, inside first..last."""
+def _spans(frames: Sequence[int], first: int, last: int, grow: int = GAP) -> List[List[int]]:
+    """`frames` (sorted) grown by `grow` on both sides, joined where they meet, inside first..last."""
     out: List[List[int]] = []
     for f in frames:
-        a, b = max(first, f - GAP), min(last, f + GAP)
+        a, b = max(first, f - grow), min(last, f + grow)
         if out and a <= out[-1][1] + 1:
             out[-1][1] = max(out[-1][1], b)
         else:
@@ -118,8 +121,58 @@ def people_in_shots(faces_by_frame: Mapping[int, Sequence[Any]], track_source_ma
     return shots
 
 
+def _in_doubt(targets, close, sights, boxes) -> List[int]:
+    """Frames of a shot where the finder alone may be wrong: a target it lost, or somebody right next to one."""
+    out = set()
+    for t in targets:
+        seen = sorted(sights[t])
+        out.update(f for f in seen if _field(sights[t][f], "_interpolated") or _field(sights[t][f], "_coasted"))
+        out.update(f for a, b in zip(seen, seen[1:]) if b - a <= GAP for f in range(a + 1, b))
+        for pid in close:
+            known = np.array(sorted(boxes[pid]))
+            for f, box in boxes[t].items():  # where the finder lost them they may still be: it often does in a hug
+                i = int(np.searchsorted(known, f))
+                last_seen = boxes[pid][int(min(known[max(0, i - 1):i + 1], key=lambda g: abs(g - f)))]
+                if contact_closeness(last_seen, box, max(1.0, box[3] - box[1])) >= TOUCHING:
+                    out.add(f)
+    return sorted(out)
+
+
+def _doubtful_shots(first, last, targets, close, groups, boxes, seeds) -> List[Shot]:
+    sights = {p.id: seen for p, seen in groups}
+    people = {p.id: p for p, _ in groups}
+    starts = {pid: sorted(s.frame for s in seeds if s.person_id == pid) for pid in [t.id for t in targets] + close}
+
+    def present(a, b):
+        near = [pid for pid in close if any(
+            a <= f <= b and f in boxes[t.id] and contact_closeness(box, boxes[t.id][f], max(1.0, box[3] - box[1])) >= NEAR
+            for t in targets for f, box in boxes[pid].items())]
+        return [t.id for t in targets if any(a <= f <= b for f in sights[t.id])] + near
+
+    spans = _spans(_in_doubt([t.id for t in targets], close, sights, boxes), first, last, PAD)
+    grown: List[List[int]] = []
+    for a, b in spans:                       # everybody needs a frame to start from
+        lo, hi = a, b
+        for pid in present(a, b):
+            if not any(a <= f <= b for f in starts[pid]):
+                f = min(starts[pid], key=lambda f: max(a - f, f - b), default=None)
+                if f is not None and max(a - f, f - b) <= GAP:
+                    lo, hi = min(lo, f), max(hi, f)
+        if grown and lo <= grown[-1][1] + 1:
+            grown[-1][1] = max(grown[-1][1], hi)
+        else:
+            grown.append([lo, hi])
+    out = []
+    for a, b in grown:
+        who = [people[pid] for pid in present(a, b) if any(a <= f <= b for f in starts[pid])]
+        if any(p.role == TARGET for p in who):
+            out.append((a, b, who, seeds))
+    return out
+
+
 def shots_from_tracks(faces_by_frame: Mapping[int, Sequence[Any]], track_source_map: Mapping[Any, Any],
-                      cuts: Optional[Iterable[int]], frame_count: int) -> List[Shot]:
+                      cuts: Optional[Iterable[int]], frame_count: int, everywhere: bool = True) -> List[Shot]:
+    """`everywhere` False: only the stretches where a target was lost or somebody else is right next to one."""
     mean = _means(track_source_map)
     shots: List[Shot] = []
     for first, last, groups in people_in_shots(faces_by_frame, track_source_map, cuts, frame_count):
@@ -155,9 +208,57 @@ def shots_from_tracks(faces_by_frame: Mapping[int, Sequence[Any]], track_source_
                     margin = _cosine(look, own) - max((_cosine(look, e) for e in strangers), default=0.0)
                     quality *= float(np.clip(0.5 + margin, 0.1, 1.0))
                 seeds.append(Seed(person.id, f, box, quality))
+        if not everywhere:
+            shots += _doubtful_shots(first, last, targets, close, groups, boxes, seeds)
+            continue
         for a, b in _spans(sorted({f for t in targets for f in boxes[t.id]}), first, last):
             shots.append((a, b, people, seeds))
     return shots
+
+
+class Lost(NamedTuple):
+    before: Any                     # the records of the last and the next sighting
+    after: Any
+    frame: int
+    share: float                    # how far the frame is from the first to the second
+    shift: np.ndarray               # pixels beside the straight way between them, as SAM 2 saw it
+
+
+def lost_in_contact(faces_by_frame: Mapping[int, Sequence[Any]], track_source_map: Mapping[Any, Any],
+                    cuts: Optional[Iterable[int]], frame_count: int,
+                    masks: Mapping[int, Mapping[int, TrackedFace]]) -> List[Lost]:
+    """Frames where the finder has no record of a target although SAM 2 saw them all the way from one sighting to the
+    next, cheek to cheek with a bystander. A mask does not tell a face from the back of a head, so contact has to be
+    the reason they were lost, and they must look the same way before and after.
+    shortcut: nothing before the first or after the last sighting of a shot, whose other end is not known."""
+    from roop.face_util import solve_pose_5pt
+    out: List[Lost] = []
+    for _, _, people in people_in_shots(faces_by_frame, track_source_map, cuts, frame_count):
+        beside = [p.id for p, _ in people if p.role == BYSTANDER]
+        for person, seen in people:
+            if person.role != TARGET:
+                continue
+            real = [f for f in sorted(seen) if not (_field(seen[f], "_interpolated") or _field(seen[f], "_coasted"))
+                    and _field(seen[f], "kps") is not None]
+            for a, b in zip(real, real[1:]):
+                missing = [f for f in range(a + 1, b) if f not in seen]
+                if not missing or b - a > GAP:
+                    continue
+                here = {f: masks.get(f, {}).get(person.id) for f in range(a, b + 1)}
+                if any(x is None or x.coasted or x.rle is None for x in here.values()):
+                    continue
+                if not all(any(o in masks[f] and not masks[f][o].coasted and contact_closeness(
+                        masks[f][o].box, here[f].box, max(1.0, here[f].box[3] - here[f].box[1])) >= TOUCHING
+                        for o in beside) for f in missing):
+                    continue
+                poses = [solve_pose_5pt(_field(seen[f], "kps")) for f in (a, b)]
+                if None in poses or max(abs((x - y + 180.0) % 360.0 - 180.0) for x, y in zip(*poses)) > SAME_VIEW:
+                    continue
+                middle = {f: (np.asarray(x.box[:2], float) + x.box[2:]) / 2 for f, x in here.items()}
+                for f in missing:
+                    w = (f - a) / (b - a)
+                    out.append(Lost(seen[a], seen[b], f, w, middle[f] - (1 - w) * middle[a] - w * middle[b]))
+    return out
 
 
 def spans_without_tracks(ranges: Optional[Sequence[Sequence[int]]], frame_count: int) -> List[Tuple[int, int]]:

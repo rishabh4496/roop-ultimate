@@ -6,17 +6,14 @@ noted down while it had the picture; no model, no video. `roop/point_stage.py` i
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import Any, List, Mapping, NamedTuple, Optional, Tuple
 
 import cv2
 import numpy as np
 
-from roop import visibility_alignment as va
+from roop import tracking_config, visibility_alignment as va
 from roop.stage2_plan import _field
-
-MODES = ("off", "adaptive_fast", "full_shot", "ultra")
 
 MIN_CONFIDENCE = 0.65
 MIN_SHARPNESS = 0.60         # of this face's median in the shot
@@ -37,9 +34,8 @@ _HEAD_FRAMES = 30            # clear frames the head is fitted on
 
 
 def mode() -> str:
-    """The `point_tracking` setting; anything unknown counts as off."""
-    value = os.environ.get("ROOP_POINT_TRACKING", "adaptive_fast").strip().lower()
-    return value if value in MODES else "off"
+    """The `tracking_speed_mode` setting; anything unknown counts as off."""
+    return tracking_config.current().speed
 
 
 def face_sharpness(gray: Optional[np.ndarray], bbox: Any) -> Optional[float]:

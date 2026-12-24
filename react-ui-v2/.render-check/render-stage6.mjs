@@ -34,6 +34,17 @@ const OV = await import('@engine/components/faceswap/timeline/overrides.js');
 const CM = await import('@engine/components/faceswap/curves/curveModel.js');
 const D = await import('../src/studio/preview/Diagnostics.jsx');
 
+console.log('── tracking readout ────────────────────────────────────────');
+{
+  const { trackingRows } = await import('../src/studio/panels/RunMonitor.jsx');
+  const set = { tracking_engine: 'samurai_sentry_tapnext', tracking_speed_mode: 'adaptive_fast' };
+  const text = (d) => trackingRows(d).map((r) => r.join(': ')).join('; ');
+  ok('before the stage is done only the settings are shown', text({ settings: set, job: null }) === 'Tracker: samurai_sentry_tapnext · adaptive_fast');
+  ok('classic claims no lock', text({ settings: { tracking_engine: 'classic' }, job: { lock: 'on' } }) === 'Tracker: classic');
+  const failed = text({ settings: set, job: { lock: 'failed', people: 'failed', points: 'off' } });
+  ok('a part that failed or did not run says so', failed.includes('SAM 2 failed') && failed.includes('did not run') && failed.includes('stay as tracked'), failed);
+}
+
 console.log('── A-tier registry ─────────────────────────────────────────');
 {
   const v = (s) => (k) => s[k];

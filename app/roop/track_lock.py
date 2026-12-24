@@ -7,12 +7,12 @@ measured, when they ran. Numbers only: no model, no video. Positions come from t
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import numpy as np
 
+from roop import tracking_config
 from roop.identity_lock import verification_frozen
 from roop.point_stage import _inside
 from roop.sam2_runs import people_in_shots
@@ -23,12 +23,13 @@ from roop.temporal_state_machine import GONE, SwapState, swap_timeline
 
 RAW = "_raw_geometry"            # (five points, 106 points or None, box) before the causal filter
 STATE, PRESENCE, FROZEN = "_swap_state", "_swap_presence", "_verify_frozen"
+ANCHORS = "_visible_anchors"      # share of the 24 tracked points that were visible, where they were tracked
 FOLLOWED = 0.25                  # quality of a position that optical flow or a prediction made, not the finder
 LONGEST_BRIDGE = 15              # frames without a record the path is drawn through
 
 
 def enabled() -> bool:
-    return os.environ.get("ROOP_TRACK_LOCK", "1").strip() != "0"
+    return tracking_config.current().engine
 
 
 @dataclass
@@ -60,6 +61,7 @@ def apply(faces: Mapping[int, List[Any]], track_source_map: Mapping[Any, Any], c
         for some in faces.values():
             for face in some:
                 face.pop(RAW, None)
+                getattr(face, "__dict__", {}).pop(RAW, None)         # a Face keeps every field twice
     return report
 
 
@@ -103,7 +105,8 @@ def _one(faces, first, last, person, seen, masks, points, mask_engine, sar, stal
         frames, records, raw, made, frame_quality(np.where([bool(r.get("_points_tracked")) for r in records], 1.0, blur),
                                                   anchors[at], affinity[at]), sar, stalls)
     yaw = np.array([np.nan if p is None else p[0] for p in map(_pose, records if path is None else path.kps)])
-    frozen = verification_frozen(overlap, anchors[at], blur, yaw)
+    gated = tracking_config.current().gated
+    frozen = verification_frozen(overlap, anchors[at], blur, yaw) if gated else np.zeros(len(frames), bool)
 
     out = []
     for i, (f, record) in enumerate(zip(frames, records)):
@@ -112,6 +115,8 @@ def _one(faces, first, last, person, seen, masks, points, mask_engine, sar, stal
                                   FROZEN: bool(frozen[i] or record.get(FROZEN))}
         if np.isfinite(presence[k]):
             values[PRESENCE] = float(presence[k])
+        if np.isfinite(anchors[k]):
+            values[ANCHORS] = float(anchors[k])
         if line.opacity[k] < 1.0:
             values["swap_weight"] = float(line.opacity[k])
         if path is not None and np.isfinite(path.kps[i]).all():

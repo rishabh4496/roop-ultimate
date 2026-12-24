@@ -69,6 +69,16 @@ class MatchRotatedFaceTest(unittest.TestCase):
         np.testing.assert_allclose(target.kps, frame_kps, atol=1e-4)
         np.testing.assert_allclose(target.bbox, [110, 60, 190, 140], atol=1e-4)
 
+    def test_a_real_face_record_takes_the_embedding_of_the_turned_picture(self):
+        """insightface derives `normed_embedding`, and writing it raises: every such frame stayed unswapped, but only
+        when the recogniser had run on the turned cut, as it does after a resume (found 2026-12-24)."""
+        from insightface.app.common import Face
+        target = Face(bbox=np.array([110, 60, 190, 140], np.float32), embedding=np.ones(4, np.float32))
+        rot = Face(bbox=np.array(_rotated_box([112, 62, 190, 140]), np.float32), embedding=np.arange(4, dtype=np.float32))
+        ProcessMgr._unrotate_face_to_parent(target, rot, 'rotate_180', CUT_W, CUT_H, SX, SY)
+        np.testing.assert_array_equal(target.embedding, np.arange(4))
+        np.testing.assert_allclose(np.linalg.norm(target.normed_embedding), 1.0, atol=1e-6)
+
 
 class PrepassAlignmentTest(unittest.TestCase):
     def test_a_tracked_roll_already_measured_upright_keeps_the_prepass_alignment(self):
