@@ -1178,6 +1178,7 @@ class TrackingMixin:
                 if sharp_on:
                     # Only here is the picture at hand; reading it again later would decode every clip twice.
                     face['_sharp'] = hard_spans.face_sharpness(gray_ring.get(f_idx), face.bbox)
+                    face['_look'] = hard_spans.face_look(gray_ring.get(f_idx), face.kps)
                 if collect_obs:
                     # Keep the full Face for this frame — the temporal
                     # pre-pass gap-fills/smooths these and the swap pass

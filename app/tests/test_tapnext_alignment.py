@@ -350,12 +350,62 @@ def test_the_scan_records_sharpness_only_when_the_setting_is_on():
     seen = scan(frames, "adaptive_fast")
     assert len(seen) == 24 and all(isinstance(x["_sharp"], float) for x in seen.values())
     assert seen[12]["_sharp"] < 0.6 * seen[11]["_sharp"]
-    assert not any("_sharp" in x for x in scan(frames, "off").values())
+    assert all(x["_look"].dtype == np.int16 for x in seen.values())
+    assert not any("_sharp" in x or "_look" in x for x in scan(frames, "off").values())
 
 
 # ── task 3: the point tracker ─────────────────────────────────────────────────────────────────────────
 
 DRIFT = np.array([0.31, 0.17])                                # picture pixels per frame, in the stand-in's world
+
+
+# ── does the lower face still look like itself? ─────────────────────────────────────────────────────
+
+def looks(n, covered=(), drift=0.0, talk=0.0):
+    """n looks of one face: a fixed pattern with a little noise; `covered` frames show something else."""
+    rng = np.random.default_rng(3)
+    face, hand = rng.uniform(-60, 60, (2, hs.LOOK_CELLS[0] * hs.LOOK_CELLS[1]))
+    out = face + rng.normal(0, 1.5, (n, len(face))) + drift * np.arange(n)[:, None] * np.sign(face)
+    out[:, :len(face) // 4] += talk * rng.uniform(-1, 1, (n, 1))     # the mouth itself is a quarter of the cells
+    for f in covered:
+        out[f] = hand + rng.normal(0, 1.5, len(face))
+    return out.round().astype(np.int16)
+
+
+def test_look_that_leaves_and_comes_back_is_a_cover():
+    marked = np.flatnonzero(hs.look_change(looks(300, range(100, 190))) > hs.LOOK_LIMIT)
+    assert marked.min() >= 97 and marked.max() <= 192
+    assert set(range(100, 190)) <= set(marked.tolist())
+
+
+def test_talking_and_slow_turning_are_no_cover():
+    assert (hs.look_change(looks(300, talk=80.0)) <= hs.LOOK_LIMIT).all()
+    assert (hs.look_change(looks(300, drift=0.3)) <= hs.LOOK_LIMIT).all()
+    assert len(hs.look_change(looks(3))) == 3
+
+
+def test_look_ignores_light_and_sees_a_block_over_the_mouth():
+    import cv2
+    rng = np.random.default_rng(1)
+    picture = cv2.GaussianBlur(rng.integers(40, 160, (400, 400), np.uint8), (0, 0), 3)
+    kps = np.array([[160, 170], [240, 170], [200, 215], [167, 255], [233, 255]], float)
+    look = hs.face_look(picture, kps)
+    assert look.shape == (hs.LOOK_CELLS[0] * hs.LOOK_CELLS[1],) and look.dtype == np.int16
+    assert np.abs(look - hs.face_look(picture + 40, kps)).max() <= 1
+    covered = picture.copy()
+    covered[225:] = 10
+    assert np.median(np.abs(look - hs.face_look(covered, kps))) > hs.LOOK_LIMIT
+    assert hs.face_look(None, kps) is None and hs.face_look(picture, kps * np.nan) is None
+
+
+def test_still_cover_with_a_believable_mouth_is_found():
+    """The face finder invents a mouth where it cannot see one, so the points alone look fine."""
+    faces = still(200)
+    for f, look in enumerate(looks(200, range(80, 130))):
+        faces[f]["_look"] = look
+    s = hs.signs(faces, 0, 199)
+    (one,) = hs.stretches(s.hard, s.clear, 0)
+    assert 77 <= one.hard_first <= 80 and 129 <= one.hard_last <= 132
 
 
 class FakeNet:
@@ -451,10 +501,11 @@ def anchors_for(quality):
 
 
 def test_each_direction_starts_on_a_clear_frame_near_the_covered_part():
-    assert anchors_for({}) == (19, 60)                             # equally clear: the nearest, it drifts least
-    assert anchors_for({12: 0.9, 66: 0.9}) == (12, 66)             # much clearer wins over a little nearer
-    assert anchors_for({12: 0.55, 66: 0.55}) == (19, 60)           # a little clearer does not
-    assert anchors_for({3: 1.0, 76: 1.0}) == (19, 60)              # not among the nearest 15
+    assert anchors_for({}) == (15, 64)                             # equally clear: the nearest, it drifts least
+    assert anchors_for({12: 0.9, 67: 0.9}) == (12, 67)             # much clearer wins over a little nearer
+    assert anchors_for({12: 0.55, 67: 0.55}) == (15, 64)           # a little clearer does not
+    assert anchors_for({0: 1.0, 79: 1.0}) == (15, 64)              # too far away
+    assert anchors_for({19: 1.0, 60: 1.0}) == (15, 64)             # a cover is noticed a few frames late
 
 
 def crop_path(boxes, clear, hard):

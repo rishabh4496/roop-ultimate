@@ -24,6 +24,7 @@ MARGIN = 2.2                 # crop side in face boxes
 SMOOTH = 9                   # frames the crop's path is averaged over
 WINDOW = 300                 # frames of crops held at once
 ANCHOR_CHOICES = 15          # an anchor is one of so many clear frames nearest to the covered part
+EDGE = 4                     # the clear frames next to a hard part: a cover that slides in is noticed late
 SLACK = 0.3                  # face boxes a covered face's box may be off the path before the crop follows it
 HIDDEN = 0.5
 _NAME = "tapnextpp"
@@ -139,8 +140,10 @@ class TapNextFaceTubeTracker:
         if not clear or not boxes:
             return None
         # Each direction starts on its own side of the covered part when that side has a clear frame.
-        before = [f for f in clear if f < stretch.hard_first] or clear
-        after = [f for f in clear if f > stretch.hard_last] or clear
+        before = [f for f in clear if f < stretch.hard_first]
+        after = [f for f in clear if f > stretch.hard_last]
+        before = [f for f in before if f < stretch.hard_first - EDGE] or before or clear
+        after = [f for f in after if f > stretch.hard_last + EDGE] or after or clear
         ahead, back = _anchor(before, stretch.hard_first, quality), _anchor(after, stretch.hard_last, quality)
         lanes = [(list(range(ahead, stretch.last + 1)), seeds[ahead]),
                  (list(range(back, stretch.first - 1, -1)), seeds[back])]

@@ -26,6 +26,9 @@ MASK_WINDOW = 31
 MAX_TURN = 8.0               # degrees since the frame before
 MAX_JUMP = 0.08              # of the face width, after the head's own movement
 LOWER_FACE_LIMIT = 0.10      # eye distances between the lower face and where the head puts it; 0.08 marks clean frames
+LOOK_CELLS = (14, 7)         # the lower face as so many grey cells
+LOOK_LIMIT = 20.0            # grey levels; 14 real clips: calm faces 1 to 14, a hand over the mouth 39 to 175
+_LOOK_STEPS = np.array([4, 6, 9, 13, 19, 28, 42, 63, 94, 141, 211])     # frames before and after that are compared
 JOIN, PAD = 20, 15
 SHARP_SIZE = 96
 _LOWER_FACE = slice(16, 21)  # nose tip, wings, mouth corners: lips and chin move when someone talks
@@ -49,6 +52,42 @@ def face_sharpness(gray: Optional[np.ndarray], bbox: Any) -> Optional[float]:
         return None
     small = cv2.resize(face, (SHARP_SIZE, SHARP_SIZE), interpolation=cv2.INTER_AREA)
     return float(cv2.Laplacian(small, cv2.CV_32F).var())
+
+
+def face_look(gray: Optional[np.ndarray], kps: Any) -> Optional[np.ndarray]:
+    """What the lower face looks like: LOOK_CELLS grey cells below the nose, against the brightness around the eyes."""
+    from roop.face_util import estimate_norm
+    kps = np.asarray(kps, np.float32)
+    if gray is None or not np.isfinite(kps).all():
+        return None
+    M = np.asarray(estimate_norm(kps, 112)) * (48 / 112)
+    face = cv2.warpAffine(gray, M, (48, 48), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    lower = cv2.resize(face[32:46, 10:38].astype(np.float32), LOOK_CELLS, interpolation=cv2.INTER_AREA)
+    return np.round(lower.ravel() - np.median(face[12:30, 12:36])).astype(np.int16)
+
+
+def look_change(looks: np.ndarray) -> np.ndarray:
+    """(F, cells) -> how far each look is from one before AND one after it that look alike, in grey levels.
+
+    A hand or another face over the mouth comes and goes, and the mouth is the same before and after. A head that turns
+    slowly or a mouth that talks does not do that: only a few cells change, or the look does not come back.
+    shortcut: a cover that lasts to the end of the shot, or longer than twice the largest step, is not seen as one."""
+    F = np.asarray(looks, np.float32)
+    n, rank = len(F), int(0.7 * F.shape[1])
+
+    def apart(a, b):
+        return np.partition(np.abs(a - b), rank, axis=-1)[..., rank]
+
+    out = []
+    for some in np.array_split(np.arange(n), max(1, n // 256)):
+        before, after = some[:, None] - _LOOK_STEPS, some[:, None] + _LOOK_STEPS
+        a, b = F[np.maximum(before, 0)], F[np.minimum(after, n - 1)]
+        here = F[some][:, None]
+        left = np.where(before >= 0, apart(here, a), -np.inf)
+        right = np.where(after < n, apart(here, b), -np.inf)
+        both = np.minimum(left[:, :, None], right[:, None]) - apart(a[:, :, None], b[:, None])
+        out.append(np.maximum(both.reshape(len(some), -1).max(1), 0.0))
+    return np.concatenate(out)
 
 
 class Signs(NamedTuple):
@@ -133,6 +172,11 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
     if len(now):
         turn, jump = _change(kps, np.column_stack([now - 1, now]), boxes[:, 2] - boxes[:, 0])
         sign[now] |= (turn > MAX_TURN) | (jump > MAX_JUMP)
+
+    looks = [None if invented[i] else _field(x, "_look") for i, x in enumerate(rows)]
+    seen = np.array([i for i, v in enumerate(looks) if v is not None], int)
+    if len(seen):
+        sign[seen] |= look_change(np.stack([looks[i] for i in seen])) > LOOK_LIMIT
 
     dense = [_field(x, "landmark_2d_106") for x in rows]
     usable = np.array([d is not None and np.shape(d) == (106, 2) for d in dense])
