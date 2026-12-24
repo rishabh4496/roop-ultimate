@@ -805,6 +805,26 @@ def test_only_people_who_are_swapped_are_tracked_and_faces_are_never_added():
     assert tracker.seen == []
 
 
+def beside(faces, apart):
+    """The same head once more, `apart(f)` eye distances to the right, not swapped."""
+    from insightface.app.common import Face
+    for f, seen in list(faces.items()):
+        x = Face(**{k: v for k, v in seen[0].items()})
+        step = np.array([apart(f) * 64.0, 0.0], np.float32)
+        x["kps"], x["landmark_2d_106"] = x["kps"] + step, x["landmark_2d_106"] + step
+        x["bbox"], x["_track_id"] = x["bbox"] + np.tile(step, 2), 2
+        seen.append(x)
+    return faces
+
+
+def test_heads_side_by_side_are_not_covered_but_a_head_that_moves_in_front_is():
+    # Boxes that share a corner, and cheeks that touch through the whole shot, made every frame hard: nothing was fixed.
+    for apart in (3.0, 2.0, 1.6):
+        assert ps.find(beside(job_faces(hard=()), lambda f: apart), SOURCES, (), N, "adaptive_fast") == [], apart
+    jobs = ps.find(beside(job_faces(hard=()), lambda f: 0.3 if f in HARD else 4.0), SOURCES, (), N, "adaptive_fast")
+    assert [(s.hard_first, s.hard_last) for s in jobs[0].stretches] == [(40, 79)] and len(jobs[0].stretches[0].clear) == 30
+
+
 def test_long_stretch_starts_again_on_clear_frames_inside_it():
     clear = tuple([*range(0, 15), *range(120, 140), 200, *range(585, 600)])
     pieces = hs.split_long(hs.Stretch(0, 599, 15, 584, clear))

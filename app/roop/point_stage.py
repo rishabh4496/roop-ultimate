@@ -13,6 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Tuple
 
+import cv2
 import numpy as np
 
 import roop.globals
@@ -57,8 +58,7 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
                 continue
             overlap = {}
             for f, face in seen.items():
-                others = [_field(x, "bbox") for x in faces_by_frame[f] if x is not face]
-                overlap[f] = 1.0 - _uncovered(_field(face, "bbox"), [b for b in others if b is not None])
+                overlap[f] = max((_inside(face, x) for x in faces_by_frame[f] if x is not face), default=0.0)
             area = {}
             for f in seen if masks else ():
                 mine = masks.get(f, {}).get(person.id)
@@ -69,6 +69,18 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
             if found:
                 jobs.append(Job(seen, found))
     return jobs
+
+
+def _inside(face: Any, other: Any) -> float:
+    """The share of a face that lies inside another one: of its points where both have them, else of its box."""
+    if _field(other, "bbox") is None:
+        return 0.0
+    boxes = 1.0 - _uncovered(_field(face, "bbox"), [_field(other, "bbox")])
+    mine, theirs = _field(face, "landmark_2d_106"), _field(other, "landmark_2d_106")
+    if boxes == 0.0 or mine is None or theirs is None:
+        return boxes
+    outline = cv2.convexHull(np.asarray(theirs, np.float32))
+    return float(np.mean([cv2.pointPolygonTest(outline, (float(x), float(y)), False) >= 0 for x, y in mine]))
 
 
 def run(jobs: Iterable[Job], feed: Any, tracker: Any, keep_going: Callable[[], bool] = lambda: True) -> PointReport:

@@ -142,8 +142,8 @@ def lower_face_miss(points: np.ndarray, head: va.FaceHead) -> np.ndarray:
 
 def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Mapping[int, float]] = None,
           mask_area: Optional[Mapping[int, float]] = None, full: bool = False) -> Signs:
-    """One person's face records in one shot, {frame: face}. `overlap` is the share of the face box under somebody
-    else, `mask_area` the size of the person's SAM 2 mask; both per frame and optional. `full`: every frame is hard."""
+    """One person's face records in one shot, {frame: face}. `overlap` is the share of the face inside somebody
+    else's, `mask_area` the size of the person's SAM 2 mask; both per frame and optional. `full`: every frame is hard."""
     n = last - first + 1
     hard, clear = np.zeros(n, bool), np.zeros(n, bool)
     frames = [f for f in sorted(faces) if first <= f <= last and _field(faces[f], "kps") is not None]
@@ -160,7 +160,8 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
     if known.any():
         sign |= known & (sharp < MIN_SHARPNESS * np.median(sharp[known]))
     if overlap:
-        sign |= np.array([overlap.get(f, 0.0) for f in frames]) > MAX_OVERLAP
+        share = np.array([overlap.get(f, 0.0) for f in frames])
+        sign |= share > MAX_OVERLAP + np.percentile(share, 10)      # cheeks that touch all the time are no cover
     if mask_area:
         area = np.array([mask_area.get(f, 0.0) for f in frames], np.float64)
         half = MASK_WINDOW // 2
