@@ -4,6 +4,7 @@ The first parts are numpy only. Tests marked `gpu` need CUDA and `app/models/tap
 face use the owner's local photos.
 """
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +18,9 @@ for _p in (str(APP), str(APP / "tests")):
 import facegeom  # noqa: E402
 from roop import face_util, head_pose  # noqa: E402
 from roop import hard_spans as hs  # noqa: E402
+from roop import point_tracker as pt  # noqa: E402
 from roop import visibility_alignment as va  # noqa: E402
+from roop.shot_feed import ArrayFeed  # noqa: E402
 
 SCALE, CENTRE = 80.0, np.array([300.0, 240.0])
 
@@ -348,6 +351,313 @@ def test_the_scan_records_sharpness_only_when_the_setting_is_on():
     assert len(seen) == 24 and all(isinstance(x["_sharp"], float) for x in seen.values())
     assert seen[12]["_sharp"] < 0.6 * seen[11]["_sharp"]
     assert not any("_sharp" in x for x in scan(frames, "off").values())
+
+
+# ── task 3: the point tracker ─────────────────────────────────────────────────────────────────────────
+
+DRIFT = np.array([0.31, 0.17])                                # picture pixels per frame, in the stand-in's world
+
+
+class FakeNet:
+    """Stands in for TAPNext++: reads the frame number painted into the crop and moves every point by DRIFT per frame.
+
+    `visibility(frame, forward)` sets what it reports. Positions are (y, x) on a 256 grid, like the network's."""
+
+    def __init__(self, visibility=lambda frame, forward: 0.95, step=DRIFT):
+        self.visibility, self.step, self.calls = visibility, step, 0
+
+    def __call__(self, video, query_points=None, state=None):
+        import torch
+        self.calls += 1
+        rgb = ((video[:, 0].float().mean((1, 2)) + 1) * 127.5).round().cpu().numpy()       # (B, 3)
+        frame = (rgb[:, 2] + 256 * rgb[:, 1]).astype(int)                                  # painted as b + 256 g
+        if state is None:
+            state = (query_points[..., [2, 1]].double().cpu().numpy(), frame, [None] * len(frame))
+        start, first, way = state
+        xy = start + (frame - first)[:, None, None] * self.step
+        for lane in range(len(frame)):
+            if way[lane] is None and frame[lane] != first[lane]:
+                way[lane] = frame[lane] > first[lane]
+        p = np.array([self.visibility(int(f), bool(w is None or w)) for f, w in zip(frame, way)])
+        logits = torch.tensor(np.log(p / (1 - p)))[:, None, None, None].expand(-1, 1, xy.shape[1], 1)
+        return torch.tensor(xy[:, None][..., ::-1].copy()), None, logits, state
+
+
+def numbered_clip(n, h=240, w=320):
+    return [np.full((h, w, 3), (f % 256, f // 256, 0), np.uint8) for f in range(n)]
+
+
+def tracker_with(net, size=256, window=300):
+    t = pt.TapNextFaceTubeTracker(size=size, device="cpu", window=window)
+    t._net = net
+    return t
+
+
+def run_track(n, clear, net=None, window=300, side=100, quality=None, first=0, last=None):
+    last = n - 1 if last is None else last
+    boxes = {f: np.array([110, 70, 110 + side, 70 + side], float) for f in range(first, last + 1)}
+    seed = np.random.default_rng(0).uniform(-20, 20, (24, 2)) + (160, 120)
+    # one crop pixel is `side * 2.2 / 256` picture pixels, and the stand-in moves in crop pixels
+    move = DRIFT * round(side * 2.2) / 256
+    seeds = {f: seed + f * move for f in clear}
+    stretch = hs.Stretch(first, last, first, last, tuple(clear))
+    net = net or FakeNet()
+    with ArrayFeed(numbered_clip(n), device="cpu") as feed:
+        got = tracker_with(net, window=window).track(feed, stretch, boxes, seeds, quality or {f: 1.0 for f in clear})
+    return got, lambda f: seed + f * move, net
+
+
+def test_crop_and_back_is_within_half_a_pixel():
+    import torch
+    h, w = 360, 640
+    ys, xs = np.mgrid[0:h, 0:w]
+    for centre, side, size in (((320.0, 180.0), 300.0, 256), ((20.3, 15.7), 300.0, 256), ((600.0, 340.0), 90.0, 256),
+                               ((320.0, 180.0), 700.0, 384)):
+        for x, y in ((centre[0] + 11.3, centre[1] + 7.9), (min(centre[0] + 38, w - 14), min(centre[1] + 15, h - 14))):
+            dot = 255 * np.exp(-((xs - x) ** 2 + (ys - y) ** 2) / (2 * 4.0 ** 2))
+            frame = torch.from_numpy(np.repeat(dot[None], 3, 0).round().astype(np.uint8))
+            crop, M = pt.crop_tube(frame, centre, side, size)
+            assert crop.shape == (3, size, size) and crop.dtype == torch.uint8
+            c = crop[0].double().numpy()
+            c[c < 25] = 0
+            v, u = np.mgrid[0:size, 0:size]
+            seen = np.array([(c * u).sum(), (c * v).sum()]) / c.sum()
+            back = (seen - M[:, 2]) / M[0, 0]
+            assert np.abs(back - (x, y)).max() <= 0.5, (centre, side, size)
+
+
+def test_crop_repeats_the_edge_and_swaps_the_channels():
+    import torch
+    frame = torch.zeros((3, 50, 80), dtype=torch.uint8)
+    frame[0], frame[2] = 200, 40                              # blue 200, red 40
+    crop, _ = pt.crop_tube(frame, (0.0, 0.0), 60.0, 64)
+    assert (crop[0] == 40).all() and (crop[2] == 200).all()
+
+
+def test_points_come_back_in_picture_pixels():
+    got, truth, _ = run_track(60, [5, 50])
+    assert got.first == 0 and got.points.shape == (60, 24, 2) and got.visibility.shape == (60, 24)
+    assert max(np.abs(got.points[f] - truth(f)).max() for f in range(60)) <= 0.05
+    assert np.allclose(got.visibility, 0.95, atol=1e-4) and np.allclose(got.occlusion_ratio, 0)
+
+
+def test_forward_starts_on_the_clearest_early_frame_and_backward_on_the_clearest_late_one():
+    clear = [*range(0, 20), *range(60, 80)]
+    quality = {f: 0.5 for f in clear}
+    quality.update({7: 0.9, 17: 1.0, 61: 1.0, 70: 0.8})       # 17 and 61 are not among the first and last 15
+    got, _, _ = run_track(80, clear, quality=quality)
+    assert got.anchors == (7, 70)
+
+
+def test_each_direction_starts_on_its_own_side_of_the_covered_part():
+    """A poor lead-in must not make both directions start behind the cover: then nothing runs forward through it."""
+    clear = [*range(10, 14), *range(60, 75)]
+    stretch = hs.Stretch(0, 74, 14, 59, tuple(clear))
+    quality = {f: 0.3 if f < 14 else 0.9 for f in clear}
+    boxes = {f: np.array([110.0, 70, 210, 170]) for f in range(75)}
+    seeds = {f: np.full((24, 2), 150.0) for f in clear}
+    with ArrayFeed(numbered_clip(75), device="cpu") as feed:
+        ahead, back = tracker_with(FakeNet()).track(feed, stretch, boxes, seeds, quality).anchors
+    assert ahead < 14 and back > 59
+
+
+def test_shot_that_starts_covered_uses_only_the_later_side():
+    got, truth, _ = run_track(60, list(range(45, 60)))
+    assert min(got.anchors) >= 45
+    assert max(np.abs(got.points[f] - truth(f)).max() for f in range(60)) <= 0.05
+
+
+def test_no_clear_frame_returns_none_without_running_the_network():
+    got, _, net = run_track(40, [])
+    assert got is None and net.calls == 0
+
+
+def test_directions_are_joined_by_visibility():
+    class Drifting(FakeNet):                                  # forward and backward disagree by 8 crop pixels
+        def __call__(self, video, query_points=None, state=None):
+            xy, a, logits, state = super().__call__(video, query_points, state)
+            xy[0] += 8.0
+            return xy, a, logits, state
+    got, truth, _ = run_track(61, [0, 60], Drifting(lambda f, forward: 0.9 if forward else 0.1))
+    apart = 8.0 * 220 / 256                                   # frame 30 is as far from one clear frame as the other
+    assert np.allclose(got.points[30] - truth(30), 0.9 * apart, atol=0.02)
+    assert np.allclose(got.visibility[30], 0.9, atol=1e-3)
+
+
+def test_long_stretch_equals_one_pass():
+    a, truth, _ = run_track(700, [3, 690])
+    b, _, _ = run_track(700, [3, 690], window=1000)
+    assert np.allclose(a.points, b.points, atol=1e-6) and np.allclose(a.visibility, b.visibility)
+    assert max(np.abs(a.points[f] - truth(f)).max() for f in range(700)) <= 0.05
+
+
+def test_stretch_in_the_middle_of_a_clip_reads_its_own_frames():
+    got, truth, _ = run_track(120, [45, 88], first=40, last=95)
+    assert got.first == 40 and len(got.points) == 56
+    assert max(np.abs(got.points[i] - truth(40 + i)).max() for i in range(56)) <= 0.05
+
+
+def test_a_stop_or_a_short_clip_gives_none():
+    stretch = hs.Stretch(0, 59, 20, 40, (2, 55))
+    boxes = {f: np.array([110.0, 70, 210, 170]) for f in range(60)}
+    seeds = {f: np.full((24, 2), 150.0) for f in (2, 55)}
+    with ArrayFeed(numbered_clip(60), device="cpu") as feed:
+        left = [30]
+        feed.keep_going = lambda: left.append(left.pop() - 1) or left[0] > 0
+        assert tracker_with(FakeNet()).track(feed, stretch, boxes, seeds, {2: 1.0, 55: 1.0}) is None
+    with ArrayFeed(numbered_clip(50), device="cpu") as feed:
+        assert tracker_with(FakeNet()).track(feed, stretch, boxes, seeds, {2: 1.0, 55: 1.0}) is None
+
+
+def test_blocked_weights_give_a_reason_and_no_exception():
+    from unittest import mock
+    from roop.model_integrity import DownloadError
+    with mock.patch("torch.cuda.is_available", lambda: True), \
+            mock.patch("roop.tracking_models.weight_path", side_effect=DownloadError("not admitted")):
+        assert "not admitted" in pt.unavailable_reason()
+    with mock.patch("torch.cuda.is_available", lambda: False):
+        assert "GPU" in pt.unavailable_reason()
+    with mock.patch("torch.cuda.is_available", lambda: True), \
+            mock.patch("roop.tracking_models.weight_path", lambda name: name):
+        assert pt.unavailable_reason() is None
+
+
+def test_too_little_video_memory_is_said_and_nothing_is_loaded():
+    from unittest import mock
+    t = pt.TapNextFaceTubeTracker(size=256, device="cuda")
+    with mock.patch("roop.vram_governor.admit_transient", lambda *a, **k: False), \
+            mock.patch("roop.tracking_models.weight_path", side_effect=AssertionError("must not be reached")):
+        with pytest.raises(MemoryError):
+            t.load()
+
+
+def test_directions_that_lag_cancel_out_between_their_clear_frames():
+    """The network follows only part of a motion, so each direction is further off the further it is from its start."""
+    clear = [0, 59]
+    got, truth, _ = run_track(60, clear, net=FakeNet(step=DRIFT / 2))
+    assert got.anchors == (0, 59)
+    off = max(np.abs(got.points[f] - truth(f)).max() for f in range(60))
+    assert off < 0.05, off
+
+
+# ── the real network on a real face turned by known angles ────────────────────────────────────────────
+
+COVERED = range(15, 45)
+
+
+@lru_cache(maxsize=1)
+def turning_photo():
+    """A local face photo on its own 3D mesh, turned and tilted over 60 frames, the lower 45% black on COVERED.
+
+    The photo's landmarks give the mesh, so where every point really is comes from the geometry, not from a detector."""
+    import cv2
+    from scipy.spatial import Delaunay
+    photos = sorted((APP / "facesets").glob("*.png"))
+    if not photos:
+        pytest.skip("no local face photos")
+    from angle_bench import init_pipeline
+    init_pipeline("cuda", "InSwapper 128", "None", "None")
+    import roop.globals
+    roop.globals.processing = True
+    for path in photos:
+        photo = cv2.copyMakeBorder(cv2.imread(str(path)), 120, 120, 120, 120, cv2.BORDER_REPLICATE)
+        found = face_util.get_all_faces(photo) or []
+        if (len(found) == 1 and found[0].landmark_2d_106 is not None
+                and abs(face_util.solve_pose_5pt(found[0].kps)[0]) < 12):
+            break
+    else:
+        pytest.skip("no usable local face photo")
+    lm, five = np.asarray(found[0].landmark_2d_106, float), np.asarray(found[0].kps, float)
+    truth = va.fit_face_head(lm[list(va.POINT_106)][None], five[None], lm[None])
+
+    # skin beyond the landmarks: a ring around them, further back
+    middle, round_ = lm.mean(0), np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    reach = 0.95 * np.abs(lm - middle).max()
+    ring = middle + 1.35 * reach * np.column_stack([np.cos(round_), np.sin(round_)])
+    unit = np.linalg.norm(truth.kps[1] - truth.kps[0]) / np.linalg.norm(five[1] - five[0])
+    ring3d = np.column_stack([truth.dense[:, :2].mean(0) + (ring - middle) * unit,
+                              np.full(24, truth.dense[:, 2].min() - 0.3)])
+    flat, solid = np.vstack([lm, ring]).astype(np.float32), np.vstack([truth.dense, ring3d])
+    tris = Delaunay(flat).simplices
+
+    turn = np.clip((np.arange(60) - 10) / 40, 0, 1)
+    angles = np.column_stack([-20 + 40 * turn, np.full(60, 3.0), -10 + 20 * turn])
+    back = cv2.GaussianBlur(np.random.default_rng(5).integers(0, 255, (480, 640, 3), np.uint8), (0, 0), 6)
+    frames, points, kps, boxes = [], [], [], []
+    for f, a in enumerate(angles):
+        spot = view(solid, *a)
+        depth = ((solid * (1, -1, 1)) @ facegeom.rotation(*a).T)[:, 2]
+        picture = back.copy()
+        for t in tris[np.argsort(depth[tris].mean(1))]:
+            M = cv2.getAffineTransform(flat[t], spot[t].astype(np.float32))
+            lo, hi = np.floor(spot[t].min(0)).astype(int) - 1, np.ceil(spot[t].max(0)).astype(int) + 2
+            M[:, 2] -= lo
+            part = cv2.warpAffine(photo, M, tuple(int(v) for v in hi - lo), flags=cv2.INTER_LINEAR)
+            mask = np.zeros(part.shape[:2], np.uint8)
+            cv2.fillConvexPoly(mask, np.round(spot[t] - lo).astype(np.int32), 1)
+            picture[lo[1]:hi[1], lo[0]:hi[0]][mask > 0] = part[mask > 0]
+        face = spot[:106]
+        box = np.concatenate([face.min(0), face.max(0)])
+        if f in COVERED:
+            picture[int(box[3] - 0.45 * (box[3] - box[1])):int(box[3]) + 25] = 0
+        frames.append(picture)
+        boxes.append(box)
+        points.append(view(truth.points, *a))
+        kps.append(view(truth.kps, *a))
+    return frames, np.array(points), np.array(kps), boxes, angles
+
+
+def follow(size):
+    frames, points, kps, boxes, angles = turning_photo()
+    clear = [f for f in range(60) if f not in COVERED]
+    stretch = hs.Stretch(0, 59, COVERED[0], COVERED[-1], tuple(clear))
+    quality = {f: float(np.cos(np.radians(angles[f][0]))) for f in clear}
+    with ArrayFeed(frames, device="cuda") as feed, pt.TapNextFaceTubeTracker(size=size, device="cuda") as t:
+        track = t.track(feed, stretch, dict(enumerate(boxes)), {f: points[f] for f in clear}, quality)
+    head = va.fit_face_head(points[list(track.anchors)], kps[list(track.anchors)])
+    zero = va.solve_visibility_weighted_similarity(points[track.anchors[0]], np.ones(24), head).pose
+    yaw, roll, mouth = [], [], []
+    for f in COVERED:
+        s = va.solve_visibility_weighted_similarity(track.points[f], track.visibility[f], head)
+        off = np.array(s.pose) - zero - (angles[f] - angles[track.anchors[0]])
+        yaw.append(abs(off[0]))
+        roll.append(abs(off[2]))
+        mouth.append(np.linalg.norm(s.kps[3:] - kps[f, 3:], axis=1).max())
+    return np.array(yaw), np.array(roll), np.array(mouth), track
+
+
+@pytest.mark.gpu
+def test_covered_turning_face_stays_within_1_5_degrees():
+    yaw, roll, mouth, track = follow(256)
+    eyes = np.linalg.norm(turning_photo()[2][30, 1] - turning_photo()[2][30, 0])
+    print("covered turning photo at 256: yaw %.2f / %.2f, roll %.2f / %.2f degrees (median / worst), mouth %.1f%% of "
+          "the eye distance at worst" % (np.median(yaw), yaw.max(), np.median(roll), roll.max(), 100 * mouth.max() / eyes))
+    assert np.median(yaw) <= 1.5 and np.median(roll) <= 1.5
+    assert mouth.max() <= 0.10 * eyes
+    assert track.visibility[20:40, va.LOWER].mean() < track.visibility[20:40, va.UPPER].mean() - 0.3
+
+
+@pytest.mark.gpu
+@pytest.mark.perf
+def test_speed_and_memory():
+    import time
+    import torch
+    frames, points, _, boxes, _ = turning_photo()
+    clear = [f for f in range(60) if f not in COVERED]
+    stretch, seeds = hs.Stretch(0, 59, 15, 44, tuple(clear)), {f: points[f] for f in clear}
+    for size in (256, 384):
+        with ArrayFeed(frames, device="cuda") as feed, pt.TapNextFaceTubeTracker(size=size, device="cuda") as t:
+            torch.cuda.empty_cache()
+            before = torch.cuda.memory_allocated()
+            torch.cuda.reset_peak_memory_stats()
+            t.track(feed, stretch, dict(enumerate(boxes)), seeds, {})                  # loads and warms up
+            start = time.perf_counter()
+            t.track(feed, stretch, dict(enumerate(boxes)), seeds, {})
+            ms = 1000 * (time.perf_counter() - start) / 60
+            peak = (torch.cuda.max_memory_allocated() - before) / 2 ** 20
+        print("TAPNext++ %d, both ways: %.1f ms per frame (%.0f FPS), peak %.0f MB" % (size, ms, 1000 / ms, peak))
+        if size == 256:
+            assert peak <= 1536
 
 
 def load_tests(loader, tests, pattern):

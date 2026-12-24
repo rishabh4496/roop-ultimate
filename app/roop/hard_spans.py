@@ -103,7 +103,7 @@ def lower_face_miss(points: np.ndarray, head: va.FaceHead) -> np.ndarray:
 def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Mapping[int, float]] = None,
           mask_area: Optional[Mapping[int, float]] = None, full: bool = False) -> Signs:
     """One person's face records in one shot, {frame: face}. `overlap` is the share of the face box under somebody
-    else, `mask_area` the size of the person's SAM 2 mask; both per frame and optional. `full` makes every frame hard."""
+    else, `mask_area` the size of the person's SAM 2 mask; both per frame and optional. `full`: every frame is hard."""
     n = last - first + 1
     hard, clear = np.zeros(n, bool), np.zeros(n, bool)
     frames = [f for f in sorted(faces) if first <= f <= last and _field(faces[f], "kps") is not None]
