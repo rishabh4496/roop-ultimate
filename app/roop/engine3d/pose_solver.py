@@ -69,6 +69,8 @@ class PoseFrame:
     identity_association_confidence: float = 0.0
     rigid_contours: Mapping[str, Sequence[ContourObservation | Mapping[str, Any]]] = field(default_factory=dict)
     lip_contact: LipContactFrame | None = None
+    # Camera-space rotation (3x3) from the last valid frame to this one, measured by Stage 2.
+    rotation_step: NDArray | None = None
 
     def __post_init__(self) -> None:
         width, height = self.image_size
@@ -80,6 +82,12 @@ class PoseFrame:
             raise ValueError("identity_association_confidence must be in [0,1]")
         if self.d_face_px is not None and (not np.isfinite(self.d_face_px) or self.d_face_px <= 0.0):
             raise ValueError("d_face_px must be finite and positive")
+        if self.rotation_step is not None:
+            step = np.asarray(self.rotation_step, dtype=np.float64)
+            if (step.shape != (3, 3) or not np.isfinite(step).all()
+                    or not np.allclose(step.T @ step, np.eye(3), rtol=0.0, atol=1e-5)
+                    or abs(float(np.linalg.det(step)) - 1.0) > 1e-5):
+                raise ValueError("rotation_step must be a finite orthonormal 3x3 rotation with det +1")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1356,6 +1364,13 @@ def _temporal_prediction(frame: PoseFrame, prior: TrackState | None,
         elif angle >= math.pi - 1e-6:
             return _TemporalPrediction(latest.Q.copy(), latest.t.copy(), 0.0, dt, latest, True,
                                        "relative_rotation_near_pi_reset")
+    if frame.rotation_step is not None:
+        # Stage 2 measured this step between the same frames, so it replaces the two-state guess.
+        log_step = so3_log(np.asarray(frame.rotation_step, dtype=np.float64))
+        log_norm = float(np.linalg.norm(log_step))
+        if log_norm > config.max_temporal_rotation_rad:
+            log_step = log_step * (config.max_temporal_rotation_rad / log_norm)
+        Q_pred = so3_exp(log_step) @ latest.Q
     confidence = float(latest.confidence * math.exp(-dt / config.tau_lost_s))
     if confidence < config.minimum_track_confidence:
         return _TemporalPrediction(latest.Q.copy(), latest.t.copy(), confidence, dt, latest, True,

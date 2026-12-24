@@ -139,6 +139,13 @@ def face_bbox_height(face: Any) -> Optional[float]:
     return None
 
 
+def restorer_share(face: Any, max_height_px: float) -> float:
+    """How much of the restorer a face above the limit gets, the rest being the unsharp mask: it grows over the first
+    15 % so that nothing pops when a face crosses the limit."""
+    h = face_bbox_height(face)
+    return 1.0 if h is None else min(max((h / max_height_px - 1.0) / 0.15, 0.0), 1.0)
+
+
 def should_bypass_restorer(
     target_face: Any,
     swap_model: Optional[str],

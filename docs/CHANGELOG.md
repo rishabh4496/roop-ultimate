@@ -7,6 +7,27 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-24
 
+- **The painted face stays steady too (stage 5B of 6). On by default.** Five new settings under "Identity & tracking"; `classic` turns them all off.
+- **Who is in front in a hug or a kiss is decided once per contact** from the whole shot, instead of from sizes on every frame. Two swapped
+  faces are painted back to front, and the front one's shape is cut out of the other with a 3-pixel soft edge. Needs the SAM 2 masks; without
+  them the old rule stays. Cheek to cheek the masks are close to a tie, and then tracked points, the last clear answer or the size decide.
+- **A hand, food or another face no longer colours the swap.** The covered part is measured as the clear skin from just before. With a
+  yellow block over 45% of a drawn face the cheeks change by at most 1.5 (they changed by more than 5). On two real clips, where little lies
+  over the face, it made next to no difference: brightness 0.1 to 0.2 further off, colour 0.1 to 0.3 closer.
+- **The face enhancer fades instead of switching** on blurred frames and at its two size limits. On a clip with added blur the swap was 1.2
+  times as sharp as the picture on the most blurred frames instead of 2.8 times, and its sharpness changed 22% less from frame to frame.
+- **A swap is blurred along the movement,** only as much as it is sharper than the picture. That is rare: a swap made from a blurred picture is
+  already soft (1 of 4 candidate frames of one clip, none of 211 on two others).
+- **The source photo no longer changes back and forth** when the head wavers around a border between two angles. It changes from 6 degrees on, and
+  not while the face is covered or blurred.
+- **The Studio preview shows what the last render did:** the same people, places, strengths and cut-outs. Before, it judged from the one frame
+  and left faces unswapped that the render had swapped. It now differs by 3 to 4 of 255 levels on the face (up to 12 before), not by 0, because
+  the filters over time start empty. It needs the render to be the last one since the app started. A repaired range is put into it.
+- **The 3D head fit starts from the tracked points and angles** where they are given (`engine3d/stage2_prior.py`). No render uses that fit yet.
+- **Speed (RTX 4070, 720p, own settings):** no difference found above the noise. On the worst clip, half of it covered, the medians of four
+  runs each were 33.8 ms per frame with and 33.6 without, but single runs differed by up to 8 ms, so the 0.8 ms aimed at is not proven.
+  One covered face costs about 0.5 ms of one processor thread. Not measured on an RTX 3060.
+
 - **The new tracking is complete and on by default (stage 5 of 6).** One pass before swapping now does it all: follow people
   with SAM 2 where a face was lost or somebody is close, place the hard frames by tracked points, then solve positions and
   on/off. All of its models are freed before the swap models load. Seven new settings under "Identity & tracking", each on

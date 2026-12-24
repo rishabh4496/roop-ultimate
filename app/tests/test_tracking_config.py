@@ -1,4 +1,4 @@
-"""The seven tracking settings (stage 5): defaults, what the render reads, and the switches between them."""
+"""The tracking settings (stage 5): defaults, what the render reads, and the switches between them."""
 import os
 import subprocess
 import sys
@@ -14,6 +14,7 @@ import settings  # noqa: E402
 from roop import hard_spans, tracking_config as tc, track_lock  # noqa: E402
 
 CLEAN = {k: v for k, v in os.environ.items() if k not in tc.ENV.values()}
+ON = tc.Tracking(True, "adaptive_fast", True, True, True, "tiny", True, True, True, True, 6.0)
 
 
 class TrackingSettings(unittest.TestCase):
@@ -25,9 +26,9 @@ class TrackingSettings(unittest.TestCase):
     def test_a_config_without_them_turns_everything_on(self):
         fresh = settings.Settings(str(APP / "no_such_config.yaml"))
         self.assertEqual({k: getattr(fresh, k) for k in tc.DEFAULTS}, tc.DEFAULTS)
-        self.assertEqual(tc.current(), tc.Tracking(True, "adaptive_fast", True, True, True, "tiny"))
+        self.assertEqual(tc.current(), ON)
         settings.apply_env(vars(fresh), os.environ)
-        self.assertEqual(tc.current(), tc.Tracking(True, "adaptive_fast", True, True, True, "tiny"))
+        self.assertEqual(tc.current(), ON)
         self.assertEqual(os.environ["ROOP_FLOW_BACKEND"], "neuflow_v2")
 
     def test_the_shipped_config_says_the_same(self):
@@ -37,7 +38,10 @@ class TrackingSettings(unittest.TestCase):
 
     def test_the_classic_engine_turns_every_part_off(self):
         os.environ[tc.ENV["tracking_engine"]] = "classic"
-        self.assertEqual(tc.current(), tc.Tracking(False, "off", False, False, False, None))
+        self.assertEqual(tc.current(), tc.Tracking(False, "off", False, False, False, None, False, False, False, False, 0.0))
+        now = tc.current()
+        self.assertEqual((now.zorder, now.color_lock, now.motion_blur, now.enhancer_fade, now.source_hold),
+                         (False, False, False, False, 0.0))
         self.assertEqual(hard_spans.mode(), "off")
         self.assertFalse(track_lock.enabled())
 
@@ -49,7 +53,15 @@ class TrackingSettings(unittest.TestCase):
                                         ("bystander_foreground_cutout", "0", "cutout", False),
                                         ("sam2_tracker_model", "sam2.1_hiera_small", "sam2", "small"),
                                         ("sam2_tracker_model", "nonsense", "sam2", "tiny"),
-                                        ("sam2_tracker_model", "off", "sam2", None)):
+                                        ("sam2_tracker_model", "off", "sam2", None),
+                                        ("contact_zorder_solver", "0", "zorder", False),
+                                        ("occlusion_safe_color_lock", "0", "color_lock", False),
+                                        ("velocity_matched_motion_blur", "0", "motion_blur", False),
+                                        ("continuous_enhancer_attenuation", "0", "enhancer_fade", False),
+                                        ("source_angle_hysteresis_deg", "4.5", "source_hold", 4.5),
+                                        ("source_angle_hysteresis_deg", "-3", "source_hold", 0.0),
+                                        ("source_angle_hysteresis_deg", "99", "source_hold", 20.0),
+                                        ("source_angle_hysteresis_deg", "nonsense", "source_hold", 6.0)):
             with self.subTest(key=key, value=value), mock.patch.dict(os.environ, {tc.ENV[key]: value}):
                 self.assertEqual(getattr(tc.current(), field), want)
 

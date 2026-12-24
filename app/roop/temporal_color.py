@@ -51,7 +51,7 @@ from __future__ import annotations
 
 import math
 from threading import RLock
-from typing import Dict, Optional, Tuple
+from typing import Dict, NamedTuple, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -221,3 +221,79 @@ class TemporalColorEMA:
         denom = max(float(np.linalg.norm(ref)), 1e-6)
         return float(np.linalg.norm(A_now - ref)) / denom > CUT_GAIN
 
+
+# ── grading a covered face (tracking stage 5B) ──────────────────────────────────────────────────────
+# Not the average over time that the note above rejects: every frame is still graded from its own picture, only without
+# the pixels of the hand, the food or the other person, which are filled in from when the face was last clear.
+TONE = 16                        # cells a side of a face's colours, on the 112 px template
+SAMPLES = 128                    # pixels a side that the statistics are taken from, as many as every 16th of 512 px
+OTHER_CHROMA, OTHER_LIGHT = 12.0, 38.0       # further than this from the clear face (8-bit LAB) is not this face
+TRUSTED = 0.15                   # of the face must look alike before a change of light is read from it
+
+
+def face_tone(bgr: np.ndarray, kps) -> Optional[np.ndarray]:
+    """(16, 16, 3) uint8: the face's colours where it stands, small enough to keep for every frame."""
+    from roop.face_util import estimate_norm
+    if bgr is None or bgr.dtype != np.uint8 or kps is None or not np.isfinite(kps).all():
+        return None
+    M = np.asarray(estimate_norm(np.asarray(kps, np.float32), 112)) * (4 * TONE / 112)
+    face = cv2.warpAffine(bgr, M, (4 * TONE, 4 * TONE), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return cv2.resize(face, (TONE, TONE), interpolation=cv2.INTER_AREA)
+
+
+class Cover(NamedTuple):
+    """What `find_cover` found over a face, on a grid of TONE cells."""
+    target: np.ndarray           # the target crop with the clear face painted over the cover: what to match
+    fill: np.ndarray             # LAB of the clear face in today's light
+    now: np.ndarray              # LAB of the target
+    seen: np.ndarray             # cells nothing covers
+    amount: np.ndarray           # how much of the clear face is painted over each cell, 0 to 1
+
+
+def _lab(cells):
+    return cv2.cvtColor(cells, cv2.COLOR_BGR2LAB).astype(np.float32)
+
+
+def _paint_over(picture, lab, amount):
+    size = picture.shape[1::-1]
+    flat = cv2.cvtColor(np.clip(np.rint(lab), 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+    amount = cv2.resize(amount, size, interpolation=cv2.INTER_LINEAR)
+    return cv2.blendLinear(cv2.resize(flat, size, interpolation=cv2.INTER_LINEAR), picture, amount, 1.0 - amount)
+
+
+def find_cover(target: np.ndarray, tone: np.ndarray, hold: float, kps, M: np.ndarray,
+               front: Optional[np.ndarray] = None) -> Optional[Cover]:
+    """What covers the face in the crop `target`, or None.
+
+    `tone`: `face_tone` of the clear face. `M`: picture to crop. `front`: crop-sized mask of who stands in front.
+    `hold` 0 to 1: how far the cover is painted over, and the light of the clear face counts instead of today's where
+    little of the face is visible."""
+    from roop.trajectory_cache import similarity_matrices, template_points
+    cells = (TONE, TONE)
+    to_picture = similarity_matrices(template_points()[None] * (TONE / 112), kps)[0]
+    to_crop = np.asarray(M, float) * (TONE / target.shape[1])
+    onto = np.hstack([to_crop[:, :2] @ to_picture[:, :2], to_crop[:, :2] @ to_picture[:, 2:] + to_crop[:, 2:]])
+    clear = _lab(cv2.warpAffine(tone, onto, cells, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))
+    now = _lab(cv2.resize(target, cells, interpolation=cv2.INTER_AREA))
+    known = 0.0 if front is None else (cv2.resize(front, cells, interpolation=cv2.INTER_AREA) > 25) * 1.0
+    change = now - clear
+
+    def other(d):                       # 0 on the face's own colours, 1 from half as far again as they reach
+        far = np.maximum(np.sqrt(d[..., 1] ** 2 + d[..., 2] ** 2) / OTHER_CHROMA, np.abs(d[..., 0]) / OTHER_LIGHT)
+        return np.maximum(np.clip(2.0 * far - 2.0, 0.0, 1.0), known).astype(np.float32)
+    alike = other(change) == 0
+    light = np.median(change[alike], axis=0) if alike.mean() >= TRUSTED else np.zeros(3, np.float32)
+    hidden = other(change - light)
+    if hold <= 0 or not hidden.any():
+        return None
+    hidden = cv2.dilate(hidden, np.ones((3, 3), np.uint8))           # cells it covers in part
+    fill = clear + light * (1.0 - hold * min(max((float(hidden.mean()) - 0.5) / 0.4, 0.0), 1.0))
+    return Cover(_paint_over(target, fill, hidden * hold), fill, now, hidden == 0, hidden * hold)
+
+
+def without_cover(cover: Cover, swap: np.ndarray) -> np.ndarray:
+    """A small picture of `swap`, of the same crop, to measure: what lies under the cover is as far from the target's
+    skin as the rest of the swap is."""
+    made = _lab(cv2.resize(swap, (TONE, TONE), interpolation=cv2.INTER_AREA))
+    shift = np.median((made - cover.now)[cover.seen], axis=0) if cover.seen.mean() >= TRUSTED else 0.0
+    return _paint_over(cv2.resize(swap, (SAMPLES, SAMPLES), interpolation=cv2.INTER_NEAREST), cover.fill + shift, cover.amount)

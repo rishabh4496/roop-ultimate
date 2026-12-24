@@ -9,6 +9,8 @@ const LIVE_ENV = new Set([
   'auto_bypass_restorer_native_swap', 'temporal_smart_skip', 'prepass_detect_interval', 'prepass_landmark_filter',
   'tracking_engine', 'tracking_speed_mode', 'temporal_smoother_mode', 'occlusion_gated_identity',
   'bystander_foreground_cutout', 'sam2_tracker_model', 'flow_backend',
+  'contact_zorder_solver', 'occlusion_safe_color_lock', 'velocity_matched_motion_blur', 'continuous_enhancer_attenuation',
+  'source_angle_hysteresis_deg',
   'identity_confidence_threshold', 'hdr_pipeline', 'hdr_source_transfer', 'hdr_source_primaries', 'hdr_output_codec',
 ]);
 // Read at launch without an env flag: inference sessions are built at startup (provider, TensorRT precision) and

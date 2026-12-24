@@ -75,8 +75,14 @@ class EnhanceGate:
     def enabled(self) -> bool:
         return self.threshold > 0
 
-    def should_skip(self, face, track_key=None) -> bool:
-        """True when this face is too small to restore. Unknown size never skips."""
+    def share(self, face) -> float:
+        """How much of the restorer a face gets: none at the threshold, all of it RESUME_RATIO further."""
+        size = face_px(face) if self.enabled else None
+        return 1.0 if size is None else min(max((size / self.threshold - 1.0) / (RESUME_RATIO - 1.0), 0.0), 1.0)
+
+    def should_skip(self, face, track_key=None, fade=False) -> bool:
+        """True when this face is too small to restore. Unknown size never skips. With `fade` the paste ramps the
+        restorer in by `share`, so nothing pops at the threshold and nothing has to be remembered per track."""
         if not self.enabled:
             return False
         size = face_px(face)
@@ -87,7 +93,7 @@ class EnhanceGate:
             if self.smallest is None or size < self.smallest:
                 self.smallest = size
             was_skipped = self._skipping.get(track_key, False) if track_key is not None else False
-            limit = self.threshold * (RESUME_RATIO if was_skipped else 1.0)
+            limit = self.threshold * (RESUME_RATIO if was_skipped and not fade else 1.0)
             skip = size < limit
             if track_key is not None:
                 if len(self._skipping) >= _MAX_TRACKS and track_key not in self._skipping:

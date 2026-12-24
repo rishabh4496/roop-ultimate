@@ -133,3 +133,29 @@ def inner_feature_weight(landmarks_106, shape, feather_frac=0.035,
     q = _blur(q, max(0.5, f / 4.0))
     return np.clip(cv2.resize(q, (w, h), interpolation=cv2.INTER_LINEAR),
                    0.0, 1.0)
+
+
+# ── how much of the restorer a blurred frame gets (tracking stage 5B) ────────────────────────────────
+FADE_FROM, FADE_TO = 0.6, 0.2    # sharpness against the face's usual one. Clear faces on ordinary clips stay above 0.6
+FLOOR = 0.15                     # of the restorer that is left on a fully smeared frame
+STEP = 0.15                      # the most its share may change from one frame to the next
+
+
+def steady_sharpness(ratio):
+    """Sharpness per frame such that `restorer_weight` moves by at most STEP a frame, down before a blur and up after
+    it. `ratio`: sharpness over the usual one; NaN = not known, taken from the frames around it."""
+    ratio = np.asarray(ratio, float)
+    known = np.isfinite(ratio)
+    if not known.any():
+        return np.ones(len(ratio))
+    at = np.arange(len(ratio))
+    ramp = at * STEP * (FADE_FROM - FADE_TO)
+    ratio = np.interp(at, at[known], ratio[known])
+    return np.minimum(np.minimum.accumulate(ratio - ramp) + ramp,
+                      np.minimum.accumulate((ratio + ramp)[::-1])[::-1] - ramp)
+
+
+def restorer_weight(user, sharpness):
+    """The user's restorer share, less on a blurred frame, where restored detail looks pasted on."""
+    clear = min(max((sharpness - FADE_TO) / (FADE_FROM - FADE_TO), 0.0), 1.0)
+    return user if user <= FLOOR else FLOOR + (user - FLOOR) * clear

@@ -103,6 +103,11 @@ UI_SETTINGS = (
     ('bystander_foreground_cutout', 'Keep people in front of a swapped face', 'Identity & tracking'),
     ('sam2_tracker_model', 'Model that follows people (SAM 2)', 'Identity & tracking'),
     ('flow_backend', 'Motion model for lost faces', 'Identity & tracking'),
+    ('contact_zorder_solver', 'Solve who is in front', 'Identity & tracking'),
+    ('occlusion_safe_color_lock', 'Keep skin colour when covered', 'Identity & tracking'),
+    ('velocity_matched_motion_blur', 'Match motion blur', 'Identity & tracking'),
+    ('continuous_enhancer_attenuation', 'Fade the enhancer smoothly', 'Identity & tracking'),
+    ('source_angle_hysteresis_deg', 'Source angle steadiness (degrees)', 'Identity & tracking'),
     ('process_priority', 'Process priority', 'Identity & tracking'),
     # Output
     ('output_image_format', 'Image format', 'Output'),

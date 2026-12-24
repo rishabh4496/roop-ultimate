@@ -6077,7 +6077,8 @@ def preview(payload: dict = Body(...)):
                 from roop import preview_diagnostics as _pdiag
                 _diag_sink = _pdiag.begin()
             try:
-                swapped = live_swap(current_frame, options, input_facesets=mapped)
+                swapped = live_swap(current_frame, options, input_facesets=mapped,
+                                    tracked=_preview_provider.rendered_faces(filename, frame))
             finally:
                 if _want_diag:
                     _pdiag.end()
@@ -6338,7 +6339,8 @@ def preview_sweep(payload: dict = Body(...)):
                     processing_request=processing_request
                 )
 
-                swapped = live_swap(current_frame, options, input_facesets=mapped)
+                swapped = live_swap(current_frame, options, input_facesets=mapped,
+                                    tracked=_preview_provider.rendered_faces(filename, frame))
                 if swapped is not None:
                     tile_crop = swapped[cy1:cy2, cx1:cx2]
                 else:

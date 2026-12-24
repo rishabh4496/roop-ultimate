@@ -308,20 +308,23 @@ class RouteStats:
 
 
 def route(portfolio: SourcePortfolio, target_kps: Any, target_bbox: Sequence[float],
-          frame_idx: Optional[int] = None, lut: Optional[FrameLUT] = None) -> Optional[Route]:
-    """The source vector for one target face. Pose comes from the LUT when it
+          frame_idx: Optional[int] = None, lut: Optional[FrameLUT] = None,
+          pose: Optional[Sequence[float]] = None) -> Optional[Route]:
+    """The source vector for one target face. `pose` (yaw, pitch, ...) where the tracking has a steady one
+    (`pose_source_selector.steady_pose`); else it comes from the LUT when it
     has this face (O(1)); otherwise from ``solve_pose_5pt`` on the keypoints
     (~11 us), the render's own appearance-pose solver."""
-    entry, how = (lut.lookup(frame_idx, target_bbox) if lut is not None else (None, "miss"))
+    entry, how = (lut.lookup(frame_idx, target_bbox) if lut is not None and pose is None else (None, "miss"))
     if entry is not None:
         yaw, p_up, b = entry.yaw, entry.pitch_up, entry.bin
     else:
         from roop.face_util import solve_pose_5pt
-        pose = solve_pose_5pt(target_kps)
+        if pose is None:
+            pose = solve_pose_5pt(target_kps)
         if pose is None:
             return Route(embedding=portfolio.fused, kind="fused", bin=None, yaw=float("nan"),
                          pitch_up=float("nan"), pose_from="live", far_eye=None)
-        yaw, pitch, _roll = pose
+        yaw, pitch = float(pose[0]), float(pose[1])
         p_up, b, how = pitch_up(pitch), angle_bin(yaw, pitch), "live"
     far = far_eye_index(target_kps) if abs(yaw) > PROFILE_YAW_DEG else None
     if abs(yaw) > PROFILE_YAW_DEG:

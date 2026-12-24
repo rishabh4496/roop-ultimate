@@ -17,7 +17,7 @@ from project_checkpoint import file_identity
 import review_store as store
 from review_store import ReviewError
 import routes_queue
-from roop import range_repair, segment_output
+from roop import range_repair, segment_output, trajectory_cache
 from roop.degrade import swallowed as _swallowed
 import roop.globals as roop_globals
 from roop.range_repair import RepairError
@@ -299,6 +299,9 @@ def finish_repair(job, piece, stopped):
                     os.remove(path)
     if not signed:
         return None
+    if repair["mode"] == "swap":
+        at = review["first_frame"] - 1          # counted from 1 here, from 0 by the decoder
+        trajectory_cache.patch_active(at + lo, at + hi)
     try:
         _record_repair(review, repair, output, settings, job)
     except Exception as exc:

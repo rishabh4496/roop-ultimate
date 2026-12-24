@@ -19,9 +19,12 @@ import numpy as np
 
 import roop.globals
 from roop import mask_roi
+from roop import tracking_config
 from roop import grain_match
 from roop import linear_blend
+from roop.enhance_blend import restorer_weight
 from roop.mask_engine import fit_mask
+from roop.motion_blur import follow_motion
 from roop.occlusion_mask import OCCLUDER_FAMILY
 from roop.typing import Frame, Face
 from roop.face_util import clamp_cut_values
@@ -752,6 +755,7 @@ class MaskingMixin:
         # number of warps happen, one of them just has a different matrix.
         IM, face_landmarks = self._scale_paste(IM, upsk_face.shape, face_landmarks)
 
+        blend_ratio = self._restorer_ratio(target_face)
         if stage4 is not None:
             from roop.compositor import crop_grade, warp_matte
             from roop.mask_engine import fit_mask
@@ -771,7 +775,7 @@ class MaskingMixin:
             temporal_compositor = None
 
             shape = upsk_face.shape[:2]
-            ratio = getattr(self.options, 'blend_ratio', 1.0)
+            ratio = blend_ratio
             if fake_face is not upsk_face and ratio < .999:
                 base = (cv2.resize(fake_face, shape[::-1], interpolation=cv2.INTER_CUBIC)
                         if fake_face.shape[:2] != shape else fake_face)
@@ -782,7 +786,12 @@ class MaskingMixin:
                 upsk_face = crop_grade(upsk_face, stage4.aligned_plate, stage4.masks,
                                        alpha, crop_kps, stage4.settings)
             fake_face = upsk_face
-        else:
+        elif upsk_face is not fake_face and blend_ratio < getattr(self.options, 'blend_ratio', 1.0):
+            # A faded restorer is mixed in the crop: one warp instead of two. Without a fade it stays as it was.
+            base = (cv2.resize(fake_face, upsk_face.shape[1::-1], interpolation=cv2.INTER_CUBIC)
+                    if fake_face.shape[:2] != upsk_face.shape[:2] else fake_face)
+            upsk_face = fake_face = cv2.addWeighted(upsk_face, blend_ratio, base, 1.0 - blend_ratio, 0)
+        if stage4 is None:
             img_matte = np.zeros((upsk_face.shape[0], upsk_face.shape[1]), dtype=np.uint8)
 
             w = img_matte.shape[1]
@@ -994,7 +1003,7 @@ class MaskingMixin:
                 # exactly as the uint8 warp made it (the blend layer below casts it to uint8)
                 np.clip(roi_paste, 0.0, 255.0, out=roi_paste)
                 np.rint(roi_paste, out=roi_paste)
-            if upsk_face is not fake_face and getattr(self.options, 'blend_ratio', 1.0) < 0.999:
+            if upsk_face is not fake_face and blend_ratio < 0.999:
                 # IM is scaled to upsk_face's resolution — bring fake_face to
                 # the same size first, or the blend layer lands misaligned.
                 if fake_face.shape[:2] != upsk_face.shape[:2]:
@@ -1009,8 +1018,8 @@ class MaskingMixin:
                     flags=_paste_interp(),
                     borderMode=cv2.BORDER_REPLICATE)
                 roi_paste = cv2.addWeighted(
-                    roi_paste.astype(np.uint8), self.options.blend_ratio,
-                    roi_fake, 1.0 - self.options.blend_ratio, 0).astype(np.float32)
+                    roi_paste.astype(np.uint8), blend_ratio,
+                    roi_fake, 1.0 - blend_ratio, 0).astype(np.float32)
         else:
             paste_face = cv2.warpAffine(
                 _wb_src, IM, (target_img.shape[1], target_img.shape[0]),
@@ -1018,7 +1027,7 @@ class MaskingMixin:
                 borderMode=cv2.BORDER_REPLICATE)
             if _wb_scale is not None:
                 paste_face = np.clip(paste_face + 0.5, 0, 255).astype(np.uint8)
-            if upsk_face is not fake_face and getattr(self.options, 'blend_ratio', 1.0) < 0.999:
+            if upsk_face is not fake_face and blend_ratio < 0.999:
                 if fake_face.shape[:2] != upsk_face.shape[:2]:
                     fake_face = cv2.resize(
                         fake_face, (upsk_face.shape[1], upsk_face.shape[0]),
@@ -1031,10 +1040,16 @@ class MaskingMixin:
                     flags=_paste_interp(),
                     borderMode=cv2.BORDER_REPLICATE)
                 paste_face = cv2.addWeighted(
-                    paste_face, self.options.blend_ratio,
-                    fake_face, 1.0 - self.options.blend_ratio, 0)
+                    paste_face, blend_ratio,
+                    fake_face, 1.0 - blend_ratio, 0)
             roi_paste = paste_face[y0:y1, x0:x1].astype(np.float32)
         roi_target = target_img[y0:y1, x0:x1].astype(np.float32)
+
+        # A face in motion is smeared by the camera, its swap is not. Before the grain, which must stay sharp.
+        _velocity = target_face.get('_velocity') if isinstance(target_face, dict) else None
+        if _velocity is not None:
+            with _prof('motion_blur'):
+                roi_paste = follow_motion(roi_paste, roi_target, roi_matte, _velocity, target_face['_sharpness'])
 
         # ── Rim-only illumination match ──────────────────────────────────────
         # A seam that survives a perfect alpha ramp is an ILLUMINATION step, not
@@ -1167,6 +1182,14 @@ class MaskingMixin:
 
         return out_img
 
+
+    def _restorer_ratio(self, face):
+        """The user's restorer share for this face: less while the picture is blurred, and near the size limit."""
+        ratio = getattr(self.options, 'blend_ratio', 1.0)
+        if not isinstance(face, dict) or not tracking_config.current().enhancer_fade:
+            return ratio
+        gate = getattr(self, '_enhance_gate', None)
+        return restorer_weight(ratio, face.get('_sharpness', 1.0)) * (1.0 if gate is None else gate.share(face))
 
     @staticmethod
     def _union_crop_matte(img_matte, extend, crop_shape, IM, mox, moy):

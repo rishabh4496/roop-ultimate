@@ -316,6 +316,11 @@ export interface SwapPipelineConfig {
   occlusion_gated_identity: boolean;
   bystander_foreground_cutout: boolean;
   sam2_tracker_model: string;
+  contact_zorder_solver: boolean;
+  occlusion_safe_color_lock: boolean;
+  velocity_matched_motion_blur: boolean;
+  continuous_enhancer_attenuation: boolean;
+  source_angle_hysteresis_deg: number;
   enhance_min_face_px: number;
   auto_bypass_restorer_native_swap: boolean;
   temporal_smart_skip: boolean;

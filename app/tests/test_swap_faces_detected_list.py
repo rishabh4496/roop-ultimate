@@ -30,6 +30,7 @@ ALLOWED = {
     "recovered",
     "_tracker.update(faces, frame_idx)",
     "list(faces) + list(_coasted)",
+    "as_rendered(faces or [], self.rendered_faces)",      # preview: the frame's faces, placed as the render placed them
 }
 
 

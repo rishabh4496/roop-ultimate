@@ -81,6 +81,11 @@ export const SETTINGS_CATALOG = [
   { key: 'bystander_foreground_cutout', label: 'Keep people in front of a swapped face', section: 'Identity & tracking' },
   { key: 'sam2_tracker_model', label: 'Model that follows people (SAM 2)', section: 'Identity & tracking' },
   { key: 'flow_backend', label: 'Motion model for lost faces', section: 'Identity & tracking' },
+  { key: 'contact_zorder_solver', label: 'Solve who is in front', section: 'Identity & tracking' },
+  { key: 'occlusion_safe_color_lock', label: 'Keep skin colour when covered', section: 'Identity & tracking' },
+  { key: 'velocity_matched_motion_blur', label: 'Match motion blur', section: 'Identity & tracking' },
+  { key: 'continuous_enhancer_attenuation', label: 'Fade the enhancer smoothly', section: 'Identity & tracking' },
+  { key: 'source_angle_hysteresis_deg', label: 'Source angle steadiness (degrees)', section: 'Identity & tracking' },
   { key: 'process_priority', label: 'Process priority', section: 'Identity & tracking' },
 
   // Output

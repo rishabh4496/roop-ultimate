@@ -48,7 +48,16 @@ A pixel outside every receipt is **not** thereby allowed. Receipts cover unpaint
 A SAM 2 mask holds the pixels of a person that can be seen. So where the mask of somebody who is not swapped lies on a swapped face, that
 person is in front there. `foreground_cutout.mark` leaves the shape on the swapped face's record (`_front_cutout`), and `keep_in_front` puts
 the decoded frame back there at the end of `_composite_faces`, over whatever the occluder, XSeg and parser masks left. The person's pixels are
-exact; the 3 pixels around them are blended. Between two swapped people the rule above stays in charge.
+exact; the 3 pixels around them are blended.
+
+**Who is in front is decided once per contact, over the whole shot** (`face_contact.front_order`, setting `contact_zorder_solver`):
+
+1. Who owns the pixels where the two face boxes meet, from the SAM 2 masks.
+2. If that is close to even: whose tracked points disappear at the contact. That person is behind.
+3. If that is not clear either: the last clear answer holds. A contact that is never clear goes to the bigger face, which is a guess.
+
+A majority over 5 frames removes single wrong answers. With an order, two swapped faces are painted back to front, and the front one's shape is
+cut out of the one behind with the same 3-pixel edge. Without SAM 2 masks there is no order and the depth rule above stays in charge.
 
 ## Hands and objects
 
@@ -64,7 +73,8 @@ original exactly (tested through `paste_upscale`). A NaN or infinite value from 
   then masks nothing itself.
 - `face_contact.ContactHysteresis` is tested but not used by renders, and nothing sets the `_is_interacting` flag that four places
   read. Turning either on changes how touching faces look, and needs real clips.
-- No depth model is used. SAM 2 decides only about people in front who are not swapped, see above.
+- No depth model is used. Cheek to cheek the pixels are close to a tie, and then the order rests on points, history or size.
+- One contact can change its order, but only as a whole face: somebody whose chin is in front and whose hair is behind gets one answer.
 - `ROOP_FACE_DEMARCATE=0` turns ownership off, receipts included.
 
 ## Cost
