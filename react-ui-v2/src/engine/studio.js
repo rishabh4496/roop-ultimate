@@ -362,6 +362,7 @@ export const useStudio = create((set, get) => ({
     return targetSwitch;
   },
   openTarget: async (index, t, wanted) => {
+    const before = get();
     try {
       const res = await postJSON('/api/target/select', {
         index, target_media_id: t.media_id || t.id, selected_target_face_index: get().selTargetFace,
@@ -369,8 +370,12 @@ export const useStudio = create((set, get) => ({
       if (!wanted()) return;
       const targets = res.targets || get().targets;
       const sel = res.selected_target_index ?? index;
+      const idOf = (x) => x?.media_id || x?.id;
+      const sameClip = sel === before.selectedTarget && idOf(targets[sel]) === idOf(before.targets[sel]);
       set((s) => ({
-        targets, selectedTarget: sel, frame: inOutOf(targets[sel]).a, ...resetPreview(s), ...contextPatch(res),
+        targets, selectedTarget: sel, ...resetPreview(s), ...contextPatch(res),
+        // A late answer for the clip that was already open must not undo a move made while waiting.
+        frame: sameClip && s.frame !== before.frame ? s.frame : inOutOf(targets[sel]).a,
         targetMediaId: res.target_media_id || targets[sel]?.media_id || targets[sel]?.id || null,
       }));
     } catch (e) { notify(e.message, 'error'); }

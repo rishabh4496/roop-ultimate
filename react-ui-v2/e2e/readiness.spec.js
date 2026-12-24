@@ -62,6 +62,37 @@ test('the audition track loads beside the waveform and M adds a marker', async (
   expect(v2.errors).toEqual([]);
 });
 
+test('a slow answer for the open clip does not undo a move on the timeline; another clip starts at its start', async ({ page, v2 }) => {
+  await readyStudio(page, v2);
+  const release = [];
+  await page.route((u) => u.pathname === '/api/target/select', async (route) => {
+    const response = await route.fetch();
+    await new Promise((go) => release.push(go));
+    await route.fulfill({ response });
+  });
+  const tiles = page.locator('[data-testid="targets"] .tile');
+  const playhead = page.getByRole('slider', { name: 'Timeline' });
+  const slowlyOpen = async (n) => {
+    const answered = page.waitForResponse((r) => r.url().endsWith('/api/target/select'));
+    release.length = 0;
+    await tiles.nth(n).locator('button').first().click();
+    await expect.poll(() => release.length).toBe(1);
+    await page.locator('body').click({ position: { x: 2, y: 2 } });
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(playhead).not.toHaveAttribute('aria-valuenow', '1');
+    release[0]();
+    await (await answered).finished();
+  };
+  await slowlyOpen(0);
+  await page.waitForTimeout(500);      // the wrong jump came after the answer
+  await expect(playhead).toHaveAttribute('aria-valuenow', '11');
+  await slowlyOpen(1);
+  await expect(playhead).toHaveAttribute('aria-valuenow', '1');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await tiles.first().locator('button').first().click();
+  expect(v2.errors).toEqual([]);
+});
+
 test('a .cube LUT uploads and is written as lut_path', async ({ page, v2 }) => {
   await openScreen(page, 'studio');
   const head = page.getByTestId('section-toggle-grade');

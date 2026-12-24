@@ -7,6 +7,8 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-24
 
+- **The timeline no longer jumps back to the start (Studio).** Clicking the clip that was already open and then moving on
+  the timeline before the engine had answered put the playhead back on the first frame. This also failed CI now and then.
 - **The "Segment Anything 2 (tracked)" mask follows each person through a shot, also through a kiss or a hug (stage 2 of
   6).** It used to follow whoever was on the first frame and to learn from every frame, so a hand or the other face could
   take the mask over. Now every person starts from up to three frames where they are clearly visible and is followed forward
