@@ -74,6 +74,7 @@ export const SETTINGS_CATALOG = [
   { key: 'verify_swap', label: 'Swap outcome guard', section: 'Identity & tracking' },
   { key: 'upright_remeasure', label: 'Upright re-measure (rolled faces)', section: 'Identity & tracking' },
   { key: 'prepass_landmark_filter', label: 'Pre-pass landmark filter', section: 'Identity & tracking' },
+  { key: 'point_tracking', label: 'Point tracking on covered faces', section: 'Identity & tracking' },
   { key: 'process_priority', label: 'Process priority', section: 'Identity & tracking' },
 
   // Output

@@ -33,7 +33,13 @@ const CHOICES = {
 };
 // A `tristate` ROOP_* flag takes auto / on / off (settings.apply_env: on -> 1, off -> 0, else untouched).
 const TRISTATE = ['auto', 'on', 'off'];
+// Settings whose values the engine does not send with the metadata, and what the values mean.
+const OPTIONS = { point_tracking: ['off', 'adaptive_fast', 'full_shot', 'ultra'] };
+const HELP = {
+  point_tracking: 'Follows 24 points on the face where it is covered, blurred or turning fast, so the swap stays straight. adaptive_fast: only those frames. full_shot: every frame. ultra: finer, about twice as slow, needs about 1.7 GB of video memory.',
+};
 const choicesFor = (item, meta) => {
+  if (OPTIONS[item.key]) return OPTIONS[item.key];
   if (CHOICES[item.key] && Array.isArray(meta?.[CHOICES[item.key]])) return meta[CHOICES[item.key]];
   if (item.type === 'str' && (item.env?.kind === 'tristate' || item.env?.kind === 'tristate_on')) return TRISTATE;
   return null;
@@ -57,10 +63,11 @@ function Control({ item, value, meta, onChange, q }) {
   if (choices) {
     return (
       <div>{label}
-        <select id={id} className="select" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+        <select id={id} className="select" aria-describedby={HELP[item.key] && `${id}-help`} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
           {!choices.map(String).includes(String(value ?? '')) && <option value={value ?? ''}>{String(value ?? '—')}</option>}
           {choices.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
+        {HELP[item.key] && <p id={`${id}-help`} className="mt-1 text-[11.5px] text-[var(--fg-dim)]">{HELP[item.key]}</p>}
       </div>
     );
   }
