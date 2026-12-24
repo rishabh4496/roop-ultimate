@@ -40,10 +40,15 @@ from enum import Enum
 import math
 import os
 import threading
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 import cv2
 import numpy as np
+
+from roop.identity_lock import MAX_OVERLAP, MIN_ANCHORS, MIN_BLUR_RATIO
+
+if TYPE_CHECKING:
+    from face_engine.pipeline.stereo import EpipolarCouplingResult
 
 try:
     from scipy.optimize import linear_sum_assignment
@@ -68,6 +73,78 @@ class TrackState(str, Enum):
     LOST = "lost"                    # Dropped out or off-screen; stored in Re-ID archive
     RECOVERED = "recovered"          # Re-detected from Re-ID archive with original ID
     TERMINATED = "terminated"        # Exceeded re-identification window; slot retired
+
+
+class SwapState(str, Enum):
+    """Whether one person's swap is on, and how good the frame is that it is painted on."""
+    LOCKED_CLEAN = "locked_clean"
+    LOCKED_OCCLUDED = "locked_occluded"
+    LOCKED_MOTION_BLUR = "locked_motion_blur"
+    EXIT_FADING = "exit_fading"
+    ABSENT = "absent"
+
+
+PRESENT = 0.15               # visible share from which either tracker alone keeps a swap on
+GONE = 0.10                  # below it a tracker reports more than 90 % covered, or out of the picture
+GONE_FRAMES = 3
+FADE_FRAMES = 4
+
+
+class SwapTimeline(NamedTuple):
+    states: np.ndarray       # (N,) SwapState
+    active: np.ndarray       # (N,) bool
+    opacity: np.ndarray      # (N,) 0..1
+
+
+def swap_timeline(seen, mask_presence=None, point_visibility=None, overlap=None, anchors=None, blur=None,
+                  paintable=None) -> SwapTimeline:
+    """The swap of one person over one shot, one entry per frame.
+
+    Going on takes one sighting by the face finder (`seen`). Going off takes GONE_FRAMES frames in a row on which the
+    finder has nothing AND every tracker that measured the frame (`mask_presence`, `point_visibility`: visible share,
+    NaN where not measured) says gone. In between the swap stays on, whatever a single frame says.
+
+    The opacity goes up and down over FADE_FRAMES frames; a face that is there from the shot's first frame or to its
+    last does not fade there. `paintable` says on which frames there is a face to paint: a fade out ends on the last
+    of them, because after it nothing would show.
+    """
+    seen = np.asarray(seen, bool)
+    n = len(seen)
+
+    def given(x):
+        return np.full(n, np.nan) if x is None else np.asarray(x, float)
+
+    trackers = np.stack([given(mask_presence), given(point_visibility)])
+    present, gone = seen | (trackers >= PRESENT).any(0), ~seen & ~(trackers >= GONE).any(0)
+    on, state, run = np.zeros(n, bool), False, 0
+    for k in range(n):
+        run = run + 1 if gone[k] else 0
+        state = seen[k] or (state and (present[k] or run < GONE_FRAMES))
+        on[k] = state
+
+    paint = np.arange(n) if paintable is None else np.flatnonzero(paintable)
+    at, level, leaving = np.arange(n), np.zeros(n), np.zeros(n, bool)
+    edges = np.flatnonzero(np.diff(np.r_[False, on, False].astype(int)))
+    for first, end in edges.reshape(-1, 2):
+        up = np.where(at >= first, at - first + 1.0 if first else np.inf, 0.0)
+        out = end + FADE_FRAMES
+        if end == n:
+            down = np.full(n, np.inf)
+        else:
+            some = paint[(paint >= first) & (paint < out)]
+            out = min(out, some[-1] + 1) if len(some) else out
+            down = np.maximum(out - at, 0.0)
+        level = np.maximum(level, np.minimum(up, down))
+        leaving |= (at >= first) & (down > 0) & (down <= FADE_FRAMES)
+    opacity = 0.5 * (1.0 - np.cos(np.pi * np.minimum(level, FADE_FRAMES + 1) / (FADE_FRAMES + 1)))
+
+    states = np.empty(n, object)                 # np.full would cut the name of a str enum short
+    states[:] = [SwapState.LOCKED_CLEAN] * n
+    states[given(blur) < MIN_BLUR_RATIO] = SwapState.LOCKED_MOTION_BLUR
+    states[(given(overlap) > MAX_OVERLAP) | (given(anchors) < MIN_ANCHORS) | ~seen] = SwapState.LOCKED_OCCLUDED
+    states[leaving] = SwapState.EXIT_FADING
+    states[level == 0] = SwapState.ABSENT
+    return SwapTimeline(states, level > 0, opacity)
 
 
 # ==============================================================================
@@ -870,13 +947,13 @@ class TemporalQualityMetrics:
 
 
 # ── Stage 21: Epipolar Stereo Track Coupling ────────────────────────────────
-from face_engine.pipeline.stereo import EpipolarStereoCoupler, EpipolarCouplingResult
-
-
 class EpipolarStereoTracker:
     """Couples Left and Right eye face tracks across time under epipolar geometry constraints."""
 
     def __init__(self, ema_alpha: float = 0.70):
+        # Imported here: `face_engine` lies beside `app` and is not on the app's import path. At the top it made this
+        # whole module fail to import there, and the gap filler, which needs it, then refused every gap.
+        from face_engine.pipeline.stereo import EpipolarStereoCoupler
         self.coupler = EpipolarStereoCoupler(ema_alpha=ema_alpha)
         self.track_pairs: Dict[int, Tuple[int, int]] = {}
 

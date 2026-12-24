@@ -10,6 +10,10 @@ What earlier frames may do to the current one, and when they are dropped.
 - Filter: first-order low-pass, `alpha = 2*pi*fc*dt / (1 + 2*pi*fc*dt)`. The cutoff `fc` (Hz) opens with movement above 3 px per frame.
   The pre-pass runs it in both directions, so it adds no lag. Each run is extended by mirroring at both ends; without that a slowly moving
   face was drawn away from its true position next to every cut.
+- **The last word on swapped faces has the two-way smoother** (`temporal_smoother.BidirectionalRTSSmoother`, called by `track_lock.apply`
+  after tracking). It starts from the finder's own points, not from the filter above, and solves each shot at once. A frame counts for less the
+  blurrier and the more covered it is. Shortcut: it takes frames as evenly spaced, also on variable-rate clips; it starts anew at a stall.
+  Turned off with `ROOP_TRACK_LOCK=0`. Live mode has no future frames and keeps its own filter.
 
 ## When the history is dropped
 
@@ -26,7 +30,10 @@ What earlier frames may do to the current one, and when they are dropped.
   (`one_euro.keep_solid`). Only a rim of 1/64 of the crop width is still smoothed. The swap returns gradually after the object leaves.
 - **Motion check.** The mask history is moved with optical flow and used only where the brightness agrees. The texture history also needs forward and
   backward flow to agree. Neither can prove what a surface is, which is why the rule above does not depend on them.
-- Coasting and gap filling place geometry only. They never cross a cut, and they do not authorize a swap.
+- Coasting and gap filling place geometry only. They never cross a cut, and they do not authorize a swap. What does: SAM 2 or the tracked
+  points measuring at least 15% of the face on that frame.
+- **A swap fades out only when it is certain.** Every one of these two that ran must report at least 90% of the face gone, for three frames in
+  a row. The strength then follows a four-frame cosine, and the same one back in (`temporal_state_machine.swap_timeline`).
 
 ## Not covered
 

@@ -7,6 +7,25 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-24
 
+- **The swap no longer blinks off or snaps back around blur and covers (stage 4 of 6). On by default, no setting.** Before
+  swapping, the whole path of every swapped face is now worked out from the frames before and after at once, so it does not
+  lag behind a fast head. Blurred, covered and missing frames count for less. It starts anew at every shot cut.
+- **When a swap goes off.** Only after three frames in a row on which everything that watches the face (SAM 2 mask, tracked
+  points) says that at least 90% of it is gone, and then over four frames instead of at once; it comes back the same way.
+  A face that the finder missed but one of these two still sees (15% or more) stays swapped.
+- **A covered, blurred or turned-away face is no longer refused for not looking like itself.** While it stays on the track
+  it was followed on, a face that is more than 5% covered, shows less than 70% of its tracked points, is less than 60% as
+  sharp as usual or is turned more than 55 degrees is not judged by its likeness. Clear frames still decide who is who.
+  Remaining risk: another person in exactly the same place, in profile, can keep the swap until the next clear frame.
+- **Measured without rendering, on four real clips against the sharp original:** during added motion blur the face points
+  were 1.0%, 5.3%, 2.8% and 0.9% of the eye distance off (median), instead of 9.2%, 9.0%, 3.5% and 9.5%. On one of them the
+  finder's own points were slightly better (2.4%). In fast movement the old filter was 5.5% of the eye distance behind, the
+  new one is not. A face that keeps still moves a little more than before (0.13 instead of 0.07%, 0.56 unfiltered). It takes
+  about 0.1 ms per face, on the processor. A 300-frame test render was as fast as before (10.9 frames
+  per second, RTX 4070).
+- **Fixed: short gaps in a track were never filled when the app was started by Pinokio.** The check that has to approve a
+  filled gap could not load, so every gap was refused and the log said "gap interpolation refused". It loads now.
+- **Projects saved before this version track their faces once more when resumed.** `ROOP_TRACK_LOCK=0` turns all of this off.
 - **A covered face keeps its swap in place (stage 3 of 6). On by default once TAPNext++ is approved on the PC.** When a hand,
   an object or another face covers the mouth, when the picture blurs or the head turns fast, today's face points slide
   towards the cover. On those frames 24 points on the face are now followed from the clear frames before and after

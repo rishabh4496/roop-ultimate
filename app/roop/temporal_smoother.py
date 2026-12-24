@@ -72,6 +72,7 @@ from roop.degrade import swallowed as _swallowed
 import math
 import os
 import threading
+from typing import NamedTuple, Optional
 
 import cv2
 import numpy as np
@@ -627,6 +628,173 @@ class ZeroPhaseTrackSmoother:
         return ('zero-phase landmark smoothing: %d run(s), %d frame(s), beta %.2f -> %.2f '
                 '(forward + backward, bounded by cuts and gaps)'
                 % (stats['runs'], stats['frames'], self._ramp.beta_slow, self._ramp.beta_fast))
+
+
+# ── two-way Kalman smoothing with a trust per frame (tracking stage 4) ───────────────────────────────────────
+
+class SmoothTrack(NamedTuple):
+    """One row per frame asked for; NaN in a shot where the face was never measured."""
+    kps: np.ndarray          # (N, 5, 2) frame pixels
+    matrices: np.ndarray     # (N, 2, 3) frame -> crop
+    pose: Optional[np.ndarray]       # (N, 3) degrees, as given
+    state: np.ndarray        # (N, 16) cx, cy, log_scale, cos, sin, yaw, pitch, roll and the change of each per frame
+    dense: Optional[np.ndarray] = None       # (N, K, 2), as given
+
+
+def frame_quality(*parts):
+    """How far a frame may be believed, 0..1: the product of its parts. One that was not measured (NaN) counts 1."""
+    out = 1.0
+    for part in parts:
+        out = out * np.clip(np.nan_to_num(part, nan=1.0), 0.0, 1.0)
+    return out
+
+
+class BidirectionalRTSSmoother:
+    """The position of one face over a whole track: a Kalman filter forward and the Rauch-Tung-Striebel pass backward,
+    with a measurement noise R per frame.
+
+    A sharp, uncovered frame holds the path where it was measured. A blurred or covered one hardly counts and a
+    missing one not at all, so the path there comes from the clean frames before AND after it: no lag, and no snap
+    back where the blur ends. Nothing crosses a cut.
+
+    The state is the crop's similarity (centre, log scale, cos and sin of the tilt, which has no step at 180 degrees)
+    and the head pose. The shape of the five points inside the crop is smoothed the same way, so the points and the
+    crop matrix stay one thing. The model behind it keeps the acceleration: with constant speed a head that turns
+    round inside a blur came out up to 1.6 pixels off, with constant acceleration 0.5.
+
+    With a model this simple the smoother's result is the solution of ONE banded linear system over all frames, which
+    LAPACK solves without a Python loop; `test_it_is_the_rts_smoother` compares it with the two-pass form.
+    """
+
+    #: R = R0 / min(1, quality / TRUST_FULL) ** TRUST_POWER.
+    #: Fitted to the finder on the same clips clean and blurred: exact down to half the sharpness, 2.5 % of the eye
+    #: distance off at 0.2, 15 % at 0.07.
+    TRUST_FULL, TRUST_POWER = 0.5, 3
+    #: Process noise over R0: FOLLOW for a still face, plus BEND times how far the path leaves an even curve.
+    FOLLOW, BEND = 0.1, 0.1
+    #: What the finder's points shake on a perfect frame, over the size of the face.
+    NOISE = 0.002
+    #: Frames to each side the path is looked at for that.
+    REACH = 4
+
+    @staticmethod
+    def solve(z, weight, q):
+        """The smoothed columns of `z` (T, C). `weight` (T,) is 1 / R, 0 where nothing was measured; `q` (T-3,) the
+        process noise of each step of three frames, infinite across a cut."""
+        from scipy.linalg import solveh_banded
+        T, step = len(z), (-1.0, 3.0, -3.0, 1.0)
+        ab = np.zeros((4, T))
+        ab[3] = weight + 1e-9
+        for i in range(4):
+            for j in range(i, 4):
+                ab[3 - (j - i), j:T - 3 + j] += step[i] * step[j] / q
+        return solveh_banded(ab, weight[:, None] * z, overwrite_ab=True, overwrite_b=True, check_finite=False)
+
+    def follow(self, points, trust, crossed, size):
+        """(T-3,) process noise: a face that jerks is followed, one that only shakes with the finder's noise is not.
+        Read where four trusted frames stand together; a gap takes it from its two sides."""
+        use = np.lib.stride_tricks.sliding_window_view(trust, 4).min(1) > 0.1
+        use &= ~crossed
+        jerk = (np.diff(points, 3, axis=0) ** 2).mean(1) * (size[1:-2] / self.NOISE) ** 2 / 20.0      # 1: noise alone
+        window = np.hanning(2 * self.REACH + 3)[1:-1]
+        count = np.convolve(use, window)[self.REACH:-self.REACH]
+        at = np.flatnonzero(count > 1e-3)
+        if not len(at):
+            return np.full(len(use), self.FOLLOW)
+        near = np.convolve(jerk * use, window)[self.REACH:-self.REACH][at] / count[at]
+        return self.FOLLOW + self.BEND * np.interp(np.arange(len(use)), at, np.maximum(near - 1.0, 0.0))
+
+    def smooth(self, frames, kps, quality=None, pose=None, cuts=(), template=None, sar=1.0,
+               dense=None):
+        """`frames` ascending; `kps` (N, 5, 2) and `pose` (N, 3) in degrees with NaN where nothing was measured;
+        `quality` 0..1 per frame (`frame_quality`); a frame in `cuts` starts a new run.
+        `dense` (N, K, 2): more points of the face, smoothed where they sit in the crop and so moved with it."""
+        from roop.trajectory_cache import similarity_matrices, template_points
+        frames = np.asarray(frames, int)
+        N = len(frames)
+        if N == 0:
+            return SmoothTrack(np.zeros((0, 5, 2)), np.zeros((0, 2, 3)), pose, np.zeros((0, 16)), dense)
+        template = template_points() if template is None else np.asarray(template, np.float64)
+        points = np.array(kps, np.float64).reshape(N, 5, 2)
+        points[..., 0] *= sar
+        M = similarity_matrices(points, template)
+        known = np.isfinite(M).all(axis=(1, 2))
+        M[~known], points[~known] = 0.0, 0.0
+        a, b = M[:, 0, 0], M[:, 1, 0]
+        size = np.hypot(a, b) + ~known
+
+        def in_crop(xy):
+            return np.einsum("nij,nkj->nki", M[:, :, :2], xy) + M[:, None, :, 2]
+
+        shape = in_crop(points)
+        angles, told = np.zeros((N, 3)), np.zeros(N, bool)
+        if pose is not None:
+            angles = np.array(pose, np.float64).reshape(N, 3)
+            told = np.isfinite(angles).all(1) & known
+            angles[told] = np.unwrap(angles[told], axis=0, period=360.0)
+            angles[~told] = 0.0
+        weight = np.where(known, 1.0 if quality is None else
+                          np.minimum(np.asarray(quality, np.float64) / self.TRUST_FULL, 1.0) ** self.TRUST_POWER, 0.0)
+
+        # one row per frame of the video, also for those not asked for; three more so that a short track has a system
+        at = frames - frames[0]
+        T = int(at[-1]) + 4
+
+        def grid(x):
+            out = np.zeros((T,) + x.shape[1:])
+            out[at] = x
+            return out
+
+        starts = np.zeros(T, int)
+        inside = [int(c) - frames[0] for c in cuts if frames[0] < c <= frames[-1]]
+        starts[inside] = 1
+        run = np.cumsum(starts)
+        w, crossed = grid(weight), run[3:] != run[:-3]
+        q = self.follow(grid(points.reshape(N, 10)), w, crossed, grid(size) / np.ptp(template))
+        q[crossed] = np.inf
+
+        def solved(z, w):
+            """(values, change per frame, was this run measured at all) at the frames asked for"""
+            x = self.solve(grid(z), w, q)
+            step = np.zeros_like(x)
+            same = (run[1:] == run[:-1])[:, None]
+            step[1:] += np.diff(x, axis=0) * same
+            step[:-1] += np.diff(x, axis=0) * same
+            step /= np.maximum(np.r_[0, same[:, 0]] + np.r_[same[:, 0], 0], 1)[:, None]
+            return x[at], step[at], (np.bincount(run, w)[run] > 0)[at]
+
+        x, v, measured = solved(np.column_stack([points.mean(1), -np.log(size), a / size, -b / size,
+                                                 shape.reshape(N, 10)]), w)
+        shape, x, v = x[:, 5:].reshape(N, 5, 2), x[:, :5], v[:, :5]
+        x[:, 3:] /= np.maximum(np.hypot(x[:, 3], x[:, 4]), 1e-9)[:, None]
+        angles, turning, seen = solved(angles, grid(weight * told))
+        angles = (angles + 180.0) % 360.0 - 180.0
+        angles[~seen], turning[~seen] = np.nan, np.nan
+
+        scale, middle = np.exp(x[:, 2]), template.mean(0)
+        turn = np.stack([np.stack([x[:, 3], -x[:, 4]], -1), np.stack([x[:, 4], x[:, 3]], -1)], -2)
+
+        def in_frame(xy):
+            back = x[:, None, :2] + scale[:, None, None] * np.einsum("nij,nkj->nki", turn, xy - middle)
+            back[..., 0] /= sar
+            return back
+
+        out = in_frame(shape)
+        if dense is not None:
+            rest = np.array(dense, np.float64)
+            rest[..., 0] *= sar
+            rest = in_crop(rest)
+            whole = np.isfinite(rest).all((1, 2))
+            rest[~whole] = 0.0
+            rest, _, ever = solved(rest.reshape(N, -1), grid(weight * whole))
+            dense = in_frame(rest.reshape(N, -1, 2))
+            dense[~ever] = np.nan
+        matrices = similarity_matrices(out, template, sar)
+        state = np.column_stack([x, angles, v, turning])
+        state[:, [0, 8]] /= sar
+        for part in (out, matrices, state):
+            part[~measured] = np.nan
+        return SmoothTrack(out, matrices, None if pose is None else angles, state, dense)
 
 
 def adaptive_margin_px(face_extent_px,

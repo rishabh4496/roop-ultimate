@@ -296,8 +296,10 @@ class TemporalIdentityStabilizer:
 
     def update_geometry(self, track_id, frame_index, landmarks=None,
                         target_embedding=None, confidence=0.0,
-                        source_identity=None, identity_embedding=None):
-        """Filter identity/landmark observations and return the live state."""
+                        source_identity=None, identity_embedding=None, frozen=False):
+        """Filter identity/landmark observations and return the live state.
+
+        `frozen` (`identity_lock.verification_frozen`): the embedding of this frame is not learned from."""
         if not self.enabled:
             return None
         with self._lock:
@@ -329,7 +331,7 @@ class TemporalIdentityStabilizer:
                     state.landmarks = ((1.0 - alpha) * state.landmarks
                                        + alpha * current_lm).astype(np.float32)
 
-            emb = _normalise(target_embedding)
+            emb = None if frozen else _normalise(target_embedding)
             if emb is not None:
                 if state.target_embedding is None or np.shape(state.target_embedding) != np.shape(emb):
                     state.target_embedding = emb
@@ -382,7 +384,7 @@ class TemporalIdentityStabilizer:
             state.pose = blended
             return state
 
-    def propose_identity(self, track_id, candidate_identity, major_pose=False):
+    def propose_identity(self, track_id, candidate_identity, major_pose=False, frozen=False):
         """Keep a track's source identity stable across weak reassignment hints.
 
         The whole-clip tracker normally supplies one durable source binding. This
@@ -390,6 +392,7 @@ class TemporalIdentityStabilizer:
         identity candidates: an ordinary candidate must persist for the same
         hysteresis window as a bank entry, while a major pose transition may
         commit immediately. It never changes the source-bank entry itself.
+        On a `frozen` frame a different candidate neither counts nor resets the count.
         """
         if not self.enabled or candidate_identity is None:
             return candidate_identity
@@ -408,6 +411,8 @@ class TemporalIdentityStabilizer:
             elif candidate_identity == state.source_identity:
                 state.pending_source_identity = None
                 state.pending_source_identity_count = 0
+            elif frozen:
+                pass
             elif bool(major_pose):
                 state.source_identity = candidate_identity
                 state.pending_source_identity = None

@@ -75,9 +75,10 @@ from roop.one_euro import _MAX_WARMUP as _MAX_STAB_WARMUP, StreamingStabilizatio
 from roop.face_overlap import actor_territory, build_regions as build_face_regions, FaceRegion
 from roop.ownership_receipt import (CONFIDENTLY_PROTECTED, OBSERVED_VISIBLE, UNCERTAIN,
                                     build_ownership_receipt, restore_protected)
-from roop import face_contact, face_ledger
+from roop import face_contact, face_ledger, track_lock
 from roop import recognizer_adaface as _ada
 from roop.quality_event import QualityStatus
+from roop.temporal_state_machine import PRESENT
 from roop.track_permission import TrackPermission, TrackStatusBook, get_track_permission
 from roop.target_selection import (normalize_target_selection, resolve_processing_selection,
                                    selection_group_ids)
@@ -185,6 +186,12 @@ def _face_occluded_frac(face):
         return float(val)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _measured_present(face):
+    """Did SAM 2 or the point tracker see enough of this face on this frame (roop/track_lock.py)?"""
+    value = face.get(track_lock.PRESENCE) if isinstance(face, dict) else None
+    return value is not None and value >= PRESENT
 
 
 def get_thread_tracker(shared=None, epoch=None, fresh=False):
@@ -4070,6 +4077,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         explicit_visibility = self._permission_face_value(face, 'occlusion_state')
         if explicit_visibility in ('visible', 'partial', 'occluded', 'unknown'):
             visibility_state = explicit_visibility
+        elif explicit_visibility is None and _measured_present(face):
+            # nobody saw the face with the finder, but SAM 2 or the point tracker measured it there on this frame
+            visibility_state = 'visible'
         elif explicit_visibility == 'coasted' or self._permission_face_value(face, '_coasted', False):
             visibility_state = 'coasted'
         elif explicit_visibility == 'imputed' or self._permission_face_value(face, '_interpolated', False):
@@ -4823,6 +4833,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     carried = bool(isinstance(face, dict) and face.get('_occlusion_carry'))
                     if carried:
                         _audit_hit(AUDIT_OCC_CARRY)
+                    # Covered, blurred or in profile (roop/identity_lock.py verification_frozen): the same holds, but
+                    # only for the track the face was followed on, so this is asked where that track is known.
+                    frozen = bool(isinstance(face, dict) and face.get(track_lock.FROZEN))
 
                     if _DEBUG_MATCH:
                         for g, tis in persons.items():
@@ -5010,7 +5023,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             if src_index in claimed_sources_in_frame:
                                 veto = 'source already used this frame'
                                 veto_kind = VETO_SOURCE_REUSED
-                            elif dirty or carried:
+                            elif dirty or carried or (frozen and exact is not None):
                                 # Every remaining test below is a comparison of
                                 # THIS frame's embedding against the captured
                                 # people, and on a shared crop it reliably says
@@ -5071,7 +5084,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             # or release a challenged track in _lock.
                             _is_pinned_frame = bool(
                                 tid is not None and tid in (getattr(self, '_pinned_tracks', None) or {}))
-                            _lock_trusted = (not dirty and not carried and not _is_pinned_frame
+                            _lock_trusted = (not dirty and not carried and not frozen and not _is_pinned_frame
                                              and veto_kind != VETO_SOURCE_REUSED)
                             _lock = (self._identity_lock()
                                      if (_lock_trusted and tid is not None and frame_idx is not None) else None)
@@ -5202,7 +5215,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             anchor_score = face.get('_gap_anchor_det_score')
                             if anchor_score is not None:
                                 _lock_det = anchor_score
-                        if _lock_det is not None and float(_lock_det) < _eff_lock_floor:
+                        if (_lock_det is not None and float(_lock_det) < _eff_lock_floor
+                                and not (exact is not None and _measured_present(face))):
                             low_conf_lock = True
                             src_index = None
                             _audit_hit('skipped (low-confidence detection on a locked track)')
@@ -5548,6 +5562,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     unreliable=face_contact.unreliable,
                     track_binding=_bound_source,
                     hold_threshold=_hold_threshold,
+                    frozen=lambda f: isinstance(f, dict) and bool(f.get(track_lock.FROZEN)),
                 )
                 _assigned_indices = {fidx for _source, fidx in _assign.pending}
                 for fidx, reason in _assign.reasons.items():

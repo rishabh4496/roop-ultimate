@@ -1080,6 +1080,7 @@ class BatchProcessingMixin:
                     self._run_sam2_prepass(sam2_p, source_video, frame_start, frame_end, frame_count)
                 if not _stage2_restored and not is_awebp:
                     self._run_point_stage(source_video, frame_start, frame_count, sam2_p)
+                    self._run_lock_stage(frame_start, frame_count, sam2_p)
                     # Recorded as soon as the faces are final. Only a COMPLETE pre-pass is recorded: a
                     # Stop ends the scan early (`processing` goes false) and a short scan is partial.
                     if (_stage_cache is not None and sam2_p is None and self._points_mode != 'failed'

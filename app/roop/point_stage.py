@@ -34,6 +34,7 @@ class Job(NamedTuple):
     seen: Mapping[int, Any]              # one person's face record per frame of the shot
     stretches: List[hs.Stretch]
     others: Mapping[int, List[np.ndarray]] = {}      # per frame, the middle of everybody else's five points
+    person: Any = None
 
 
 @dataclass
@@ -43,6 +44,8 @@ class PointReport:
     corrected: int = 0
     kept: int = 0
     reasons: Counter = field(default_factory=Counter)    # why hard frames kept today's points
+    # {person: {frame: visible share of the upper points, of all}}, also for frames without a face
+    seen: Dict[Any, Dict[int, Tuple[float, float]]] = field(default_factory=dict)
 
 
 class _Stopped(Exception):
@@ -73,7 +76,7 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
             if found:
                 others = {f: [np.mean(_field(x, "kps"), axis=0) for x in faces_by_frame[f]
                               if x is not face and _field(x, "kps") is not None] for f, face in seen.items()}
-                jobs.append(Job(seen, found, others))
+                jobs.append(Job(seen, found, others, person.id))
     return jobs
 
 
@@ -104,6 +107,8 @@ def run(jobs: Iterable[Job], feed: Any, tracker: Any, keep_going: Callable[[], b
                 face[key] = value
         for name in ("stretches", "frames", "corrected", "kept", "reasons"):
             setattr(report, name, getattr(report, name) + getattr(mine, name))
+        for person, shares in mine.seen.items():
+            report.seen.setdefault(person, {}).update(shares)
     return report
 
 
@@ -163,6 +168,10 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
 
     at = np.arange(stretch.first, stretch.last + 1)
     vis[np.abs(at[:, None] - np.array(anchors)).min(1) > hs.LONG] = 0.0      # points drift: too far to be believed
+    visible = vis >= HIDDEN
+    report.seen.setdefault(job.person, {}).update(
+        {f: (float(visible[f - stretch.first][va.UPPER].mean()), float(visible[f - stretch.first].mean()))
+         for f in range(lo, hi + 1)})
     same = all(len(dense[f]) == len(dense[anchors[0]]) for f in anchors)
     head = va.fit_face_head(np.array([seeds[f] for f in anchors]), np.array([_field(seen[f], "kps") for f in anchors]),
                             np.array([dense[f] if same else dense[f][:106] for f in anchors]))
