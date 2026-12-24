@@ -731,6 +731,20 @@ class Adapter(RecordCase):
         self.assertTrue(fresh.restore_stage2(target, frame_start=25, frame_count=15), logs)
         self.assertEqual(min(target._temporal_faces), 0)
 
+    def test_a_clip_without_covered_faces_resumes_where_points_cannot_be_tracked(self):
+        from unittest import mock
+        from roop import point_tracker
+        cache, _ = self.adapter()
+        pm = make_pm(12)
+        pm._points_mode = 'easy'
+        self.assertTrue(cache.save_stage2(pm, frame_start=0, frame_count=12))
+        for reason in ('no NVIDIA GPU', None):
+            fresh, logs = self.adapter()
+            with mock.patch.object(point_tracker, 'unavailable_reason', return_value=reason), \
+                    mock.patch.dict(os.environ, {'ROOP_POINT_TRACKING': 'adaptive_fast'}):
+                self.assertTrue(fresh.restore_stage2(SimpleNamespace(_active_ranges=None), frame_start=0,
+                                                     frame_count=12), logs)
+
     def test_stage2_without_stage1_is_keyed_on_no_ranges(self):
         cache, _ = self.adapter()
         pm = make_pm(12)

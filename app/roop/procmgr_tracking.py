@@ -293,10 +293,12 @@ class TrackingMixin:
         source_map = getattr(self, '_track_source_map', None) or {}
         frame_count = int(frame_count or 0)
         try:
+            stride = max(int(getattr(getattr(self, '_temporal_tracker', None), 'detect_interval', 1) or 1),
+                         int(os.environ.get('ROOP_TEMPORAL_STEP', '1') or '1'))
             jobs = point_stage.find(faces, source_map, getattr(self, '_shot_boundaries', None), frame_count, mode,
-                                    getattr(sam2_p, 'precomputed', None))
+                                    getattr(sam2_p, 'precomputed', None), stride=stride)
             if not jobs:
-                self._points_mode = mode
+                self._points_mode = mode if mode == 'full_shot' else 'easy'      # the faces are right for every mode
                 print('[Points] no covered, blurred or fast-turning stretch; every face stays as tracked', flush=True)
                 return
             reason = point_tracker.unavailable_reason()
@@ -1230,10 +1232,10 @@ class TrackingMixin:
                     _occ_observe(best, face, f_idx)
                 if flow_on:
                     _flow_observe(best, face, f_idx)
-                if sharp_on:
+                if sharp_on and isinstance(face, dict):
                     # Only here is the picture at hand; reading it again later would decode every clip twice.
                     face['_sharp'] = hard_spans.face_sharpness(gray_ring.get(f_idx), face.bbox)
-                    face['_look'] = hard_spans.face_look(gray_ring.get(f_idx), face.kps)
+                    face['_look'] = hard_spans.face_look(gray_ring.get(f_idx), getattr(face, 'kps', None))
                 if collect_obs:
                     # Keep the full Face for this frame — the temporal
                     # pre-pass gap-fills/smooths these and the swap pass

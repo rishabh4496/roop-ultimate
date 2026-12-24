@@ -95,6 +95,7 @@ class Signs(NamedTuple):
     """One entry per frame of the shot, from its first frame on."""
     hard: np.ndarray
     clear: np.ndarray        # really seen, and no sign
+    filled: np.ndarray       # not looked at on purpose (a detection interval above 1), and no sign
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,7 @@ class Stretch:
     hard_first: int
     hard_last: int
     clear: Tuple[int, ...]   # its frames that show the face clearly
+    filled: Tuple[int, ...] = ()
 
 
 def _change(kps: np.ndarray, pairs: np.ndarray, widths: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -141,19 +143,22 @@ def lower_face_miss(points: np.ndarray, head: va.FaceHead) -> np.ndarray:
 
 
 def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Mapping[int, float]] = None,
-          mask_area: Optional[Mapping[int, float]] = None, full: bool = False) -> Signs:
+          mask_area: Optional[Mapping[int, float]] = None, full: bool = False, stride: int = 1) -> Signs:
     """One person's face records in one shot, {frame: face}. `overlap` is the share of the face inside somebody
-    else's, `mask_area` the size of the person's SAM 2 mask; both per frame and optional. `full`: every frame is hard."""
+    else's, `mask_area` the size of the person's SAM 2 mask; both per frame and optional. `full`: every frame is hard.
+    `stride`: the face was looked for on every so many frames only, so shorter gaps say nothing about it."""
     n = last - first + 1
-    hard, clear = np.zeros(n, bool), np.zeros(n, bool)
+    hard, clear, filled = np.zeros((3, n), bool)
     frames = [f for f in sorted(faces) if first <= f <= last and _field(faces[f], "kps") is not None]
     if not frames:
-        return Signs(hard, clear)
+        return Signs(hard, clear, filled)
     rows = [faces[f] for f in frames]
     at = np.array(frames) - first
     invented = np.array([bool(_field(x, "_interpolated") or _field(x, "_coasted")) for x in rows])
     score = np.array([1.0 if s is None else float(s) for s in (_field(x, "det_score") for x in rows)])
-    sign = invented | ~(score >= MIN_CONFIDENCE)
+    run = np.cumsum(np.r_[0, (np.diff(at) != 1) | np.diff(invented)])
+    skipped = invented & (np.bincount(run)[run] < stride)
+    sign = ~skipped & (invented | ~(score >= MIN_CONFIDENCE))
 
     sharp = np.array([np.nan if v is None else float(v) for v in (_field(x, "_sharp") for x in rows)])
     known = ~invented & np.isfinite(sharp)
@@ -182,7 +187,7 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
 
     dense = [_field(x, "landmark_2d_106") for x in rows]
     usable = np.array([d is not None and np.shape(d) == (106, 2) for d in dense])
-    good = np.flatnonzero(usable & ~sign)
+    good = np.flatnonzero(usable & ~sign & ~skipped)
     if len(good):
         pick = good[np.linspace(0, len(good) - 1, min(_HEAD_FRAMES, len(good))).astype(int)]
         index = list(va.POINT_106)
@@ -192,11 +197,12 @@ def signs(faces: Mapping[int, Any], first: int, last: int, overlap: Optional[Map
             miss = lower_face_miss(np.array([np.asarray(dense[i], np.float64)[index] for i in some]), head)
             sign[some] |= miss > LOWER_FACE_LIMIT
     hard[at] = True if full else sign
-    clear[at] = ~sign
-    return Signs(hard, clear)
+    clear[at], filled[at] = ~sign & ~skipped, ~sign & skipped
+    return Signs(hard, clear, filled)
 
 
-def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN, pad: int = PAD) -> List[Stretch]:
+def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN, pad: int = PAD,
+              filled: Optional[np.ndarray] = None) -> List[Stretch]:
     """Hard frames fewer than `join` frames apart are one stretch, with `pad` frames before and after it. Where two
     paddings would overlap they are cut in the middle, so no frame is corrected twice."""
     runs: List[List[int]] = []
@@ -209,15 +215,16 @@ def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN,
     for i, (a, b) in enumerate(runs):
         lo = max(0, a - pad, (runs[i - 1][1] + a) // 2 + 1 if i else 0)
         hi = min(len(hard) - 1, b + pad, (b + runs[i + 1][0]) // 2 if i + 1 < len(runs) else len(hard))
-        seen = tuple(int(f) + first for f in np.flatnonzero(clear[lo:hi + 1]) + lo)
-        out.append(Stretch(lo + first, hi + first, a + first, b + first, seen))
+        seen, skipped = (() if x is None else tuple((np.flatnonzero(x[lo:hi + 1]) + lo + first).tolist())
+                         for x in (clear, filled))
+        out.append(Stretch(lo + first, hi + first, a + first, b + first, seen, skipped))
     return out
 
 
 def split_long(stretch: Stretch, limit: int = LONG) -> List[Stretch]:
     """A long stretch as several that meet on clear frames inside it, because tracked points drift with every frame.
     Only frames well inside a clear run count: a clear one between hard ones may be a cover that nobody noticed."""
-    clear = set(stretch.clear)
+    clear = {*stretch.clear, *stretch.filled}
     inner = [f for f in stretch.clear if stretch.hard_first < f < stretch.hard_last
              and all(g in clear for g in range(f - JOINT, f + JOINT + 1))]
     cuts, start = [], stretch.hard_first

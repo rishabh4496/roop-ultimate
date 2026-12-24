@@ -306,7 +306,8 @@ def test_sharpness_falls_with_blur_and_ignores_size():
 def test_mode_reads_the_setting_and_an_unknown_one_is_off():
     import json
     import os
-    default = json.loads((APP / "settings.schema.json").read_text(encoding="utf-8"))["settings"]["point_tracking"]["default"]
+    schema = json.loads((APP / "settings.schema.json").read_text(encoding="utf-8"))
+    default = schema["settings"]["point_tracking"]["default"]
     before = os.environ.pop("ROOP_POINT_TRACKING", None)
     try:
         assert hs.mode() == default == "adaptive_fast"         # a config written before the setting existed
@@ -818,7 +819,84 @@ def test_heads_side_by_side_are_not_covered_but_a_head_that_moves_in_front_is():
     for apart in (3.0, 2.0, 1.6):
         assert ps.find(beside(job_faces(hard=()), lambda f: apart), SOURCES, (), N, "adaptive_fast") == [], apart
     jobs = ps.find(beside(job_faces(hard=()), lambda f: 0.3 if f in HARD else 4.0), SOURCES, (), N, "adaptive_fast")
-    assert [(s.hard_first, s.hard_last) for s in jobs[0].stretches] == [(40, 79)] and len(jobs[0].stretches[0].clear) == 30
+    assert [(s.hard_first, s.hard_last) for s in jobs[0].stretches] == [(40, 79)]
+    assert len(jobs[0].stretches[0].clear) == 30
+
+
+def test_a_tracker_that_lands_on_the_partner_of_a_kiss_is_refused():
+    near = lambda: beside(job_faces(), lambda f: 1.4)  # noqa: E731      half a face width between the two
+    faces = near()
+    old = {f: faces[f][0].kps.copy() for f in HARD}
+    report = run_step(faces, TrueTracker(shift=np.array([1.4 * 64.0, 0.0])))
+    assert report.reasons["on another face"] == len(HARD)
+    assert all(np.array_equal(faces[f][0].kps, old[f]) for f in HARD)
+    faces = near()
+    assert run_step(faces).kept == 0
+    assert max(np.abs(faces[f][0].kps - true_kps(f)).max() for f in HARD) < 4
+
+
+def test_all_dense_points_follow_when_the_finder_was_wrong_about_the_whole_face():
+    faces = job_faces()
+    for f in HARD:
+        for key in ("kps", "landmark_2d_106", "landmark_3d_68"):
+            faces[f][0][key][:, :2] += (20.0, 8.0)
+    run_step(faces)
+    index = list(va.POINT_106)
+    for f in range(45, 75):
+        want = view(own_head().points, truth_at(f)["yaw"], 0, truth_at(f)["roll"])
+        assert np.abs(faces[f][0].landmark_2d_106[index] - want).max() < 3, f
+        same = [i for i in index if i < 68]            # the stand-in's 68 are the first of its 106
+        assert np.abs(faces[f][0].landmark_3d_68[same, :2] - faces[f][0].landmark_2d_106[same]).max() < 3, f
+
+
+def test_dense_points_the_finder_had_right_stay_when_only_the_mouth_was_wrong():
+    faces = job_faces()
+    upper = list(va.POINT_106[:16])
+    old = {f: faces[f][0].landmark_2d_106[upper].copy() for f in HARD}
+    run_step(faces)
+    assert max(np.abs(faces[f][0].landmark_2d_106[upper] - old[f]).max() for f in HARD) < 1.5
+
+
+def test_upside_down_head_is_carried_and_measured_the_right_way_round(monkeypatch):
+    monkeypatch.setitem(globals(), "truth_at", lambda f: dict(yaw=5.0, roll=180.0 + 0.3 * (f - 60)))
+    faces, short = job_faces(), range(55, 65)
+    run_step(faces, TrueTracker(blind=short))
+    assert max(np.abs(faces[f][0].kps - true_kps(f)).max() for f in HARD) < 4
+    rolls = np.array([faces[f][0]["pose"][2] - truth_at(f)["roll"] for f in HARD])
+    assert np.abs((rolls + 180.0) % 360.0 - 180.0).max() < 5
+
+
+def test_far_from_every_clear_frame_todays_points_stay(monkeypatch):
+    monkeypatch.setitem(globals(), "truth_at", lambda f: dict(yaw=10.0 * np.sin(f / 40), roll=0.0))
+    monkeypatch.setitem(globals(), "HARD", range(40, 760))
+    faces = job_faces(800, HARD, score=0.9)
+    for f in HARD:
+        faces[f][0]["det_score"] = 0.4
+    old = faces[400][0].kps.copy()
+    report = run_step(faces)
+    assert faces[100][0].get("_points_tracked") and faces[700][0].get("_points_tracked")
+    assert np.array_equal(faces[400][0].kps, old) and report.kept > 300
+
+
+def every(k, n=240, missed=()):
+    """A quiet clip whose faces were looked for on every k-th frame and filled in between."""
+    seen = [f for f in range(0, n, k) if f not in missed]
+    return still(n, **{str(f): dict(_interpolated=True, score=0.4) for f in range(n) if f not in seen})
+
+
+def test_frames_skipped_on_purpose_are_no_sign_but_a_missed_face_is():
+    for k in (2, 3, 8):
+        s = hs.signs(every(k), 0, 239, stride=k)
+        assert not s.hard.any() and s.clear.sum() == len(range(0, 240, k)), k
+        s = hs.signs(every(k, missed=(120,)), 0, 239, stride=k)
+        assert list(np.flatnonzero(s.hard)) == list(range(120 - k + 1, 120 + k)), k
+    assert hs.signs(every(2), 0, 239).hard.sum() == 120          # looked for on every frame, these are misses
+
+
+def test_a_long_stretch_is_split_when_faces_were_looked_for_on_every_second_frame():
+    s = hs.signs(every(2, 600), 0, 599, full=True, stride=2)
+    pieces = hs.split_long(hs.stretches(s.hard, s.clear, 0, filled=s.filled)[0])
+    assert len(pieces) >= 4 and all(p.last - p.first <= 150 and p.last in p.clear for p in pieces[:-1])
 
 
 def test_long_stretch_starts_again_on_clear_frames_inside_it():
@@ -890,14 +968,15 @@ def test_ultra_uses_the_larger_crop(monkeypatch):
 
 def test_nothing_is_loaded_when_off_when_easy_or_without_the_model(monkeypatch, capsys):
     for faces, setting, missing, ran, lines in ((job_faces(), "off", None, "off", 0),
-                                                (job_faces(hard=()), "adaptive_fast", None, "adaptive_fast", 1),
+                                                (job_faces(hard=()), "adaptive_fast", None, "easy", 1),
+                                                (job_faces(hard=()), "adaptive_fast", "not approved here", "easy", 1),
                                                 (job_faces(), "adaptive_fast", "not approved here", "off", 1)):
         pm, was = Manager(faces), frozen(faces, range(N))
         pm.run(monkeypatch, TrueTracker(), setting, missing)
         assert pm.fed == [] and pm.sealed == [] and pm._points_mode == ran
         assert_same(faces, was)
         out = capsys.readouterr().out
-        assert out.count("[Points]") == lines and (missing or "") in out
+        assert out.count("[Points]") == lines and (ran == "easy" or (missing or "") in out)
 
 
 def test_tracker_error_keeps_todays_points_and_prints_one_points_line(monkeypatch, capsys):
@@ -954,6 +1033,38 @@ def test_resume_gives_the_same_points_as_a_fresh_run(monkeypatch, tmp_path):
     back = saved_and_restored(pm, tmp_path / "a.npz", "adaptive_fast", new_start=130, count=N - 30)
     assert back._points_mode == "adaptive_fast"
     assert_same(back._temporal_faces, {f - 30: v for f, v in frozen(pm._temporal_faces, range(30, N)).items()})
+
+
+def test_a_clip_without_a_hard_stretch_resumes_with_and_without_the_model(monkeypatch, tmp_path):
+    from roop import stage_cache as sc
+    pm = Manager(job_faces(hard=()))
+    pm.run(monkeypatch, TrueTracker(), missing="not approved here")
+    for mode in ("off", "adaptive_fast", "ultra"):
+        assert len(saved_and_restored(pm, tmp_path / "a.npz", mode)._temporal_faces) == N
+    with pytest.raises(sc.Unserializable, match="point tracking"):
+        saved_and_restored(pm, tmp_path / "a.npz", "full_shot")
+
+
+def test_the_step_says_how_many_frames_were_skipped_on_purpose(monkeypatch):
+    from types import SimpleNamespace
+    asked = []
+    monkeypatch.setattr(ps, "find", lambda *a, **k: asked.append(k["stride"]) or [])
+    for step, interval, want in ((None, 1, 1), (None, 3, 3), ("4", 1, 4)):
+        pm = Manager(job_faces())
+        pm._temporal_tracker = SimpleNamespace(detect_interval=interval)
+        monkeypatch.setenv("ROOP_TEMPORAL_STEP", step or "1")
+        pm.run(monkeypatch, TrueTracker())
+        assert asked.pop() == want
+
+
+def test_a_missing_tapnet_package_counts_as_not_available(monkeypatch):
+    import importlib.util
+    find = importlib.util.find_spec
+    monkeypatch.setattr(pt.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(pt.tracking_models, "weight_path", lambda *_a: "here")
+    assert pt.unavailable_reason() is None
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "tapnet" else find(name, *a))
+    assert "tapnet" in pt.unavailable_reason()
 
 
 def test_resume_is_refused_for_an_old_record_or_another_mode(monkeypatch, tmp_path):

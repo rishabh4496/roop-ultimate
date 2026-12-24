@@ -33,6 +33,7 @@ _INDEX = list(va.POINT_106)
 class Job(NamedTuple):
     seen: Mapping[int, Any]              # one person's face record per frame of the shot
     stretches: List[hs.Stretch]
+    others: Mapping[int, List[np.ndarray]] = {}      # per frame, the middle of everybody else's five points
 
 
 @dataclass
@@ -49,8 +50,10 @@ class _Stopped(Exception):
 
 
 def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any, Any], cuts: Optional[Iterable[int]],
-         frame_count: int, mode: str, masks: Optional[Mapping[int, Mapping[int, Any]]] = None) -> List[Job]:
-    """The hard stretches of everybody who is swapped. `masks`: SAM 2's result per frame and person, when it ran."""
+         frame_count: int, mode: str, masks: Optional[Mapping[int, Mapping[int, Any]]] = None,
+         stride: int = 1) -> List[Job]:
+    """The hard stretches of everybody who is swapped. `masks`: SAM 2's result per frame and person, when it ran.
+    `stride`: faces were looked for on every so many frames."""
     jobs = []
     for first, last, people in people_in_shots(faces_by_frame, track_source_map, cuts, frame_count):
         for person, seen in people:
@@ -64,10 +67,13 @@ def find(faces_by_frame: Mapping[int, List[Any]], track_source_map: Mapping[Any,
                 mine = masks.get(f, {}).get(person.id)
                 if mine is not None:
                     area[f] = 0.0 if mine.rle is None else float(rle_decode(mine.rle).sum())
-            s = hs.signs(seen, first, last, overlap, area if len(area) == len(seen) else None, mode == "full_shot")
-            found = hs.stretches(s.hard, s.clear, first)
+            s = hs.signs(seen, first, last, overlap, area if len(area) == len(seen) else None, mode == "full_shot",
+                         stride)
+            found = hs.stretches(s.hard, s.clear, first, filled=s.filled)
             if found:
-                jobs.append(Job(seen, found))
+                others = {f: [np.mean(_field(x, "kps"), axis=0) for x in faces_by_frame[f]
+                              if x is not face and _field(x, "kps") is not None] for f, face in seen.items()}
+                jobs.append(Job(seen, found, others))
     return jobs
 
 
@@ -85,12 +91,12 @@ def _inside(face: Any, other: Any) -> float:
 
 def run(jobs: Iterable[Job], feed: Any, tracker: Any, keep_going: Callable[[], bool] = lambda: True) -> PointReport:
     report = PointReport()
-    for seen, stretches in jobs:
+    for job in jobs:
         edits: List[Tuple[Any, Dict[str, Any]]] = []
-        mine = PointReport(stretches=len(stretches))
+        mine = PointReport(stretches=len(job.stretches))
         try:
-            for stretch in stretches:
-                edits += _correct(seen, stretch, feed, tracker, keep_going, mine)
+            for stretch in job.stretches:
+                edits += _correct(job, stretch, feed, tracker, keep_going, mine)
         except _Stopped:
             break
         for face, values in edits:
@@ -117,8 +123,9 @@ def _dense(face: Any) -> np.ndarray:
     return lm if more is None else np.vstack([lm, np.asarray(more, np.float64)[:, :2]])
 
 
-def _correct(seen: Mapping[int, Any], stretch: hs.Stretch, feed: Any, tracker: Any, keep_going: Callable[[], bool],
+def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going: Callable[[], bool],
              report: PointReport) -> List[Tuple[Any, Dict[str, Any]]]:
+    seen = job.seen
     hard = [f for f in range(stretch.hard_first, stretch.hard_last + 1) if f in seen]
     report.frames += len(hard)
 
@@ -154,6 +161,8 @@ def _correct(seen: Mapping[int, Any], stretch: hs.Stretch, feed: Any, tracker: A
         lo, hi = min(lo, a), max(hi, b)
         anchors += [f for f in t.anchors if f in dense and f not in anchors]
 
+    at = np.arange(stretch.first, stretch.last + 1)
+    vis[np.abs(at[:, None] - np.array(anchors)).min(1) > hs.LONG] = 0.0      # points drift: too far to be believed
     same = all(len(dense[f]) == len(dense[anchors[0]]) for f in anchors)
     head = va.fit_face_head(np.array([seeds[f] for f in anchors]), np.array([_field(seen[f], "kps") for f in anchors]),
                             np.array([dense[f] if same else dense[f][:106] for f in anchors]))
@@ -183,7 +192,10 @@ def _correct(seen: Mapping[int, Any], stretch: hs.Stretch, feed: Any, tracker: A
         if reason is None:
             solved, strength = solves[f]
             width = max(boxes[f][2] - boxes[f][0], 1.0)
-            if np.linalg.norm(solved.kps.mean(0) - (boxes[f][:2] + boxes[f][2:]) / 2) > width:
+            middle = solved.kps.mean(0)
+            own = np.linalg.norm(middle - np.mean(_field(seen[f], "kps"), axis=0))
+            if (np.linalg.norm(middle - (boxes[f][:2] + boxes[f][2:]) / 2) > width
+                    or any(np.linalg.norm(middle - x) < own for x in job.others.get(f, ()))):
                 reason = "on another face"
         if reason is not None:
             report.kept += is_hard
@@ -191,10 +203,21 @@ def _correct(seen: Mapping[int, Any], stretch: hs.Stretch, feed: Any, tracker: A
             continue
         report.corrected += is_hard
         if share * strength > 0:
-            hidden = vis[f - stretch.first] < HIDDEN
-            out.append((seen[f], _values(seen[f], solved, share * strength, hidden, nearest, head, f, seen, start)))
+            i = f - stretch.first
+            out.append((seen[f], _values(seen[f], solved, share * strength, points[i], vis[i] < HIDDEN, nearest, head,
+                                         f, seen, start)))
     report.reasons += Counter()                  # drops the zero entries
     return out
+
+
+def _turn(before: np.ndarray, after: np.ndarray) -> np.ndarray:
+    """The rotation vector that takes one rotation vector to another. Their plain difference is wrong upside down,
+    where the same head is +180 degrees on one frame and -180 on the next."""
+    return cv2.Rodrigues(cv2.Rodrigues(after)[0] @ cv2.Rodrigues(before)[0].T)[0].ravel()
+
+
+def _turned_by(rotation: np.ndarray, turn: np.ndarray) -> np.ndarray:
+    return cv2.Rodrigues(cv2.Rodrigues(turn)[0] @ cv2.Rodrigues(rotation)[0])[0].ravel()
 
 
 def _carry(solves: Dict[int, Tuple[va.HeadSolve, float]], lo: int, hi: int, head: va.FaceHead) -> None:
@@ -211,15 +234,17 @@ def _carry(solves: Dict[int, Tuple[va.HeadSolve, float]], lo: int, hi: int, head
                     continue
                 before = solves.get(edge - step)
                 p = solves[edge][0].params
-                speed = np.zeros(6) if before is None or before[1] < 1.0 else p - before[0].params
-                if np.abs(speed[:3]).max() > 1.0:
-                    speed = np.zeros(6)                                # the rotation vector wrapped around
-                travelled = SLOWER * (1.0 - SLOWER ** k) / (1.0 - SLOWER)
-                ways.append((p + speed * travelled, 1.0 / k, min(1.0, (CARRY + 1 - k) / (CARRY_FADE + 1))))
+                speed = np.zeros(6)
+                if before is not None and before[1] == 1.0:
+                    speed = np.r_[_turn(before[0].params[:3], p[:3]), p[3:] - before[0].params[3:]]
+                speed = speed * SLOWER * (1.0 - SLOWER ** k) / (1.0 - SLOWER)
+                ways.append((np.r_[_turned_by(p[:3], speed[:3]), p[3:] + speed[3:]], 1.0 / k,
+                             min(1.0, (CARRY + 1 - k) / (CARRY_FADE + 1))))
             if not ways:
                 continue
-            w = np.array([x[1] for x in ways])
-            params = sum(x[0] * x[1] for x in ways) / w.sum()
+            a, b = ways[0], ways[-1]
+            t = b[1] / (a[1] + b[1])
+            params = np.r_[_turned_by(a[0][:3], t * _turn(a[0][:3], b[0][:3])), (1.0 - t) * a[0][3:] + t * b[0][3:]]
             s = va.head_solve(params, va.project_head(params, head.kps), np.zeros(24))
             if s is not None:
                 solves[f] = s, min(max(x[2] for x in ways), 1.0 - 1e-9)
@@ -234,8 +259,22 @@ def _between(start: Mapping[int, Any], f: int, value: Callable[[int], np.ndarray
     return (1.0 - t) * value(a) + t * value(b)
 
 
-def _values(face: Any, solved: va.HeadSolve, share: float, hidden: np.ndarray, nearest: np.ndarray, head: va.FaceHead,
-            f: int, seen: Mapping[int, Any], start: Mapping[int, va.HeadSolve]) -> Dict[str, Any]:
+def _moved(old: np.ndarray, new: np.ndarray, w: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
+    """The shift, tilt and size that take the finder's points to the tracked ones, for its other points nearby."""
+    if np.count_nonzero(w) < 3:
+        return lambda xy: xy
+    a, b = old[:, 0] + 1j * old[:, 1], new[:, 0] + 1j * new[:, 1]
+    a0, b0 = np.average(a, weights=w), np.average(b, weights=w)
+    factor = (w * (a - a0).conj() * (b - b0)).sum() / max((w * np.abs(a - a0) ** 2).sum(), 1e-9)
+
+    def move(xy: np.ndarray) -> np.ndarray:
+        z = b0 + factor * (xy[:, 0] + 1j * xy[:, 1] - a0)
+        return np.column_stack([z.real, z.imag])
+    return move
+
+
+def _values(face: Any, solved: va.HeadSolve, share: float, points: np.ndarray, hidden: np.ndarray, nearest: np.ndarray,
+            head: va.FaceHead, f: int, seen: Mapping[int, Any], start: Mapping[int, va.HeadSolve]) -> Dict[str, Any]:
     """The new fields of one face record: today's values moved by `share` towards the solved ones."""
     old = np.asarray(_field(face, "kps"), np.float64)
     kps = (old + share * (solved.kps - old)).astype(np.float32)
@@ -243,12 +282,17 @@ def _values(face: Any, solved: va.HeadSolve, share: float, hidden: np.ndarray, n
     if _field(face, "reuse_flow_warp"):
         out["reuse_flow_warp"] = False           # a covered face is swapped fresh, not copied from the frame before
 
+    # The paste outline and the choice of source read the dense points: hidden ones go where the head puts them, the
+    # rest move as the points that are really seen do. Not as the five do, a covered mouth would drag them along.
     placed, gone = va.project_head(solved.params, head.dense), hidden[nearest]
+    found = _field(face, "landmark_2d_106")
+    move = _moved(np.asarray(found, np.float64)[_INDEX], np.where(solved.trust[:, None] > 0, points, 0.0),
+                  solved.trust) if np.shape(found) == (106, 2) else lambda xy: xy
     for key, part in (("landmark_2d_106", slice(0, 106)), ("landmark_3d_68", slice(106, 174))):
         lm = _field(face, key)
-        if lm is not None and len(placed[part]) == len(lm) and gone[part].any():
-            new, g = np.array(lm, np.float32), gone[part]
-            new[g, :2] += share * (placed[part][g] - new[g, :2])
+        if lm is not None and len(placed[part]) == len(lm):
+            new = np.array(lm, np.float32)
+            new[:, :2] += share * (np.where(gone[part][:, None], placed[part], move(new[:, :2])) - new[:, :2])
             out[key] = new
 
     if hidden[va.LOWER].mean() > 1 / 3:
@@ -263,7 +307,8 @@ def _values(face: Any, solved: va.HeadSolve, share: float, hidden: np.ndarray, n
     if pose is not None and all(normalize_pose_tuple(_field(seen[a], "pose"), INSIGHTFACE_ORDER) for a in start):
         def apart(a: int) -> np.ndarray:                       # what the 3D-68 model says beyond the solver
             return np.array(tuple(normalize_pose_tuple(_field(seen[a], "pose"), INSIGHTFACE_ORDER))) - start[a].pose
-        new = np.array(solved.pose) + _between(start, f, apart)
+        one = apart(min(start))                                # upside down the angles jump by 360 between two frames
+        new = np.array(solved.pose) + _between(start, f, lambda a: one + (apart(a) - one + 180.0) % 360.0 - 180.0)
         was = np.array(tuple(pose))
         turned = was + share * ((new - was + 180.0) % 360.0 - 180.0)
         out["pose"] = np.array(insightface_tuple(HeadPose(*turned)), np.float32)

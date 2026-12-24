@@ -9,6 +9,7 @@ only yes or no about visibility and takes one stream. Weights come from `trackin
 """
 from __future__ import annotations
 
+import importlib.util
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -44,6 +45,8 @@ def unavailable_reason() -> Optional[str]:
     """Why points cannot be tracked on this PC, or None. Checks the file and its approval, loads nothing."""
     if not torch.cuda.is_available():
         return "no NVIDIA GPU"
+    if importlib.util.find_spec("tapnet") is None:
+        return "the tapnet package is not installed"
     try:
         tracking_models.weight_path(tracking_models.TAPNEXTPP)
     except Exception as exc:                 # blocked, missing or damaged: the caller prints the reason

@@ -587,7 +587,7 @@ def restore_stage2(path: str, pm: Any, *, new_start: int, new_count: int,
         if not covers_window(b_start, b_end, new_start, new_count):
             raise Unserializable("cache covers frames %d-%d, the run needs %d-%d"
                                  % (b_start, b_end - 1, new_start, new_start + new_count - 1))
-        if meta["points"] != points_mode:
+        if meta["points"] != points_mode and (meta["points"] != "easy" or points_mode == "full_shot"):
             raise Unserializable("point tracking was '%s' and is now '%s'" % (meta["points"], points_mode))
         first, last = int(new_start), int(new_start) + int(new_count)
         saved_ranges = meta.get("ranges_abs")
