@@ -1807,7 +1807,7 @@
       }
     },
     "point_tracking": {
-      "default": "off",
+      "default": "adaptive_fast",
       "type": "str",
       "ui": {
         "label": "Point tracking on covered faces",

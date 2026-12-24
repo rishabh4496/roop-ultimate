@@ -1510,7 +1510,7 @@ class Settings:
         self.prepass_landmark_filter = self.default_get(data, 'prepass_landmark_filter', 'adaptive')
         # Follow 24 face points through covered, blurred or fast-turning moments (roop/point_stage.py):
         # off, adaptive_fast (hard stretches), ultra (the same with a larger crop) or full_shot (every frame).
-        self.point_tracking = self.default_get(data, 'point_tracking', 'off')
+        self.point_tracking = self.default_get(data, 'point_tracking', 'adaptive_fast')
         # Faces whose shorter detected-box side is under this many frame pixels
         # are pasted from the swap crop without running the restorer. 0 = off:
         # it changes how small faces look, so it is the user's opt-in.

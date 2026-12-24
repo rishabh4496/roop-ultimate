@@ -38,7 +38,7 @@ _HEAD_FRAMES = 30            # clear frames the head is fitted on
 
 def mode() -> str:
     """The `point_tracking` setting; anything unknown counts as off."""
-    value = os.environ.get("ROOP_POINT_TRACKING", "off").strip().lower()
+    value = os.environ.get("ROOP_POINT_TRACKING", "adaptive_fast").strip().lower()
     return value if value in MODES else "off"
 
 

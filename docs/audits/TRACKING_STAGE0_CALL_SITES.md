@@ -21,6 +21,11 @@ found no import or call. It is not proof that an outside script does not use it.
 
 Output: `_temporal_faces`, `{frame: [Face]}`, with `_track_id` (4230), `_interpolated` and `_coasted` on each face.
 
+- Point tracking (tracking stage 3): `TrackingMixin._run_point_stage` runs after SAM 2 and before the faces are saved. It
+  writes `kps`, `_stabilized_affine`, `pose`, hidden parts of the dense points and the box, and marks the face
+  `_points_tracked`. The render places the crop with `_stabilized_affine`: whoever changes `kps` after the pre-pass must
+  move that matrix too, and must keep the autorotate turn for the check after the swap.
+
 ### Swap and paste (Stage 3)
 
 | What | Where |

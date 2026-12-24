@@ -304,12 +304,14 @@ def test_sharpness_falls_with_blur_and_ignores_size():
 
 
 def test_mode_reads_the_setting_and_an_unknown_one_is_off():
+    import json
     import os
+    default = json.loads((APP / "settings.schema.json").read_text(encoding="utf-8"))["settings"]["point_tracking"]["default"]
     before = os.environ.pop("ROOP_POINT_TRACKING", None)
     try:
-        assert hs.mode() == "off"
+        assert hs.mode() == default == "adaptive_fast"         # a config written before the setting existed
         for value, want in (("adaptive_fast", "adaptive_fast"), ("ULTRA", "ultra"), ("full_shot", "full_shot"),
-                            ("nonsense", "off")):
+                            ("off", "off"), ("nonsense", "off")):
             os.environ["ROOP_POINT_TRACKING"] = value
             assert hs.mode() == want
     finally:
