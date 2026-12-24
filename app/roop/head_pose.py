@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Optional
+from typing import Any, Iterator, Optional, Tuple
 
 import numpy as np
 
@@ -165,6 +165,11 @@ def normalize_pose_tuple(raw: Any, order: str = CANONICAL_ORDER,
     named = {order[i]: flat[i] for i in range(n)}
     return _from_fields(named.get("y"), named.get("p"), named.get("r", 0.0),
                         confidence, landmarks_5pt)
+
+
+def insightface_tuple(pose: HeadPose) -> Tuple[float, float, float]:
+    """The pose in the order of ``face.pose`` (INSIGHTFACE_ORDER): the way back from ``normalize_pose_tuple``."""
+    return tuple(float(pose[_FIELDS[_INITIALS.index(c)]]) for c in INSIGHTFACE_ORDER)
 
 
 def head_pose_from_kps(kps, jaw_aware: bool = True) -> Optional[HeadPose]:

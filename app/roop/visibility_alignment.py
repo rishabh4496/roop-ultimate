@@ -27,6 +27,9 @@ WHAT THIS DOES
 
 Pure numpy, no model, no frame. The caller supplies the occlusion probability map
 (`sample_probability`) and the previous observation.
+
+The second half of the file solves the same problem from 24 tracked points and a 3D head, which also holds while the
+head turns (`solve_visibility_weighted_similarity`).
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
+import cv2
 import numpy as np
 
 GAIN = 1.5
@@ -350,3 +354,178 @@ class KinematicClamp:
         self._vel = (ls - pls, v_deg, t - pt)
         self._prev = (ls, deg, t)
         return compose_similarity(float(np.exp(ls)), deg, t)
+
+# ── 24 tracked points and the head they belong to (tracking stage 3, roop/point_stage.py) ─────────────
+# Head coordinates: x right, y down, z towards the camera; the eye corners are about 1.09 apart.
+
+UPPER, LOWER = slice(0, 16), slice(16, 24)
+# The 106-point index of each point, measured on 50 near-frontal faces: left eye outer, inner, pupil; right eye
+# inner, outer, pupil; left brow outer, mid, inner; right brow inner, mid, outer; nose bridge top, mid; temples;
+# nose tip, wings; mouth corners; upper, lower lip; chin. Left and right are the picture's.
+POINT_106 = (35, 39, 38, 89, 93, 88, 43, 49, 50, 102, 104, 101, 72, 73, 1, 17,
+             86, 77, 83, 52, 61, 71, 53, 0)
+_POINT_68 = (36, 39, range(36, 42), 42, 45, range(42, 48), 17, 19, 21, 22, 24, 26, 27, 28, None, None,
+             30, 31, 35, 48, 54, 51, 57, None)
+# Temples and chin: the jaw row of _REF3D_68 is lopsided (point 0 sits at y -0.553, its mirror 16 at 0.089).
+_OWN_POINTS = {14: (-0.815, 0.47, -0.30), 15: (0.815, 0.47, -0.30), 23: (0.0, -1.41, 0.264)}
+# The pupils follow the gaze, the brows and the mouth move by themselves.
+STRUCTURAL_WEIGHT = np.array([1, 1, .5, 1, 1, .5, .6, .6, .6, .6, .6, .6, 1, 1, .6, .6,
+                              .8, .6, .6, .2, .2, .1, .1, .2])
+
+SEEN = 0.5                   # an upper point counts as visible from here on
+MIN_UPPER = 6
+# TAPNext++ reports 0.12 to 0.42 on covered points and 0.89 to 0.99 on clear ones (four real clips).
+TRUST_VISIBILITY = (0.45, 0.80)
+# Disagreement with the head, in eye distances, over which a tracked point stops counting. Eyes and nose are bone;
+# a mouth corner may really be that far off.
+TRUST_RIGID, TRUST_MOUTH = (0.08, 0.20), (0.35, 0.60)
+_KPS_POINTS = ((0, 1), (3, 4), (16,), (19,), (20,))      # the tracked points behind each of the five
+
+
+def _generic_head() -> np.ndarray:
+    from roop.face_3d_recon import _REF3D_68
+    rows = [_OWN_POINTS[i] if row is None else _REF3D_68[row] if isinstance(row, int)
+            else _REF3D_68[list(row)].mean(axis=0) for i, row in enumerate(_POINT_68)]
+    return np.array(rows) * (1.0, -1.0, 1.0)
+
+
+GENERIC_HEAD = _generic_head()
+
+
+@dataclass(frozen=True)
+class FaceHead:
+    """One person's own 3D points."""
+    points: np.ndarray                  # (24, 3)
+    kps: np.ndarray                     # (5, 3): what the swap is placed by
+    dense: Optional[np.ndarray] = None  # (106, 3)
+
+
+@dataclass(frozen=True)
+class HeadSolve:
+    M: np.ndarray                             # (2, 3): the render's own fit of `kps`
+    kps: np.ndarray                           # (5, 2) in frame pixels
+    pose: Tuple[float, float, float]          # yaw, pitch, roll in degrees (head_pose.py), against the generic head
+    params: np.ndarray                        # (6,): rotation vector, log scale, x, y
+    trust: np.ndarray                         # (24,): 1 = the tracked position counts, 0 = the head's does
+
+
+def _turned(params: np.ndarray, points3d: np.ndarray) -> np.ndarray:
+    return np.exp(params[3]) * (np.asarray(points3d, np.float64) @ cv2.Rodrigues(params[:3])[0].T)
+
+
+def project_head(params: np.ndarray, points3d: np.ndarray) -> np.ndarray:
+    """Where head points (N, 3) land in the frame, (N, 2)."""
+    return _turned(params, points3d)[:, :2] + params[4:]
+
+
+def _first_guess(points3d: np.ndarray, points: np.ndarray, w: np.ndarray) -> Optional[np.ndarray]:
+    """Weighted linear fit made into a rotation. The small ridge keeps a flat set of points solvable."""
+    w = w / w.sum()
+    mean3, mean2 = w @ points3d, w @ points
+    X, Y = points3d - mean3, points - mean2
+    A = np.linalg.solve((X * w[:, None]).T @ X + 1e-3 * np.eye(3), (X * w[:, None]).T @ Y).T
+    U, D, Vt = np.linalg.svd(A, full_matrices=False)
+    if D[0] < 1e-6:
+        return None
+    top = U @ Vt
+    R = np.vstack([top, np.cross(top[0], top[1])])
+    scale = D.mean()
+    return np.concatenate([cv2.Rodrigues(R)[0].ravel(), [np.log(scale)], mean2 - scale * top @ mean3])
+
+
+def _fit(points3d: np.ndarray, points: np.ndarray, w: np.ndarray, start: Optional[np.ndarray],
+         eye3d: float) -> Optional[np.ndarray]:
+    """Rotation, scale and position that put `points3d` on `points`: weighted, Huber, Gauss-Newton."""
+    params = _first_guess(points3d, points, w) if start is None else np.array(start, np.float64)
+    if params is None:
+        return None
+    counted = np.flatnonzero(w[UPPER] > 0)
+    for _ in range(10):
+        Y = _turned(params, points3d)
+        r = points - Y[:, :2] - params[4:]
+        size = np.linalg.norm(r, axis=1)
+        limit = max(0.02 * eye3d * np.exp(params[3]), 1.345 * 1.4826 * float(np.median(size[counted])))
+        h = w * np.minimum(1.0, limit / np.maximum(size, 1e-9))
+        J = np.zeros((len(Y), 2, 6))
+        J[:, 0, 1], J[:, 0, 2] = Y[:, 2], -Y[:, 1]
+        J[:, 1, 0], J[:, 1, 2] = -Y[:, 2], Y[:, 0]
+        J[:, :, 3] = Y[:, :2]
+        J[:, 0, 4] = J[:, 1, 5] = 1.0
+        H = np.einsum('n,nki,nkj->ij', h, J, J)
+        step = np.linalg.solve(H + 1e-6 * np.diag(np.diag(H)) + 1e-12 * np.eye(6), np.einsum('n,nki,nk->i', h, J, r))
+        if not np.all(np.isfinite(step)):
+            return None
+        params[:3] = cv2.Rodrigues(cv2.Rodrigues(step[:3])[0] @ cv2.Rodrigues(params[:3])[0])[0].ravel()
+        params[3] += np.clip(step[3], -0.5, 0.5)
+        params[4:] += step[4:]
+        if np.abs(step[:4]).max() < 1e-6 and np.abs(step[4:]).max() < 1e-4:
+            break
+    return params if np.all(np.isfinite(params)) else None
+
+
+def _lift(params: np.ndarray, points3d: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """Frame points -> head points. Their depth is the inverse-distance mean of the 24 points around them."""
+    known = _turned(params, points3d)
+    d2 = ((points[:, None] - known[None, :, :2] - params[4:]) ** 2).sum(-1)
+    near = 1.0 / (d2 + 1e-6)
+    depth = near @ known[:, 2] / near.sum(1)
+    return np.column_stack([points - params[4:], depth]) @ cv2.Rodrigues(params[:3])[0] / np.exp(params[3])
+
+
+def fit_face_head(points: np.ndarray, kps: np.ndarray, dense: Optional[np.ndarray] = None) -> Optional[FaceHead]:
+    """This person's 3D points from K clear frames: (K, 24, 2), (K, 5, 2) and (K, 106, 2). None without a usable one."""
+    eye3d = float(np.linalg.norm(GENERIC_HEAD[[0, 1]].mean(0) - GENERIC_HEAD[[3, 4]].mean(0)))
+    heads = []
+    for k, (p, five) in enumerate(zip(np.asarray(points, np.float64), np.asarray(kps, np.float64))):
+        lm = None if dense is None else np.asarray(dense[k], np.float64)
+        if not (np.isfinite(p).all() and np.isfinite(five).all() and (lm is None or np.isfinite(lm).all())):
+            continue
+        params = _fit(GENERIC_HEAD, p, STRUCTURAL_WEIGHT, None, eye3d)
+        if params is None:
+            continue
+        # what the generic head leaves over, taken in the picture's plane, belongs to this person
+        left = np.column_stack([p - project_head(params, GENERIC_HEAD), np.zeros(24)])
+        own = GENERIC_HEAD + left @ cv2.Rodrigues(params[:3])[0] / np.exp(params[3])
+        heads.append((own, _lift(params, own, five), None if lm is None else _lift(params, own, lm)))
+    if not heads:
+        return None
+    own, five, lm = zip(*heads)
+    return FaceHead(np.median(own, 0), np.median(five, 0), None if dense is None else np.median(lm, 0))
+
+
+def _ramp(x, low: float, high: float):
+    return np.clip((np.asarray(x, np.float64) - low) / (high - low), 0.0, 1.0)
+
+
+def solve_visibility_weighted_similarity(points: np.ndarray, visibility: np.ndarray, head: FaceHead,
+                                         previous: Optional[HeadSolve] = None,
+                                         image_size: int = 112) -> Optional[HeadSolve]:
+    """The head's position from the points that are really seen, and the five swap points from it.
+
+    A visible point that agrees with the head keeps its tracked place (an open mouth stays open), a hidden one takes
+    the head's, and in between the two are blended. None when fewer than MIN_UPPER upper points are visible."""
+    points = np.asarray(points, np.float64)
+    good = np.isfinite(points).all(axis=1)
+    vis = np.where(good, np.nan_to_num(np.clip(np.asarray(visibility, np.float64), 0.0, 1.0)), 0.0)
+    points = np.where(good[:, None], points, 0.0)
+    if int((vis[UPPER] >= SEEN).sum()) < MIN_UPPER:
+        return None
+    eye3d = float(np.linalg.norm(head.kps[1] - head.kps[0]))
+    start = None if previous is None else previous.params
+    params = _fit(head.points, points, STRUCTURAL_WEIGHT * vis ** 2, start, eye3d)
+    if params is None:
+        return None
+    off = points - project_head(params, head.points)
+    apart = np.linalg.norm(off, axis=1) / (eye3d * np.exp(params[3]))
+    agrees = 1.0 - _ramp(apart, *TRUST_RIGID)
+    agrees[19:] = 1.0 - _ramp(apart[19:], *TRUST_MOUTH)
+    trust = _ramp(vis, *TRUST_VISIBILITY) * agrees
+    kps = project_head(params, head.kps)
+    for i, group in enumerate(_KPS_POINTS):
+        kps[i] += np.mean([trust[j] * off[j] for j in group], axis=0)
+    from roop.face_util import _decompose_projection, estimate_norm
+    pose = _decompose_projection((np.exp(params[3]) * cv2.Rodrigues(params[:3])[0][:2]).T)
+    if pose is None:
+        return None
+    M = estimate_norm(kps.astype(np.float32), image_size)
+    return HeadSolve(np.asarray(M), kps, tuple(pose[:3]), params, trust)
