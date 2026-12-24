@@ -6287,15 +6287,15 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         rotation_action = None
         applied_rotation_action = None
         remeasured_rotation = False
-        # A face placed by tracked points (roop/point_stage.py) stays there: finding it again would lose the correction.
-        if (getattr(roop.globals, 'autorotate_faces', False) and getattr(target_face, 'bbox', None) is not None
-                and not getattr(target_face, '_points_tracked', None)):
+        if getattr(roop.globals, 'autorotate_faces', False) and getattr(target_face, 'bbox', None) is not None:
             _cand_action = self.rotation_action(target_face, plate)
             _already_upright = (target_face.get('_upright_rotation') if isinstance(target_face, dict)
                                 else getattr(target_face, '_upright_rotation', None))
-            if _cand_action is not None and _already_upright == _cand_action:
-                # Already re-measured upright; keep the action for post-swap verification.
-                applied_rotation_action = _already_upright
+            if _cand_action is not None and (_already_upright == _cand_action
+                                             or getattr(target_face, '_points_tracked', None)):
+                # Already re-measured upright, or placed by tracked points (roop/point_stage.py), which finding the
+                # face again would undo; keep the action for post-swap verification.
+                applied_rotation_action = _cand_action
             elif _cand_action is not None:
                 rotation_action = _cand_action
                 x0, y0, x1, y1 = [float(v) for v in target_face.bbox[:4]]

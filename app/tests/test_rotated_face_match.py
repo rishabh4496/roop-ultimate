@@ -102,6 +102,42 @@ class PrepassAlignmentTest(unittest.TestCase):
         detect.assert_not_called()
         self.assertIs(align.call_args.kwargs.get('matrix'), target['_stabilized_affine'])
 
+    def test_a_face_placed_by_tracked_points_is_not_measured_again_but_its_turn_is_remembered(self):
+        """Without the turn the check after the swap reads an upside-down face as it lies, sees the mouth on the
+        forehead and undoes a good swap (d5.mp4 frame 10, 2026-12-24)."""
+        from insightface.app.common import Face
+        import roop.globals as g
+        from roop.temporal_stabilizer import smooth_track
+
+        kps = np.array([[60, 69], [30, 69], [45, 54], [57, 40], [33, 40]], np.float32)
+        target = Face(kps=kps, bbox=np.array([18, 25, 72, 83], np.float32), _points_tracked=True)
+        smooth_track({0: target}, (), fps=30, template='arcface', size=128)
+        mgr = ProcessMgr(progress=lambda *args: None)
+        mgr.options = SimpleNamespace(subsample_size=128)
+
+        class ReachedAlignment(Exception):
+            pass
+
+        seen = {}
+
+        def stop(*args, **kwargs):
+            step = sys._getframe()
+            while step.f_code.co_name != 'process_face':
+                step = step.f_back
+            seen.update(step.f_locals)
+            raise ReachedAlignment
+
+        with patch.object(g, 'autorotate_faces', True), \
+                patch.object(ProcessMgr, 'rotation_action', return_value='rotate_180'), \
+                patch('roop.ProcessMgr.get_all_faces', return_value=[]) as detect, \
+                patch('roop.ProcessMgr.canonicalize_face_alignment', side_effect=stop) as align:
+            with self.assertRaises(ReachedAlignment):
+                mgr.process_face(0, target, np.zeros((100, 100, 3), np.uint8))
+
+        detect.assert_not_called()
+        self.assertIs(align.call_args.kwargs.get('matrix'), target['_stabilized_affine'])
+        self.assertEqual(seen['applied_rotation_action'], 'rotate_180')
+
     def test_insightface_replay_uses_the_matching_smoothed_affine(self):
         from insightface.app.common import Face
         import roop.globals as g

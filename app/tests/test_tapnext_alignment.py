@@ -736,12 +736,6 @@ def test_render_receives_exactly_the_written_points():
     assert np.abs(before[60] - faces[60][0]["_stabilized_affine"]).max() > 0.01
 
 
-def test_a_tracked_face_is_not_measured_again_on_the_turned_picture():
-    source = (APP / "roop" / "ProcessMgr.py").read_text(encoding="utf-8")
-    start = source.index("remeasured_rotation = False")
-    assert "_points_tracked" in source[start:source.index("_cand_action", start)]
-
-
 def test_change_fades_in_and_out_from_the_clear_frames():
     faces = job_faces()
     old = {f: faces[f][0].kps.copy() for f in range(N)}
