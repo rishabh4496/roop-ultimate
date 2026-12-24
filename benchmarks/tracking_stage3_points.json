@@ -1,0 +1,844 @@
+{
+ "date": "2026-12-24",
+ "frames": 60,
+ "covered_frames": [
+  15,
+  44
+ ],
+ "clips": {
+  "d1": {
+   "skin": {
+    "today": {
+     "points_pct": {
+      "median": 41.71,
+      "p95": 45.85
+     },
+     "mouth_pct": {
+      "median": 57.92,
+      "p95": 65.97
+     },
+     "yaw_deg": {
+      "median": 0.86,
+      "p95": 2.98
+     },
+     "roll_deg": {
+      "median": 6.45,
+      "p95": 10.15
+     }
+    },
+    "B": {
+     "points_pct": {
+      "median": 140.07,
+      "p95": 155.88
+     },
+     "mouth_pct": {
+      "median": 216.07,
+      "p95": 238.12
+     },
+     "yaw_deg": {
+      "median": 9.05,
+      "p95": 13.63
+     },
+     "roll_deg": {
+      "median": 19.49,
+      "p95": 26.95
+     }
+    },
+    "A_256": {
+     "points_pct": {
+      "median": 3.94,
+      "p95": 5.58
+     },
+     "mouth_pct": {
+      "median": 5.73,
+      "p95": 7.93
+     },
+     "yaw_deg": {
+      "median": 1.07,
+      "p95": 2.3
+     },
+     "roll_deg": {
+      "median": 0.83,
+      "p95": 1.73
+     }
+    },
+    "A_384": {
+     "points_pct": {
+      "median": 4.31,
+      "p95": 7.01
+     },
+     "mouth_pct": {
+      "median": 5.65,
+      "p95": 7.86
+     },
+     "yaw_deg": {
+      "median": 1.9,
+      "p95": 3.23
+     },
+     "roll_deg": {
+      "median": 1.3,
+      "p95": 2.22
+     }
+    },
+    "head_uncovered": {
+     "points_pct": {
+      "median": 3.88,
+      "p95": 5.47
+     },
+     "mouth_pct": {
+      "median": 5.3,
+      "p95": 8.63
+     },
+     "yaw_deg": {
+      "median": 0.38,
+      "p95": 0.62
+     },
+     "roll_deg": {
+      "median": 0.97,
+      "p95": 1.83
+     }
+    },
+    "not_found_frames": 0,
+    "anchors": [
+     14,
+     45
+    ],
+    "lower_face_miss": {
+     "covered_p10": 0.183,
+     "covered_median": 0.275,
+     "clean_p95": 0.018
+    }
+   },
+   "black": {
+    "today": {
+     "points_pct": {
+      "median": 87.08,
+      "p95": 93.69
+     },
+     "mouth_pct": {
+      "median": 150.29,
+      "p95": 166.5
+     },
+     "yaw_deg": {
+      "median": 4.01,
+      "p95": 6.94
+     },
+     "roll_deg": {
+      "median": 34.0,
+      "p95": 43.79
+     }
+    },
+    "B": {
+     "points_pct": {
+      "median": 108.59,
+      "p95": 115.7
+     },
+     "mouth_pct": {
+      "median": 181.81,
+      "p95": 195.9
+     },
+     "yaw_deg": {
+      "median": 3.2,
+      "p95": 5.57
+     },
+     "roll_deg": {
+      "median": 52.66,
+      "p95": 56.69
+     }
+    },
+    "A_256": {
+     "points_pct": {
+      "median": 4.33,
+      "p95": 6.09
+     },
+     "mouth_pct": {
+      "median": 5.77,
+      "p95": 7.97
+     },
+     "yaw_deg": {
+      "median": 1.06,
+      "p95": 2.04
+     },
+     "roll_deg": {
+      "median": 1.54,
+      "p95": 2.57
+     }
+    },
+    "A_384": {
+     "points_pct": {
+      "median": 4.04,
+      "p95": 6.24
+     },
+     "mouth_pct": {
+      "median": 5.33,
+      "p95": 7.9
+     },
+     "yaw_deg": {
+      "median": 1.29,
+      "p95": 2.59
+     },
+     "roll_deg": {
+      "median": 1.79,
+      "p95": 4.12
+     }
+    },
+    "head_uncovered": {
+     "points_pct": {
+      "median": 3.88,
+      "p95": 5.47
+     },
+     "mouth_pct": {
+      "median": 5.3,
+      "p95": 8.63
+     },
+     "yaw_deg": {
+      "median": 0.38,
+      "p95": 0.62
+     },
+     "roll_deg": {
+      "median": 0.97,
+      "p95": 1.83
+     }
+    },
+    "not_found_frames": 0,
+    "anchors": [
+     14,
+     45
+    ],
+    "lower_face_miss": {
+     "covered_p10": 0.202,
+     "covered_median": 0.219,
+     "clean_p95": 0.018
+    }
+   }
+  },
+  "d2": {
+   "skin": {
+    "today": {
+     "points_pct": {
+      "median": 13.46,
+      "p95": 14.29
+     },
+     "mouth_pct": {
+      "median": 26.65,
+      "p95": 31.55
+     },
+     "yaw_deg": {
+      "median": 7.69,
+      "p95": 9.06
+     },
+     "roll_deg": {
+      "median": 12.27,
+      "p95": 13.25
+     }
+    },
+    "B": {
+     "points_pct": {
+      "median": 5.38,
+      "p95": 8.5
+     },
+     "mouth_pct": {
+      "median": 5.31,
+      "p95": 8.31
+     },
+     "yaw_deg": {
+      "median": 1.37,
+      "p95": 2.35
+     },
+     "roll_deg": {
+      "median": 1.58,
+      "p95": 4.61
+     }
+    },
+    "A_256": {
+     "points_pct": {
+      "median": 0.94,
+      "p95": 1.52
+     },
+     "mouth_pct": {
+      "median": 0.97,
+      "p95": 1.64
+     },
+     "yaw_deg": {
+      "median": 0.82,
+      "p95": 1.22
+     },
+     "roll_deg": {
+      "median": 0.21,
+      "p95": 0.38
+     }
+    },
+    "A_384": {
+     "points_pct": {
+      "median": 0.75,
+      "p95": 1.16
+     },
+     "mouth_pct": {
+      "median": 0.65,
+      "p95": 1.49
+     },
+     "yaw_deg": {
+      "median": 0.59,
+      "p95": 1.27
+     },
+     "roll_deg": {
+      "median": 0.18,
+      "p95": 0.5
+     }
+    },
+    "head_uncovered": {
+     "points_pct": {
+      "median": 0.73,
+      "p95": 1.2
+     },
+     "mouth_pct": {
+      "median": 0.7,
+      "p95": 0.97
+     },
+     "yaw_deg": {
+      "median": 0.98,
+      "p95": 1.57
+     },
+     "roll_deg": {
+      "median": 0.35,
+      "p95": 0.68
+     }
+    },
+    "not_found_frames": 0,
+    "anchors": [
+     14,
+     45
+    ],
+    "lower_face_miss": {
+     "covered_p10": 0.049,
+     "covered_median": 0.076,
+     "clean_p95": 0.019
+    }
+   },
+   "black": {
+    "today": {
+     "points_pct": {
+      "median": 19.08,
+      "p95": 20.62
+     },
+     "mouth_pct": {
+      "median": 39.51,
+      "p95": 41.81
+     },
+     "yaw_deg": {
+      "median": 0.57,
+      "p95": 1.35
+     },
+     "roll_deg": {
+      "median": 12.07,
+      "p95": 14.15
+     }
+    },
+    "B": {
+     "points_pct": {
+      "median": 8.18,
+      "p95": 19.74
+     },
+     "mouth_pct": {
+      "median": 12.64,
+      "p95": 27.51
+     },
+     "yaw_deg": {
+      "median": 1.41,
+      "p95": 1.92
+     },
+     "roll_deg": {
+      "median": 1.75,
+      "p95": 15.14
+     }
+    },
+    "A_256": {
+     "points_pct": {
+      "median": 0.94,
+      "p95": 1.6
+     },
+     "mouth_pct": {
+      "median": 0.97,
+      "p95": 1.74
+     },
+     "yaw_deg": {
+      "median": 0.73,
+      "p95": 1.17
+     },
+     "roll_deg": {
+      "median": 0.22,
+      "p95": 0.47
+     }
+    },
+    "A_384": {
+     "points_pct": {
+      "median": 0.71,
+      "p95": 1.16
+     },
+     "mouth_pct": {
+      "median": 0.69,
+      "p95": 1.51
+     },
+     "yaw_deg": {
+      "median": 0.6,
+      "p95": 1.23
+     },
+     "roll_deg": {
+      "median": 0.2,
+      "p95": 0.47
+     }
+    },
+    "head_uncovered": {
+     "points_pct": {
+      "median": 0.73,
+      "p95": 1.2
+     },
+     "mouth_pct": {
+      "median": 0.7,
+      "p95": 0.97
+     },
+     "yaw_deg": {
+      "median": 0.98,
+      "p95": 1.57
+     },
+     "roll_deg": {
+      "median": 0.35,
+      "p95": 0.68
+     }
+    },
+    "not_found_frames": 0,
+    "anchors": [
+     14,
+     45
+    ],
+    "lower_face_miss": {
+     "covered_p10": 0.049,
+     "covered_median": 0.075,
+     "clean_p95": 0.019
+    }
+   }
+  },
+  "d5": {
+   "skin": {
+    "today": {
+     "points_pct": {
+      "median": 16.87,
+      "p95": 20.46
+     },
+     "mouth_pct": {
+      "median": 32.67,
+      "p95": 42.82
+     },
+     "yaw_deg": {
+      "median": 8.92,
+      "p95": 10.7
+     },
+     "roll_deg": {
+      "median": 3.24,
+      "p95": 6.57
+     }
+    },
+    "B": {
+     "points_pct": {
+      "median": 15.67,
+      "p95": 57.93
+     },
+     "mouth_pct": {
+      "median": 28.52,
+      "p95": 89.94
+     },
+     "yaw_deg": {
+      "median": 3.74,
+      "p95": 17.91
+     },
+     "roll_deg": {
+      "median": 4.39,
+      "p95": 14.67
+     }
+    },
+    "A_256": {
+     "points_pct": {
+      "median": 6.78,
+      "p95": 10.25
+     },
+     "mouth_pct": {
+      "median": 4.14,
+      "p95": 8.63
+     },
+     "yaw_deg": {
+      "median": 6.76,
+      "p95": 11.54
+     },
+     "roll_deg": {
+      "median": 2.16,
+      "p95": 3.68
+     }
+    },
+    "A_384": {
+     "points_pct": {
+      "median": 5.28,
+      "p95": 8.36
+     },
+     "mouth_pct": {
+      "median": 7.04,
+      "p95": 12.7
+     },
+     "yaw_deg": {
+      "median": 5.23,
+      "p95": 7.28
+     },
+     "roll_deg": {
+      "median": 2.81,
+      "p95": 3.77
+     }
+    },
+    "head_uncovered": {
+     "points_pct": {
+      "median": 2.55,
+      "p95": 3.88
+     },
+     "mouth_pct": {
+      "median": 3.49,
+      "p95": 6.64
+     },
+     "yaw_deg": {
+      "median": 1.65,
+      "p95": 3.67
+     },
+     "roll_deg": {
+      "median": 0.55,
+      "p95": 1.02
+     }
+    },
+    "not_found_frames": 0,
+    "anchors": [
+     14,
+     45
+    ],
+    "lower_face_miss": {
+     "covered_p10": 0.056,
+     "covered_median": 0.124,
+     "clean_p95": 0.069
+    }
+   },
+   "black": {
+    "today": {
+     "points_pct": {
+      "median": 36.84,
+      "p95": 89.88
+     },
+     "mouth_pct": {
+      "median": 66.21,
+      "p95": 131.18
+     },
+     "yaw_deg": {
+      "median": 19.39,
+      "p95": 23.08
+     },
+     "roll_deg": {
+      "median": 10.72,
+      "p95": 31.15
+     }
+    },
+    "B": {
+     "points_pct": {
+      "median": 13.86,
+      "p95": 135.12
+     },
+     "mouth_pct": {
+      "median": 16.29,
+      "p95": 209.03
+     },
+     "yaw_deg": {
+      "median": 4.27,
+      "p95": 37.25
+     },
+     "roll_deg": {
+      "median": 3.01,
+      "p95": 114.07
+     }
+    },
+    "A_256": {
+     "points_pct": {
+      "median": 6.86,
+      "p95": 10.39
+     },
+     "mouth_pct": {
+      "median": 4.21,
+      "p95": 11.07
+     },
+     "yaw_deg": {
+      "median": 4.9,
+      "p95": 10.74
+     },
+     "roll_deg": {
+      "median": 2.18,
+      "p95": 4.01
+     }
+    },
+    "A_384": {
+     "points_pct": {
+      "median": 4.9,
+      "p95": 8.08
+     },
+     "mouth_pct": {
+      "median": 7.2,
+      "p95": 12.72
+     },
+     "yaw_deg": {
+      "median": 5.09,
+      "p95": 6.66
+     },
+     "roll_deg": {
+      "median": 2.89,
+      "p95": 3.87
+     }
+    },
+    "head_uncovered": {
+     "points_pct": {
+      "median": 2.55,
+      "p95": 3.88
+     },
+     "mouth_pct": {
+      "median": 3.49,
+      "p95": 6.64
+     },
+     "yaw_deg": {
+      "median": 1.65,
+      "p95": 3.67
+     },
+     "roll_deg": {
+      "median": 0.55,
+      "p95": 1.02
+     }
+    },
+    "not_found_frames": 0,
+    "anchors": [
+     14,
+     45
+    ],
+    "lower_face_miss": {
+     "covered_p10": 0.077,
+     "covered_median": 0.111,
+     "clean_p95": 0.069
+    }
+   }
+  },
+  "d6": {
+   "skin": {
+    "today": {
+     "points_pct": {
+      "median": 11.96,
+      "p95": 14.86
+     },
+     "mouth_pct": {
+      "median": 25.91,
+      "p95": 32.0
+     },
+     "yaw_deg": {
+      "median": 3.94,
+      "p95": 7.18
+     },
+     "roll_deg": {
+      "median": 6.7,
+      "p95": 8.63
+     }
+    },
+    "B": {
+     "points_pct": {
+      "median": 2.48,
+      "p95": 3.01
+     },
+     "mouth_pct": {
+      "median": 2.59,
+      "p95": 4.58
+     },
+     "yaw_deg": {
+      "median": 0.96,
+      "p95": 2.14
+     },
+     "roll_deg": {
+      "median": 0.59,
+      "p95": 1.23
+     }
+    },
+    "A_256": {
+     "points_pct": {
+      "median": 2.98,
+      "p95": 3.35
+     },
+     "mouth_pct": {
+      "median": 2.48,
+      "p95": 3.67
+     },
+     "yaw_deg": {
+      "median": 0.92,
+      "p95": 1.34
+     },
+     "roll_deg": {
+      "median": 0.27,
+      "p95": 0.59
+     }
+    },
+    "A_384": {
+     "points_pct": {
+      "median": 2.24,
+      "p95": 2.67
+     },
+     "mouth_pct": {
+      "median": 1.96,
+      "p95": 2.64
+     },
+     "yaw_deg": {
+      "median": 0.77,
+      "p95": 1.22
+     },
+     "roll_deg": {
+      "median": 0.19,
+      "p95": 0.41
+     }
+    },
+    "head_uncovered": {
+     "points_pct": {
+      "median": 1.33,
+      "p95": 2.02
+     },
+     "mouth_pct": {
+      "median": 0.84,
+      "p95": 1.48
+     },
+     "yaw_deg": {
+      "median": 0.58,
+      "p95": 2.57
+     },
+     "roll_deg": {
+      "median": 0.22,
+      "p95": 0.38
+     }
+    },
+    "not_found_frames": 0,
+    "anchors": [
+     14,
+     45
+    ],
+    "lower_face_miss": {
+     "covered_p10": 0.044,
+     "covered_median": 0.053,
+     "clean_p95": 0.037
+    }
+   },
+   "black": {
+    "today": {
+     "points_pct": {
+      "median": 19.71,
+      "p95": 20.53
+     },
+     "mouth_pct": {
+      "median": 39.55,
+      "p95": 42.22
+     },
+     "yaw_deg": {
+      "median": 1.56,
+      "p95": 6.32
+     },
+     "roll_deg": {
+      "median": 1.38,
+      "p95": 3.19
+     }
+    },
+    "B": {
+     "points_pct": {
+      "median": 4.3,
+      "p95": 5.53
+     },
+     "mouth_pct": {
+      "median": 4.27,
+      "p95": 5.99
+     },
+     "yaw_deg": {
+      "median": 1.66,
+      "p95": 2.36
+     },
+     "roll_deg": {
+      "median": 0.36,
+      "p95": 1.1
+     }
+    },
+    "A_256": {
+     "points_pct": {
+      "median": 3.1,
+      "p95": 3.49
+     },
+     "mouth_pct": {
+      "median": 2.6,
+      "p95": 3.69
+     },
+     "yaw_deg": {
+      "median": 0.76,
+      "p95": 1.17
+     },
+     "roll_deg": {
+      "median": 0.2,
+      "p95": 0.33
+     }
+    },
+    "A_384": {
+     "points_pct": {
+      "median": 2.28,
+      "p95": 2.77
+     },
+     "mouth_pct": {
+      "median": 1.96,
+      "p95": 2.59
+     },
+     "yaw_deg": {
+      "median": 0.81,
+      "p95": 1.21
+     },
+     "roll_deg": {
+      "median": 0.23,
+      "p95": 0.5
+     }
+    },
+    "head_uncovered": {
+     "points_pct": {
+      "median": 1.33,
+      "p95": 2.02
+     },
+     "mouth_pct": {
+      "median": 0.84,
+      "p95": 1.48
+     },
+     "yaw_deg": {
+      "median": 0.58,
+      "p95": 2.57
+     },
+     "roll_deg": {
+      "median": 0.22,
+      "p95": 0.38
+     }
+    },
+    "not_found_frames": 0,
+    "anchors": [
+     14,
+     45
+    ],
+    "lower_face_miss": {
+     "covered_p10": 0.038,
+     "covered_median": 0.053,
+     "clean_p95": 0.037
+    }
+   }
+  }
+ },
+ "lower_face_limit": {
+  "finds_90_pct": 0.047,
+  "clean_frames_marked": 28,
+  "clean_frames": 240,
+  "at_current": {
+   "limit": 0.1,
+   "found": 0.425,
+   "clean_marked": 0
+  }
+ }
+}

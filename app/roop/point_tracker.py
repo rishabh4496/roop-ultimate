@@ -23,7 +23,8 @@ GRID = 256                   # the network's own coordinates, whatever the input
 MARGIN = 2.2                 # crop side in face boxes
 SMOOTH = 9                   # frames the crop's path is averaged over
 WINDOW = 300                 # frames of crops held at once
-ANCHOR_CHOICES = 15          # an anchor is the best of the first (last) so many clear frames
+ANCHOR_CHOICES = 15          # an anchor is one of so many clear frames nearest to the covered part
+SLACK = 0.3                  # face boxes a covered face's box may be off the path before the crop follows it
 HIDDEN = 0.5
 _NAME = "tapnextpp"
 _NEEDS_MB = {256: 1400, 384: 2000}
@@ -64,17 +65,34 @@ def crop_tube(frame: torch.Tensor, centre: Sequence[float], side: float, size: i
     return crop[0].round_().clamp_(0, 255).to(torch.uint8), M
 
 
-def _path(boxes: Mapping[int, Any], first: int, last: int) -> Tuple[np.ndarray, np.ndarray]:
-    """The crop's centre and side per frame: the face box, filled in where it is missing and smoothed."""
-    known = np.array(sorted(f for f in boxes if first <= f <= last))
-    b = np.array([np.asarray(boxes[f], np.float64) for f in known])
-    size = np.maximum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1])
-    values = [(b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2, MARGIN * size]
-    at = np.arange(first, last + 1)
+def _path(boxes: Mapping[int, Any], stretch: Stretch) -> Tuple[np.ndarray, np.ndarray]:
+    """The crop's centre and side per frame of the stretch, smoothed.
+
+    The box of a covered or blurred face shrinks and slides, and the network lags behind a crop that moves for no
+    reason. So the clear frames give the path, straight from one to the next, and other boxes count only for what
+    they are further away than SLACK: a face that really moves on while it is covered stays in the crop."""
+    at = np.arange(stretch.first, stretch.last + 1)
+    seen = np.array(sorted(f for f in boxes if stretch.first <= f <= stretch.last))
+    b = np.array([np.asarray(boxes[f], np.float64) for f in seen])
+    middle, size = (b[:, :2] + b[:, 2:]) / 2, (b[:, 2:] - b[:, :2]).max(1)
+    steady = np.isin(seen, stretch.clear)
+    if not steady.any():
+        steady[:] = True
+    size = np.interp(at, seen[steady], size[steady])
+    path = np.column_stack([np.interp(at, seen[steady], m) for m in middle[steady].T])
+    away = np.column_stack([np.interp(at, seen, m) for m in middle.T]) - path
+    far = np.linalg.norm(away, axis=1)
+    path += away * np.clip(1.0 - SLACK * size / np.maximum(far, 1e-9), 0.0, None)[:, None]
     half = SMOOTH // 2
-    cx, cy, side = (np.convolve(np.pad(np.interp(at, known, v), half, mode="edge"), np.ones(SMOOTH) / SMOOTH, "valid")
-                    for v in values)
+    cx, cy, side = (np.convolve(np.pad(v, half, mode="edge"), np.ones(SMOOTH) / SMOOTH, "valid")
+                    for v in (*path.T, MARGIN * size))
     return np.column_stack([cx, cy]), side
+
+
+def _anchor(clear: Sequence[int], edge: int, quality: Mapping[int, float]) -> int:
+    """A clear frame that is good and near the covered part: the points drift with every frame in between."""
+    near = sorted(clear, key=lambda f: abs(f - edge))[:ANCHOR_CHOICES]
+    return max(near, key=lambda f: quality.get(f, 0.0) / (1.0 + abs(f - edge) / ANCHOR_CHOICES))
 
 
 class TapNextFaceTubeTracker:
@@ -123,11 +141,10 @@ class TapNextFaceTubeTracker:
         # Each direction starts on its own side of the covered part when that side has a clear frame.
         before = [f for f in clear if f < stretch.hard_first] or clear
         after = [f for f in clear if f > stretch.hard_last] or clear
-        ahead, back = (max(some, key=lambda f: quality.get(f, 0.0))
-                       for some in (before[:ANCHOR_CHOICES], after[:-ANCHOR_CHOICES - 1:-1]))
+        ahead, back = _anchor(before, stretch.hard_first, quality), _anchor(after, stretch.hard_last, quality)
         lanes = [(list(range(ahead, stretch.last + 1)), seeds[ahead]),
                  (list(range(back, stretch.first - 1, -1)), seeds[back])]
-        centres, sides = _path(boxes, stretch.first, stretch.last)
+        centres, sides = _path(boxes, stretch)
         n = stretch.last - stretch.first + 1
         points, vis = np.zeros((2, n, 24, 2)), np.zeros((2, n, 24))
         together = n <= self.window

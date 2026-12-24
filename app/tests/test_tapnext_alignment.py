@@ -441,12 +441,41 @@ def test_points_come_back_in_picture_pixels():
     assert np.allclose(got.visibility, 0.95, atol=1e-4) and np.allclose(got.occlusion_ratio, 0)
 
 
-def test_forward_starts_on_the_clearest_early_frame_and_backward_on_the_clearest_late_one():
+def anchors_for(quality):
     clear = [*range(0, 20), *range(60, 80)]
-    quality = {f: 0.5 for f in clear}
-    quality.update({7: 0.9, 17: 1.0, 61: 1.0, 70: 0.8})       # 17 and 61 are not among the first and last 15
-    got, _, _ = run_track(80, clear, quality=quality)
-    assert got.anchors == (7, 70)
+    stretch = hs.Stretch(0, 79, 20, 59, tuple(clear))
+    boxes = {f: np.array([110.0, 70, 210, 170]) for f in range(80)}
+    with ArrayFeed(numbered_clip(80), device="cpu") as feed:
+        return tracker_with(FakeNet()).track(feed, stretch, boxes, {f: np.full((24, 2), 150.0) for f in clear},
+                                             {**{f: 0.5 for f in clear}, **quality}).anchors
+
+
+def test_each_direction_starts_on_a_clear_frame_near_the_covered_part():
+    assert anchors_for({}) == (19, 60)                             # equally clear: the nearest, it drifts least
+    assert anchors_for({12: 0.9, 66: 0.9}) == (12, 66)             # much clearer wins over a little nearer
+    assert anchors_for({12: 0.55, 66: 0.55}) == (19, 60)           # a little clearer does not
+    assert anchors_for({3: 1.0, 76: 1.0}) == (19, 60)              # not among the nearest 15
+
+
+def crop_path(boxes, clear, hard):
+    return pt._path(boxes, hs.Stretch(0, 59, hard[0], hard[1], tuple(clear)))
+
+
+def test_crop_does_not_follow_the_box_of_a_covered_face():
+    """With the mouth covered the face finder's box shrinks and slides up; the network lags behind that false move."""
+    boxes = {f: np.array([100.0, 100, 200, 200]) for f in range(60)}
+    boxes.update({f: np.array([110.0, 95, 190, 165]) for f in range(15, 45)})
+    centres, sides = crop_path(boxes, [*range(15), *range(45, 60)], (15, 44))
+    assert np.allclose(centres, 150) and np.allclose(sides, 220)
+
+
+def test_crop_follows_a_face_that_really_moves_while_it_is_covered():
+    boxes = {f: np.array([100.0, 100, 200, 200]) + np.array([1.0, 0, 1, 0]) * 300 * np.sin(np.pi * f / 59)
+             for f in range(60)}
+    centres, sides = crop_path(boxes, [0, 1, 58, 59], (2, 57))
+    face = np.array([(boxes[f][0] + boxes[f][2]) / 2 for f in range(60)])
+    assert np.abs(centres[:, 0] - face).max() < 0.45 * 100          # the crop reaches 1.1 face boxes to each side
+    assert np.allclose(sides, 220)
 
 
 def test_each_direction_starts_on_its_own_side_of_the_covered_part():
@@ -630,8 +659,9 @@ def follow(size):
 def test_covered_turning_face_stays_within_1_5_degrees():
     yaw, roll, mouth, track = follow(256)
     eyes = np.linalg.norm(turning_photo()[2][30, 1] - turning_photo()[2][30, 0])
-    print("covered turning photo at 256: yaw %.2f / %.2f, roll %.2f / %.2f degrees (median / worst), mouth %.1f%% of "
-          "the eye distance at worst" % (np.median(yaw), yaw.max(), np.median(roll), roll.max(), 100 * mouth.max() / eyes))
+    print("covered turning photo at 256: yaw %.2f / %.2f, roll %.2f / %.2f degrees (median / worst), "
+          "mouth %.1f%% of the eye distance at worst"
+          % (np.median(yaw), yaw.max(), np.median(roll), roll.max(), 100 * mouth.max() / eyes))
     assert np.median(yaw) <= 1.5 and np.median(roll) <= 1.5
     assert mouth.max() <= 0.10 * eyes
     assert track.visibility[20:40, va.LOWER].mean() < track.visibility[20:40, va.UPPER].mean() - 0.3
