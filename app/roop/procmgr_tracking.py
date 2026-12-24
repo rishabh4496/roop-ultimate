@@ -88,7 +88,7 @@ from roop.bystander_bank import TargetBank, bystanders_from_tracks
 import roop.globals
 from roop import session_pool
 from roop.face_util import get_all_faces, analysis_pooled
-from roop import face_contact
+from roop import face_contact, hard_spans
 from roop import recognizer_adaface as _ada
 from roop.recognition_registry import get_model_spec
 from roop.utilities import compute_cosine_distance
@@ -437,6 +437,7 @@ class TrackingMixin:
         # between would have no flow entry to bridge across.
         flow_on = bool(_FLOW_COAST and collect_obs and TRACK_STEP == 1)
         gray_ring = {}
+        sharp_on = flow_on and hard_spans.mode() != 'off'
         flow_stats = {'anchored': 0, 'steps': 0, 'refused': 0, 'closed': 0,
                       'aligned': 0, 'occ_steps': 0, 'occ_failed': 0}
         align_on = bool(flow_on and _FLOW_ALIGN)
@@ -1174,6 +1175,9 @@ class TrackingMixin:
                     _occ_observe(best, face, f_idx)
                 if flow_on:
                     _flow_observe(best, face, f_idx)
+                if sharp_on:
+                    # Only here is the picture at hand; reading it again later would decode every clip twice.
+                    face['_sharp'] = hard_spans.face_sharpness(gray_ring.get(f_idx), face.bbox)
                 if collect_obs:
                     # Keep the full Face for this frame — the temporal
                     # pre-pass gap-fills/smooths these and the swap pass

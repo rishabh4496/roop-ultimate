@@ -70,6 +70,18 @@ def test_pieces_of_one_persons_track_become_one_person():
     assert {s.frame for s in shot[3] if s.person_id == ids(shot, TARGET)[0]} == set(range(60))
 
 
+def test_people_carry_their_own_faces_and_the_same_ids_as_the_shots():
+    faces = {f: [face(1 if f < 20 else 5, 100), face(2, 260, BEN)] for f in range(60)}
+    bindings = {1: (0, ANNA), 5: (0, ANNA), 2: (None, BEN)}
+    (shot,) = sr.people_in_shots(faces, bindings, {60}, 60)
+    assert (shot.first, shot.last) == (0, 59)
+    mine = {p.role: (p.id, seen) for p, seen in shot.people}
+    assert sorted(mine[TARGET][1]) == list(range(60))
+    assert all(mine[TARGET][1][f] is faces[f][0] for f in range(60))
+    (tracked,) = sr.shots_from_tracks(faces, bindings, {60}, 60)
+    assert ids(tracked, TARGET) == [mine[TARGET][0]] and ids(tracked, BYSTANDER) == [mine[BYSTANDER][0]]
+
+
 def test_two_people_on_the_same_frame_are_never_joined():
     faces = {f: [face(1, 100), face(2, 300)] for f in range(20)}         # twins, same source
     (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (0, ANNA)}, None, 20)
