@@ -178,12 +178,16 @@ class ProjectStageCache:
         entry = self.usable().get("stage2")
         if not entry:
             return False
+        from roop import hard_spans, point_tracker
         from roop.stage2_plan import build_stage2_plan
+        points = hard_spans.mode()
+        if points != "off" and point_tracker.unavailable_reason():
+            points = "off"
         path = _pc.stage_sidecar_path(self.project_id, "stage2")
         try:
             report = _sc.restore_stage2(path, pm, new_start=frame_start, new_count=frame_count,
                                         current_ranges_abs=self._current_ranges_abs(pm, frame_start),
-                                        build_plan=build_stage2_plan)
+                                        build_plan=build_stage2_plan, points_mode=points)
         except _sc.Unserializable as exc:
             _swallowed("stage_checkpoint.py:restore_stage2", exc, "the cache is refused; Stage 2 runs")
             self._log(f"[StageCache] Stage 2 not used: {exc}")

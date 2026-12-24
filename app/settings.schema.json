@@ -56,6 +56,7 @@
     "verify_swap",
     "upright_remeasure",
     "prepass_landmark_filter",
+    "point_tracking",
     "process_priority",
     "output_image_format",
     "output_video_format",
@@ -1802,6 +1803,18 @@
       },
       "env": {
         "var": "ROOP_PREPASS_FILTER",
+        "kind": "value"
+      }
+    },
+    "point_tracking": {
+      "default": "off",
+      "type": "str",
+      "ui": {
+        "label": "Point tracking on covered faces",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_POINT_TRACKING",
         "kind": "value"
       }
     },

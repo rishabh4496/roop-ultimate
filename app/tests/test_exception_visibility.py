@@ -95,6 +95,7 @@ ACCEPTED_SILENT = {
     'roop/model_lifecycle.py': 4,
     'roop/nle_interchange.py': 1,
     'roop/ort_support.py': 3,
+    'roop/point_tracker.py': 1,                 # unavailable_reason returns the error; the caller prints it
     'roop/processors/Enhance_CodeFormer.py': 1,
     'roop/processors/Enhance_GPEN256Pro.py': 1,
     'roop/processors/Enhance_UltraMax.py': 1,

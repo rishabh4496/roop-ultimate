@@ -30,6 +30,7 @@ LOOK_CELLS = (14, 7)         # the lower face as so many grey cells
 LOOK_LIMIT = 20.0            # grey levels; 14 real clips: calm faces 1 to 14, a hand over the mouth 39 to 175
 _LOOK_STEPS = np.array([4, 6, 9, 13, 19, 28, 42, 63, 94, 141, 211])     # frames before and after that are compared
 JOIN, PAD = 20, 15
+LONG, JOINT = 150, 4         # frames after which tracking starts again on a clear frame, and how far inside a clear run
 SHARP_SIZE = 96
 _LOWER_FACE = slice(16, 21)  # nose tip, wings, mouth corners: lips and chin move when someone talks
 _HEAD_FRAMES = 30            # clear frames the head is fitted on
@@ -210,3 +211,21 @@ def stretches(hard: np.ndarray, clear: np.ndarray, first: int, join: int = JOIN,
         seen = tuple(int(f) + first for f in np.flatnonzero(clear[lo:hi + 1]) + lo)
         out.append(Stretch(lo + first, hi + first, a + first, b + first, seen))
     return out
+
+
+def split_long(stretch: Stretch, limit: int = LONG) -> List[Stretch]:
+    """A long stretch as several that meet on clear frames inside it, because tracked points drift with every frame.
+    Only frames well inside a clear run count: a clear one between hard ones may be a cover that nobody noticed."""
+    clear = set(stretch.clear)
+    inner = [f for f in stretch.clear if stretch.hard_first < f < stretch.hard_last
+             and all(g in clear for g in range(f - JOINT, f + JOINT + 1))]
+    cuts, start = [], stretch.hard_first
+    while stretch.hard_last - start > limit:
+        later = [f for f in inner if f > start]
+        if not later:
+            break
+        start = max([f for f in later if f <= start + limit] or later[:1])
+        cuts.append(start)
+    firsts, lasts = [stretch.first, *cuts], [*cuts, stretch.last]
+    return [Stretch(a, b, stretch.hard_first if i == 0 else a + 1, stretch.hard_last if i == len(cuts) else b - 1,
+                    tuple(f for f in stretch.clear if a <= f <= b)) for i, (a, b) in enumerate(zip(firsts, lasts))]

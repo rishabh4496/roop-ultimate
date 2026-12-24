@@ -35,7 +35,7 @@ head turns (`solve_visibility_weighted_similarity`).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional, Tuple
+from typing import Optional, Tuple
 
 import cv2
 import numpy as np
@@ -523,6 +523,11 @@ def solve_visibility_weighted_similarity(points: np.ndarray, visibility: np.ndar
     kps = project_head(params, head.kps)
     for i, group in enumerate(_KPS_POINTS):
         kps[i] += np.mean([trust[j] * off[j] for j in group], axis=0)
+    return head_solve(params, kps, trust, image_size)
+
+
+def head_solve(params: np.ndarray, kps: np.ndarray, trust: np.ndarray, image_size: int = 112) -> Optional[HeadSolve]:
+    """The angles and the crop matrix that go with a head position and its five points."""
     from roop.face_util import _decompose_projection, estimate_norm
     pose = _decompose_projection((np.exp(params[3]) * cv2.Rodrigues(params[:3])[0][:2]).T)
     if pose is None:

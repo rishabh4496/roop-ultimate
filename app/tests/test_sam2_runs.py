@@ -175,6 +175,6 @@ def test_batch_runs_sam2_after_stage2_in_temporal_mode_and_before_it_otherwise()
     s = _src('roop/procmgr_batch.py')
     assert s.count('self._run_sam2_prepass(') == 3                       # early (non-temporal), after Stage 2, fallback
     assert 'not is_awebp and not self._temporal_mode' in s
-    after_stage2 = s.index('_stage_cache.save_stage2(self')
+    after_stage2 = s.index('self._precompute_temporal(source_video')
     assert s.index('self._run_sam2_prepass(', after_stage2) > after_stage2
     assert s.index('self._run_sam2_prepass(', after_stage2) < s.index('_release_replayed_analysis', after_stage2)

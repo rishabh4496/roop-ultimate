@@ -93,6 +93,7 @@ UI_SETTINGS = (
     ('verify_swap', 'Swap outcome guard', 'Identity & tracking'),
     ('upright_remeasure', 'Upright re-measure (rolled faces)', 'Identity & tracking'),
     ('prepass_landmark_filter', 'Pre-pass landmark filter', 'Identity & tracking'),
+    ('point_tracking', 'Point tracking on covered faces', 'Identity & tracking'),
     ('process_priority', 'Process priority', 'Identity & tracking'),
     # Output
     ('output_image_format', 'Image format', 'Output'),
@@ -170,6 +171,7 @@ ENV_SETTINGS = (
     # Both read at USE time, once per pre-pass (TemporalFaceTracker.from_env, _build_temporal_faces).
     ('prepass_detect_interval', 'ROOP_PREPASS_DETECT_INTERVAL', 'value'),
     ('prepass_landmark_filter', 'ROOP_PREPASS_FILTER', 'value'),
+    ('point_tracking', 'ROOP_POINT_TRACKING', 'value'),
     # Read at USE time (ProcessMgr.initialize, once per render) -- see LIVE_ENV_SETTINGS.
     ('enhance_min_face_px', 'ROOP_ENHANCE_MIN_FACE_PX', 'value'),
     ('auto_bypass_restorer_native_swap', 'ROOP_AUTO_BYPASS_RESTORER_NATIVE_SWAP', 'bool'),
@@ -226,7 +228,7 @@ ENV_SETTINGS = (
 # re-export a value nothing reads again.
 LIVE_ENV_SETTINGS = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine',
                      'perf_pinned_buffers', 'temporal_step', 'enhance_min_face_px', 'auto_bypass_restorer_native_swap', 'temporal_smart_skip',
-                     'prepass_detect_interval', 'prepass_landmark_filter',
+                     'prepass_detect_interval', 'prepass_landmark_filter', 'point_tracking',
                      'identity_confidence_threshold', 'swap_identity_strength',
                      'track_hold_distance', 'occlusion_grace_frames', 'far_cheek_feather',
                      'dense_piecewise_warp', 'swap_contour_morph',
@@ -1506,6 +1508,9 @@ class Settings:
         # velocity-ramped EMA), zero_phase (the same, forward + backward) or one_euro (roop/one_euro_vec.py,
         # a zero-phase adaptive-cutoff 1-euro filter run over the whole track at once).
         self.prepass_landmark_filter = self.default_get(data, 'prepass_landmark_filter', 'adaptive')
+        # Follow 24 face points through covered, blurred or fast-turning moments (roop/point_stage.py):
+        # off, adaptive_fast (hard stretches), ultra (the same with a larger crop) or full_shot (every frame).
+        self.point_tracking = self.default_get(data, 'point_tracking', 'off')
         # Faces whose shorter detected-box side is under this many frame pixels
         # are pasted from the swap crop without running the restorer. 0 = off:
         # it changes how small faces look, so it is the user's opt-in.
@@ -1827,6 +1832,7 @@ class Settings:
             'temporal_step': self.temporal_step,
             'prepass_detect_interval': self.prepass_detect_interval,
             'prepass_landmark_filter': self.prepass_landmark_filter,
+            'point_tracking': self.point_tracking,
             'enhance_min_face_px': self.enhance_min_face_px,
             'auto_bypass_restorer_native_swap': self.auto_bypass_restorer_native_swap,
             'temporal_smart_skip': self.temporal_smart_skip,

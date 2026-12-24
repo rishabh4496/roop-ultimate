@@ -6287,7 +6287,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         rotation_action = None
         applied_rotation_action = None
         remeasured_rotation = False
-        if getattr(roop.globals, 'autorotate_faces', False) and getattr(target_face, 'bbox', None) is not None:
+        # A face placed by tracked points (roop/point_stage.py) stays there: finding it again would lose the correction.
+        if (getattr(roop.globals, 'autorotate_faces', False) and getattr(target_face, 'bbox', None) is not None
+                and not getattr(target_face, '_points_tracked', None)):
             _cand_action = self.rotation_action(target_face, plate)
             _already_upright = (target_face.get('_upright_rotation') if isinstance(target_face, dict)
                                 else getattr(target_face, '_upright_rotation', None))

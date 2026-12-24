@@ -18,6 +18,7 @@ for _p in (str(APP), str(APP / "tests")):
 import facegeom  # noqa: E402
 from roop import face_util, head_pose  # noqa: E402
 from roop import hard_spans as hs  # noqa: E402
+from roop import point_stage as ps  # noqa: E402
 from roop import point_tracker as pt  # noqa: E402
 from roop import visibility_alignment as va  # noqa: E402
 from roop.shot_feed import ArrayFeed  # noqa: E402
@@ -618,6 +619,342 @@ def test_directions_that_lag_cancel_out_between_their_clear_frames():
     assert got.anchors == (0, 59)
     off = max(np.abs(got.points[f] - truth(f)).max() for f in range(60))
     assert off < 0.05, off
+
+
+# ── task 5: the step in the pipeline ──────────────────────────────────────────────────────────────────
+
+SOURCES = {1: (0, None)}                          # track 1 is swapped with source 0
+N, HARD = 120, range(40, 80)
+
+
+def truth_at(f):
+    return dict(yaw=-15 + 0.25 * f, roll=-6 + 0.1 * f)
+
+
+def job_faces(n=N, hard=HARD, **kw):
+    """A slowly turning head. On `hard` today's lower-face points are wrong by a third of the eye distance."""
+    from insightface.app.common import Face
+    from roop.temporal_stabilizer import smooth_track
+    rng = np.random.default_rng(4)
+    wrong = lower_offset(range(16, 24), (0.0, 26.0))
+    faces = {}
+    for f in range(n):
+        pose = truth_at(f)
+        x = face_at(lower=wrong + rng.normal(0, 0.05, (24, 2)) if f in hard else None, **pose, _track_id=1,
+                    pose=np.array([0.0, pose["yaw"], pose["roll"]], np.float32), reuse_flow_warp=True, **kw)
+        for k in ("kps", "landmark_2d_106", "bbox"):
+            x[k] = np.asarray(x[k], np.float32)
+        x["landmark_3d_68"] = np.column_stack([x["landmark_2d_106"][:68], np.arange(68)]).astype(np.float32)
+        faces[f] = Face(**x)
+    smooth_track(faces, set(), 30.0, template="arcface", size=128, min_cutoff=1e6)     # as the pre-pass leaves them
+    return {f: [x] for f, x in faces.items()}
+
+
+class TrueTracker:
+    """Returns where the points really are; the lower ones as hidden on HARD, those of `blind` frames all hidden."""
+
+    def __init__(self, blind=(), shift=0.0):
+        self.blind, self.shift, self.seen = set(blind), shift, []
+
+    def track(self, feed, stretch, boxes, seeds, quality):
+        self.seen.append(stretch)
+        if not seeds:
+            return None
+        frames = range(stretch.first, stretch.last + 1)
+        points = np.array([view(own_head().points, truth_at(f)["yaw"], 0, truth_at(f)["roll"]) for f in frames])
+        vis = np.full(points.shape[:2], 0.95)
+        for i, f in enumerate(frames):
+            if f in HARD:
+                vis[i, va.LOWER] = 0.2
+                points[i] += self.shift
+            if f in self.blind:
+                vis[i] = 0.1
+        before = [f for f in seeds if f < stretch.hard_first - pt.EDGE] or sorted(seeds)[:1]
+        after = [f for f in seeds if f > stretch.hard_last + pt.EDGE] or sorted(seeds)[-1:]
+        return pt.PointTrack(stretch.first, points, vis, (vis < 0.5).mean(1), (max(before), min(after)))
+
+
+def run_step(faces, tracker=None, mode="adaptive_fast", going=lambda: True, cuts=(), sources=SOURCES):
+    jobs = ps.find(faces, sources, cuts, max(faces) + 1, mode)
+    return ps.run(jobs, None, tracker or TrueTracker(), going)
+
+
+def true_kps(f):
+    return view(own_head().kps, truth_at(f)["yaw"], 0, truth_at(f)["roll"])
+
+
+def frozen(faces, frames):
+    return {f: {k: np.array(v, copy=True) if isinstance(v, np.ndarray) else v for k, v in faces[f][0].items()}
+            for f in frames}
+
+
+def assert_same(faces, was):
+    for f, old in was.items():
+        assert faces[f][0].keys() == old.keys(), f
+        for k, v in old.items():
+            assert np.array_equal(faces[f][0][k], v) if isinstance(v, np.ndarray) else faces[f][0][k] == v, (f, k)
+
+
+def test_easy_frames_are_untouched():
+    faces = job_faces()
+    was = frozen(faces, [*range(0, 25), *range(95, N)])
+    report = run_step(faces)
+    assert report.stretches == 1 and report.corrected >= 40
+    assert_same(faces, was)
+
+
+def test_hard_frames_get_new_points_and_the_mark():
+    faces = job_faces()
+    off = np.abs(faces[60][0].kps - true_kps(60)).max()
+    run_step(faces)
+    for f in HARD:
+        x = faces[f][0]
+        assert np.abs(x.kps - true_kps(f)).max() < 1.0 < off / 10
+        assert x["_points_tracked"] is True and x["_stage2_geometry"] is True and not x["reuse_flow_warp"]
+        assert x.kps.dtype == np.float32 and x.pose.dtype == np.float32
+        assert np.abs(x.pose - (0, truth_at(f)["yaw"], truth_at(f)["roll"])).max() < 1.0
+        true = view(own_head().points, truth_at(f)["yaw"], 0, truth_at(f)["roll"])
+        assert np.abs(x.landmark_2d_106[list(va.POINT_106)] - true).max() < 1.5
+        assert np.array_equal(x.landmark_3d_68[:, 2], np.arange(68))
+
+
+def test_render_receives_exactly_the_written_points():
+    """The render places a face with the matrix the pre-pass smoothed, not with its points: both have to change."""
+    from types import SimpleNamespace
+    from roop import ProcessMgr as pm
+    faces = job_faces()
+    before = {f: faces[f][0]["_stabilized_affine"].copy() for f in range(N)}
+    run_step(faces)
+    for f in (30, 38, 60, 82):
+        seen = pm._copy_face_fields(faces[f][0])
+        pm.ProcessMgr._apply_stab(SimpleNamespace(), seen)
+        assert np.array_equal(seen.kps, faces[f][0].kps)
+        want = face_util.estimate_norm(seen.kps, 128)
+        got = np.asarray(seen["_stabilized_affine"])
+        corners = np.array([[200, 150, 1], [330, 160, 1], [260, 300, 1]], float)
+        assert np.abs(corners @ got.T - corners @ np.asarray(want).T).max() < 0.2, f
+    assert np.abs(before[60] - faces[60][0]["_stabilized_affine"]).max() > 0.01
+
+
+def test_a_tracked_face_is_not_measured_again_on_the_turned_picture():
+    source = (APP / "roop" / "ProcessMgr.py").read_text(encoding="utf-8")
+    start = source.index("remeasured_rotation = False")
+    assert "_points_tracked" in source[start:source.index("_cand_action", start)]
+
+
+def test_change_fades_in_and_out_from_the_clear_frames():
+    faces = job_faces()
+    old = {f: faces[f][0].kps.copy() for f in range(N)}
+
+    class Shifted(TrueTracker):
+        def track(self, *a):
+            t = super().track(*a)
+            t.points[:] += 6.0                     # the tracker sees the whole face 6 px further on every frame
+            return t
+    run_step(faces, Shifted())
+    change = np.array([np.abs(faces[f][0].kps[0] - old[f][0]).max() for f in range(N)])
+    full = change[45:75].mean()
+    assert full > 4
+    assert np.abs(np.diff(change)).max() <= full / 4
+    assert change[:25].max() == 0 and change[95:].max() == 0
+
+
+def test_unsolved_frames_are_carried_then_left_alone():
+    faces, short = job_faces(), range(50, 60)
+    run_step(faces, TrueTracker(blind=short))
+    assert max(np.abs(faces[f][0].kps - true_kps(f)).max() for f in short) < 4
+    faces = job_faces()
+    old = faces[60][0].kps.copy()
+    report = run_step(faces, TrueTracker(blind=range(41, 79)))
+    assert np.array_equal(faces[60][0].kps, old) and not faces[60][0].get("_points_tracked")
+    assert report.reasons["points hidden"] >= 8
+
+
+def test_result_on_the_other_face_is_refused():
+    faces = job_faces()
+    old = {f: faces[f][0].kps.copy() for f in HARD}
+    report = run_step(faces, TrueTracker(shift=400.0))
+    assert all(np.array_equal(faces[f][0].kps, old[f]) for f in HARD)
+    assert report.reasons["on another face"] == len(HARD)
+
+
+def test_stop_leaves_every_face_of_that_person_as_it_was():
+    faces = job_faces(300, [*range(40, 80), *range(200, 240)])
+    was = frozen(faces, range(300))
+    tracker = TrueTracker()
+    run_step(faces, tracker, going=lambda: len(tracker.seen) < 2)
+    assert len(tracker.seen) == 2
+    assert_same(faces, was)
+
+
+def test_no_clear_frame_keeps_todays_points_and_is_counted():
+    faces = job_faces(60, score=0.4)
+    was = frozen(faces, range(60))
+    report = run_step(faces)
+    assert_same(faces, was)
+    assert report.kept == 60 and report.reasons == {"no clear frame": 60}
+
+
+def test_only_people_who_are_swapped_are_tracked_and_faces_are_never_added():
+    faces = job_faces()
+    del faces[60]
+    run_step(faces)
+    assert 60 not in faces
+    tracker = TrueTracker()
+    run_step(job_faces(), tracker, sources={1: (None, None), 2: (0, None)})
+    assert tracker.seen == []
+
+
+def test_long_stretch_starts_again_on_clear_frames_inside_it():
+    clear = tuple([*range(0, 15), *range(120, 140), 200, *range(585, 600)])
+    pieces = hs.split_long(hs.Stretch(0, 599, 15, 584, clear))
+    assert len(pieces) == 2                                     # frame 200 alone may be a cover nobody noticed
+    a, b = pieces
+    assert a.first == 0 and a.last == b.first and 124 <= a.last <= 135 and b.last == 599
+    assert a.hard_first == 15 and a.hard_last == a.last - 1 and b.hard_first == b.first + 1 and b.hard_last == 584
+    short = hs.Stretch(0, 100, 15, 85, tuple(range(15)))
+    assert hs.split_long(short) == [short]
+    whole = hs.split_long(hs.Stretch(0, 999, 0, 999, tuple(range(1000))))
+    assert len(whole) >= 6 and all(p.last - p.first <= 150 for p in whole)
+
+
+class Manager:
+    """What `_run_point_stage` reads of the render's manager."""
+
+    def __init__(self, faces):
+        from roop.stage2_plan import build_stage2_plan
+        self._temporal_faces, self._track_source_map, self._shot_boundaries = faces, SOURCES, set()
+        self.stage2_frame_plan = build_stage2_plan(faces, SOURCES)[0]
+        self.sealed = []
+
+    def _seal_trajectory(self, *a, **k):
+        self.sealed.append(a)
+
+    def run(self, monkeypatch, tracker, setting="adaptive_fast", missing=None, start=0):
+        import roop.globals
+        from roop import shot_feed, vram_governor
+        from roop.procmgr_tracking import TrackingMixin
+        self.fed, self.closed = [], []
+
+        class Feed:
+            def __init__(feed, path, frame_start=0, frame_count=None, **kw):
+                self.fed.append((path, frame_start, frame_count))
+
+            def close(feed):
+                self.closed.append("feed")
+        tracker.close = lambda: self.closed.append("tracker")
+        monkeypatch.setenv("ROOP_POINT_TRACKING", setting)
+        monkeypatch.setattr(roop.globals, "processing", True)
+        monkeypatch.setattr(shot_feed, "VideoFeed", Feed)
+        monkeypatch.setattr(pt, "TapNextFaceTubeTracker", lambda size: self.fed.append(size) or tracker)
+        monkeypatch.setattr(pt, "unavailable_reason", lambda: missing)
+        monkeypatch.setattr(vram_governor, "admit_transient", lambda *a, **k: True)
+        TrackingMixin._run_point_stage(self, "clip.mp4", start, len(self._temporal_faces))
+
+
+def test_the_step_reads_the_trimmed_clip_and_renews_what_depends_on_the_faces(monkeypatch, capsys):
+    from roop.stage2_plan import build_stage2_plan
+    from roop.stage_cache import serialize_plan
+    pm, tracker = Manager(job_faces()), TrueTracker()
+    pm.run(monkeypatch, tracker, start=40)
+    assert pm.fed == [256, ("clip.mp4", 40, N)]                 # the feed counts from the trim, like the faces
+    assert [(s.hard_first, s.hard_last) for s in tracker.seen] == [(40, 80)]
+    assert pm._temporal_faces[60][0]["_points_tracked"] and pm._points_mode == "adaptive_fast"
+    fresh = build_stage2_plan(pm._temporal_faces, SOURCES)[0]
+    assert serialize_plan(pm.stage2_frame_plan, 0) == serialize_plan(fresh, 0) and pm.sealed == [(40, N)]
+    assert sorted(pm.closed) == ["feed", "tracker"]
+    assert capsys.readouterr().out.count("[Points]") == 1
+
+
+def test_ultra_uses_the_larger_crop(monkeypatch):
+    pm = Manager(job_faces())
+    pm.run(monkeypatch, TrueTracker(), "ultra")
+    assert pm.fed[0] == 384 and pm._points_mode == "ultra"
+
+
+def test_nothing_is_loaded_when_off_when_easy_or_without_the_model(monkeypatch, capsys):
+    for faces, setting, missing, ran, lines in ((job_faces(), "off", None, "off", 0),
+                                                (job_faces(hard=()), "adaptive_fast", None, "adaptive_fast", 1),
+                                                (job_faces(), "adaptive_fast", "not approved here", "off", 1)):
+        pm, was = Manager(faces), frozen(faces, range(N))
+        pm.run(monkeypatch, TrueTracker(), setting, missing)
+        assert pm.fed == [] and pm.sealed == [] and pm._points_mode == ran
+        assert_same(faces, was)
+        out = capsys.readouterr().out
+        assert out.count("[Points]") == lines and (missing or "") in out
+
+
+def test_tracker_error_keeps_todays_points_and_prints_one_points_line(monkeypatch, capsys):
+    class Broken(TrueTracker):
+        def track(self, *a):
+            raise RuntimeError("no luck")
+    pm = Manager(job_faces())
+    was = frozen(pm._temporal_faces, range(N))
+    pm.run(monkeypatch, Broken())
+    assert_same(pm._temporal_faces, was)
+    assert pm._points_mode == "failed" and sorted(pm.closed) == ["feed", "tracker"]
+    out = capsys.readouterr().out
+    assert out.count("[Points]") == 1 and "no luck" in out
+
+
+def test_a_dead_gpu_is_not_swallowed(monkeypatch):
+    from roop import gpu_recovery
+
+    class Dead(TrueTracker):
+        def track(self, *a):
+            raise RuntimeError("gone")
+    monkeypatch.setattr(gpu_recovery, "is_fatal_cuda_error", lambda e: True)
+    pm = Manager(job_faces())
+    with pytest.raises(RuntimeError, match="gone"):
+        pm.run(monkeypatch, Dead())
+    assert sorted(pm.closed) == ["feed", "tracker"]
+
+
+def test_batch_order_is_track_sam2_points_seal_save():
+    s = (APP / "roop" / "procmgr_batch.py").read_text(encoding="utf-8")
+    order = [s.index("self._precompute_temporal(source_video"),
+             s.index("self._run_sam2_prepass(", s.index("self._precompute_temporal(source_video")),
+             s.index("self._run_point_stage("), s.index("_stage_cache.save_stage2(self"),
+             s.index("_release_replayed_analysis(frame_count)")]
+    assert order == sorted(order)
+    assert "_points_mode != 'failed'" in s[order[2]:order[3]]
+
+
+def saved_and_restored(pm, path, mode, start=100, new_start=100, count=N):
+    from types import SimpleNamespace
+    from roop import stage_cache as sc
+    from roop.stage2_plan import build_stage2_plan
+    pm._temporal_covered, pm._track_assignments = N, {}
+    sc.write_stage2(str(path), pm, frame_start=start, frame_count=N, ranges_abs=None, plan=pm.stage2_frame_plan)
+    back = SimpleNamespace()
+    sc.restore_stage2(str(path), back, new_start=new_start, new_count=count, current_ranges_abs=None,
+                      build_plan=build_stage2_plan, points_mode=mode)
+    return back
+
+
+def test_resume_gives_the_same_points_as_a_fresh_run(monkeypatch, tmp_path):
+    pm = Manager(job_faces())
+    pm.run(monkeypatch, TrueTracker(), start=100)
+    back = saved_and_restored(pm, tmp_path / "a.npz", "adaptive_fast", new_start=130, count=N - 30)
+    assert back._points_mode == "adaptive_fast"
+    assert_same(back._temporal_faces, {f - 30: v for f, v in frozen(pm._temporal_faces, range(30, N)).items()})
+
+
+def test_resume_is_refused_for_an_old_record_or_another_mode(monkeypatch, tmp_path):
+    from roop import stage_cache as sc
+    pm = Manager(job_faces())
+    pm.run(monkeypatch, TrueTracker())
+    for other in ("off", "ultra"):
+        with pytest.raises(sc.Unserializable, match="point tracking"):
+            saved_and_restored(pm, tmp_path / "a.npz", other)
+    monkeypatch.setattr(sc, "FORMAT_VERSION", 1)
+    from types import SimpleNamespace
+    sc.write_stage2(str(tmp_path / "old.npz"), pm, frame_start=0, frame_count=N, ranges_abs=None,
+                    plan=pm.stage2_frame_plan)
+    monkeypatch.undo()
+    with pytest.raises(sc.Unserializable):
+        sc.restore_stage2(str(tmp_path / "old.npz"), SimpleNamespace(), new_start=0, new_count=N,
+                          current_ranges_abs=None, build_plan=None, points_mode="adaptive_fast")
 
 
 # ── the real network on a real face turned by known angles ────────────────────────────────────────────

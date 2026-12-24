@@ -46,7 +46,7 @@ def unavailable_reason() -> Optional[str]:
         return "no NVIDIA GPU"
     try:
         tracking_models.weight_path(tracking_models.TAPNEXTPP)
-    except Exception as exc:                 # blocked, missing or damaged: all mean "not on this PC"
+    except Exception as exc:                 # blocked, missing or damaged: the caller prints the reason
         return "%s: %s" % (type(exc).__name__, exc)
     return None
 

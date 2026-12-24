@@ -1073,18 +1073,20 @@ class BatchProcessingMixin:
                     self._seal_trajectory(frame_start, frame_count, restored=True)
                 if not _stage2_restored:
                     self._precompute_temporal(source_video, awebp_frames, frame_start, frame_end, frame_count)
-                    # Flushed the moment the pre-pass completes. Only a COMPLETE pre-pass is recorded: a
-                    # Stop ends the scan early (`processing` goes false) and a short scan is partial.
-                    if (_stage_cache is not None and sam2_p is None and not is_awebp
-                            and self._temporal_mode and self._temporal_faces and roop.globals.processing):
-                        if _stage_cache.save_stage2(self, frame_start=frame_start, frame_count=frame_count):
-                            # Recorded AFTER stage2 (recording stage2 drops a trajectory; this puts the new one in).
-                            _stage_cache.save_trajectory(getattr(self, '_trajectory', None))
                 # SAM 2 follows Stage 2 (the plan names the frames it may track) and runs BEFORE the analysis
                 # models are released below, since a run seeded by detection needs them. Its own failure is
                 # contained inside the helper; it must not read as a failed pre-pass.
                 if sam2_p is not None and not is_awebp:
                     self._run_sam2_prepass(sam2_p, source_video, frame_start, frame_end, frame_count)
+                if not _stage2_restored and not is_awebp:
+                    self._run_point_stage(source_video, frame_start, frame_count, sam2_p)
+                    # Recorded as soon as the faces are final. Only a COMPLETE pre-pass is recorded: a
+                    # Stop ends the scan early (`processing` goes false) and a short scan is partial.
+                    if (_stage_cache is not None and sam2_p is None and self._points_mode != 'failed'
+                            and self._temporal_mode and self._temporal_faces and roop.globals.processing):
+                        if _stage_cache.save_stage2(self, frame_start=frame_start, frame_count=frame_count):
+                            # Recorded AFTER stage2 (recording stage2 drops a trajectory; this puts the new one in).
+                            _stage_cache.save_trajectory(getattr(self, '_trajectory', None))
                 # `and self._temporal_mode`: the pre-pass turns itself off when it
                 # found nothing usable, and then its identity assignments are empty
                 # too — so fall through to the standalone track pass below rather
