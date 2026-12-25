@@ -2,25 +2,31 @@ import { postJSON } from '@engine/api';
 import { peopleOf } from '../studio/people';
 import { confirmFirst } from './ask';
 
-/** A readable summary of the target, people and source mapping a user is authorizing. */
-export function consentScope(job, studio) {
+/** The clip, the people in it and the [person, source] pairs a job works on. */
+function resolveScope(job, studio) {
   const payload = job?.payload || job || {};
-  const target = studio?.targets?.[studio.selectedTarget ?? 0] || {};
-  const targetName = job?.target_name || target.name || 'selected target';
   const targetId = payload.target_media_id || job?.target_media_id || studio?.targetMediaId || 'unknown';
   const selection = payload.processing_selection || {};
   const selectedPersonId = payload.selected_target_person_id || selection.target_person_id || studio?.selectedTargetPersonId;
   const allPersonIds = Array.isArray(payload.target_person_ids) ? payload.target_person_ids
     : (studio?.targetPersonIds || []);
   const personIds = selectedPersonId ? [selectedPersonId] : allPersonIds;
-  // Named as on screen; someone who is not in the open clip (a queued job) keeps their id.
-  const people = peopleOf(studio || {});
-  const nameOf = (id) => people.find((p) => !p.legacy && String(p.id) === String(id))?.name || id;
   const requestMapping = payload.target_person_source_mapping;
   const mapping = requestMapping && Object.keys(requestMapping).length ? requestMapping : (studio?.faceMapping || {});
   const entries = Object.entries(mapping);
   const selectedSourceId = payload.selected_source_id || selection.source_identity_id;
   if (!entries.length && selectedPersonId && selectedSourceId) entries.push([selectedPersonId, selectedSourceId]);
+  return { payload, targetId, personIds, entries, mode: payload.face_detection_mode || studio?.settings?.face_detection_mode || '' };
+}
+
+/** A readable summary of the target, people and source mapping a user is authorizing. */
+export function consentScope(job, studio) {
+  const { payload, targetId, personIds, entries } = resolveScope(job, studio);
+  const target = studio?.targets?.[studio.selectedTarget ?? 0] || {};
+  const targetName = job?.target_name || target.name || 'selected target';
+  // Named as on screen; someone who is not in the open clip (a queued job) keeps their id.
+  const people = peopleOf(studio || {});
+  const nameOf = (id) => people.find((p) => !p.legacy && String(p.id) === String(id))?.name || id;
   const pairs = entries.map(([personId, sourceId]) => {
     const sourceName = studio?.sourcesInfo?.find((item) => item.id === sourceId)?.name || sourceId;
     return `${nameOf(personId)} → ${sourceName}`;
@@ -46,6 +52,46 @@ export async function confirmAuthorization(operation, scopes, stale) {
     verb: 'Authorize', safe: true, stale,
   });
 }
+
+const REMEMBERED = 'roop.v2.authorized';
+let remembered = [];    // used when the browser gives no storage
+
+function readRemembered() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(REMEMBERED) || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch { return remembered; }
+}
+
+function writeRemembered(keys) {
+  remembered = keys.slice(-500);
+  try { window.localStorage.setItem(REMEMBERED, JSON.stringify(remembered)); } catch { /* kept for this page only */ }
+}
+
+/** One key per clip + person + source. Null when a part has no lasting id: that is asked every time. */
+function consentKeys(job, studio) {
+  const { targetId, entries, mode } = resolveScope(job, studio);
+  // With people picked, the mapping names everybody who is swapped. Any other mode can use every source on people it finds itself.
+  const picked = mode === 'Selected face' || mode === 'Selected people';
+  const everySource = (studio?.sourcesInfo || []).map((item) => item.id || 'memory-slot-');
+  const pairs = picked ? entries : [...entries, ['*', everySource]];
+  if (targetId === 'unknown' || !pairs.length
+    || pairs.some(([, source]) => !source?.length || [source].flat().some((id) => id.startsWith('memory-slot-')))) return null;
+  return pairs.map(([person, source]) => JSON.stringify([targetId, mode, person, source]));
+}
+
+/** The question for these jobs, asked once: a yes is remembered for exactly the same clip, person and source. */
+export async function confirmJobs(operation, jobs, studio, stale) {
+  const keys = jobs.map((job) => consentKeys(job, studio));
+  const known = new Set(readRemembered());
+  if (jobs.length && keys.every((list) => list?.every((key) => known.has(key)))) return true;
+  if (!await confirmAuthorization(operation, jobs.map((job) => consentScope(job, studio)), stale)) return false;
+  writeRemembered([...new Set([...readRemembered(), ...keys.flatMap((list) => list || [])])]);
+  return true;
+}
+
+/** Permission was withdrawn: ask again for everything. */
+export function forgetAuthorizations() { writeRemembered([]); }
 
 function stableObject(value) {
   if (Array.isArray(value)) return value.map(stableObject);
@@ -117,7 +163,7 @@ export async function authorizePreview(payload, studio) {
     await flushRevocations();
     if (ticket !== generation) return null;
     const superseded = () => ticket !== generation;
-    if (!await confirmAuthorization('creating a swapped preview', [consentScope({ payload }, studio)], superseded) || superseded()) return null;
+    if (!await confirmJobs('creating a swapped preview', [{ payload }], studio, superseded) || superseded()) return null;
 
     const result = await postJSON('/api/preview/authorize', { ...payload, consent_attested: true }, { timeout: 0 });
     const id = result?.preview_consent_id;

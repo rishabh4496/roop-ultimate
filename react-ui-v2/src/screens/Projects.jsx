@@ -3,6 +3,7 @@ import { FolderClock, Play, Trash2, Upload, ShieldCheck, ShieldOff, Loader2, Pan
 import { getJSON, postJSON, timeoutFor } from '@engine/api';
 import { useStudio } from '../engine/studio';
 import { useRun } from '../engine/run';
+import { forgetAuthorizations } from '../engine/consent';
 import { Panel } from '../fx/effects';
 import { notify } from '../ui/controls';
 import { askFirst } from '../ui/TwoStep';
@@ -173,6 +174,7 @@ export default function Projects() {
     const done = kind === 'consent/revoke' ? `Permission withdrawn for “${label}”` : '';
     try {
       const res = await postJSON(path, {}, { timeout: timeoutFor('POST', path) });
+      if (kind === 'consent/revoke') forgetAuthorizations();
       const warnings = Array.isArray(res?.warnings) ? res.warnings : [];
       setReasons((r) => ({ ...r, [p.id]: warnings.join('; ') }));
       if (warnings.length) notify(`Loaded with differences from when it was saved: ${warnings.join('; ')}`, 'warn');

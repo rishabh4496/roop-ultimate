@@ -94,6 +94,7 @@ ok('sweep payload carries the current token', sweepPreview.preview_consent_id ==
 const resumeCount = requests.filter((r) => r.path === '/api/resume').length;
 useRun.setState({ busy: '', progress: { ...useRun.getState().progress, processing: true, paused: true } });
 confirmAnswer = false;
+(await import('../src/engine/consent.js')).forgetAuthorizations();
 await useRun.getState().control('resume');
 ok('cancelled resume sends no request', requests.filter((r) => r.path === '/api/resume').length === resumeCount);
 confirmAnswer = true;
@@ -105,6 +106,7 @@ ok('confirmed resume sends consent_attested true', resume?.body?.consent_atteste
 const { useAsk, closeAsk } = await import('../src/engine/ask.js');
 const resumed = requests.filter((r) => r.path === '/api/resume').length;
 useRun.setState({ busy: '', progress: { ...useRun.getState().progress, processing: true, paused: true, started_at: 1 } });
+(await import('../src/engine/consent.js')).forgetAuthorizations();
 const swapRender = useAsk.subscribe(({ ask }) => { if (ask) useRun.setState({ progress: { ...useRun.getState().progress, started_at: 2 } }); });
 await useRun.getState().control('resume');
 swapRender();
@@ -121,6 +123,38 @@ closeAsk();
 const [oldId, freshId] = await Promise.all([old, fresh]);
 ok('a question about an old choice is not asked, and gives no permission', oldId === null && typeof freshId === 'string' && prompts.slice(before).filter((p) => p.startsWith('Authorize')).length === 1,
   JSON.stringify([oldId, freshId, prompts.slice(before)]));
+
+// One yes covers the preview, the render and a resume of the same clip, person and source; anything new is asked.
+const { confirmJobs, forgetAuthorizations } = await import('../src/engine/consent.js');
+forgetAuthorizations();
+useStudio.setState({ ...state, selectedSource: 0 });
+await useStudio.getState().setPreviewMode('swap');
+const asked = async (work) => { const n = prompts.length; const answer = await work(); return [prompts.length - n, answer]; };
+const job = (over = {}) => ({ target_media_id: 'target-1', face_detection_mode: 'Selected face', target_person_ids: ['person-1'], target_person_source_mapping: { 'person-1': 'source-1' }, ...over });
+const render = (over) => asked(() => confirmJobs('rendering this target', [job(over)], state));
+const same = (got, want) => JSON.stringify(got) === JSON.stringify(want);
+confirmAnswer = false;
+ok('a no is not remembered', same(await render(), [1, false]) && same(await render(), [1, false]));
+confirmAnswer = true;
+ok('the first preview asks', (await asked(() => useStudio.getState().requestPreview()))[0] === 1);
+await useStudio.getState().setPreviewMode('original');
+await useStudio.getState().setPreviewMode('swap');
+ok('swap off and on does not ask again', (await asked(() => useStudio.getState().requestPreview()))[0] === 0);
+confirmAnswer = false; // from here an unexpected question would answer no
+ok('the render of the same scope does not ask again', same(await render(), [0, true]));
+ok('swapping everybody instead of the picked person asks', same(await render({ face_detection_mode: 'All faces' }), [1, false]));
+ok('another clip asks', same(await render({ target_media_id: 'target-2' }), [1, false]));
+ok('another source asks', same(await render({ target_person_source_mapping: { 'person-1': 'source-2' } }), [1, false]));
+ok('one more person asks', same(await render({ target_person_ids: ['person-1', 'person-2'], target_person_source_mapping: { 'person-1': 'source-1', 'person-2': 'source-1' } }), [1, false]));
+ok('one new job in a queue asks', same(await asked(() => confirmJobs('starting the queue', [job(), job({ target_media_id: 'target-2' })], state)), [1, false]));
+confirmAnswer = true;
+const everybody = (extra) => asked(() => confirmJobs('rendering this target', [job({ face_detection_mode: 'All faces' })], { ...state, sourcesInfo: [...state.sourcesInfo, ...extra] }));
+ok('swapping everybody is remembered until a source is added', same(await everybody([]), [1, true]) && same(await everybody([]), [0, true])
+  && same(await everybody([{ id: 'source-3' }]), [1, true]));
+const slot = { target_person_source_mapping: { 'person-1': 'memory-slot-0' } };
+ok('a source without a lasting id is asked every time', same(await render(slot), [1, true]) && same(await render(slot), [1, true]));
+forgetAuthorizations();
+ok('withdrawn permission is asked again', same(await render(), [1, true]));
 
 globalThis.__RENDER_CHECK_FAILURES__ = failures;
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
