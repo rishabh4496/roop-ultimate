@@ -15,6 +15,10 @@ class TestGpuPreflight(unittest.TestCase):
     def setUp(self):
         gpu_preflight.clear_preflight_cache()
         self.addCleanup(gpu_preflight.clear_preflight_cache)
+        # These describe a card TensorRT may run on, whatever this machine has.
+        allowed = patch("roop.backend_manager.is_trt_allowed_for_device", return_value=True)
+        self.trt_allowed = allowed.start()
+        self.addCleanup(allowed.stop)
 
     def test_required_schema_keys_present(self):
         """Preflight must always return the exact required schema keys."""
@@ -128,6 +132,33 @@ class TestGpuPreflight(unittest.TestCase):
                         self.assertFalse(res["tensorrt_session_usable"])
                         self.assertEqual(res["active_provider"], "CUDAExecutionProvider")
                         self.assertEqual(res["failure_stage"], "tensorrt_initialization_failure")
+
+    def test_a_card_too_small_for_tensorrt_is_not_probed_with_it(self):
+        """Under 7 GB the provider is refused anyway, so start-up must not spend time and memory building it."""
+        self.trt_allowed.return_value = False
+        mock_ort = types.ModuleType("onnxruntime")
+        mock_ort.__file__ = "/env/site-packages/onnxruntime/__init__.py"
+        mock_ort.__version__ = "1.23.2"
+        mock_ort.get_available_providers = lambda: [
+            "TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"
+        ]
+        mock_session = MagicMock()
+        mock_session.get_providers.return_value = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        mock_ort.InferenceSession = MagicMock(return_value=mock_session)
+        mock_ort.SessionOptions = MagicMock()
+
+        with patch.dict(sys.modules, {"onnxruntime": mock_ort}), \
+                patch("torch.cuda.is_available", return_value=True), \
+                patch("torch.cuda.device_count", return_value=1), \
+                patch.object(gpu_preflight, "_check_tensorrt_dlls", return_value=True), \
+                patch("roop.device_profile.verify_route", return_value={"ok": True, "reason": ""}) as verify:
+            res = gpu_preflight.run_gpu_preflight(force_probe=True)
+        verify.assert_called_once_with("CUDAExecutionProvider")
+        self.assertEqual(mock_ort.InferenceSession.call_args.kwargs["providers"][0], "CUDAExecutionProvider")
+        self.assertEqual(mock_ort.InferenceSession.call_count, 1)
+        self.assertEqual(res["active_provider"], "CUDAExecutionProvider")
+        self.assertEqual(res["failure_stage"], "hardware_policy")
+        self.assertFalse(res["tensorrt_session_usable"])
 
     def test_tensorrt_session_construction_failure(self):
         """When InferenceSession constructor raises an exception."""

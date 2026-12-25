@@ -49,6 +49,9 @@ class OptionalStartupConfig(unittest.TestCase):
         modules = patch.dict("sys.modules", {"roop.runtime_optimizer": module})
         modules.start()
         self.addCleanup(modules.stop)
+        hardware = patch("settings.detect_hardware", return_value={"vram_gb": 0.0})
+        hardware.start()
+        self.addCleanup(hardware.stop)
 
     def run_startup(self):
         output = io.StringIO()

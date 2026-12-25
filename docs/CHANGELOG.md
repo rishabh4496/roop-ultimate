@@ -7,6 +7,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-25
 
+- **Graphics cards under 7 GB have their own settings profile.** The shipped `default_config.yaml` is a 12 GB desktop's, and its explicit values switched off
+  the engine's own rules for small cards. On a card with less than 7 GB of measured video memory (the name does not count) the first start now sets the provider
+  to CUDA, swaps one face at a time, and leaves decoding and the model pools to the automatic rules. It is done once, the log names what changed, and later
+  choices stay. Swap model, enhancer and output are not touched, and a card with 7 GB or more gets no change. Moving the config to a bigger card undoes it.
+  Start-up no longer builds a TensorRT test session there (the provider is refused below 7 GB anyway), and the check before a render and the job log now say
+  when the chosen enhancer is left out on such a card. Before, it was dropped with a line in the console only.
 - **"Find angles" looks at the whole clip.** It stopped early: the last fifth of a 300-frame clip and half of a 239-frame one were never searched. The 120
   frames it looks at are now spread from the first to the last one.
 - **A head that is upside down and seen from the side is read right.** The detector took it for an upright face with the eyes at the chin, so the swap stayed away
