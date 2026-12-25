@@ -150,14 +150,22 @@ class TestGpuPreflight(unittest.TestCase):
         with patch.dict(sys.modules, {"onnxruntime": mock_ort}), \
                 patch("torch.cuda.is_available", return_value=True), \
                 patch("torch.cuda.device_count", return_value=1), \
-                patch.object(gpu_preflight, "_check_tensorrt_dlls", return_value=True), \
+                patch("sys.platform", "win32"), \
+                patch.object(gpu_preflight, "_check_tensorrt_dlls", return_value=False), \
                 patch("roop.device_profile.verify_route", return_value={"ok": True, "reason": ""}) as verify:
             res = gpu_preflight.run_gpu_preflight(force_probe=True)
         verify.assert_called_once_with("CUDAExecutionProvider")
         self.assertEqual(mock_ort.InferenceSession.call_args.kwargs["providers"][0], "CUDAExecutionProvider")
         self.assertEqual(mock_ort.InferenceSession.call_count, 1)
         self.assertEqual(res["active_provider"], "CUDAExecutionProvider")
-        self.assertEqual(res["failure_stage"], "hardware_policy")
+        # CUDA is the normal route there: nothing failed, so nothing may report the machine as degraded.
+        self.assertIsNone(res["failure_stage"])
+        self.assertIsNone(res["failure_reason"])
+        with patch("roop.gpu_preflight.get_preflight_result", return_value=res):
+            from roop.startup_state_machine import PhaseStatus, execute_ort_preflight
+            self.assertEqual(execute_ort_preflight().status, PhaseStatus.SUCCESS)
+            from roop.runtime_diagnostics import collect_runtime_diagnostics
+            self.assertNotIn("TensorRT probe fell back", str(collect_runtime_diagnostics()))
         self.assertFalse(res["tensorrt_session_usable"])
 
     def test_tensorrt_session_construction_failure(self):

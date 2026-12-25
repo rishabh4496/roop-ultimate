@@ -182,6 +182,8 @@ def collect_runtime_diagnostics() -> Tuple[Dict[str, Any], int]:
         preflight = get_preflight_result()
         if preflight.get("active_provider") == "TensorrtExecutionProvider" and preflight.get("tensorrt_session_usable"):
             trt_session_result = "verified active"
+        elif preflight.get("active_provider") == "CUDAExecutionProvider" and not preflight.get("failure_reason"):
+            trt_session_result = "not tested: this graphics card uses CUDA"
         elif preflight.get("active_provider") == "CUDAExecutionProvider":
             trt_session_result = f"fell back to CUDA ({preflight.get('failure_reason') or 'initialization failed'})"
             if trt_pkg == "installed":

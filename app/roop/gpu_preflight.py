@@ -234,8 +234,8 @@ def run_gpu_preflight(force_probe: bool = False) -> Dict[str, Any]:
     from roop.backend_manager import is_trt_allowed_for_device
     if has_trt_ep and cuda_device_ok and not is_trt_allowed_for_device():
         # canonical_provider_decision refuses it below 7 GB whatever this probe says; building it only costs start-up time.
-        result["failure_stage"] = "hardware_policy"
-        result["failure_reason"] = "TensorRT is not used on a graphics card with less than 7 GB; CUDA runs instead"
+        # Not a failure (its missing DLLs are not one either): CUDA is the normal route there.
+        result["failure_stage"] = result["failure_reason"] = None
     elif has_trt_ep and cuda_device_ok and trt_dlls_ok:
         try:
             sess_opts = ort.SessionOptions()

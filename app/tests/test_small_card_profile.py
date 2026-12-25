@@ -83,6 +83,12 @@ def test_start_up_exports_the_profile_before_the_engine_is_imported():
     source = open(os.path.join(APP, 'run.py'), encoding='utf-8').read()
     assert source.index('apply_hardware_profile(cfg') < source.index('RuntimeOptimizer(settings=cfg)')
 
+def test_the_enhancer_note_cannot_fail_a_finished_render(monkeypatch):
+    api = pytest.importorskip('api')
+    from roop import runtime_optimizer
+    monkeypatch.setattr(runtime_optimizer, 'shared_hardware_profile', lambda *_: (_ for _ in ()).throw(RuntimeError('driver gone')))
+    assert api._enhancer_dropped('Restore Ultra') == ''
+
 
 def load_tests(loader, tests, pattern):
     """Expose this module's bare `test_*` functions to `unittest discover`."""

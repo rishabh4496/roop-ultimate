@@ -7090,8 +7090,9 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         for _line in (getattr(roop_globals, "last_needs_review", None) or []):
             _push_log(_line, force=True)
 
-        if _enhancer_dropped(enhancer):
-            _push_log(_enhancer_dropped(enhancer), force=True)
+        _dropped_note = _enhancer_dropped(enhancer)
+        if _dropped_note:
+            _push_log(_dropped_note, force=True)
 
         # Stage 4 (roop/finalize_output.py): a render whose output failed verification is a FAILED job, not a
         # COMPLETED one. The intermediate video was kept; the post-passes below would run on a missing file.
@@ -7671,9 +7672,13 @@ _FACEMGR_DETECTORS = ["scrfd", "retinaface", "retinaface_r50", "yoloface", "yune
 
 def _enhancer_dropped(enhancer):
     """The sentence for the user when this graphics card renders without `enhancer`; '' when it runs."""
-    from roop.runtime_optimizer import shared_hardware_profile, small_card_enhancer_policy
-    hardware = shared_hardware_profile(getattr(roop_globals, "cuda_device_id", 0) or 0)
-    if not small_card_enhancer_policy(hardware, enhancer)["changed"]:
+    try:
+        from roop.runtime_optimizer import shared_hardware_profile, small_card_enhancer_policy
+        hardware = shared_hardware_profile(getattr(roop_globals, "cuda_device_id", 0) or 0)
+        if not small_card_enhancer_policy(hardware, enhancer)["changed"]:
+            return ""
+    except Exception as _e:     # only a note: it must never fail a render that is already finished
+        _swallowed("api.py:_enhancer_dropped", _e, "note left out")
         return ""
     return f"{enhancer} is left out on this graphics card: it has less than 7 GB of memory. The faces are swapped without it."
 
