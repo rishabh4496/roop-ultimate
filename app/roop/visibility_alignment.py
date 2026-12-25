@@ -150,6 +150,70 @@ def compose_similarity(scale: float, deg: float, t: np.ndarray) -> np.ndarray:
                      [scale * np.sin(a), scale * np.cos(a), t[1]]], np.float32)
 
 
+def alignment_condition(M: np.ndarray) -> float:
+    """Condition number of an affine's linear part, or infinity when invalid."""
+    try:
+        A = np.asarray(M, np.float64).reshape(2, 3)[:, :2]
+        if not np.isfinite(A).all():
+            return float("inf")
+        sv = np.linalg.svd(A, compute_uv=False)
+        return float(sv[0] / sv[-1]) if sv[-1] > 1e-12 else float("inf")
+    except (TypeError, ValueError, np.linalg.LinAlgError):
+        return float("inf")
+
+
+def regularize_alignment(M: np.ndarray, max_condition: float = 2.5) -> Optional[np.ndarray]:
+    """Return a finite, positive-determinant affine with bounded conditioning."""
+    try:
+        raw = np.asarray(M).reshape(2, 3)
+        A = np.asarray(raw, np.float64).copy()
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(A).all():
+        return None
+    linear = A[:, :2]
+    det = float(np.linalg.det(linear))
+    condition = alignment_condition(A)
+    if det > 1e-4 and condition <= max_condition:
+        return raw.copy()
+    try:
+        U, singular, Vt = np.linalg.svd(linear)
+    except np.linalg.LinAlgError:
+        return None
+    rotation = U @ Vt
+    if float(np.linalg.det(rotation)) < 0.0:
+        U[:, -1] *= -1.0
+        rotation = U @ Vt
+    scale = max(float(np.sqrt(max(singular[0] * singular[-1], 0.0))), 0.0101)
+    A[:, :2] = scale * rotation
+    return A.astype(np.float32)
+
+
+def blend_similarity(previous: np.ndarray, current: np.ndarray, amount: float) -> np.ndarray:
+    """Interpolate two crop transforms by scale, shortest rotation and translation."""
+    a = np.asarray(previous, np.float64).reshape(2, 3)
+    b = np.asarray(current, np.float64).reshape(2, 3)
+    amount = float(np.clip(amount, 0.0, 1.0))
+    def polar(M):
+        A = M[:, :2]
+        U, singular, Vt = np.linalg.svd(A)
+        R = U @ Vt
+        if np.linalg.det(R) < 0:
+            U[:, -1] *= -1.0
+            R = U @ Vt
+        return float(np.sqrt(max(singular[0] * singular[-1], 1e-12))), \
+            float(np.degrees(np.arctan2(R[1, 0], R[0, 0])))
+    sa, aa = polar(a)
+    sb, ab = polar(b)
+    delta = (ab - aa + 180.0) % 360.0 - 180.0
+    scale = float(np.exp((1.0 - amount) * np.log(sa) + amount * np.log(sb)))
+    angle = np.radians(aa + amount * delta)
+    out = np.array([[scale * np.cos(angle), -scale * np.sin(angle), 0.0],
+                    [scale * np.sin(angle), scale * np.cos(angle), 0.0]], np.float64)
+    out[:, 2] = (1.0 - amount) * a[:, 2] + amount * b[:, 2]
+    return out.astype(np.float32)
+
+
 def _lmeds_similarity(ref: np.ndarray, cur: np.ndarray, w: np.ndarray,
                       samples: int = 160) -> Tuple[Optional[np.ndarray], float]:
     """Least-median-of-squares similarity from two-point samples (deterministic).
@@ -189,6 +253,10 @@ def consensus_transform(ref_pts: np.ndarray, cur_pts: np.ndarray, w: np.ndarray,
     ref = np.asarray(ref_pts, np.float32).reshape(-1, 2)
     cur = np.asarray(cur_pts, np.float32).reshape(-1, 2)
     wt = np.asarray(w, np.float32).reshape(-1).copy()
+    # The two-point LMedS start is only a seed. Never let it escape as a
+    # solved transform when the visible weighted support is underdetermined.
+    if weighted_similarity(ref, cur, wt) is None:
+        return None
     M, med = _lmeds_similarity(ref, cur, wt)
     if M is None:
         return weighted_similarity(ref, cur, wt)

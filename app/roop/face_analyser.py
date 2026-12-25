@@ -316,7 +316,9 @@ def profile_stable_anchor_alignment(
     mode: str = "arcface",
     yaw_degrees: float = 0.0,
     landmarks_68: Optional[np.ndarray] = None,
-    face: Any = None
+    face: Any = None,
+    weights: Optional[np.ndarray] = None,
+    sar: Optional[float] = None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """3-Point Stable Anchor Alignment & virtual landmark synthesis for profiles."""
     from roop.face_util import swap_template_points
@@ -368,7 +370,7 @@ def profile_stable_anchor_alignment(
     dst_chin = np.array([float(dst_5[2, 0]), dst_chin_y], dtype=np.float32)
     src_3 = np.array([vis_eye, nose_tip, chin], dtype=np.float32)
     dst_3 = np.array([dst_vis_eye, dst_nose, dst_chin], dtype=np.float32)
-    M = weighted_umeyama_alignment(src_3, dst_3)
+    M = weighted_umeyama_alignment(src_3, dst_3, weights=weights, sar=sar)
     scales = np.linalg.norm(M[:, :2], axis=1)
     if abs(scales[0] - scales[1]) > 1e-3 or not np.isfinite(scales).all():
         s = float((scales[0] + scales[1]) * 0.5) if np.isfinite(scales).all() and min(scales) > 1e-6 else 1.0
@@ -385,28 +387,126 @@ def profile_aware_umeyama_alignment(
     yaw_degrees: float = 0.0,
     pitch_degrees: float = 0.0,
     landmarks_68: Optional[np.ndarray] = None,
-    face: Any = None
+    face: Any = None,
+    mode: str = "arcface",
+    weights: Optional[np.ndarray] = None,
+    sar: Optional[float] = None,
 ) -> Tuple[np.ndarray, str]:
     """Adaptive Profile-Aware Alignment Solver."""
     from roop.face_util import swap_template_points
-    base_dst_5 = swap_template_points(image_size, "arcface")
+    base_dst_5 = swap_template_points(image_size, mode)
     kps_5 = np.asarray(kps, dtype=np.float32).reshape(5, 2)
+    w5 = None if weights is None else np.asarray(weights, dtype=np.float64).reshape(5)
     yaw = float(yaw_degrees)
     pitch = float(pitch_degrees)
     abs_yaw = abs(yaw)
     abs_pitch = abs(pitch)
     if abs_yaw < 45.0 and abs_pitch < 30.0:
-        return weighted_umeyama_alignment(kps_5, base_dst_5, weights=None), "five_point"
+        return weighted_umeyama_alignment(kps_5, base_dst_5, weights=w5, sar=sar), "five_point"
     if abs_yaw >= 45.0:
+        w3 = None if w5 is None else np.array([
+            w5[0 if yaw >= 0.0 else 1], w5[2], min(w5[3], w5[4])], dtype=np.float64)
         M, _ = profile_stable_anchor_alignment(
-            kps_5, image_size=image_size, mode="arcface",
-            yaw_degrees=yaw, landmarks_68=landmarks_68, face=face
+            kps_5, image_size=image_size, mode=mode,
+            yaw_degrees=yaw, landmarks_68=landmarks_68, face=face, weights=w3, sar=sar
         )
         return M, "profile_3pt"
     gamma = float(np.clip((abs_pitch - 30.0) / 30.0, 0.0, 1.0))
-    weights = np.ones(5, dtype=np.float64)
-    weights[2] = 2.0 + 1.0 * gamma
-    return weighted_umeyama_alignment(kps_5, base_dst_5, weights=weights), "five_point"
+    pitch_weights = np.ones(5, dtype=np.float64) if w5 is None else w5.copy()
+    pitch_weights[2] *= 2.0 + gamma
+    return weighted_umeyama_alignment(kps_5, base_dst_5, weights=pitch_weights, sar=sar), "five_point"
+
+
+def _alignment_value(face: Any, name: str):
+    return face.get(name) if isinstance(face, dict) else getattr(face, name, None)
+
+
+def _effective_alignment_weights(kps: np.ndarray, face: Any, yaw: float, pitch: float,
+                                 predicted: Optional[np.ndarray], matrix: Optional[np.ndarray],
+                                 template: np.ndarray, sar: float) -> np.ndarray:
+    """Combine per-point confidence, occlusion, anatomy and prior-motion evidence."""
+    import roop.visibility_alignment as va
+
+    confidence = _alignment_value(face, "landmark_visibility")
+    try:
+        weights = np.clip(np.nan_to_num(np.asarray(confidence, np.float64).reshape(5)), 0.0, 1.0)
+    except (TypeError, ValueError):
+        weights = np.ones(5, np.float64)
+    try:
+        occ = float(_alignment_value(face, "occlusion_ratio") or 0.0)
+    except (TypeError, ValueError):
+        occ = 0.0
+    occ = float(np.clip(occ, 0.0, 1.0)) if np.isfinite(occ) else 0.0
+    weights *= 1.0 - occ
+
+    mask = _alignment_value(face, "_ext_fg_mask")
+    if mask is not None:
+        try:
+            foreground = np.asarray(mask)
+            if foreground.ndim == 3:
+                foreground = np.max(foreground, axis=2)
+            if foreground.ndim == 2 and foreground.size:
+                weights[va.sample_probability(foreground.astype(np.float32), kps) >= 0.5] = 0.0
+        except (TypeError, ValueError):
+            pass
+
+    iod = float(np.linalg.norm(kps[1] - kps[0]))
+    if iod > 1e-4 and abs(yaw) <= 45.0 and abs(pitch) <= 35.0:
+        angle = np.arctan2(kps[1, 1] - kps[0, 1], kps[1, 0] - kps[0, 0])
+        rotation = np.array([[np.cos(angle), np.sin(angle)], [-np.sin(angle), np.cos(angle)]])
+        upright = (kps - kps.mean(axis=0)) @ rotation.T
+        if upright[1, 0] - upright[0, 0] < 0.15 * iod:
+            weights[:2] = 0.0
+        if abs(yaw) <= 35.0 and abs(pitch) <= 30.0:
+            if float(np.mean(upright[3:5, 1])) <= upright[2, 1] + 0.05 * iod:
+                weights[3:5] = 0.0
+            if upright[4, 0] - upright[3, 0] < -0.15 * iod:
+                weights[3:5] = 0.0
+
+    prior = va.regularize_alignment(matrix) if matrix is not None else None
+    if prior is not None and iod > 1e-4 and abs(yaw) <= 35.0:
+        try:
+            from roop.visibility_alignment import apply
+            inv_prior = cv2.invertAffineTransform(prior)
+            expected = apply(inv_prior, template)
+            expected_iod = float(np.linalg.norm(expected[1] - expected[0]))
+            if expected_iod > 1e-4:
+                ratio = iod / expected_iod
+                if ratio < 0.55 or ratio > 1.8:
+                    weights[:2] *= 0.25
+            # A stable crop is a per-frame motion prior. Large isolated residuals are
+            # down-weighted only on near-frontal frames, where pose does not explain them.
+            if occ > 0.0 or np.any(weights < 0.999):
+                residual = np.linalg.norm(kps - expected, axis=1)
+                limit = max(8.0, 0.35 * iod)
+                weights *= np.minimum(1.0, (limit / np.maximum(residual, 1e-6)) ** 2)
+        except (ValueError, np.linalg.LinAlgError):
+            pass
+    return np.clip(np.nan_to_num(weights), 0.0, 1.0)
+
+
+def _fit_alignment(kps: np.ndarray, template: np.ndarray, weights: np.ndarray,
+                   sar: float) -> Optional[np.ndarray]:
+    import roop.visibility_alignment as va
+
+    source = np.asarray(kps, np.float64).reshape(5, 2).copy()
+    if abs(sar - 1.0) > 0.005:
+        source[:, 0] *= sar
+    matrix = va.consensus_transform(source, template, weights)
+    if matrix is not None and abs(sar - 1.0) > 0.005:
+        matrix[:, 0] *= sar
+    return matrix
+
+
+def _safe_bbox_alignment(kps: np.ndarray, bbox: np.ndarray, template: np.ndarray) -> np.ndarray:
+    center = (np.asarray(bbox, np.float64).reshape(2, 2).mean(axis=0))
+    span = max(float(np.max(np.ptp(np.asarray(template, np.float64), axis=0))), 1.0)
+    extent = max(float(np.max(np.asarray(bbox, np.float64).reshape(2, 2)[1] -
+                               np.asarray(bbox, np.float64).reshape(2, 2)[0])), 1.0)
+    scale = span / extent
+    destination = np.asarray(template, np.float64).mean(axis=0)
+    return np.array([[scale, 0.0, destination[0] - scale * center[0]],
+                     [0.0, scale, destination[1] - scale * center[1]]], np.float32)
 
 
 def compute_composite_inverse(
@@ -433,43 +533,150 @@ def canonicalize_face_alignment(image: Frame, face: Any, image_size: int, mode: 
                                 dst: Optional[np.ndarray] = None, matrix=None,
                                 weights=None, predicted=None, sar=None):
     """Align once to the swap model's training template, returning ``(aligned, paste_matrix, info)``."""
+    import roop.visibility_alignment as va
+    from roop.face_util import swap_template_points
+
     def _value(name):
-        return face.get(name) if isinstance(face, dict) else getattr(face, name, None)
+        return _alignment_value(face, name)
+
     kps = np.asarray(_value('kps'), dtype=np.float32).reshape(5, 2)
-    bbox = np.asarray(_value('bbox'), dtype=np.float32).reshape(4)
+    raw_bbox = _value('bbox')
+    if raw_bbox is None or not np.isfinite(np.asarray(raw_bbox, np.float64)).all():
+        good = kps[np.isfinite(kps).all(axis=1)]
+        raw_bbox = (np.concatenate([good.min(axis=0), good.max(axis=0)]) if len(good)
+                    else np.array([0.0, 0.0, float(image_size), float(image_size)]))
+    bbox = np.asarray(raw_bbox, dtype=np.float32).reshape(4)
     _, roll_deg = compute_canonical_roll_angle(kps)
     center = ((float(bbox[0]) + float(bbox[2])) * 0.5,
               (float(bbox[1]) + float(bbox[3])) * 0.5)
     R, inv_R, applied = build_canonical_rotation_matrix(center, roll_deg, threshold_deg=45.0)
     yaw, pitch = face_yaw_pitch(face)
-    qual_info = {}
-    if matrix is None:
-        paste_matrix = estimate_norm(
-            kps, image_size, mode, sar=sar, weights=weights, predicted=predicted)
-        if weights is not None:
-            from roop.visibility_alignment import qualify_alignment
-            from roop.face_util import swap_template_points
-            _dst = swap_template_points(image_size, mode)
-            _k_eval = np.asarray(kps, dtype=np.float64).copy()
-            _sar_raw = getattr(roop.globals, "video_sar", 1.0) if sar is None else sar
+    adaptive_yaw, adaptive_pitch = _value('_adaptive_yaw'), _value('_adaptive_pitch')
+    try:
+        if adaptive_yaw is not None and adaptive_pitch is not None:
+            ay, ap = float(adaptive_yaw), float(adaptive_pitch)
+            if np.isfinite((ay, ap)).all():
+                yaw, pitch = ay, ap
+    except (TypeError, ValueError):
+        pass
+    try:
+        sar_value = float(getattr(roop.globals, "video_sar", 1.0) if sar is None else sar)
+        if not np.isfinite(sar_value) or sar_value <= 0.0:
+            sar_value = 1.0
+    except (TypeError, ValueError):
+        sar_value = 1.0
+    template = swap_template_points(image_size, mode).astype(np.float32)
+    use_visibility = (weights is not None or
+                      bool(getattr(roop.globals, "occlusion_weighted_alignment", True)))
+    active_weights = None
+    predicted_mask = np.zeros(5, bool)
+    if predicted is not None:
+        try:
+            predicted_mask = np.asarray(predicted, bool).reshape(5)
+        except (TypeError, ValueError):
+            predicted_mask = np.zeros(5, bool)
+    if use_visibility:
+        if weights is None:
+            active_weights = _effective_alignment_weights(
+                kps, face, yaw, pitch, predicted_mask, matrix, template, sar_value)
+        else:
             try:
-                _sar_val = float(_sar_raw)
-                if not np.isfinite(_sar_val) or _sar_val <= 0.0:
-                    _sar_val = 1.0
+                active_weights = np.clip(np.nan_to_num(np.asarray(weights, np.float64).reshape(5)), 0.0, 1.0)
             except (TypeError, ValueError):
-                _sar_val = 1.0
-            if abs(_sar_val - 1.0) > 0.005:
-                _k_eval[:, 0] *= _sar_val
-            _q = qualify_alignment(_k_eval, weights, _dst, predicted=predicted)
-            qual_info = {
-                'alignment_qualified': not _q.fallback,
-                'alignment_fallback': bool(_q.fallback),
-                'alignment_reason': str(_q.reason),
-                'alignment_visible_support': int(_q.visible_support),
-                'alignment_predicted_support': int(_q.predicted_support),
-            }
-    else:
+                active_weights = np.ones(5, np.float64)
+        active_weights[predicted_mask] *= 0.35
+
+    # Keep the existing path byte-for-byte when there is no visibility evidence
+    # to improve the fit. Dense points opt large-pose faces into the 3D fallback.
+    clear = (active_weights is not None and np.all(active_weights >= 0.999)
+             and not predicted_mask.any())
+    dense106 = _value('landmark_2d_106')
+    dense68 = _value('landmark_3d_68')
+    has_dense = ((dense106 is not None and np.asarray(dense106).size >= 212)
+                 or (dense68 is not None and np.asarray(dense68).size >= 136))
+    legacy_clear = clear and (abs(yaw) <= 35.0 or not has_dense)
+    alignment_kind = 'five_point'
+    alignment_reason = 'unweighted fast path'
+    if matrix is not None and legacy_clear:
         paste_matrix = matrix
+    elif matrix is None and legacy_clear:
+        paste_matrix = estimate_norm(kps, image_size, mode, sar=sar_value)
+    elif not use_visibility:
+        paste_matrix = matrix if matrix is not None else estimate_norm(kps, image_size, mode, sar=sar_value)
+        alignment_reason = 'visibility weighting disabled'
+    else:
+        from roop.visibility_alignment import blend_similarity
+
+        support = int(np.count_nonzero(active_weights > 0.25))
+        primary = _fit_alignment(kps, template, active_weights, sar_value)
+        dense = None
+        if abs(yaw) > 45.0 or support < 3 or primary is None:
+            try:
+                from roop.point_stage import solve_face_alignment
+                dense = solve_face_alignment(
+                    face, image_size, mode=mode, sar=sar_value,
+                    ext_fg_mask=_value('_ext_fg_mask'),
+                    landmark_visibility=_value('landmark_visibility'))
+            except Exception as _degrade_error:
+                _swallowed("roop/face_analyser.py:dense_alignment", _degrade_error,
+                            "five-point alignment fallback continued")
+        dense_matrix = None
+        if dense is not None:
+            dense_weights = np.ones(5, np.float64)
+            dense_matrix = _fit_alignment(dense.kps, template, dense_weights, sar_value)
+
+        profile = None
+        if dense_matrix is None and (support < 3 or primary is None) and abs(yaw) >= 45.0:
+            try:
+                lm68 = _value('landmark_3d_68')
+                lm68 = None if lm68 is None else np.asarray(lm68, np.float32).reshape(-1, 3)[:, :2]
+                profile, profile_kind = profile_aware_umeyama_alignment(
+                    kps, image_size=image_size, yaw_degrees=yaw, pitch_degrees=pitch,
+                    landmarks_68=lm68, face=face, mode=mode, weights=active_weights, sar=sar_value)
+                alignment_kind = profile_kind
+            except Exception as _degrade_error:
+                _swallowed("roop/face_analyser.py:profile_alignment", _degrade_error,
+                            "safe crop fallback continued")
+
+        candidate = primary
+        if dense_matrix is not None:
+            if primary is not None and abs(yaw) > 35.0:
+                dense_amount = float(np.clip((abs(yaw) - 35.0) / 20.0, 0.0, 1.0))
+                candidate = blend_similarity(primary, dense_matrix, dense_amount)
+                alignment_kind = 'dense_106_3d' if dense_amount >= 0.5 else 'five_point'
+            elif primary is None or abs(yaw) > 45.0:
+                candidate = dense_matrix
+                alignment_kind = 'dense_106_3d'
+        elif candidate is None:
+            candidate = profile
+
+        prior = va.regularize_alignment(matrix) if matrix is not None else None
+        candidate = va.regularize_alignment(candidate) if candidate is not None else None
+        if candidate is not None and prior is not None:
+            occlusion = float(np.clip(float(_value('occlusion_ratio') or 0.0), 0.0, 1.0))
+            prior_amount = float(np.clip(0.15 + 0.50 * occlusion + 0.04 * (5 - support), 0.15, 0.80))
+            paste_matrix = blend_similarity(prior, candidate, 1.0 - prior_amount)
+            alignment_reason = 'visibility fit blended with stabilized prior'
+        elif candidate is not None:
+            paste_matrix = candidate
+            alignment_reason = 'visibility-weighted fit'
+        elif prior is not None:
+            paste_matrix = prior
+            alignment_kind = 'stabilized_fallback'
+            alignment_reason = 'insufficient visible landmarks; retained stabilized affine'
+        else:
+            try:
+                paste_matrix = estimate_norm(kps, image_size, mode, sar=sar_value)
+            except Exception:
+                paste_matrix = _safe_bbox_alignment(kps, bbox, template)
+            alignment_kind = 'safe_fallback'
+            alignment_reason = 'insufficient visible landmarks; used bounded crop fallback'
+
+    paste_matrix = va.regularize_alignment(paste_matrix)
+    if paste_matrix is None:
+        paste_matrix = va.regularize_alignment(_safe_bbox_alignment(kps, bbox, template))
+    if paste_matrix is None:
+        raise ValueError("could not construct a finite face alignment matrix")
     inv_paste = cv2.invertAffineTransform(paste_matrix)
     if dst is not None:
         cv2.warpAffine(image, paste_matrix, (image_size, image_size), dst=dst,
@@ -481,10 +688,13 @@ def canonicalize_face_alignment(image: Frame, face: Any, image_size: int, mode: 
     info = {
         'yaw': yaw, 'pitch': pitch, 'roll': roll_deg, 'pre_rotation': R,
         'inverse_pre_rotation': inv_R, 'applied_roll_prerotation': applied,
-        'alignment_kind': 'five_point', 'inv_paste_matrix': inv_paste,
+        'alignment_kind': alignment_kind, 'alignment_reason': alignment_reason,
+        'inv_paste_matrix': inv_paste,
     }
-    if qual_info:
-        info.update(qual_info)
+    if active_weights is not None:
+        info['alignment_weights'] = active_weights.astype(np.float32)
+        info['alignment_visible_support'] = int(np.count_nonzero(active_weights > 0.25))
+        info['alignment_fallback'] = alignment_kind not in ('five_point',)
     return aligned, paste_matrix, info
 
 
