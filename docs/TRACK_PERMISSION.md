@@ -21,7 +21,8 @@ It holds no embedding, mask or image. Read it with `get_track_permission(face)`;
 
 - `allows_identity(...)`: exact run, frame and source, a known recognition space, and no refusal.
 - `allows_render(...)`: the above, and `visible`, or `partial` with a mask from this frame. `coasted`, `imputed`, `occluded`
-  and `unknown` never paint. A gap-filled face paints only after the mask has measured it as visible.
+  and `unknown` never paint. A gap-filled face paints only after the mask has measured it as visible, or if
+  SAM 2 or the point tracker measured at least 15% of it on this frame (`_swap_presence`) and the mask said nothing else.
 - `namespace_id` is the SHA-256 of the recogniser's weights and preprocessing. If it changes after the record
   is stamped, the face is refused (`identity_namespace_changed`).
 - `mask_available` says a mask exists, not that it is good. Mask ownership and quality are P2D's to add.

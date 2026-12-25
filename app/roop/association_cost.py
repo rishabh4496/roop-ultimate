@@ -86,14 +86,16 @@ def cosine_distance(a: Any, b: Any) -> float:
 
 
 def legacy_cost(box_iou: float, cos_dist: float, dirty: bool,
-                iou_min: float, emb_max: float) -> Optional[float]:
+                iou_min: float, emb_max: float, frozen: bool = False) -> Optional[float]:
     """The cost `_consume` has always used. ``None`` = not a candidate.
 
     Kept bit-for-bit: `tests/test_association_cost.py` pins the four branches.
+    `frozen` (`identity_lock.verification_frozen`): the embedding may not refuse this pair, but it still counts, so a
+    face that reads like the track wins against one that does not.
     """
     if box_iou < iou_min:
         return None
-    if cos_dist > emb_max and not dirty:
+    if cos_dist > emb_max and not dirty and not frozen:
         return None
     return (1.0 - box_iou) if dirty else ((1.0 - box_iou) + cos_dist)
 

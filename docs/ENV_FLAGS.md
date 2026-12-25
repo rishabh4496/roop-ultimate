@@ -845,6 +845,7 @@ not by tightening these absolute cutoffs.
 
 | Flag | Default | Effect |
 |------|---------|--------|
+| `ROOP_TRACK_LOCK` | 1 (on) | The last step before the swap (`roop/track_lock.py`): two-way smoothed face positions, swap on or off with a four-frame fade, and no likeness check on covered, blurred or turned-away faces while they stay on their track. `0` turns it off; a saved project then tracks its faces once more. |
 | `ROOP_TRACK_VETO` | 0.85 | Distance beyond which a tracked source is refused for a face (guards ID switches, crossings, bystanders). `0` disables the veto — a tracked source then applies wherever spatial association points. |
 | `ROOP_TRACK_VETO_MARGIN` | 0.15 | Also veto when a *different* selected person explains the face this much better. |
 | `ROOP_TRACK_EMB_MAX` | 0.7 | Appearance gate for track association, shared by the tracking scan and the swap-time re-association. A detection this far from the track's identity is refused outright rather than merely penalised — standard tracking-by-detection practice (BoT-SORT `appearance_thresh`). The scan always did this; the swap-time side did not, which is how a track could hand its source to whoever stood closest. `0` disables the swap-time gate. |

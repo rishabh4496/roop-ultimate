@@ -296,6 +296,7 @@ def compute_selected_assignment(
     unreliable: Callable[[Any], bool],
     track_binding: Optional[Callable[[Any], Optional[int]]] = None,
     hold_threshold: Optional[float] = None,
+    frozen: Callable[[Any], bool] = lambda face: False,
     assignment_margin: Optional[float] = None,
     assignment_margin_calibrated: bool = False,
 ) -> SelectedAssignment:
@@ -313,6 +314,9 @@ def compute_selected_assignment(
     the looser gate such a face is still required to pass. Both absent (or a
     binding that answers None, which is every face on a run with no pre-pass)
     leaves the decision exactly as it was.
+
+    ``frozen(face)`` (``identity_lock.verification_frozen``): the face is covered,
+    blurred or in profile, so its distance may not break the binding.
 
     A contested pair is withheld unless the global alternative-cost margin is
     both supplied and explicitly calibrated. Synthetic tests can
@@ -417,9 +421,9 @@ def compute_selected_assignment(
                 continue                # not refused, or nothing to compare
             if source_of.get(g) != bound:
                 continue                # the pre-pass bound the track elsewhere
-            if d > hold_threshold:
+            if d > hold_threshold and not frozen(face):
                 continue                # not this person on this frame at all
-            if g != nearest:
+            if g != nearest and not frozen(face):
                 continue                # another selected person fits better
             held.append((float(d), g, fidx))
             result.candidate_eligible_matrix[(fidx, g)] = True

@@ -41,13 +41,15 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from roop import track_lock
+
 #: Rows per JSON block of a face column that has no dtype-uniform array form (the nested pose block, mixed
 #: scalar types). Written and parsed one block at a time, so a 100k-face clip never holds one document of
 #: all its faces' nested dicts, and a late resume parses only the blocks its window touches.
 JSON_BLOCK_ROWS = 2048
 
 FORMAT_NAME = "roop-stage-cache"
-FORMAT_VERSION = 2                       # 2: `points`, whether faces were placed by tracked points
+FORMAT_VERSION = 3                       # 2: `points`, whether faces were placed by tracked points; 3: `lock`
 META_MEMBER = "meta.json"
 
 # Stage-1 modes worth keeping. `fail_safe_full` is a scan that FAILED (stopped, demux error, nothing
@@ -562,6 +564,7 @@ def write_stage2(path: str, pm: Any, *, frame_start: int, frame_count: int,
             "faces": block, "assignments": assign_enc, "source_map": smap_enc,
             "arrays": reg.group_names(), "shots": shots_enc,
             "plan": serialize_plan(plan, frame_start), "points": getattr(pm, "_points_mode", "off"),
+            "lock": track_lock.enabled(),
         }
         w.json(META_MEMBER, meta)
     digest, size = file_digest(path)
@@ -589,6 +592,8 @@ def restore_stage2(path: str, pm: Any, *, new_start: int, new_count: int,
                                  % (b_start, b_end - 1, new_start, new_start + new_count - 1))
         if meta["points"] != points_mode and (meta["points"] != "easy" or points_mode == "full_shot"):
             raise Unserializable("point tracking was '%s' and is now '%s'" % (meta["points"], points_mode))
+        if meta["lock"] != track_lock.enabled():
+            raise Unserializable("the track lock was %s" % ("on" if meta["lock"] else "off"))
         first, last = int(new_start), int(new_start) + int(new_count)
         saved_ranges = meta.get("ranges_abs")
         if ((saved_ranges is None) != (current_ranges_abs is None)

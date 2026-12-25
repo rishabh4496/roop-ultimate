@@ -59,6 +59,22 @@ class LockConfig:
 
 NEW, SETTLED, CHALLENGED = "new", "settled", "challenged"
 
+# ── when an embedding may not veto ───────────────────────────────────────────
+
+MAX_OVERLAP = 0.05          # share of the face that lies inside another one
+MIN_ANCHORS = 0.70          # share of the tracked points that is visible
+MIN_BLUR_RATIO = 0.60       # sharpness against this face's usual one
+MAX_YAW = 55.0              # degrees
+
+
+def verification_frozen(overlap=np.nan, anchors=np.nan, blur=np.nan, yaw=np.nan):
+    """Is this frame's embedding a reading of the cover, the blur or the profile instead of the person?
+
+    Such a frame neither verifies nor vetoes an identity. Numbers or arrays, one entry per frame; NaN means not
+    measured and is no sign."""
+    return ((np.asarray(overlap, float) > MAX_OVERLAP) | (np.asarray(anchors, float) < MIN_ANCHORS)
+            | (np.asarray(blur, float) < MIN_BLUR_RATIO) | (np.abs(np.asarray(yaw, float)) > MAX_YAW))
+
 
 def iou(a: Sequence[float], b: Sequence[float]) -> float:
     ax0, ay0, ax1, ay1 = (float(v) for v in a[:4])

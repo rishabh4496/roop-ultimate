@@ -87,8 +87,10 @@ from roop.bystander_bank import TargetBank, bystanders_from_tracks
 
 import roop.globals
 from roop import session_pool
-from roop.face_util import get_all_faces, analysis_pooled
-from roop import face_contact, hard_spans
+from roop.face_util import get_all_faces, analysis_pooled, solve_pose_5pt
+from roop.identity_lock import verification_frozen
+from roop.sam2_runs import _uncovered
+from roop import face_contact, hard_spans, track_lock
 from roop import recognizer_adaface as _ada
 from roop.recognition_registry import get_model_spec
 from roop.utilities import compute_cosine_distance
@@ -280,7 +282,7 @@ class TrackingMixin:
         and the swap. `_points_mode` says afterwards what the face records hold. Only a dead GPU gets through."""
         import time as _time
         from roop import gpu_recovery, point_stage, point_tracker, shot_feed, vram_governor
-        self._points_mode = 'off'
+        self._points_mode, self._point_evidence = 'off', {}
         mode, faces = hard_spans.mode(), getattr(self, '_temporal_faces', None)
         if mode == 'off' or not faces:
             return
@@ -313,6 +315,7 @@ class TrackingMixin:
             feed = shot_feed.VideoFeed(source_video, frame_start or 0, frame_count, keep_going=going)
             t0 = _time.perf_counter()
             r = point_stage.run(jobs, feed, tracker, going)
+            self._point_evidence = r.seen
             if going():
                 self._points_mode = mode
             why = ', '.join(f'{n} {name}' for name, n in r.reasons.items())
@@ -331,6 +334,28 @@ class TrackingMixin:
         if tracker is not None:                      # both are made from the faces, and a resume compares them
             self.stage2_frame_plan = build_stage2_plan(faces, source_map)[0]
             self._seal_trajectory(frame_start, frame_count)
+
+    def _run_lock_stage(self, frame_start, frame_count, sam2_p=None):
+        """Final positions, swap on or off and identity freeze per face (roop/track_lock.py). A failure leaves the faces
+        as tracked, with the causal filter's positions."""
+        faces, source_map = getattr(self, '_temporal_faces', None), getattr(self, '_track_source_map', None) or {}
+        if not track_lock.enabled() or not faces:
+            return
+        try:
+            r = track_lock.apply(
+                faces, source_map, getattr(self, '_shot_boundaries', None), int(frame_count or 0),
+                masks=getattr(sam2_p, 'precomputed', None), points=getattr(self, '_point_evidence', None),
+                mask_engine=any(getattr(p, 'type', None) == 'mask' for p in getattr(self, 'processors', None) or ()),
+                sar=float(getattr(roop.globals, 'video_sar', 1.0) or 1.0),
+                stalls=getattr(self, '_time_breaks', None) or ())
+        except Exception as e:
+            print(f'[Lock] failed ({e}); the faces stay as tracked', flush=True)
+            return
+        print(f'[Lock] {r.faces} swapped face(s): {r.smoothed} placed by the two-way smoother, {r.faded} faded in or '
+              f'out, {r.frozen} covered, blurred or in profile, where the embedding may not veto. '
+              f'ROOP_TRACK_LOCK=0 disables.', flush=True)
+        self.stage2_frame_plan = build_stage2_plan(faces, source_map)[0]
+        self._seal_trajectory(frame_start, frame_count)
 
     def _detect_sam2_shots(self, source_video, frame_start, frame_count):
         """Without tracks: whom a detector finds on a few frames of each Stage 1 range, else of the clip."""
@@ -894,6 +919,20 @@ class TrackingMixin:
             if detect_k > 1 and r.bbox is not None:
                 t['flow_bbox'] = (f_idx, np.asarray(r.bbox, np.float32).copy())
 
+        def _held(t, face, iou, f_idx, faces):
+            """This frame's embedding fits nobody because the face is covered, blurred or in profile, and it sits where
+            the established track is: position decides (roop/identity_lock.py)."""
+            if iou < 0.5 or f_idx - t['last_seen'] > 3 or int(t.get('emb_n') or 0) < 3:
+                return False
+            sharp, usual = None, t.get('sharp')
+            if usual:
+                sharp = hard_spans.face_sharpness(gray_ring.get(f_idx), face.bbox)
+            kps = getattr(face, 'kps', None)
+            pose = None if kps is None else solve_pose_5pt(kps)
+            return bool(verification_frozen(
+                overlap=1.0 - _uncovered(face.bbox, [x.bbox for x in faces if x is not face]),
+                blur=np.nan if sharp is None else sharp / usual, yaw=np.nan if pose is None else pose[0]))
+
         no_embedding = [0]      # detections left out of tracking for want of an embedding
 
         def _consume(f_idx, faces):
@@ -962,7 +1001,8 @@ class TrackingMixin:
                         # Keep the historical cost here until composite terms have
                         # subject-disjoint calibration. Stage 16 measured contact-case
                         # gains from composite, so this may reduce that recall benefit.
-                        cost = legacy_cost(iou, cos_dist, is_dirty, IOU_MIN, EMB_MAX)
+                        frozen = cos_dist > EMB_MAX and not is_dirty and _held(t, face, iou, f_idx, faces)
+                        cost = legacy_cost(iou, cos_dist, is_dirty, IOU_MIN, EMB_MAX, frozen)
                         if cost is not None:
                             cost_matrix[fi, ti] = cost
                 pairs = uncross_shared_crops(dict(_linear_assignment_with_unmatched(cost_matrix)), cost_matrix,
@@ -979,6 +1019,8 @@ class TrackingMixin:
                 best = best_assignments.get(face_idx)
                 if best is not None:
                     used.add(best['id'])
+                    if not dirty and compute_cosine_distance(best['emb_mean'], emb) > EMB_MAX:
+                        face[track_lock.FROZEN] = dirty = True       # held by position: the track learns nothing from it
 
                 is_reid = False
                 # Re-ID matches on appearance ALONE. A contaminated face is
@@ -1235,6 +1277,8 @@ class TrackingMixin:
                 if sharp_on and isinstance(face, dict):
                     # Only here is the picture at hand; reading it again later would decode every clip twice.
                     face['_sharp'] = hard_spans.face_sharpness(gray_ring.get(f_idx), face.bbox)
+                    if face['_sharp'] is not None and not face.get(track_lock.FROZEN):
+                        best['sharp'] = 0.9 * best.get('sharp', face['_sharp']) + 0.1 * face['_sharp']
                     face['_look'] = hard_spans.face_look(gray_ring.get(f_idx), getattr(face, 'kps', None))
                 if collect_obs:
                     # Keep the full Face for this frame — the temporal
@@ -3969,6 +4013,7 @@ class TrackingMixin:
                         zero_phase = ZeroPhaseTrackSmoother.from_env()
                     else:
                         coupled = AdaptiveLandmarkSmoother.from_env()
+                keep_raw = coupled is not None and method == 'one_euro' and track_lock.enabled()
                 zp_out, zp_pos = None, None
                 if zero_phase is not None:
                     _ordered = sorted(merged)
@@ -4008,6 +4053,8 @@ class TrackingMixin:
                         if getattr(f, 'landmark_3d_68', None) is not None and zp_out['landmark_3d_68'][n_] is not None:
                             f['landmark_3d_68'] = zp_out['landmark_3d_68'][n_]
                     elif coupled is not None and kps is not None:
+                        if keep_raw:
+                            f[track_lock.RAW] = (np.asarray(kps, np.float32), lm, np.asarray(f['bbox'], np.float32))
                         kps_s, lm_s, _ = coupled.smooth(
                             kps, lm, track_id=t['id'], frame_index=i)
                         f['kps'] = np.asarray(kps_s, np.float32)
@@ -4105,15 +4152,20 @@ class TrackingMixin:
                                 identity_embedding = getattr(source_fs, 'embedding_average', None)
                             if identity_embedding is None:
                                 identity_embedding = getattr(source_fs, 'embedding', None)
+                        _pose5 = None if getattr(f, 'kps', None) is None else solve_pose_5pt(f.kps)
+                        _sharp, _usual = f.get('_sharp'), t.get('sharp')
+                        frozen = bool(f.get(track_lock.FROZEN) or verification_frozen(
+                            blur=_sharp / _usual if _sharp is not None and _usual else np.nan,
+                            yaw=np.nan if _pose5 is None else _pose5[0]))
                         if source_identity is not None:
                             source_identity = temporal_identity.propose_identity(
-                                t['id'], source_identity)
+                                t['id'], source_identity, frozen=frozen)
                         temporal_state = temporal_identity.update_geometry(
                             t['id'], i, landmarks=lm,
                             target_embedding=getattr(f, 'embedding', None),
                             confidence=getattr(f, 'det_score', 0.0),
                             source_identity=source_identity,
-                            identity_embedding=identity_embedding)
+                            identity_embedding=identity_embedding, frozen=frozen)
                         if (temporal_state is not None
                                 and temporal_state.landmarks is not None):
                             shape = np.shape(temporal_state.landmarks)
