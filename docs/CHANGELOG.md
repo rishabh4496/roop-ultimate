@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-25
 
+- **The permission question is asked once per clip, person and source.** React UI 2.0 asked again after switching the swap off and on, and once more for the
+  render. One "Authorize" now covers the preview, the render, the queue and a resume of the same clip, person and source, also after a page reload. A new clip,
+  person or source is asked, because the answer is about those people. "Withdraw permission" on the Projects screen forgets every saved answer. The engine
+  still checks and records the permission of each job.
 - **"Find angles" looks at the whole clip.** It stopped early: the last fifth of a 300-frame clip and half of a 239-frame one were never searched. The 120
   frames it looks at are now spread from the first to the last one.
 - **A head that is upside down and seen from the side is read right.** The detector took it for an upright face with the eyes at the chin, so the swap stayed away

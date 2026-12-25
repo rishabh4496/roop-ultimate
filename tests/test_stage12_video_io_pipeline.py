@@ -17,6 +17,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -91,10 +92,12 @@ class TestBottleneckClassification(unittest.TestCase):
 
     def test_processor_bound_classification(self):
         # 60.46 FPS processing vs ~200 FPS decode/encode
-        report = self.profiler.audit_pipeline(
-            calibrated_processing_fps=60.46,
-            hardware_vram_gb=12.0,
-        )
+        with patch.object(self.profiler, "benchmark_codec_throughput",
+                          return_value=(200.0, 200.0, 200.0, 200.0)):
+            report = self.profiler.audit_pipeline(
+                calibrated_processing_fps=60.46,
+                hardware_vram_gb=12.0,
+            )
         self.assertEqual(report.bottleneck, PipelineBottleneck.PROCESSOR_BOUND)
         self.assertIn("PROCESSOR-BOUND", report.bottleneck_description)
         self.assertEqual(report.hardware_tier, "RTX 4070 Desktop")
