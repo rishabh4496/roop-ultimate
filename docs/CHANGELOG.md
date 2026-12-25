@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-25
 
+- **New and off by default: an invisible 3D head behind the swap (*Geometry mode*, `geometry_mode: 3d_ict_scaffold`).** The head shapes of ICT-FaceKit Light
+  (MIT) are laid over 68 points of every swapped face after the tracking. The swap then ends at the outline of that head, and the nearer of two swapped heads is painted last. It never paints
+  skin. Settings and Studio have it with three finer controls; `tools/pack_ict_facekit.py` makes the head file once. Without the file the render goes on in `2d_classic`, which is the same as before to the bit.
+  What it brings, what it costs and what was left out: [`ICT_SCAFFOLD.md`](ICT_SCAFFOLD.md).
 - **The tracking was tried out in four hard scenes, and what failed was repaired (stage 6 of 6).** `app/tests/test_tracking_stress_suite.py` makes them from
   clips you name, renders them with the settings of a fresh installation and compares every frame with the known truth: a head whipping round in
   motion blur, a hand and a banana over the mouth, two people who meet, overlap and cross, and a cut with the person leaving and coming back.
