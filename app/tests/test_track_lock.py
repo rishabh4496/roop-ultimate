@@ -208,6 +208,7 @@ def scan(per_frame, **env):
     try:
         with contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch("roop.face_util.get_all_faces", lambda *a, **k: next(script)), \
+                mock.patch.multiple(roop.globals, TARGET_FACE_GROUP=[], INPUT_FACESETS=[]), \
                 mock.patch.dict("os.environ", env):
             return _Mgr()._precompute_tracks(None, 0, len(frames), len(frames), awebp_frames=frames, step=1,
                                              collect_obs=True)

@@ -180,6 +180,10 @@ def _apply_perf_env():
         _swallowed("run.py:28", _degrade_error, "fallback continued")
         return
 
+    # Settings() applies the same profile, but only after the engine has read these variables.
+    from settings import apply_hardware_profile, detect_hardware
+    cfg = apply_hardware_profile(cfg, detect_hardware())
+
     # Build a cheap hardware-only profile before importing the model pipeline.
     # This does not create sessions or TensorRT engines.  It only publishes a
     # bounded, provenance-tagged runtime hint for stages that opt into the

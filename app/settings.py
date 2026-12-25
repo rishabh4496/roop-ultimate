@@ -298,6 +298,44 @@ def expression_stage_active(get):
             or region.active)
 
 
+# Settings of a graphics card under 7 GB (measured on the RTX 3060 Laptop 6 GB). default_config.yaml is a 12 GB
+# desktop's file, and its explicit values switched the engine's own small-card rules off: batch-1 swaps
+# (batch_swap_enabled) and CPU decode (small_card_decode_policy). TensorRT is refused below 7 GB
+# (backend_manager.is_trt_allowed_for_device), so asking for it only costs a failed start-up probe.
+SMALL_CARD_PROFILE = {
+    'provider': 'cuda',
+    'perf_batch_swap': 'off',
+    'perf_nvdec': 'auto',
+    'perf_trt_pool': 'auto',
+    'perf_detmask_pool': 'auto',
+    'perf_detector_pool': 'auto',
+    'perf_expr_pool': 'auto',
+    'perf_encoder_preset': 'auto',
+    'auto_thread_selection': True,
+}
+SMALL_CARD_PROFILE_ID = 'small-card-1'
+
+
+def apply_hardware_profile(cfg, hw):
+    """The config mapping with this machine's hardware profile in it; `cfg` itself when nothing changes.
+
+    Chosen by measured VRAM, never by the GPU's name: a "3060" can have 12 GB and a "Laptop" 16. Applied once and
+    stamped, so what the user changes afterwards stays; taken out again when the config moves to a bigger card.
+    """
+    cfg = cfg if isinstance(cfg, dict) else {}
+    stamped = cfg.get('_hardware_profile') == SMALL_CARD_PROFILE_ID
+    vram_gb = float(hw.get('vram_gb') or 0)
+    if 0 < vram_gb < 7 and not stamped:
+        profile = dict(SMALL_CARD_PROFILE, _hardware_profile=SMALL_CARD_PROFILE_ID)
+        if cfg.get('provider', 'cuda') not in ('auto', 'cuda', 'tensorrt'):
+            del profile['provider']
+        return {**cfg, **profile}
+    if vram_gb >= 7 and stamped:
+        return {k: v for k, v in cfg.items()
+                if k != '_hardware_profile' and SMALL_CARD_PROFILE.get(k) != v}
+    return cfg
+
+
 def apply_env(cfg, environ, keys=None):
     """Export the ENV_SETTINGS of a config mapping into `environ`.
 
@@ -848,8 +886,10 @@ class Settings:
         # forever. Guarded on the file already existing because
         # `/api/settings/defaults` builds a throwaway Settings pointed at a path
         # that deliberately does not exist, and must not bring one into being.
-        if getattr(self, '_threads_migrated', False) or                 getattr(self, '_hardware_signature_migrated', False):
+        if getattr(self, '_threads_migrated', False) or                 getattr(self, '_hardware_signature_migrated', False) \
+                or getattr(self, '_hardware_profile_changed', False):
             object.__setattr__(self, '_threads_migrated', False)
+            object.__setattr__(self, '_hardware_profile_changed', False)
             object.__setattr__(self, '_hardware_signature_migrated', False)
             try:
                 if os.path.isfile(self.config_file):
@@ -918,6 +958,17 @@ class Settings:
             # What Auto-tune measured on the other device goes back to what it was before.
             from roop.benchmark.autotune import undo_on_other_hardware
             data = {**(data or {}), **undo_on_other_hardware(data or {}, self.hardware_signature)}
+
+        _profiled = apply_hardware_profile(data, self.hardware)
+        self._hardware_profile = _profiled.get('_hardware_profile', '')
+        self._hardware_profile_changed = self._hardware_profile != self.default_get(data, '_hardware_profile', '')
+        if self._hardware_profile_changed:
+            print("[Hardware] small-card settings " + (
+                "are on: this graphics card has less than 7 GB. Changed: " + ', '.join(
+                    f"{k} {(data or {}).get(k)} -> {v}" for k, v in SMALL_CARD_PROFILE.items()
+                    if (data or {}).get(k, v) != _profiled.get(k, v)) + ". You can change them back in Settings."
+                if self._hardware_profile else "are off: this graphics card has 7 GB or more."), flush=True)
+            data = _profiled
 
         self.selected_theme = self.default_get(data, 'selected_theme', "Default")
         self.server_name = self.default_get(data, 'server_name', "")
@@ -1588,6 +1639,7 @@ class Settings:
             # Stamped so the next load can tell whether these numbers were
             # derived on THIS machine. See _hw_get.
             'hardware_signature': self.hardware_signature,
+            '_hardware_profile': getattr(self, '_hardware_profile', ''),
             'selected_theme': self.selected_theme,
             'custom_themes': self.custom_themes,
             'theme_follow_system': self.theme_follow_system,

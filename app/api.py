@@ -7090,6 +7090,10 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         for _line in (getattr(roop_globals, "last_needs_review", None) or []):
             _push_log(_line, force=True)
 
+        _dropped_note = _enhancer_dropped(enhancer)
+        if _dropped_note:
+            _push_log(_dropped_note, force=True)
+
         # Stage 4 (roop/finalize_output.py): a render whose output failed verification is a FAILED job, not a
         # COMPLETED one. The intermediate video was kept; the post-passes below would run on a missing file.
         for _fin_result in (getattr(roop_globals, "last_finalize", None) or []):
@@ -7666,6 +7670,19 @@ _FACEMGR_DETECTORS = ["scrfd", "retinaface", "retinaface_r50", "yoloface", "yune
 
 
 
+def _enhancer_dropped(enhancer):
+    """The sentence for the user when this graphics card renders without `enhancer`; '' when it runs."""
+    try:
+        from roop.runtime_optimizer import shared_hardware_profile, small_card_enhancer_policy
+        hardware = shared_hardware_profile(getattr(roop_globals, "cuda_device_id", 0) or 0)
+        if not small_card_enhancer_policy(hardware, enhancer)["changed"]:
+            return ""
+    except Exception as _e:     # only a note: it must never fail a render that is already finished
+        _swallowed("api.py:_enhancer_dropped", _e, "note left out")
+        return ""
+    return f"{enhancer} is left out on this graphics card: it has less than 7 GB of memory. The faces are swapped without it."
+
+
 @app.post("/api/render/preflight")
 def render_preflight(payload: dict = Body(default=None)):
     """Smart Pre-Flight Render Readiness Linter.
@@ -7777,7 +7794,9 @@ def render_preflight(payload: dict = Body(default=None)):
     freq_blend = getattr(getattr(roop_globals, "CFG", None), "restore_ultra_frequency_blend", False)
     is_restore_ultra = (enhancer == "Restore Ultra") or (enhancer not in ("", "None") and freq_blend)
 
-    resolution_mismatch = (max_face_px > 256) and not is_restore_ultra
+    # Under 7 GB the render drops the enhancer (small_card_enhancer_policy): say so, and do not suggest one.
+    enhancer_dropped = _enhancer_dropped(enhancer)
+    resolution_mismatch = (max_face_px > 256) and not is_restore_ultra and not _enhancer_dropped("Restore Ultra")
     resolution_warning = (
         f"Target face bounding box is {max_face_px}×{max_face_px}px (>256px), but Restore Ultra is disabled. "
         f"A 128px raw swap upscaled to {max_face_px}px without restoration will look soft."
@@ -7812,6 +7831,8 @@ def render_preflight(payload: dict = Body(default=None)):
         auto_fixes.append({"action": "switch_nvenc", "label": "Switch to NVENC", "codec": "h264_nvenc"})
     if trt_check["warning"]:
         warnings.append({"check": "trt", "message": trt_check["warning"]})
+    if enhancer_dropped:
+        warnings.append({"check": "enhancer", "message": enhancer_dropped})
     if resolution_check["warning"]:
         warnings.append({"check": "resolution", "message": resolution_check["warning"]})
         auto_fixes.append({"action": "enable_restore_ultra", "label": "Enable Restore Ultra", "enhancer": "Restore Ultra"})
