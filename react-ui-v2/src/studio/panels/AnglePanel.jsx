@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Plus, Sparkles, Loader2, ScanFace, WifiOff, Crosshair } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
-import { useRun } from '../../engine/run';
+import { useAway, useRun } from '../../engine/run';
 import { peopleOf, hueOf, isSelectedPerson } from '../people';
 import { Section } from './ui';
 
@@ -19,6 +19,7 @@ export function AnglePanel() {
   const busy = useStudio((s) => s.busy);
   const hasTargets = useStudio((s) => s.targets.length > 0);
   const online = useRun((r) => r.online);
+  const away = useAway();
   const people = useMemo(() => peopleOf(view), [view]);
   const person = people.find((p) => isSelectedPerson(view, p)) || null;
   const finding = !!person && busy === `angles:${person.id}`;
@@ -26,7 +27,7 @@ export function AnglePanel() {
 
   return (
     <Section id="angles" title="Capture angle" accent={person ? person.name : undefined} data-testid="angle-panel">
-      {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> The engine is not answering: angles cannot be captured.</div>}
+      {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> {away}: angles cannot be captured.</div>}
       {!people.length ? (
         <p className="st-note"><Crosshair size={12} aria-hidden="true" /> {hasTargets ? 'Click a face on the viewport to make it a target person, then capture more angles of them here.' : 'Add media first, then pick a person on the viewport.'}</p>
       ) : (<>

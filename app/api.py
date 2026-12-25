@@ -4554,8 +4554,9 @@ def target_auto_angles(payload: dict = Body(...)):
     total = int(get_video_frame_total(target_path) or 0)
     if total <= 0:
         return _target_faces_payload({"count": 0, "message": "video has no readable frames"})
-    step = max(1, total // max_frames)
-    frame_indices = list(range(0, total, step))[:max_frames]
+    # Spread over the whole clip, last frame included (frames are 1-based). A whole-number step cut off at max_frames
+    # never looked at the end: the last fifth of a 300-frame clip, half of a 239-frame one.
+    frame_indices = np.unique(np.linspace(1, total, min(total, max_frames)).round().astype(int)).tolist()
 
     t0 = time.monotonic()
     scanned = 0

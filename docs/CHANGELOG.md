@@ -7,6 +7,13 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-25
 
+- **"Find angles" looks at the whole clip.** It stopped early: the last fifth of a 300-frame clip and half of a 239-frame one were never searched. The 120
+  frames it looks at are now spread from the first to the last one.
+- **A head that is upside down and seen from the side is read right.** The detector took it for an upright face with the eyes at the chin, so the swap stayed away
+  and "Find angles" turned it down. When the detector is unsure (score under 0.93) the frame is looked at once more upside down, and that reading is kept only if
+  detector and recogniser are clearly surer of it. On 540 frames of nine ordinary clips no face changed; the extra look cost up to 1.8% of the detection time.
+- **"The engine is not answering" now tells busy from gone.** The first use of a restorer builds its TensorRT engine, which blocks the whole app (GPEN 512: about 6
+  minutes on an RTX 4070, once per model). UI V2 now says that the engine is busy, most likely preparing a model, and to leave it running.
 - **A broken swap result is no longer painted.** If a swap model returns invalid numbers, a black face or a picture of the wrong size, the original
   face stays in that frame. The swap audit says why, and the frame is on the review list. Before, such a face was painted black, and a wrong size
   stopped the frame. If only the model's own mask is broken, the swap is painted without it.

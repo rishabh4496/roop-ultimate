@@ -60,6 +60,8 @@ let heard = 0;
 export const useRun = create((set, get) => ({
   progress: IDLE,
   online: true,
+  /** Offline because it does not reply in time (it takes connections, so it is busy), not because it is gone. */
+  stalled: false,
   heardAt: 0,             // set when the engine goes silent: when it was last heard
   socket: false,
   busy: '',
@@ -156,6 +158,10 @@ export const useRun = create((set, get) => ({
   },
 }));
 
+/** Why the engine does not answer: a build of a model engine blocks every reply, so busy is not gone. */
+export const awayText = (r) => (r.stalled ? 'The engine is busy, most likely preparing a model for its first use' : 'The engine is not answering');
+export const useAway = () => useRun(awayText);
+
 /** Mount once (App): socket + poll. */
 export function useRunSync() {
   const structural = useRef('');
@@ -217,10 +223,10 @@ export function useRunSync() {
           total_frames: pr.total_frames ?? counts?.total ?? 0,
         } : { ...pr, current_frame: 0, total_frames: 0, fps: 0, fps_now: null });
         useRun.getState().merge(pr);
-      } catch {
+      } catch (e) {
         if (!alive) return;
         fails += 1;
-        if (fails >= 3) useRun.setState({ online: false, heardAt: heard });
+        if (fails >= 3) useRun.setState({ online: false, stalled: e?.kind === 'timeout', heardAt: heard });
       } finally {
         polling = false;
       }

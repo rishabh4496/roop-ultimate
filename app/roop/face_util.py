@@ -2575,6 +2575,42 @@ def ensure_landmark_3d_68(frame, faces):
     return faces
 
 
+# A head upside down AND seen from the side reads as an upright face on both axes. What gives it away is the
+# detector's doubt: 0.57-0.91 there, 0.97 or more on the same profile the right way up.
+UNSURE_FACE_SCORE = 0.93
+
+
+def _half_turn_unsure(frame, faces, unsure):
+    """Look at the faces the detector doubts once more with the frame upside down, and keep that reading only
+    when both the detector and the recogniser are clearly surer of it. Changes `faces` in place."""
+    h, w = frame.shape[:2]
+    others = [f for i, f in enumerate(faces) if i not in unsure]
+    try:
+        cands = _rotated_pass(frame, "180", rotate_image_180, others, w, h)
+    except Exception as exc:
+        _swallowed("roop/face_util.py:_half_turn_unsure", exc, "kept the first reading")
+        if _is_fatal_cuda_error(exc):
+            raise
+        return
+    for i in unsure:
+        orig = faces[i]
+        cx, cy = (orig.bbox[0] + orig.bbox[2]) / 2.0, (orig.bbox[1] + orig.bbox[3]) / 2.0
+        size = max(orig.bbox[2] - orig.bbox[0], orig.bbox[3] - orig.bbox[1])
+        near = [c for c in cands
+                if np.hypot((c.bbox[0] + c.bbox[2]) / 2.0 - cx, (c.bbox[1] + c.bbox[3]) / 2.0 - cy) <= 0.5 * size]
+        if not near:
+            continue
+        cand = max(near, key=lambda c: c.det_score)
+        if cand.det_score < orig.det_score + 0.05 or cand.embedding is None:
+            continue
+        if orig.embedding is not None and np.linalg.norm(cand.embedding) <= np.linalg.norm(orig.embedding) + 2.0:
+            continue
+        _bp.count('aux.upright_remeasure.unsure_replaced')
+        setattr(cand, '_upright_rotation', 'rotate_180')
+        faces[i] = cand
+        cands = [c for c in cands if c is not cand]
+
+
 def _upright_remeasure(frame, faces):
     """Re-measure heavily ROLLED faces on an uprighted frame, in place.
 
@@ -2593,7 +2629,7 @@ def _upright_remeasure(frame, faces):
              "rotate_anticlockwise": ("anticlockwise", rotate_anticlockwise),
              "rotate_180": ("180", rotate_image_180)}
     # One detection pass per DISTINCT turn (at most three), not one per face.
-    wanted = {}
+    wanted, unsure = {}, []
     for i, f in enumerate(faces):
         axis = face_down_axis(f)
         if axis is None:
@@ -2601,6 +2637,11 @@ def _upright_remeasure(frame, faces):
         action = _action_for_down_axis(*axis)
         if action in turns:
             wanted.setdefault(action, []).append(i)
+        elif float(_face_value(f, 'det_score') or 1.0) < UNSURE_FACE_SCORE:
+            unsure.append(i)
+    if unsure:
+        _bp.count('aux.upright_remeasure.unsure_faces', len(unsure))
+        _half_turn_unsure(frame, faces, unsure)
     if not wanted:
         return faces
 

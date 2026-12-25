@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, FolderInput, Film, Image as ImageIcon, Link2, History, X, CopyX, WifiOff } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
-import { useRun } from '../../engine/run';
+import { useAway, useRun } from '../../engine/run';
 import { inOutOf } from '../../engine/payload';
 import { duplicateTargets, frameUrl, rangeBetween } from '../people';
 import FrameImg from '../../ui/FrameImg';
@@ -18,6 +18,7 @@ export function TargetsPanel() {
   const selected = useStudio((s) => s.selectedTarget);
   const busy = useStudio((s) => s.busy === 'targets');
   const online = useRun((r) => r.online);
+  const away = useAway();
   const thumb = useStudioUi((s) => s.thumb);
   const recent = useStudioUi((s) => s.recentPaths);
   const input = useRef(null);
@@ -65,7 +66,7 @@ export function TargetsPanel() {
   return (
     <Section id="targets" title="Media" accent={`${targets.length}`} data-testid="targets"
       actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => input.current?.click()} disabled={busy}><FolderInput size={14} /> {busy ? 'Adding…' : 'Add'}</button>}>
-      {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> The engine is not answering: media cannot be added or removed.</div>}
+      {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> {away}: media cannot be added or removed.</div>}
       {multi.size > 0 && (
         <div className="st-bulk" role="group" aria-label="Selected media" data-testid="targets-bulk">
           <span>{multi.size} selected</span>
