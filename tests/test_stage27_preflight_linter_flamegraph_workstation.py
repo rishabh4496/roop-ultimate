@@ -11,6 +11,9 @@ Validates:
 
 import os
 import unittest
+from types import SimpleNamespace
+from unittest import mock
+
 from fastapi.testclient import TestClient
 
 import roop.globals as roop_globals
@@ -121,6 +124,20 @@ class TestStage27PreFlightLinter(unittest.TestCase):
         reso = data["checks"]["resolution"]
         self.assertTrue(reso["ok"])
         self.assertIsNone(reso["warning"])
+
+    def test_a_small_card_says_that_the_enhancer_will_be_left_out(self):
+        """Under 7 GB the render drops the enhancer: say it before the start, and never suggest switching one on."""
+        ask = lambda enhancer: self.client.post(
+            "/api/render/preflight", json={"max_face_px": 380, "selected_enhancer": enhancer}).json()
+        with mock.patch("roop.runtime_optimizer.shared_hardware_profile",
+                        return_value=SimpleNamespace(vram_total_gb=6.0)), \
+                mock.patch.dict(os.environ, {"ROOP_SMALL_CARD_ENHANCER": "auto"}):
+            with_one, without = ask("Restore Ultra"), ask("None")
+        notes = [w["message"] for w in with_one["warnings"] if w["check"] == "enhancer"]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("Restore Ultra", notes[0])
+        self.assertEqual([w for w in without["warnings"] if w["check"] in ("enhancer", "resolution")], [])
+        self.assertNotIn("enable_restore_ultra", [f["action"] for f in without["auto_fixes"]])
 
     def test_target_faces_info_dimensions(self):
         """_target_faces_info() returns bbox coordinates, width, and height."""

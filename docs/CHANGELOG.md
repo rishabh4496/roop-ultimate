@@ -19,6 +19,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-25
 
+- **Graphics cards under 7 GB have their own settings profile.** The shipped `default_config.yaml` is a 12 GB desktop's, and its explicit values switched off
+  the engine's own rules for small cards. On a card with less than 7 GB of measured video memory (the name does not count) the first start now sets the provider
+  to CUDA, swaps one face at a time, and leaves decoding and the model pools to the automatic rules. It is done once, the log names what changed, and later
+  choices stay. Swap model, enhancer and output are not touched, and a card with 7 GB or more gets no change. Moving the config to a bigger card undoes it.
+  Start-up no longer builds a TensorRT test session there (the provider is refused below 7 GB anyway), and the check before a render and the job log now say
+  when the chosen enhancer is left out on such a card. Before, it was dropped with a line in the console only.
 - **The permission question is asked once per clip, person and source.** React UI 2.0 asked again after switching the swap off and on, and once more for the
   render. One "Authorize" now covers the preview, the render, the queue and a resume of the same clip, person and source, also after a page reload. A new clip,
   person or source is asked, because the answer is about those people. "Withdraw permission" on the Projects screen forgets every saved answer. The engine

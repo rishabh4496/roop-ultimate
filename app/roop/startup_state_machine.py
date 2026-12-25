@@ -575,6 +575,15 @@ def execute_ort_preflight() -> PhaseResult:
             component="onnxruntime",
             details={"active": active, "providers": providers},
         )
+    elif "CUDAExecutionProvider" in providers and active == "CUDAExecutionProvider" and not reason:
+        print("[OK] CUDA minimal session verified as active.", flush=True)
+        print(f"[Runtime] provider preflight: requested=auto active={active} available={providers}", flush=True)
+        return PhaseResult(
+            phase=StartupPhase.ORT_PREFLIGHT,
+            status=PhaseStatus.SUCCESS,
+            component="onnxruntime",
+            details={"active": active, "providers": providers},
+        )
     elif "CUDAExecutionProvider" in providers and active == "CUDAExecutionProvider":
         print(
             "[WARNING] TensorRT is not active; CUDA is the validated fallback. "
