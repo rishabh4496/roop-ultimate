@@ -2198,14 +2198,6 @@ class CudaAffineBatch:
         return composite
 
 
-def torch_linalg_inverse(matrix: Any) -> Any:
-    """Keep the affine helper import-safe on installations without Torch."""
-
-    if _torch_module is None:
-        raise RuntimeError("PyTorch is required for CUDA affine transforms")
-    return _torch_module.linalg.inv(matrix)
-
-
 class CudaFrameBridge:
     """Upload/download one batched frame boundary around the raw FFmpeg pipe."""
 

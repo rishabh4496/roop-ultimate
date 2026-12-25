@@ -411,12 +411,6 @@ def _ensure_target_media_id(entry) -> str:
     return _target_contexts.ensure_media_id(entry)
 
 
-def _target_media_id_at(index: int) -> str | None:
-    if 0 <= int(index) < len(list_files_process):
-        return _ensure_target_media_id(list_files_process[int(index)])
-    return None
-
-
 def _target_index_for_ref(payload=None, *, index=None, media_id=None):
     """Resolve a target by stable id first, with an index compatibility fallback."""
     payload = payload if isinstance(payload, dict) else {}
@@ -4792,7 +4786,7 @@ def target_auto_capture(payload: dict = Body(...)):
     enriched = 0
     if bool(payload.get("enrich", True)):
         before = len(roop_globals.TARGET_FACES)
-        for person_id in group_to_person.values():
+        for rank, person_id in enumerate(group_to_person.values()):
             try:
                 target_auto_angles({"target_person_id": person_id, "index": idx})
             except Exception as e:

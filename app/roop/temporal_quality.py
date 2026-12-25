@@ -302,35 +302,6 @@ class QualityDecision:
         }
 
 
-def merge_decisions(*decisions):
-    """Combine pre/post-stage events into one auditable frame decision."""
-    valid = [d for d in decisions if d is not None]
-    if not valid:
-        return None
-    anomalies = []
-    corrections = []
-    metrics = {}
-    for decision in valid:
-        for value in decision.anomalies:
-            if value not in anomalies:
-                anomalies.append(value)
-        for value in decision.corrections:
-            if value not in corrections:
-                corrections.append(value)
-        metrics.update(decision.metrics)
-    last = valid[-1]
-    stable = next((d.stable_transform for d in valid
-                   if d.stable_transform is not None), None)
-    previous_source = next((d.previous_source_index for d in valid
-                            if d.previous_source_index is not None), None)
-    merged = QualityDecision(last.track_id, last.frame_index, anomalies, corrections,
-                             max(d.confidence for d in valid), metrics,
-                             previous_source, stable)
-    merged._raw_anomalies = set().union(*(getattr(d, "_raw_anomalies", set())
-                                          for d in valid))
-    return merged
-
-
 class TemporalQualityController:
     """Per-track short-history anomaly detector with bounded state."""
 
@@ -566,4 +537,3 @@ class TemporalQualityController:
             return {"enabled": self.enabled, "logging": self.logging,
                     "anomaly_counts": dict(self._counts),
                     "recent": list(self._logs)}
-

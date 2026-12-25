@@ -361,18 +361,6 @@ class MSDilateBlock(nn.Module):
         return out
 
 
-class AdaptiveInstanceNorm(nn.Module):
-    def __init__(self, in_channel):
-        super().__init__()
-        self.norm = nn.InstanceNorm2d(in_channel)
-
-    def forward(self, input, style):
-        style_mean, style_std = calc_mean_std_4D(style)
-        out = self.norm(input)
-        size = input.size()
-        out = style_std.expand(size) * out + style_mean.expand(size)
-        return out
-
 class NoiseInjection(nn.Module):
     def __init__(self, channel):
         super().__init__()

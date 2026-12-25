@@ -58,16 +58,6 @@ def _faceset_library_dir() -> str:
         traceback.print_exc()
     return p
 
-def _imread_unicode(path):
-    # cv2.imread mangles non-ASCII paths on Windows (the library may live under a
-    # unicode OneDrive/Dropbox path), so decode from raw bytes instead.
-    try:
-        data = np.fromfile(path, dtype=np.uint8)
-        return cv2.imdecode(data, cv2.IMREAD_COLOR)
-    except Exception as _degrade_error:
-        _swallowed("routes_faceset.py:60", _degrade_error, "fallback continued")
-        return None
-
 def _imwrite_unicode(path, img) -> bool:
     ext = os.path.splitext(path)[1] or ".png"
     try:

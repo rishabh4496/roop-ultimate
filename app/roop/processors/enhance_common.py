@@ -225,10 +225,6 @@ def ort_cuda_output_to_torch(ort_value, torch_dtype):
     return out
 
 
-def _luma_only_recolour_gpu(restored, source, chroma=0.0):
-    return luma_only_recolour_tensor(restored, source, chroma).to(torch.uint8).cpu().numpy()
-
-
 def luma_only_recolour_tensor(restored, source, chroma=0.0):
     """CUDA-resident luminance transfer for HWC BGR tensors in [0, 255].
 

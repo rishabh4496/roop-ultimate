@@ -113,7 +113,7 @@ def _trt_precision():
 
 def _pycache_dirs():
     out = []
-    # The whole repo, not just app/: face_engine/, roop_3d/, tools/ and tests/ leave bytecode too.
+    # The whole repo, not just app/: face_engine/, tools/ and tests/ leave bytecode too.
     for base in (ROOT,):
         for dirpath, dirnames, _f in _walk_no_links(base):
             # Don't descend into the venv's site-packages: those .pyc files are

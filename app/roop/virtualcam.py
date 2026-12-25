@@ -286,17 +286,6 @@ def start_live_camera(payload: dict):
         cam_thread = _engine.thread
 
 
-def start_virtual_cam(streamobs, use_xseg, use_mouthrestore, cam_number, resolution):
-    """Backward-compatible legacy entry point used by older UI callers."""
-    start_live_camera({
-        "stream_obs": streamobs,
-        "use_xseg": use_xseg,
-        "restore_mouth": use_mouthrestore,
-        "cam_number": cam_number,
-        "resolution": resolution,
-    })
-
-
 def stop_virtual_cam():
     global _engine, cam_active, cam_thread
     with _engine_lock:

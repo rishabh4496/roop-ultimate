@@ -7,6 +7,13 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-25
 
+- **Code nobody uses is gone.** 28 functions and classes that nothing names, one unused processor file, an unused effect and the unused package
+  `@use-gesture/react` of UI V2, `app/setup_3drecon.py`, and 12 scripts in `tools/`: six that had patched the source code once (running one again would have
+  patched it twice), three checks that failed because the code they looked at had moved on, and three one-off reports. Files under the quality lock are
+  unchanged. `angle_maths.md` moved from the root to `docs/archive/`. The folder `roop_3d/` (an inventory of the disk from October, its own check failed) is gone;
+  the licence list from it, which the rights register cites, is now `docs/audits/model_and_license_register.csv`.
+- **Fixed: "Find people" stopped with an error when the search for more angles failed for one person.** The note about it named a variable that did not exist.
+  The people who were found now stay, and the note says who has fewer angles.
 - **The tracking was tried out in four hard scenes, and what failed was repaired (stage 6 of 6).** `app/tests/test_tracking_stress_suite.py` makes them from
   clips you name, renders them with the settings of a fresh installation and compares every frame with the known truth: a head whipping round in
   motion blur, a hand and a banana over the mouth, two people who meet, overlap and cross, and a cut with the person leaving and coming back.

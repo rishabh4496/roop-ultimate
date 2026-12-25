@@ -463,19 +463,6 @@ def _positive_int(value: Any) -> int:
     return max(0, parsed)
 
 
-def _cpu_topology(physical: int, logical: int) -> Tuple[int, int, str]:
-    """Best-effort P/E topology probe without imposing a platform policy.
-
-    Linux exposes per-CPU capacity in sysfs on many hybrid systems.  The
-    environment override is useful for Windows telemetry providers and test
-    harnesses that know the topology but do not expose it through psutil.
-    Phase 10 records the information only; it does not bind threads to cores.
-    """
-    detected = detect_cpu_topology(physical, logical)
-    return (int(detected["p_cores"]), int(detected["e_cores"]),
-            str(detected["source"]))
-
-
 def _parse_cpu_indices(value: Any) -> Tuple[int, ...]:
     """Parse an explicit affinity list without accepting a broad mask."""
     values = []

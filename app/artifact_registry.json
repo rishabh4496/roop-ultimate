@@ -554,7 +554,7 @@
       "code_license": {
         "expression": "MIT claimed in local audit CSV for upstream code; exact export terms UNVERIFIED",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "checkpoint_grant": {
@@ -2186,7 +2186,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -2217,7 +2217,7 @@
       "disposition": "BLOCKED_UNKNOWN",
       "evidence": [
         "app/roop/core.py",
-        "roop_3d/audit/model_and_license_register.csv"
+        "docs/audits/model_and_license_register.csv"
       ],
       "provenance_urls": [
         "https://github.com/TencentARC/GFPGAN"
@@ -2953,7 +2953,7 @@
         "expression": "BLOCKED: NOTICE states research/non-commercial; audit CSV contradicts with commercial allowed; no rights-holder grant",
         "evidence": [
           "NOTICE.md",
-          "roop_3d/audit/model_and_license_register.csv",
+          "docs/audits/model_and_license_register.csv",
           "P1A-rights-primary-sources.md"
         ]
       },
@@ -3032,7 +3032,7 @@
         "expression": "BLOCKED: Notice restricts non-commercial; CSV conflict unresolved",
         "evidence": [
           "NOTICE.md",
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -3185,7 +3185,7 @@
         "expression": "BLOCKED: Notice restricts non-commercial; CSV conflict unresolved",
         "evidence": [
           "NOTICE.md",
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -3338,7 +3338,7 @@
         "expression": "BLOCKED: Notice restricts non-commercial; CSV conflict unresolved",
         "evidence": [
           "NOTICE.md",
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5260,7 +5260,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5333,7 +5333,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5405,7 +5405,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5477,7 +5477,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5549,7 +5549,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5621,7 +5621,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5693,7 +5693,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5765,7 +5765,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5837,7 +5837,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5909,7 +5909,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -5981,7 +5981,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -6053,7 +6053,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -6125,7 +6125,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -6197,7 +6197,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -6269,7 +6269,7 @@
       "checkpoint_grant": {
         "expression": "No positive checkpoint grant; local audit labels non-commercial, primary exact terms not verified",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "training_data": {
@@ -6417,7 +6417,7 @@
       "code_license": {
         "expression": "MIT code claimed by local audit; exact export license UNVERIFIED",
         "evidence": [
-          "roop_3d/audit/model_and_license_register.csv"
+          "docs/audits/model_and_license_register.csv"
         ]
       },
       "checkpoint_grant": {

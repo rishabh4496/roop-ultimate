@@ -515,10 +515,6 @@ def log_threading(label: str, pools: bool = True) -> None:
         _swallowed("roop/baseline_probe.py:log_threading", exc, "thread info dropped")
 
 
-def threading_log() -> list:
-    return list(_threading_log)
-
-
 # ── stabilizer geometry ──────────────────────────────────────────────────────
 _stab_geometry = []
 

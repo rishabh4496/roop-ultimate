@@ -357,21 +357,6 @@ def probe_media_dimensions(path: str):
     return (w, h)
 
 
-def get_video_aspect(path: str) -> dict:
-    """Return dict with sar, sar_val, dar, dar_val for a video, or 1.0 defaults."""
-    import roop.utilities as util
-    if util.is_video(path):
-        info = _probe_video(path)
-        if info:
-            return {
-                "sar": info.get("sar", "1:1"),
-                "sar_val": info.get("sar_val", 1.0),
-                "dar": info.get("dar", ""),
-                "dar_val": info.get("dar_val", 0.0),
-            }
-    return {"sar": "1:1", "sar_val": 1.0, "dar": "", "dar_val": 0.0}
-
-
 # cv2's HEVC seek was measured against self-labelling clips (each frame a known
 # flat value, so the frame identifies itself). Requesting frame N and checking
 # which frame actually came back:
