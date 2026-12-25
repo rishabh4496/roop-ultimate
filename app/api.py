@@ -7227,7 +7227,7 @@ def _run_swap(payload, *, output_directory=None, runtime_lease=None, release_run
         # raised before reaching it, clear here so a later terminal Ctrl-C doesn't
         # block in destroy() waiting on a batch that's no longer running.
         roop_globals.batch_active = False
-        _stage_telemetry.end_run(ok=not _progress.get("error"))
+        _stage_telemetry.end_run(ok=not (_progress.get("error") or _stop_requested["flag"]))
         _progress["processing"] = False
         _progress["paused"] = False
         _progress["pause_requested"] = False

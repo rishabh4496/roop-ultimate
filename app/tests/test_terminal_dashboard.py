@@ -1126,6 +1126,9 @@ class Wiring(unittest.TestCase):
         core = self.src("roop/core.py")
         for needle in ("_dashboard_begin(v.filename", "_dash.s4_step('audio remux'", "_dash.s4_end(", "_dash.end_job(", "terminal_dashboard.end_job("):
             self.assertIn(needle, core, needle)
+        images = core[core.index("if(len(imagefiles) > 0):"):core.index("if(len(videofiles) > 0):")]
+        self.assertLess(images.index("publish_local_receipt("), images.index("_dash.end_job("))    # not "finished" before its receipts
+        self.assertIn('end_run(ok=not (_progress.get("error") or _stop_requested["flag"]))', self.src("api.py"))    # a stop is not "done"
         self.assertIn("claims_bar", self.src("roop/procmgr_runtime.py"))
         self.assertIn("_dashboard_job", self.src("routes_queue.py"))
         # Built once per frame (`_dashboard_frame`) so the Viseme Mouth Custody `lipsync_ms` reads the same snapshot.
