@@ -131,11 +131,11 @@ _SHOW = re.compile(_ERROR.pattern + r"""|\[(?:WARN|PERF-WARN|CUSTODY\s+OK|VRAM-G
     |warn(?:ing)?\b|needs\ review|abort|cannot|could\ not|missing|truncat|partial\ output|stopped\b|timed?\s*out
     |never\ (?:drained|returned|invoked)|non-finite|nan/inf|collapsed|unenhanced|no\ face\ was\ enhanced|nothing\ was\ restored
     |no\ target\ face\ found|no\ (?:usable\ )?driving\ audio|not\ swapped|not\ used|8-bit\ SDR-tagged|ignored
-    |swap\ refused|unavailable|overriding\ max\ threads|step-down|sub-7gb.*safety|pass(?:es|ing)?\ through|hardware\ fallback
+    |swap\ refused|falling\ back|code\ defect|unavailable|overriding\ max\ threads|step-down|sub-7gb.*safety|pass(?:es|ing)?\ through|hardware\ fallback
     |fallback\ triggered|zero-copy\ broken|preserving\ original|original/interpolated|untouched""".replace("\n    ", ""), re.I)
 # Fallbacks that change nothing in the picture, and probes that are expected to say no.
 _HIDE = re.compile("|".join((
-    r"\b(?:Future|Deprecation|User|Runtime)Warning\b", r"\berrors 0\b", r"TensorRT Engine Warmup", r"^\[UltraMax\] CUDA graph off",
+    r"\b(?:Future|Deprecation|User|Runtime)Warning\b", r"\berrors 0$", r"^\W+TensorRT Engine Warmup", r"^\[UltraMax\] CUDA graph off",
     r"^\[Fallback\] (?:roop/)?(?:terminal_dashboard|baseline_probe|runtime_state|stage_telemetry)\.py:",
     r"^\[Fallback\] [^:]+:[^:]*: ?(?:ModuleNotFound|Import|FileNotFound)Error:", r"^\[Backend\] accept aborted by the peer",
     r"^\[A/V\] the source audio cannot be stream-copied", r"common with long H\.265", r"cudnn_conv_algo_search=DEFAULT",
@@ -1186,16 +1186,17 @@ class _LiveTerminal:
         self._cursor_hidden = False
 
     # -- raw writes (lock held) --
-    def _w(self, text: str) -> None:
+    def _w(self, text: str, stream: Any = None) -> None:
+        stream = stream or self.real
         try:
-            self.real.write(text)
+            stream.write(text)
         except UnicodeEncodeError:
-            enc = getattr(self.real, "encoding", None) or "ascii"
-            self.real.write(text.encode(enc, "replace").decode(enc, "replace"))
+            enc = getattr(stream, "encoding", None) or "ascii"
+            stream.write(text.encode(enc, "replace").decode(enc, "replace"))
         except OSError as exc:                            # Windows refuses a console write now and then; the next repaint is 0.25 s away
             _swallowed("roop/terminal_dashboard.py:write", exc, "one terminal write lost")
         try:
-            self.real.flush()
+            stream.flush()
         except Exception as exc:
             _swallowed("roop/terminal_dashboard.py:flush", exc, "terminal flush skipped")
 
@@ -1255,14 +1256,7 @@ class _LiveTerminal:
     def _above(self, stream, text: str) -> int:
         with self.lock:
             self._erase_locked()
-            if stream is self.real:
-                self._w(text)
-            else:
-                stream.write(text)
-                try:
-                    stream.flush()
-                except Exception as exc:
-                    _swallowed("roop/terminal_dashboard.py:flush_foreign", exc, "stream flush skipped")
+            self._w(text, stream)
             if text:
                 self.at_line_start = text.endswith("\n")
                 self._partial_since = None if self.at_line_start else (self._partial_since or time.monotonic())
@@ -1276,11 +1270,10 @@ class _LiveTerminal:
     def install(self) -> None:
         with self.lock:
             self._saved = (sys.stdout, sys.stderr)
-            sys.stdout = _Proxy(self._saved[0], self)
-            sys.stderr = _Proxy(self._saved[1], self)
+            self._proxies = sys.stdout, sys.stderr = _Proxy(self._saved[0], self), _Proxy(self._saved[1], self)
             self._w("\x1b[?25l")
             self._cursor_hidden = True
-        self._move_log_handlers(self._saved, (sys.stdout, sys.stderr))
+        self._move_log_handlers(self._saved, self._proxies)
 
     @staticmethod
     def _move_log_handlers(old, new) -> None:
@@ -1290,12 +1283,15 @@ class _LiveTerminal:
             for h in getattr(logger, "handlers", ()):
                 for a, b in zip(old, new):
                     if isinstance(h, logging.StreamHandler) and h.stream is a:
-                        h.setStream(b)
+                        try:
+                            h.setStream(b)
+                        except (OSError, ValueError) as exc:      # it flushes the old stream first
+                            _swallowed("roop/terminal_dashboard.py:log_handler", exc, "a log handler keeps its stream")
                         break
 
     def uninstall(self, leave: List[str]) -> None:
         if self._saved is not None:
-            self._move_log_handlers((sys.stdout, sys.stderr), self._saved)
+            self._move_log_handlers(self._proxies, self._saved)
         with self.lock:
             left = [s for s in map(self.keep, list(self._open.values())) if s is not None] if self.keep else []
             self._open.clear()
@@ -1381,7 +1377,7 @@ class TerminalProgressManager:
         self._bars: List[Any] = []
         self._details: Any = None                         # the open details file of a live job
         self._shown: Counter = Counter()
-        self._in_traceback = False
+        self._in_traceback: Dict[int, bool] = {}          # thread printing one -> is it shown
         self._last_states: Dict[str, str] = {}
         self._last_log = 0.0
         self._marks: Dict[str, float] = {}
@@ -1511,20 +1507,23 @@ class TerminalProgressManager:
         self._log(text)
         if self._detail_telemetry:
             return line
+        me, last = threading.get_ident(), False
         if text.startswith("Traceback "):
-            self._in_traceback = True
-        elif self._in_traceback and not text[0].isspace():
-            self._in_traceback = False                    # the exception itself: the last line of its traceback
-        if self._in_traceback:
-            return text
+            self._shown["Traceback"] += 1
+            self._in_traceback[me] = self._shown["Traceback"] <= REPEAT_MAX
+        if me in self._in_traceback:
+            last = not text[0].isspace() and not text.startswith("Traceback ")      # the exception itself
+            if not last:
+                return text if self._in_traceback[me] else None
+            del self._in_traceback[me]
         text = text.strip()
-        if not _SHOW.search(text) or _HIDE.search(text):
+        if not last and (not _SHOW.search(text) or _HIDE.search(text)):
             return None
         key = re.sub(r"\d+", "#", text)
         self._shown[key] += 1
         if self._shown[key] > REPEAT_MAX:
             return None
-        error = _ERROR.search(text)
+        error = last or _ERROR.search(text)
         out = f"  {GRAY}{fmt_clock(self._wall())}{RESET}  {RED + '✖' if error else GOLD + '!'}{RESET}  {text}"
         if self._shown[key] == REPEAT_MAX:
             out += f" {GRAY}(more of these: only in the log){RESET}"
@@ -1567,10 +1566,11 @@ class TerminalProgressManager:
         return max(60, shutil.get_terminal_size((120, 30)).columns)
 
     def _print_plain(self, lines: List[str]) -> None:
-        if self._term is not None:
+        term = self._term                                 # end_job may clear it meanwhile
+        if term is not None:
             for ln in lines:
                 self._log(strip_ansi(ln))
-            self._term.print_above(lines)
+            term.print_above(lines)
             return
         for ln in lines:
             try:
@@ -2250,7 +2250,8 @@ _PLAIN_TEXT = {
 
 
 def render_stage_lines(snap: Dict[str, Any], *, color: bool, width: int = 110) -> List[str]:
-    """One line per stage, columns lined up. The bar takes the space that is left; a narrow terminal loses columns, last first."""
+    """One line per stage, columns lined up. The bar takes the space that is left; a narrow terminal loses columns, the
+    note ("not finished", "300 frames missing") last."""
     heads, rows = [], []
     for sid in ("S1", "S2", "S3", "S4"):
         s, d, state = snap["stages"][sid], snap["stages"][sid]["detail"], snap["stages"][sid]["state"]
@@ -2260,15 +2261,15 @@ def render_stage_lines(snap: Dict[str, Any], *, color: bool, width: int = 110) -
         if quiet:
             rows.append(None)
             continue
-        rate = s["rate"] if state == RUNNING else d.get("fps_avg")
+        rate = s["rate"] if state == RUNNING else None if state == RESTORED else d.get("fps_avg")
         note = f"{RED}{_count(d['short_by'])} frames missing{RESET}" if d.get("short_by") else \
             f"{ORANGE}paused{RESET}" if s["paused"] else f"{ORANGE}not finished{RESET}" if state == FAILED else \
             f"{GRAY}kept from last time{RESET}" if state == RESTORED else ""
         rows.append([f"{BOLD}{_num(s['pct']):>5}%{RESET}", fmt_short(s["elapsed_s"]),
                      f"{_num(rate)} {'per s' if s['unit'] == 'samples' else 'fps'}" if rate is not None else "",
                      f"{_count(s['done'])}{'/' + _count(s['total']) if s['total'] else ''} {s['unit']}" if s["done"] or s["total"] else "", note])
-    for n in range(5, 0, -1):
-        cols = [max((visible_len(r[i]) for r in rows if r), default=0) for i in range(n)]
+    for keep in ((0, 1, 2, 3, 4), (0, 1, 2, 4), (0, 1, 4), (0, 4), (0,)):
+        cols = [max((visible_len(r[i]) for r in rows if r), default=0) if i in keep else 0 for i in range(5)]
         bar_w = width - visible_len(heads[0]) - 1 - sum(c + 2 for c in cols if c)
         if bar_w >= 12:
             break
@@ -2316,7 +2317,8 @@ def render_hero(snap: Dict[str, Any], width: int, small: bool = False) -> List[s
     pct, col, left = (s or stages.get(over) or {}).get("pct"), STAGE_COLOR.get(cur or over, GRAY), ""
     if not snap.get("active"):
         ok, spent = snap.get("ok"), fmt_short(now - (job.get("started_at") or now))
-        pct, col = (100, GREEN) if ok else (stages["S3"]["pct"], ORANGE)
+        broke = next((s for s in stages.values() if s["state"] == FAILED), stages["S3"])
+        pct, col = (100, GREEN) if ok else (broke["pct"], ORANGE)
         what = f"{BOLD}{GREEN}Finished{RESET} in {spent}" if ok else f"{BOLD}{ORANGE}Stopped{RESET} after {spent}"
     else:
         what = _PLAIN_TEXT.get(s.get("detail", {}).get("phase") or cur) or "Getting the next step ready"
@@ -2461,6 +2463,7 @@ def compose_live_lines(snap: Dict[str, Any], *, color: bool, width: int, height:
     tech = [rule_line(f"{GRAY}time per frame · queues · system{RESET}", color=True, width=box.inner),
             *render_telemetry_lines(snap, color=True, width=box.inner, detailed=True),
             render_system_line(snap.get("system"), color=True, width=box.inner)] if detailed else []
+    tech = [ln for ln in tech if ln]
     fixed = 2 + len(hero) + len(stages) + bool(gauges) + bool(footer)
     if fixed > height:
         hero = render_hero(snap, box.inner, small=True)

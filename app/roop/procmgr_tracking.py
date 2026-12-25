@@ -323,7 +323,7 @@ class TrackingMixin:
             note = _begin_pass(self, 'Follow people', n)
             for frame_idx, people in tracker.track_shots(feed, shots):
                 sam2_p.precomputed[frame_idx] = people
-                if len(sam2_p.precomputed) % 10 == 0:
+                if len(sam2_p.precomputed) % 10 == 0 or len(sam2_p.precomputed) == n:
                     note(len(sam2_p.precomputed), n)
             s = tracker.stats
             print(f'[SAM2] {s["frames"]} frames at {s["frames"] / max(s["seconds"], 1e-6):.0f} fps; learned from '

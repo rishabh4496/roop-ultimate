@@ -364,6 +364,8 @@ class Stages(_Env):
         s2 = self.mgr.snapshot()["stages"]["S2"]
         self.assertEqual((s2["state"], s2["done"], s2["pct"]), (td.FAILED, 20, 20.0))
         self.assertIn("not finished", td.render_stage_lines(self.mgr.snapshot(), color=False)[1])
+        self.assertIn("not finished", td.render_stage_lines(self.mgr.snapshot(), color=False, width=60)[1])
+        self.assertIn(td.big_text("20%")[0], "\n".join(td.compose_live_lines(self.mgr.snapshot(), color=False, width=100, height=40)))
 
     def test_the_next_video_does_not_open_with_the_stages_of_the_one_before(self):
         self.start({"job_id": "a", "mode": "video"})
@@ -839,6 +841,12 @@ class LiveTerminal(unittest.TestCase):
             self.term.set_lines(["bar"])
         self.term.set_lines(["bar"])
 
+    def test_a_stream_that_cannot_write_a_character_gets_a_replacement(self):
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252")
+        self.term.foreign(stream, "\u2716 failed\n")
+        self.assertIn(b"? failed", raw.getvalue())
+
     def test_lines_wider_than_the_terminal_are_cut_not_wrapped(self):
         self.term.install()
         with mock.patch.object(td.shutil, "get_terminal_size", return_value=os_size(40, 20)):
@@ -945,15 +953,23 @@ class Facade(_Env):
 class ScreenFilter(_Env):
     def test_what_the_user_must_know_is_shown_and_routine_is_not(self):
         for line in ("[Provider] Downgrade: requested 'tensorrt' -> active 'cuda'", "RuntimeError: CUDA out of memory",
-                     "[Resume] part 3 is EMPTY", "  -> 5 of 9 detected faces were NOT swapped.", "[GPEN] non-finite output"):
+                     "[Resume] part 3 is EMPTY", "[AuxCanary] gpen_256: falling back to CUDAExecutionProvider", "  -> 5 of 9 detected faces were NOT swapped.", "[GPEN] non-finite output"):
             self.assertIn(line.strip(), td.strip_ansi(self.mgr._keep(line) or ""), line)
         for line in ("", "[Points] 178 hard stretch(es)", "[A/V] the source audio cannot be stream-copied into this container",
                      "[Fallback] roop/x.py:3: ImportError: no module", "x.py:5: RuntimeWarning: invalid value", "done, errors 0"):
             self.assertIsNone(self.mgr._keep(line), line)
 
     def test_a_traceback_is_shown_whole(self):
-        lines = ["Traceback (most recent call last):", '  File "a.py", line 1, in f', "    f()", "ValueError: no"]
-        self.assertTrue(all(self.mgr._keep(ln) for ln in lines))
+        lines = ["Traceback (most recent call last):", '  File "a.py", line 1, in f', "    f()", "SystemExit: 1"]
+        for i, ln in enumerate(lines):
+            self.assertTrue(self.mgr._keep(ln), ln)
+            if i == 1:                                    # another thread's line does not end it
+                other = threading.Thread(target=self.mgr._keep, args=("[Points] fine",))
+                other.start()
+                other.join()
+        for _ in range(td.REPEAT_MAX):
+            again = [self.mgr._keep(ln) for ln in lines]
+        self.assertEqual(again, [None] * 4)               # the same crash on every frame does not flood the screen
         self.assertIsNone(self.mgr._keep("[Points] fine"))
 
     def test_details_on_shows_everything(self):
