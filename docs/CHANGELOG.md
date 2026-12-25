@@ -7,6 +7,21 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-24
 
+- **A covered face keeps its swap in place (stage 3 of 6). On by default once TAPNext++ is approved on the PC.** When a hand,
+  an object or another face covers the mouth, when the picture blurs or the head turns fast, today's face points slide
+  towards the cover. On those frames 24 points on the face are now followed from the clear frames before and after
+  (TAPNext++, Apache-2.0), and hidden ones are placed with a 3D head. All other frames, and clips without such a moment,
+  do not change. Setting "Point tracking on covered faces": `off`, `adaptive_fast` (default), `full_shot` (every frame) or
+  `ultra` (larger crop, slower, about 1.7 GB of video memory).
+- **Measured on an RTX 4070, 120-frame clips with a cover pasted over the mouth:** the five points that place the swap were
+  3.6% and 7.0% of the eye distance off the uncovered clip, instead of 11.3% and 16.6%, and the video was closer to the
+  render without the cover. Tilt on one of them was a little worse (1.0 instead of 0.6 degrees). A turning head came out
+  no steadier, and a kiss clip had nothing to correct. It costs about 36 ms per face and covered frame plus loading the
+  model (12 to 13 s per clip here) and 1.0 GB of video memory, freed before swapping starts.
+- **Not noticed yet:** a cover that stays to the end of a shot or for more than about 420 frames, and a skin-coloured hand
+  on a turning head. Real hands, food and motion blur have not been measured in a render, nor has an RTX 3060.
+- **Projects saved before this version track their faces once more when resumed.** The saved face records now say whether
+  points were tracked.
 - **The timeline no longer jumps back to the start (Studio).** Clicking the clip that was already open and then moving on
   the timeline before the engine had answered put the playhead back on the first frame. This also failed CI now and then.
 - **The "Segment Anything 2 (tracked)" mask follows each person through a shot, also through a kiss or a hug (stage 2 of

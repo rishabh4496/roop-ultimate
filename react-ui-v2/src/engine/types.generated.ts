@@ -309,6 +309,7 @@ export interface SwapPipelineConfig {
   temporal_step: number;
   prepass_detect_interval: number;
   prepass_landmark_filter: string;
+  point_tracking: string;
   enhance_min_face_px: number;
   auto_bypass_restorer_native_swap: boolean;
   temporal_smart_skip: boolean;

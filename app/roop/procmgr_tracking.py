@@ -88,7 +88,7 @@ from roop.bystander_bank import TargetBank, bystanders_from_tracks
 import roop.globals
 from roop import session_pool
 from roop.face_util import get_all_faces, analysis_pooled
-from roop import face_contact
+from roop import face_contact, hard_spans
 from roop import recognizer_adaface as _ada
 from roop.recognition_registry import get_model_spec
 from roop.utilities import compute_cosine_distance
@@ -275,6 +275,63 @@ class TrackingMixin:
                     part.close()
             vram_governor.release_transient('sam2_tracker')
 
+    def _run_point_stage(self, source_video, frame_start, frame_count, sam2_p=None):
+        """Place the covered, blurred or fast-turning faces by tracked points (roop/point_stage.py), between tracking
+        and the swap. `_points_mode` says afterwards what the face records hold. Only a dead GPU gets through."""
+        import time as _time
+        from roop import gpu_recovery, point_stage, point_tracker, shot_feed, vram_governor
+        self._points_mode = 'off'
+        mode, faces = hard_spans.mode(), getattr(self, '_temporal_faces', None)
+        if mode == 'off' or not faces:
+            return
+
+        def going():
+            wait_while_paused()
+            return bool(roop.globals.processing)
+
+        tracker = feed = None
+        source_map = getattr(self, '_track_source_map', None) or {}
+        frame_count = int(frame_count or 0)
+        try:
+            stride = max(int(getattr(getattr(self, '_temporal_tracker', None), 'detect_interval', 1) or 1),
+                         int(os.environ.get('ROOP_TEMPORAL_STEP', '1') or '1'))
+            jobs = point_stage.find(faces, source_map, getattr(self, '_shot_boundaries', None), frame_count, mode,
+                                    getattr(sam2_p, 'precomputed', None), stride=stride)
+            if not jobs:
+                self._points_mode = mode if mode == 'full_shot' else 'easy'      # the faces are right for every mode
+                print('[Points] no covered, blurred or fast-turning stretch; every face stays as tracked', flush=True)
+                return
+            reason = point_tracker.unavailable_reason()
+            if reason:
+                print(f'[Points] not used: {reason}', flush=True)
+                return
+            self._points_mode = 'failed'
+            size, need_mb = (384, 1800) if mode == 'ultra' else (256, 1100)
+            if not vram_governor.admit_transient('point_tracker', need_mb):
+                raise RuntimeError('not enough free video memory')
+            tracker = point_tracker.TapNextFaceTubeTracker(size)
+            feed = shot_feed.VideoFeed(source_video, frame_start or 0, frame_count, keep_going=going)
+            t0 = _time.perf_counter()
+            r = point_stage.run(jobs, feed, tracker, going)
+            if going():
+                self._points_mode = mode
+            why = ', '.join(f'{n} {name}' for name, n in r.reasons.items())
+            print(f'[Points] {r.stretches} hard stretch(es), {r.frames} face(s) on them: {r.corrected} placed by tracked '
+                  f'points, {r.kept} kept as they were{f" ({why})" if why else ""}; '
+                  f'{_time.perf_counter() - t0:.0f} s', flush=True)
+        except Exception as e:
+            if gpu_recovery.is_fatal_cuda_error(e):
+                raise
+            print(f'[Points] failed ({e}); the remaining faces stay as tracked', flush=True)
+        finally:
+            for part in (feed, tracker):
+                if part is not None:
+                    part.close()
+            vram_governor.release_transient('point_tracker')
+        if tracker is not None:                      # both are made from the faces, and a resume compares them
+            self.stage2_frame_plan = build_stage2_plan(faces, source_map)[0]
+            self._seal_trajectory(frame_start, frame_count)
+
     def _detect_sam2_shots(self, source_video, frame_start, frame_count):
         """Without tracks: whom a detector finds on a few frames of each Stage 1 range, else of the clip."""
         from roop import hdr_pipeline, sam2_runs
@@ -437,6 +494,7 @@ class TrackingMixin:
         # between would have no flow entry to bridge across.
         flow_on = bool(_FLOW_COAST and collect_obs and TRACK_STEP == 1)
         gray_ring = {}
+        sharp_on = flow_on and hard_spans.mode() != 'off'
         flow_stats = {'anchored': 0, 'steps': 0, 'refused': 0, 'closed': 0,
                       'aligned': 0, 'occ_steps': 0, 'occ_failed': 0}
         align_on = bool(flow_on and _FLOW_ALIGN)
@@ -1174,6 +1232,10 @@ class TrackingMixin:
                     _occ_observe(best, face, f_idx)
                 if flow_on:
                     _flow_observe(best, face, f_idx)
+                if sharp_on and isinstance(face, dict):
+                    # Only here is the picture at hand; reading it again later would decode every clip twice.
+                    face['_sharp'] = hard_spans.face_sharpness(gray_ring.get(f_idx), face.bbox)
+                    face['_look'] = hard_spans.face_look(gray_ring.get(f_idx), getattr(face, 'kps', None))
                 if collect_obs:
                     # Keep the full Face for this frame — the temporal
                     # pre-pass gap-fills/smooths these and the swap pass

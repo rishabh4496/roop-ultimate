@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import json
 import os
 import subprocess
-from typing import Any, Callable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -179,6 +179,20 @@ class _Feed:
         keep = max(0, count - TAIL)
         self._tail = (a0 + keep, images[keep:].clone(), sharp[keep:]) if count else None
         return Window(first, images, sharp, self._times(a0, count))
+
+    def frames(self, first: int, last: int) -> Iterator[Tuple[int, torch.Tensor]]:
+        """(index, picture) for frames first..last, the picture as decoded: (3, H, W) uint8 BGR on the feed's device.
+        Same indices and same early end as read()."""
+        for f in range(first, last + 1):
+            pos = self.start + f
+            if not self.keep_going() or (self.end is not None and pos >= self.end):
+                return
+            if self._dec is None:
+                self._dec = self._new_decoder(pos)
+            picture = self._dec.take(1) if self._dec.goto(pos) else []
+            if not picture:
+                return
+            yield f, picture[0]
 
     def close(self) -> None:
         if self._dec is not None:

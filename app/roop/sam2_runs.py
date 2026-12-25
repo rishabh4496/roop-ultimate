@@ -16,7 +16,7 @@ Pure functions, no models: `tests/test_sam2_runs.py`.
 from __future__ import annotations
 
 from bisect import bisect_right
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -63,18 +63,28 @@ def _spans(frames: Sequence[int], first: int, last: int) -> List[List[int]]:
     return out
 
 
-def shots_from_tracks(faces_by_frame: Mapping[int, Sequence[Any]], track_source_map: Mapping[Any, Any],
-                      cuts: Optional[Iterable[int]], frame_count: int) -> List[Shot]:
-    bindings = track_source_map or {}
-    source = {tid: _source_of(b) for tid, b in bindings.items()}
-    mean = {tid: b[1] for tid, b in bindings.items() if isinstance(b, (tuple, list)) and len(b) > 1}
+class ShotPeople(NamedTuple):
+    first: int
+    last: int                                            # inclusive
+    people: List[Tuple[Person, Dict[int, Any]]]          # everyone in it, with their face record per frame
+
+
+def _means(track_source_map: Mapping[Any, Any]) -> Dict[Any, Any]:
+    return {tid: b[1] for tid, b in (track_source_map or {}).items() if isinstance(b, (tuple, list)) and len(b) > 1}
+
+
+def people_in_shots(faces_by_frame: Mapping[int, Sequence[Any]], track_source_map: Mapping[Any, Any],
+                    cuts: Optional[Iterable[int]], frame_count: int) -> List[ShotPeople]:
+    """Who is in each shot. A person's id is the id of their longest track piece in it."""
+    source = {tid: _source_of(b) for tid, b in (track_source_map or {}).items()}
+    mean = _means(track_source_map)
     everyone = not any(s is not None for s in source.values())       # "swap all": nobody is bound to a source
     starts = [0] + sorted({int(c) for c in cuts or () if 0 < int(c) < frame_count})
     by_shot: Dict[int, List[int]] = {}
     for f in sorted(int(f) for f in faces_by_frame if 0 <= int(f) < frame_count and faces_by_frame[f]):
         by_shot.setdefault(bisect_right(starts, f) - 1, []).append(f)
 
-    shots: List[Shot] = []
+    shots: List[ShotPeople] = []
     for s, frames in sorted(by_shot.items()):
         first, last = starts[s], (starts[s + 1] if s + 1 < len(starts) else frame_count) - 1
         sights: Dict[int, Dict[int, Any]] = {}
@@ -103,8 +113,17 @@ def shots_from_tracks(faces_by_frame: Mapping[int, Sequence[Any]], track_source_
                 groups.append((Person(tid, TARGET if target else BYSTANDER, source.get(tid)), [tid]))
             elif target or home[0].role == BYSTANDER:
                 home[1].append(tid)              # an unmatched piece that looks like a target is left out altogether
-        boxes = {p.id: {f: np.asarray(_field(face, "bbox"), float) for m in members for f, face in sights[m].items()}
-                 for p, members in groups}
+        shots.append(ShotPeople(first, last, [(p, {f: x for m in members for f, x in sights[m].items()})
+                                              for p, members in groups]))
+    return shots
+
+
+def shots_from_tracks(faces_by_frame: Mapping[int, Sequence[Any]], track_source_map: Mapping[Any, Any],
+                      cuts: Optional[Iterable[int]], frame_count: int) -> List[Shot]:
+    mean = _means(track_source_map)
+    shots: List[Shot] = []
+    for first, last, groups in people_in_shots(faces_by_frame, track_source_map, cuts, frame_count):
+        boxes = {p.id: {f: np.asarray(_field(face, "bbox"), float) for f, face in seen.items()} for p, seen in groups}
         targets = [p for p, _ in groups if p.role == TARGET]
         if not targets:
             continue
@@ -117,26 +136,25 @@ def shots_from_tracks(faces_by_frame: Mapping[int, Sequence[Any]], track_source_
         people = targets + [p for p, _ in groups if p.id in close]
 
         seeds = []
-        for person, members in groups:
+        for person, seen in groups:
             if person not in people:
                 continue
-            strangers = [mean.get(ms[0]) for q, ms in groups if q.id != person.id]
-            for m in members:
-                for f, face in sights[m].items():
-                    if _field(face, "_interpolated") or _field(face, "_coasted"):
-                        continue                 # nobody saw this box
-                    box = boxes[person.id][f]
-                    clear = _uncovered(box, [_field(x, "bbox") for x in faces_by_frame[f]
-                                            if x is not face and _field(x, "bbox") is not None])
-                    if clear < CLEAR:
-                        continue
-                    score = _field(face, "det_score")
-                    quality = clear * (float(score) if score is not None and np.isfinite(score) else 0.5)
-                    look = _field(face, "embedding")
-                    if look is not None and mean.get(m) is not None:
-                        margin = _cosine(look, mean[m]) - max((_cosine(look, e) for e in strangers), default=0.0)
-                        quality *= float(np.clip(0.5 + margin, 0.1, 1.0))
-                    seeds.append(Seed(person.id, f, box, quality))
+            strangers = [mean.get(q.id) for q, _ in groups if q.id != person.id]
+            for f, face in seen.items():
+                if _field(face, "_interpolated") or _field(face, "_coasted"):
+                    continue                 # nobody saw this box
+                box = boxes[person.id][f]
+                clear = _uncovered(box, [_field(x, "bbox") for x in faces_by_frame[f]
+                                        if x is not face and _field(x, "bbox") is not None])
+                if clear < CLEAR:
+                    continue
+                score = _field(face, "det_score")
+                quality = clear * (float(score) if score is not None and np.isfinite(score) else 0.5)
+                look, own = _field(face, "embedding"), mean.get(int(_field(face, "_track_id")))
+                if look is not None and own is not None:
+                    margin = _cosine(look, own) - max((_cosine(look, e) for e in strangers), default=0.0)
+                    quality *= float(np.clip(0.5 + margin, 0.1, 1.0))
+                seeds.append(Seed(person.id, f, box, quality))
         for a, b in _spans(sorted({f for t in targets for f in boxes[t.id]}), first, last):
             shots.append((a, b, people, seeds))
     return shots

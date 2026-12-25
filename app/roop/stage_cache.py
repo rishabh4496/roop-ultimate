@@ -47,7 +47,7 @@ import numpy as np
 JSON_BLOCK_ROWS = 2048
 
 FORMAT_NAME = "roop-stage-cache"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2                       # 2: `points`, whether faces were placed by tracked points
 META_MEMBER = "meta.json"
 
 # Stage-1 modes worth keeping. `fail_safe_full` is a scan that FAILED (stopped, demux error, nothing
@@ -561,7 +561,7 @@ def write_stage2(path: str, pm: Any, *, frame_start: int, frame_count: int,
             "ranges_abs": None if ranges_abs is None else [[int(a), int(b)] for a, b in ranges_abs],
             "faces": block, "assignments": assign_enc, "source_map": smap_enc,
             "arrays": reg.group_names(), "shots": shots_enc,
-            "plan": serialize_plan(plan, frame_start),
+            "plan": serialize_plan(plan, frame_start), "points": getattr(pm, "_points_mode", "off"),
         }
         w.json(META_MEMBER, meta)
     digest, size = file_digest(path)
@@ -572,7 +572,8 @@ def write_stage2(path: str, pm: Any, *, frame_start: int, frame_count: int,
 
 
 def restore_stage2(path: str, pm: Any, *, new_start: int, new_count: int,
-                   current_ranges_abs: Optional[Sequence[Sequence[int]]], build_plan) -> Dict[str, Any]:
+                   current_ranges_abs: Optional[Sequence[Sequence[int]]], build_plan,
+                   points_mode: str = "off") -> Dict[str, Any]:
     """Apply a stored hand-off to `pm` for a run whose window is [new_start, new_start + new_count).
 
     `build_plan(faces_by_frame, track_source_map)` -> (plan, stats) is `stage2_plan.build_stage2_plan`
@@ -586,6 +587,8 @@ def restore_stage2(path: str, pm: Any, *, new_start: int, new_count: int,
         if not covers_window(b_start, b_end, new_start, new_count):
             raise Unserializable("cache covers frames %d-%d, the run needs %d-%d"
                                  % (b_start, b_end - 1, new_start, new_start + new_count - 1))
+        if meta["points"] != points_mode and (meta["points"] != "easy" or points_mode == "full_shot"):
+            raise Unserializable("point tracking was '%s' and is now '%s'" % (meta["points"], points_mode))
         first, last = int(new_start), int(new_start) + int(new_count)
         saved_ranges = meta.get("ranges_abs")
         if ((saved_ranges is None) != (current_ranges_abs is None)
@@ -622,6 +625,7 @@ def restore_stage2(path: str, pm: Any, *, new_start: int, new_count: int,
         pm._track_pose_source_map = {}
         pm._shot_boundaries = shots
         pm.stage2_frame_plan = plan
+        pm._points_mode = points_mode
         return {"frames": len(faces), "faces": sum(len(v) for v in faces.values()),
                 "plan_frames": len(plan), "assignments": len(assignments)}
     finally:
