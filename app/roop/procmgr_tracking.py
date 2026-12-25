@@ -12,6 +12,7 @@ from typing import Optional, Any, Dict, List, Set, Tuple
 
 import collections
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue, Empty as _QueueEmpty, Full as _QueueFull
 from threading import Thread
@@ -230,6 +231,21 @@ def _readahead_depth(cap, budget_mb=256.0, lo=4, hi=16):
     return max(lo, min(hi, int((budget_mb * 1024 * 1024) // per_frame)))
 
 
+def _begin_pass(manager, name, total):
+    """Another pass of Stage 2 starts: the terminal and the web UI count it, or both stand still at 100% for as long as
+    it takes (21 minutes on a 34 minute clip). Returns the function that takes (done, total)."""
+    _stage_telemetry.phase(_stage_telemetry.STAGE_2_ACTIVE_PREPASS, name, total)
+    show, shown = getattr(manager, 'progress_gradio', None), [0.0]
+
+    def note(done, of):
+        _stage_telemetry.progress(_stage_telemetry.STAGE_2_ACTIVE_PREPASS, done, of)
+        now = time.monotonic()                   # rarely: with little video memory free the web UI's hook empties the cache
+        if show is not None and (done >= of or now - shown[0] >= 2.0):
+            shown[0] = now
+            show((done, of), desc=name, total=of, unit='frames')
+    return note
+
+
 class TrackingMixin:
     def _solve_tracks(self, source_video, frame_start, frame_end, frame_count, sam2_p=None):
         """Between the finder's tracks and the swap, one model on the GPU at a time: follow people with SAM 2, place the
@@ -304,10 +320,11 @@ class TrackingMixin:
             print(f'[SAM2] following {max(len(s[2]) for s in shots)} person(s) at most in {len(shots)} shot(s), '
                   f'{n} of {frame_count} frame(s) ({pct:.1f}%)', flush=True)
             sam2_p._orig_hw = feed.shape
+            note = _begin_pass(self, 'Follow people', n)
             for frame_idx, people in tracker.track_shots(feed, shots):
                 sam2_p.precomputed[frame_idx] = people
-                if len(sam2_p.precomputed) % 500 == 0:
-                    print(f'[SAM2] {len(sam2_p.precomputed)}/{n} frames', flush=True)
+                if len(sam2_p.precomputed) % 10 == 0:
+                    note(len(sam2_p.precomputed), n)
             s = tracker.stats
             print(f'[SAM2] {s["frames"]} frames at {s["frames"] / max(s["seconds"], 1e-6):.0f} fps; learned from '
                   f'{s["admitted"]}, refused {sum(s["refused"].values())} {s["refused"]}, '
@@ -397,7 +414,8 @@ class TrackingMixin:
             tracker = point_tracker.TapNextFaceTubeTracker(size)
             feed = shot_feed.VideoFeed(source_video, frame_start or 0, frame_count, keep_going=going)
             t0 = _time.perf_counter()
-            r = point_stage.run(jobs, feed, tracker, going)
+            r = point_stage.run(jobs, feed, tracker, going,
+                                _begin_pass(self, 'Fix hard faces', point_stage.length(jobs)))
             self._point_evidence = r.seen
             self._note_tracking(hard_spans=r.stretches, hard_faces=r.frames, placed_by_points=r.corrected)
             if going():
@@ -1737,7 +1755,7 @@ class TrackingMixin:
                     del frame
                     scanned_count += 1
                     pbar.update(1)   # terminal bar
-                    if scanned_count % 10 == 0 or scanned_count == 1:
+                    if scanned_count % 10 == 0 or scanned_count in (1, total_scan_frames):
                         _stage_telemetry.progress(_stage_telemetry.STAGE_2_ACTIVE_PREPASS,
                                                   scanned_count, total_scan_frames or scanned_count)
                     # Drive the UI progress bar so the pre-pass isn't a silent black box.

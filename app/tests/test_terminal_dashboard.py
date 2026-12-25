@@ -12,9 +12,12 @@ Every behaviour is driven through the writer production uses and read back throu
 """
 import io
 import json
+import logging
 import os
 import re
 import sys
+import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -49,7 +52,10 @@ class _Env(unittest.TestCase):
         st.reset()
         td.reset()
         self.clock = Clock()
-        for patcher in (mock.patch.object(st.time, "time", self.clock),
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for patcher in (mock.patch.object(td, "DETAILS_LOG", os.path.join(tmp.name, "logs", "render_details.log")),
+                        mock.patch.object(st.time, "time", self.clock),
                         mock.patch.object(st._vram, "start", lambda: st._vram.reset()),
                         mock.patch.dict(os.environ, {"ROOP_DASHBOARD": "log"})):
             patcher.start()
@@ -105,6 +111,11 @@ class AdaptiveEmaTests(unittest.TestCase):
         self.feed(ema, [(float(k), 20) for k in range(1, 40)])
         self.assertAlmostEqual(ema.eta(400), 20.0, delta=1.5)
         self.assertIsNone(ema.eta(0))
+
+    def test_eta_is_hidden_when_displayed_rate_rounds_to_zero(self):
+        ema = td.AdaptiveEma()
+        ema.slow = ema.fast = 1e-9
+        self.assertIsNone(ema.eta(3))
 
     def test_a_real_speed_change_is_followed(self):
         ema = td.AdaptiveEma()
@@ -216,7 +227,7 @@ class Stages(_Env):
         st.progress(S1, 25, 100)
         scan = self.tick(2)
         self.assertEqual(scan["stages"]["S2"]["pct"], 25.0)
-        self.assertIn("S2 Pre-scan", td.render_stage_lines(scan, color=False)[1])
+        self.assertIn("25/100 samples", td.render_stage_lines(scan, color=False)[1])
         self.clock.advance(2)
         st.progress(S1, 100, 100)
         st.leave(S1)
@@ -229,7 +240,7 @@ class Stages(_Env):
         self.assertEqual((s2["name"], s2["pct"], s2["done"], s2["total"]), ("Tracking", 50.0, 100, 200))
         self.assertEqual((s2["elapsed_s"], s2["rate"], s2["eta_s"]), (10.0, 10.0, 10))
         live = td.render_stage_lines(tracking, color=False)[1]
-        self.assertIn("S2 Tracking", live)
+        self.assertIn("100/200 frames", live)
         self.assertIn("10.0 fps", live)
         self.assertNotIn("smp/s", live)
         log = td.render_log_lines(tracking, ("S2",))[0]
@@ -269,7 +280,7 @@ class Stages(_Env):
         st.leave(S3)                                                      # leave() forces the registry's own counter to 600
         s3 = self.tick()["stages"]["S3"]
         self.assertEqual((s3["state"], s3["pct"], s3["detail"]["short_by"]), (td.DONE, 50.0, 300))
-        self.assertIn("SHORT by 300", td.render_stage_lines(self.mgr.snapshot(), color=False)[2])
+        self.assertIn("300 frames missing", td.render_stage_lines(self.mgr.snapshot(), color=False)[2])
 
     def test_eta_and_rate_appear_once_frames_flow(self):
         self.start()
@@ -306,7 +317,7 @@ class Stages(_Env):
                     snap = self.tick(1)
                 s3 = snap["stages"]["S3"]
                 self.assertEqual((s3["done"], s3["pct"], s3["rate"], s3["eta_s"]), (480, 24.0, 10.0, 152))
-                self.assertIn("10.0 fps processed", td.render_stage_lines(snap, color=False)[2])
+                self.assertIn("10.0 fps", td.render_stage_lines(snap, color=False)[2])
                 self.assertIn("480/2,000 frames", td.render_stage_lines(snap, color=False)[2])
 
     def test_a_paused_job_freezes_the_estimate(self):
@@ -324,7 +335,7 @@ class Stages(_Env):
                 after = self.tick(1.0)["stages"]["S3"]
         self.assertEqual(after["rate"], before)
         self.assertTrue(after["paused"])
-        self.assertIn("PAUSED", td.render_stage_lines(self.mgr.snapshot(), color=False)[2])
+        self.assertIn("paused", td.render_stage_lines(self.mgr.snapshot(), color=False)[2])
 
     def test_an_image_job_skips_the_video_only_stages(self):
         self.start(job={"job_id": "i1", "mode": "image"})
@@ -479,7 +490,8 @@ class Rendering(_Env):
         self.assertIn(f"{s3['pct']:.1f}%", plain)
         self.assertIn(f"{s3['done']:,}/{s3['total']:,} frames", plain)
         self.assertIn(f"{s3['rate']:.1f} fps", plain)
-        self.assertIn(td.fmt_eta(s3["eta_s"], s3["eta_at"], snap["updated_at"]), plain)
+        panel = "\n".join(td.compose_live_lines(snap, color=False, width=200, height=50))
+        self.assertIn(f"{td.fmt_short(s3['eta_s'])} left · ready at about {td.fmt_clock(s3['eta_at'])[:5]}", panel)
         bn = snap["telemetry"]["bottleneck"]
         self.assertIn(f"[BOTTLENECK: {bn['label']} {bn['share_pct']:.0f}%]", plain)
         for key, label, *_ in td.LATENCY_COLUMNS:
@@ -488,11 +500,35 @@ class Rendering(_Env):
     def test_each_stage_has_its_own_colour_and_the_bottleneck_is_highlighted(self):
         snap = self.snap()
         lines = td.render_stage_lines(snap, color=True)
-        self.assertEqual([td.STAGE_COLOR[k] in lines[i] for i, k in enumerate(("S1", "S2", "S3", "S4"))], [True] * 4)
+        self.assertEqual([td.STAGE_COLOR[k] in lines[i] for i, k in enumerate(("S1", "S2", "S3", "S4"))], [True] * 3 + [False])   # S4 waits: grey
         self.assertEqual(len({td.STAGE_COLOR[k] for k in ("S1", "S2", "S3", "S4")}), 4)
         tel = td.render_telemetry_lines(snap, color=True)
         self.assertIn(td.RED, tel[1])                                     # restore holds 64%: bold red
         self.assertIn(td.RED, tel[0])
+
+    def test_the_panel_says_in_plain_words_what_happens(self):
+        def panel():
+            return "\n".join(td.compose_live_lines(self.mgr.snapshot(), color=False, width=120, height=40))
+        self.start({"job_id": "j9", "mode": "video", "label": "clip.mp4"})
+        st.begin_run(100)
+        st.enter(S2, 100)
+        st.progress(S2, 100, 100)
+        self.tick()
+        self.assertIn("Finding and following every face", panel())
+        self.assertIn("Finishing this step", panel())
+        st.phase(S2, "Fix hard faces", 50)                          # the pass that used to look like a hang at 100%
+        self.tick()
+        self.assertIn("Placing covered, blurred and fast-turning faces", panel())
+        self.assertIn("0/50 frames", panel())
+        for n in range(1, 6):
+            st.progress(S2, n * 5)
+            self.tick(1.0)
+        self.assertIn("left in this step", panel())
+        with mock.patch.object(self.mgr, "_engine_build", lambda: {"model": "gpen_512", "since": self.clock() - 60}):
+            self.tick()
+        self.assertIn("Preparing gpen_512 for your graphics card", panel())
+        self.finish(ok=False)
+        self.assertIn("Stopped after", panel())
 
     def test_plain_rendering_has_no_escapes_either(self):
         snap = self.snap()
@@ -550,6 +586,9 @@ class SwapProfile(unittest.TestCase):
         return td.strip_ansi("\n".join(td.render_profile(p, color=color)))
 
     def test_every_brief_field_is_in_the_banner(self):
+        short = self.text(self.profile(), color=True)
+        for needle in ("monica.fsz", "1920x1080", "1,800 frames", "realswap", "CodeFormer w=0.75", "RTX 4070"):
+            self.assertIn(needle, short)
         t = self.text(self.profile())
         for needle in ("job-7", "SEGMENTED", "batch 3/8", "segment 2/6", "20s slices", "out/.segments/g",
                        "monica.fsz", "14 crop(s)", "24.31", "7/9 cells", "monica.fsz:0.60 + anna.fsz:0.40",
@@ -561,7 +600,7 @@ class SwapProfile(unittest.TestCase):
 
     def test_the_boxed_banner_is_a_box_and_the_plain_one_is_ascii_records(self):
         boxed = td.render_profile(self.profile(), color=True)
-        self.assertTrue(boxed[0].lstrip(td.STAGE_COLOR["S2"]).startswith("╭"))
+        self.assertTrue(td.strip_ansi(boxed[0]).startswith("╭"))
         self.assertIn("╰", boxed[-1])
         plain = td.render_profile(self.profile(), color=False)
         self.assertTrue(all(ln.startswith("[SwapProfile] ") for ln in plain))
@@ -716,6 +755,37 @@ class LiveTerminal(unittest.TestCase):
         self.term.install()
         self.assertTrue(sys.stdout.isatty())
 
+    def test_with_a_filter_whole_lines_are_judged_and_threads_do_not_mix(self):
+        self.term.keep = lambda ln: ln if "keep" in ln else None
+        self.term.install()
+        self.term.set_lines(["bar"])
+        sys.stdout.write("keep ")
+        other = threading.Thread(target=lambda: print("noise"))
+        other.start()
+        other.join()
+        sys.stdout.write("this\n")
+        self.assertEqual([r for r in self.scr.screen() if r], ["keep this", "bar"])
+        sys.stdout.write("keep the open end")
+        self.term.uninstall(["FINAL"])
+        self.assertEqual([r for r in self.scr.screen() if r], ["keep this", "keep the open end", "FINAL"])
+
+    def test_a_logging_handler_made_earlier_does_not_write_into_the_block(self):
+        log, handler = logging.getLogger("td-test"), logging.StreamHandler(self.scr)
+        log.addHandler(handler)
+        self.addCleanup(log.removeHandler, handler)
+        self.term.install()
+        self.term.set_lines(["bar"])
+        log.error("server says no")
+        self.term.set_lines(["bar2"])
+        self.assertEqual([r for r in self.scr.screen() if r], ["server says no", "bar2"])
+        self.term.uninstall([])
+        self.assertIs(handler.stream, self.scr)
+
+    def test_a_refused_console_write_does_not_raise(self):
+        with mock.patch.object(self.scr, "write", side_effect=OSError(22, "Invalid argument")):
+            self.term.set_lines(["bar"])
+        self.term.set_lines(["bar"])
+
     def test_lines_wider_than_the_terminal_are_cut_not_wrapped(self):
         self.term.install()
         with mock.patch.object(td.shutil, "get_terminal_size", return_value=os_size(40, 20)):
@@ -800,14 +870,47 @@ class Facade(_Env):
                 st.retire()
                 if i % 10 == 0:
                     print(f"worker diagnostic {i}")
+                    print(f"[Swap] frame {i} failed")
                     time.sleep(0.12)
+            td.print_above(["REPORT 1", "REPORT 2"])
             st.leave(S3)
             td.end_job(True)
         text = "\n".join(scr.screen())
         self.assertIn("SWAP PROFILE", text)
-        self.assertEqual(text.count("worker diagnostic"), 4)                # every stray print survived, once
-        self.assertEqual(text.count("S3 Swap"), 1)                           # the block was left ONCE, as the final lines
+        self.assertNotIn("worker diagnostic", text)                          # routine output is in the details file only
+        self.assertEqual(text.count("[Swap] frame"), td.REPEAT_MAX)          # an error is shown, but not for ever
+        self.assertEqual(text.count("REPORT"), 2)
+        with open(td.DETAILS_LOG, encoding="utf-8") as fh:
+            log = fh.read()
+        self.assertEqual((log.count("worker diagnostic"), log.count("[Swap] frame"), log.count("REPORT")), (4, 4, 2))
+        self.assertIn("[SwapProfile] job.job_id: live-1", log)
+        self.assertEqual(text.count("S3  Swap faces"), 1)                    # the block was left ONCE, as the final lines
+        self.assertIn("Finished in", text)
         self.assertIn("100.0%", text)
+
+
+class ScreenFilter(_Env):
+    def test_what_the_user_must_know_is_shown_and_routine_is_not(self):
+        for line in ("[Provider] Downgrade: requested 'tensorrt' -> active 'cuda'", "RuntimeError: CUDA out of memory",
+                     "[Resume] part 3 is EMPTY", "  -> 5 of 9 detected faces were NOT swapped.", "[GPEN] non-finite output"):
+            self.assertIn(line.strip(), td.strip_ansi(self.mgr._keep(line) or ""), line)
+        for line in ("", "[Points] 178 hard stretch(es)", "[A/V] the source audio cannot be stream-copied into this container",
+                     "[Fallback] roop/x.py:3: ImportError: no module", "x.py:5: RuntimeWarning: invalid value", "done, errors 0"):
+            self.assertIsNone(self.mgr._keep(line), line)
+
+    def test_a_traceback_is_shown_whole(self):
+        lines = ["Traceback (most recent call last):", '  File "a.py", line 1, in f', "    f()", "ValueError: no"]
+        self.assertTrue(all(self.mgr._keep(ln) for ln in lines))
+        self.assertIsNone(self.mgr._keep("[Points] fine"))
+
+    def test_details_on_shows_everything(self):
+        self.mgr.handle_key("d")
+        self.assertEqual(self.mgr._keep("[Points] routine"), "[Points] routine")
+
+    def test_without_a_details_file_nothing_is_filtered(self):
+        with mock.patch.object(td.os, "makedirs", side_effect=OSError("disk")):
+            self.mgr._open_details(None)
+        self.assertIsNone(self.mgr._details)
 
 
 class BarOwnership(_Env):

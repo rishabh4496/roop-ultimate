@@ -194,20 +194,22 @@ class Layout(unittest.TestCase):
         tall = td.compose_live_lines(snap, color=True, width=140, height=60, footer="footer", batch_rows=50)
         self.assertTrue(any("e.mp4" in td.strip_ansi(x) for x in tall))
 
-    def test_header_and_rules_span_the_full_width(self):
+    def test_every_line_of_the_panel_is_as_wide_as_its_frame(self):
         snap = self.snap()
-        for width in (100, 140, 200):
-            lines = td.compose_live_lines(snap, color=True, width=width, height=60)
-            self.assertIn(td.visible_len(lines[0]), (width, width - 1), td.strip_ansi(lines[0]))
-            rules = [ln for ln in lines if td.strip_ansi(ln).startswith("──")]
-            self.assertTrue(rules)
-            for ln in rules:
-                self.assertEqual(td.visible_len(ln), width)
+        snap["job"]["label"] = "\u5bb6\u65cf " + "long name " * 30          # double-width characters, and too long
+        for width in (60, 100, 140, 300):
+            for detailed in (False, True):
+                lines = td.compose_live_lines(snap, color=True, width=width, height=60, detailed=detailed, footer="footer")
+                self.assertEqual({td.visible_len(ln) for ln in lines}, {min(width, td._Box.MAX_WIDTH)})
+                plain = [td.strip_ansi(ln) for ln in lines]
+                self.assertTrue(plain[0].startswith("╭") and plain[0].endswith("╮") and plain[-1].startswith("╰"))
+                self.assertTrue(all(ln[0] == ln[-1] == "│" for ln in plain[1:-1]))
+        self.assertNotIn("\x1b", "".join(td.compose_live_lines(snap, color=False, width=100, height=60)))
 
     def test_stage_bars_grow_with_the_terminal(self):
         snap = self.snap()
-        narrow = td.strip_ansi(td.render_stage_lines(snap, color=True, width=110)[2]).count("░")
-        wide = td.strip_ansi(td.render_stage_lines(snap, color=True, width=200)[2]).count("░")
+        narrow = td.strip_ansi(td.render_stage_lines(snap, color=True, width=110)[2]).count("─")
+        wide = td.strip_ansi(td.render_stage_lines(snap, color=True, width=200)[2]).count("─")
         self.assertGreater(wide, narrow)
         for ln in td.render_stage_lines(snap, color=True, width=200):
             self.assertLessEqual(td.visible_len(ln), 200)
@@ -224,8 +226,8 @@ class Layout(unittest.TestCase):
 
     def test_the_footer_shortens_instead_of_running_off_the_edge(self):
         self.assertLessEqual(td.visible_len(td.render_hotkey_footer(width=80, batch=True)), 80)
-        self.assertIn("[B]", td.render_hotkey_footer(width=200, batch=True))
-        self.assertNotIn("[B]", td.render_hotkey_footer(width=200, batch=False))
+        self.assertIn("B All jobs", td.render_hotkey_footer(width=200, batch=True, color=False))
+        self.assertNotIn("B All jobs", td.render_hotkey_footer(width=200, batch=False, color=False))
 
 
 class ManagerBatch(unittest.TestCase):
@@ -317,7 +319,7 @@ class ManagerBatch(unittest.TestCase):
 
     def test_b_toggles_the_full_list(self):
         self.assertEqual(self.mgr._batch_row_cap(), 8)
-        self.assertIn("ALL JOBS", self.mgr.handle_key("b"))
+        self.assertIn("all jobs", self.mgr.handle_key("b"))
         self.assertEqual(self.mgr._batch_row_cap(), 200)
         self.mgr.handle_key("B")
         with mock.patch.dict(os.environ, {"ROOP_DASHBOARD_BATCH_ROWS": "3"}):

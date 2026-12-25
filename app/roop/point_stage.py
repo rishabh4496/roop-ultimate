@@ -95,14 +95,24 @@ def _inside(face: Any, other: Any) -> float:
     return float(np.mean([cv2.pointPolygonTest(outline, (float(x), float(y)), False) >= 0 for x, y in mine]))
 
 
-def run(jobs: Iterable[Job], feed: Any, tracker: Any, keep_going: Callable[[], bool] = lambda: True) -> PointReport:
+def length(jobs: Iterable[Job]) -> int:
+    """How many frames `run` walks through."""
+    return sum(s.last - s.first + 1 for job in jobs for s in job.stretches)
+
+
+def run(jobs: List[Job], feed: Any, tracker: Any, keep_going: Callable[[], bool] = lambda: True,
+        on_progress: Callable[[int, int], None] = lambda done, total: None) -> PointReport:
     report = PointReport()
+    done, total = 0, length(jobs)
     for job in jobs:
         edits: List[Tuple[Any, Dict[str, Any]]] = []
         mine = PointReport(stretches=len(job.stretches))
         try:
             for stretch in job.stretches:
-                edits += _correct(job, stretch, feed, tracker, keep_going, mine)
+                edits += _correct(job, stretch, feed, tracker, keep_going, mine,
+                                  lambda n, before=done: on_progress(before + n, total))
+                done += stretch.last - stretch.first + 1
+                on_progress(done, total)
         except _Stopped:
             break
         for face, values in edits:
@@ -132,7 +142,7 @@ def _dense(face: Any) -> np.ndarray:
 
 
 def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going: Callable[[], bool],
-             report: PointReport) -> List[Tuple[Any, Dict[str, Any]]]:
+             report: PointReport, tracked: Callable[[int], None]) -> List[Tuple[Any, Dict[str, Any]]]:
     seen = job.seen
     hard = [f for f in range(stretch.hard_first, stretch.hard_last + 1) if f in seen]
     report.frames += len(hard)
@@ -161,6 +171,7 @@ def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going:
             raise _Stopped
         if t is None:
             return keep("the video could not be read")
+        tracked(piece.last - stretch.first + 1)
         # Beyond its clear frame a direction runs alone and drifts, so the correction lives between the two.
         a, b = t.anchors[0], t.anchors[-1]
         a, b = (a if a < piece.hard_first else piece.first), (b if b > piece.hard_last else piece.last)

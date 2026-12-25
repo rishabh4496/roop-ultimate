@@ -1121,6 +1121,33 @@ def test_the_step_reads_the_trimmed_clip_and_renews_what_depends_on_the_faces(mo
     assert capsys.readouterr().out.count("[Points]") == 1
 
 
+def test_point_stage_counts_the_frames_it_has_walked_through():
+    jobs = ps.find(job_faces(), SOURCES, (), N, "adaptive_fast")
+    updates = []
+    ps.run(jobs, None, TrueTracker(), on_progress=lambda done, total: updates.append((done, total)))
+    whole = ps.length(jobs)
+    assert whole > 0 and updates[-1] == (whole, whole)
+    assert [d for d, _ in updates] == sorted(d for d, _ in updates)
+
+
+def test_the_passes_after_tracking_have_their_own_progress(monkeypatch):
+    """Both read 100% for as long as they took (21 minutes on a real clip), which looked like a hang."""
+    from roop import stage_telemetry as st
+    st.reset()
+    st.begin_run(N)
+    st.enter(st.STAGE_2_ACTIVE_PREPASS, N)
+    st.progress(st.STAGE_2_ACTIVE_PREPASS, N, N)
+    pm, seen = Manager(job_faces()), []
+    pm.progress_gradio = lambda at, **kw: seen.append((st.progress_view()["stages"][st.STAGE_2_ACTIVE_PREPASS], at, kw["desc"]))
+    pm.run(monkeypatch, TrueTracker())
+    stage, at, name = seen[-1]
+    assert (stage["phase"], name) == ("Fix hard faces",) * 2
+    assert at == (stage["done"], stage["total"]) and at[0] == at[1] > 0
+    st.leave(st.STAGE_2_ACTIVE_PREPASS)
+    assert st.progress_view()["stages"][st.STAGE_2_ACTIVE_PREPASS]["phase"] is None
+    st.reset()
+
+
 def test_ultra_uses_the_larger_crop(monkeypatch):
     pm = Manager(job_faces())
     pm.run(monkeypatch, TrueTracker(), "ultra")
