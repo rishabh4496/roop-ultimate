@@ -247,6 +247,10 @@ def _claim_polygon(face):
     return cv2.ellipse2Poly((int(cx), int(cy)), (int(ax), int(ay)), 0, 0, 360, 12)
 
 
+def _depth_value(face):
+    return face.get('depth_value') if isinstance(face, dict) else getattr(face, 'depth_value', None)
+
+
 def _rects_overlap(a, b):
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
@@ -452,6 +456,14 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None,
         radii = [claims[i][2] for i in comp]
         r_ref = float(np.exp(np.mean(np.log(radii))))
 
+        # How much nearer each face is, in doublings of size. A measured `depth_value` (face_contact.stamp_occlusion,
+        # 0.25 per doubling) replaces the size guess, but only when every competitor has one.
+        measured = [_depth_value(faces[i]) for i in comp]
+        if any(v is None for v in measured):
+            nearer = {i: float(np.log2(claims[i][2] / r_ref)) for i in comp}
+        else:
+            nearer = {i: 4.0 * (float(v) - float(np.mean(measured))) for i, v in zip(comp, measured)}
+
         fields, depths, hulls = {}, {}, {}
         for i in sorted(comp):
             pts, _, r = claims[i]
@@ -465,7 +477,7 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None,
             # big face is deeper everywhere simply for being big, and would take the
             # whole of a small face standing in front of it.
             depths[i], hulls[i] = (inside - outside) / r, m
-            fields[i] = depths[i] + depth_bias * float(np.log2(r / r_ref)) if depth_bias else depths[i]
+            fields[i] = depths[i] + depth_bias * nearer[i] if depth_bias else depths[i]
         if contest is not None:
             contest['fields'].append((x0, y0, depths, hulls))
 

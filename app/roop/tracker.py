@@ -89,6 +89,7 @@ from threading import RLock
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+from roop.association_cost import mahalanobis_bbox, multicue_cost
 
 try:                                        # scipy is a hard dep of the app, but
     from scipy.optimize import linear_sum_assignment
@@ -510,10 +511,6 @@ class FaceTracker:
                     continue
                 if not np.isfinite(detection_bbox).all() or not np.isfinite(iou):
                     continue
-                innovation = self._motion_innovation_squared(track, measurement)
-                if innovation is None or innovation > MOTION_GATE_CHI2_99:
-                    continue
-
                 track_embedding = _array(track.embedding)
                 face_embedding = self._embedding(face)
                 if (track_embedding is None or face_embedding is None
@@ -521,17 +518,19 @@ class FaceTracker:
                         or float(np.linalg.norm(track_embedding)) <= 1e-6
                         or float(np.linalg.norm(face_embedding)) <= 1e-6):
                     continue
-
-                # Normalize NIS, IoU, and cosine to [0, 1]; only present evidence
-                # contributes, and the motion/overlap channel uses its existing weight.
-                motion_cost = max(1.0 - float(iou),
-                                  min(1.0, innovation / MOTION_GATE_CHI2_99))
-                identity_cost = (1.0 - _cosine_similarity(track_embedding, face_embedding)) * 0.5
-                weight = self._MOTION_WEIGHT + self._IDENTITY_WEIGHT
-                value = (self._MOTION_WEIGHT * motion_cost +
-                         self._IDENTITY_WEIGHT * identity_cost) / weight
-                if np.isfinite(value):
-                    matrix[row, column] = float(value)
+                innovation = self._motion_innovation_squared(track, measurement)
+                mahalanobis = (None if innovation is None else float(np.sqrt(max(0.0, innovation))))
+                if innovation is not None and innovation > MOTION_GATE_CHI2_99:
+                    continue
+                if mahalanobis is None:
+                    mahalanobis = mahalanobis_bbox(detection_bbox, predicted_bbox)
+                cos_dist = 1.0 - _cosine_similarity(track_embedding, face_embedding)
+                value = multicue_cost(detection_bbox, predicted_bbox, cos_dist, mahalanobis,
+                                      weights=(self._IDENTITY_WEIGHT,
+                                               self._MOTION_WEIGHT * 0.5,
+                                               self._MOTION_WEIGHT * 0.5))
+                if value is not None and np.isfinite(value):
+                    matrix[row, column] = value
         return matrix
 
     def update(self, detections: Sequence[Any],

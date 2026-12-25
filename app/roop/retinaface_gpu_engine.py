@@ -63,7 +63,7 @@ import numpy as np
 import roop.globals
 from roop.degrade import swallowed as _swallowed
 from roop import baseline_probe as _bp
-from roop.nms import nms_keep
+from roop.nms import nms_keep, occlusion_soft_nms_enabled
 from roop.face_detector import (
     DEFAULT_PYRAMID_SCALES,
     MIN_BORDER_PADDING_PX,
@@ -264,7 +264,9 @@ class _Instance:
         hp, wp = padded.shape[-2:]
 
         def finish(dets, kps):
-            keep = nms_keep(dets, nms_thresh, offset=1.0) if len(dets) else []
+            soft = occlusion_soft_nms_enabled()
+            keep = (nms_keep(dets, min(nms_thresh, 0.2) if soft else nms_thresh,
+                             offset=1.0, soft_nms=soft) if len(dets) else [])
             return dets[keep], kps[keep]
 
         def unpad(dets, kps):

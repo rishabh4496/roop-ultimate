@@ -27,6 +27,7 @@ class FaceSet:
         self.format_name = FORMAT_NAME
         self.format_version = 1
         self.faceset_metadata = None
+        self.archive_format = None
         self.face_metadata = []
         self.dermal_patch = None
         self.identity_embedding = None
@@ -65,6 +66,7 @@ class FaceSet:
     def attach_v2_metadata(self, metadata):
         """Attach validated V2 metadata without replacing detector Face objects."""
         self.faceset_metadata = metadata
+        self.archive_format = metadata.get('_archive_format')
         self.format_name = metadata.get('schema', FORMAT_NAME)
         self.format_version = int(metadata.get('version', FORMAT_VERSION))
         self.face_metadata = list(metadata.get('sources') or [])
@@ -365,6 +367,8 @@ class FaceSet:
     def lighting_for_frame(image, bbox=None):
         return measure_lighting(image, bbox)
 
-    def get_pose_matched_embedding(self, target_yaw: float, target_pitch: float, device=None):
-        """Fast GPU helper computing inverse-distance weighted SLERP across top-3 closest angle embeddings."""
-        return get_pose_matched_embedding(self, target_yaw, target_pitch, device=device)
+    def get_pose_matched_embedding(self, target_yaw: float, target_pitch: float, device=None, smooth=False):
+        """Interpolate compatible reference embeddings around a target head pose."""
+        if self.face_poses is None and len(self.faces) > 1:
+            self.face_poses = self.canonical_poses()
+        return get_pose_matched_embedding(self, target_yaw, target_pitch, device=device, smooth=smooth)

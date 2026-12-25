@@ -144,6 +144,29 @@ def inject_occlusion_engine(processors, enabled=None, globals_module=None):
                      % (OCCLUSION_ENGINE, existing or 'no face mask'))
 
 
+def foreground_occluder_mask(engine_mask=None, face_region=None, others=None):
+    """float32 0..1: what lies over the face, for `occluder_fill.fill_crop` and `layer_composite`; None = nothing.
+
+    `engine_mask`: a mask engine's output on the crop (1 = keep the original). It is also 1 on the background, so it
+    counts only inside `face_region` (0..1, where the face would be; default: the middle of the crop).
+    `others`: `foreground_cutout.occ_fg_mask`, people in front, counted wherever they are."""
+    out = None
+    if engine_mask is not None:
+        engine = np.asarray(engine_mask, np.float32)
+        engine = engine[..., 0] if engine.ndim == 3 else engine
+        h, w = engine.shape
+        if face_region is None:
+            face_region = np.zeros((h, w), np.float32)
+            cv2.ellipse(face_region, (w // 2, h // 2), (int(w * 0.36), int(h * 0.45)), 0, 0, 360, 1.0, -1)
+        out = np.clip(engine, 0.0, 1.0) * np.clip(face_region, 0.0, 1.0)
+    if others is not None:
+        others = np.asarray(others, np.float32)
+        if out is not None and others.shape != out.shape:
+            others = cv2.resize(others, (out.shape[1], out.shape[0]), interpolation=cv2.INTER_LINEAR)
+        out = others if out is None else np.maximum(out, others)
+    return out if out is not None and (out > 0.5).any() else None
+
+
 class TemporalMaskSmoother:
     """Flow-warped temporal mask smoother utilities reused by `one_euro.MaskStabilizer`."""
 

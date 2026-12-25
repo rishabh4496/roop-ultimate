@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 
+import cv2
+import numpy as np
 import psutil
 
 from roop.degrade import swallowed as _swallowed
@@ -17,6 +19,33 @@ from roop.one_euro import _MAX_WARMUP as _MAX_STAB_WARMUP
 
 # Residual weight of a wrong seed accepted at a block start for the texture/mask filters (see _stab_warmup_frames).
 _STAB_TEXTURE_EPS = 0.5
+
+
+def enhancer_gamma(occlusion, yaw_deg):
+    """Restorer strength for one face, 1.0 up to 15 % covered and 45 degrees of yaw, smoothly lower beyond."""
+    def fade(value, start, end):
+        t = min(1.0, max(0.0, (value - start) / (end - start)))
+        return t * t * (3.0 - 2.0 * t)
+    return ((1.0 - 0.75 * fade(float(occlusion or 0.0), 0.15, 0.60))
+            * (1.0 - 0.60 * fade(abs(float(yaw_deg or 0.0)), 45.0, 90.0)))
+
+
+def occlusion_damp(enhanced, base, gamma, covered=None):
+    """Fade `enhanced` towards `base` (the swap before the restorer, same shape, uint8).
+
+    Low band: by `gamma`. High band (pores, lashes): the restorer's, everywhere except next to `covered`
+    (float 0..1, 1 = hidden), where both bands come from `base` so nothing is invented along the edge.
+    """
+    sigma = max(1.0, enhanced.shape[1] / 128.0)
+    e, b = enhanced.astype(np.float32), base.astype(np.float32)
+    e_low, b_low = (cv2.GaussianBlur(x, (0, 0), sigma) for x in (e, b))
+    inside = 1.0
+    if covered is not None:
+        r = max(2, enhanced.shape[1] // 48)          # grown by r, feathered within r: still 1 on the cover itself
+        near = cv2.dilate(np.asarray(covered, np.float32), np.ones((2 * r + 1, 2 * r + 1), np.uint8))
+        inside = (1.0 - np.clip(cv2.GaussianBlur(near, (0, 0), r / 3.0), 0.0, 1.0))[:, :, None]
+    out = b_low + (e_low - b_low) * (gamma * inside) + (b - b_low) + ((e - e_low) - (b - b_low)) * inside
+    return np.rint(np.clip(out, 0.0, 255.0)).astype(np.uint8)
 
 
 class StabilizationSchedulingMixin:

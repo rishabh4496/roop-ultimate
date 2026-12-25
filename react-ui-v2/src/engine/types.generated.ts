@@ -80,6 +80,15 @@ export interface SwapPipelineConfig {
   mouth_open_threshold: number;
   enable_xseg_occlusion: boolean;
   occlusion_erosion: number;
+  occlusion_soft_nms: boolean;
+  occlusion_gap_bridge_max: number;
+  occlusion_weighted_alignment: boolean;
+  occlusion_crop_fill: boolean;
+  occlusion_rgba_layers: boolean;
+  occlusion_depth_backend: string;
+  occlusion_pose_emb_interp: boolean;
+  occlusion_damped_enhance: boolean;
+  occlusion_seam_ema_alpha: number;
   mask_top: number;
   mask_bottom: number;
   mask_left: number;

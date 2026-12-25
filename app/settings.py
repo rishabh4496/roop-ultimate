@@ -140,6 +140,15 @@ UI_SETTINGS = (
     ('mouth_open_threshold', 'Mouth open MAR threshold', 'Surgical mouth & occlusion'),
     ('enable_xseg_occlusion', 'DFL XSeg occlusion governance', 'Surgical mouth & occlusion'),
     ('occlusion_erosion', 'Occlusion erosion kernel size', 'Surgical mouth & occlusion'),
+    ('occlusion_soft_nms', 'Keep overlapping faces', 'Surgical mouth & occlusion'),
+    ('occlusion_gap_bridge_max', 'Bridge hidden faces (frames)', 'Surgical mouth & occlusion'),
+    ('occlusion_weighted_alignment', 'Align covered faces by visible points', 'Surgical mouth & occlusion'),
+    ('occlusion_crop_fill', 'Fill covered crop before swap', 'Surgical mouth & occlusion'),
+    ('occlusion_rgba_layers', 'Layered compositing of touching faces', 'Surgical mouth & occlusion'),
+    ('occlusion_depth_backend', 'Who-is-in-front estimator', 'Surgical mouth & occlusion'),
+    ('occlusion_pose_emb_interp', 'Pose-aware identity across cover', 'Surgical mouth & occlusion'),
+    ('occlusion_damped_enhance', 'Soften enhancer on covered / turned faces', 'Surgical mouth & occlusion'),
+    ('occlusion_seam_ema_alpha', 'Layer seam smoothing', 'Surgical mouth & occlusion'),
 )
 
 # kinds:
@@ -1242,6 +1251,16 @@ class Settings:
         self.mouth_open_threshold = float(self.default_get(data, 'mouth_open_threshold', 0.18))
         self.enable_xseg_occlusion = bool(self.default_get(data, 'enable_xseg_occlusion', False))
         self.occlusion_erosion = int(self.default_get(data, 'occlusion_erosion', 3))
+        self.occlusion_soft_nms = bool(self.default_get(data, 'occlusion_soft_nms', True))
+        self.occlusion_gap_bridge_max = int(self.default_get(data, 'occlusion_gap_bridge_max', 45))
+        self.occlusion_weighted_alignment = bool(self.default_get(data, 'occlusion_weighted_alignment', True))
+        self.occlusion_crop_fill = bool(self.default_get(data, 'occlusion_crop_fill', True))
+        self.occlusion_rgba_layers = bool(self.default_get(data, 'occlusion_rgba_layers', True))
+        _depth = str(self.default_get(data, 'occlusion_depth_backend', 'auto')).strip().lower()
+        self.occlusion_depth_backend = _depth if _depth in ('auto', 'geometry', 'off', 'depth_anything_v2') else 'auto'
+        self.occlusion_pose_emb_interp = bool(self.default_get(data, 'occlusion_pose_emb_interp', True))
+        self.occlusion_damped_enhance = bool(self.default_get(data, 'occlusion_damped_enhance', True))
+        self.occlusion_seam_ema_alpha = float(self.default_get(data, 'occlusion_seam_ema_alpha', 0.35))
         self.mask_top = self.default_get(data, 'mask_top', 0.0)
         self.mask_bottom = self.default_get(data, 'mask_bottom', 0.0)
         self.mask_left = self.default_get(data, 'mask_left', 0.0)
@@ -1378,7 +1397,8 @@ class Settings:
         self.track_hold_distance = float(self.default_get(data, 'track_hold_distance', 0.95))
         self.occlusion_grace_frames = int(self.default_get(data, 'occlusion_grace_frames', 15))
         # Distributed render (roop/distributed_render.py): frames of GOP overlap around each chunk.
-        self.distributed_halo_frames = int(self.default_get(data, 'distributed_halo_frames', 12))
+        # At least 30: a shorter halo restarts a track in the middle of a covered stretch at a chunk seam.
+        self.distributed_halo_frames = max(30, int(self.default_get(data, 'distributed_halo_frames', 30)))
         self.far_cheek_feather = float(self.default_get(data, 'far_cheek_feather', 1.0))
         # Stage 3 addendum: dense piecewise warp of the swap crop onto target geometry (roop/dense_warp.py).
         self.dense_piecewise_warp = bool(self.default_get(data, 'dense_piecewise_warp', False))
@@ -1720,6 +1740,15 @@ class Settings:
             'mouth_open_threshold': self.mouth_open_threshold,
             'enable_xseg_occlusion': self.enable_xseg_occlusion,
             'occlusion_erosion': self.occlusion_erosion,
+            'occlusion_soft_nms': bool(self.occlusion_soft_nms),
+            'occlusion_gap_bridge_max': int(self.occlusion_gap_bridge_max),
+            'occlusion_weighted_alignment': bool(self.occlusion_weighted_alignment),
+            'occlusion_crop_fill': bool(self.occlusion_crop_fill),
+            'occlusion_rgba_layers': bool(self.occlusion_rgba_layers),
+            'occlusion_depth_backend': self.occlusion_depth_backend,
+            'occlusion_pose_emb_interp': bool(self.occlusion_pose_emb_interp),
+            'occlusion_damped_enhance': bool(self.occlusion_damped_enhance),
+            'occlusion_seam_ema_alpha': float(self.occlusion_seam_ema_alpha),
             'mask_top': self.mask_top,
             'mask_bottom': self.mask_bottom,
             'mask_left': self.mask_left,

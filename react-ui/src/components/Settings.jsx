@@ -708,7 +708,7 @@ export default function Settings({ meta, settings, setSettings, notify, progress
           <Slider label="Face tracking interval (frames)" info={`ROOP_TEMPORAL_STEP -- detect faces every Nth frame in the tracking pre-pass and INTERPOLATE the ones between. Leave it at 1: at 2, landmark error on turned heads measured 6x worse (13.9% of eye distance at p95), and interpolated faces skip the identity checks. Raise it only for static, near-frontal footage.${Number(p.temporal_step ?? 1) > 1 ? ' CURRENTLY ABOVE 1.' : ''}`} min={1} max={10} step={1} {...bind('temporal_step', 1)} />
         </FilterSection>
           <FilterSection title="Distributed render" icon={Icon.meter} query={query} onlyModified={onlyModified} onResetKeys={resetKeys}>
-            <Slider label="Overlap per chunk (frames)" info="Extra context on each side of a distributed render chunk. Only the chunk's own frames are written." min={0} max={120} step={1} {...bind('distributed_halo_frames', 12)} />
+            <Slider label="Overlap per chunk (frames)" info="Extra context on each side of a distributed render chunk. Only the chunk's own frames are written." min={30} max={120} step={1} {...bind('distributed_halo_frames', 30)} />
           </FilterSection>
           </div>
         )}
@@ -903,6 +903,15 @@ export default function Settings({ meta, settings, setSettings, notify, progress
               <Slider label="Mouth open MAR threshold" info="Mouth Aspect Ratio (MAR) threshold (default 0.18) calculated from inner lip landmarks. When exceeded, activates mouth restoration sub-pass." min={0.05} max={0.5} step={0.01} {...bind('mouth_open_threshold', 0.18)} />
               <Toggle label="DFL XSeg occlusion governance" info="Run GPU XSeg occlusion inference to detect foreign objects (hands, microphones, glassware) and composite them cleanly in foreground." {...bindToggle('enable_xseg_occlusion')} />
               <Slider label="Occlusion erosion kernel size" info="Morphological erosion kernel size (1 - 5) for clean occlusion boundary trimming without border bleeding." min={1} max={5} step={1} {...bind('occlusion_erosion', 3)} />
+              <Toggle label="Keep overlapping faces" info="Lower the score of an overlapping face detection instead of dropping it, so two touching faces are both kept." {...bindToggle('occlusion_soft_nms')} />
+              <Slider label="Bridge hidden faces (frames)" info="The longest stretch a fully hidden face keeps its track and source." min={0} max={120} step={1} {...bind('occlusion_gap_bridge_max', 45)} />
+              <Toggle label="Align covered faces by visible points" info="When part of a face is hidden, place the swap from the points that can still be seen." {...bindToggle('occlusion_weighted_alignment')} />
+              <Toggle label="Fill covered crop before swap" info="Paint over a hand or another person inside the swap model's input, so it sees a whole face. The covering object is kept in the output." {...bindToggle('occlusion_crop_fill')} />
+              <Toggle label="Layered compositing of touching faces" info="When faces touch or something is in front, swap each face from the untouched frame and combine the layers back to front." {...bindToggle('occlusion_rgba_layers')} />
+              <Select label="Who-is-in-front estimator" info="How the paint order of touching faces is judged. off: by size on screen." {...bind('occlusion_depth_backend', 'auto')} options={['auto', 'geometry', 'off', 'depth_anything_v2']} />
+              <Toggle label="Pose-aware identity across cover" info="Keep matching a face that turns while hidden by blending its identity across the gap." {...bindToggle('occlusion_pose_emb_interp')} />
+              <Toggle label="Soften enhancer on covered / turned faces" info="Fade the face enhancer on heavily covered or steeply turned faces, so it does not invent features along the cover." {...bindToggle('occlusion_damped_enhance')} />
+              <Slider label="Layer seam smoothing" info="How strongly the edge between two layers is smoothed over time. 0 turns it off." min={0} max={1} step={0.05} {...bind('occlusion_seam_ema_alpha', 0.35)} />
             </FilterSection>
             <Section title="Identity API: embedding backend" icon={Icon.faces} className="break-inside-avoid mb-4">
               <RecognitionPanel notify={notify} onApplied={(sel) => setSettings((s) => mergeSelection(s, sel))} />

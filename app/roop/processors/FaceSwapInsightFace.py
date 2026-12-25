@@ -701,6 +701,34 @@ def pose_embedding_for_target(source_faceset, target_face):
                 setattr(target_face, name, value)
 
     pose = (number("_adaptive_yaw"), number("_adaptive_pitch"))
+    metadata = getattr(source_faceset, "faceset_metadata", None) or {}
+    archive_format = (getattr(source_faceset, "archive_format", None)
+                      or metadata.get("_archive_format"))
+    views = max(len(getattr(source_faceset, "face_metadata", None) or []),
+                len(getattr(source_faceset, "faces", None) or []))
+    if (archive_format == "roop.fsz3d" and views > 1
+            and bool(getattr(roop.globals, "occlusion_pose_emb_interp", True))):
+        interpolate = getattr(source_faceset, "get_pose_matched_embedding", None)
+        if callable(interpolate):
+            try:
+                vector = interpolate(pose[0], pose[1], device="cpu", smooth=True)
+            except TypeError:
+                try:
+                    vector = interpolate(pose[0], pose[1], device="cpu")
+                except TypeError:
+                    vector = interpolate(pose[0], pose[1])
+            except Exception as _degrade_error:
+                _swallowed("roop/processors/FaceSwapInsightFace.py:pose_interp", _degrade_error,
+                            "existing pose-cell selection continued")
+                vector = None
+            if vector is not None:
+                try:
+                    vector = np.asarray(vector, dtype=np.float32).reshape(-1)
+                    norm = float(np.linalg.norm(vector))
+                    if vector.size and np.isfinite(vector).all() and math.isfinite(norm) and norm > 1e-6:
+                        return vector / norm
+                except (TypeError, ValueError):
+                    pass
     bank = getattr(source_faceset, "reference_embedding_for_pose", None)
     vector = bank(pose) if bank is not None else None
     if vector is None and (getattr(source_faceset, "pose_bins", None)

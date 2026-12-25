@@ -1449,6 +1449,7 @@ def read_faceset_metadata(path):
         raw = read_member_bounded(zf, zf.getinfo(METADATA_MEMBER))
     metadata = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
     validate_metadata(metadata)
+    metadata["_archive_format"] = FORMAT_NAME_V3
     return metadata
 
 
@@ -1652,8 +1653,8 @@ def slerp_vectors(v0, v1, t: float, eps: float = 1e-7):
 
 
 def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch: float,
-                               device=None, eps: float = 1e-6):
-    """Inverse-distance weighted SLERP across the top-3 closest pose embeddings."""
+                               device=None, eps: float = 1e-6, smooth: bool = False):
+    """Return a unit pose embedding; ``smooth`` selects a continuous Gaussian view blend."""
     import torch
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -1687,6 +1688,7 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
     foreign = stored_space_is_foreign(bank_or_faceset if isinstance(bank_or_faceset, dict) else meta)
     if foreign and isinstance(bank_or_faceset, dict):
         return None
+    dimension = None
     for entry in [] if foreign else sources:
         if not isinstance(entry, dict):
             continue
@@ -1703,6 +1705,9 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
         norm = float(np.linalg.norm(arr))
         if norm <= 1e-8:
             continue
+        if dimension is not None and arr.size != dimension:
+            continue
+        dimension = arr.size
         yaw = _json_float(geom.get("yaw"))
         pitch = _json_float(geom.get("pitch"))
         if yaw is None or pitch is None:
@@ -1712,7 +1717,10 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
 
     if not candidates and not isinstance(bank_or_faceset, dict):
         faces = getattr(bank_or_faceset, "faces", None) or []
-        poses = getattr(bank_or_faceset, "face_poses", None) or []
+        poses = getattr(bank_or_faceset, "face_poses", None)
+        if not poses and callable(getattr(bank_or_faceset, "canonical_poses", None)):
+            poses = bank_or_faceset.canonical_poses()
+        poses = poses or []
         for idx, face in enumerate(faces):
             if idx < len(sources):  # face_poses stores an unrecorded pose as (0, 0)
                 geom = sources[idx].get("geometry") or {}
@@ -1727,7 +1735,14 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
             norm = float(np.linalg.norm(arr))
             if norm <= 1e-8:
                 continue
-            yaw, pitch = poses[idx] if idx < len(poses) and poses[idx] is not None else (0.0, 0.0)
+            if idx >= len(poses) or poses[idx] is None:
+                continue
+            if dimension is not None and arr.size != dimension:
+                continue
+            dimension = arr.size
+            yaw, pitch = poses[idx]
+            if yaw is None or pitch is None:
+                continue
             dist = math.hypot(float(yaw or 0.0) - float(target_yaw),
                               float(pitch or 0.0) - float(target_pitch))
             candidates.append((dist, arr / norm))
@@ -1738,28 +1753,46 @@ def get_pose_matched_embedding(bank_or_faceset, target_yaw: float, target_pitch:
         arr = _array(fallback_vec).reshape(-1)
         if arr.size == 0 or not np.isfinite(arr).all():
             return None
-        t_fb = torch.as_tensor(arr, dtype=torch.float32, device=device)
+        norm = float(np.linalg.norm(arr))
+        if norm <= 1e-8:
+            return None
+        t_fb = torch.as_tensor(arr / norm, dtype=torch.float32, device=device)
         return torch.nn.functional.normalize(t_fb, p=2, dim=-1)
 
-    candidates.sort(key=lambda item: item[0])
-    top = candidates[:3]
-    if top[0][0] <= 1e-3 or len(top) == 1:
-        t0 = torch.as_tensor(top[0][1], dtype=torch.float32, device=device)
-        return torch.nn.functional.normalize(t0, p=2, dim=-1)
-
-    weights = [1.0 / (d + eps) for d, _ in top]
-    acc = torch.as_tensor(top[0][1], dtype=torch.float32, device=device)
-    acc = torch.nn.functional.normalize(acc, p=2, dim=-1)
-    w_acc = weights[0]
-    for (_, vec), w in zip(top[1:], weights[1:]):
-        t_next = torch.as_tensor(vec, dtype=torch.float32, device=device)
-        w_acc_new = w_acc + w
-        try:
-            acc = slerp_vectors(acc, t_next, w / w_acc_new, eps=eps)
-        except ValueError:
-            continue  # opposite direction: keep what the nearer views agree on
-        w_acc = w_acc_new
-    return torch.nn.functional.normalize(acc, p=2, dim=-1)
+    if len(candidates) == 1:
+        blended = candidates[0][1]
+    elif not smooth:
+        candidates.sort(key=lambda item: item[0])
+        top = candidates[:3]
+        if top[0][0] <= 1e-3:
+            blended = top[0][1]
+        else:
+            weights = [1.0 / (distance + eps) for distance, _ in top]
+            acc = torch.as_tensor(top[0][1], dtype=torch.float32, device=device)
+            acc = torch.nn.functional.normalize(acc, p=2, dim=-1)
+            total = weights[0]
+            for (_, vector), weight in zip(top[1:], weights[1:]):
+                next_vector = torch.as_tensor(vector, dtype=torch.float32, device=device)
+                updated = total + weight
+                try:
+                    acc = slerp_vectors(acc, next_vector, weight / updated, eps=eps)
+                except ValueError:
+                    continue
+                total = updated
+            return torch.nn.functional.normalize(acc, p=2, dim=-1)
+    else:
+        sigma = 25.0
+        angular = np.asarray([item[0] for item in candidates], np.float64)
+        weights = np.exp(-0.5 * (angular / sigma) ** 2)
+        vectors = np.asarray([item[1] for item in candidates], np.float64)
+        blended = weights @ vectors
+        norm = float(np.linalg.norm(blended))
+        if not np.isfinite(norm) or norm <= eps:
+            blended = candidates[int(np.argmin(angular))][1]
+        else:
+            blended = blended / norm
+    result = torch.as_tensor(blended, dtype=torch.float32, device=device)
+    return torch.nn.functional.normalize(result, p=2, dim=-1)
 
 
 __all__ = [

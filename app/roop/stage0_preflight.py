@@ -47,6 +47,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
+import roop.globals
 from roop.degrade import swallowed as _swallowed
 from roop.env import env_bool
 from roop.faceset_v2 import (POSE_MATRIX_PITCH_NAMES, POSE_MATRIX_YAW_NAMES,
@@ -284,6 +285,13 @@ def decline_reason(source_faceset: Any, *, swap_mode: str, use_source_bank: bool
         return "use_source_bank selects among %d faces per frame" % len(source_faceset.faces)
     if getattr(source_faceset, "angle_portfolio", None) is not None:
         return "the source carries an angle portfolio (routed from the target's keypoints)"
+    metadata = getattr(source_faceset, "faceset_metadata", None) or {}
+    archive_format = getattr(source_faceset, "archive_format", None) or metadata.get("_archive_format")
+    views = max(len(getattr(source_faceset, "face_metadata", None) or []),
+                len(getattr(source_faceset, "faces", None) or []))
+    if (archive_format == "roop.fsz3d"
+            and bool(getattr(roop.globals, "occlusion_pose_emb_interp", True)) and views > 1):
+        return "a .fsz3d source interpolates pose embeddings continuously"
     if list(getattr(source_faceset, "reference_embeddings", None) or []):
         return "a folder-upload bank blends nearest poses continuously; nine cells would change the vector"
     if not getattr(source_faceset, "faces", None):

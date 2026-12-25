@@ -82,7 +82,8 @@ from roop.procmgr_runtime import (_DEBUG_MATCH, _TRACK_EMB_MAX, _TRACK_ASSIGN_MA
                                   _COAST_MIN_HITS,
                                   _FLOW_COAST, _FLOW_MAX_GAP, _FLOW_ALIGN,
                                   _BYSTANDER_VETO, _BYSTANDER_MIN_OBS)
-from roop.association_cost import legacy_cost, uncross_shared_crops
+from roop.association_cost import (mahalanobis_bbox, multicue_cost,
+                                   prototype_update_allowed, uncross_shared_crops)
 from roop.flow_coast import (FlowCoaster, bridge_gap, spread_residual, chain_policy,
                              SUBSTITUTE, REFRESH, CONTINUE, REANCHOR)
 from roop.bystander_bank import TargetBank, bystanders_from_tracks
@@ -712,6 +713,27 @@ class TrackingMixin:
             return predicted_bbox
 
         active_ranges = getattr(self, '_active_ranges', None)
+        if active_ranges is not None:
+            # Chunked scans need enough context on both sides to continue a
+            # track through contiguous chunk seams. Disjoint Stage 1 ranges are
+            # deliberate shot boundaries and must remain isolated.
+            ranges = sorted((int(start), int(end)) for start, end in active_ranges)
+            halo = 30
+            expanded = []
+            for index, (start, end) in enumerate(ranges):
+                chunk_seam = ((index > 0 and start <= ranges[index - 1][1] + 1)
+                              or (index + 1 < len(ranges)
+                                  and ranges[index + 1][0] <= end + 1))
+                pad = halo if chunk_seam else 0
+                expanded.append((max(0, start - pad),
+                                 min(int(frame_count or end + 1) - 1, end + pad)))
+            merged_ranges = []
+            for start, end in expanded:
+                if merged_ranges and start <= merged_ranges[-1][1] + 1:
+                    merged_ranges[-1] = (merged_ranges[-1][0], max(merged_ranges[-1][1], end))
+                else:
+                    merged_ranges.append((start, end))
+            active_ranges = merged_ranges
         total_scan_frames = (
             sum(end - start + 1 for start, end in active_ranges)
             if active_ranges is not None
@@ -1119,6 +1141,7 @@ class TrackingMixin:
             if active and faces:
                 cost_matrix = np.full((len(faces), len(active)), 1e5, dtype=np.float32)
                 dist_matrix = np.zeros_like(cost_matrix)
+                prototype_frozen = [not prototype_update_allowed(face, faces) for face in faces]
                 for fi, face in enumerate(faces):
                     bb = np.asarray(face.bbox, dtype=np.float32)
                     e = np.asarray(face.embedding, dtype=np.float32)
@@ -1129,14 +1152,17 @@ class TrackingMixin:
                         if iou < IOU_MIN:
                             continue
                         cos_dist = dist_matrix[fi, ti] = compute_cosine_distance(t['emb_mean'], e)
-                        # Source binding later consumes these track observations.
-                        # Keep the historical cost here until composite terms have
-                        # subject-disjoint calibration. Stage 16 measured contact-case
-                        # gains from composite, so this may reduce that recall benefit.
-                        frozen = cos_dist > EMB_MAX and not is_dirty and _held(t, face, iou, f_idx, faces)
-                        cost = legacy_cost(iou, cos_dist, is_dirty, IOU_MIN, EMB_MAX, frozen)
-                        if cost is not None:
-                            cost_matrix[fi, ti] = cost
+                        frozen = (prototype_frozen[fi] or
+                                  (cos_dist > EMB_MAX and not is_dirty and
+                                   _held(t, face, iou, f_idx, faces)))
+                        if cos_dist > EMB_MAX and not is_dirty and not frozen:
+                            continue
+                        motion = mahalanobis_bbox(bb, pred_bb)
+                        appearance = None if is_dirty or frozen else cos_dist
+                        cost = multicue_cost(bb, pred_bb, appearance, motion,
+                                             weights=(0.4, 0.3, 0.3))
+                        if cost is not None and np.isfinite(cost):
+                            cost_matrix[fi, ti] = float(cost)
                 pairs = uncross_shared_crops(dict(_linear_assignment_with_unmatched(cost_matrix)), cost_matrix,
                                              dist_matrix, [face_contact.unreliable(f) for f in faces], EMB_MAX)
                 best_assignments = {r: active[c] for r, c in pairs.items()}
@@ -1148,11 +1174,14 @@ class TrackingMixin:
                 dirty = face_contact.unreliable(face)
                 if dirty:
                     contam_seen += 1
+                prototype_frozen = not prototype_update_allowed(face, faces)
+                if prototype_frozen:
+                    face[track_lock.FROZEN] = True
                 best = best_assignments.get(face_idx)
                 if best is not None:
                     used.add(best['id'])
                     if not dirty and compute_cosine_distance(best['emb_mean'], emb) > EMB_MAX:
-                        face[track_lock.FROZEN] = dirty = True       # held by position: the track learns nothing from it
+                        face[track_lock.FROZEN] = True       # held by position: the track learns nothing from it
 
                 is_reid = False
                 # Re-ID matches on appearance ALONE. A contaminated face is
@@ -1258,10 +1287,10 @@ class TrackingMixin:
                         # the identity finalisation after the scan.
                         'id_wsum': emb.astype(np.float64) * _w0,
                         'id_w': _w0,
-                        'ada_sum': (None if dirty or ada_emb is None
+                        'ada_sum': (None if dirty or prototype_frozen or ada_emb is None
                                     else np.asarray(ada_emb, dtype=np.float64).copy()),
-                        'ada_n': (0 if dirty or ada_emb is None else 1),
-                        'ada_mean': (None if dirty or ada_emb is None
+                        'ada_n': (0 if dirty or prototype_frozen or ada_emb is None else 1),
+                        'ada_mean': (None if dirty or prototype_frozen or ada_emb is None
                                      else np.asarray(ada_emb, dtype=np.float32).copy()),
                         # Explicit temporal state fields. The companion
                         # TemporalFaceTracker owns scheduling/lifecycle state;
@@ -1285,7 +1314,7 @@ class TrackingMixin:
                         # contact is stuck with a chimera as its identity for
                         # the rest of the clip, which is what left a person
                         # over the assignment gate and un-swapped.
-                        'emb_dirty': dirty,
+                        'emb_dirty': dirty or prototype_frozen,
                         'first_seen': f_idx,
                         'last_seen': f_idx
                     }
@@ -1361,7 +1390,7 @@ class TrackingMixin:
                     # reading is far away and correctly rejected — but for the
                     # track GAINING it the reading is close, passes the filter,
                     # and is averaged straight in.
-                    if not dirty:
+                    if not dirty and not prototype_frozen:
                         if best.get('emb_dirty'):
                             # First clean look at a track seeded from a contact:
                             # throw the chimera away rather than average with it.
@@ -3367,8 +3396,8 @@ class TrackingMixin:
 
         Runs the tracked scan at step=1 collecting every frame's Face objects,
         then per track:
-          - gap-fill: linearly interpolate bbox/kps/landmarks across detection
-            misses of up to ROOP_TEMPORAL_GAP frames (default 10), so a face
+          - gap-fill: interpolate bbox/kps/landmarks across detection
+            misses of up to ROOP_TEMPORAL_GAP frames (default 45), so a face
             that blinks out of detection for a few frames keeps being swapped;
           - smoothing: when "Stabilize face" is on, run kps/lm106/bbox through
             the configured One Euro/EMA filter sequentially over the track
@@ -3380,9 +3409,13 @@ class TrackingMixin:
         detection cost leaves the hot loop entirely. The scan also fills
         self._track_assignments, so identity locking rides along for free."""
         try:
-            gap_max = int(os.environ.get('ROOP_TEMPORAL_GAP', '10') or '10')
-        except ValueError:
-            gap_max = 10
+            _gap_default = max(0, int(getattr(roop.globals, 'occlusion_gap_bridge_max', 45)))
+        except (TypeError, ValueError, OverflowError):
+            _gap_default = 45
+        try:
+            gap_max = max(0, int(os.environ['ROOP_TEMPORAL_GAP'])) if 'ROOP_TEMPORAL_GAP' in os.environ else _gap_default
+        except (TypeError, ValueError, OverflowError):
+            gap_max = _gap_default
         # Scan stride. The pre-pass is detection-bound — profiled at ~37ms per
         # detect across a 4-instance pool, which on a long clip is the single
         # biggest block of wall-clock outside the swap itself — and stepping the
@@ -3395,7 +3428,7 @@ class TrackingMixin:
             scan_step = max(1, int(os.environ.get('ROOP_TEMPORAL_STEP', '1') or '1'))
         except ValueError:
             scan_step = 1
-        if scan_step > gap_max:
+        if gap_max > 0 and scan_step > gap_max:
             print(f'[Temporal] scan step {scan_step} exceeds the gap limit {gap_max} — '
                   f'clamping to {gap_max}, or the skipped frames would not be filled.')
             scan_step = gap_max
@@ -3786,6 +3819,76 @@ class TrackingMixin:
         bb_b = np.asarray(b.bbox, np.float32).reshape(2, 2)
         bbs = spread_residual([r.bbox.reshape(2, 2) for r in steps],
                               end.bbox.reshape(2, 2), bb_b)
+        lm_a = getattr(a, 'landmark_2d_106', None)
+        kp_a = getattr(a, 'kps', None)
+        if len(frames) >= 10 and lm_a is not None and kp_a is not None:
+            lm_a = np.asarray(lm_a, np.float32)[:, :2]
+            kp_a = np.asarray(kp_a, np.float32)[:, :2]
+            backward = {}
+            cur_lm, cur_kp = lm_b.copy(), kp_b.copy()
+            cur_box = bb_b.copy()
+            for g in reversed(frames):
+                result = flow.get(g + 1)
+                matrix = None if result is None else getattr(result, 'transform', None)
+                try:
+                    matrix = np.asarray(matrix, np.float64).reshape(2, 3)
+                    inverse = np.linalg.inv(matrix[:, :2])
+                    if not np.isfinite(inverse).all():
+                        return None
+                    def undo(points):
+                        return ((np.asarray(points, np.float64) - matrix[:, 2]) @ inverse.T).astype(np.float32)
+                    cur_lm, cur_kp = undo(cur_lm), undo(cur_kp)
+                    corners = np.array([[cur_box[0, 0], cur_box[0, 1]],
+                                        [cur_box[1, 0], cur_box[0, 1]],
+                                        [cur_box[1, 0], cur_box[1, 1]],
+                                        [cur_box[0, 0], cur_box[1, 1]]], np.float32)
+                    corners = undo(corners)
+                    cur_box = np.array([[corners[:, 0].min(), corners[:, 1].min()],
+                                        [corners[:, 0].max(), corners[:, 1].max()]], np.float32)
+                except (TypeError, ValueError, np.linalg.LinAlgError, FloatingPointError):
+                    return None
+                backward[g] = (cur_lm.copy(), cur_kp.copy(), cur_box.copy())
+
+            for j, g in enumerate(frames):
+                if g not in backward:
+                    continue
+                # The forward chain starts at t_a - 1 and the inverse chain at
+                # t_b + 1; the time weight moves smoothly from the former to the latter.
+                lam = (g - prev + 1.0) / (i - prev + 2.0)
+                back_lm, back_kp, back_box = backward[g]
+                lms[j] = ((1.0 - lam) * np.asarray(lms[j], np.float32)
+                          + lam * back_lm).astype(np.float32)
+                kps[j] = ((1.0 - lam) * np.asarray(kps[j], np.float32)
+                          + lam * back_kp).astype(np.float32)
+                bbs[j] = ((1.0 - lam) * np.asarray(bbs[j], np.float32)
+                          + lam * back_box).astype(np.float32)
+
+            try:
+                from roop.temporal_smoother import BidirectionalRTSSmoother
+                box_corners = lambda box: np.array([[box[0, 0], box[0, 1]],
+                                                    [box[1, 0], box[0, 1]],
+                                                    [box[1, 0], box[1, 1]],
+                                                    [box[0, 0], box[1, 1]]], np.float32)
+                full_kps = np.concatenate((kp_a[None], np.stack(kps), kp_b[None]))
+                full_dense = np.stack([np.concatenate((landmarks, box_corners(box)))
+                                       for landmarks, box in zip([lm_a] + lms + [lm_b],
+                                                                 [np.asarray(a.bbox, np.float32).reshape(2, 2)]
+                                                                 + bbs + [bb_b])])
+                quality = np.ones(len(full_kps), dtype=np.float64)
+                quality[1:-1] = 0.25
+                smoothed = BidirectionalRTSSmoother().smooth(
+                    np.arange(prev, i + 1), full_kps, quality=quality,
+                    dense=full_dense)
+                if (np.isfinite(smoothed.kps).all() and np.isfinite(smoothed.dense).all()):
+                    for j, g in enumerate(frames):
+                        lms[j] = smoothed.dense[j + 1, :len(lm_a)].astype(np.float32)
+                        corners = smoothed.dense[j + 1, len(lm_a):]
+                        bbs[j] = np.array([[corners[:, 0].min(), corners[:, 1].min()],
+                                           [corners[:, 0].max(), corners[:, 1].max()]], np.float32)
+                        kps[j] = smoothed.kps[j + 1].astype(np.float32)
+            except Exception as _degrade_error:
+                _swallowed("roop/procmgr_tracking.py:flow_rts", _degrade_error,
+                           "kept bidirectional flow geometry")
         return {g: (lms[j], kps[j], bbs[j].reshape(4))
                 for j, g in enumerate(frames)}
 
@@ -4502,6 +4605,42 @@ class TrackingMixin:
 
         for i in out:
             out[i].sort(key=lambda f: f.bbox[0])
+        has_gap = any(f.get('_interpolated') or f.get('_coasted')
+                      for faces in out.values() for f in faces)
+        has_overlap = False
+        for faces in out.values():
+            for left in range(len(faces)):
+                for right in range(left + 1, len(faces)):
+                    if self._bbox_iou(faces[left].bbox, faces[right].bbox) > 0.01:
+                        has_overlap = True
+                        break
+                if has_overlap:
+                    break
+            if has_overlap:
+                break
+        if has_gap or has_overlap:
+            from roop.face_util import annotate_landmark_visibility
+            history = {}
+            for frame in sorted(out):
+                faces = out[frame]
+                predicted = {}
+                for index, face in enumerate(faces):
+                    tid = face.get('_track_id')
+                    prior = history.get(tid, ())
+                    if prior:
+                        last_frame, last_kps = prior[-1]
+                        prediction = np.asarray(last_kps, np.float32).copy()
+                        if len(prior) > 1:
+                            prev_frame, prev_kps = prior[-2]
+                            dt = max(1, last_frame - prev_frame)
+                            prediction += (prediction - np.asarray(prev_kps, np.float32)) * (
+                                (frame - last_frame) / float(dt))
+                        predicted[index] = prediction
+                    kps = getattr(face, 'kps', None)
+                    if tid is not None and kps is not None:
+                        history.setdefault(tid, []).append((frame, np.asarray(kps, np.float32).copy()))
+                        history[tid] = history[tid][-2:]
+                annotate_landmark_visibility(faces, predicted_kps=predicted)
         # Free track observations and temporary index to release RAM on long videos
         for t in tracks:
             t.pop('obs', None)

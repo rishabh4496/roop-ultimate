@@ -402,3 +402,13 @@ restore_original_mouth = False
 mouth_open_threshold = 0.18
 enable_xseg_occlusion = False
 occlusion_erosion = 3
+# Occlusion layer pipeline (settings.py owns the meaning and the config defaults).
+occlusion_soft_nms = True
+occlusion_gap_bridge_max = 45
+occlusion_weighted_alignment = True
+occlusion_crop_fill = True
+occlusion_rgba_layers = True
+occlusion_depth_backend = 'auto'
+occlusion_pose_emb_interp = True
+occlusion_damped_enhance = True
+occlusion_seam_ema_alpha = 0.35

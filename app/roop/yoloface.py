@@ -24,7 +24,7 @@ import onnxruntime
 
 import roop.globals
 from roop.utilities import resolve_relative_path, conditional_download
-from roop.nms import nms_keep
+from roop.nms import nms_keep, occlusion_soft_nms_enabled
 from roop.precision_policy import providers_for
 
 _YOLO_URL = "https://huggingface.co/facefusion/models-3.0.0/resolve/main/yoloface_8n.onnx"
@@ -45,7 +45,9 @@ def _nms(boxes, scores, iou_thresh=0.4):
         return []
     dets = np.concatenate([np.asarray(boxes, np.float32),
                            np.asarray(scores, np.float32).reshape(-1, 1)], axis=1)
-    return nms_keep(dets, iou_thresh, offset=0.0)
+    soft = occlusion_soft_nms_enabled()
+    return nms_keep(dets, min(iou_thresh, 0.2) if soft else iou_thresh,
+                    offset=0.0, soft_nms=soft)
 
 
 class YoloFaceDetector:

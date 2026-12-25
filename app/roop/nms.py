@@ -50,7 +50,84 @@ import numpy as np
 CENTER_FRAC = float(os.environ.get('ROOP_NMS_CENTER_FRAC', '0.25'))
 
 
-def nms_keep(dets, iou_thresh, offset=0.0, center_frac=None):
+def soft_nms_keep(dets, iou_thresh, sigma=0.5, score_thresh=0.001,
+                  method='gaussian', offset=0.0, center_frac=None,
+                  duplicate_iou=0.90, duplicate_center_frac=0.08,
+                  duplicate_score_ratio=0.98):
+    """Return Soft-NMS keep indices, retaining distinct overlapping faces.
+
+    Scores are decayed only in the working copy. Near-identical, concentric
+    detections still collapse, while offset boxes survive even at high IoU.
+    """
+    dets = np.asarray(dets, dtype=np.float32)
+    if dets.size == 0:
+        return []
+    if dets.ndim != 2 or dets.shape[1] < 5:
+        return []
+    try:
+        threshold, sigma, floor = float(iou_thresh), float(sigma), float(score_thresh)
+        dup_iou, dup_sep, dup_ratio = (float(duplicate_iou), float(duplicate_center_frac),
+                                       float(duplicate_score_ratio))
+        frac = CENTER_FRAC if center_frac is None else float(center_frac)
+    except (TypeError, ValueError, OverflowError):
+        return []
+    if not all(np.isfinite(v) for v in (threshold, sigma, floor, dup_iou, dup_sep, dup_ratio, frac)):
+        return []
+    if method not in ('gaussian', 'linear') or sigma <= 0.0:
+        return []
+    dup_sep = min(dup_sep, max(0.0, frac))
+
+    boxes = dets[:, :4].astype(np.float64)
+    scores = dets[:, 4].astype(np.float64).copy()
+    valid = (np.isfinite(boxes).all(axis=1) & np.isfinite(scores)
+             & (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1]))
+    remaining = np.flatnonzero(valid)
+    keep = []
+    while remaining.size:
+        best_pos = int(np.argmax(scores[remaining]))
+        current = int(remaining[best_pos])
+        current_score = scores[current]
+        if current_score < floor:
+            break
+        keep.append(current)
+        rest = np.delete(remaining, best_pos)
+        if not rest.size:
+            break
+
+        a, b = boxes[current], boxes[rest]
+        inter_wh = np.maximum(0.0, np.minimum(a[2:], b[:, 2:])
+                              - np.maximum(a[:2], b[:, :2]) + float(offset))
+        inter = inter_wh[:, 0] * inter_wh[:, 1]
+        area_a = max(0.0, a[2] - a[0] + offset) * max(0.0, a[3] - a[1] + offset)
+        area_b = np.maximum(0.0, b[:, 2] - b[:, 0] + offset) * np.maximum(0.0, b[:, 3] - b[:, 1] + offset)
+        union = area_a + area_b - inter
+        overlap = np.divide(inter, union, out=np.zeros_like(inter), where=union > 1e-12)
+        centres_a, centres_b = (a[:2] + a[2:]) * 0.5, (b[:, :2] + b[:, 2:]) * 0.5
+        widths = np.maximum((a[2] - a[0] + b[:, 2] - b[:, 0]) * 0.5, 1e-6)
+        separation = np.linalg.norm(centres_b - centres_a, axis=1) / widths
+        duplicate = ((overlap >= dup_iou) & (separation <= dup_sep)
+                     & ((scores[rest] <= current_score * dup_ratio) | (overlap >= 0.995)))
+        decay = overlap > threshold
+        if method == 'gaussian':
+            factors = np.exp(-(overlap * overlap) / sigma)
+        else:
+            factors = np.maximum(0.0, 1.0 - overlap)
+        scores[rest[decay]] *= factors[decay]
+        remaining = rest[~duplicate & (scores[rest] >= floor)]
+    return keep
+
+
+def occlusion_soft_nms_enabled():
+    """Read the runtime toggle without adding a second settings source."""
+    try:
+        import roop.globals
+        return bool(getattr(roop.globals, 'occlusion_soft_nms', True))
+    except Exception:
+        return True
+
+
+def nms_keep(dets, iou_thresh, offset=0.0, center_frac=None, soft_nms=False,
+             sigma=0.5, score_thresh=0.001, method='gaussian'):
     """Greedy NMS over `dets` (N,5) of [x1, y1, x2, y2, score].
 
     Returns the indices to keep, highest score first — the same contract as the
@@ -61,6 +138,10 @@ def nms_keep(dets, iou_thresh, offset=0.0, center_frac=None):
     Passing the caller's value keeps the IoU numbers, and so the results,
     identical to what that detector produced before.
     """
+    if soft_nms:
+        return soft_nms_keep(dets, iou_thresh, sigma=sigma,
+                             score_thresh=score_thresh, method=method,
+                             offset=offset, center_frac=center_frac)
     n = len(dets)
     if n == 0:
         return []
@@ -108,7 +189,9 @@ def nms_keep(dets, iou_thresh, offset=0.0, center_frac=None):
 
 
 def _instance_nms(self, dets):
-    return nms_keep(dets, self.nms_thresh, offset=1.0)
+    soft = occlusion_soft_nms_enabled()
+    return nms_keep(dets, min(self.nms_thresh, 0.2) if soft else self.nms_thresh,
+                    offset=1.0, soft_nms=soft)
 
 
 def bind_instance_nms(detector):

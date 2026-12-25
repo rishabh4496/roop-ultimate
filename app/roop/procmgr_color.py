@@ -340,7 +340,7 @@ class ColorTransferMixin:
                                          float(getattr(roop.globals, 'video_sar', 1.0) or 1.0))
 
     def apply_color_transfer(self, source, target, appearance=None,
-                             conditioned_strength=None, cover=None):
+                             conditioned_strength=None, cover=None, occluded=None):
         """Match the swapped crop's color/lighting to the original target crop.
 
         `source` = swapped face crop, `target` = original aligned crop (the
@@ -358,6 +358,8 @@ class ColorTransferMixin:
 
         `cover`: what covers the face (temporal_color.find_cover), with `target` = `cover.target`. It is left out of
         what is measured on the swap too, of which only rct, lct and mkl can apply a map to pixels it was not read from.
+        `occluded`: crop-sized bool, True where another person or an object is in front. rct, lct and mkl then read
+        both statistics from the unhidden skin only.
         """
         mode = getattr(roop.globals, 'color_transfer_mode', 'rct')
         controls_active = (
@@ -389,6 +391,10 @@ class ColorTransferMixin:
         if cover is not None and mode not in ('none', 'idt'):
             measured = temporal_color.without_cover(cover, source)
             aim = cv2.resize(target, measured.shape[1::-1], interpolation=cv2.INTER_NEAREST)     # at the same pixels
+        if occluded is not None and mode in ('rct', 'lct', 'mkl'):
+            picked = self._clear_skin_pixels(source, target if cover is None else cover.target, occluded)
+            if picked is not None:
+                measured, aim = picked
         if mode == 'none':
             out = source
         elif mode == 'lct':
@@ -412,6 +418,18 @@ class ColorTransferMixin:
             out = self._apply_target_conditioned_appearance(
                 out, target, appearance, strength)
         return out
+
+    def _clear_skin_pixels(self, source, target, occluded):
+        """(swap pixels, target pixels) as N x 1 x 3, from skin that nothing is in front of; None when too few."""
+        size = source.shape[1::-1]
+        if target.shape[1::-1] != size:
+            target = cv2.resize(target, size, interpolation=cv2.INTER_AREA)
+        hidden = cv2.resize(np.asarray(occluded, np.uint8), size, interpolation=cv2.INTER_NEAREST)
+        hidden = cv2.dilate(hidden, np.ones((5, 5), np.uint8)) > 0      # the occluder's soft rim and contact shadow
+        keep = (self._skin_region_mask(target) > 0.35) & ~hidden
+        if int(keep.sum()) < 256:
+            return None
+        return source[keep][:, None, :], target[keep][:, None, :]
 
     def _color_transfer_rct(self, source, target, measured=None):
         """Legacy LAB mean/std transfer kept as a named internal path."""

@@ -121,6 +121,15 @@ export const SETTINGS_CATALOG = [
   { key: 'mouth_open_threshold', label: 'Mouth open MAR threshold', section: 'Surgical mouth & occlusion' },
   { key: 'enable_xseg_occlusion', label: 'DFL XSeg occlusion governance', section: 'Surgical mouth & occlusion' },
   { key: 'occlusion_erosion', label: 'Occlusion erosion kernel size', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_soft_nms', label: 'Keep overlapping faces', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_gap_bridge_max', label: 'Bridge hidden faces (frames)', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_weighted_alignment', label: 'Align covered faces by visible points', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_crop_fill', label: 'Fill covered crop before swap', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_rgba_layers', label: 'Layered compositing of touching faces', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_depth_backend', label: 'Who-is-in-front estimator', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_pose_emb_interp', label: 'Pose-aware identity across cover', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_damped_enhance', label: 'Soften enhancer on covered / turned faces', section: 'Surgical mouth & occlusion' },
+  { key: 'occlusion_seam_ema_alpha', label: 'Layer seam smoothing', section: 'Surgical mouth & occlusion' },
 ];
 
 // The event the palette fires to send the Settings panel to one control. The

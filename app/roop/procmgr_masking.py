@@ -459,6 +459,95 @@ def _edge_blur_kernel(M, crop_shape, mask_shape, target_px=None):
         return 5
 
 
+def external_occluder(face, M, size):
+    """float32 size x size, 1 = a person or object is in front of `face` in this crop; None when nothing is.
+
+    Reads the people cut-outs (roop.foreground_cutout) and `face['_ext_fg_mask']`, a full-frame mask.
+    """
+    if face is None or M is None:
+        return None
+    try:
+        M = np.asarray(M, np.float64).reshape(2, 3)
+        out = None
+        if isinstance(face, dict):
+            front = foreground_cutout.over_crop(face, M, size)
+            if front is not None:
+                out = front.astype(np.float32) / 255.0
+        ext = face.get('_ext_fg_mask') if isinstance(face, dict) else getattr(face, '_ext_fg_mask', None)
+        if ext is not None:
+            ext = np.asarray(ext).astype(np.float32)
+            if ext.ndim == 2 and ext.size:
+                if ext.max() > 1.0:
+                    ext /= 255.0
+                part = cv2.warpAffine(ext, M, (size, size), flags=cv2.INTER_LINEAR)
+                out = part if out is None else np.maximum(out, part)
+        return out if out is not None and (out > 0.5).any() else None
+    except Exception as exc:
+        _swallowed("roop/procmgr_masking.py:external_occluder", exc, "no occluder assumed")
+        return None
+
+
+def front_shapes(face, plate):
+    """Full-frame float32, 1 = what stands in front of `face` and must stay the original; None when nothing does."""
+    out = None
+    kept = foreground_cutout.before_painting(plate, face, copy=False) if isinstance(face, dict) else []
+    ext = face.get('_ext_fg_mask') if isinstance(face, dict) else None
+    if ext is not None and np.shape(ext) == plate.shape[:2]:
+        out = np.array(ext, np.float32)             # a copy: the shapes below are written into it
+        if out.max() > 1.0:
+            out /= 255.0
+    for x, y, soft, _ in kept:
+        if out is None:
+            out = np.zeros(plate.shape[:2], np.float32)
+        here = out[y:y + soft.shape[0], x:x + soft.shape[1]]
+        np.maximum(here, soft / np.float32(255.0), out=here)
+    return out
+
+
+def build_layer(painted, plate, sink, face):
+    """(rgb, alpha, box, front) of one face pasted alone onto a copy of `plate`; None when nothing changed.
+
+    `painted` = plate*(1-alpha) + rgb*alpha inside `box` (x0, y0, x1, y1), so compositing this one layer onto
+    `plate` gives `painted` back. `rgb` is in the frame's channel order. Pixels changed outside the paste matte
+    (mouth, eyes, reshape) get alpha 1. `front` (box-sized, or None) is taken out of alpha.
+    """
+    changed = cv2.inRange(cv2.absdiff(painted, plate), (0, 0, 0), (0, 0, 0)) == 0
+    boxes = [(x, y, x + m.shape[1], y + m.shape[0]) for x, y, m in sink]
+    bx, by, bw, bh = cv2.boundingRect(changed.astype(np.uint8))
+    if bw:
+        boxes.append((bx, by, bx + bw, by + bh))
+    if not boxes:
+        return None
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    alpha = np.zeros((y1 - y0, x1 - x0), np.float32)
+    for x, y, matte in sink:
+        here = alpha[y - y0:y - y0 + matte.shape[0], x - x0:x - x0 + matte.shape[1]]
+        np.maximum(here, matte, out=here)
+    changed = changed[y0:y1, x0:x1]
+    alpha[changed & (alpha < 1.0 / 255.0)] = 1.0
+    under = plate[y0:y1, x0:x1].astype(np.float32)
+    delta = painted[y0:y1, x0:x1].astype(np.float32) - under
+    rgb = under + delta / np.maximum(alpha, 1.0 / 255.0)[:, :, None]
+    rgb = np.rint(np.clip(rgb, 0.0, 255.0)).astype(np.uint8)
+    front = front_shapes(face, plate)
+    if front is not None:
+        front = front[y0:y1, x0:x1]
+        alpha *= 1.0 - front
+    return rgb, alpha, (x0, y0, x1, y1), front
+
+
+def alpha_over(plate, layers):
+    """Plain back-to-front paint of `layers` onto a copy of `plate`; used when the layer compositor fails."""
+    out = plate.copy()
+    for layer in sorted(layers, key=lambda item: item.depth):
+        x0, y0, x1, y1 = layer.box
+        under = out[y0:y1, x0:x1].astype(np.float32)
+        mixed = under + (layer.rgb.astype(np.float32) - under) * layer.alpha[:, :, None]
+        out[y0:y1, x0:x1] = np.rint(np.clip(mixed, 0.0, 255.0)).astype(np.uint8)
+    return out
+
+
 def _stamp_occlusion_state(target_face, occluder_mask, M):
     """Record what the occluder mask says about THIS face's landmarks.
 
@@ -1209,6 +1298,9 @@ class MaskingMixin:
                                      flags=cv2.INTER_LINEAR) >= 0.999
         cv2.copyTo(target_img[y0:y1, x0:x1], closed.astype(np.uint8), blended_roi)
         out_img[y0:y1, x0:x1] = blended_roi
+        sink = getattr(getattr(self, '_tls', None), 'layer_sink', None)
+        if sink is not None:            # layered compositing wants this paste's matte (build_layer)
+            sink.append((x0, y0, np.where(closed, 0.0, roi_matte[:, :, 0]).astype(np.float32)))
 
         if self.options.show_face_area_overlay:
             overlay = np.zeros_like(target_img, dtype=np.uint8)

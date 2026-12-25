@@ -141,6 +141,63 @@ def _dense(face: Any) -> np.ndarray:
     return lm if more is None else np.vstack([lm, np.asarray(more, np.float64)[:, :2]])
 
 
+def solve_face_alignment(face: Any, image_size: int, mode: str = "arcface",
+                         sar: Optional[float] = None, ext_fg_mask: Any = None,
+                         landmark_visibility: Any = None) -> Optional[va.HeadSolve]:
+    """Fit a crop from visible 2D-106 points or projected 3D-68 anchors.
+
+    The generic head supplies the missing profile-side anchors; measured points
+    in an external foreground mask are excluded before the pose fit.
+    """
+    points = None
+    visible = None
+    lm106 = _field(face, "landmark_2d_106")
+    if lm106 is not None:
+        try:
+            lm106 = np.asarray(lm106, np.float64).reshape(-1, 2)
+            if lm106.shape[0] >= 106:
+                points = lm106[list(va.POINT_106)]
+                visible = np.ones(24, np.float64)
+        except (TypeError, ValueError):
+            points = visible = None
+    if points is None:
+        lm68 = _field(face, "landmark_3d_68")
+        try:
+            lm68 = np.asarray(lm68, np.float64).reshape(-1, 3)[:, :2]
+            if lm68.shape[0] >= 68:
+                points = np.zeros((24, 2), np.float64)
+                visible = np.ones(24, np.float64)
+                for index, row in enumerate(va._POINT_68):
+                    if row is None:
+                        visible[index] = 0.0
+                    elif isinstance(row, int):
+                        points[index] = lm68[row]
+                    else:
+                        points[index] = lm68[list(row)].mean(axis=0)
+        except (TypeError, ValueError, IndexError):
+            points = visible = None
+    if points is None or visible is None or not np.isfinite(points[visible > 0]).all():
+        return None
+
+    try:
+        confidence = np.asarray(landmark_visibility, np.float64).reshape(5)
+        confidence = np.clip(np.nan_to_num(confidence), 0.0, 1.0)
+    except (TypeError, ValueError):
+        confidence = np.ones(5, np.float64)
+    for index, group in enumerate(va.KPS_POINTS):
+        visible[list(group)] *= confidence[index]
+    if ext_fg_mask is not None:
+        mask = np.asarray(ext_fg_mask)
+        if mask.ndim == 3:
+            mask = np.max(mask, axis=2)
+        if mask.ndim == 2 and mask.size:
+            visible[va.sample_probability(mask.astype(np.float32), points) >= 0.5] = 0.0
+
+    kps3d = np.asarray([va.GENERIC_HEAD[list(group)].mean(axis=0) for group in va.KPS_POINTS])
+    head = va.FaceHead(va.GENERIC_HEAD, kps3d)
+    return va.solve_visibility_weighted_similarity(points, visible, head, image_size=image_size)
+
+
 def _correct(job: Job, stretch: hs.Stretch, feed: Any, tracker: Any, keep_going: Callable[[], bool],
              report: PointReport, tracked: Callable[[int], None]) -> List[Tuple[Any, Dict[str, Any]]]:
     seen = job.seen
