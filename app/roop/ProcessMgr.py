@@ -45,6 +45,7 @@ from roop import restore_regions
 from roop import source_portfolio as _source_portfolio
 from roop import synthetic_label as _synthetic_label
 from roop import selected_routing
+from roop.applied_face import validate_swap_output
 from roop.face_util import estimate_norm
 from roop.face_analyser import FaceTracker, canonicalize_face_alignment
 from roop.lipsync_audio import frame_time
@@ -4198,6 +4199,16 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         self.total_withheld = getattr(self, 'total_withheld', 0) + 1
         self._tls.withheld = getattr(self._tls, 'withheld', 0) + 1
 
+    def _accept_swap(self, out, p, size):
+        """One raw swapper output as an image. A broken one leaves its reason in `_tls.broken_swap`."""
+        check = validate_swap_output(out, expected_shape=(3, size, size), output_generation=0, current_generation=0)
+        if check.paste:
+            image = self.normalize_swap_frame(out, p)
+            if image.any():
+                return image
+        self._tls.broken_swap = check.fallback_reason or 'black'
+        return np.zeros((size, size, 3), np.float32)      # lets the remaining tiles and steps finish
+
     def _committed_swaps(self, planned):
         """Of this frame's planned swaps, how many reached the output."""
         return max(0, planned - getattr(self._tls, 'withheld', 0))
@@ -6814,6 +6825,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     except Exception as _degrade_error:
                         _swallowed("roop/ProcessMgr.py:5784", _degrade_error, "fallback continued")
                         pass
+                self._tls.broken_swap = None
                 subsample_frames = self.implode_pixel_boost(aligned_img, model_output_size, subsample_total)
                 # Only skip the global GPU lock when THIS processor owns a real
                 # SessionPool (per-thread TRT contexts). Without one, concurrent
@@ -6835,7 +6847,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     for _ in range(0, self.options.num_swap_steps):
                         handles = [self._swap_batcher.submit(inputface, target_face,
                                    self.prepare_crop_frame(t, p)) for t in tiles]
-                        tiles = [self.normalize_swap_frame(self._swap_batcher.wait(h), p)
+                        tiles = [self._accept_swap(self._swap_batcher.wait(h), p, model_output_size)
                                  for h in handles]
                     swap_result_frames = tiles
                 elif (_BATCH_SWAP and len(subsample_frames) > 1
@@ -6870,7 +6882,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             else:
                                 all_masks = False
                             next_tiles.extend(
-                                self.normalize_swap_frame(o, p) for o in outs)
+                                self._accept_swap(o, p, model_output_size) for o in outs)
                         tiles = next_tiles
                         if all_masks and len(collected_masks) == len(tiles):
                             _swap_masks = collected_masks
@@ -6891,7 +6903,7 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                             _got = p.take_masks() if hasattr(p, 'take_masks') else None
                             if _got:
                                 _m = _got[0]
-                            sliced_frame = self.normalize_swap_frame(sliced_frame, p)  # CPU
+                            sliced_frame = self._accept_swap(sliced_frame, p, model_output_size)  # CPU
                         swap_result_frames.append(sliced_frame)
                         _tile_masks.append(_m)
                     if _tile_masks and all(m is not None for m in _tile_masks):
@@ -6908,6 +6920,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     except Exception as _degrade_error:
                         _swallowed("roop/ProcessMgr.py:5877", _degrade_error, "fallback continued")
                         pass
+                if self._tls.broken_swap:
+                    _audit_hit(f'{AUDIT_WITHHELD}{face_ledger.BROKEN_OUTPUT} ({self._tls.broken_swap})')
+                    self._count_unpainted(face_ledger.BROKEN_OUTPUT)
+                    return frame
+                if _swap_masks and not all(np.isfinite(m).all() for m in _swap_masks):
+                    _swap_masks = None      # it only trims the paste; the picture itself is good
                 fake_frame = self.explode_pixel_boost(swap_result_frames, model_output_size, subsample_total, subsample_size)
                 fake_frame = fake_frame.astype(np.uint8)
                 try:

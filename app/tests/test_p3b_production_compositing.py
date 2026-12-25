@@ -84,7 +84,7 @@ def _run(mask_name='mask_xseg', plate=None, frontalize=False, extra=(), **settin
 
         def Run(self, *_, **__):
             painted.append(1)
-            return np.full((256, 256, 3), (90, 120, 200), np.uint8)
+            return np.full((256, 256, 3), (200, 120, 90), np.float32).transpose(2, 0, 1) / 255     # raw output: RGB, 0 to 1
 
     class Mask:
         type, processorname = 'mask', mask_name
@@ -103,8 +103,7 @@ def _run(mask_name='mask_xseg', plate=None, frontalize=False, extra=(), **settin
              'pupil_gaze_retention': 0.0, 'micro_expression_restore': 0.0,
              'inner_mouth_preserve': False, 'oral_cavity_restore': True, **settings}
     with patch.multiple(roop.globals, create=True, **names), \
-            patch.object(mgr, 'prepare_crop_frame', lambda crop, p: crop), \
-            patch.object(mgr, 'normalize_swap_frame', lambda crop, p: crop):
+            patch.object(mgr, 'prepare_crop_frame', lambda crop, p: crop):
         out = mgr.process_face(0, face, plate.copy(), plate=plate)
     assert painted, 'the stub swapper never ran'
     return out, plate
