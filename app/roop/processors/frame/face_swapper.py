@@ -1743,10 +1743,6 @@ def pre_check() -> bool:
     return True
 
 
-def pre_start() -> bool:
-    return True
-
-
 def post_process() -> None:
     clear_temporal_state()
 
@@ -1847,12 +1843,6 @@ def process_frames(source_path: str, temp_frame_paths: List[str], update_progres
         cv2.imwrite(frame_path, frame)
         if update_progress:
             update_progress()
-
-
-def process_image(source_path: str, target_path: str, output_path: str) -> None:
-    clear_temporal_state()
-    target_frame = cv2.imread(target_path)
-    cv2.imwrite(output_path, target_frame)
 
 
 def process_video(source_path: str, frame_paths: List[str]) -> None:

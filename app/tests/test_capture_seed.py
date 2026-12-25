@@ -28,6 +28,7 @@ import ast
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -249,6 +250,46 @@ class ContractsThatBackAnEndpoint(unittest.TestCase):
         # is silent (a crop from the previous frame looks almost right), so the
         # convention has to stay written down next to the values.
         self.assertIn('0-based', capture_seed.auto_capture.__doc__)
+
+
+class AutoCaptureRouteTest(unittest.TestCase):
+
+    def test_a_failed_angle_search_is_a_note_and_the_people_stay(self):
+        import api
+        faces = [{"bbox": np.array([10, 10, 60, 80], np.float32)} for _ in range(2)]
+        found = {"targets": faces, "groups": [0, 1], "per_person": [{"frame": 0}, {"frame": 0}], "notes": [],
+                 "separation": None, "seed_index": 0, "scanned": 1, "seconds": 0.1, "complete": True}
+        people = iter(("p1", "p2"))
+        banked = []
+        g = api.roop_globals
+        for p in (
+            patch.object(api, "_activate_target_from_payload", return_value=(0, "m1", None)),
+            patch.object(api, "list_files_process", [SimpleNamespace(filename="clip.mp4")]),
+            patch.object(api.util, "is_video", return_value=True),
+            patch.object(api.util, "convert_to_gradio", side_effect=lambda img: img),
+            patch.object(api.capture_seed, "auto_capture", return_value=found),
+            patch.object(api, "get_video_frame", return_value=np.zeros((100, 100, 3), np.uint8)),
+            patch("roop.face_util._attach_source_crops"),
+            patch.object(g, "target_path", None),
+            patch.object(g, "TARGET_FACES", banked),
+            patch.object(g, "TARGET_FACE_GROUP", []),
+            patch.object(g, "TARGET_FACE_PERSON_IDS", []),
+            patch.object(g, "TARGET_REFERENCE_FACE_IDS", []),
+            patch.object(api.ui_globals, "ui_target_thumbs", []),
+            patch.object(api.state, "selected_target_face_index", 0),
+            patch.object(api.state, "selected_target_person_id", None),
+            patch.object(api.state, "selected_reference_face_id", None),
+            patch.object(api, "new_target_person_id", side_effect=lambda: next(people)),
+            patch.object(api, "_save_active_target_context_locked"),
+            patch.object(api, "_normalize_target_identity_locked"),
+            patch.object(api, "_target_faces_payload", side_effect=lambda extra=None: dict(extra or {})),
+            patch.object(api, "target_auto_angles", side_effect=[None, RuntimeError("no angles")]),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        out = api.target_auto_capture({"replace": False})
+        self.assertEqual(len(banked), 2)
+        self.assertIn("angle harvest failed for person 2: no angles", out["notes"])
 
 
 if __name__ == '__main__':

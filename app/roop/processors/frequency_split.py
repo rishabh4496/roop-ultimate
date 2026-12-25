@@ -125,59 +125,6 @@ def frequency_split(structural, detail, radius=8, eps=0.04, gain=1.25,
     return cv2.convertScaleAbs(out, alpha=255.0, beta=0.0)
 
 
-def frequency_split_luma(structural, detail, radius=8, eps=0.04, gain=1.25,
-                         clamp=None):
-    """The split, but on LUMINANCE ONLY -- structure and texture are luma.
-
-    MEASURED, and this is why it exists. The 3-channel `frequency_split`
-    above, graded on 40 aligned crops of s1.mp4 against `Enhance_UltraMax`'s
-    single-stream path:
-
-        arm                       ms/face   chroma drift
-        UltraMax single              40.0           0.45
-        dual, 3-channel + Reinhard  151.9           1.79
-
-    Two separate defects, both fixed here:
-
-    1. COLOUR. Splitting in BGR injects the detail network's CHROMA high band
-       as well as its luma, which is precisely GPEN's known pink/magenta cast
-       arriving through the back door -- and a Reinhard transfer cannot undo
-       it, because Reinhard matches global mean/std while the cast is
-       per-pixel. Restoring luminance and taking chrominance from the crop is
-       the operator that measures 0.44-0.45 on both GPEN processors, and it
-       is what this uses.
-
-    2. COST. Three channels of guided filter, run over both streams, is ~82 ms
-       of host work on a 512 crop -- more than either network. Luminance is one
-       channel, so the filter does a third of the work.
-
-    Detail is not lost by going luma-only: a restorer's pore, lash and lip
-    texture is luminance structure. Chroma high-frequency at these scales is
-    mostly the network's own tint, which is the thing being removed.
-    """
-    s = np.ascontiguousarray(structural, dtype=np.uint8)
-    d = np.ascontiguousarray(detail, dtype=np.uint8)
-    if s.shape != d.shape:
-        raise ValueError(f"stream shape mismatch: {s.shape} vs {d.shape}")
-
-    s_l = cv2.cvtColor(s, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
-    d_l = cv2.cvtColor(d, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
-
-    low = guided_filter(s_l, radius, eps)
-    high = d_l - guided_filter(d_l, radius, eps)
-    if clamp is not None:
-        lim = float(clamp) / 255.0
-        np.clip(high, -lim, lim, out=high)
-
-    # The new luminance, as a SIGNED OFFSET applied to the structural image.
-    # A luminance-only edit is the same delta on all three channels, so this
-    # moves brightness and leaves the structural stream's hue and saturation
-    # exactly where they were -- the same identity `luma_only_recolour` uses.
-    delta = ((low + float(gain) * high) - s_l) * 255.0
-    out = s.astype(np.float32) + delta[:, :, None]
-    return cv2.convertScaleAbs(out)
-
-
 def reinhard_lab(image, reference, strength=1.0, l_weight=1.0):
     """Match `image`'s LAB mean/std to `reference`'s (Reinhard et al. 2001).
 

@@ -650,10 +650,3 @@ def get_stereo_coupler(ema_alpha: float = 0.70) -> EpipolarStereoCoupler:
         if _GLOBAL_STEREO_COUPLER is None:
             _GLOBAL_STEREO_COUPLER = EpipolarStereoCoupler(ema_alpha=ema_alpha)
         return _GLOBAL_STEREO_COUPLER
-
-
-def reset_stereo_coupler(track_id: Optional[Any] = None) -> None:
-    global _GLOBAL_STEREO_COUPLER
-    with _INIT_LOCK:
-        if _GLOBAL_STEREO_COUPLER is not None:
-            _GLOBAL_STEREO_COUPLER.reset(track_id)

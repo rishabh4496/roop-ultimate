@@ -212,18 +212,6 @@ class EngineCompilationStatus(BaseModel):
     engine_path: Optional[str] = None
 
 
-class PipelineQueueDepths(BaseModel):
-    """Current bounded queue depths across pipeline stages."""
-
-    decode: int = 0
-    preprocess: int = 0
-    detect_track: int = 0
-    swap: int = 0
-    enhance: int = 0
-    composite: int = 0
-    encode: int = 0
-
-
 class TelemetryMetrics(BaseModel):
     """Full telemetry metric packet emitted every 250ms."""
 

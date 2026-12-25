@@ -95,10 +95,6 @@ def non_trt_providers(providers: Sequence[Any]) -> List[Any]:
     return [p for p in providers if "tensorrt" not in _name(p).lower()]
 
 
-def _has_cuda(providers: Sequence[Any]) -> bool:
-    return any("cuda" in _name(p).lower() for p in providers)
-
-
 # -- inputs -----------------------------------------------------------------
 
 def _image(kind: str, seed: int, h: int, w: int) -> np.ndarray:

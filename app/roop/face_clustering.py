@@ -155,20 +155,6 @@ def compute_distance_matrix(embeddings: Any) -> np.ndarray:
     return np.maximum(0.0, dists).astype(np.float32)
 
 
-def compute_distance_matrix_gpu(embeddings_tensor: Any) -> Any:
-    """Compute pairwise cosine distance matrix directly in VRAM using torch.mm."""
-    import torch
-    if not isinstance(embeddings_tensor, torch.Tensor):
-        embeddings_tensor = torch.as_tensor(embeddings_tensor, dtype=torch.float32, device="cuda")
-    elif not embeddings_tensor.is_cuda and torch.cuda.is_available():
-        embeddings_tensor = embeddings_tensor.to("cuda")
-    normed = torch.nn.functional.normalize(embeddings_tensor.float(), p=2, dim=1)
-    sims = torch.mm(normed, normed.t())
-    dists = (1.0 - sims).clamp(min=0.0, max=2.0)
-    dists.fill_diagonal_(0.0)
-    return dists
-
-
 def _cluster_from_dist_matrix(
     dist_matrix: np.ndarray,
     method: str = 'dbscan',

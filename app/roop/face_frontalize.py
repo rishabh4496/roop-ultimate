@@ -32,7 +32,6 @@ No extra model downloads — uses the same ``landmark_3d_68`` from buffalo_l.
 from __future__ import annotations
 from roop.degrade import swallowed as _swallowed
 
-import math
 import cv2
 import numpy as np
 from typing import Optional, Tuple
@@ -170,25 +169,3 @@ def defrontalize_crop(
 # ---------------------------------------------------------------------------
 # Pose-threshold helper (re-exported for convenience)
 # ---------------------------------------------------------------------------
-
-def should_frontalize(
-    lm68_crop: np.ndarray,
-    crop_size: int,
-    yaw_threshold_deg: float = 25.0,
-    pitch_threshold_deg: float = 25.0,
-) -> Tuple[bool, float, float]:
-    """
-    Return (should, yaw_deg, pitch_deg).
-
-    Uses ``estimate_pose`` / ``decompose_yaw_pitch`` from face_3d_recon
-    to determine whether the crop is angled enough to warrant frontalization.
-    """
-    from roop.face_3d_recon import estimate_pose, decompose_yaw_pitch
-    try:
-        rvec, _ = estimate_pose(lm68_crop, crop_size)
-        yaw, pitch = decompose_yaw_pitch(rvec)
-        yd, pd = math.degrees(yaw), math.degrees(pitch)
-        return (abs(yd) > yaw_threshold_deg or abs(pd) > pitch_threshold_deg), yd, pd
-    except Exception as _degrade_error:
-        _swallowed("roop/face_frontalize.py:178", _degrade_error, "fallback continued")
-        return False, 0.0, 0.0

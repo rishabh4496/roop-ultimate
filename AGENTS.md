@@ -33,7 +33,7 @@ the same commit, with the measurement that justifies it.
 | Path | Holds |
 |---|---|
 | `docs/audits/` | The per-stage audit reports, `STAGE0_…` to `STAGE9_…` (engine) and `STAGE10_TO_15_WORKSTATION_AUDIT_REPORT.md` (workstation) |
-| `docs/archive/` | Historical planning scratchpads (`facegemini.md`, `roopv2.md`). Read-only history, not rules |
+| `docs/archive/` | Historical planning scratchpads (`facegemini.md`, `roopv2.md`) and `angle_maths.md`, the angle code removed in `019c14d`. Read-only history, not rules |
 | `benchmarks/baselines/` | Committed benchmark result files (`benchmark_*.json/.csv`, `trace_frame_analysis.json`). The `tools/benchmark_*.py` harnesses write here |
 | `scripts/benchmarks/` | `benchmark_pipeline.py`, `run_stage0_benchmark.py` |
 | `scripts/verification/` | `verify_integration.py`, `verify_pipeline.py`, `check_api_mock_parity.py` (backend / mock-server / pill contract check; also wired into `.githooks/pre-commit` and `pytest`) |

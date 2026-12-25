@@ -709,17 +709,6 @@ def adopt(model_path: str, session: Any, model_key: Optional[str] = None) -> Any
     return session
 
 
-def save_recordings() -> Dict[str, Optional[str]]:
-    """Write every active recorder's capture to ``<ROOP_OPENVINO_RECORD>/<family>.calib.npz``."""
-    with _lock:
-        recs = dict(_state.get("recorders", {}))
-    out = {fam: rec.save() for fam, rec in recs.items()}
-    for s in list(_state.get("sessions", [])):
-        if s.recorder is not None:
-            out[s.model_key] = s.recorder.save()
-    return out
-
-
 def report() -> Dict[str, Any]:
     """JSON-safe: what is configured, what OpenVINO sees, and every live session's counters."""
     with _lock:
