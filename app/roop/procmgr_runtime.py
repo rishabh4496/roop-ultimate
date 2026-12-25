@@ -455,9 +455,6 @@ def _configured_flow_gap():
         return _flow_gap_default()
 
 
-_FLOW_MAX_GAP = _configured_flow_gap()
-
-
 # ── Track → source assignment gate ───────────────────────────────────────────
 # Binding a track to a source is a DURABLE decision: every face on that track,
 # for as long as it runs, is swapped with no further identity check beyond the

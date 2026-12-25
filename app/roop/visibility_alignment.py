@@ -176,42 +176,18 @@ def regularize_alignment(M: np.ndarray, max_condition: float = 2.5) -> Optional[
     condition = alignment_condition(A)
     if det > 1e-4 and condition <= max_condition:
         return raw.copy()
-    try:
-        U, singular, Vt = np.linalg.svd(linear)
-    except np.linalg.LinAlgError:
-        return None
-    rotation = U @ Vt
-    if float(np.linalg.det(rotation)) < 0.0:
-        U[:, -1] *= -1.0
-        rotation = U @ Vt
-    scale = max(float(np.sqrt(max(singular[0] * singular[-1], 0.0))), 0.0101)
-    A[:, :2] = scale * rotation
-    return A.astype(np.float32)
+    # No repair: a rewritten linear part keeps a translation fitted to the old one, which
+    # throws the face out of the crop. Every caller has a fallback for None.
+    return None
 
 
 def blend_similarity(previous: np.ndarray, current: np.ndarray, amount: float) -> np.ndarray:
-    """Interpolate two crop transforms by scale, shortest rotation and translation."""
+    """Linear blend of two crop transforms: a point both map to one place stays there, and a
+    horizontal SAR stretch shared by both is kept."""
     a = np.asarray(previous, np.float64).reshape(2, 3)
     b = np.asarray(current, np.float64).reshape(2, 3)
     amount = float(np.clip(amount, 0.0, 1.0))
-    def polar(M):
-        A = M[:, :2]
-        U, singular, Vt = np.linalg.svd(A)
-        R = U @ Vt
-        if np.linalg.det(R) < 0:
-            U[:, -1] *= -1.0
-            R = U @ Vt
-        return float(np.sqrt(max(singular[0] * singular[-1], 1e-12))), \
-            float(np.degrees(np.arctan2(R[1, 0], R[0, 0])))
-    sa, aa = polar(a)
-    sb, ab = polar(b)
-    delta = (ab - aa + 180.0) % 360.0 - 180.0
-    scale = float(np.exp((1.0 - amount) * np.log(sa) + amount * np.log(sb)))
-    angle = np.radians(aa + amount * delta)
-    out = np.array([[scale * np.cos(angle), -scale * np.sin(angle), 0.0],
-                    [scale * np.sin(angle), scale * np.cos(angle), 0.0]], np.float64)
-    out[:, 2] = (1.0 - amount) * a[:, 2] + amount * b[:, 2]
-    return out.astype(np.float32)
+    return ((1.0 - amount) * a + amount * b).astype(np.float32)
 
 
 def _lmeds_similarity(ref: np.ndarray, cur: np.ndarray, w: np.ndarray,

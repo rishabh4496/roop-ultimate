@@ -51,13 +51,11 @@ CENTER_FRAC = float(os.environ.get('ROOP_NMS_CENTER_FRAC', '0.25'))
 
 
 def soft_nms_keep(dets, iou_thresh, sigma=0.5, score_thresh=0.001,
-                  method='gaussian', offset=0.0, center_frac=None,
-                  duplicate_iou=0.90, duplicate_center_frac=0.08,
-                  duplicate_score_ratio=0.98):
+                  method='gaussian', offset=0.0, center_frac=None):
     """Return Soft-NMS keep indices, retaining distinct overlapping faces.
 
-    Scores are decayed only in the working copy. Near-identical, concentric
-    detections still collapse, while offset boxes survive even at high IoU.
+    Scores are decayed only in the working copy. Overlapping concentric boxes are one face and are
+    removed; offset boxes are two faces and survive, decayed, even at high IoU.
     """
     dets = np.asarray(dets, dtype=np.float32)
     if dets.size == 0:
@@ -66,16 +64,13 @@ def soft_nms_keep(dets, iou_thresh, sigma=0.5, score_thresh=0.001,
         return []
     try:
         threshold, sigma, floor = float(iou_thresh), float(sigma), float(score_thresh)
-        dup_iou, dup_sep, dup_ratio = (float(duplicate_iou), float(duplicate_center_frac),
-                                       float(duplicate_score_ratio))
         frac = CENTER_FRAC if center_frac is None else float(center_frac)
     except (TypeError, ValueError, OverflowError):
         return []
-    if not all(np.isfinite(v) for v in (threshold, sigma, floor, dup_iou, dup_sep, dup_ratio, frac)):
+    if not all(np.isfinite(v) for v in (threshold, sigma, floor, frac)):
         return []
     if method not in ('gaussian', 'linear') or sigma <= 0.0:
         return []
-    dup_sep = min(dup_sep, max(0.0, frac))
 
     boxes = dets[:, :4].astype(np.float64)
     scores = dets[:, 4].astype(np.float64).copy()
@@ -105,8 +100,11 @@ def soft_nms_keep(dets, iou_thresh, sigma=0.5, score_thresh=0.001,
         centres_a, centres_b = (a[:2] + a[2:]) * 0.5, (b[:, :2] + b[:, 2:]) * 0.5
         widths = np.maximum((a[2] - a[0] + b[:, 2] - b[:, 0]) * 0.5, 1e-6)
         separation = np.linalg.norm(centres_b - centres_a, axis=1) / widths
-        duplicate = ((overlap >= dup_iou) & (separation <= dup_sep)
-                     & ((scores[rest] <= current_score * dup_ratio) | (overlap >= 0.995)))
+        # Jittered anchors of one face sit on the same centre: removed outright, or each one
+        # survives the decay as a second face. frac <= 0 is plain NMS, as in nms_keep.
+        duplicate = overlap > 0.4
+        if frac > 0:
+            duplicate &= separation < frac
         decay = overlap > threshold
         if method == 'gaussian':
             factors = np.exp(-(overlap * overlap) / sigma)
@@ -122,7 +120,7 @@ def occlusion_soft_nms_enabled():
     try:
         import roop.globals
         return bool(getattr(roop.globals, 'occlusion_soft_nms', True))
-    except Exception:
+    except (ImportError, TypeError, ValueError):
         return True
 
 

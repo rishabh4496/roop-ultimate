@@ -193,9 +193,11 @@ class BystanderInheritsSourceTest(unittest.TestCase):
         self.assertIsNone(track_src[2])
         self.assertEqual(list(mgr._pinned_tracks), [1])
 
-    def test_live_prepass_uses_legacy_cost_until_composite_is_calibrated(self):
+    def test_live_prepass_uses_the_multicue_cost(self):
+        # multicue_cost's weights are not yet calibrated against real clips (nor is composite_cost,
+        # which stays out until it is).
         source = inspect.getsource(TrackingMixin._precompute_tracks)
-        self.assertIn('cost = legacy_cost(', source)
+        self.assertIn('cost = multicue_cost(', source)
         self.assertNotIn('composite_cost(', source)
 
 

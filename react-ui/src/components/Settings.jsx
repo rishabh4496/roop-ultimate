@@ -911,7 +911,7 @@ export default function Settings({ meta, settings, setSettings, notify, progress
               <Select label="Who-is-in-front estimator" info="How the paint order of touching faces is judged. off: by size on screen." {...bind('occlusion_depth_backend', 'auto')} options={['auto', 'geometry', 'off', 'depth_anything_v2']} />
               <Toggle label="Pose-aware identity across cover" info="Keep matching a face that turns while hidden by blending its identity across the gap." {...bindToggle('occlusion_pose_emb_interp')} />
               <Toggle label="Soften enhancer on covered / turned faces" info="Fade the face enhancer on heavily covered or steeply turned faces, so it does not invent features along the cover." {...bindToggle('occlusion_damped_enhance')} />
-              <Slider label="Layer seam smoothing" info="How strongly the edge between two layers is smoothed over time. 0 turns it off." min={0} max={1} step={0.05} {...bind('occlusion_seam_ema_alpha', 0.35)} />
+              <Slider label="Layer seam smoothing" info="Weight of the current frame at a layer edge. Lower is smoother; 0 turns it off." min={0} max={1} step={0.05} {...bind('occlusion_seam_ema_alpha', 0.35)} />
             </FilterSection>
             <Section title="Identity API: embedding backend" icon={Icon.faces} className="break-inside-avoid mb-4">
               <RecognitionPanel notify={notify} onApplied={(sel) => setSettings((s) => mergeSelection(s, sel))} />

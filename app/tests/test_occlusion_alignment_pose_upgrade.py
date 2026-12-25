@@ -17,7 +17,8 @@ from roop.processors.FaceSwapInsightFace import pose_embedding_for_target
 from roop.stage0_preflight import decline_reason
 from roop.face_3d_recon import _REF3D_68
 from roop.visibility_alignment import (GENERIC_HEAD, KPS_POINTS, POINT_106,
-                                       alignment_condition, apply)
+                                       alignment_condition, apply, blend_similarity,
+                                       regularize_alignment)
 
 
 def _face_from_template(size=128, center=(220.0, 200.0), scale=0.42):
@@ -229,3 +230,28 @@ def test_unoccluded_frontal_fast_path_keeps_three_tuple_contract():
     assert aligned.shape == (128, 128, 3)
     np.testing.assert_array_equal(matrix, expected)
     assert info["alignment_kind"] == "five_point"
+
+
+def test_blend_keeps_the_shared_centre_and_the_anamorphic_stretch():
+    centre = np.array([640.0, 360.0])
+
+    def fit(degrees, sar=1.0):
+        angle = np.radians(degrees)
+        linear = 0.5 * np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+        linear[:, 0] *= sar
+        return np.column_stack((linear, np.array([128.0, 128.0]) - linear @ centre)).astype(np.float32)
+
+    for sar in (1.0, 1.333):
+        mixed = blend_similarity(fit(-10, sar), fit(10, sar), 0.5)
+        np.testing.assert_allclose(apply(mixed, centre[None])[0], (128.0, 128.0), atol=1e-2)
+        np.testing.assert_allclose(blend_similarity(fit(10, sar), fit(10, sar), 0.3), fit(10, sar), atol=1e-4)
+
+
+def test_an_ill_conditioned_alignment_is_refused_not_rewritten():
+    sheared = np.array([[1.0, 4.0, 10.0], [0.0, 1.0, 20.0]], np.float32)
+    assert regularize_alignment(sheared) is None
+
+
+def load_tests(loader, tests, pattern):
+    from tests.unittest_shim import load_tests_for
+    return load_tests_for(globals())

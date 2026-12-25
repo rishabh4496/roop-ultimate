@@ -80,7 +80,7 @@ from roop.procmgr_runtime import (_DEBUG_MATCH, _TRACK_EMB_MAX, _TRACK_ASSIGN_MA
                                   _INTERP_COLLIDE_FRAC,
                                   _COAST_FRAMES, _COAST_LOST_FRAMES,
                                   _COAST_MIN_HITS,
-                                  _FLOW_COAST, _FLOW_MAX_GAP, _FLOW_ALIGN,
+                                  _FLOW_COAST, _FLOW_ALIGN,
                                   _BYSTANDER_VETO, _BYSTANDER_MIN_OBS)
 from roop.association_cost import (mahalanobis_bbox, multicue_cost,
                                    prototype_update_allowed, uncross_shared_crops)
@@ -89,6 +89,7 @@ from roop.flow_coast import (FlowCoaster, bridge_gap, spread_residual, chain_pol
 from roop.bystander_bank import TargetBank, bystanders_from_tracks
 
 import roop.globals
+from roop.procmgr_runtime import _configured_flow_gap
 from roop import session_pool
 from roop.face_util import get_all_faces, analysis_pooled, solve_pose_5pt
 from roop.identity_lock import verification_frozen
@@ -245,6 +246,10 @@ def _begin_pass(manager, name, total):
             shown[0] = now
             show((done, of), desc=name, total=of, unit='frames')
     return note
+
+
+# Longest hole filled by a straight line without optical flow having followed it.
+_LINEAR_GAP_MAX = 10
 
 
 class TrackingMixin:
@@ -1043,6 +1048,8 @@ class TrackingMixin:
                 flow_stats['anchored'] += 1
             t['flow_gap'] = 0
 
+        flow_reach = _configured_flow_gap()
+
         def _flow_miss(t, f_idx):
             """An established track the detector missed: follow it by flow."""
             fc = t.get('fc')
@@ -1050,7 +1057,7 @@ class TrackingMixin:
                 return
             gap = int(t.get('flow_gap', 0)) + 1
             g = gray_ring.get(f_idx)
-            if g is None or gap > _FLOW_MAX_GAP:
+            if g is None or gap > flow_reach:
                 t['fc'] = None
                 return
             t['flow_gap'] = gap
@@ -1141,7 +1148,6 @@ class TrackingMixin:
             if active and faces:
                 cost_matrix = np.full((len(faces), len(active)), 1e5, dtype=np.float32)
                 dist_matrix = np.zeros_like(cost_matrix)
-                prototype_frozen = [not prototype_update_allowed(face, faces) for face in faces]
                 for fi, face in enumerate(faces):
                     bb = np.asarray(face.bbox, dtype=np.float32)
                     e = np.asarray(face.embedding, dtype=np.float32)
@@ -1152,9 +1158,10 @@ class TrackingMixin:
                         if iou < IOU_MIN:
                             continue
                         cos_dist = dist_matrix[fi, ti] = compute_cosine_distance(t['emb_mean'], e)
-                        frozen = (prototype_frozen[fi] or
-                                  (cos_dist > EMB_MAX and not is_dirty and
-                                   _held(t, face, iou, f_idx, faces)))
+                        # Overlap alone freezes only the track's EMA (below): appearance still
+                        # decides who is who when two faces cross.
+                        frozen = (cos_dist > EMB_MAX and not is_dirty and
+                                  _held(t, face, iou, f_idx, faces))
                         if cos_dist > EMB_MAX and not is_dirty and not frozen:
                             continue
                         motion = mahalanobis_bbox(bb, pred_bb)
@@ -1175,8 +1182,6 @@ class TrackingMixin:
                 if dirty:
                     contam_seen += 1
                 prototype_frozen = not prototype_update_allowed(face, faces)
-                if prototype_frozen:
-                    face[track_lock.FROZEN] = True
                 best = best_assignments.get(face_idx)
                 if best is not None:
                     used.add(best['id'])
@@ -3428,10 +3433,10 @@ class TrackingMixin:
             scan_step = max(1, int(os.environ.get('ROOP_TEMPORAL_STEP', '1') or '1'))
         except ValueError:
             scan_step = 1
-        if gap_max > 0 and scan_step > gap_max:
-            print(f'[Temporal] scan step {scan_step} exceeds the gap limit {gap_max} — '
-                  f'clamping to {gap_max}, or the skipped frames would not be filled.')
-            scan_step = gap_max
+        if gap_max > 0 and scan_step > min(gap_max, _LINEAR_GAP_MAX):
+            print(f'[Temporal] scan step {scan_step} exceeds the straight-line gap limit — '
+                  f'clamping to {min(gap_max, _LINEAR_GAP_MAX)}, or the skipped frames would not be filled.')
+            scan_step = min(gap_max, _LINEAR_GAP_MAX)
         if scan_step > 1:
             print(f'[Temporal] scanning every {scan_step} frames; the rest are interpolated.')
         self._track_scanned = 0
@@ -4077,6 +4082,10 @@ class TrackingMixin:
             temporal_expression is not None and temporal_expression.enabled)
         temporal_enabled = (identity_enabled or occlusion_enabled
                             or expression_enabled)
+        # A straight line between two detections is only trusted over a short hole; a longer one
+        # (up to gap_max) needs optical flow that followed it and arrived.
+        linear_max = min(gap_max, _LINEAR_GAP_MAX)
+        flow_reach = _configured_flow_gap()
         input_face_datas = getattr(self, 'input_face_datas', None) or []
         cuts = getattr(self, '_shot_boundaries', None) or set()
 
@@ -4128,8 +4137,8 @@ class TrackingMixin:
                 # the flow chain's reach. `flow_only` holes are filled ONLY when
                 # the flow bridge holds; otherwise they stay with the coast.
                 flow_only = bool(prev is not None and _FLOW_COAST and t.get('flow')
-                                 and gap_max < (i - prev) <= _FLOW_MAX_GAP + 1)
-                if prev is not None and (1 < (i - prev) <= gap_max or flow_only):
+                                 and linear_max < (i - prev) <= flow_reach + 1)
+                if prev is not None and (1 < (i - prev) <= linear_max or flow_only):
                     a, b = obs[prev], obs[i]
                     span = float(i - prev)
                     # A gap containing a shot change is never bridged, however
@@ -4226,11 +4235,11 @@ class TrackingMixin:
                 # gaps BEYOND gap_max are never even attempted (no _bridgeable call,
                 # no _interp_refused count) — this is the only way to see them.
                 too_big = [idxs[k + 1] - idxs[k] - 1 for k in range(len(idxs) - 1)
-                           if idxs[k + 1] - idxs[k] - 1 > gap_max]
+                           if idxs[k + 1] - idxs[k] - 1 > linear_max]
                 span = idxs[-1] - idxs[0] + 1 if idxs else 0
                 bar_write(f"[GapDebug] track {t['id']}: {len(idxs)} obs / {span} frame span "
                           f"({100.0*len(idxs)/span:.1f}% observed), "
-                          f"{len(too_big)} gap(s) over the {gap_max}-frame limit "
+                          f"{len(too_big)} gap(s) over the {linear_max}-frame straight-line limit "
                           f"(missed frames: {sum(too_big)}, worst: {sorted(too_big, reverse=True)[:5]})")
 
             if stage2:

@@ -141,7 +141,9 @@ def _long_track():
 
 def test_thirty_frame_gap_is_bidirectionally_bridged_and_cut_is_not(monkeypatch):
     monkeypatch.setattr(pt, '_FLOW_COAST', True)
-    monkeypatch.setattr(pt, '_FLOW_MAX_GAP', 45)
+    monkeypatch.setattr(roop.globals, 'occlusion_gap_bridge_max', 45, raising=False)
+    monkeypatch.delenv('ROOP_FLOW_MAX_GAP', raising=False)
+    monkeypatch.delenv('ROOP_TEMPORAL_GAP', raising=False)
     manager = _Mgr()
     track = _long_track()
     filled = manager._build_temporal_faces([track], 45)
@@ -165,10 +167,16 @@ def test_landmark_visibility_reduces_occluded_and_kinematic_outlier_points():
                                      [80, 225], [120, 225]], np.float32),
                      det_score=0.95)
     annotate_landmark_visibility([face, occluder])
-    vis = face['landmark_visibility']
+    vis = occluder['landmark_visibility']                       # the smaller box is the one behind
     assert vis.dtype == np.float32 and vis.shape == (5,)
     assert np.all((0.0 <= vis) & (vis <= 1.0))
-    assert np.any(vis < 1.0) and face['occlusion_ratio'] > 0.15
+    assert np.any(vis < 1.0) and occluder['occlusion_ratio'] > 0.15
+    assert np.all(face['landmark_visibility'] == 1.0)
+
+    turned = _face(500.0)                                       # a lone turned face is not a covered one
+    turned['kps'] = turned['kps'] + np.float32([[0, 0], [0, 0], [40, 0], [0, 0], [0, 0]])
+    annotate_landmark_visibility([turned])
+    assert turned['landmark_visibility'].min() < 1.0 and turned['occlusion_ratio'] == 0.0
 
     isolated = _face(300.0)
     predicted = isolated['kps'].copy()
@@ -176,3 +184,32 @@ def test_landmark_visibility_reduces_occluded_and_kinematic_outlier_points():
     annotate_landmark_visibility([isolated], predicted_kps={0: predicted})
     assert isolated['landmark_visibility'][2] < 1.0
 
+
+
+def test_twenty_jittered_anchors_of_one_face_leave_one_box():
+    rng = np.random.default_rng(7)
+    dets = []
+    for _ in range(20):
+        dx, dy, dw = rng.uniform(-8, 8, 3)
+        dets.append([100 + dx, 100 + dy, 200 + dx + dw, 200 + dy + dw, rng.uniform(0.6, 0.95)])
+    assert len(soft_nms_keep(dets, 0.2, offset=1.0)) == 1
+
+
+def test_overlapping_faces_are_still_told_apart_by_appearance():
+    """Two touching people trade places in one frame: position alone would hand each the other's track."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))     # test_track_lock imports by bare name
+    from test_track_lock import scan, seen_face
+    a, b = np.eye(2, 512, dtype=np.float32)
+    frames = [[seen_face(a, x=300.0), seen_face(b, x=370.0)] for _ in range(4)]
+    frames += [[seen_face(a, x=370.0), seen_face(b, x=300.0)] for _ in range(3)]
+    assert not prototype_update_allowed(frames[0][0], frames[0])             # they do overlap
+    tracks = scan(frames)
+    assert len(tracks) == 2
+    for track in tracks:
+        seen = {int(np.argmax(face['embedding'])) for face in track['obs'].values()}
+        assert len(seen) == 1 and len(track['obs']) == 7
+
+
+def load_tests(loader, tests, pattern):
+    from tests.unittest_shim import load_tests_for
+    return load_tests_for(globals())

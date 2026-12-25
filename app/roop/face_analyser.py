@@ -437,7 +437,6 @@ def _effective_alignment_weights(kps: np.ndarray, face: Any, yaw: float, pitch: 
     except (TypeError, ValueError):
         occ = 0.0
     occ = float(np.clip(occ, 0.0, 1.0)) if np.isfinite(occ) else 0.0
-    weights *= 1.0 - occ
 
     mask = _alignment_value(face, "_ext_fg_mask")
     if mask is not None:
@@ -667,7 +666,8 @@ def canonicalize_face_alignment(image: Frame, face: Any, image_size: int, mode: 
         else:
             try:
                 paste_matrix = estimate_norm(kps, image_size, mode, sar=sar_value)
-            except Exception:
+            except Exception as _degrade_error:
+                _swallowed("roop/face_analyser.py:alignment_fallback", _degrade_error, "bounded crop fallback")
                 paste_matrix = _safe_bbox_alignment(kps, bbox, template)
             alignment_kind = 'safe_fallback'
             alignment_reason = 'insufficient visible landmarks; used bounded crop fallback'

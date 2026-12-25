@@ -81,6 +81,7 @@ from roop.face_overlap import actor_territory, build_regions as build_face_regio
 from roop.ownership_receipt import (CONFIDENTLY_PROTECTED, OBSERVED_VISIBLE, UNCERTAIN,
                                     build_ownership_receipt, restore_protected)
 from roop import face_contact, face_ledger, foreground_cutout, track_lock, tracking_config
+from roop.occlusion_mask import foreground_occluder_mask
 from roop import recognizer_adaface as _ada
 from roop.quality_event import QualityStatus
 from roop.temporal_state_machine import PRESENT
@@ -165,8 +166,8 @@ def _face_value(face, key):
     return face.get(key) if isinstance(face, dict) else getattr(face, key, None)
 
 
-def _write_telemetry(path, rows):
-    """Append one JSON line per face (ROOP_AUDIT_TELEMETRY_PATH, scripts/audit_occlusion_frames.py)."""
+def _write_telemetry(path, record):
+    """Append one frame's JSON line (ROOP_AUDIT_TELEMETRY_PATH, scripts/audit_occlusion_frames.py)."""
     try:
         torch = sys.modules.get('torch')
         peak = None
@@ -174,10 +175,11 @@ def _write_telemetry(path, rows):
             free, total = torch.cuda.mem_get_info()             # the whole card: ORT and TensorRT too
             _PEAK_VRAM_MB[0] = max(_PEAK_VRAM_MB[0], (total - free) / 1048576.0)
             peak = round(_PEAK_VRAM_MB[0], 1)
-        lines = ''.join(json.dumps(dict(row, peak_vram_mb=peak),
-                                   default=lambda v: v.tolist()) + '\n' for row in rows)
+        for row in record['tracks'].values():
+            row['peak_vram_mb'] = peak
+        line = json.dumps(record, default=lambda v: v.tolist()) + '\n'
         with _TELEMETRY_LOCK, open(path, 'a', encoding='utf-8') as out:
-            out.write(lines)
+            out.write(line)
     except Exception as exc:
         _swallowed("roop/ProcessMgr.py:telemetry", exc, "telemetry rows dropped")
 
@@ -1461,8 +1463,6 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 getattr(options, 'stabilize_hf_texture_weight', 0.15))))
         except (TypeError, ValueError):
             pass
-        if getattr(roop.globals, 'occlusion_damped_enhance', True) and self._hf_stabilizer.weight > 0.0:
-            self._hf_stabilizer.weight = min(0.22, max(0.10, self._hf_stabilizer.weight))
         self._landmark_smoother.reset()
         self._hf_stabilizer.reset()
         self._stab_active = False
@@ -6056,6 +6056,9 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 return (-1e3, 0.0)
 
         order = sorted(range(len(pending)), key=lambda k: _depth(pending[k][1]))
+        if (_tls is not None and len(pending) > 1
+                and getattr(roop.globals, 'occlusion_depth_backend', 'auto') != 'off'):
+            self._stamp_depth([face for _, face in pending], plate)
         depths = [_face_value(face, 'depth_value') for _, face in pending]
         use_depth = (getattr(roop.globals, 'occlusion_depth_backend', 'auto') != 'off'
                      and all(d is not None for d in depths))
@@ -6151,8 +6154,51 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             _tls.paint_outcomes = outcomes
         telemetry = os.environ.get('ROOP_AUDIT_TELEMETRY_PATH')
         if telemetry:
-            self._emit_telemetry(telemetry, pending, painted, len(layers))
+            self._emit_telemetry(telemetry, pending, painted)
         return temp_frame
+
+    def _stamp_depth(self, faces, plate):
+        """`depth_value` on each face (roop.depth_order), for the paint order and the layer compositor."""
+        try:
+            from roop.depth_order import DepthOrderEstimator
+            tls = self._tls
+            backend = getattr(roop.globals, 'occlusion_depth_backend', 'auto')
+            kept = getattr(tls, 'depth_estimator', None)
+            if kept is None or kept[0] != backend:
+                kept = tls.depth_estimator = (backend, DepthOrderEstimator(backend))
+            estimator, index = kept[1], getattr(tls, 'frame_idx', None)
+            # The average needs contiguous frames; the estimator itself drops it on a jump.
+            if (index is None or not getattr(self, '_parallel_stab', False)
+                    or index in (getattr(self, '_shot_boundaries', None) or ())):
+                estimator.reset()
+            face_contact.stamp_occlusion(faces, estimator.estimate(plate, faces, frame_index=index))
+        except Exception as exc:
+            _swallowed("roop/ProcessMgr.py:depth_order", exc, "faces ordered by size on screen")
+
+    def _occluder_over(self, crop, face, M, size, occ):
+        """`occ` plus what the occluder mask engine finds over the face; `occ` when no such engine runs.
+
+        The engine's raw answer is left in `_tls.occluder_raw`, so the mask step, given the same pixels,
+        does not run it a second time."""
+        engine = next((p for p in getattr(self, 'processors', None) or ()
+                       if getattr(p, 'processorname', None) in ('mask_occluder', 'mask_xseg3')), None)
+        if engine is None:
+            return occ
+        try:
+            seen = foreground_cutout.without_others(crop, face, M)
+            extra = {}
+            if engine.processorname == 'mask_xseg3':
+                track = _face_value(face, '_track_id')
+                extra = {'target_face': face, 'frame_idx': getattr(self._tls, 'frame_idx', None),
+                         'track_id': _face_value(face, 'track_id') if track is None else track, 'M': M}
+            with _prof('mask'), _gpu_guard(pooled=getattr(engine, 'pool', None) is not None, owner='mask'):
+                keep = engine.Run(seen, self.options.masking_text, **extra)     # 1 = hidden
+            self._tls.occluder_raw = (engine, seen, keep)
+            keep = cv2.resize(np.asarray(keep, np.float32), (size, size))
+            return foreground_occluder_mask(keep, others=occ)
+        except Exception as exc:
+            _swallowed("roop/ProcessMgr.py:occluder_over", exc, "objects in front not seen")
+            return occ
 
     def _layer_api(self, faces, claimants):
         """(Layer, composite) when this frame is painted as layers, else None (the sequential paint).
@@ -6175,7 +6221,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         state = None
         smoothing = float(getattr(roop.globals, 'occlusion_seam_ema_alpha', 0.35))
         tls = getattr(self, '_tls', None)
-        if smoothing > 0.0 and tls is not None:
+        # Contiguous blocks only: on the threaded path a worker gets frame i then i+1 by chance.
+        if smoothing > 0.0 and tls is not None and getattr(self, '_parallel_stab', False):
             index = getattr(tls, 'frame_idx', None)
             last, state = getattr(tls, 'seam_state', (None, None))
             if index is None or last is None or index != last + 1:       # a gap or a new block: no history
@@ -6191,26 +6238,32 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
             _swallowed("roop/ProcessMgr.py:layer_composite", exc, "plain back-to-front paint used")
             return alpha_over(base, layers)
 
-    def _emit_telemetry(self, path, pending, painted, layer_count):
+    def _emit_telemetry(self, path, pending, painted):
+        """One `roop.occlusion-telemetry/v1` record for this frame."""
+        tls = getattr(self, '_tls', None)
+        index = getattr(tls, 'frame_idx', None)
+        if index is None or getattr(tls, 'pass_is_discarded', False):
+            return                  # nothing to file it under, or a warm-up pass that runs again for real
         processors = list(getattr(self, 'processors', None) or ())
         swap = next((p for p in processors if getattr(p, 'type', None) == 'swap'), None)
         swap_model = (getattr(getattr(self, 'options', None), 'swap_model', None)
                       or getattr(swap, 'loaded_model_key', None))
         enhancer = '+'.join(str(getattr(p, 'processorname', '')) for p in processors
                             if getattr(p, 'type', None) == 'enhance') or None
-        rows = []
+        tracks = {}
         for k, (_, face) in enumerate(pending):
-            matrix = getattr(face, 'matrix', None) if k in painted else None
+            track = self._temporal_track_id(face)
+            key = 'face_%d' % k if track is None else str(int(track))
             kps = getattr(face, 'kps', None)
             pose = None if kps is None else solve_pose_5pt(kps)
-            rows.append({
-                'frame_idx': getattr(getattr(self, '_tls', None), 'frame_idx', None),
-                'track_id': self._temporal_track_id(face), 'bbox': getattr(face, 'bbox', None),
-                'M': matrix, 'kps': kps, 'yaw': None if pose is None else float(pose[0]),
+            tracks[key if key not in tracks else '%s_%d' % (key, k)] = {
+                'track_id': track, 'bbox': getattr(face, 'bbox', None),
+                'warp_matrix': getattr(face, 'matrix', None) if k in painted else None,
+                'yaw_deg': None if pose is None else float(pose[0]), 'landmarks': kps,
                 'occlusion_ratio': _face_value(face, 'occlusion_ratio') or _face_occluded_frac(face),
-                'depth_value': _face_value(face, 'depth_value'), 'layer_count': layer_count,
-                'painted': k in painted, 'swap_model': swap_model, 'enhancer': enhancer})
-        _write_telemetry(path, rows)
+                'depth_value': _face_value(face, 'depth_value'),
+                'swap_model': swap_model, 'enhancer': enhancer}
+        _write_telemetry(path, {'frame_idx': int(index), 'tracks': tracks})
 
 
     @staticmethod
@@ -6767,6 +6820,13 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         _src_mode = getattr(swap_p, 'embedding_mode', '')
         _vector_swap = not _swap_is_image and _src_mode not in ('cscs_dual', 'none')
         _far_eye = None
+        # A covered or turned face on a multi-view .fsz3d set blends the views' identities by pose;
+        # frontal and uncovered keeps the one selected reference.
+        _interp = (getattr(roop.globals, 'occlusion_pose_emb_interp', True)
+                   and getattr(source_faceset, 'archive_format', None) == 'roop.fsz3d'
+                   and len(getattr(source_faceset, 'faces', ())) > 1
+                   and (float(_face_value(target_face, 'occlusion_ratio') or 0.0) > 0.15
+                        or abs(tgt_yaw_deg) > 30.0))
         _portfolio = getattr(source_faceset, 'angle_portfolio', None)
         if _portfolio is not None and inputface is not None and _vector_swap:
             # Pose-adaptive source (roop/source_portfolio.py): the target's head pose picks the vector.
@@ -6782,15 +6842,23 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                     _rs.add(_routed.kind)
             except Exception as e:
                 bar_write(f"[ProcessMgr] source routing failed: {e}")
-        elif (not _v5_chose_source and inputface is not None and _vector_swap
-                and source_faceset is not None and tgt_lm68_crop is not None):
+        elif (inputface is not None and _vector_swap and source_faceset is not None
+                and (_interp or (not _v5_chose_source and tgt_lm68_crop is not None))):
             # V2 pose cell / folder-upload bank (Stage 0 step 1), for sets the V5 per-face reference
-            # selection above did not answer for. The cell is read from the target's measured 3D pose.
+            # selection above did not answer for; and the pose blend of a .fsz3d set on a covered or
+            # turned face (`_interp`).
             try:
-                for _name, _val in (('_adaptive_yaw', bank_yaw_deg), ('_adaptive_pitch', bank_pitch_deg)):
+                if _interp:
+                    # The 5-point convention the views' poses are matched in; the 68-point model
+                    # is not loaded by default.
+                    _yaw, _pitch = _face_value(target_face, '_source_pose') or (tgt_yaw_deg, tgt_pitch_deg)
+                else:
+                    _yaw, _pitch = bank_yaw_deg, bank_pitch_deg
+                for _name, _val in (('_adaptive_yaw', float(_yaw)), ('_adaptive_pitch', float(_pitch))):
                     if isinstance(target_face, dict):
-                        target_face.setdefault(_name, _val)
-                    elif getattr(target_face, _name, None) is None:
+                        if _interp or target_face.get(_name) is None:
+                            target_face[_name] = _val
+                    elif _interp or getattr(target_face, _name, None) is None:
                         setattr(target_face, _name, _val)
                 inputface = _stage0.pose_conditioned_input(inputface, source_faceset, target_face)
             except Exception as e:
@@ -6842,6 +6910,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 bar_write(f"[ProcessMgr] Frontalization failed: {e}")
 
         fake_frame = aligned_img
+
+        # Hands, microphones and props: asked here, before the swap, so the crop fill sees them.
+        # A frontalized crop is no longer in the plate's geometry.
+        self._tls.occluder_raw = None
+        if M_frontal is None and getattr(roop.globals, 'occlusion_crop_fill', True):
+            _occ = self._occluder_over(aligned_img, target_face, M, subsample_size, _occ)
 
         # ── Warm-up dedup (roop.stab_dedup, docs/perf/stab_warmup.md) ─────────
         # The swap, the restorer and the mask net below are pure functions of
@@ -7642,8 +7716,14 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 _hf_tid = self._temporal_track_id(target_face)
                 if _hf_tid is None and isinstance(target_face, dict):
                     _hf_tid = target_face.get('_stage2_track')
+                _covered_face = (getattr(roop.globals, 'occlusion_damped_enhance', True)
+                                 and (_occ is not None
+                                      or float(_face_value(target_face, 'occlusion_ratio') or 0.0) > 0.15))
+                _hf_weight = ({'weight': min(0.22, max(0.10, _hf.weight))}
+                              if _covered_face and _hf.weight > 0.0 else {})
                 _hf_crop = _hf.stabilize(
                     enhanced_frame if enhanced_frame is not None else fake_frame,
+                    **_hf_weight,
                     track_id=(_hf_tid, enhanced_frame is not None) if _hf_tid is not None else None,
                     frame_index=getattr(self._tls, 'frame_idx', None),
                     base=((fake_frame if _swap_ref is None else _swap_ref)

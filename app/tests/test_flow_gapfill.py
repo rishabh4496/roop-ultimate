@@ -213,9 +213,9 @@ class LongHoleTest(unittest.TestCase):
 
     def test_a_hole_beyond_the_flow_reach_is_left_to_the_coast(self):
         obs = {i: _face(X0, 200.0) for i in range(0, 4)}
-        obs.update({i: _face(X1, 200.0) for i in range(30, 34)})
-        fl = {g: _flow(X0 + 1.0 * (g - 3), 200.0) for g in range(4, 30)}
-        fl[30] = _flow(X1, 200.0)
+        obs.update({i: _face(X1, 200.0) for i in range(60, 64)})      # past the 45-frame default reach
+        fl = {g: _flow(X0 + 0.5 * (g - 3), 200.0) for g in range(4, 60)}
+        fl[60] = _flow(X1, 200.0)
         t = {'id': 0, 'obs': obs, 'emb_mean': _emb(), 'emb_n': len(obs), 'flow': fl}
         m, out = _build(t)
         self.assertEqual(m._flow_bridged, 0)

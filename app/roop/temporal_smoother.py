@@ -1272,7 +1272,7 @@ class HighFrequencyFlowStabilizer:
         while len(self._order) > self.max_tracks:
             self._states.pop(self._order.pop(0), None)
 
-    def _temporal_bilateral(self, current, historical, masks):
+    def _temporal_bilateral(self, current, historical, masks, weight=None):
         """Blend up to two warped bands with a three-frame bilateral kernel."""
         if not historical:
             return current
@@ -1280,6 +1280,7 @@ class HighFrequencyFlowStabilizer:
         vals = [cur]
         weights = [np.ones(cur.shape[:2], dtype=np.float32)]
         sigma = max(0.5, float(self.bilateral_sigma))
+        carry = self.weight if weight is None else weight
         for value, mask, age_weight in zip(historical, masks, (1.0, 0.5)):
             if value is None:
                 continue
@@ -1292,7 +1293,7 @@ class HighFrequencyFlowStabilizer:
             range_weight = np.exp(-_mean_abs_diff_channels(value, cur)
                                   / sigma).astype(np.float32)
             weights.append(np.clip(mask, 0.0, 1.0) * range_weight
-                           * float(age_weight) * self.weight)
+                           * float(age_weight) * carry)
             vals.append(value)
 
         if len(vals) == 1:
@@ -1369,7 +1370,7 @@ class HighFrequencyFlowStabilizer:
         return clone
 
     # -- the filter ---------------------------------------------------------
-    def stabilize(self, crop, track_id=None, frame_index=None, base=None):
+    def stabilize(self, crop, track_id=None, frame_index=None, base=None, weight=None):
         """Return the crop with its high-frequency layer temporally carried.
 
         `base` (Stage 5, residual band): the crop the restorer was GIVEN (the swap crop, any size; resized to
@@ -1378,6 +1379,8 @@ class HighFrequencyFlowStabilizer:
         locked and the swap's own detail passes through untouched. The flow, the contiguity / cycle /
         photometric guards and the bilateral blend are the same. A track's state is per band: switching band
         mid-track re-seeds (the shapes differ only by key).
+
+        `weight`: carry for this call only, instead of `self.weight` (a covered face is clamped by the caller).
 
         Never raises; a crop that failed to stabilize is returned unchanged and
         counted.
@@ -1458,7 +1461,7 @@ class HighFrequencyFlowStabilizer:
                             history.append(self._warp(state['history_hf'], flow,
                                                       hf.shape[:2]))
                             masks.append(consistency_full)
-                        out_hf = self._temporal_bilateral(hf, history, masks)
+                        out_hf = self._temporal_bilateral(hf, history, masks, weight)
                         out = np.clip(low + out_hf, 0, 255).astype(cur.dtype)
                         self._counts.bump('applied')
                         self._counts.bump('raft_fp16' if backend.startswith('raft')

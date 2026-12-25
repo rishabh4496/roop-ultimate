@@ -18,7 +18,7 @@ import numpy as np
 from skimage import transform as trans
 from roop.capturer import get_video_frame
 from roop.utilities import resolve_relative_path, conditional_download, get_onnx_session_options
-from roop.nms import bind_instance_nms, nms_keep, occlusion_soft_nms_enabled
+from roop.nms import bind_instance_nms
 from roop import face_contact
 from roop.face_sanity import sanitize_faces
 from roop.precision_policy import providers_for, bundle_member_providers
@@ -1036,19 +1036,6 @@ def _roi_window(frame, bbox, pad_ratio=1.0, min_crop=160):
     return frame[cy1:cy2, cx1:cx2], cx1, cy1
 
 
-def _soft_nms_faces(faces):
-    if not faces or not occlusion_soft_nms_enabled():
-        return faces
-    try:
-        dets = np.asarray([[*np.asarray(_face_value(face, 'bbox'), np.float32).reshape(4),
-                            float(_face_value(face, 'det_score', 0.0) or 0.0)]
-                           for face in faces], dtype=np.float32)
-        keep = nms_keep(dets, 0.2, soft_nms=True)
-        return [faces[index] for index in keep]
-    except (TypeError, ValueError, OverflowError):
-        return faces
-
-
 def get_all_faces_in_roi(frame, bbox, pad_ratio=1.0, min_crop=160, rescue=True,
                          rotation_action=None):
     """Detect faces within a padded crop around `bbox` (a tracked face's
@@ -1062,7 +1049,6 @@ def get_all_faces_in_roi(frame, bbox, pad_ratio=1.0, min_crop=160, rescue=True,
     if not faces:
         faces = (get_all_faces(crop, expected_count=1) if rescue
                  else get_all_faces(crop, rescue=False)) or []
-    faces = _soft_nms_faces(faces)
     for face in faces:
         _offset_face_coords(face, cx1, cy1)
     return faces
@@ -1569,6 +1555,9 @@ def annotate_landmark_visibility(faces, predicted_kps=None):
                 overlap = max(0.0, float(ix1 - ix0)) * max(0.0, float(iy1 - iy0))
                 if overlap / own_area <= 0.01:
                     continue
+                other_area = float((other_box[2] - other_box[0]) * (other_box[3] - other_box[1]))
+                if own_area >= other_area:
+                    continue                    # without depth, the smaller (farther) box is the hidden one
                 inside = ((kps[:, 0] >= other_box[0]) & (kps[:, 0] <= other_box[2])
                           & (kps[:, 1] >= other_box[1]) & (kps[:, 1] <= other_box[3]))
                 visibility[inside] = np.minimum(visibility[inside], 0.15)
@@ -1588,7 +1577,8 @@ def annotate_landmark_visibility(faces, predicted_kps=None):
                 visibility[spikes] = np.minimum(visibility[spikes], 0.1)
             except (TypeError, ValueError):
                 pass
-        ratio = max(float(contamination[index]), float(1.0 - visibility.mean()))
+        # Yaw and prediction doubt stay in landmark_visibility: a turned face is not a covered one.
+        ratio = float(contamination[index])
         _set_face_value(face, 'landmark_visibility', np.clip(visibility, 0.0, 1.0).astype(np.float32))
         _set_face_value(face, 'occlusion_ratio', float(np.clip(ratio, 0.0, 1.0)))
     return faces

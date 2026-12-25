@@ -7,6 +7,11 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-26
 
+- **Occlusion upgrade, review fixes (CPU tests only; no render, no swap-quality or speed measurement).** Overlapping face boxes with one centre are one face again;
+  overlapping faces are still matched by appearance; a turned face is no longer reported as covered; the occluder mask engine now also feeds the covered-crop fill;
+  a covered or turned (over 30 degrees) face blends a `.fsz3d` set's views by pose; a detection gap over 10 frames is filled only where optical flow verified it
+  (up to the gap setting, 45).
+
 - **The terminal shows one clean panel.** Big digits for the running step, the file, what happens now in plain words, the time left, the four stages and the load of
   the PC. The hundreds of technical lines went to `app/logs/render_details.log`; above the panel only errors, warnings and frames left unswapped appear, the same one
   at most three times. `D` brings the technical lines back while a job runs. Log output into a pipe is unchanged.

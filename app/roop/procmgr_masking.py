@@ -505,11 +505,12 @@ def front_shapes(face, plate):
 
 
 def build_layer(painted, plate, sink, face):
-    """(rgb, alpha, box, front) of one face pasted alone onto a copy of `plate`; None when nothing changed.
+    """(rgb, alpha, box, None) of one face pasted alone onto a copy of `plate`; None when nothing changed.
 
     `painted` = plate*(1-alpha) + rgb*alpha inside `box` (x0, y0, x1, y1), so compositing this one layer onto
     `plate` gives `painted` back. `rgb` is in the frame's channel order. Pixels changed outside the paste matte
-    (mouth, eyes, reshape) get alpha 1. `front` (box-sized, or None) is taken out of alpha.
+    (mouth, eyes, reshape) get alpha 1. What stands in front is taken out of alpha here, so no separate
+    occluder mask is returned: the compositor would apply it a second time.
     """
     changed = cv2.inRange(cv2.absdiff(painted, plate), (0, 0, 0), (0, 0, 0)) == 0
     boxes = [(x, y, x + m.shape[1], y + m.shape[0]) for x, y, m in sink]
@@ -534,7 +535,7 @@ def build_layer(painted, plate, sink, face):
     if front is not None:
         front = front[y0:y1, x0:x1]
         alpha *= 1.0 - front
-    return rgb, alpha, (x0, y0, x1, y1), front
+    return rgb, alpha, (x0, y0, x1, y1), None
 
 
 def alpha_over(plate, layers):
@@ -1913,7 +1914,10 @@ class MaskingMixin:
                                       borderMode=cv2.BORDER_CONSTANT, borderValue=1.0)
         else:
             seen = foreground_cutout.without_others(frame, target_face, M)
-            if p_name == 'mask_sam2':
+            asked = getattr(getattr(self, '_tls', None), 'occluder_raw', None)
+            if asked is not None and asked[0] is processor and np.array_equal(asked[1], seen):
+                img_mask = np.array(asked[2])       # already asked before the swap (_occluder_over)
+            elif p_name == 'mask_sam2':
                 img_mask = processor.get_crop_mask(
                     getattr(self._tls, 'frame_idx', None),
                     getattr(self._tls, 'cur_M', None),

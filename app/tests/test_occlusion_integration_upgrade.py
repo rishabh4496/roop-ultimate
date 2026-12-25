@@ -186,12 +186,14 @@ def _mgr(seen):
     return mgr
 
 
-def _run(faces, module, bystanders=None):
+def _run(faces, module, bystanders=None, parallel=False):
     seen = []
     plate = np.random.default_rng(2).integers(0, 255, SHAPE, dtype=np.uint8)
     before = plate.copy()
+    mgr = _mgr(seen)
+    mgr._parallel_stab = parallel
     with mock.patch.dict(sys.modules, {'roop.layer_composite': module}):
-        out = _mgr(seen)._composite_faces(list(enumerate(faces)), plate, plate.copy(), bystanders)
+        out = mgr._composite_faces(list(enumerate(faces)), plate, plate.copy(), bystanders)
     assert np.array_equal(plate, before), 'the plate was written to'
     return out, plate, seen
 
@@ -211,17 +213,22 @@ def test_one_layer_composites_back_to_the_painted_frame():
 def test_touching_faces_are_layers_from_the_untouched_frame():
     calls = []
     faces = [_Face(150, 120, 120), _Face(230, 120, 100)]
-    out, plate, seen = _run(faces, _fake_compositor(calls))
+    with mock.patch.object(roop.globals, 'occlusion_depth_backend', 'off'):
+        out, plate, seen = _run(faces, _fake_compositor(calls), parallel=True)
+        _run(faces, _fake_compositor(calls))                                       # threaded path
     assert seen == [True, True]                                                    # neither saw the other's swap
-    (layers, state), = calls
+    (layers, state), (_, threaded_state) = calls
     assert [layer.depth for layer in layers] == [0.0, 1.0] and state['alpha'] == 0.35
+    assert threaded_state is None                                                  # no seam average there
     assert not np.array_equal(out, plate)
 
 
 def test_measured_depth_decides_the_paint_order():
     calls = []
     faces = [_Face(150, 120, 120, depth_value=0.9), _Face(230, 120, 100, depth_value=0.2)]
-    _run(faces, _fake_compositor(calls))
+    with mock.patch.object(ProcessMgr, '_stamp_depth') as stamp:                   # keep the depths given here
+        _run(faces, _fake_compositor(calls))
+    assert stamp.call_count == 1
     (layers, _), = calls
     assert [layer.depth for layer in layers] == [0.2, 0.9]                         # the bigger face is nearer
 
@@ -299,17 +306,165 @@ def test_telemetry_is_off_without_the_variable(tmp_path, monkeypatch):
     write.assert_not_called()
 
 
-def test_telemetry_writes_one_json_row_per_face(tmp_path, monkeypatch):
+def test_telemetry_writes_one_record_per_frame_the_audit_harness_loads(tmp_path, monkeypatch):
     path = tmp_path / 'audit.jsonl'
     monkeypatch.setenv('ROOP_AUDIT_TELEMETRY_PATH', str(path))
     faces = [_Face(150, 120, 120, kps=np.float32([[130, 100], [170, 100], [150, 120], [135, 140], [165, 140]])),
-             _Face(230, 120, 100, depth_value=np.float32(0.4))]
+             _Face(230, 120, 100)]
     _run(faces, _fake_compositor([]))
-    rows = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
-    assert len(rows) == 2
-    assert set(rows[0]) == {'frame_idx', 'track_id', 'bbox', 'M', 'kps', 'yaw', 'occlusion_ratio', 'depth_value',
-                            'layer_count', 'painted', 'swap_model', 'enhancer', 'peak_vram_mb'}
-    assert rows[0]['frame_idx'] == 3 and rows[0]['layer_count'] == 2 and len(rows[0]['kps']) == 5
+    record, = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()]
+    assert record['frame_idx'] == 3 and len(record['tracks']) == 2
+    first = next(iter(record['tracks'].values()))
+    assert set(first) == {'track_id', 'bbox', 'warp_matrix', 'yaw_deg', 'landmarks', 'occlusion_ratio',
+                          'depth_value', 'swap_model', 'enhancer', 'peak_vram_mb'}
+    assert len(first['landmarks']) == 5
+    assert all(row['depth_value'] is not None for row in record['tracks'].values())    # depth wired (P1-5)
+
+    harness = _harness()
+    loaded = harness.load_records(path, harness.TELEMETRY_SCHEMA)
+    harness._validate_telemetry(loaded)
+    assert set(loaded['_frames']) == {3}
+    # The app keys tracks by track id, the manifest by cluster name: boxes match them up.
+    manifest = {'Cluster_A': {'bbox': faces[1].bbox.tolist()}, 'Cluster_B': {'bbox': faces[0].bbox.tolist()}}
+    named = harness.match_tracks(harness._frame_map(loaded, 3), manifest)
+    assert named['Cluster_A']['bbox'] == faces[1].bbox.tolist()
+    assert named['Cluster_B']['landmarks'] is not None and len(named) == 2
+
+
+def test_telemetry_skips_a_discarded_pass_and_an_unnumbered_frame(tmp_path, monkeypatch):
+    path = tmp_path / 'audit.jsonl'
+    monkeypatch.setenv('ROOP_AUDIT_TELEMETRY_PATH', str(path))
+    mgr = ProcessMgr.__new__(ProcessMgr)
+    for tls in (types.SimpleNamespace(frame_idx=None), types.SimpleNamespace(frame_idx=4, pass_is_discarded=True)):
+        mgr._tls = tls
+        mgr._emit_telemetry(str(path), [(0, _Face(150, 120, 120))], [0])
+    assert not path.exists()
+
+
+def test_half_covered_layer_pixel_matches_the_sequential_paint():
+    plate = np.full((40, 40, 3), 100, np.uint8)
+    painted = np.full((40, 40, 3), 150, np.uint8)
+    face = _Face(20, 20, 40, _ext_fg_mask=np.full((40, 40), 0.5, np.float32))
+    rgb, alpha, box, front = build_layer(painted, plate, [(0, 0, np.ones((40, 40), np.float32))], face)
+    from roop.layer_composite import Layer, composite
+    out = composite(plate, [Layer(rgb, alpha, box, occ_fg_mask=front)])
+    assert np.abs(out.astype(int) - 125).max() <= 1                               # twice would give 112
+
+
+def test_object_occluder_runs_once_and_reaches_the_crop_fill():
+    crop = np.random.default_rng(5).integers(0, 255, (128, 128, 3), np.uint8)
+    keep = np.zeros((128, 128), np.float32)
+    keep[50:80, 50:80] = 1.0                                                       # an object over the face
+    engine = mock.Mock(processorname='mask_occluder', pool=None)
+    engine.Run.return_value = keep
+    mgr = ProcessMgr.__new__(ProcessMgr)
+    mgr._tls = types.SimpleNamespace()
+    mgr.options = types.SimpleNamespace(masking_text='')
+    mgr.processors = [engine]
+    occ = mgr._occluder_over(crop, _Face(64, 64, 100), np.eye(2, 3), 128, None)
+    assert occ[60, 60] == 1.0 and occ[5, 5] == 0.0
+    assert mgr._tls.occluder_raw[0] is engine and mgr._tls.occluder_raw[1] is crop and engine.Run.call_count == 1
+    mgr._stab_active = False                                                      # the mask step, same pixels
+    mgr.process_mask(engine, crop, crop, orig_frame=crop, target_face=_Face(64, 64, 100), M=np.eye(2, 3),
+                     defer_composite=True)
+    assert engine.Run.call_count == 1
+    mgr.process_mask(engine, 255 - crop, crop, orig_frame=crop, target_face=_Face(64, 64, 100), M=np.eye(2, 3),
+                     defer_composite=True)
+    assert engine.Run.call_count == 2                                             # other pixels: asked again
+    mgr.processors = []
+    assert mgr._occluder_over(crop, _Face(64, 64, 100), np.eye(2, 3), 128, None) is None
+
+
+def test_a_covered_face_is_stabilised_with_its_own_carry():
+    from roop.temporal_smoother import HighFrequencyFlowStabilizer
+    rng = np.random.default_rng(6)
+    first, second = (np.clip(120 + rng.normal(0, 8, (64, 64, 3)), 0, 255).astype(np.uint8) for _ in range(2))
+
+    def second_frame(**kw):
+        stab = HighFrequencyFlowStabilizer(weight=0.5, backend='dis', vram_filter='off', reset_residual=255.0)
+        stab.stabilize(first, track_id=1, frame_index=0, **kw)
+        return stab.stabilize(second, track_id=1, frame_index=1, **kw).astype(np.float32)
+
+    configured, clamped = second_frame(), second_frame(weight=0.1)
+    assert np.abs(clamped - second).mean() < np.abs(configured - second).mean()       # less history carried
+    assert np.array_equal(second_frame(weight=0.5), configured)
+
+
+@pytest.mark.parametrize('turned', [False, True])
+def test_the_real_per_face_pass_feeds_the_swapper(turned, monkeypatch):
+    """process_face itself, with only the swap and occluder nets replaced: the occluder is asked once, its
+    object is painted out of the swapper's input, and a turned head gets the pose blend of a .fsz3d set."""
+    import roop.ProcessMgr as procmgr
+    from roop.FaceSet import FaceSet
+    from roop.face_util import Face
+    from roop.ProcessOptions import ProcessOptions
+    monkeypatch.setattr(procmgr, 'VERIFY_SWAP', False)
+    monkeypatch.setattr(roop.globals, 'oral_cavity_restore', False, raising=False)
+    monkeypatch.setattr(roop.globals, 'occlusion_crop_fill', True, raising=False)
+    monkeypatch.setattr(roop.globals, 'occlusion_pose_emb_interp', True, raising=False)
+    got = {}
+
+    class Swap:
+        type, processorname, model_output_size, model_template = 'swap', 'faceswap', 128, 'arcface'
+        embedding_mode, model_denormalize = 'normed', False
+
+        def Run(self, source, target, blob):
+            got['embedding'], got['blob'] = np.asarray(source.embedding), np.array(blob)
+            return np.full((3, 128, 128), 0.6, np.float32)
+
+        def take_masks(self):
+            return None
+
+        def set_plate_context(self, *a):
+            pass
+
+        def clear_plate_context(self):
+            pass
+
+    keep = np.zeros((128, 128), np.float32)
+    keep[60:80, 50:78] = 1.0
+    occluder = mock.Mock(processorname='mask_occluder', type='mask', pool=None)
+    occluder.Run.return_value = keep
+
+    views = np.eye(3, 512, dtype=np.float32)
+    fs = FaceSet()
+    fs.faces = [Face(embedding=v) for v in views]
+    fs.attach_v2_metadata({'schema': 'roop.faceset', 'version': 2, '_archive_format': 'roop.fsz3d', 'sources': [
+        {'geometry': {'yaw': y, 'pitch': 0.0}, 'identity': {'normalized_embedding': v.tolist()}}
+        for v, y in zip(views, (-60.0, 0.0, 60.0))],
+        'default_embedding': views[1].tolist(), 'mean_embedding': views[1].tolist()})
+
+    mgr = ProcessMgr(None)
+    mgr.options = ProcessOptions({}, 0.6, 1.0, 'all', 0, '', None, 1, 128, False, False)
+    mgr.processors = [Swap(), occluder]
+    mgr.input_face_datas = [fs]
+    mgr._dispatch_epoch = 1
+    mgr._tls.frame_idx, mgr._tls.withheld = 5, 0
+    mgr._track_permission_allows_render = lambda *a, **k: True
+    kps = np.float32([[104, 110], [152, 110], [128, 138], [108, 162], [148, 162]])
+    if turned:
+        kps[2, 0] += 22.0
+    face = Face(bbox=np.float32([80, 70, 176, 190]), kps=kps, det_score=0.9)
+    mgr._stamp_track_permission(face, 0, 5)
+    frame = np.random.default_rng(0).integers(60, 120, (256, 256, 3), np.uint8)
+    out = mgr.process_face(0, face, frame.copy())
+
+    assert not np.array_equal(out, frame) and occluder.Run.call_count == 1
+    filled = got['blob'][0][:, 62:78, 52:76]                  # under the object: smooth fill, not the noisy crop
+    assert np.std(filled) < 0.6 * np.std(got['blob'][0][:, 20:36, 52:76])
+    if turned:
+        assert abs(face['_adaptive_yaw']) > 30.0 and np.count_nonzero(got['embedding'][:3] > 0.05) >= 2
+    else:
+        assert '_adaptive_yaw' not in face and np.count_nonzero(got['embedding'][:3] > 0.05) <= 1
+
+
+def _harness():
+    import importlib.util
+    path = os.path.join(os.path.dirname(APP), 'scripts', 'audit_occlusion_frames.py')
+    spec = importlib.util.spec_from_file_location('audit_occlusion_frames', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def load_tests(loader, tests, pattern):

@@ -550,6 +550,15 @@ def _get(value: Any, *keys: str, default=None):
     return default
 
 
+def match_tracks(telemetry_tracks: dict, named: dict) -> dict:
+    """Telemetry rows renamed to the manifest's cluster names by box overlap (the app keys them by track id)."""
+    boxes = {name: _get(meta, "bbox", "source_bbox") for name, meta in named.items() if name not in telemetry_tracks}
+    unnamed = {key: row for key, row in telemetry_tracks.items() if key not in named}
+    matched = _assign_faces(boxes, list(unnamed.values()))
+    taken = {id(row) for row in matched.values()}
+    return {**{key: row for key, row in telemetry_tracks.items() if id(row) not in taken}, **matched}
+
+
 def _target_reference(manifest: dict, faceset_vec: Optional[np.ndarray], label: str,
                       target_key: str) -> Optional[np.ndarray]:
     if faceset_vec is not None:
@@ -565,7 +574,7 @@ def _metric_row(frame_idx: int, source: np.ndarray, output: Optional[np.ndarray]
                 mode: str, target_a: Optional[np.ndarray], target_b: Optional[np.ndarray],
                 previous: dict) -> dict:
     track_meta = _frame_map(manifest, frame_idx)
-    tel_meta = _frame_map(telemetry, frame_idx)
+    tel_meta = match_tracks(_frame_map(telemetry, frame_idx), {**source_tracks, **track_meta})
     tracks = {}
     flags = []
     active_names = {"Cluster_A"} if mode == "phase_a" else {"Cluster_A", "Cluster_B"} if mode == "phase_b" else set()

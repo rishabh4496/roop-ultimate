@@ -60,6 +60,9 @@ def _manager(withhold=(), flood=False):
             matte = cv2.GaussianBlur(spill, (0, 0), 6)
             if region is not None:
                 region.trim_frame(matte)
+        sink = getattr(mgr._tls, 'layer_sink', None)      # as paste_upscale records its matte
+        if sink is not None:
+            sink.append((0, 0, matte.astype(np.float32)))
         return np.rint(frame * (1 - matte[..., None]) + 255 * matte[..., None]).astype(np.uint8)
 
     mgr.process_face = paint
