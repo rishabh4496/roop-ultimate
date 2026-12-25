@@ -253,6 +253,9 @@ export const FINE_TUNE = [
     id: 'pose',
     title: 'Pose, angle & system',
     items: [
+      { key: 'geometry_mode', options: [{ value: '2d_classic', label: '2D Classic' }, { value: '3d_ict_scaffold', label: '3D ICT Scaffold' }] },
+      { group: '3D head settings', items: ['geometry_smoothing', 'geometry_occlusion', 'geometry_jaw_feather']
+        .map((key) => ({ key, when: (v) => v('geometry_mode') === '3d_ict_scaffold' })) },
       { key: 'use_3d_recon' },
       { key: 'use_source_bank' },
       { key: 'use_frontalization', label: 'Frontalize angled faces' },

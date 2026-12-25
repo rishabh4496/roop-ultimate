@@ -43,6 +43,9 @@ console.log('── tracking readout ──────────────�
   ok('classic claims no lock', text({ settings: { tracking_engine: 'classic' }, job: { lock: 'on' } }) === 'Tracker: classic');
   const failed = text({ settings: set, job: { lock: 'failed', people: 'failed', points: 'off' } });
   ok('a part that failed or did not run says so', failed.includes('SAM 2 failed') && failed.includes('did not run') && failed.includes('stay as tracked'), failed);
+  const head = (geometry, more = {}) => text({ settings: set, job: { lock: 'on', geometry, ...more } });
+  ok('a missing or broken 3D head says that 2D was used', head('missing').includes('2D Classic was used') && head('failed').includes('2D Classic was used'));
+  ok('a working one says on how many faces', head('on', { heads: 1200 }).includes('3D head: on: 1,200 faces') && !text({ settings: set, job: { lock: 'on' } }).includes('3D head'));
 }
 
 console.log('── A-tier registry ─────────────────────────────────────────');

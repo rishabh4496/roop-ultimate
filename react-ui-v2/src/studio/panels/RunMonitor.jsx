@@ -105,6 +105,7 @@ export function HeadPose() {
 }
 
 const PEOPLE = { tiny: 'SAM 2 tiny', small: 'SAM 2 small', unused: 'SAM 2 (not needed: nobody came close)', 'mask engine': 'SAM 2 (as mask engine)', failed: 'SAM 2 failed', off: 'off' };
+const HEAD = { missing: 'its file is not in the models folder: 2D Classic was used', failed: 'failed: 2D Classic was used' };
 const LOCK = { on: 'on', off: 'off', failed: 'failed: faces stay as tracked' };
 
 /** What the tracking stages of this job did, as [label, value] rows; the settings alone before they are done. */
@@ -113,8 +114,9 @@ export function trackingRows(data) {
   const classic = set.tracking_engine === 'classic';
   const rows = [['Tracker', classic ? 'classic' : `${set.tracking_engine || '—'} · ${set.tracking_speed_mode || '—'}`]];
   const job = data?.job;
-  if (classic || !job) return rows;
   const n = (v) => Number(v || 0).toLocaleString();
+  if (job?.geometry) rows.push(['3D head', job.geometry === 'on' ? `on: ${n(job.heads)} faces` : HEAD[job.geometry] || '—']);
+  if (classic || !job) return rows;
   return [...rows,
     ['People followed by', `${PEOPLE[job.people] || job.people || '—'}${job.people_frames ? `, ${n(job.people_frames)} frames` : ''}`],
     ['Hard spans tracked', job.points === 'off' || job.points === 'failed' ? `none (point tracking ${job.points === 'off' ? 'did not run' : 'failed'})` : `${n(job.hard_spans)} (${n(job.placed_by_points)} faces placed by points)`],

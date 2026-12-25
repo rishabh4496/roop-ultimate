@@ -40,6 +40,7 @@ const OPTIONS = {
   temporal_smoother_mode: ['bidirectional_rts', 'causal'],
   sam2_tracker_model: ['sam2.1_hiera_tiny', 'sam2.1_hiera_small', 'off'],
   flow_backend: ['neuflow_v2', 'cv', 'torch', 'auto'],
+  geometry_mode: ['2d_classic', '3d_ict_scaffold'],
 };
 const HELP = {
   tracking_engine: 'samurai_sentry_tapnext follows people through covers, blur and hugs, and places every swapped face from the frames before and after it. classic is the older frame-by-frame tracking; the other tracking settings then do nothing.',
@@ -47,6 +48,10 @@ const HELP = {
   temporal_smoother_mode: 'bidirectional_rts smooths each shot forward and backward, so the swap does not trail a fast head. causal only looks back. Live mode always uses its own fast filter.',
   sam2_tracker_model: 'tiny is fast. small is more exact and slower; if its weights are missing or not approved, tiny is used and the log says so. off: people are not followed and nobody is cut out of a swap.',
   flow_backend: 'What carries a face the finder lost. If neuflow_v2 cannot run, the CPU method cv does it and the log says so.',
+  geometry_mode: '2d_classic works on the picture alone. 3d_ict_scaffold also fits an invisible 3D head to every swapped face, so the edge of the swap follows the jaw and the profile. It needs ict_facekit_shell_v1.npz in the models folder; without it the 2D way is used and the log says so.',
+  geometry_smoothing: 'Only with 3d_ict_scaffold: how much of the shake is taken out of the 3D head. 0 leaves every frame as measured.',
+  geometry_occlusion: 'Only with 3d_ict_scaffold: how readily the nearer of two heads is painted in front. 0 turns it off.',
+  geometry_jaw_feather: 'Only with 3d_ict_scaffold: how soft the edge at the jaw and neck is, in pixels on a face 256 pixels wide.',
 };
 const choicesFor = (item, meta) => {
   if (OPTIONS[item.key]) return OPTIONS[item.key];
