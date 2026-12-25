@@ -1792,11 +1792,10 @@ class TrackingMixin:
             if det_executor is not None:
                 det_executor.shutdown(wait=False, cancel_futures=True)
             if prepass_widened:
-                # The swap phase runs on ONE analyser (its next lease rebuilds
-                # the pool at width 1 and gives the VRAM back).
+                # The swap phase runs on ONE analyser: keep the first, give the VRAM of the other back.
                 _fu.set_prepass_pool(0)
                 try:
-                    _fu._ensure_face_analyser()      # rebuild at width 1 NOW
+                    _fu.shrink_analysis_pools(1)
                 except Exception as _degrade_error:
                     _swallowed("roop/procmgr_tracking.py:prepass_shrink", _degrade_error,
                                "wide analyser pool left for the next lease to shrink")

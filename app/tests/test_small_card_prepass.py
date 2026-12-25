@@ -16,8 +16,9 @@ import unittest
 from unittest.mock import patch
 
 _APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _APP_DIR not in sys.path:
-    sys.path.insert(0, _APP_DIR)
+for _dir in (_APP_DIR, os.path.join(_APP_DIR, 'tests')):
+    if _dir not in sys.path:
+        sys.path.insert(0, _dir)
 
 import numpy as np
 
@@ -179,6 +180,25 @@ class Tier(unittest.TestCase):
         with patch('roop.session_pool._detect_vram_gb', return_value=0.0):
             os.environ.pop('ROOP_SMALL_CARD_PREPASS', None)
             self.assertFalse(face_util.small_card_prepass_active())
+
+
+class TheSecondAnalyser(unittest.TestCase):
+    def test_after_the_scan_the_first_one_is_kept_instead_of_loading_a_third(self):
+        from test_stage2_range_tracking import TARGET
+        from test_track_lock import scan, seen_face
+        built = []
+
+        def build():
+            built.append(types.SimpleNamespace(models={}))
+            return built[-1]
+        with patch.multiple(face_util, FACE_ANALYSER=None, FACE_ANALYSER_POOL=[], _ANALYSER_Q=None, _PREPASS_POOL=0,
+                            _ANALYSER_POOL_CEILING=None, _build_face_analyser=build, _cleanup_fa_pool=lambda pool: None,
+                            prepass_pool_headroom_ok=lambda *a, **k: True), \
+                patch('roop.session_pool.detmask_pooling_enabled', return_value=False):
+            scan([[seen_face(TARGET)] for _ in range(6)], ROOP_VRAM_GB='6', ROOP_SMALL_CARD_PREPASS_WORKERS='2')
+            self.assertEqual(len(built), 2)
+            self.assertEqual(face_util.FACE_ANALYSER_POOL, built[:1])
+            self.assertIs(face_util._ensure_face_analyser(), built[0])
 
 
 if __name__ == '__main__':
