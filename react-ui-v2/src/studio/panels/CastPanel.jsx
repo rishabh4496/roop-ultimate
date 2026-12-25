@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UserPlus, Library, Eraser, X, Check, ClipboardPaste, LayoutGrid, Trash2, CopyX, WifiOff, ChevronDown, RefreshCw, Loader2, Users, ExternalLink, Images, ScanFace } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
 import { useLibrary } from '../../screens/a/useLibrary';
-import { useRun } from '../../engine/run';
+import { useAway, useRun } from '../../engine/run';
 import { sourceNameAt } from '../../engine/payload';
 import { duplicateSources, rangeBetween } from '../people';
 import { notify } from '../../ui/controls';
@@ -100,6 +100,7 @@ export function CastPanel({ onOpenLibrary }) {
   const selected = useStudio((s) => s.selectedSource);
   const busy = useStudio((s) => s.busy === 'sources');
   const online = useRun((r) => r.online);
+  const away = useAway();
   const thumb = useStudioUi((s) => s.thumb);
   const setThumb = useStudioUi((s) => s.setThumb);
   const input = useRef(null);
@@ -196,7 +197,7 @@ export function CastPanel({ onOpenLibrary }) {
         <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Open the Library screen (rename, delete, import facesets)" aria-label="Open the Library screen" onClick={onOpenLibrary}><Library size={15} /></button>
         {sources.length > 0 && <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Clear the cast" aria-label="Clear the cast" onClick={() => useStudio.getState().clearSources()}><Eraser size={15} /></button>}
       </>}>
-      {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> The engine is not answering: changes here will not take effect until it is back.</div>}
+      {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> {away}: changes here will not take effect until it is back.</div>}
       {multi.size > 0 && (
         <div className="st-bulk" role="group" aria-label="Selected faces" data-testid="cast-bulk">
           <span>{multi.size} selected</span>

@@ -45,6 +45,12 @@ console.log('── tracking readout ──────────────�
   ok('a part that failed or did not run says so', failed.includes('SAM 2 failed') && failed.includes('did not run') && failed.includes('stay as tracked'), failed);
 }
 
+console.log('── engine away ─────────────────────────────────────────────');
+{
+  const { awayText } = await import('../src/engine/run.js');
+  ok('busy and gone are told apart', awayText({ stalled: true }).includes('busy') && awayText({ stalled: false }).includes('not answering'));
+}
+
 console.log('── A-tier registry ─────────────────────────────────────────');
 {
   const v = (s) => (k) => s[k];

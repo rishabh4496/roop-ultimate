@@ -48,6 +48,7 @@ export function useAutoRetry(active, attempt) {
 /** Under the top bar while a booted app loses the engine. */
 export default function OfflineBanner() {
   const online = useRun((r) => r.online);
+  const stalled = useRun((r) => r.stalled);
   const attempt = useCallback(async () => {
     await getJSON('/api/progress', { timeout: 4000 });
     useRun.setState({ online: true });
@@ -67,7 +68,9 @@ export default function OfflineBanner() {
     <div className="sh-offline" role="alert" data-testid="offline-banner">
       <WifiOff size={14} aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        <b>The engine is unreachable.</b> Your setup is kept; renders and previews will not run until it answers.
+        {stalled
+          ? <><b>The engine is busy.</b> Most likely it prepares a model for its first use, which can take several minutes. Leave it running: your setup is kept.</>
+          : <><b>The engine is unreachable.</b> Your setup is kept; renders and previews will not run until it answers.</>}
         <span className="sh-offline-eta tnum">{checking ? ' Checking…' : ` Retrying in ${secs}s${tries ? ` (attempt ${tries + 1})` : ''}.`}</span>
       </span>
       <button type="button" className="btn btn-sm" onClick={retryNow} disabled={checking} data-testid="offline-retry">

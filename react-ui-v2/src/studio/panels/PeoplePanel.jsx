@@ -2,7 +2,7 @@ import React, { memo, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Trash2, ScanFace, Users, Eraser, ArrowRight, Crosshair, Check, X, Pencil, Loader2, ScanSearch, Combine, WifiOff, UserCheck, UserX, Shuffle, Library } from 'lucide-react';
 import { useStudio } from '../../engine/studio';
-import { useRun } from '../../engine/run';
+import { useAway, useRun } from '../../engine/run';
 import { sourceNameAt } from '../../engine/payload';
 import { peopleOf, hueOf, mappedSource, isSelectedPerson, personOfPreviewId } from '../people';
 import { notify } from '../../ui/controls';
@@ -120,6 +120,7 @@ export function PeoplePanel() {
   const modes = useStudio((s) => s.meta?.face_detection_modes) || ['Selected face', 'All faces', 'First found'];
   const framePeople = useStudio((s) => s.preview?.personIds);
   const online = useRun((r) => r.online);
+  const away = useAway();
   const list = useRef(null);
   const people = useMemo(() => peopleOf(view), [view]);
   const stats = usePersonStats(people);
@@ -154,7 +155,7 @@ export function PeoplePanel() {
         )}
         {people.length > 0 && <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Forget the target people" title="Forget the target people" onClick={() => act.clearPeople()}><Eraser size={14} /></button>}
       </>}>
-      {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> The engine is not answering: people cannot be captured or mapped.</div>}
+      {!online && <div className="st-note st-note-warn mb-2"><WifiOff size={12} aria-hidden="true" /> {away}: people cannot be captured or mapped.</div>}
       <SettingSelect setting="face_detection_mode" label="Who gets swapped" options={[...modes, ...(modes.includes('Selected people') ? [] : ['Selected people'])]} />
       {people.length > 0 && (
         <div className="st-bulk-row" role="group" aria-label="Map every person" data-testid="people-bulk">
