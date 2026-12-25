@@ -5980,7 +5980,12 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
                 return (-1e3, 0.0)
 
         order = sorted(range(len(pending)), key=lambda k: _depth(pending[k][1]))
-        order = foreground_cutout.paint_order([face for _, face in pending], order)
+        if len(pending) > 1 and any(isinstance(f, dict) and f.get('_head_3d') is not None for _, f in pending):
+            solid = tracking_config.geometry()
+            if solid:
+                from roop.geometry_3d.outline import nearer_last
+                order = nearer_last([face for _, face in pending], order, solid)
+        order = foreground_cutout.paint_order([face for _, face in pending], order)     # seen pixels beat a guessed depth
         # Per-thread tally of faces painted, read back by `update_progress` as the
         # delta over one finished frame (the pipeline monitor's faces/frame).
         if _tls is not None:

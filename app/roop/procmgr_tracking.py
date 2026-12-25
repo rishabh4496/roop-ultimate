@@ -241,6 +241,7 @@ class TrackingMixin:
         self._find_again(int(frame_count or 0), people)
         self._run_point_stage(source_video, frame_start, frame_count, people)
         self._run_lock_stage(frame_start, frame_count, people)
+        self._run_head_stage(source_video, frame_start, frame_count)
         # nothing of this may still hold video memory when the swap models load
         from roop.model_lifecycle import end_stage
         end_stage('stage2')
@@ -444,6 +445,54 @@ class TrackingMixin:
         self._mark_people_in_front(int(frame_count or 0), sam2_p)
         self.stage2_frame_plan = build_stage2_plan(faces, source_map)[0]
         self._seal_trajectory(frame_start, frame_count)
+
+    def _run_head_stage(self, source_video, frame_start, frame_count):
+        """geometry_mode 3d_ict_scaffold: a 3D head for every swapped face (roop/geometry_3d). Whatever goes wrong here,
+        the faces stay as they are and are swapped the 2D way. Only a dead GPU gets through."""
+        how, faces = tracking_config.geometry(), getattr(self, '_temporal_faces', None)
+        if how is None:
+            if tracking_config.values()['geometry_mode'] == tracking_config.SCAFFOLD:
+                print(f'[3D] {os.path.basename(tracking_config.HEAD_ASSET)} is not in the models folder; rendering with '
+                      f'2d_classic. tools/pack_ict_facekit.py makes the file.', flush=True)
+                self._note_tracking(geometry='missing')
+            return
+        if not faces:
+            return
+        import time as _time
+        from roop import gpu_recovery, vram_governor
+        net = feed = None
+
+        def going():
+            wait_while_paused()
+            return bool(roop.globals.processing)
+
+        try:
+            from roop.geometry_3d import outline, stage
+            from roop.shot_feed import VideoFeed
+            outline._shell = None                       # read anew with the model: the file may have changed since the last render
+            model = stage.IctModel.load(tracking_config.HEAD_ASSET)
+            if not vram_governor.admit_transient('points_68', 500):
+                raise RuntimeError('not enough free video memory')
+            t0 = _time.perf_counter()
+            net = stage.Points68()
+            feed = VideoFeed(source_video, frame_start or 0, frame_count, device='cpu', keep_going=going)
+            r = stage.run(faces, getattr(self, '_track_source_map', None) or {}, getattr(self, '_shot_boundaries', None),
+                          int(frame_count or 0), feed, net, model, how.smoothing, going)
+            print(f'[3D] {r.heads} head(s) of {r.people} person(s) fitted, {r.missed} left to 2D; '
+                  f'{_time.perf_counter() - t0:.0f} s. geometry_mode: 2d_classic disables.', flush=True)
+            self._note_tracking(geometry='on', heads=r.heads, heads_missed=r.missed)
+        except Exception as e:
+            if gpu_recovery.is_fatal_cuda_error(e):
+                raise
+            for face in (x for seen in faces.values() for x in seen):
+                face.pop('_head_3d', None)
+            print(f'[3D] failed ({e}); rendering with 2d_classic', flush=True)
+            self._note_tracking(geometry='failed')
+        finally:
+            for part in (feed, net):
+                if part is not None:
+                    part.close()
+            vram_governor.release_transient('points_68')
 
     def _note_tracking(self, **facts):
         """For the readouts (GET /api/trajectory/tracking): what the tracking stages did on this job."""

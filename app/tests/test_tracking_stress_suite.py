@@ -11,6 +11,7 @@ swapped with their OWN.
 
     ROOP_STRESS_SOLO   one head in front of a plain wall, turning by about 1.5 degrees a frame over the first 45 frames
     ROOP_STRESS_PAIR   two heads side by side; ROOP_STRESS_PAIR_FRAME="300", ROOP_STRESS_PAIR_TURN="1" if upside down
+    ROOP_STRESS_3D     1 = the same scenes with geometry_mode 3d_ict_scaffold instead of the default
     ROOP_STRESS_OUT    keep the scenes, the renders and report.json here
 
 Without the clips the real renders are skipped; that the scoring can fail is tested everywhere."""
@@ -372,6 +373,9 @@ def main(out, wanted):
     settings.Settings = lambda _path, **more: plain(fresh, **more)
     with open(fresh, encoding="utf-8") as fh:
         settings.apply_env(yaml.safe_load(fh), os.environ)       # and what run.py does on the very first start: the file as it is
+    if os.environ.get("ROOP_STRESS_3D") == "1":
+        os.environ[tracking_config.ENV["geometry_mode"]] = tracking_config.SCAFFOLD
+        assert tracking_config.geometry(), "tools/pack_ict_facekit.py makes the head file"
     first_start = set(os.environ)
     import cv2
     import angle_bench as ab

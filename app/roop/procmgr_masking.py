@@ -670,6 +670,19 @@ class MaskingMixin:
     # region, a swap model's own mask, other faces to protect, the overlay, and the distance-transform edge mode.
     _MATTE_ROI_GUARD = 4
 
+    @staticmethod
+    def _keep_inside_head(matte, origin, face):
+        """geometry_mode 3d_ict_scaffold: the matte ends at the outline of the target's 3D head, in place. After the
+        feather, which would spread it again, and before the swap's own nose and lips are added (`extend`)."""
+        if isinstance(face, dict) and face.get('_head_3d') is not None:
+            solid = tracking_config.geometry()
+            if solid:
+                try:
+                    from roop.geometry_3d.outline import keep_inside
+                    keep_inside(matte, origin, face, solid)
+                except Exception as e:
+                    _swallowed("roop/procmgr_masking.py:head_outline", e, "2D edge kept for this face")
+
     def _matte_roi_eligible(self, region, mm_matte, temporal_compositor, target_face):
         if os.environ.get('ROOP_BLEND_ROI_MATTE', '1').strip().lower() in ('0', 'false', 'no', 'off'):
             return False
@@ -804,6 +817,7 @@ class MaskingMixin:
             if _canvas is None:
                 return target_img
             img_matte, mox, moy = _canvas
+            self._keep_inside_head(img_matte, (mox, moy), target_face)
             mm_matte = None
             temporal_compositor = None
 
@@ -886,6 +900,8 @@ class MaskingMixin:
                                 _pf.APPLIED[0] += 1
                 except Exception as _pf_err:
                     _swallowed("roop/procmgr_masking.py:far_cheek", _pf_err, "far-cheek feather skipped")
+
+            self._keep_inside_head(img_matte, (mox, moy), target_face)
 
             # roop.face_matte: the matte above is the TARGET's hull, feathered. On a
             # turned face the swap owns pixels beyond it (its own nose and lips) and
