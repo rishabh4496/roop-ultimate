@@ -15,7 +15,8 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
   engine is built, the panel says which model it is and for how long.
 - **Fixed: things that broke the picture of the terminal.** Half lines of two threads mixed, a console write that Windows refused stopped the repaint, server
   errors were written into the panel, double-width characters in a file name pushed the lines out of place, and "0.0 fps" came with an ETA of years. Alerts and
-  crash reports called a function that did not exist and fell back to a plain print.
+  crash reports called a function that did not exist and fell back to a plain print. A render you stop is no longer shown as done in the web page, a restored step does
+  not show "0/0 frames", and a picture job says it is finished only after its files are complete.
 
 ## 2026-12-25
 
