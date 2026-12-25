@@ -1527,6 +1527,12 @@ def _bbox_iou_simple(a, b):
     return inter / union
 
 
+def _upside_down(kps_a, kps_b):
+    """Do the eyes-to-mouth lines of two five-point fits point more than 120 degrees apart?"""
+    a, b = (k[3:5].mean(axis=0) - k[:2].mean(axis=0) for k in (kps_a, kps_b))
+    return float(a @ b) < -0.5 * float(np.linalg.norm(a) * np.linalg.norm(b))
+
+
 def _is_face_duplicate(candidate, existing_items, iou_thresh=0.35, min_sep_ratio=0.35):
     """Check if candidate face/bbox is a duplicate of an existing face.
     Two genuine touching or kissing faces often overlap with IoU >= 0.35, but have distinct
@@ -1572,6 +1578,9 @@ def _is_face_duplicate(candidate, existing_items, iou_thresh=0.35, min_sep_ratio
         # In the pre-pass the extra box also kept a second track alive, which
         # kept expected_count at 2 and re-ran the rescue every frame.
         # Measured on Monica Bellucci .mp4 frames 676-728 (2026-09-27).
+        # Nor on a fit that is UPSIDE DOWN against the other: that pass also reads a
+        # head seen from the side with its eyes at the chin. Two heads do not share
+        # one centre head to foot (measured on a full turn, 2026-12-25).
         e_kps = getattr(item, 'kps', None)
         if c_kps is not None and e_kps is not None:
             try:
@@ -1579,7 +1588,8 @@ def _is_face_duplicate(candidate, existing_items, iou_thresh=0.35, min_sep_ratio
                 kb = np.asarray(e_kps, dtype=np.float32)[:, :2]
                 if (len(ka) == 5 and len(kb) == 5
                         and not face_contact._fit_reflected(ka)
-                        and not face_contact._fit_reflected(kb)):
+                        and not face_contact._fit_reflected(kb)
+                        and not _upside_down(ka, kb)):
                     kps_dist = float(np.mean(np.linalg.norm(ka - kb, axis=1)))
                     if kps_dist >= 0.50 * min_r:
                         continue

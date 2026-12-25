@@ -162,11 +162,11 @@ Five clips. Likeness is the cosine to the faceset (w600k).
 |---|---:|---|
 | Expressions | 0.69 / 0.67 | mouth follows |
 | Wide open mouth | 0.65 / 0.60 | mouth follows |
-| Full turn of the head | 0.73 from the front | no face on the back of the head |
+| Full turn of the head | 0.73 from the front | no face on the back of the head; comes back in a five-frame fade |
 | Hand and banana over a turning head | 0.39 / 0.25 | half the face is covered; cover stays on top |
-| Drawn grey head | 0.64 | wrinkles of the chin are taken for an object |
+| Drawn grey head | 0.64 | wrinkles of the chin are taken for an object; the swap model draws dark smudges at the temples and cheeks |
 
-Limits of the swap model, not of the tracking: squeezed or half-closed eyes come out more open, strong grimaces milder, brown eyes on a blue-eyed person come
+Limits of the swap model, not of the tracking: closed, squeezed or half-closed eyes come out open, strong grimaces milder, brown eyes on a blue-eyed person come
 out grey-brown, and part of the direction of the look is lost.
 
 ## 6. The enhancers

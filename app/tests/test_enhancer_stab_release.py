@@ -19,6 +19,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
@@ -139,6 +140,46 @@ def test_crop_wobble_backs_the_filter_off():
     err_old = np.abs(g_old - cur)[inner].mean()
     assert on.release_stats['shifted'] == 15
     assert err_on < 0.5 * err_old, (err_on, err_old)
+
+
+@pytest.mark.parametrize('freq_split', [False, True])
+def test_what_a_hand_hid_does_not_come_back_on_the_cheek(freq_split):
+    """The thin dark line between two fingers stayed on the cheek for three frames after the hand had moved on
+    (2026-12-25): too thin for the coarse comparison, and nobody told the filter that it was a hand."""
+    rng = np.random.default_rng(6)
+    frames = [_with_nose(_textured(rng), 330) for _ in range(6)]
+    mask = np.zeros((SIZE // 2, SIZE // 2), np.float32)
+    for hand in frames[:4]:
+        hand[300:460, 200:202] = 83
+    mask[140:240, 60:200] = 1.0                          # the mask's own size, 1 = something is in front
+    stab, clean = (EnhancerStabilizer(strength=1.0, freq_split=freq_split) for _ in range(2))
+    got = []
+    for t, f in enumerate(frames):
+        got.append(stab.apply(f, KPS, t, track_id=1).astype(np.float32))
+        stab.hide(mask if t < 4 else np.zeros_like(mask))
+    line, beside = (slice(320, 440), slice(200, 202)), (slice(320, 440), slice(240, 280))
+    for t in (4, 5):
+        assert abs(got[t][line].mean() - got[t][beside].mean()) < 3.0
+    # everywhere else the smoothing is what it was
+    want = [clean.apply(f, KPS, t, track_id=1).astype(np.float32) for t, f in enumerate(frames)]
+    assert np.abs(got[4][:240] - want[4][:240]).max() <= 1.0
+
+
+def test_hair_that_stays_over_the_face_keeps_its_smoothing():
+    """Hair and glasses are in the mask on every frame. The rim beside them may not shimmer because of that."""
+    rng = np.random.default_rng(7)
+    base = _with_nose(_textured(rng), 330).astype(np.float32)
+    frames = [np.clip(base + rng.uniform(-6, 6, base.shape), 0, 255).astype(np.uint8) for _ in range(12)]
+    mask = np.zeros((SIZE, SIZE), np.float32)
+    mask[:120] = 1.0
+    told, plain = (EnhancerStabilizer(strength=1.0) for _ in range(2))
+    got, want = [], []
+    for t, f in enumerate(frames):
+        got.append(told.apply(f, KPS, t, track_id=1).astype(np.float32))
+        told.hide(mask)
+        want.append(plain.apply(f, KPS, t, track_id=1).astype(np.float32))
+    shimmer = [np.mean([np.abs(b[100:126] - a[100:126]).mean() for a, b in zip(x[4:], x[5:])]) for x in (got, want)]
+    assert shimmer[0] < 1.1 * shimmer[1], shimmer
 
 
 def test_shared_stats_and_summary_line():

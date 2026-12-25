@@ -238,6 +238,24 @@ class TestRotatedAndInteractingFaceRescue(unittest.TestCase):
         # mirrored one that happened to be found first
         self.assertTrue(_is_face_duplicate(real, [mirrored]))
 
+    def test_the_same_head_found_upside_down_is_a_duplicate(self):
+        """The 180-degree rescue pass also finds a face, eyes at the chin, on a head seen from the side. As a second
+        person it kept a dying track alive for one frame, and the swap came back at full strength (2026-12-25)."""
+        class MockFace:
+            def __init__(self, bbox, kps):
+                self.bbox, self.kps = np.array(bbox, np.float32), np.array(kps, np.float32)
+
+        real = MockFace([350, 162, 630, 671], [[380, 364], [417, 369], [344, 451], [392, 556], [412, 559]])
+        ghost = MockFace([364, 193, 721, 610], [[435, 453], [435, 470], [344, 432], [367, 343], [364, 358]])
+        self.assertTrue(_is_face_duplicate(ghost, [real]))
+        self.assertTrue(_is_face_duplicate(real, [ghost]))
+        # upside down but beside it, boxes still a fifth on each other: two people
+        beside = MockFace(ghost.bbox + [130, 0, 130, 0], ghost.kps + [130, 0])
+        self.assertFalse(_is_face_duplicate(beside, [real]))
+        # the same box, but lying across the other head: a kiss, not the same face
+        across = MockFace(real.bbox, [[600, 364], [597, 417], [520, 344], [415, 392], [412, 412]])
+        self.assertFalse(_is_face_duplicate(MockFace(real.bbox + [30, 60, 30, 60], across.kps), [real]))
+
     def test_rescue_rotated_accumulates_across_different_orientations(self):
         """D1/D2: _rescue_rotated collects faces across orientations (e.g. 1 clockwise, 1 anticlockwise)."""
         class MockFace:

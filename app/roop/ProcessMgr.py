@@ -7424,6 +7424,8 @@ class ProcessMgr(BatchProcessingMixin, MaskingMixin, ColorTransferMixin, MergerM
         if not _enh_stab_done and enhanced_frame is not None and applied_rotation_action is None and rotation_action is None:
             enhanced_frame, _enh_stab_done = self._stabilize_enhanced(
                 enhanced_frame, target_face, rotation_action=rotation_action)
+        if _enh_stab_done and _img_mask is not None:
+            self._cur_enh_stab().hide(_img_mask)
         _hf = self._temporal_engine('hf_stabilizer')
         if (_hf is not None and _hf.enabled
                 and (enhanced_frame is not None

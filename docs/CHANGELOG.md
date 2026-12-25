@@ -10,6 +10,9 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 - **The tracking was tried out in four hard scenes, and what failed was repaired (stage 6 of 6).** `app/tests/test_tracking_stress_suite.py` makes them from
   clips you name, renders them with the settings of a fresh installation and compares every frame with the known truth: a head whipping round in
   motion blur, a hand and a banana over the mouth, two people who meet, overlap and cross, and a cut with the person leaving and coming back.
+- **Fixed: one head counted as two people.** While it looks for a second person the app also turns the picture upside down, and on a head seen from the side
+  it then found a face with the eyes at the chin. That ghost kept an old track alive: the swap came back at full strength too early and dropped out for a frame.
+- **Fixed: a line of the fingers stayed on the cheek for three frames after a hand had passed.** The smoothing of the enhanced face now leaves out what was hidden.
 - **Fixed: in a long hug the swap went missing or tilted.** Three or four visible points, often only chin and mouth, now carry the whole face along. A gap of
   12 frames or more is bridged in a straight line; the curve through it had bent so far that the box of the face became flat.
 - **Fixed: the swap was painted on the hair and neck of the person in front.** SAM 2 follows faces, so those are in nobody's mask. Next to a person
