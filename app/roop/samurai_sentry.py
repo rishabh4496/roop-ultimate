@@ -300,6 +300,25 @@ class _Lane:
         self.notes[slot:slot + 1] = [note]
 
 
+def usable_size(size: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """(the size of SAM 2 this PC can run, tiny when `size` is not here or not approved; why it is not `size`)."""
+    import torch
+    if size is None:
+        return None, None
+    if not torch.cuda.is_available():
+        return None, "no NVIDIA GPU"
+    from roop.processors.Mask_SAM2 import checkpoint
+    why = None
+    for one in dict.fromkeys((size, "tiny")):
+        try:
+            import sam2  # noqa: F401
+            checkpoint(one)
+            return one, why
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:     # blocked, missing or damaged: the caller prints why
+            why = why or "%s: %s" % (type(exc).__name__, exc)
+    return None, why
+
+
 class SamuraiSentryTracker:
     """`track_shot` yields every frame of a shot with the people found on it. One thread; `close()` frees the GPU."""
 

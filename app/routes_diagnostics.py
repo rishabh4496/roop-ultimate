@@ -546,6 +546,9 @@ def get_telemetry():
     # Instrumented broad-exception fallbacks remain load-bearing by default,
     # but their count is part of the runtime health surface. A feature that
     # falls back on every frame should not look like a successful render.
+    from routes_trajectory import trajectory_tracking
+    telemetry["tracking"] = trajectory_tracking()
+
     telemetry["fallbacks"] = {
         "total": _fallback_total(),
         "sites": _fallback_report(),

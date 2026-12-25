@@ -30,6 +30,7 @@ import logging
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Dict, Optional, Tuple
 
+from roop import tracking_config
 from roop.degrade import swallowed as _swallowed
 
 logger = logging.getLogger("roop.quality_profiles")
@@ -164,6 +165,9 @@ class QualityProfile:
 
         # Temporal
         patch["temporal_detection"] = self.temporal_stabilization
+        patch.update(tracking_config.DEFAULTS)
+        if self.name == "ULTRA":
+            patch["sam2_tracker_model"] = "sam2.1_hiera_small"
 
         # Batch
         patch["perf_batch_max"] = self.batch_size

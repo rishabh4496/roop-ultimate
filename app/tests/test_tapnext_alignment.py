@@ -307,18 +307,18 @@ def test_mode_reads_the_setting_and_an_unknown_one_is_off():
     import json
     import os
     schema = json.loads((APP / "settings.schema.json").read_text(encoding="utf-8"))
-    default = schema["settings"]["point_tracking"]["default"]
-    before = os.environ.pop("ROOP_POINT_TRACKING", None)
+    default = schema["settings"]["tracking_speed_mode"]["default"]
+    before = os.environ.pop("ROOP_TRACKING_SPEED_MODE", None)
     try:
         assert hs.mode() == default == "adaptive_fast"         # a config written before the setting existed
         for value, want in (("adaptive_fast", "adaptive_fast"), ("ULTRA", "ultra"), ("full_shot", "full_shot"),
                             ("off", "off"), ("nonsense", "off")):
-            os.environ["ROOP_POINT_TRACKING"] = value
+            os.environ["ROOP_TRACKING_SPEED_MODE"] = value
             assert hs.mode() == want
     finally:
-        os.environ.pop("ROOP_POINT_TRACKING", None)
+        os.environ.pop("ROOP_TRACKING_SPEED_MODE", None)
         if before is not None:
-            os.environ["ROOP_POINT_TRACKING"] = before
+            os.environ["ROOP_TRACKING_SPEED_MODE"] = before
 
 
 def scan(frames, setting):
@@ -339,7 +339,7 @@ def scan(frames, setting):
     was, roop.globals.processing = roop.globals.processing, True
     try:
         with contextlib.redirect_stdout(io.StringIO()), mock.patch("roop.face_util.get_all_faces", detect), \
-                mock.patch.dict(os.environ, {"ROOP_POINT_TRACKING": setting}):
+                mock.patch.dict(os.environ, {"ROOP_TRACKING_SPEED_MODE": setting}):
             tracks = _Mgr()._precompute_tracks(None, 0, len(frames), len(frames), awebp_frames=frames, step=1,
                                                collect_obs=True)
     finally:
@@ -924,6 +924,12 @@ class Manager:
     def _seal_trajectory(self, *a, **k):
         self.sealed.append(a)
 
+    def _mark_people_in_front(self, *a):
+        pass
+
+    def _note_tracking(self, **facts):
+        pass
+
     def run(self, monkeypatch, tracker, setting="adaptive_fast", missing=None, start=0):
         import roop.globals
         from roop import shot_feed, vram_governor
@@ -937,7 +943,7 @@ class Manager:
             def close(feed):
                 self.closed.append("feed")
         tracker.close = lambda: self.closed.append("tracker")
-        monkeypatch.setenv("ROOP_POINT_TRACKING", setting)
+        monkeypatch.setenv("ROOP_TRACKING_SPEED_MODE", setting)
         monkeypatch.setattr(roop.globals, "processing", True)
         monkeypatch.setattr(shot_feed, "VideoFeed", Feed)
         monkeypatch.setattr(pt, "TapNextFaceTubeTracker", lambda size: self.fed.append(size) or tracker)
@@ -1009,10 +1015,10 @@ def test_batch_order_is_track_sam2_points_seal_save():
     s = (APP / "roop" / "procmgr_batch.py").read_text(encoding="utf-8")
     order = [s.index("self._precompute_temporal(source_video"),
              s.index("self._run_sam2_prepass(", s.index("self._precompute_temporal(source_video")),
-             s.index("self._run_point_stage("), s.index("_stage_cache.save_stage2(self"),
-             s.index("_release_replayed_analysis(frame_count)")]
+             s.index("self._solve_tracks("), s.index("_stage_cache.save_stage2(self"),
+             s.index("_release_replayed_analysis(frame_count, restored=_stage2_restored)")]
     assert order == sorted(order)
-    assert "_points_mode != 'failed'" in s[order[2]:order[3]]
+    assert "'failed' not in (self._points_mode, self._sam2_ran)" in s[order[2]:order[3]]
 
 
 def saved_and_restored(pm, path, mode, start=100, new_start=100, count=N):

@@ -90,7 +90,7 @@ from roop import session_pool
 from roop.face_util import get_all_faces, analysis_pooled, solve_pose_5pt
 from roop.identity_lock import verification_frozen
 from roop.sam2_runs import _uncovered
-from roop import face_contact, hard_spans, track_lock
+from roop import face_contact, hard_spans, track_lock, tracking_config
 from roop import recognizer_adaface as _ada
 from roop.recognition_registry import get_model_spec
 from roop.utilities import compute_cosine_distance
@@ -229,9 +229,47 @@ def _readahead_depth(cap, budget_mb=256.0, lo=4, hi=16):
 
 
 class TrackingMixin:
-    def _run_sam2_prepass(self, sam2_p, source_video, frame_start, frame_end, frame_count):
+    def _solve_tracks(self, source_video, frame_start, frame_end, frame_count, sam2_p=None):
+        """Between the finder's tracks and the swap, one model on the GPU at a time: follow people with SAM 2, place the
+        hard frames by tracked points, then solve positions, on/off and cut-outs. All of it ends on the face records."""
+        self._tracking_report = report = dict(tracking_config.values(), lock='off')
+        people = sam2_p or self._follow_people(source_video, frame_start, frame_end, frame_count)
+        report.update(people='mask engine' if sam2_p else self._sam2_ran or 'off',
+                      people_frames=len(getattr(people, 'precomputed', None) or ()))
+        self._find_again(int(frame_count or 0), people)
+        self._run_point_stage(source_video, frame_start, frame_count, people)
+        self._run_lock_stage(frame_start, frame_count, people)
+        # nothing of this may still hold video memory when the swap models load
+        from roop.model_lifecycle import end_stage
+        end_stage('stage2')
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    def _follow_people(self, source_video, frame_start, frame_end, frame_count):
+        """SAM 2 as evidence, when it is not the mask engine. `_sam2_ran` says afterwards what the records rest on:
+        the size, 'unused' (nothing was in doubt), 'failed' or None."""
+        import types
+        self._sam2_ran = None
+        tracking = tracking_config.current()
+        if tracking.sam2 is None or tracking.speed == 'off' or not getattr(self, '_temporal_faces', None):
+            return None
+        from roop import samurai_sentry
+        size, why = samurai_sentry.usable_size(tracking.sam2)
+        if why:
+            print(f'[SAM2] {tracking.sam2} not used{f", {size} instead" if size else ""}: {why}', flush=True)
+        if size is None:
+            return None
+        people = types.SimpleNamespace(size=size, precomputed=None, _orig_hw=None)
+        self._sam2_ran = size
+        self._run_sam2_prepass(people, source_video, frame_start, frame_end, frame_count,
+                               everywhere=tracking.speed == 'full_shot')
+        return people
+
+    def _run_sam2_prepass(self, sam2_p, source_video, frame_start, frame_end, frame_count, everywhere=None):
         """Follow the people of every shot with SAM 2 (roop/samurai_sentry.py) over only the frames the earlier
-        stages kept (roop/sam2_runs.py). Never raises: a SAM 2 failure leaves the swap unmasked, as it always did."""
+        stages kept (roop/sam2_runs.py). Never raises: a SAM 2 failure leaves the swap unmasked, as it always did.
+        `everywhere` is None for the mask engine, which needs every frame, and says where to look without it."""
         from roop import sam2_runs, vram_governor
         from roop.samurai_sentry import SamuraiSentryTracker
         from roop.shot_feed import VideoFeed
@@ -246,7 +284,11 @@ class TrackingMixin:
         try:
             shots = sam2_runs.shots_from_tracks(
                 getattr(self, '_temporal_faces', None) or {}, getattr(self, '_track_source_map', None) or {},
-                getattr(self, '_shot_boundaries', None), frame_count)
+                getattr(self, '_shot_boundaries', None), frame_count, everywhere is not False)
+            if not shots and everywhere is not None:
+                self._sam2_ran = 'unused'
+                print('[SAM2] nobody comes near a swapped face and none was lost; not needed', flush=True)
+                return
             if not shots:
                 shots = self._detect_sam2_shots(source_video, frame_start, frame_count)
             if not shots or not going():
@@ -269,13 +311,51 @@ class TrackingMixin:
                   f'{s["admitted"]}, refused {sum(s["refused"].values())} {s["refused"]}, '
                   f'{s["rejected_jumps"]} jump(s) onto another person rejected', flush=True)
         except Exception as e:
-            print(f'[SAM2] pre-pass failed ({e}); falling back to unmasked swap')
+            print(f'[SAM2] pre-pass failed ({e}); '
+                  + ('falling back to unmasked swap' if everywhere is None else 'the faces stay as tracked'))
             sam2_p.precomputed = {}
+            if everywhere is not None:
+                self._sam2_ran = 'failed'
         finally:
             for part in (feed, tracker):
                 if part is not None:
                     part.close()
             vram_governor.release_transient('sam2_tracker')
+
+    def _find_again(self, frame_count, people):
+        """Records for a target the finder lost in a hug while SAM 2 saw them all along. The points then place them."""
+        from roop import sam2_runs
+        faces, sources = getattr(self, '_temporal_faces', None), getattr(self, '_track_source_map', None) or {}
+        masks = getattr(people, 'precomputed', None)
+        if not masks or not faces or not track_lock.enabled():
+            return
+        try:
+            made = [(x.frame, self._face_between(x, sources)) for x in sam2_runs.lost_in_contact(
+                faces, sources, getattr(self, '_shot_boundaries', None), frame_count, masks)]
+        except Exception as e:
+            print(f'[SAM2] could not fill the gaps of the finder ({e}); they stay open', flush=True)
+            return
+        for f, face in made:
+            faces[f] = sorted([*faces.get(f, ()), face], key=lambda x: float(x['bbox'][0]))
+        self._note_tracking(found_again=len(made))
+        if made:
+            print(f'[SAM2] {len(made)} face(s) that the finder lost in close contact were found again', flush=True)
+
+    def _face_between(self, lost, sources):
+        """The record of a `sam2_runs.Lost`: between its two sightings, moved to where SAM 2 saw the person."""
+        a = lost.before
+        face = self._interp_face(a, lost.after, lost.share, sources[a['_track_id']][1])
+        # measured on the first sighting's picture, or a position the smoother worked out for it
+        face = type(a)({k: v for k, v in face.items() if k not in (
+            '_sharp', '_look', '_stage2_geometry', '_stage2_reset', '_stabilized_affine', '_stabilized_template',
+            '_stabilized_pose', 'landmark_3d_68')})
+        shift = lost.shift.astype(np.float32)
+        face['kps'], face['bbox'] = face['kps'] + shift, face['bbox'] + np.tile(shift, 2)
+        if face.get('landmark_2d_106') is not None:
+            face['landmark_2d_106'] = face['landmark_2d_106'] + shift
+        if a.get(track_lock.RAW) is not None:
+            face[track_lock.RAW] = (face['kps'].copy(), face.get('landmark_2d_106'), face['bbox'].copy())
+        return face
 
     def _run_point_stage(self, source_video, frame_start, frame_count, sam2_p=None):
         """Place the covered, blurred or fast-turning faces by tracked points (roop/point_stage.py), between tracking
@@ -316,6 +396,7 @@ class TrackingMixin:
             t0 = _time.perf_counter()
             r = point_stage.run(jobs, feed, tracker, going)
             self._point_evidence = r.seen
+            self._note_tracking(hard_spans=r.stretches, hard_faces=r.frames, placed_by_points=r.corrected)
             if going():
                 self._points_mode = mode
             why = ', '.join(f'{n} {name}' for name, n in r.reasons.items())
@@ -350,12 +431,35 @@ class TrackingMixin:
                 stalls=getattr(self, '_time_breaks', None) or ())
         except Exception as e:
             print(f'[Lock] failed ({e}); the faces stay as tracked', flush=True)
+            self._note_tracking(lock='failed')
             return
         print(f'[Lock] {r.faces} swapped face(s): {r.smoothed} placed by the two-way smoother, {r.faded} faded in or '
               f'out, {r.frozen} covered, blurred or in profile, where the embedding may not veto. '
-              f'ROOP_TRACK_LOCK=0 disables.', flush=True)
+              f'tracking_engine: classic disables.', flush=True)
+        self._note_tracking(lock='on', points=getattr(self, '_points_mode', 'off'), swapped_faces=r.faces,
+                            smoothed=r.smoothed, fading=r.faded, frozen=r.frozen)
+        self._mark_people_in_front(int(frame_count or 0), sam2_p)
         self.stage2_frame_plan = build_stage2_plan(faces, source_map)[0]
         self._seal_trajectory(frame_start, frame_count)
+
+    def _note_tracking(self, **facts):
+        """For the readouts (GET /api/trajectory/tracking): what the tracking stages did on this job."""
+        self._tracking_report = {**(getattr(self, '_tracking_report', None) or {}), **facts}
+
+    def _mark_people_in_front(self, frame_count, people):
+        """Note on each swapped face where somebody who is not swapped stands in front of it."""
+        from roop import foreground_cutout
+        masks, shape = getattr(people, 'precomputed', None), getattr(people, '_orig_hw', None)
+        if not masks or shape is None or not tracking_config.current().cutout:
+            return
+        try:
+            n = foreground_cutout.mark(self._temporal_faces, getattr(self, '_track_source_map', None) or {},
+                                       getattr(self, '_shot_boundaries', None), frame_count, masks, shape)
+        except Exception as e:
+            print(f'[Cutout] failed ({e}); nobody is cut out of the swap', flush=True)
+            return
+        self._note_tracking(cutouts=n)
+        print(f'[Cutout] {n} swapped face(s) with somebody in front, who keep(s) their own pixels', flush=True)
 
     def _detect_sam2_shots(self, source_video, frame_start, frame_count):
         """Without tracks: whom a detector finds on a few frames of each Stage 1 range, else of the clip."""
@@ -919,10 +1023,12 @@ class TrackingMixin:
             if detect_k > 1 and r.bbox is not None:
                 t['flow_bbox'] = (f_idx, np.asarray(r.bbox, np.float32).copy())
 
+        gated = tracking_config.current().gated
+
         def _held(t, face, iou, f_idx, faces):
             """This frame's embedding fits nobody because the face is covered, blurred or in profile, and it sits where
             the established track is: position decides (roop/identity_lock.py)."""
-            if iou < 0.5 or f_idx - t['last_seen'] > 3 or int(t.get('emb_n') or 0) < 3:
+            if not gated or iou < 0.5 or f_idx - t['last_seen'] > 3 or int(t.get('emb_n') or 0) < 3:
                 return False
             sharp, usual = None, t.get('sharp')
             if usual:
@@ -3436,6 +3542,8 @@ class TrackingMixin:
             _ranges = getattr(self, '_active_ranges', None)
             cache.meta['active_ranges'] = (None if _ranges is None else
                                            [[origin + int(a), origin + int(b)] for a, b in _ranges])
+            if source == 'built':
+                cache.meta['tracking'] = getattr(self, '_tracking_report', None)
             self._trajectory = cache
             _tc.set_active(cache, getattr(stage_cache, 'project_id', None))
             if cache is not None:
@@ -3787,6 +3895,7 @@ class TrackingMixin:
         crop_size = max(getattr(self.options, 'subsample_size', 128),
                         getattr(swapper, 'model_output_size', 128))
         out = {}
+        tracking = tracking_config.current()
         self._landmark_smooth_lines = []
         self._interp_refused = 0
         self._coast_refused = 0
@@ -4013,7 +4122,7 @@ class TrackingMixin:
                         zero_phase = ZeroPhaseTrackSmoother.from_env()
                     else:
                         coupled = AdaptiveLandmarkSmoother.from_env()
-                keep_raw = coupled is not None and method == 'one_euro' and track_lock.enabled()
+                keep_raw = coupled is not None and method == 'one_euro' and tracking.two_way
                 zp_out, zp_pos = None, None
                 if zero_phase is not None:
                     _ordered = sorted(merged)
@@ -4154,7 +4263,7 @@ class TrackingMixin:
                                 identity_embedding = getattr(source_fs, 'embedding', None)
                         _pose5 = None if getattr(f, 'kps', None) is None else solve_pose_5pt(f.kps)
                         _sharp, _usual = f.get('_sharp'), t.get('sharp')
-                        frozen = bool(f.get(track_lock.FROZEN) or verification_frozen(
+                        frozen = tracking.gated and bool(f.get(track_lock.FROZEN) or verification_frozen(
                             blur=_sharp / _usual if _sharp is not None and _usual else np.nan,
                             yaw=np.nan if _pose5 is None else _pose5[0]))
                         if source_identity is not None:

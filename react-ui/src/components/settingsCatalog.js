@@ -74,7 +74,13 @@ export const SETTINGS_CATALOG = [
   { key: 'verify_swap', label: 'Swap outcome guard', section: 'Identity & tracking' },
   { key: 'upright_remeasure', label: 'Upright re-measure (rolled faces)', section: 'Identity & tracking' },
   { key: 'prepass_landmark_filter', label: 'Pre-pass landmark filter', section: 'Identity & tracking' },
-  { key: 'point_tracking', label: 'Point tracking on covered faces', section: 'Identity & tracking' },
+  { key: 'tracking_engine', label: 'Tracking engine', section: 'Identity & tracking' },
+  { key: 'tracking_speed_mode', label: 'Where faces are followed closely', section: 'Identity & tracking' },
+  { key: 'temporal_smoother_mode', label: 'Face position smoothing', section: 'Identity & tracking' },
+  { key: 'occlusion_gated_identity', label: 'No likeness check on covered faces', section: 'Identity & tracking' },
+  { key: 'bystander_foreground_cutout', label: 'Keep people in front of a swapped face', section: 'Identity & tracking' },
+  { key: 'sam2_tracker_model', label: 'Model that follows people (SAM 2)', section: 'Identity & tracking' },
+  { key: 'flow_backend', label: 'Motion model for lost faces', section: 'Identity & tracking' },
   { key: 'process_priority', label: 'Process priority', section: 'Identity & tracking' },
 
   // Output

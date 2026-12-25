@@ -43,6 +43,13 @@ A pixel outside every receipt is **not** thereby allowed. Receipts cover unpaint
   paint time: its neighbour was already blended as if it would be painted, so an edge can show there.
 - A second detection box on a painted face protects nothing.
 
+## People in front
+
+A SAM 2 mask holds the pixels of a person that can be seen. So where the mask of somebody who is not swapped lies on a swapped face, that
+person is in front there. `foreground_cutout.mark` leaves the shape on the swapped face's record (`_front_cutout`), and `keep_in_front` puts
+the decoded frame back there at the end of `_composite_faces`, over whatever the occluder, XSeg and parser masks left. The person's pixels are
+exact; the 3 pixels around them are blended. Between two swapped people the rule above stays in charge.
+
 ## Hands and objects
 
 They are masked per face, not by receipts. In the Stage 4 composite, a pixel whose every contributing mask sample is zero equals the
@@ -57,7 +64,7 @@ original exactly (tested through `paste_upscale`). A NaN or infinite value from 
   then masks nothing itself.
 - `face_contact.ContactHysteresis` is tested but not used by renders, and nothing sets the `_is_interacting` flag that four places
   read. Turning either on changes how touching faces look, and needs real clips.
-- No depth model is used, and SAM2 is not used for ownership.
+- No depth model is used. SAM 2 decides only about people in front who are not swapped, see above.
 - `ROOP_FACE_DEMARCATE=0` turns ownership off, receipts included.
 
 ## Cost

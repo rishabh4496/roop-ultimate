@@ -103,6 +103,10 @@ rescue_small_faces: true
 restore_original_eyes: false
 restore_original_mouth: false
 sam2_model_size: tiny
+sam2_tracker_model: sam2.1_hiera_tiny
+flow_backend: neuflow_v2
+occlusion_gated_identity: true
+bystander_foreground_cutout: true
 selected_enhancer: Restore Ultra
 selected_theme: AMOLED Gold
 server_name: ''
@@ -142,6 +146,7 @@ temporal_compositing_mask_alpha: 0.3
 temporal_compositing_max_feather: 8
 temporal_compositing_strength: 0.65
 temporal_detection: true
+temporal_smoother_mode: bidirectional_rts
 temporal_quality_cache_size: 256
 temporal_quality_control: false
 temporal_quality_history: 4
@@ -150,6 +155,8 @@ theme_dark: Default
 theme_follow_system: false
 theme_light: Glass Light
 track_identities: true
+tracking_engine: samurai_sentry_tapnext
+tracking_speed_mode: adaptive_fast
 track_stitch: auto
 trt_auxiliary_streams: -1
 trt_builder_optimization_level: 3

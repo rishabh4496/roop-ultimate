@@ -270,6 +270,66 @@ class TestFile(unittest.TestCase):
 
 # ── the match against restored faces ───────────────────────────────────────────────────────────────
 @pytest.mark.gpu
+class TestTracking(unittest.TestCase):
+    """Version 2: whether the swap is on, how strongly, what was seen of the face, and who stands in front."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, 't.npy')
+
+    def _solved(self):
+        faces = _faces(6)
+        first = faces[2][0]
+        first.update(_swap_state='exit_fading', swap_weight=0.4, _visible_anchors=0.25,
+                     _front_cutout=np.array([10, 20, 30, 40, 2, 3, 1, 5], np.uint32))
+        return faces, int(first['_track_id'])
+
+    def test_state_strength_anchors_and_cutout_come_back_from_the_file(self):
+        faces, track = self._solved()
+        built = tc.TrajectoryCache.build(faces, frame_start=100)
+        entry = built.save(self.path)
+        back = tc.TrajectoryCache.open(self.path, {k: v for k, v in entry.items() if k != 'sidecar'})
+        assert back.meta['version'] == 2
+        assert back.rows.tobytes() == built.rows.tobytes()
+        row = next(r for r in back.at(102) if r['track'] == track)
+        assert tc.STATES[row['state']] == 'exit_fading' and row['opacity'] == np.float32(0.4) and row['anchors'] == 0.25
+        assert back.cutout(row).tolist() == [10, 20, 30, 40, 2, 3, 1, 5]
+        other = back.at(103)[0]                                # nothing noted: painted in full, state unknown
+        assert tc.STATES[other['state']] is None and other['opacity'] == 1 and np.isnan(other['anchors'])
+        assert back.cutout(other) is None
+        assert back.cutouts.nbytes == 32                       # frames with nobody in front cost nothing
+
+    def test_the_states_are_the_ones_the_track_lock_writes(self):
+        from roop.temporal_state_machine import SwapState
+        assert tc.STATES[1:] == tuple(s.value for s in SwapState)
+
+    def test_a_window_still_finds_its_cutouts(self):
+        faces, track = self._solved()
+        cache = tc.TrajectoryCache.build(faces, frame_start=100)
+        part = cache.window_for({f - 2: faces[f] for f in (2, 3)}, frame_start=102)
+        assert part.cutout(next(r for r in part.rows if r['track'] == track)).tolist()[:2] == [10, 20]
+
+    def test_a_version_1_file_opens_with_every_swap_on(self):
+        new = tc.TrajectoryCache.build(_faces(6))
+        old = np.zeros(len(new), dtype=tc.ROW_V1)
+        for name in tc.ROW_V1.names:
+            old[name] = new.rows[name]
+        np.save(self.path, old)
+        back = tc.TrajectoryCache.open(self.path, {'version': 1, 'frame_start': 0})
+        assert back.rows.dtype == tc.ROW and (back.rows['opacity'] == 1).all() and back.meta['version'] == 2
+        assert np.array_equal(back.rows['kps'], old['kps']) and back.cutout(back.rows[0]) is None
+
+    def test_the_payload_says_it_beside_what_it_said_before(self):
+        faces, track = self._solved()
+        cache = tc.TrajectoryCache.build(faces)
+        face = next(x for x in tc.pose_payload(cache, 2)['faces'] if x['track'] == track)
+        assert (face['state'], face['opacity'], face['visible_anchor_ratio'], face['cutout']) == ('exit_fading', 0.4, 0.25, True)
+        calm = tc.pose_payload(cache, 3)['faces'][0]
+        assert (calm['state'], calm['opacity'], calm['visible_anchor_ratio'], calm['cutout']) == (None, 1.0, None, False)
+        assert cache.summary()['states'] == {'exit_fading': 1} and cache.summary()['cutouts'] == 1
+
+
 class TestWindow:
     def test_a_resumed_window_maps_the_matching_rows_and_nothing_else(self):
         faces = _faces(40)
@@ -432,6 +492,24 @@ def test_the_route_is_registered_and_reads_the_active_cache():
     route = _src('routes_trajectory.py')
     for path in ('/api/trajectory/summary', '/api/trajectory/pose', '/api/trajectory/series'):
         assert path in route
+
+
+def test_the_tracking_route_says_what_is_set_and_what_the_last_job_did(monkeypatch):
+    import routes_trajectory as rt
+    from roop import tracking_config
+    for name in tracking_config.ENV.values():
+        monkeypatch.delenv(name, raising=False)
+    tc.clear_active()
+    try:
+        idle = rt.trajectory_tracking()
+        assert idle['available'] is False and idle['settings'] == tracking_config.DEFAULTS
+        cache = tc.TrajectoryCache.build(_faces(6))
+        cache.meta['tracking'] = {'hard_spans': 3, 'lock': 'on'}
+        tc.set_active(cache, 'p')
+        out = rt.trajectory_tracking()
+        assert out['available'] and out['job']['hard_spans'] == 3 and out['job']['lock'] == 'on'
+    finally:
+        tc.clear_active()
 
 
 def test_the_route_answers_from_the_active_cache():

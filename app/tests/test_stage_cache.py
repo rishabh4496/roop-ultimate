@@ -741,7 +741,7 @@ class Adapter(RecordCase):
         for reason in ('no NVIDIA GPU', None):
             fresh, logs = self.adapter()
             with mock.patch.object(point_tracker, 'unavailable_reason', return_value=reason), \
-                    mock.patch.dict(os.environ, {'ROOP_POINT_TRACKING': 'adaptive_fast'}):
+                    mock.patch.dict(os.environ, {'ROOP_TRACKING_SPEED_MODE': 'adaptive_fast'}):
                 self.assertTrue(fresh.restore_stage2(SimpleNamespace(_active_ranges=None), frame_start=0,
                                                      frame_count=12), logs)
 
@@ -814,7 +814,7 @@ class ApiWiring(unittest.TestCase):
         cls.src = open(os.path.join(APP, 'api.py'), encoding='utf-8').read()
 
     def test_a_project_run_installs_the_cache_for_its_own_project(self):
-        i = self.src.index('roop_globals._stage_cache = _stage_checkpoint.ProjectStageCache(')
+        i = self.src.index('_stage_checkpoint.ProjectStageCache(')
         block = self.src[self.src.rfind('if project_id:', 0, i):i + 200]
         self.assertIn('project_id, app_version=_get_git_version()', block)
 

@@ -7,6 +7,33 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-24
 
+- **The new tracking is complete and on by default (stage 5 of 6).** One pass before swapping now does it all: follow people
+  with SAM 2 where a face was lost or somebody is close, place the hard frames by tracked points, then solve positions and
+  on/off. All of its models are freed before the swap models load. Seven new settings under "Identity & tracking", each on
+  by default; "Tracking engine" set to `classic` turns everything off. They replace "Point tracking on covered faces".
+- **Somebody in front of a swapped face keeps their own pixels.** In a hug or a kiss the shape of the person in front is cut
+  out of the swap with a 3-pixel soft edge. Only for people who are not swapped themselves.
+- **A face that the finder loses in a hug stays swapped.** If SAM 2 saw the person all the way from one sighting to the
+  next, somebody touched them all that time and they look the same way before and after, the missing frames are filled. In
+  a kiss clip this closed all gaps in the swap (58 of 156 frames). Not filled: before the first and after the last sighting.
+- **A distributed render tracks the clip once.** One process follows everybody through the whole clip and the chunks read
+  their part, so nothing is tracked twice and nobody changes at a seam. If that fails each chunk tracks its own part, as
+  before. The chunk reading was checked in real renders, the whole run across processes only with stand-ins.
+- **Run monitor: a "Tracking" tab** shows what ran and how many frames were hard, found again or cut out
+  (`GET /api/trajectory/tracking`).
+- **Fixed: a resumed project tracked everything again.** Since stage 4 the finished tracking was not saved, with only a log
+  line to say so.
+- **Fixed: frames left unswapped in resumed renders.** On a strongly turned face that had to be measured again, the frame
+  failed and the original was written (12 frames of a test clip). Older than this tracking work.
+- **Fixed: a resumed render drew turned faces a little differently,** because it measured them with models that an unbroken
+  render has already unloaded.
+- **Measured on an RTX 4070:** on a 320-frame kiss clip no cut-out pixel of the other person changed, and a resumed render
+  equalled the first. Swap speed was the same with and without cut-outs (about 33 frames per second at 720p, four runs
+  each). One cut-out alone costs 0.22 ms at 720p, 0.33 ms at 1080p and **0.8 to 1.0 ms at 4K, more than the 0.5 ms aimed
+  at**. Not measured on an RTX 3060.
+- **SAM 2.1 small is not used yet.** The Ultra profile asks for it, but it has no rights record here; tiny runs instead and
+  the log says so.
+
 - **The swap no longer blinks off or snaps back around blur and covers (stage 4 of 6). On by default, no setting.** Before
   swapping, the whole path of every swapped face is now worked out from the frames before and after at once, so it does not
   lag behind a fast head. Blurred, covered and missing frames count for less. It starts anew at every shot cut.
@@ -25,12 +52,12 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
   per second, RTX 4070).
 - **Fixed: short gaps in a track were never filled when the app was started by Pinokio.** The check that has to approve a
   filled gap could not load, so every gap was refused and the log said "gap interpolation refused". It loads now.
-- **Projects saved before this version track their faces once more when resumed.** `ROOP_TRACK_LOCK=0` turns all of this off.
+- **Projects saved before this version track their faces once more when resumed.** `tracking_engine: classic` turns all of this off.
 - **A covered face keeps its swap in place (stage 3 of 6). On by default once TAPNext++ is approved on the PC.** When a hand,
   an object or another face covers the mouth, when the picture blurs or the head turns fast, today's face points slide
   towards the cover. On those frames 24 points on the face are now followed from the clear frames before and after
   (TAPNext++, Apache-2.0), and hidden ones are placed with a 3D head. All other frames, and clips without such a moment,
-  do not change. Setting "Point tracking on covered faces": `off`, `adaptive_fast` (default), `full_shot` (every frame) or
+  do not change. Setting "Where faces are followed closely": `off`, `adaptive_fast` (default), `full_shot` (every frame) or
   `ultra` (larger crop, slower, about 1.7 GB of video memory).
 - **Measured on an RTX 4070, 120-frame clips with a cover pasted over the mouth:** the five points that place the swap were
   3.6% and 7.0% of the eye distance off the uncovered clip, instead of 11.3% and 16.6%, and the video was closer to the

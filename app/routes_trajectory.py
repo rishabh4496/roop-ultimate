@@ -2,6 +2,7 @@
 
     GET /api/trajectory/summary                       what is cached: faces, frames, tracks, first/last frame
     GET /api/trajectory/pose?frame=N[&absolute=1]     every face at (or near) frame N: yaw / pitch / roll
+    GET /api/trajectory/tracking                      the tracking settings in use and what they did on this job
     GET /api/trajectory/series?track=T[&points=600]   one track's yaw/pitch/roll against frame (a sparkline)
 
 Everything is read from `roop.trajectory_cache`'s active cache, the Stage 2 pre-pass's own SMOOTHED keypoints and
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from roop import trajectory_cache as _tc
+from roop import tracking_config as _tracking, trajectory_cache as _tc
 
 router = APIRouter()
 
@@ -35,6 +36,13 @@ def trajectory_summary():
     out["available"] = True
     out["project_id"] = _tc.active_project()
     return out
+
+
+@router.get("/api/trajectory/tracking")
+def trajectory_tracking():
+    cache = _tc.active()
+    job = None if cache is None else cache.meta.get("tracking")
+    return {"available": bool(job), "settings": _tracking.values(), "job": job}
 
 
 @router.get("/api/trajectory/pose")

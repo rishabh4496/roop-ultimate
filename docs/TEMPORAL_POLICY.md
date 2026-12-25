@@ -13,7 +13,7 @@ What earlier frames may do to the current one, and when they are dropped.
 - **The last word on swapped faces has the two-way smoother** (`temporal_smoother.BidirectionalRTSSmoother`, called by `track_lock.apply`
   after tracking). It starts from the finder's own points, not from the filter above, and solves each shot at once. A frame counts for less the
   blurrier and the more covered it is. Shortcut: it takes frames as evenly spaced, also on variable-rate clips; it starts anew at a stall.
-  Turned off with `ROOP_TRACK_LOCK=0`. Live mode has no future frames and keeps its own filter.
+  Turned off with `temporal_smoother_mode: causal`; frames it placed are not filtered again while swapping. Live mode has no future frames and keeps its own filter.
 
 ## When the history is dropped
 
@@ -30,6 +30,8 @@ What earlier frames may do to the current one, and when they are dropped.
   (`one_euro.keep_solid`). Only a rim of 1/64 of the crop width is still smoothed. The swap returns gradually after the object leaves.
 - **Motion check.** The mask history is moved with optical flow and used only where the brightness agrees. The texture history also needs forward and
   backward flow to agree. Neither can prove what a surface is, which is why the rule above does not depend on them.
+- **A gap of the finder is also filled when SAM 2 saw the person through all of it** (`sam2_runs.lost_in_contact`, at most 90 frames), only while a
+  bystander touches them and only if the head is turned the same way before and after: a mask cannot tell a face from the back of a head.
 - Coasting and gap filling place geometry only. They never cross a cut, and they do not authorize a swap. What does: SAM 2 or the tracked
   points measuring at least 15% of the face on that frame.
 - **A swap fades out only when it is certain.** Every one of these two that ran must report at least 90% of the face gone, for three frames in

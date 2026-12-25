@@ -77,7 +77,7 @@ def split(tmp_path, monkeypatch, clip):
     shutil.copyfile(clip, source)
     child, plan = tmp_path / "child.py", tmp_path / "orders.txt"
     child.write_text(CHILD, encoding="utf-8"), plan.write_text("")
-    document = {"media": {"target": {}, "sources": []}, "timeline": {}, "settings": {}}
+    document = {"media": {"target": {}, "sources": []}, "timeline": {}, "settings": {"temporal_detection": False}}
     cfg = types.SimpleNamespace(output_video_codec="libx264", output_video_format="mp4", clear_output=False,
                                 video_swapping_method="In-Memory processing", distributed_halo_frames=6,
                                 synthetic_label=True, synthetic_label_text="")

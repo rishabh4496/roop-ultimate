@@ -1,9 +1,12 @@
-from roop.degrade import swallowed as _swallowed
 import os
+import sys
+if __name__ == 'app.settings':             # imported from the repository root: `roop` lies in this folder
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from roop.degrade import swallowed as _swallowed
 import subprocess
 import yaml
 
-from roop import stage4_settings
+from roop import stage4_settings, tracking_config
 
 
 # ── The settings registry: ONE place for what the UI exposes and what reaches
@@ -93,7 +96,13 @@ UI_SETTINGS = (
     ('verify_swap', 'Swap outcome guard', 'Identity & tracking'),
     ('upright_remeasure', 'Upright re-measure (rolled faces)', 'Identity & tracking'),
     ('prepass_landmark_filter', 'Pre-pass landmark filter', 'Identity & tracking'),
-    ('point_tracking', 'Point tracking on covered faces', 'Identity & tracking'),
+    ('tracking_engine', 'Tracking engine', 'Identity & tracking'),
+    ('tracking_speed_mode', 'Where faces are followed closely', 'Identity & tracking'),
+    ('temporal_smoother_mode', 'Face position smoothing', 'Identity & tracking'),
+    ('occlusion_gated_identity', 'No likeness check on covered faces', 'Identity & tracking'),
+    ('bystander_foreground_cutout', 'Keep people in front of a swapped face', 'Identity & tracking'),
+    ('sam2_tracker_model', 'Model that follows people (SAM 2)', 'Identity & tracking'),
+    ('flow_backend', 'Motion model for lost faces', 'Identity & tracking'),
     ('process_priority', 'Process priority', 'Identity & tracking'),
     # Output
     ('output_image_format', 'Image format', 'Output'),
@@ -171,7 +180,9 @@ ENV_SETTINGS = (
     # Both read at USE time, once per pre-pass (TemporalFaceTracker.from_env, _build_temporal_faces).
     ('prepass_detect_interval', 'ROOP_PREPASS_DETECT_INTERVAL', 'value'),
     ('prepass_landmark_filter', 'ROOP_PREPASS_FILTER', 'value'),
-    ('point_tracking', 'ROOP_POINT_TRACKING', 'value'),
+    # Read once per render by roop/tracking_config.py (the flow one by roop/flow_backend.py).
+    *((key, var, 'bool' if isinstance(tracking_config.DEFAULTS[key], bool) else 'value')
+      for key, var in tracking_config.ENV.items()),
     # Read at USE time (ProcessMgr.initialize, once per render) -- see LIVE_ENV_SETTINGS.
     ('enhance_min_face_px', 'ROOP_ENHANCE_MIN_FACE_PX', 'value'),
     ('auto_bypass_restorer_native_swap', 'ROOP_AUTO_BYPASS_RESTORER_NATIVE_SWAP', 'bool'),
@@ -228,7 +239,7 @@ ENV_SETTINGS = (
 # re-export a value nothing reads again.
 LIVE_ENV_SETTINGS = ('perf_batch_max', 'perf_nvenc_preset', 'perf_gpu_affine',
                      'perf_pinned_buffers', 'temporal_step', 'enhance_min_face_px', 'auto_bypass_restorer_native_swap', 'temporal_smart_skip',
-                     'prepass_detect_interval', 'prepass_landmark_filter', 'point_tracking',
+                     'prepass_detect_interval', 'prepass_landmark_filter', *tracking_config.ENV,
                      'identity_confidence_threshold', 'swap_identity_strength',
                      'track_hold_distance', 'occlusion_grace_frames', 'far_cheek_feather',
                      'dense_piecewise_warp', 'swap_contour_morph',
@@ -1508,9 +1519,9 @@ class Settings:
         # velocity-ramped EMA), zero_phase (the same, forward + backward) or one_euro (roop/one_euro_vec.py,
         # a zero-phase adaptive-cutoff 1-euro filter run over the whole track at once).
         self.prepass_landmark_filter = self.default_get(data, 'prepass_landmark_filter', 'adaptive')
-        # Follow 24 face points through covered, blurred or fast-turning moments (roop/point_stage.py):
-        # off, adaptive_fast (hard stretches), ultra (the same with a larger crop) or full_shot (every frame).
-        self.point_tracking = self.default_get(data, 'point_tracking', 'adaptive_fast')
+        # The tracking engine and its parts (roop/tracking_config.py lists the values).
+        for _key, _default in tracking_config.DEFAULTS.items():
+            setattr(self, _key, self.default_get(data, _key, _default))
         # Faces whose shorter detected-box side is under this many frame pixels
         # are pasted from the swap crop without running the restorer. 0 = off:
         # it changes how small faces look, so it is the user's opt-in.
@@ -1832,7 +1843,7 @@ class Settings:
             'temporal_step': self.temporal_step,
             'prepass_detect_interval': self.prepass_detect_interval,
             'prepass_landmark_filter': self.prepass_landmark_filter,
-            'point_tracking': self.point_tracking,
+            **{key: getattr(self, key) for key in tracking_config.DEFAULTS},
             'enhance_min_face_px': self.enhance_min_face_px,
             'auto_bypass_restorer_native_swap': self.auto_bypass_restorer_native_swap,
             'temporal_smart_skip': self.temporal_smart_skip,
@@ -1957,3 +1968,8 @@ class Settings:
                 if str(measured_value).lower() != str(current_value).lower():
                     return False
         return True
+
+
+def load_settings(config_file=None) -> Settings:
+    """The settings of this installation, or of `config_file`."""
+    return Settings(config_file or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.yaml'))

@@ -160,7 +160,7 @@ def test_run_reads_a_child_s_utf8_output_whatever_the_locale(tmp_path):
 # worker is its OWN process (torch streams, the caching allocator and cuBLAS workspaces
 # are process-private), pinned to exactly one physical GPU and addressing it as device
 # 0, and no GPU ever runs two chunks at once.
-def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_seconds=0.05,
+def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_seconds=0.05, solver=None,
                              verify_chunks=lambda paths: [], document_settings=None, remux=None,
                              available_gb=None, workers_per_gpu=1, free_vram_gb=None):
     import sys
@@ -219,8 +219,14 @@ def _stub_render_distributed(monkeypatch, tmp_path, gpus, n_chunks, render_secon
     monkeypatch.setitem(sys.modules, "settings", settings)
 
     calls, active, overlaps, lock = [], {}, [], threading.Lock()
+    solved = _stub_render_distributed.solved = []
 
     def fake_run(command, *, timeout=None, env=None, cwd=None, log_path=None, stop=None):
+        if env and env.get("ROOP_DISTRIBUTED_TRACKS", "").startswith("write"):
+            solved.append((command, env))
+            if solver:
+                solver(env)
+            raise dist.ChildFailed("stopped before the render was finished", 1)      # what a stopped render returns
         if "--render" in command:
             device = env["CUDA_VISIBLE_DEVICES"]
             with lock:
@@ -256,6 +262,28 @@ def test_each_worker_is_a_separate_process_pinned_to_one_gpu(monkeypatch, tmp_pa
         assert "," not in call["env"]["CUDA_VISIBLE_DEVICES"]    # exactly one GPU
     assert {c["env"]["CUDA_VISIBLE_DEVICES"] for c in calls} == {"GPU-a", "GPU-b"}
     assert overlaps == []                                    # no GPU ran two chunks at once
+
+
+def test_the_whole_clip_is_tracked_once_and_every_chunk_reads_its_part(monkeypatch, tmp_path):
+    def solver(env):
+        folder = Path(env["ROOP_DISTRIBUTED_TRACKS"].split(":", 2)[2])
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "tracks.json").write_text('{"stage2": {}}', encoding="utf-8")
+    calls, _ = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 3, solver=solver)
+    assert len(_stub_render_distributed.solved) == 1
+    reads = [c["env"]["ROOP_DISTRIBUTED_TRACKS"].split(":", 2) for c in calls]
+    assert [(kind, int(offset)) for kind, offset, _ in reads] == [("read", 0), ("read", 10), ("read", 20)]
+
+
+def test_without_shared_tracks_every_chunk_still_renders(monkeypatch, tmp_path, capsys):
+    calls, _ = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 3)
+    assert len(calls) == 3 and not any("ROOP_DISTRIBUTED_TRACKS" in c["env"] for c in calls)
+    assert "tracks its own part" in capsys.readouterr().out
+
+
+def test_one_chunk_needs_no_extra_process(monkeypatch, tmp_path):
+    calls, _ = _stub_render_distributed(monkeypatch, tmp_path, ["GPU-a"], 1)
+    assert len(calls) == 1 and _stub_render_distributed.solved == []
 
 
 def _recording_remux(seen):

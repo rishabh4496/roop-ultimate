@@ -162,9 +162,9 @@ def test_the_gap_filler_can_be_imported_the_way_the_app_starts():
 
 
 def test_off_switch(monkeypatch):
-    monkeypatch.setenv("ROOP_TRACK_LOCK", "0")
+    monkeypatch.setenv("ROOP_TRACKING_ENGINE", "classic")
     assert not track_lock.enabled()
-    monkeypatch.delenv("ROOP_TRACK_LOCK")
+    monkeypatch.delenv("ROOP_TRACKING_ENGINE")
     assert track_lock.enabled()
 
 
@@ -175,9 +175,9 @@ def test_the_prepass_puts_the_measurements_aside_only_for_its_causal_filter(monk
     from insightface.app.common import Face
     from roop.procmgr_tracking import TrackingMixin
 
-    def build(kind, switch="1", **options):
+    def build(kind, engine="samurai_sentry_tapnext", **options):
         monkeypatch.setenv("ROOP_PREPASS_FILTER", kind)
-        monkeypatch.setenv("ROOP_TRACK_LOCK", switch)
+        monkeypatch.setenv("ROOP_TRACKING_ENGINE", engine)
         mgr = TrackingMixin.__new__(type("M", (TrackingMixin,), {}))
         mgr.options = SimpleNamespace(**{**dict(stabilize_face=True, stabilize_method="one_euro",
                                                 stabilize_landmarks=True), **options})
@@ -190,7 +190,7 @@ def test_the_prepass_puts_the_measurements_aside_only_for_its_causal_filter(monk
     kps, faces = build("adaptive")
     assert all(np.array_equal(faces[f][0][track_lock.RAW][0], kps[f]) for f in range(30))
     assert not np.array_equal(faces[20][0]["kps"], kps[20])                      # today's result is still there
-    for other in (build("zero_phase"), build("adaptive", switch="0"), build("adaptive", stabilize_face=False),
+    for other in (build("zero_phase"), build("adaptive", engine="classic"), build("adaptive", stabilize_face=False),
                   build("adaptive", stabilize_method="kalman")):
         assert track_lock.RAW not in other[1][20][0]
 
@@ -311,8 +311,8 @@ def test_the_step_runs_between_the_points_and_the_record_and_renews_the_plan(mon
     TrackingMixin._run_lock_stage(pm, 100, 80)
     assert pm._temporal_faces[39][0]["swap_weight"] < 1 and pm.sealed == [(100, 80)]
     assert "[Lock]" in capsys.readouterr().out
-    s = (APP / "roop" / "procmgr_batch.py").read_text(encoding="utf-8")
-    assert s.index("self._run_point_stage(") < s.index("self._run_lock_stage(") < s.index("_stage_cache.save_stage2(self")
+    s = (APP / "roop" / "procmgr_tracking.py").read_text(encoding="utf-8")
+    assert s.index("self._run_point_stage(") < s.index("self._run_lock_stage(")
 
 
 def test_an_error_keeps_the_faces_as_tracked(monkeypatch, capsys):
@@ -333,8 +333,8 @@ def test_a_record_made_with_the_other_setting_is_not_resumed(monkeypatch, tmp_pa
     pm = Manager(job_faces())
     pm.run(monkeypatch, TrueTracker())
     saved_and_restored(pm, tmp_path / "a.npz", "adaptive_fast")
-    monkeypatch.setenv("ROOP_TRACK_LOCK", "0")
-    with pytest.raises(sc.Unserializable, match="track lock"):
+    monkeypatch.setenv("ROOP_TRACKING_ENGINE", "classic")
+    with pytest.raises(sc.Unserializable, match="tracking settings"):
         _restore(sc, tmp_path / "a.npz")
 
 

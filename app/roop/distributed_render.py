@@ -796,6 +796,7 @@ def _open_workspace(root: Path, identity: dict) -> dict:
 
 def _clear_workspace(root: Path) -> None:
     """Our own files only; the folder goes when nothing else is in it."""
+    shutil.rmtree(root / "tracks", ignore_errors=True)
     for path in [*_chunk_files(root), *(root / name for name in ("concat.txt", "joined.mp4", "journal.json"))]:
         _discard(path)
     try:
@@ -949,7 +950,58 @@ def _render_distributed(project_path: str, output: str, target_seconds: float | 
         containers[int(index)] = str(root / entry["file"])
     if journal["chunks"]:
         print(f"[Distributed] {len(journal['chunks'])} of {len(chunks)} chunk(s) are already rendered", flush=True)
-    work = _Dispatch([c for c in chunks if not containers[c.index]], slots[:n_workers])
+    todo = [c for c in chunks if not containers[c.index]]
+    first_frame = chunks[0].start_frame - chunks[0].pre_roll
+    tracks = root / "tracks"
+
+    def child_env(device: str) -> dict:
+        env = os.environ.copy()
+        if lean:
+            for name, value in LEAN_POOL_ENV.items():
+                env.setdefault(name, value)        # an exported value is the user's choice
+        env["CUDA_VISIBLE_DEVICES"] = device
+        # NVML (and nvidia-smi) number GPUs in PCI order; make CUDA agree, so any integer index means one card.
+        env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["ROOP_RUNTIME_LEASE_HOLDER"] = str(os.getpid())
+        return env
+
+    def track_whole_clip() -> bool:
+        """Stage 1 and 2 once for all chunks: nobody is tracked twice, and a person does not change at a seam."""
+        record = tracks / "tracks.json"
+        if record.is_file():
+            return "stage2" in json.loads(record.read_text(encoding="utf-8"))
+        whole = Chunk(len(chunks), first_frame, chunks[-1].end_frame + chunks[-1].post_roll,
+                      (chunks[0].decode or chunks[0]).start_time, chunks[-1].end_time,
+                      (chunks[0].decode or chunks[0]).first_packet_hash)
+        sliced, project = str(root / "chunk_tracks_source.mp4"), str(root / "chunk_tracks.roop")
+        tracks.mkdir(exist_ok=True)
+        t_tracks = time.perf_counter()
+        try:
+            copy_slice(source, whole, codec, sliced)
+            _project_for_chunk(document, project_path, sliced, whole, str(root / "chunk_tracks_unused.mp4"), project)
+            project_render.authorize_chunk(parent, project, cfg)
+            _run(_child_command(project, str(root / "chunk_tracks_unused.mp4")),
+                 env={**child_env(slots[0]), "ROOP_RESUME": "0", "ROOP_DISTRIBUTED_TRACKS": f"write:0:{tracks}"},
+                 cwd=str(_APP_DIR), log_path=str(root / "chunk_tracks.log"), stop=stop)
+        except ChildFailed as exc:
+            _swallowed("roop/distributed_render.py:tracks", exc, "it always stops before the swap; the files decide")
+        except PermissionError as exc:
+            raise RuntimeError(f"the clip could not be tracked: {exc}") from exc
+        finally:
+            _discard_checkpoint(project)
+            for path in (sliced, project, root / "chunk_tracks_unused.mp4"):
+                _discard(path)
+        try:
+            done = "stage2" in json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            done = False
+        if not done:
+            record.write_text("{}", encoding="utf-8")            # tried: a render that is started again does not
+        print(f"[Distributed] the whole clip is tracked once, in {time.perf_counter() - t_tracks:.0f} s" if done else
+              f"[Distributed] no shared tracks (see {root / 'chunk_tracks.log'}); each chunk tracks its own part",
+              flush=True)
+        return done
 
     def render_chunk(device: str, chunk: Chunk, attempt: str) -> None:
         sliced, rendered = str(root / f"{attempt}_source.mp4"), str(root / f"{attempt}_render.mp4")
@@ -963,15 +1015,10 @@ def _render_distributed(project_path: str, output: str, target_seconds: float | 
                 raise PermissionError("the video changed while it was being rendered")
             _project_for_chunk(document, project_path, sliced, chunk, rendered, child_project)
             project_render.authorize_chunk(parent, child_project, cfg)
-            env = os.environ.copy()
-            if lean:
-                for name, value in LEAN_POOL_ENV.items():
-                    env.setdefault(name, value)        # an exported value is the user's choice
-            env["CUDA_VISIBLE_DEVICES"] = device
-            # NVML (and nvidia-smi) number GPUs in PCI order; make CUDA agree, so any integer index means one card.
-            env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-            env["PYTHONIOENCODING"] = "utf-8"
-            env["ROOP_RUNTIME_LEASE_HOLDER"] = str(os.getpid())
+            env = child_env(device)
+            if shared:
+                offset = chunk.start_frame - chunk.pre_roll - first_frame
+                env["ROOP_DISTRIBUTED_TRACKS"] = f"read:{offset}:{tracks}"
             if chunk.pre_roll or chunk.post_roll:
                 env["ROOP_DISTRIBUTED_EMIT"] = f"{chunk.pre_roll}:{chunk.pre_roll + chunk.frames}"
                 env["ROOP_RESUME"] = "0"  # writer cursor is relative to the emitted window
@@ -1015,6 +1062,9 @@ def _render_distributed(project_path: str, output: str, target_seconds: float | 
             else:
                 work.done(slot, chunk)
 
+    follows = (document.get("settings") or {}).get("temporal_detection", getattr(cfg, "temporal_detection", True))
+    shared = len(chunks) > 1 and bool(todo) and bool(follows) and track_whole_clip()
+    work = _Dispatch(todo, slots[:n_workers])
     threads = [threading.Thread(target=worker, args=(slot,), daemon=True) for slot in range(n_workers)]
     t_render = time.perf_counter()
     try:

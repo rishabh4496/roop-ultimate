@@ -109,6 +109,42 @@ def test_with_no_source_at_all_everybody_is_a_target():
     assert ids(shot, TARGET) == [1, 2]
 
 
+# ── only where it matters (tracking_speed_mode: adaptive_fast) ───────────────────────────────────────────────
+def test_somebody_near_or_a_lost_face_is_followed_and_the_rest_of_the_shot_is_not():
+    def x(f):                                # Ben comes to Anna's side around frame 300 and leaves again
+        return 210 + 40 * max(0, abs(f - 300) - 10)
+    faces = {f: [face(1, 100), face(2, x(f), BEN)] for f in range(1000)}
+    for f in range(700, 706):
+        faces[f][0] = face(1, 100, _interpolated=True)          # the finder lost Anna here
+    del faces[800]
+    bindings = {1: (0, ANNA), 2: (None, BEN)}
+    shots = sr.shots_from_tracks(faces, bindings, None, 1000, everywhere=False)
+    kept = {f for s in shots for f in range(s[0], s[1] + 1)}
+    assert set(range(290, 311)) | set(range(700, 706)) | {800} <= kept and len(kept) < 250
+    assert ids(shots[0], BYSTANDER) == [2] and ids(shots[1], BYSTANDER) == []      # nobody is near at frame 700
+    for first, last, people, seeds in shots:
+        for person in people:
+            assert any(s.person_id == person.id and first <= s.frame <= last for s in seeds)
+    assert len(sr.shots_from_tracks(faces, bindings, None, 1000)) == 1             # the mask engine needs every frame
+
+
+def test_nothing_is_followed_when_nothing_is_in_doubt():
+    faces = {f: [face(1, 100), face(2, 900, BEN)] for f in range(200)}
+    assert sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN)}, None, 200, everywhere=False) == []
+
+
+def test_a_stretch_reaches_to_the_next_clear_frame_of_everybody_in_it():
+    faces = {f: [face(1, 100), face(2, 130 if f < 60 else 2000, BEN)] for f in range(400)}
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN)}, None, 400, everywhere=False)
+    assert shot[0] == 0 and 60 <= shot[1] < 200 and ids(shot, BYSTANDER) == [2]
+
+
+def test_somebody_the_finder_loses_while_they_touch_is_followed_on():
+    faces = {f: [face(1, 100)] + ([face(2, 215, BEN)] if 200 <= f < 260 else []) for f in range(400)}
+    (shot,) = sr.shots_from_tracks(faces, {1: (0, ANNA), 2: (None, BEN)}, None, 400, everywhere=False)
+    assert shot[:2] == (0, 399) and ids(shot, BYSTANDER) == [2]
+
+
 # ── from where ───────────────────────────────────────────────────────────────────────────────────────────────
 def test_guessed_and_covered_boxes_are_no_starting_points():
     faces = {0: [face(1, 100, _interpolated=True)], 1: [face(1, 100, _coasted=True)],
@@ -137,6 +173,50 @@ def test_without_tracks_the_ranges_or_the_clip_are_followed():
     assert sr.spans_without_tracks([(0, 4), (8, 30), (50, 60)], 12) == [(0, 4), (8, 11)]
     assert sr.spans_without_tracks(None, 20) == [(0, 19)]
     assert sr.frames_to_look_at(10, 12) == [10, 11, 12]
+
+
+# ── a target the finder lost in a hug, whom SAM 2 still sees ─────────────────────────────────────────────────
+def hug(gone=range(20, 60), drift=0.0, ben_x=190, seen_x=None, coasted=(), turn=0):
+    """Anna moves `drift` a frame; Ben stands at `ben_x`; the finder has no Anna on `gone`, SAM 2 has."""
+    five = np.array([[30, 40], [70, 40], [50, 65], [34, 90], [66, 90]], float)
+    faces, masks = {}, {}
+    for f in range(80):
+        x = 100 + drift * (f - 19 if f > 19 else 0)
+        kps = five + [x, 100] + (np.array([[0, 0], [0, 0], [turn, 0], [0, 0], [0, 0]]) if f >= 60 else 0)
+        faces[f] = [face(2, ben_x, BEN)] + ([] if f in gone else [face(1, x, kps=kps)])
+        box = np.array([x, 100, x + 100, 220.0])
+        masks[f] = {1: TrackedFace(f, 1, TARGET, 0, box, 0.9, False, f in coasted, rle_encode(np.ones((4, 4), bool))),
+                    2: TrackedFace(f, 2, BYSTANDER, None, np.array([ben_x, 100, ben_x + 100, 220.0]), 0.9, False, False,
+                                   rle_encode(np.ones((4, 4), bool)))}
+    return faces, {1: (0, ANNA), 2: (None, BEN)}, masks
+
+
+def test_a_target_lost_in_a_hug_is_found_again_where_sam2_saw_them():
+    faces, sources, masks = hug(drift=0.5)
+    for f in range(30, 40):                                              # a sway the straight line does not know
+        masks[f][1].box[[0, 2]] += 12
+    lost = sr.lost_in_contact(faces, sources, None, 80, masks)
+    assert [x.frame for x in lost] == list(range(20, 60))
+    assert all(x.before is faces[19][1] and x.after is faces[60][1] for x in lost)
+    assert np.allclose([x.shift[0] for x in lost], [12 if 30 <= x.frame < 40 else 0 for x in lost])
+    assert lost[0].share == pytest.approx(1 / 41)
+
+
+@pytest.mark.parametrize("why, change", [
+    ("nobody is near: they may have turned away, which SAM 2 does not know", dict(ben_x=600)),
+    ("SAM 2 lost them for a moment too", dict(coasted=(40,))),
+    ("they come back facing elsewhere", dict(turn=25)),
+])
+def test_a_lost_target_stays_lost_when(why, change):
+    faces, sources, masks = hug(**change)
+    assert sr.lost_in_contact(faces, sources, None, 80, masks) == [], why
+
+
+def test_a_lost_target_is_not_carried_over_a_cut_or_a_long_absence():
+    faces, sources, masks = hug()
+    assert sr.lost_in_contact(faces, sources, {40}, 80, masks) == []
+    del masks[30]                                                        # not followed there
+    assert sr.lost_in_contact(faces, sources, None, 80, masks) == []
 
 
 # ── what is kept, and its use in the render ──────────────────────────────────────────────────────────────────

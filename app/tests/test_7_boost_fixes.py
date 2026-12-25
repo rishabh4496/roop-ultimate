@@ -145,6 +145,23 @@ class TestBoostFixes(unittest.TestCase):
             mock_gc.assert_called_once()
             self.assertTrue(pm._replay_analysis_released)
 
+    def test_a_resumed_render_measures_turned_faces_with_the_models_of_an_unbroken_one(self):
+        from roop.ProcessMgr import ProcessMgr
+        import roop.globals
+        pm = ProcessMgr(progress=MagicMock())
+        pm._temporal_mode, pm._temporal_faces, pm._temporal_covered = True, {0: []}, 100
+        order = []
+        with patch('roop.face_util.release_face_analyser_aux', side_effect=lambda: order.append('drop')), \
+             patch('roop.face_util.shrink_analysis_pools',
+                   side_effect=lambda n: order.append('one') or {'analyser': 0, 'detectors': 0}), \
+             patch('roop.face_util._ensure_face_analyser', side_effect=lambda: order.append('build')), \
+             patch.object(roop.globals, 'autorotate_faces', True):
+            pm._release_replayed_analysis(100, restored=True)
+            self.assertEqual(order[:3], ['one', 'build', 'drop'])
+            order.clear()
+            pm._release_replayed_analysis(100)
+            self.assertNotIn('build', order)
+
     def test_fix3_inplace_face_analyser_threshold(self):
         """Fix 3: Mutate det_thresh in-place on existing pool without rebuilding TRT sessions."""
         fake_fa1 = MagicMock()

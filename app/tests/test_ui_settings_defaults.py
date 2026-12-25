@@ -26,6 +26,8 @@ import os
 import re
 import unittest
 
+from roop import tracking_config
+
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(os.path.dirname(APP), 'react-ui', 'src')
 SETTINGS_JSX = os.path.join(SRC, 'components', 'Settings.jsx')
@@ -55,6 +57,8 @@ class SettingsBindings(unittest.TestCase):
                                'the binding helper must have been renamed')
 
         declared = set(DECLARED.findall(_read(SETTINGS_PY)))
+        if 'in tracking_config.DEFAULTS.items():' in _read(SETTINGS_PY):     # read there in one loop
+            declared |= set(tracking_config.DEFAULTS)
         self.assertTrue(declared, 'parsed no defaults out of settings.py')
 
         missing = sorted(bound - declared)

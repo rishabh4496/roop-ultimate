@@ -1079,11 +1079,10 @@ class BatchProcessingMixin:
                 if sam2_p is not None and not is_awebp:
                     self._run_sam2_prepass(sam2_p, source_video, frame_start, frame_end, frame_count)
                 if not _stage2_restored and not is_awebp:
-                    self._run_point_stage(source_video, frame_start, frame_count, sam2_p)
-                    self._run_lock_stage(frame_start, frame_count, sam2_p)
+                    self._solve_tracks(source_video, frame_start, frame_end, frame_count, sam2_p)
                     # Recorded as soon as the faces are final. Only a COMPLETE pre-pass is recorded: a
                     # Stop ends the scan early (`processing` goes false) and a short scan is partial.
-                    if (_stage_cache is not None and sam2_p is None and self._points_mode != 'failed'
+                    if (_stage_cache is not None and sam2_p is None and 'failed' not in (self._points_mode, self._sam2_ran)
                             and self._temporal_mode and self._temporal_faces and roop.globals.processing):
                         if _stage_cache.save_stage2(self, frame_start=frame_start, frame_count=frame_count):
                             # Recorded AFTER stage2 (recording stage2 drops a trajectory; this puts the new one in).
@@ -1103,7 +1102,7 @@ class BatchProcessingMixin:
                                     and self.options.swap_mode in ("selected", "selected_multi")
                                     and len(self.target_face_datas) > 0)
                 self._log_memory_stage('phase3:temporal-prepass-complete')
-                self._release_replayed_analysis(frame_count)
+                self._release_replayed_analysis(frame_count, restored=_stage2_restored)
             except Exception as e:
                 if is_fatal_cuda_error(e):
                     raise
@@ -1157,6 +1156,9 @@ class BatchProcessingMixin:
                 _st.leave(_st.STAGE_2_ACTIVE_PREPASS, ok=not _prepass_failed)
             print("[Pipeline] Pre-Pass complete.\n", flush=True)
 
+        if getattr(_stage_cache, 'tracks_only', False):
+            print('[Pipeline] Stage 1 and 2 are done; the chunks render the rest', flush=True)
+            roop.globals.processing = False         # from here on this is an ordinary stop
         self._log_memory_stage('phase4:before-main-processing')
         _bp.set_phase('main')
         _main_lbl = "3/3" if (_sparse_active and _prepass_active) else ("2/2" if (_sparse_active or _prepass_active) else "Main")
