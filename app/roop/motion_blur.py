@@ -310,3 +310,68 @@ class MotionBlurHarmonizer:
                 self._states.clear()
             else:
                 self._states.pop(track_id, None)
+
+
+# ── blur a swap as far as the picture is blurred (tracking stage 5B) ─────────────────────────────────
+SHUTTER = 0.5                    # of the time between two frames the usual camera exposes
+BLUR_FROM, BLUR_FULL = 0.85, 0.35        # sharpness against the face's usual one: no blur above, all of it below
+MEASURE = 256                    # picture pixels a side that the two sharpnesses are compared on
+
+
+def shutter_kernel(u: float, v: float, max_kernel_size: int = DEFAULT_MAX_KERNEL_SIZE) -> np.ndarray:
+    """A line of (u, v) pixels as a kernel that changes smoothly with its length; `construct_motion_blur_kernel`
+    rounds the ends to whole pixels, which would show as steps from frame to frame."""
+    length = float(np.hypot(u, v))
+    most = float(max_kernel_size - 3)
+    if length > most:
+        u, v, length = u * most / length, v * most / length, most
+    half = int(np.ceil(length / 2)) + 1
+    t = np.linspace(-0.5, 0.5, 4 * half + 1)
+    x, y = t * u + half, t * v + half
+    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+    x0, y0 = np.minimum(x0, 2 * half - 1), np.minimum(y0, 2 * half - 1)
+    fx, fy = x - x0, y - y0
+    kernel = np.zeros((2 * half + 1, 2 * half + 1), np.float32)
+    for dx, dy, share in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+        np.add.at(kernel, (y0 + dy, x0 + dx), share)
+    return kernel / kernel.sum()
+
+
+def line_blur(img: np.ndarray, u: float, v: float) -> np.ndarray:
+    """`img` under `shutter_kernel(u, v)`. A long line is a short one over a few shifted copies, which is several times
+    faster than one large kernel."""
+    longest = DEFAULT_MAX_KERNEL_SIZE - 3
+    shrink = min(1.0, longest / max(float(np.hypot(u, v)), 1e-6))
+    u, v = u * shrink, v * shrink
+    copies = max(int(np.ceil(np.hypot(u, v) / 7.0)), 1)
+    out = short = apply_motion_blur(img, shutter_kernel(u / copies, v / copies))
+    if copies > 1:
+        out = np.zeros_like(short)
+        for at in (np.arange(copies) - (copies - 1) / 2) / copies:
+            move = np.float32([[1, 0, at * u], [0, 1, at * v]])
+            cv2.add(out, cv2.warpAffine(short, move, short.shape[1::-1], flags=cv2.INTER_LINEAR,
+                                        borderMode=cv2.BORDER_REPLICATE), dst=out)
+        out *= 1.0 / copies
+    return out
+
+
+def follow_motion(swap: np.ndarray, plate: np.ndarray, matte: np.ndarray, velocity: Tuple[float, float],
+                  sharpness: float) -> np.ndarray:
+    """`swap` blurred along `velocity` (picture pixels a frame), as far as the exposure explains and no further than
+    `plate` itself is: a swap that came out soft already stays as it is. All three cover the same picture area."""
+    smeared = min(max((BLUR_FROM - sharpness) / (BLUR_FROM - BLUR_FULL), 0.0), 1.0)
+    u, v = (SHUTTER * smeared * float(x) for x in velocity)
+    if np.hypot(u, v) < 0.5:
+        return swap
+    h, w = swap.shape[:2]
+    y, x = max(0, (h - MEASURE) // 2), max(0, (w - MEASURE) // 2)
+    part = np.s_[y:y + MEASURE, x:x + MEASURE]
+    inside = cv2.erode((matte.reshape(h, w)[part] > 0.8).astype(np.uint8), np.ones((3, 3), np.uint8))
+    if cv2.countNonZero(inside) < 64:
+        return swap
+    detail = [cv2.meanStdDev(cv2.Laplacian(np.ascontiguousarray(p[part][..., 1], np.float32), cv2.CV_32F),
+                             mask=inside)[1][0, 0] for p in (swap, plate)]
+    too_sharp = min(max(2.0 * (detail[0] / max(detail[1], 1e-3) - 1.0), 0.0), 1.0)      # all of it from 1.5 times on
+    if np.hypot(u, v) * too_sharp < 0.5:
+        return swap
+    return line_blur(swap, u * too_sharp, v * too_sharp)

@@ -40,6 +40,8 @@ from collections import OrderedDict
 from concurrent.futures import Future, TimeoutError as _FutureTimeout
 from typing import Any, Callable, Dict, Hashable, List, Optional
 
+import numpy as np
+
 from roop.degrade import swallowed as _swallowed
 
 CACHE_FRAMES = 32
@@ -275,3 +277,56 @@ class InteractiveFramePreviewProvider:
             job.future.set_exception(outcome[1])
         else:
             job.future.set_result(outcome[0])
+
+
+# ── what the render settled for a frame (tracking stage 5B) ──────────────────────────────────────────
+def rendered_faces(path: str, frame: int) -> List[Dict[str, Any]]:
+    """What tracking settled for every face of preview frame `frame` (counted from 1) of the clip `path`: its place,
+    opacity, cut-outs and what else the render paints it by, and the `source` it got (-1 = left alone, None = the render
+    did not get there) when the `people` were chosen. Empty when the last render was of another clip or part."""
+    from roop import trajectory_cache as _tc
+    cache = _tc.active()
+    if cache is None or not len(cache) or cache.meta.get("source") is None or cache.meta["source"] != _tc.source_id(path):
+        return []
+    out, painted = [], cache.painted.get(int(frame) - 1)
+    for row in cache.at(int(frame) - 1):
+        note = cache.notes.get((int(row["frame"]), int(row["track"])), {})
+        fields = {key: note[key] for key in _tc.NOTES if note.get(key) is not None}
+        fields.update(kps=np.array(row["kps"]), bbox=np.array(row["bbox"]), _track_id=int(row["track"]), _stage2_geometry=True)
+        if row["opacity"] < 1.0:
+            fields["swap_weight"] = float(row["opacity"])
+        cut = cache.cutout(row)
+        if cut is not None:
+            fields["_front_cutout"] = np.array(cut)
+        out.append({"fields": fields, "face": note if "kps" in note else None, "people": cache.people,
+                    "source": None if painted is None else painted.get(int(row["track"]), -1)})
+    return out
+
+
+def as_rendered(faces: List[Any], tracked: List[Dict[str, Any]]) -> List[Any]:
+    """The faces a preview found, each with what the render settled for it, and the ones only tracking found."""
+    from roop import trajectory_cache as _tc
+    if not tracked:
+        return faces
+    out = []
+    pairs = sorted(((_tc._overlap(f["bbox"], t["fields"]["bbox"]), i, j) for i, f in enumerate(faces)
+                    for j, t in enumerate(tracked)), reverse=True)
+    whose: Dict[int, int] = {}
+    for share, i, j in pairs:
+        if share > 0.3 and i not in whose and j not in whose.values():
+            whose[i] = j
+    for i, face in enumerate(faces):
+        if i in whose:
+            fields = tracked[whose[i]]["fields"]
+            move = _tc.similarity_matrices(np.asarray(face["kps"])[None], fields["kps"])[0]
+            face = type(face)(face)
+            for key in ("landmark_2d_106", "landmark_3d_68") if np.isfinite(move).all() else ():
+                if face.get(key) is not None:
+                    outline = np.array(face[key], np.float32)
+                    outline[:, :2] = outline[:, :2] @ move[:, :2].T + move[:, 2]
+                    face[key] = outline
+            for key, value in fields.items():
+                face[key] = value
+        out.append(face)
+    return out + [type(t["face"])(t["face"]) for j, t in enumerate(tracked)
+                  if t["face"] is not None and j not in whose.values()]

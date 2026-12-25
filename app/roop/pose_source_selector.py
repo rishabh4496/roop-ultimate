@@ -414,3 +414,27 @@ def annotate_face_pose(face, frame_shape=None):
 __all__ = ["PoseEstimate", "SourceSelection", "annotate_face_pose",
            "estimate_target_pose", "expression_from_landmarks",
            "score_source_entry", "select_pose_aware_source"]
+
+
+def steady_pose(pose, frozen, deadband, starts=()):
+    """The head angles a source face is chosen by, per frame of one track (tracking stage 5B).
+
+    `pose` (N, 3) follows the head only once it is `deadband` degrees away and stands still while `frozen` (covered or
+    smeared) or unknown, so a head at the border between two source faces cannot make them alternate. `starts`: rows at
+    which a new run begins. A run that starts frozen takes its first clear angles. A deadband of 0 changes nothing."""
+    pose = np.asarray(pose, float)
+    if deadband <= 0:
+        return pose
+    out, usable = pose.copy(), np.isfinite(pose).all(1)
+    clear = usable & ~np.asarray(frozen, bool)
+    edges = [0, *sorted(int(s) for s in starts if 0 < int(s) < len(pose)), len(pose)]
+    for a, b in zip(edges, edges[1:]):
+        first = next((i for some in (clear, usable) for i in range(a, b) if some[i]), None)
+        if first is None:
+            continue
+        held = pose[first]
+        for i in range(a, b):
+            if clear[i]:
+                held = np.clip(held, pose[i] - deadband, pose[i] + deadband)
+            out[i] = held
+    return out

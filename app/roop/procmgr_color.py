@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 import roop.globals
+from roop import foreground_cutout, temporal_color
 from roop.appearance_conditioning import VERY_DARK, _soft_mask
 
 # Per-thread work buffers for `_color_transfer_lct`: (float32 in, float32 out, uint8 out) per crop
@@ -328,8 +329,17 @@ class ColorTransferMixin:
         out = face + s * high_freq * core * skin_gate + dark_spot_layer
         return np.clip(out, 0, 255).astype(np.uint8)
 
+    @staticmethod
+    def _cover_of(target, face, M):
+        """What covers the face in the crop `target`; None = nothing, its colours are measured as they are."""
+        tone = face.get('_clean_tone') if isinstance(face, dict) else None
+        if tone is None or target.ndim != 3 or target.dtype != np.uint8:
+            return None
+        return temporal_color.find_cover(target, tone, face['_clean_weight'], face['kps'], M,
+                                         foreground_cutout.over_crop(face, np.asarray(M) * (64 / target.shape[1]), 64))
+
     def apply_color_transfer(self, source, target, appearance=None,
-                             conditioned_strength=None):
+                             conditioned_strength=None, cover=None):
         """Match the swapped crop's color/lighting to the original target crop.
 
         `source` = swapped face crop, `target` = original aligned crop (the
@@ -344,6 +354,9 @@ class ColorTransferMixin:
                  NON-Gaussian color distribution, which rct/lct/mkl cannot.
                  Materially more expensive than the other three — see
                  _color_transfer_idt.
+
+        `cover`: what covers the face (temporal_color.find_cover), with `target` = `cover.target`. It is left out of
+        what is measured on the swap too, of which only rct, lct and mkl can apply a map to pixels it was not read from.
         """
         mode = getattr(roop.globals, 'color_transfer_mode', 'rct')
         controls_active = (
@@ -371,17 +384,21 @@ class ColorTransferMixin:
                          and appearance is not None)):
                 return source
 
+        measured, aim = None, target
+        if cover is not None and mode not in ('none', 'idt'):
+            measured = temporal_color.without_cover(cover, source)
+            aim = cv2.resize(target, measured.shape[1::-1], interpolation=cv2.INTER_NEAREST)     # at the same pixels
         if mode == 'none':
             out = source
         elif mode == 'lct':
-            out = self._color_transfer_lct(source, target)
+            out = self._color_transfer_lct(source, aim, measured)
         elif mode == 'mkl':
-            out = self._color_transfer_mkl(source, target)
+            out = self._color_transfer_mkl(source, aim, measured)
         elif mode == 'idt':
             out = self._color_transfer_idt(source, target)
         else:
             # Default: rct (LAB mean/std).
-            out = self._color_transfer_rct(source, target)
+            out = self._color_transfer_rct(source, aim, measured)
 
         out = self._apply_skin_photometric_controls(out, target)
         out = self._apply_directional_and_specular_lighting(out, target)
@@ -395,12 +412,13 @@ class ColorTransferMixin:
                 out, target, appearance, strength)
         return out
 
-    def _color_transfer_rct(self, source, target):
+    def _color_transfer_rct(self, source, target, measured=None):
         """Legacy LAB mean/std transfer kept as a named internal path."""
 
         source = cv2.cvtColor(source, cv2.COLOR_BGR2LAB).astype("float32")
         target = cv2.cvtColor(target, cv2.COLOR_BGR2LAB).astype("float32")
-        source_mean, source_std = cv2.meanStdDev(source)
+        source_mean, source_std = cv2.meanStdDev(
+            source if measured is None else cv2.cvtColor(measured, cv2.COLOR_BGR2LAB).astype("float32"))
         target_mean, target_std = cv2.meanStdDev(target)
         source_mean = source_mean.reshape(1, 1, 3)
         source_std  = np.maximum(source_std.reshape(1, 1, 3), 1.0)  # guard near-zero
@@ -492,7 +510,7 @@ class ColorTransferMixin:
         except (cv2.error, TypeError, ValueError, FloatingPointError):
             return source
 
-    def _color_transfer_lct(self, source, target):
+    def _color_transfer_lct(self, source, target, measured=None):
         """Linear (covariance-whitening) color transfer in LAB. Whitens the
         swapped crop's color distribution and re-colors it with the target's
         mean+covariance — corrects hue casts a per-channel scale leaves behind.
@@ -521,8 +539,9 @@ class ColorTransferMixin:
         # original 16k design note, making this twice-per-face stage needlessly
         # expensive. The source keeps its whole LAB image for the final transform;
         # the target is only ever read at the sampled pixels.
-        s_sub = s_lab.reshape(-1, 3)[::16].astype(np.float32)
-        t_sub_bgr = np.ascontiguousarray(target.reshape(-1, 3)[::16]).reshape(-1, 1, 3)
+        s_sub = (s_lab.reshape(-1, 3)[::16] if measured is None else
+                 cv2.cvtColor(measured, cv2.COLOR_BGR2LAB).reshape(-1, 3)).astype(np.float32)
+        t_sub_bgr = np.ascontiguousarray(target.reshape(-1, 3)[::16 if measured is None else 1]).reshape(-1, 1, 3)
         t_sub = cv2.cvtColor(t_sub_bgr, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
         s_mean, t_mean = s_sub.mean(0), t_sub.mean(0)
         eps = np.eye(3, dtype=np.float32) * 1e-4
@@ -552,15 +571,16 @@ class ColorTransferMixin:
         np.copyto(out_u8, out_f, casting='unsafe')          # truncation, as .astype(np.uint8)
         return cv2.cvtColor(out_u8, cv2.COLOR_LAB2BGR)
 
-    def _color_transfer_mkl(self, source, target):
+    def _color_transfer_mkl(self, source, target, measured=None):
         """Monge-Kantorovitch linear color transfer in BGR (Pitié & Kokaram).
         Maps the source's Gaussian color distribution onto the target's — a
         symmetric, artifact-resistant full second-order match."""
         s = source.astype(np.float32).reshape(-1, 3)
+        m = s if measured is None else measured.astype(np.float32).reshape(-1, 3)
         t = target.astype(np.float32).reshape(-1, 3)
-        s_mean, t_mean = s.mean(0), t.mean(0)
+        s_mean, t_mean = m.mean(0), t.mean(0)
         eps = np.eye(3, dtype=np.float32) * 1e-4
-        Cs = np.cov(s, rowvar=False).astype(np.float32) + eps
+        Cs = np.cov(m, rowvar=False).astype(np.float32) + eps
         Ct = np.cov(t, rowvar=False).astype(np.float32) + eps
 
         ws, Vs = np.linalg.eigh(Cs)

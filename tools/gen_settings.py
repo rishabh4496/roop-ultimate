@@ -35,6 +35,8 @@ CATALOG_PATH = os.path.join(ROOT, "react-ui", "src", "components", "settingsCata
 DERIVED = {"hardware", "hardware_signature", "max_threads",
            "provider", "provider_requested", "provider_admitted", "provider_active"}
 SCHEMA_VERSION = 1
+# Limits the settings page enforces; the reader (roop/tracking_config.py) clamps to the same.
+RANGES = {"source_angle_hysteresis_deg": {"minimum": 0, "maximum": 20, "step": 0.5}}
 
 
 def _defaults():
@@ -63,6 +65,7 @@ def build_schema():
         else:
             entry["default"] = value
         entry["type"] = type(value).__name__ if value is not None else "null"
+        entry.update(RANGES.get(key, {}))
         if key in ui:
             entry["ui"] = {"label": ui[key][0], "section": ui[key][1]}
         if key in env:

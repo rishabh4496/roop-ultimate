@@ -580,3 +580,27 @@ class ContactHysteresis:
         self.in_contact = target
         self._last_switch = pts_s
         return self.in_contact
+
+
+# ── which of two touching people is nearer ──────────────────────────────────────────────────────────
+CLEAR_SHARE = 0.2            # of the pixels both faces reach, how many more one must own. Cheek to cheek it is under 0.15
+CLEAR_POINTS = 0.25          # how much more of one face's tracked points must be visible
+ORDER_WINDOW = 5             # frames that vote
+
+
+def front_order(share, visible, size):
+    """Is the first of two people in front, per frame of one contact. NaN = not known.
+
+    `share`: -1 to 1, who owns the pixels where the two faces meet (the first: above 0). `visible`: the visible share
+    of the first one's tracked points minus the second one's; whose points vanish at the contact is behind. Where
+    neither is clear the last clear answer holds, also backwards at the start. `size`: log2 of the first face's area
+    over the second one's, for a contact that is never clear."""
+    share, visible, size = (np.asarray(v, float) for v in (share, visible, size))
+    vote = np.where(np.abs(np.nan_to_num(share)) > CLEAR_SHARE, np.sign(np.nan_to_num(share)),
+                    np.where(np.abs(np.nan_to_num(visible)) > CLEAR_POINTS, np.sign(np.nan_to_num(visible)), 0.0))
+    clear = np.flatnonzero(vote)
+    if not len(clear):
+        return np.full(len(vote), bool(np.nanmedian(size) >= 0) if np.isfinite(size).any() else True)
+    held = vote[clear[np.maximum(np.searchsorted(clear, np.arange(len(vote)), side="right") - 1, 0)]]
+    half = ORDER_WINDOW // 2
+    return np.convolve(np.pad(held, half, mode="edge"), np.ones(ORDER_WINDOW), mode="valid") > 0

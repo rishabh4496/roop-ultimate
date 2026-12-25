@@ -63,6 +63,11 @@
     "bystander_foreground_cutout",
     "sam2_tracker_model",
     "flow_backend",
+    "contact_zorder_solver",
+    "occlusion_safe_color_lock",
+    "velocity_matched_motion_blur",
+    "continuous_enhancer_attenuation",
+    "source_angle_hysteresis_deg",
     "process_priority",
     "output_image_format",
     "output_video_format",
@@ -1893,6 +1898,69 @@
       },
       "env": {
         "var": "ROOP_SAM2_TRACKER_MODEL",
+        "kind": "value"
+      }
+    },
+    "contact_zorder_solver": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Solve who is in front",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_CONTACT_ZORDER",
+        "kind": "bool"
+      }
+    },
+    "occlusion_safe_color_lock": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Keep skin colour when covered",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_OCCLUSION_COLOR_LOCK",
+        "kind": "bool"
+      }
+    },
+    "velocity_matched_motion_blur": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Match motion blur",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_VELOCITY_MOTION_BLUR",
+        "kind": "bool"
+      }
+    },
+    "continuous_enhancer_attenuation": {
+      "default": true,
+      "type": "bool",
+      "ui": {
+        "label": "Fade the enhancer smoothly",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_ENHANCER_ATTENUATION",
+        "kind": "bool"
+      }
+    },
+    "source_angle_hysteresis_deg": {
+      "default": 6.0,
+      "type": "float",
+      "minimum": 0,
+      "maximum": 20,
+      "step": 0.5,
+      "ui": {
+        "label": "Source angle steadiness (degrees)",
+        "section": "Identity & tracking"
+      },
+      "env": {
+        "var": "ROOP_SOURCE_ANGLE_HYSTERESIS",
         "kind": "value"
       }
     },

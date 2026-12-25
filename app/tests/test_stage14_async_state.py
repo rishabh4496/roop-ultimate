@@ -347,7 +347,7 @@ class PreviewResponses(Stage14Base):
         a1 = self.a_people[0]
         seen = {}
 
-        def fake_live_swap(frame, options, input_facesets=None):
+        def fake_live_swap(frame, options, input_facesets=None, tracked=None):
             seen["request"] = options.processing_request
             seen["facesets"] = input_facesets
             return frame

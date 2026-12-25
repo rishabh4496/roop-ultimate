@@ -13,8 +13,10 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 import numpy as np
 
 from roop import tracking_config
+from roop.enhance_blend import steady_sharpness
 from roop.identity_lock import verification_frozen
 from roop.point_stage import _inside
+from roop.pose_source_selector import steady_pose
 from roop.sam2_runs import people_in_shots
 from roop.samurai_sentry import TARGET, rle_decode
 from roop.temporal_smoother import BidirectionalRTSSmoother, frame_quality
@@ -26,6 +28,14 @@ STATE, PRESENCE, FROZEN = "_swap_state", "_swap_presence", "_verify_frozen"
 ANCHORS = "_visible_anchors"      # share of the 24 tracked points that were visible, where they were tracked
 FOLLOWED = 0.25                  # quality of a position that optical flow or a prediction made, not the finder
 LONGEST_BRIDGE = 15              # frames without a record the path is drawn through
+# stage 5B, for the render: how sharp the face is against its usual look (left out where it is), the way it moves in
+# pixels a frame, the angles its source face is chosen by, and its colours while it was clear with how far they count
+SHARPNESS, VELOCITY, SOURCE_POSE = "_sharpness", "_velocity", "_source_pose"
+TONE, CLEAN_TONE, CLEAN_WEIGHT = "_tone", "_clean_tone", "_clean_weight"
+SOFT = 0.85                      # sharpness below which a face counts as blurred at all
+COVERED, OVERLAPPED = 0.70, 0.10         # visible points below, share under another face above: colours are not its own
+UNSURE, SMEARED = 0.65, 0.60     # visible points and sharpness below which the source face is not changed
+SETTLE = 4.0                     # frames in which the clean colours come in before a cover, and let go after it
 
 
 def enabled() -> bool:
@@ -60,8 +70,9 @@ def apply(faces: Mapping[int, List[Any]], track_source_map: Mapping[Any, Any], c
     finally:
         for some in faces.values():
             for face in some:
-                face.pop(RAW, None)
-                getattr(face, "__dict__", {}).pop(RAW, None)         # a Face keeps every field twice
+                for key in (RAW, TONE):
+                    face.pop(key, None)
+                    getattr(face, "__dict__", {}).pop(key, None)     # a Face keeps every field twice
     return report
 
 
@@ -108,11 +119,13 @@ def _one(faces, first, last, person, seen, masks, points, mask_engine, sar, stal
     gated = tracking_config.current().gated
     frozen = verification_frozen(overlap, anchors[at], blur, yaw) if gated else np.zeros(len(frames), bool)
 
+    extra = _for_the_render(frames, records, made, blur, overlap, anchors[at], path, starts or ())
+
     out = []
     for i, (f, record) in enumerate(zip(frames, records)):
         k = at[i]
         values: Dict[str, Any] = {STATE: SwapState(line.states[k]).value,
-                                  FROZEN: bool(frozen[i] or record.get(FROZEN))}
+                                  FROZEN: bool(frozen[i] or record.get(FROZEN)), **extra[i]}
         if np.isfinite(presence[k]):
             values[PRESENCE] = float(presence[k])
         if np.isfinite(anchors[k]):
@@ -129,6 +142,48 @@ def _one(faces, first, last, person, seen, masks, points, mask_engine, sar, stal
         report.faded += "swap_weight" in values
         report.frozen += values[FROZEN]
         out.append((record, values))
+    return out
+
+
+def _for_the_render(frames, records, made, blur, overlap, anchors, path, starts) -> List[Dict[str, Any]]:
+    """Per record, what keeps the painted face steady (see SHARPNESS and the names after it)."""
+    now = tracking_config.current()
+    n = len(frames)
+    out: List[Dict[str, Any]] = [{} for _ in range(n)]
+    speed = np.zeros((n, 2)) if path is None else np.nan_to_num(path.state[:, 8:10])
+    covered = (anchors < COVERED) | (overlap > OVERLAPPED)
+    if now.motion_blur or now.enhancer_fade:
+        width = np.array([max(float(r["bbox"][2] - r["bbox"][0]), 1.0) for r in records])
+        slow = np.hypot(*speed.T) < 0.02 * width
+        # over a face that stands still it is the hand that is soft, not the picture
+        whole = np.full(frames[-1] - frames[0] + 1, np.nan)
+        whole[frames - frames[0]] = np.where(made | (covered & slow), np.nan, blur)
+        sharpness = steady_sharpness(whole)[frames - frames[0]]
+        for i in np.flatnonzero(sharpness < SOFT):
+            out[i][SHARPNESS] = float(sharpness[i])
+            if now.motion_blur:
+                out[i][VELOCITY] = (float(speed[i, 0]), float(speed[i, 1]))
+    if now.source_hold > 0:
+        pose = np.array([p or (np.nan,) * 3 for p in map(_pose, records)]) if path is None or path.pose is None else path.pose
+        runs = [i for i in range(1, n) if frames[i] in starts or frames[i] - frames[i - 1] != 1]
+        held = steady_pose(pose, (anchors < UNSURE) | (blur < SMEARED), now.source_hold, runs)
+        for i in np.flatnonzero(np.isfinite(held).all(1)):
+            out[i][SOURCE_POSE] = held[i].astype(np.float32)
+    if now.color_lock:
+        clear = np.array([r.get(TONE) is not None for r in records]) & ~made & ~covered
+        edges = np.flatnonzero(np.diff(np.r_[False, covered, False]))
+        for a, b in zip(edges[::2], edges[1::2]) if clear.any() else ():
+            # not the last ones before it, which the hand may already touch; without any, the first ones after it
+            before, after = np.flatnonzero(clear[:max(a - 2, 0)])[-6:], b + np.flatnonzero(clear[b:])[:6]
+            some = before if len(before) else after
+            if not len(some):
+                continue
+            tone = np.median([records[j][TONE] for j in some], axis=0).astype(np.uint8)
+            away = np.maximum(np.maximum(frames[a] - frames, frames - frames[b - 1]), 0)
+            weight = np.exp(-away / SETTLE)
+            for i in np.flatnonzero(weight > 0.02):
+                if weight[i] > out[i].get(CLEAN_WEIGHT, 0.0):
+                    out[i][CLEAN_TONE], out[i][CLEAN_WEIGHT] = tone, float(weight[i])
     return out
 
 

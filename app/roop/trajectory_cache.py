@@ -40,6 +40,11 @@ Nothing that needs bit-identity with `estimate_norm` may be fed from here.
 
 THE ACTIVE CACHE. `set_active` / `active` hold the cache of the job that is running (or the last one), cleared
 when a job begins, so the HUD never shows the previous clip's heads.
+
+THE PREVIEW (tracking stage 5B). `meta['source']` names the clip, and `notes` holds, in memory only, what else the
+render was told about a face (`NOTES`), or the whole record of a face the finder did not see. With both the Studio
+preview of a frame paints what the render paints (`preview_provider.rendered_faces`). The file does not need them: a
+resumed run reads its faces from Stage 2's own checkpoint and notes them again.
 """
 from __future__ import annotations
 
@@ -71,6 +76,8 @@ ROW_V1 = np.dtype([
 ROW = np.dtype(ROW_V1.descr + [("opacity", "<f4"), ("state", "u1"), ("anchors", "<f4"), ("cut", "<u4", (2,))])
 STATES = (None, "locked_clean", "locked_occluded", "locked_motion_blur", "exit_fading", "absent")    # SwapState
 _NO_CUTOUTS = np.zeros(0, np.uint32)
+
+NOTES = ("_side_cutout", "_contact", "_sharpness", "_velocity", "_source_pose", "_clean_tone", "_clean_weight")
 
 TEMPLATE = "arcface"
 TEMPLATE_SIZE = 112
@@ -143,11 +150,27 @@ def _flags_of(face: Any) -> int:
         | (FLAG_REUSE_FLOW_WARP if (has("_reuse_flow_warp") or has("reuse_flow_warp")) else 0)
 
 
+def source_id(path: Any) -> Optional[str]:
+    """Names a clip as it is now: another file, or this one after an edit, is another clip."""
+    try:
+        stat = os.stat(path)
+    except (OSError, TypeError, ValueError):
+        return None
+    what = "%s|%d|%d" % (os.path.normcase(os.path.abspath(path)), stat.st_size, stat.st_mtime_ns)
+    return hashlib.sha256(what.encode("utf-8")).hexdigest()[:24]
+
+
 def _get(face: Any, name: str):
     try:
         return face.get(name)
     except AttributeError:
         return getattr(face, name, None)
+
+
+def _overlap(a, b) -> float:
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    both = max(float(w), 0.0) * max(float(h), 0.0)
+    return both / max(float((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1])) - both, 1e-6)
 
 
 # ── the cache ───────────────────────────────────────────────────────────────────────────────────────
@@ -159,6 +182,9 @@ class TrajectoryCache:
         if rows.dtype != ROW:
             raise ValueError("trajectory rows have the wrong dtype")
         self.rows, self.cutouts = rows, cutouts
+        self.notes: Dict[Tuple[int, int], Any] = {}          # (frame, track): see NOTES
+        self.painted: Dict[int, Dict[int, Optional[int]]] = {}       # rendered frame: {track: the source it got}
+        self.people: Optional[str] = None                    # who was chosen for that (`ProcessMgr._people_key`)
         self.meta: Dict[str, Any] = dict(meta or {})
         self.meta.setdefault("format", FORMAT_NAME)
         self.meta.setdefault("version", FORMAT_VERSION)
@@ -207,7 +233,8 @@ class TrajectoryCache:
 
     @classmethod
     def build(cls, faces_by_frame: Mapping[int, List[Any]], *, frame_start: int = 0, sar: float = 1.0,
-              fps: Optional[float] = None, total_frames: Optional[int] = None) -> "TrajectoryCache":
+              fps: Optional[float] = None, total_frames: Optional[int] = None,
+              source: Any = None) -> "TrajectoryCache":
         """From `ProcessMgr._temporal_faces` ({scan frame: [Face]})."""
         frames, tracks, flags, kps_arr, bbox_arr, held = cls._collect(faces_by_frame, frame_start)
         n = len(frames)
@@ -246,7 +273,65 @@ class TrajectoryCache:
             meta["fps"] = float(fps)
         if total_frames is not None:
             meta["total_frames"] = int(total_frames)
-        return cls(rows, meta, np.concatenate(pieces) if pieces else _NO_CUTOUTS)
+        cache = cls(rows, meta, np.concatenate(pieces) if pieces else _NO_CUTOUTS)
+        cache.note(faces_by_frame, frame_start, source)
+        return cache
+
+    def note(self, faces_by_frame: Mapping[int, List[Any]], frame_start: int, source: Any) -> None:
+        """Take over what only the face records say; `source`: the clip's path."""
+        self.meta["source"], self.notes = source_id(source), {}
+        for f, some in faces_by_frame.items():
+            for face in some or ():
+                track = _get(face, "_track_id")
+                if track is None:
+                    continue
+                made = _flags_of(face) & (FLAG_INTERPOLATED | FLAG_FLOW | FLAG_COASTED)
+                kept = face if made else {k: v for k, v in ((k, _get(face, k)) for k in NOTES) if v is not None}
+                if made or kept:
+                    self.notes[int(f) + int(frame_start), int(track)] = kept
+
+    def patched(self, piece: "TrajectoryCache", first: int, end: int) -> "TrajectoryCache":
+        """This trajectory with the frames `first` to before `end` (absolute) taken from `piece`, a later run over a
+        part of the clip. Its tracks take the numbers of the people they lie on in the frames both have."""
+        votes: Dict[Tuple[int, int], int] = {}
+        for new in piece.rows:
+            for old in self.at(int(new["frame"])):
+                if _overlap(new["bbox"], old["bbox"]) > 0.3:
+                    pair = int(new["track"]), int(old["track"])
+                    votes[pair] = votes.get(pair, 0) + 1
+        ids: Dict[int, int] = {}
+        for new, old in sorted(votes, key=votes.get, reverse=True):
+            if new not in ids and old not in ids.values():
+                ids[new] = old
+        free = 1 + max((int(t) for t in self.rows["track"]), default=-1)
+        for new in sorted({int(t) for t in piece.rows["track"]} - set(ids)):
+            ids[new], free = free, free + 1
+
+        def inside(frames):
+            return (frames >= first) & (frames < end)
+        fresh = np.array(piece.rows[inside(piece.rows["frame"])])
+        fresh["track"] = [ids[int(t)] for t in fresh["track"]]
+        fresh["cut"][:, 0] += np.where(fresh["cut"][:, 1] > 0, len(self.cutouts), 0).astype(np.uint32)
+        rows = np.concatenate([self.rows[~inside(self.rows["frame"])], fresh])
+        rows = rows[np.lexsort((rows["track"], rows["frame"]))]
+        out = TrajectoryCache(rows, {**self.meta, "faces": len(rows), "frames": len(np.unique(rows["frame"])),
+                                     "tracks": len(np.unique(rows["track"]))}, np.concatenate([self.cutouts, piece.cutouts]))
+        out.notes = {k: v for k, v in self.notes.items() if not first <= k[0] < end}
+        for (f, track), kept in piece.notes.items():
+            if first <= f < end and track in ids:
+                kept = type(kept)(kept)
+                if "_track_id" in kept:
+                    kept["_track_id"] = ids[track]
+                if kept.get("_contact") is not None:
+                    contact = np.array(kept["_contact"])
+                    contact[:, 0] = [ids.get(int(t), -1) for t in contact[:, 0]]
+                    kept["_contact"] = contact
+                out.notes[f, ids[track]] = kept
+        if self.people == piece.people:
+            out.people = self.people
+            out.painted = {**self.painted, **{f: {ids[t]: s for t, s in who.items() if t in ids}
+                                              for f, who in piece.painted.items() if first <= f < end}}
+        return out
 
     def cutout(self, row: Any) -> Optional[np.ndarray]:
         """The cut-out of one row (see `foreground_cutout.py`), None when nobody stands in front."""
@@ -535,7 +620,7 @@ def pose_payload(cache: Optional["TrajectoryCache"], frame: int, absolute: bool 
 
 # ── the cache of the job that is running ─────────────────────────────────────────────────────────────
 _LOCK = threading.Lock()
-_ACTIVE: Dict[str, Any] = {"cache": None, "project_id": None}
+_ACTIVE: Dict[str, Any] = {"cache": None, "project_id": None, "before": None}      # before: of the job before this one
 
 
 def set_active(cache: Optional[TrajectoryCache], project_id: Optional[str] = None) -> None:
@@ -554,4 +639,19 @@ def active_project() -> Optional[str]:
 
 
 def clear_active() -> None:
-    set_active(None, None)
+    with _LOCK:
+        _ACTIVE.update(before=_ACTIVE["cache"], cache=None, project_id=None)
+
+
+def patch_active(first: int, end: int) -> bool:
+    """After a repair of the frames `first` to before `end` (absolute): put them into the trajectory of the render that
+    was repaired, if that is still here, and make it the active one again."""
+    with _LOCK:
+        whole, piece = _ACTIVE["before"], _ACTIVE["cache"]
+        if whole is None or piece is None or whole.meta.get("source") is None \
+                or whole.meta["source"] != piece.meta.get("source") or whole.meta.get("sar") != piece.meta.get("sar") \
+                or not all(c.meta["frame_start"] <= first and end <= c.meta["frame_start"] + (c.meta.get("total_frames") or 0)
+                           for c in (whole, piece)):
+            return False
+        _ACTIVE.update(cache=whole.patched(piece, first, end), before=None)
+        return True

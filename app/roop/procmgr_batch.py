@@ -929,6 +929,7 @@ class BatchProcessingMixin:
         # The head-pose HUD reads the ACTIVE trajectory: the previous job's heads must not outlive its job.
         from roop import trajectory_cache as _trajectory_cache
         _trajectory_cache.clear_active()
+        self._trajectory_source = source_video
         self._trajectory = None
         # What the pre-pass reports about itself is this job's, never the previous job's.
         self._prepass_schedule = {}

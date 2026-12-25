@@ -37,6 +37,25 @@ What earlier frames may do to the current one, and when they are dropped.
 - **A swap fades out only when it is certain.** Every one of these two that ran must report at least 90% of the face gone, for three frames in
   a row. The strength then follows a four-frame cosine, and the same one back in (`temporal_state_machine.swap_timeline`).
 
+## What the painted face takes from the scan
+
+Worked out once per track after the two-way smoother (`track_lock._for_the_render`), so no worker needs an earlier frame for it.
+
+- **Colour under a cover** (`temporal_color.find_cover`, setting `occlusion_safe_color_lock`). While less than 70% of the tracked points are seen
+  or a neighbour covers more than 10%, the covered part is measured as the clear face from just before the cover (or, without one, just after),
+  moved to today's light. It comes and goes over about 4 frames. This is not the average over time that `temporal_color.py` rejects: each frame is
+  still graded from its own picture. The `idt` colour mode only gets the target side of it.
+- **Restorer on a blurred face** (`enhance_blend.restorer_weight`, setting `continuous_enhancer_attenuation`). Full above 60% of the usual sharpness,
+  down to 0.15 at 20%, and at most 0.15 per frame. Its two size limits fade over a range too.
+- **Blur along the movement** (`motion_blur.follow_motion`, setting `velocity_matched_motion_blur`). Only as much as the swap is sharper than the
+  picture. It often does nothing, because a swap made from a blurred crop is already soft.
+- **Source photo by head angle** (`pose_source_selector.steady_pose`, setting `source_angle_hysteresis_deg`). The angle follows the head from 6 degrees
+  on and holds while less than 65% of the points are seen or the face is less than 60% as sharp as usual.
+- **The preview** uses the places, strengths, cut-outs and the swapped people of the last render of the same clip (`preview_provider.rendered_faces`),
+  if the app was not restarted since, no other clip was rendered and the same people are chosen. Mask and texture histories still start empty there,
+  so it is close to the render, not equal to it.
+- **A repaired range** puts its new places into that record (`trajectory_cache.patch_active`), so the preview shows them.
+
 ## Not covered
 
 - Enhancer and mask strength are still set per frame, not per second.

@@ -98,6 +98,7 @@ from roop.procmgr_runtime import _prof, _gpu_guard, pause_scope, wait_while_paus
 from roop.temporal_tracker import TemporalFaceTracker
 from roop.range_seek import seeker_for
 from roop import stage_telemetry as _stage_telemetry
+from roop.temporal_color import face_tone
 from roop.stage2_plan import (build_stage2_plan, check as stage2_check,
                               summary as stage2_summary)
 
@@ -348,7 +349,7 @@ class TrackingMixin:
         # measured on the first sighting's picture, or a position the smoother worked out for it
         face = type(a)({k: v for k, v in face.items() if k not in (
             '_sharp', '_look', '_stage2_geometry', '_stage2_reset', '_stabilized_affine', '_stabilized_template',
-            '_stabilized_pose', 'landmark_3d_68')})
+            '_stabilized_pose', 'landmark_3d_68', track_lock.TONE)})
         shift = lost.shift.astype(np.float32)
         face['kps'], face['bbox'] = face['kps'] + shift, face['bbox'] + np.tile(shift, 2)
         if face.get('landmark_2d_106') is not None:
@@ -450,11 +451,13 @@ class TrackingMixin:
         """Note on each swapped face where somebody who is not swapped stands in front of it."""
         from roop import foreground_cutout
         masks, shape = getattr(people, 'precomputed', None), getattr(people, '_orig_hw', None)
-        if not masks or shape is None or not tracking_config.current().cutout:
+        now = tracking_config.current()
+        if not masks or shape is None or not (now.cutout or now.zorder):
             return
         try:
             n = foreground_cutout.mark(self._temporal_faces, getattr(self, '_track_source_map', None) or {},
-                                       getattr(self, '_shot_boundaries', None), frame_count, masks, shape)
+                                       getattr(self, '_shot_boundaries', None), frame_count, masks, shape,
+                                       zorder=now.zorder)
         except Exception as e:
             print(f'[Cutout] failed ({e}); nobody is cut out of the swap', flush=True)
             return
@@ -624,6 +627,7 @@ class TrackingMixin:
         flow_on = bool(_FLOW_COAST and collect_obs and TRACK_STEP == 1)
         gray_ring = {}
         sharp_on = flow_on and hard_spans.mode() != 'off'
+        tone_on = bool(collect_obs and track_lock.enabled() and tracking_config.current().color_lock)
         flow_stats = {'anchored': 0, 'steps': 0, 'refused': 0, 'closed': 0,
                       'aligned': 0, 'occ_steps': 0, 'occ_failed': 0}
         align_on = bool(flow_on and _FLOW_ALIGN)
@@ -784,6 +788,8 @@ class TrackingMixin:
                     try:
                         from roop.temporal_smart_skip import compute_roi_luma
                         for detected in faces or ():
+                            if tone_on:
+                                detected[track_lock.TONE] = face_tone(fr, detected.get('kps'))
                             try:
                                 detected['roi_luma'] = compute_roi_luma(fr, getattr(detected, 'bbox', None))
                             except (TypeError, KeyError, AttributeError):
@@ -3536,6 +3542,7 @@ class TrackingMixin:
                 cache = _tc.TrajectoryCache.build(
                     faces, frame_start=origin, sar=float(getattr(roop.globals, 'video_sar', 1.0) or 1.0),
                     fps=getattr(self, '_video_fps', None), total_frames=frame_count)
+            cache.note(faces, origin, getattr(self, '_trajectory_source', None))
             # Stage 5: Stage 1's active ranges ride in the same versioned record, in the rows' frame base
             # (ABSOLUTE decoder frames), so the trajectory file states which frames all three stages
             # worked on. None = Stage 1 did not run (the whole window was active).

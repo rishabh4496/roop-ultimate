@@ -845,13 +845,18 @@ not by tightening these absolute cutoffs.
 
 | Flag | Default | Effect |
 |------|---------|--------|
-| `ROOP_TRACKING_ENGINE` | samurai_sentry_tapnext | The tracking between the face finder and the swap (`roop/tracking_config.py`). `classic` turns all of it off: no SAM 2, no tracked points, no two-way smoothing, no cut-outs. Setting `tracking_engine`; the six below have settings too. A project saved with other values of these tracks its faces once more. |
+| `ROOP_TRACKING_ENGINE` | samurai_sentry_tapnext | The tracking between the face finder and the swap (`roop/tracking_config.py`). `classic` turns all of it off: no SAM 2, no tracked points, no two-way smoothing, no cut-outs, no contact order, no colour lock, no motion blur, no enhancer fade, no source angle steadiness. Each part below has its own setting too. A project saved with other values of these tracks its faces once more. |
 | `ROOP_TRACKING_SPEED_MODE` | adaptive_fast | Where faces are followed closely: `adaptive_fast` where one is lost, covered, blurred, fast or next to somebody, `full_shot` everywhere, `ultra` like the first with a larger crop, `off` nowhere. |
 | `ROOP_TEMPORAL_SMOOTHER` | bidirectional_rts | Positions of swapped faces from the frames before and after (`roop/track_lock.py`). `causal`: the older filter. Live mode always uses its own. |
 | `ROOP_FLOW_BACKEND` | neuflow_v2 | The motion model that carries a lost face over short gaps. Without its approved file OpenCV's flow is used. |
 | `ROOP_OCCLUSION_GATED_IDENTITY` | 1 (on) | No likeness check on covered, blurred or turned-away faces while they stay on their track. |
 | `ROOP_BYSTANDER_CUTOUT` | 1 (on) | People in front of a swapped face keep their own pixels (`roop/foreground_cutout.py`). |
 | `ROOP_SAM2_TRACKER_MODEL` | sam2.1_hiera_tiny | `sam2.1_hiera_small` runs only when its file and its rights record are there, else tiny; `off` follows nobody. |
+| `ROOP_CONTACT_ZORDER` | 1 (on) | Works out over the whole shot which of two touching people is nearer, so the front person stays in front in a hug or a kiss. Also between two swapped faces. |
+| `ROOP_OCCLUSION_COLOR_LOCK` | 1 (on) | When a hand, food or another person covers part of the face, the swap keeps the skin colour from when the face was last clear. |
+| `ROOP_VELOCITY_MOTION_BLUR` | 1 (on) | Blurs the swapped face along the way the head moves when the video itself is blurred there. |
+| `ROOP_ENHANCER_ATTENUATION` | 1 (on) | Fades the face enhancer in and out instead of switching it on or off, on fast motion and at its size limits. |
+| `ROOP_SOURCE_ANGLE_HYSTERESIS` | 6 | How far the head must turn before another source photo is used. Held while the face is covered or blurred. `0` turns it off. Kept between 0 and 20. |
 | `ROOP_DISTRIBUTED_TRACKS` | unset | Internal, set by `roop/distributed_render.py`: `write:0:<folder>` tracks a clip and stops before the swap, `read:<first frame>:<folder>` renders a chunk from that. |
 | `ROOP_TRACK_VETO` | 0.85 | Distance beyond which a tracked source is refused for a face (guards ID switches, crossings, bystanders). `0` disables the veto — a tracked source then applies wherever spatial association points. |
 | `ROOP_TRACK_VETO_MARGIN` | 0.15 | Also veto when a *different* selected person explains the face this much better. |

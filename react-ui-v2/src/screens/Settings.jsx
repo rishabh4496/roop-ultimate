@@ -94,7 +94,7 @@ function Control({ item, value, meta, onChange, q }) {
     }
     return (
       <div>{label}
-        <input id={id} type="number" className="input tnum" step={item.type === 'int' ? 1 : 0.01} value={value ?? ''}
+        <input id={id} type="number" className="input tnum" min={item.minimum} max={item.maximum} step={item.step ?? (item.type === 'int' ? 1 : 0.01)} value={value ?? ''}
           onChange={(e) => { const n = e.target.value === '' ? null : Number(e.target.value); if (n === null || Number.isFinite(n)) onChange(item.type === 'int' && n !== null ? Math.round(n) : n); }} />
       </div>
     );

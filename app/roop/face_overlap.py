@@ -283,7 +283,7 @@ def _same_face(claim_a, claim_b):
     return False
 
 
-def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None, contest=None):
+def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None, contest=None, solved=()):
     """Ownership fields for `faces`, as ``{index: FaceRegion}``.
 
     `order` is the sequence in which the caller will paint them, back to front,
@@ -310,6 +310,9 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None,
 
     `contest`, if a dict is passed, receives the claims and fields decided here,
     so `actor_territory` can answer for one face afterwards without redoing them.
+
+    `solved` holds pairs (i, j): what of face i lies on face j is known from people masks and taken out by the caller
+    (roop/foreground_cutout.py), so the outlines are not compared for i, which would cut a nearer face in half.
     """
     if not ENABLED or faces is None or len(faces) < 2:
         return None
@@ -479,19 +482,19 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None,
             own = np.ones_like(field)
             # Against faces ALREADY painted: stop at the boundary.
             earlier = [f for j, f in fields.items()
-                       if j in painted and paint_pos[j] < paint_pos[i]]
+                       if j in painted and paint_pos[j] < paint_pos[i] and (i, j) not in solved]
             if earlier:
                 own *= np.clip(0.5 + (field - _best(earlier)) / band, 0.0, 1.0)
             # Against faces NEVER painted: the whole ramp stays on this side, so no
             # pixel of theirs is mixed (see actor_territory). Without the depth bias:
             # "bigger is nearer" is a guess, and it handed a big swapped face skin
             # that only the small face beside it covers.
-            unpainted = [d for j, d in depths.items() if j not in painted]
+            unpainted = [d for j, d in depths.items() if j not in painted and (i, j) not in solved]
             if unpainted:
                 own *= np.clip((depths[i] - _best(unpainted)) / band, 0.0, 1.0)
             # Against faces STILL TO COME: carry on one band past the boundary.
             later = [f for j, f in fields.items()
-                     if j != i and paint_pos.get(j, -1) > paint_pos[i]]
+                     if j != i and paint_pos.get(j, -1) > paint_pos[i] and (i, j) not in solved]
             if later:
                 own *= np.clip(_BACKING + (field - _best(later)) / band, 0.0, 1.0)
             regions[i] = FaceRegion(x0, y0, x1, y1, own.astype(np.float32))
@@ -499,13 +502,28 @@ def build_regions(faces, frame_shape, order=None, feather=None, depth_bias=None,
     return regions if regions else None
 
 
-def actor_territory(contest, index, painted, frame_shape):
+def _cut_to(piece, x, y, shape):
+    """The bool mask `piece` = (px, py, mask) placed in a window at (x, y)."""
+    out = np.zeros(shape, bool)
+    if piece is not None:
+        px, py, mask = piece
+        x0, y0 = max(x, px), max(y, py)
+        x1, y1 = min(x + shape[1], px + mask.shape[1]), min(y + shape[0], py + mask.shape[0])
+        if x1 > x0 and y1 > y0:
+            out[y0 - y:y1 - y, x0 - x:x1 - x] = mask[y0 - py:y1 - py, x0 - px:x1 - px]
+    return out
+
+
+def actor_territory(contest, index, painted, frame_shape, behind=None):
     """The pixels that belong to an UNPAINTED face, as ``(x, y, bool mask)`` or None.
 
     `painted` holds the indices that were really painted. Inside this face's own
     outline it keeps every pixel no painted face is strictly deeper in, so a tie
     is its own. None when the face has no usable claim: no geometry, off-frame, or
     dropped by build_regions as a second box on a face that has one already.
+
+    `behind[j, index]`: this face is known to be behind painted face j, and (x, y, mask) are its pixels that can be
+    seen there (None: none). Inside j's outline it then keeps exactly those.
     """
     claims = contest.get('claims')
     if claims is None or claims[index] is None:
@@ -516,7 +534,9 @@ def actor_territory(contest, index, painted, frame_shape):
             box = slice(by, by + bh), slice(bx, bx + bw)
             mask = hulls[index][box] > 0
             for j in painted:
-                if j in depths:
+                if j in depths and (j, index) in (behind or ()):
+                    mask &= (hulls[j][box] == 0) | _cut_to(behind[j, index], x + bx, y + by, mask.shape)
+                elif j in depths:
                     mask &= depths[index][box] >= depths[j][box]
             return (x + bx, y + by, mask) if mask.any() else None
     pts = claims[index][0]

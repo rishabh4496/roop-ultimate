@@ -1281,9 +1281,10 @@ def fast_path_bypass(frame, target_faces=None, threshold=None):
     return should_bypass
 
 
-def live_swap(frame, options, input_facesets=None):
+def live_swap(frame, options, input_facesets=None, tracked=None):
     """Swap a single frame. `input_facesets` overrides the loaded source
-    facesets (the API passes a person-ordered remap); None = use them as-is."""
+    facesets (the API passes a person-ordered remap); None = use them as-is.
+    `tracked`: what the render settled for this frame (`preview_provider.rendered_faces`)."""
     global _preview_process_mgr
 
     if frame is None:
@@ -1305,7 +1306,11 @@ def live_swap(frame, options, input_facesets=None):
             _preview_process_mgr.is_preview = True
 
         _preview_process_mgr.initialize(facesets, roop.globals.TARGET_FACES, options)
-        newframe = _preview_process_mgr.process_frame(frame)
+        _preview_process_mgr.rendered_faces = tracked
+        try:
+            newframe = _preview_process_mgr.process_frame(frame)
+        finally:
+            _preview_process_mgr.rendered_faces = None
     if newframe is None:
         return frame
     return newframe

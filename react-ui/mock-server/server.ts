@@ -1503,7 +1503,7 @@ async function startServer() {
   // second that is gap-filled on every 5th frame, so the HUD shows both a detection and a flagged face.
   app.get('/api/trajectory/tracking', (_req, res) => res.json({
     available: true,
-    settings: { tracking_engine: 'samurai_sentry_tapnext', tracking_speed_mode: 'adaptive_fast', flow_backend: 'neuflow_v2', temporal_smoother_mode: 'bidirectional_rts', occlusion_gated_identity: true, bystander_foreground_cutout: true, sam2_tracker_model: 'sam2.1_hiera_tiny' },
+    settings: { tracking_engine: 'samurai_sentry_tapnext', tracking_speed_mode: 'adaptive_fast', flow_backend: 'neuflow_v2', temporal_smoother_mode: 'bidirectional_rts', occlusion_gated_identity: true, bystander_foreground_cutout: true, sam2_tracker_model: 'sam2.1_hiera_tiny', contact_zorder_solver: true, occlusion_safe_color_lock: true, velocity_matched_motion_blur: true, continuous_enhancer_attenuation: true, source_angle_hysteresis_deg: 6 },
     job: { lock: 'on', people: 'tiny', people_frames: 120, points: 'adaptive_fast', hard_spans: 3, hard_faces: 40, placed_by_points: 36, swapped_faces: 300, smoothed: 300, fading: 8, frozen: 25, cutouts: 60 },
   }));
   app.get('/api/trajectory/pose', (req, res) => {
