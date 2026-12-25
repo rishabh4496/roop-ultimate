@@ -39,7 +39,7 @@ export const SWEEP_PARAMETERS = Object.freeze([
     id: 'swap_model',
     label: 'Swapper Model',
     type: 'categorical',
-    options: ['inswapper', 'realswap', 'hyperswap', 'ghost', 'simswap', 'hififace'],
+    options: ['inswapper', 'realswap', 'hyperswap', 'ghost_1', 'simswap', 'hififace'],
     defaultRange: ['inswapper', 'realswap', 'hyperswap'],
   },
   {

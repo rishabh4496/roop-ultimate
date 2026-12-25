@@ -16,6 +16,7 @@ from roop.timeline_tracks import frames_to_ranges, ui_ranges
 MASKED_OUT = 'the mask kept every original pixel'
 DISCARDED = 'discarded: the swap put the face somewhere it was not'
 EMPTY_SOURCE = 'the chosen source has no usable face'
+BROKEN_OUTPUT = 'the swap model returned a broken picture'
 DUPLICATE = 'second detection of a face being swapped'
 OLD_PERMISSION = 'its permission belongs to another frame or run'
 EXCLUDED_ZONE = 'inside a zone the user excluded'
@@ -39,6 +40,7 @@ _STATUS = {
     'identity_namespace_unavailable': S.UNQUALIFIED_MODEL,
     DISCARDED: S.INVALID_OUTPUT,
     EMPTY_SOURCE: S.INVALID_OUTPUT,
+    BROKEN_OUTPUT: S.INVALID_OUTPUT,
 }
 
 

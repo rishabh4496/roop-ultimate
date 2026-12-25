@@ -7,6 +7,10 @@ folder). Entries before 2026-09-21 were moved here from the README on 2026-09-22
 
 ## 2026-12-25
 
+- **A broken swap result is no longer painted.** If a swap model returns invalid numbers, a black face or a picture of the wrong size, the original
+  face stays in that frame. The swap audit says why, and the frame is on the review list. Before, such a face was painted black, and a wrong size
+  stopped the frame. If only the model's own mask is broken, the swap is painted without it.
+- **Fixed: the model comparison of the classic UI offered "ghost", which is no model.** It now offers `ghost_1`.
 - **Code nobody uses is gone.** 28 functions and classes that nothing names, one unused processor file, an unused effect and the unused package
   `@use-gesture/react` of UI V2, `app/setup_3drecon.py`, and 12 scripts in `tools/`: six that had patched the source code once (running one again would have
   patched it twice), three checks that failed because the code they looked at had moved on, and three one-off reports. Files under the quality lock are
